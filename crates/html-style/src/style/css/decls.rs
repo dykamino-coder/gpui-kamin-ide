@@ -29,8 +29,37 @@ pub fn parse_decls_in(raw: &str, vcx: ValueCx<'_>) -> DeclBlock {
 }
 
 fn parse_block(raw: &str, vcx: Option<ValueCx<'_>>) -> DeclBlock {
-    let raw = component_tokens::complete(raw);
     let mut out = DeclBlock::new();
+    for d in lexical_decls(raw) {
+        // A repeated property does NOT replace the earlier one at parse
+        // time: validity is known only when the value is applied (CSS 2.1
+        // §4.1.7: an invalid declaration is ignored, it does not cancel the
+        // previous one). A repeat is a separate entry of the block in place.
+        property::push_declared(&mut out, d.name, &d.value, d.important, vcx);
+    }
+    out
+}
+
+/// A declaration as written, before the property registry sees it: the
+/// name unescaped (lowercased unless custom), the value without `!important`,
+/// shorthands not expanded.
+pub struct LexicalDecl {
+    pub name: String,
+    pub value: String,
+    pub important: bool,
+}
+
+/// The syntax stage of a declaration block (CSS Syntax §5.4.5 "consume a
+/// list of declarations"), shared by the cascade ([`parse_decls`]) and by
+/// writers that re-serialize a block without a document, where a shorthand
+/// expansion (`font: var(--f)`) cannot be resolved.
+pub fn lexical_decls(raw: &str) -> Vec<LexicalDecl> {
+    // CSS Syntax §4.3.2: comments are consumed by tokenization in every
+    // context, a `style` attribute too, not only in style sheets (which strip
+    // them before their blocks reach here): `/**/color: red` is `color`.
+    let uncommented = strip_comments(raw);
+    let raw = component_tokens::complete(&uncommented);
+    let mut out = Vec::new();
     for item in split_top_level(&raw, ';') {
         // Двоеточие ищется НЕэкранированное: `bac\\kground` — это имя
         // `background`, а `background\\:` — имя с двоеточием внутри, то есть
@@ -95,12 +124,11 @@ fn parse_block(raw: &str, vcx: Option<ValueCx<'_>>) -> DeclBlock {
         let important = top_level_bang(val).is_some();
         let val = font_family_values::normalize(&key, value);
         if !key.is_empty() && (custom || !val.is_empty()) {
-            // Повтор того же свойства НЕ затирает прежнее на разборе:
-            // действительность значения известна только применению
-            // (CSS 2.1 §4.1.7 — недействительное объявление игнорируется,
-            // а не гасит предыдущее). Повтор — отдельная запись блока на
-            // своём месте.
-            property::push_declared(&mut out, key, &val, important, vcx);
+            out.push(LexicalDecl {
+                name: key,
+                value: val,
+                important,
+            });
         }
     }
     out

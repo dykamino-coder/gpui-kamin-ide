@@ -4,15 +4,15 @@
 // and no usage at all (codex usage was not projected then). Dropping the
 // byte cursor of each codex transcript makes the next sweep read it from byte
 // 0: rows gain their engine, phantom item rows are deleted
-// (jsonl-sweeper.ts), and usage lines a newer Bridge has written are counted.
+// (transcript-rows.ts), and usage lines a newer Bridge has written are counted.
 // Claude transcripts keep their cursors — no full rescan of a large history.
 // The flag makes it idempotent; a crash before the flag repeats the cheap
 // cursor reset, never a double count (rows are keyed by uuid).
 
 import { getDb } from './database/lifecycle'
-import { withStatsWrite } from './database/write-lock'
+import { writeTransaction } from './database/transaction'
 import { transcriptEngine } from '../pty/transcript-engine'
-import { infoLog, warnLog } from '../logging'
+import { infoLog } from '../logging'
 
 export const CODEX_RESCAN_FLAG = 'codex_engine_v1_rescanned'
 
@@ -30,21 +30,12 @@ export async function rescanCodexTranscriptsOnce(files: readonly string[]): Prom
     ).map((r) => r.file_path),
   )
   const codex = files.filter((file) => swept.has(file) && transcriptEngine(file) === 'codex')
-  await withStatsWrite(async () => {
-    await db.run('BEGIN')
-    try {
-      for (const file of codex) await db.run('DELETE FROM jsonl_offsets WHERE file_path = ?', [file])
-      await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING', [
-        CODEX_RESCAN_FLAG,
-        new Date().toISOString(),
-      ])
-      await db.run('COMMIT')
-    } catch (err) {
-      await db
-        .run('ROLLBACK')
-        .catch((error) => warnLog('stats: Codex rescan rollback failed', { error: String(error) }))
-      throw err
-    }
+  await writeTransaction(db, 'codex rescan', async () => {
+    for (const file of codex) await db.run('DELETE FROM jsonl_offsets WHERE file_path = ?', [file])
+    await db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT DO NOTHING', [
+      CODEX_RESCAN_FLAG,
+      new Date().toISOString(),
+    ])
   })
   if (codex.length > 0) infoLog('stats: codex transcripts queued for one rescan', { files: codex.length })
   return codex

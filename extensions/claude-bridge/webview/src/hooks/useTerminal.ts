@@ -4,17 +4,16 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { ClipboardAddon } from '@xterm/addon-clipboard'
-import { CONSOLE_OPTIONS, configureConsole, createOsc52ClipboardProvider } from '../../../server/src/ui/src/lib/terminal-console'
-import '../../../server/src/ui/src/lib/terminal-console/console.css'
+import { CONSOLE_OPTIONS, configureConsole, createOsc52ClipboardProvider } from '@kamin/bridge-ui/terminal-console/index'
+import '@kamin/bridge-ui/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
 import { useBridge } from './useBridge'
-import { terminalRegistry } from '../signals/terminal-registry'
+import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
+import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/terminal-cold'
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import { terminalAtBottom } from '../signals/ui'
 import { activeTabId } from '../signals/tabs'
-import { tabPromptVisible, tabPromptReady } from '../signals/connection'
-import { localQueue } from '../signals/queue'
 import { enableTerminalRenderer } from './terminal-renderer'
 
 /** True once the terminal buffer holds ANY non-blank line — used to keep the
@@ -84,24 +83,9 @@ export function useTerminal(tabId: string): TerminalRefs {
         // keypress with the Unicode character supplied by the native shell.
         if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) return false
 
-        // Escape → block xterm from forwarding \x1b to the CLI ONLY when the
-        // bridge is actually going to cancel (active turn or queued messages).
-        // In that case useGlobalEscapeCancel sends \x03 + restores the local
-        // queue, so we mustn't also let CLI's Esc handler run
-        // `popAllCommandsFromQueue` (it would rehydrate ITS input first).
-        //
-        // When the CLI is IDLE with no queue, useGlobalEscapeCancel is a no-op,
-        // so blocking \x1b here would swallow Esc entirely — breaking every
-        // native CLI use of Escape (close a permission/model menu, dismiss the
-        // `/` autocomplete, clear the prompt line). Forward it instead.
-        if (ev.code === 'Escape' && !ev.ctrlKey && !ev.shiftKey && !ev.altKey && !ev.metaKey) {
-          const tabId = activeTabId.value
-          const queued = tabId ? (localQueue.value.get(tabId) ?? []) : []
-          const isBusy = tabId ? !(tabPromptReady.value.get(tabId) ?? true) : false
-          const bridgeWillCancel = !!tabId && (isBusy || queued.length > 0)
-          return bridgeWillCancel ? false : true
-        }
-
+        // Focused native input owns Escape, including while a picker has a
+        // pending receipt. The global chat cancellation handler already leaves
+        // xterm's textarea alone; suppressing Escape here would swallow it.
         return true
       },
     })
@@ -119,10 +103,14 @@ export function useTerminal(tabId: string): TerminalRefs {
       firstOutput.dispose()
     })
 
+    // Output that arrived while this console had no live terminal (W12). Past
+    // its bound the held text and the snapshot are gone: the CLI redraws.
+    const held = takeColdOutput(tabId)
+
     // Restore a prior mount in this document before attaching PTY output.
     // Document recreation/restart starts fresh; reconnect clears this cache.
     try {
-      const stored = terminalSnapshots.get(tabId)
+      const stored = held?.lost ? undefined : terminalSnapshots.get(tabId)
       // Restore application mouse modes together with the screen contents.
       if (stored) terminal.write(stored)
     } catch { /* malformed historical snapshot */ }
@@ -154,46 +142,6 @@ export function useTerminal(tabId: string): TerminalRefs {
       viewportEl.addEventListener('scroll', checkAtBottom, { passive: true })
     }
 
-    // Detect whether the CLI `>` / `›` prompt line is actually rendered in the
-    // viewport. The server-side promptReady flip can arrive before xterm has
-    // redrawn, so pressing Enter at that moment sends into the void. We check
-    // the last few lines of the visible buffer on every render; debounced at
-    // 50ms to avoid thrashing on streaming output.
-    let promptVisibleTimer: ReturnType<typeof setTimeout> | null = null
-    let lastPromptVisible: boolean | undefined
-    function checkPromptVisible(): void {
-      const buf = terminal.buffer.active
-      const viewportTop = buf.viewportY
-      const rows = terminal.rows
-      let found = false
-      // Scan from bottom up, last ~3 rows is enough — CLI prompt sits on the
-      // bottom-most non-empty line.
-      for (let i = rows - 1; i >= Math.max(0, rows - 4); i--) {
-        const line = buf.getLine(viewportTop + i)
-        if (!line) continue
-        const text = line.translateToString(true)
-        if (!text.trim()) continue
-        // Match either ASCII `>` or the Unicode `❯`/`›` Claude CLI uses,
-        // optionally followed by trailing user input. The prompt marker just
-        // needs to be present at/near the start of the last non-empty line.
-        if (/^\s*[›❯>]\s?/.test(text)) found = true
-        break
-      }
-      if (found === lastPromptVisible) return
-      lastPromptVisible = found
-      const next = new Map(tabPromptVisible.value)
-      next.set(tabId, found)
-      tabPromptVisible.value = next
-    }
-    function scheduleCheckPromptVisible(): void {
-      if (promptVisibleTimer) return
-      promptVisibleTimer = setTimeout(() => {
-        promptVisibleTimer = null
-        checkPromptVisible()
-      }, 50)
-    }
-    terminal.onRender(scheduleCheckPromptVisible)
-
     // One shared tick checkpoints only parsed writes. Snapshot payloads never
     // enter the UI state API or a multi-tab IPC serialization.
     const snapshot = terminalSnapshots.attach(tabId, scrollback => serializeAddon.serialize({ scrollback }))
@@ -204,24 +152,37 @@ export function useTerminal(tabId: string): TerminalRefs {
     fitAddonRef.current = fitAddon
 
     // Register in global registry for bridge.onOutput routing
-    terminalRegistry.set(tabId, { terminal, fitAddon, needsClear: false, pendingOutput: [], rafHandle: null })
+    const entry = createTerminalEntry(terminal, fitAddon)
+    terminalRegistry.set(tabId, entry)
+    if (held) {
+      for (const chunk of held.chunks) queueTerminalOutput(tabId, entry, chunk.data, chunk.mark)
+      if (held.needsClear) entry.needsClear = true
+    }
 
     // Send initial size
     bridge.resize(tabId, terminal.cols, terminal.rows)
+    let redrawTimer: ReturnType<typeof setTimeout> | null = null
+    if (held?.lost) {
+      terminal.write('\x1b[90m[Console output while this console was not shown is too large to keep; the CLI redraws its screen]\x1b[0m\r\n')
+      // A size change makes a terminal CLI repaint its whole screen.
+      const { cols, rows } = terminal
+      if (cols > 2) {
+        bridge.resize(tabId, cols - 1, rows)
+        redrawTimer = setTimeout(() => { redrawTimer = null; bridge.resize(tabId, terminal.cols, terminal.rows) }, 150)
+      }
+    }
 
     return () => {
       snapshotDirty.dispose()
       snapshot.detach() // close invalidates the owner before this cleanup
 
       try { firstOutput.dispose() } catch { /* already disposed */ }
-      const entry = terminalRegistry.get(tabId)
-      if (entry?.rafHandle !== null && entry?.rafHandle !== undefined) {
-        cancelAnimationFrame(entry.rafHandle)
-      }
-      terminalRegistry.delete(tabId)
-      if (promptVisibleTimer) clearTimeout(promptVisibleTimer)
-      const next = new Map(tabPromptVisible.value)
-      if (next.delete(tabId)) tabPromptVisible.value = next
+      if (redrawTimer) clearTimeout(redrawTimer)
+      // Output not handed to xterm yet waits for the next mount (W12).
+      if (terminalRegistry.get(tabId) === entry && entry.pendingOutput.length && consolesHosted())
+        holdColdOutput(tabId, entry.pendingOutput.join(''))
+      // This view no longer draws the console: no CLI waits for it.
+      releaseTerminalEntry(tabId, entry)
       // Dispose the GPU renderer first — terminal.dispose() will release
       // the addon, but explicit dispose surfaces WebGL context release
       // immediately so a fast tab-recreate doesn't pile up zombie GL

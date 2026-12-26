@@ -89,32 +89,122 @@ describe('repairJsonlTail', () => {
     expect(readFileSync(file, 'utf8').startsWith(head)).toBe(true)
   })
 
-  it('truncates a broken assistant tail back to the last completed turn', async () => {
-    const head = prefix(10)
-    const { file } = setup(head + user('u1', 'p9') + interrupted('a1', 'u1') + user('u2', 'a1'))
+  it('keeps answers whose id the API would refuse, under one valid id per answer', async () => {
+    const { file } = setup(
+      prefix(10) + user('u1', 'p9') + done('a1', 'u1', 'gen-7') + done('a2', 'a1', 'gen-7') + user('u2', 'a2'),
+    )
+    expect(await repairJsonlTail(file)).toMatchObject({ repaired: true, droppedSynthetic: 0, droppedUnfinished: 0 })
+    const rows = readFileSync(file, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
+    expect(rows.map((r) => r.uuid).slice(-4)).toEqual(['u1', 'a1', 'a2', 'u2'])
+    expect(rows.at(-3).message.id).toMatch(/^msg_/)
+    expect(rows.at(-2).message.id).toBe(rows.at(-3).message.id)
+    expect((await repairJsonlTail(file)).repaired).toBe(false)
+  })
+
+  it.each(['codex', 'antigravity'])('never rewrites a log that holds %s answers', async (engine) => {
+    const answer = line({
+      type: 'assistant',
+      engine,
+      uuid: 'x',
+      parentUuid: 'p9',
+      message: { id: 'exec-1', model: 'm', content: [] },
+    })
+    const { dir, file } = setup(prefix(10) + answer + synthetic('s1', 'x') + user('u2', 's1') + '{"type":"us')
+    const before = readFileSync(file)
+    expect((await repairJsonlTail(file)).repaired).toBe(false)
+    expect(readFileSync(file)).toEqual(before)
+    expect(readdirSync(dir)).toEqual(['c.jsonl'])
+  })
+
+  it('drops an unfinished answer and keeps what the person wrote around it', async () => {
+    const head = prefix(10) + user('u1', 'p9')
+    const { file } = setup(head + interrupted('a1', 'u1') + user('u2', 'a1'))
     const stats = await repairJsonlTail(file)
-    expect(stats).toMatchObject({ repaired: true, truncatedTail: 3 })
+    expect(stats).toMatchObject({ repaired: true, droppedUnfinished: 1, relinkedParents: 1 })
+    expect(readFileSync(file, 'utf8')).toBe(head + user('u2', 'u1'))
+    expect((await repairJsonlTail(file)).repaired).toBe(false)
+  })
+
+  it('drops the tool results of an unfinished answer and keeps those of a finished one', async () => {
+    const answer = (uuid: string, parentUuid: string, call: string, stop_reason: string | null): string =>
+      line({
+        type: 'assistant',
+        uuid,
+        parentUuid,
+        message: {
+          id: `msg_${uuid}`,
+          model: 'm',
+          stop_reason,
+          content: [{ type: 'tool_use', id: call, name: 'Read' }],
+        },
+      })
+    const result = (uuid: string, parentUuid: string, call: string): string =>
+      line({
+        type: 'user',
+        uuid,
+        parentUuid,
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'ok' }] },
+      })
+    const head = prefix(10) + user('u1', 'p9') + answer('a1', 'u1', 'c1', 'tool_use') + result('r1', 'a1', 'c1')
+    const { file } = setup(head + answer('a2', 'r1', 'c2', null) + result('r2', 'a2', 'c2') + user('u2', 'r2'))
+    expect(await repairJsonlTail(file)).toMatchObject({ droppedUnfinished: 2 })
+    expect(readFileSync(file, 'utf8')).toBe(head + user('u2', 'r1'))
+  })
+
+  it('preserves the CLI-marked aborted response on every return without inventing a stop reason', async () => {
+    const { file } = setup(prefix(10))
+    for (let cycle = 0; cycle < 8; cycle++) {
+      const uuid = `partial-${cycle}`
+      const partial = {
+        ...JSON.parse(interrupted(uuid, `user-${cycle}`)),
+        isAbortedMidStream: true,
+        message: {
+          id: `msg_${uuid}`,
+          model: 'claude-sonnet-4-6',
+          stop_reason: null,
+          content: [{ type: 'text', text: `Shown response ${cycle}: ${'x'.repeat(4430)}` }],
+        },
+      }
+      const before = readFileSync(file, 'utf8') + user(`user-${cycle}`, `partial-${cycle - 1}`) + line(partial)
+      writeFileSync(file, before)
+      expect((await repairJsonlTail(file)).repaired).toBe(false)
+      expect((await repairJsonlTail(file)).repaired).toBe(false)
+      expect(readFileSync(file, 'utf8')).toBe(before)
+    }
+  })
+
+  it('does not let an aborted flag bless a synthetic response', async () => {
+    const head = prefix(10)
+    const fake = { ...JSON.parse(synthetic('fake', 'u1')), isAbortedMidStream: true }
+    const { file } = setup(head + line(fake))
+    expect((await repairJsonlTail(file)).droppedSynthetic).toBe(1)
     expect(readFileSync(file, 'utf8')).toBe(head)
   })
 
-  it('never truncates across a compaction checkpoint', async () => {
+  it('keeps a compaction checkpoint and the message after it', async () => {
     const head = prefix(10)
     const boundary = line({ type: 'system', subtype: 'compact_boundary', uuid: 'b', parentUuid: null })
     const { file } = setup(head + boundary + user('u1', 'b') + interrupted('a1', 'u1'))
     const stats = await repairJsonlTail(file)
-    expect(stats.truncatedTail).toBe(2)
-    expect(readFileSync(file, 'utf8')).toBe(head + boundary)
+    expect(stats.droppedUnfinished).toBe(1)
+    expect(readFileSync(file, 'utf8')).toBe(head + boundary + user('u1', 'b'))
   })
 
-  it('grows the window when the truncation anchor is older than it', async () => {
+  it('grows the window when the last finished answer is older than it', async () => {
     const head = prefix(10)
     // A 300 KiB broken tail: no completed assistant inside a 64 KiB window.
-    let tail = user('u1', 'p9') + interrupted('a1', 'u1')
-    for (let i = 0; i < 300; i++) tail += user(`x${i}`, 'a1').replace('"hi"', JSON.stringify('y'.repeat(1000)))
-    const { file } = setup(head + tail)
+    const long = (parent: string): string => {
+      let s = ''
+      for (let i = 0; i < 300; i++) s += user(`x${i}`, parent).replace('"hi"', JSON.stringify('y'.repeat(1000)))
+      return s
+    }
+    const { file } = setup(head + user('u1', 'p9') + interrupted('a1', 'u1') + long('a1'))
     const stats = await repairJsonlTail(file, { windowBytes: 64 * 1024, maxWindowBytes: 4 * 1024 * 1024 })
     expect(stats.repaired).toBe(true)
-    expect(readFileSync(file, 'utf8')).toBe(head)
+    expect(readFileSync(file, 'utf8')).toBe(head + user('u1', 'p9') + long('u1'))
   })
 
   it('reads a bounded window of a large transcript, not the whole file', async () => {
@@ -135,7 +225,7 @@ describe('repairJsonlTail', () => {
     for (let i = 1; i < 200; i++) body += user(`u${i}`, `u${i - 1}`).replace('"hi"', JSON.stringify('z'.repeat(1000)))
     const { file } = setup(body + '{"torn":')
     const stats = await repairJsonlTail(file, { windowBytes: 16 * 1024, maxWindowBytes: 64 * 1024 })
-    expect(stats).toMatchObject({ repaired: true, droppedUnparseable: 1, truncatedTail: 0 })
+    expect(stats).toMatchObject({ repaired: true, droppedUnparseable: 1, droppedUnfinished: 0 })
     expect(readFileSync(file, 'utf8')).toBe(body)
   })
 

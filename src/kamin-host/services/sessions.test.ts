@@ -1,17 +1,19 @@
 // Projects/Sessions service: CRUD, active-session fallback, persistence-backed
 // state, the two notification surfaces (broadcast + in-process bus).
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { testDirectories } from "../test-directories.js"
 import * as sessions from "./sessions.js"
+
+const tmp = testDirectories()
 
 let dir: string
 let prevAppData: string | undefined
 const bc = vi.fn()
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "kamin-sessions-"))
+  dir = tmp()
   // importBridgeSessions() reads $APPDATA (a GLOBAL path, not the injected
   // dataDir) to migrate a real Electron Bridge install's sessions. On a dev
   // machine that seeds dozens of real sessions and breaks the clean-slate
@@ -73,6 +75,8 @@ describe("sessions service", () => {
     sessions.setSessionPinned(s.id, true)
     const got = sessions.listSessions().sessions.find((x) => x.id === s.id)
     expect(got).toMatchObject({ name: "Renamed", color: "#f38ba8", pinned: true })
+    expect(sessions.updateSession(s.id, { pinned: false })).toMatchObject({ name: "Renamed", pinned: false })
+    expect(sessions.updateSession(s.id, { pinned: true })).toMatchObject({ name: "Renamed", pinned: true })
   })
 
   it("deleting the active session falls back to another in the same project", () => {
@@ -107,7 +111,7 @@ describe("sessions service", () => {
   it("boot reconcile: a restored active session left open:false is re-opened (active ⟹ open)", () => {
     // A prior run / older build persisted `activeSessionId` pointing at a session
     // saved open:false — the "all inactive but a live chat on screen" state.
-    const bootDir = mkdtempSync(join(tmpdir(), "kamin-sessions-boot-"))
+    const bootDir = tmp()
     process.env.APPDATA = bootDir // keep the Electron-Bridge import empty
     writeFileSync(join(bootDir, "sessions.json"), JSON.stringify({
       projects: [{ id: "p1", name: "No folder", folderPath: null, createdAt: 1 }],
@@ -120,14 +124,60 @@ describe("sessions service", () => {
     expect(snap.sessions.find((s) => s.id === "s1")?.open).toBe(true)
   })
 
+  it("discards previous connection and activity on boot, including sleeping sessions", () => {
+    const bootDir = tmp()
+    const choices = { bridge: { engine: "antigravity", conversationId: "c" }, bridgeModel: "gemini-4-carbon-high", bridgeEffort: "high" }
+    const rows = ["active", "background", "sleeping"].map(id => ({
+      id, projectId: "p", name: id, open: id !== "sleeping", pinned: true,
+      metadata: { ...choices, bridgeWorking: true, bridgeStatus: "connected", bridgeAsks: true },
+    }))
+    writeFileSync(join(bootDir, "sessions.json"), JSON.stringify({
+      projects: [{ id: "p", name: "Project", folderPath: null }], sessions: rows,
+      activeSessionId: "active", bridgeImported: true,
+    }))
+    sessions.initSessions(bootDir, bc)
+    expect(sessions.listSessions().sessions).toEqual(rows.map(row => ({ ...row, metadata: choices })))
+    expect(bc).not.toHaveBeenCalled()
+    const activity = { bridgeWorking: true, bridgeStatus: "connected" }
+    sessions.updateSession("background", { metadata: activity })
+    sessions.setActiveSession("background")
+    expect(sessions.getActiveSession()?.metadata).toEqual({ ...choices, ...activity })
+  })
+
   it("boot reconcile: a dangling activeSessionId (its session gone) is cleared", () => {
-    const bootDir = mkdtempSync(join(tmpdir(), "kamin-sessions-boot2-"))
+    const bootDir = tmp()
     process.env.APPDATA = bootDir
     writeFileSync(join(bootDir, "sessions.json"), JSON.stringify({
       projects: [], sessions: [], activeSessionId: "ghost",
     }))
     sessions.initSessions(bootDir, bc)
     expect(sessions.listSessions().activeSessionId).toBeNull()
+  })
+
+  it("can acknowledge only the active id while broadcasting the full session list", () => {
+    const a = sessions.newSession()
+    sessions.newSession()
+    bc.mockClear()
+    expect(sessions.setActiveSession(a.id, "active-only")).toEqual({ activeSessionId: a.id })
+    expect(bc).toHaveBeenCalledWith("kamin:sessions:changed", sessions.listSessions())
+    expect(sessions.setActiveSession("missing", "active-only")).toEqual({ activeSessionId: a.id })
+    expect(sessions.setActiveSession(a.id)).toEqual(sessions.listSessions())
+    expect(bc).toHaveBeenCalledTimes(1)
+    expect(sessions.setActiveSession(null, "active-only")).toEqual({ activeSessionId: null })
+  })
+
+  // Retry of a switch the chat never confirmed: selecting the active session
+  // again was a no-op, so nothing told the chat's owner to report again.
+  it("announces the active session again only when asked to", () => {
+    const a = sessions.newSession()
+    sessions.setActiveSession(a.id)
+    const onActive = vi.fn()
+    const off = sessions.onActiveSessionChange(onActive)
+    expect(sessions.setActiveSession(a.id, "active-only")).toEqual({ activeSessionId: a.id })
+    expect(onActive).not.toHaveBeenCalled()
+    expect(sessions.setActiveSession(a.id, "active-only", "again")).toEqual({ activeSessionId: a.id })
+    expect(onActive).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: a.id }))
+    off.dispose()
   })
 
   it("setActiveSession reactivates an inactive session", () => {

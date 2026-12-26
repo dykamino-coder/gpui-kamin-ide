@@ -70,7 +70,9 @@ impl Scene {
         source: &ImageResources,
     ) {
         let before = self.paint_operations.len();
-        self.replay_operation(self.relabel_owned(operation));
+        // KaminIDE patch: copied one at a time, it lands as a shifted copy does.
+        let operation = self.landing(operation);
+        self.replay_operation(operation);
         if self.paint_operations.len() > before
             && let Some(super::PaintOperation::Primitive(Primitive::PolychromeSprite(sprite))) =
                 self.paint_operations.last()
@@ -127,6 +129,7 @@ mod tests {
             grayscale: false.into(),
             opacity: 1.,
             corner_radii: Default::default(),
+            corner_clip: Default::default(),
         }
     }
 

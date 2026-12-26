@@ -1,0 +1,55 @@
+// What is written and sent in every chat, filed on this host: the drafts, and
+// the delivery state of each message. The two settle against each other, since a
+// message is a draft that was sent, and one refused becomes a draft again.
+import { ipcMain } from '@kaminide/host-compat'
+import type { QueueEntry } from '@kamin/bridge-submissions'
+import { bridgeStatePath } from './main/bridge-state'
+import type { ConfigStore } from './main/config/store'
+import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
+import { NativeSubmissions } from './main/native-submissions'
+import { bindSentDrafts } from './main/sent-draft'
+import type { TabManager } from './main/tab-manager'
+import type { SubmissionStorage } from './submission-state'
+
+/** How much of a chat's mirror a restored receipt is settled against. */
+const RESTORE_SETTLE_RECORDS = 200
+
+export function messageLedgers({ config, tabs, broadcast, root, submissions: storage }: {
+  config: () => ReturnType<ConfigStore['get']>
+  tabs: TabManager
+  broadcast: (channel: string, ...args: unknown[]) => void
+  root?: string
+  submissions?: SubmissionStorage
+}): { drafts: NativeDrafts; submissions: NativeSubmissions } {
+  const storageDir = () => bridgeStatePath()
+  const drafts = registerDraftsIPC({
+    storageDir, config, root,
+    published: (id, state) => broadcast('workspace:draft:state', id, state),
+    tabIds: () => tabs.listTabs().map(tab => tab.id),
+    savedRestore: (tabId, id) => submissions.keptDraft(tabId, id),
+    claimRestore: (tabId, id) => tabs.acts.claimRestores(tabId, [id])[0],
+    notice: (tabId, text) => broadcast('workspace:draft:notice', tabId, text),
+    keepRestore: (tabId, id, draft) => tabs.acts.keepRestore(tabId, id, draft),
+    keptNotice: (tabId, update) => broadcast('session:submission', tabId, update),
+  })
+  const submissions: NativeSubmissions = new NativeSubmissions({
+    storageDir, config, root, storage,
+    publish: broadcast,
+    entries: (tabId) => tabs.getConnection(tabId)?.getChatEntries() ?? [],
+    chat: (tabId) => drafts.chat(tabId), returned: drafts.returned,
+    transcriptOnDisk: async (tabId) =>
+      ((await tabs.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
+    attach: (tabId) => tabs.attachDormant(tabId),
+  })
+  bindSentDrafts(submissions, drafts)
+  ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
+    if (typeof tabId !== 'string' || !tabs.getConnection(tabId)) throw new Error('Unknown queue session')
+    submissions.dismissQueue(tabId, ids)
+    drafts.forgetSent(tabId)
+  })
+  // A page holds only a preview of a long message: the whole when the user
+  // edits it or takes it back.
+  ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown) =>
+    typeof tabId === 'string' && typeof id === 'string' ? submissions.submissionDraft(tabId, id) ?? null : null)
+  return { drafts, submissions }
+}

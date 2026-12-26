@@ -4,15 +4,21 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - crates/search/**
+      - extensions/claude-bridge/extension/**
+      - extensions/claude-bridge/server/src/shared/**
+      - extensions/claude-bridge/packages/**
       - extensions/claude-bridge/webview/**
-      - extensions/claude-bridge/browser-client/**
       - extensions/claude-bridge/workspace/**
       - .github/workflows/bridge-browser.yml
   push:
     branches: [main]
     paths:
+      - crates/search/**
+      - extensions/claude-bridge/extension/**
+      - extensions/claude-bridge/server/src/shared/**
+      - extensions/claude-bridge/packages/**
       - extensions/claude-bridge/webview/**
-      - extensions/claude-bridge/browser-client/**
       - extensions/claude-bridge/workspace/**
       - .github/workflows/bridge-browser.yml
   workflow_dispatch:
@@ -25,6 +31,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  workspace-image:
+    name: Packaged workspace search tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Exercise the shipped Node, ripgrep and search worker
+        run: |
+          set -euo pipefail
+          workspace=extensions/claude-bridge/workspace
+          cp "$workspace/containerignore" "$workspace/Dockerfile.dockerignore"
+          docker build --build-arg "SOURCE_REVISION=$GITHUB_SHA" -f "$workspace/Dockerfile" -t bridge-workspace:test .
+          docker run --rm --network none --entrypoint node -e WORKSPACE_CONTAINER_SMOKE=1 \
+            --mount "type=bind,source=$PWD/$workspace/acceptance/container-tools.test.mjs,target=/tmp/container-tools.test.mjs,readonly" \
+            bridge-workspace:test --test /tmp/container-tools.test.mjs
+
   browser:
     name: Bridge browser startup and lifecycle
     runs-on: ubuntu-latest
@@ -35,9 +59,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Install Podman when unavailable
         run: |
           if ! command -v podman >/dev/null; then

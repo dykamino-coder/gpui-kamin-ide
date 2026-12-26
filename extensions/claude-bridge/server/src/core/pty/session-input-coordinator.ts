@@ -1,397 +1,104 @@
-import type { PtySession } from './types'
-import { recordSkillsMaintenance } from '../sync/skills-reload-telemetry'
-import type { ReloadReason, SkillsReloadContext, SkillsReloadEvent } from '../sync/skills-reload-telemetry'
+// The input of each session, for the rest of the server. How it works:
+// ./session-input.ts.
+import type { SkillsReloadContext } from '../sync/skills-reload-telemetry'
+import type { PtySession } from '../types/pty'
+import type { PrepareSubmission } from './cli-submission-state'
+import type { InputSubmission, SubmissionWritten } from './input-transaction'
+import { closePrompt, nextPrompt } from './prompt-wait'
+import { clearConfiguredInput, holdConfiguredInput } from './session-configured-input'
+import { SessionInput } from './session-input'
+import { clearSessionInputGuard } from './session-input-guard'
+import type { Preparation } from './session-preparation'
+import type { InputSurface } from './terminal-input-screen'
 
-const INPUT_CLEAR_SETTLE_MS = 50
-const INPUT_ECHO_QUIET_MS = 80
-const INPUT_POST_ENTER_SETTLE_MS = 80
-const INPUT_HARD_MAX_MS = 2000
-const MAINTENANCE_INPUT_QUIET_MS = 300
+export { sessionInputAllowed, setSessionInputGuard } from './session-input-guard'
+export type { SessionInputContext } from './session-input-guard'
+export type { Preparation, PreparationControl, PreparationOutcome } from './session-preparation'
+export { isTerminalResponseInput } from './typed-keys'
 
-interface QueuedSubmission {
-  kind: 'user' | 'maintenance'
-  text: string
-  maintenanceKey?: string
-  maintenanceRevision?: number
-  telemetry?: SkillsReloadContext
-  queuedAt?: number
-  submitReason?: ReloadReason
+const inputs = new WeakMap<PtySession, SessionInput>()
+
+function inputOf(session: PtySession): SessionInput {
+  let input = inputs.get(session)
+  if (!input) inputs.set(session, (input = new SessionInput(session)))
+  return input
 }
 
-interface ActiveSubmission extends QueuedSubmission {
-  clearTimer: ReturnType<typeof setTimeout> | null
-  quietTimer: ReturnType<typeof setTimeout> | null
-  hardTimer: ReturnType<typeof setTimeout> | null
-  postEnterTimer: ReturnType<typeof setTimeout> | null
-  outputSubscription: { dispose(): void } | null
-  fired: boolean
+/** A native panel owns both physical input and semantic/mod submissions. */
+export function sessionInputPanelOpen(session: PtySession): boolean {
+  return !!inputs.get(session)?.composer.panelOpen
 }
 
-interface PendingMaintenance {
-  text: string
-  revision: number
-  telemetry?: SkillsReloadContext
-  queuedAt: number
-}
-
-interface SessionInputState {
-  promptReady: boolean
-  promptObserved: boolean
-  rawInputDirty: boolean
-  rawPasteMode: boolean
-  rawEscape: string
-  rawControlString: boolean
-  lastRawInputAt: number
-  queue: QueuedSubmission[]
-  active: ActiveSubmission | null
-  bufferedRawInput: string[]
-  pendingMaintenance: Map<string, PendingMaintenance>
-  maintenanceRevision: number
-  maintenanceTimer: ReturnType<typeof setTimeout> | null
-}
-
-const sessionInputStates = new WeakMap<PtySession, SessionInputState>()
-
-function inputState(session: PtySession): SessionInputState {
-  let state = sessionInputStates.get(session)
-  if (!state) {
-    state = {
-      promptReady: false,
-      promptObserved: false,
-      rawInputDirty: false,
-      rawPasteMode: false,
-      rawEscape: '',
-      rawControlString: false,
-      lastRawInputAt: 0,
-      queue: [],
-      active: null,
-      bufferedRawInput: [],
-      pendingMaintenance: new Map(),
-      maintenanceRevision: 0,
-      maintenanceTimer: null,
-    }
-    sessionInputStates.set(session, state)
-  }
-  return state
-}
-
-function cancelMaintenanceTimer(state: SessionInputState): void {
-  if (!state.maintenanceTimer) return
-  clearTimeout(state.maintenanceTimer)
-  state.maintenanceTimer = null
-}
-
-function canRunMaintenance(session: PtySession, state: SessionInputState): boolean {
-  return (
-    session.state === 'running' &&
-    !session.detachedAt &&
-    state.promptReady &&
-    !state.rawInputDirty &&
-    !state.active &&
-    state.queue.length === 0 &&
-    state.pendingMaintenance.size > 0
-  )
-}
-
-function schedulePendingMaintenance(
-  session: PtySession,
-  state = inputState(session),
-  reason: ReloadReason = 'sync-ready',
-): void {
-  if (!canRunMaintenance(session, state)) {
-    cancelMaintenanceTimer(state)
-    return
-  }
-  if (state.maintenanceTimer) return
-
-  // Older clients send raw Ctrl+U immediately before session:submitText. Keep
-  // this short reservation window so maintenance cannot take that prompt.
-  const delay = Math.max(0, state.lastRawInputAt + MAINTENANCE_INPUT_QUIET_MS - Date.now())
-  state.maintenanceTimer = setTimeout(() => {
-    state.maintenanceTimer = null
-    if (!canRunMaintenance(session, state)) return
-    const first = state.pendingMaintenance.entries().next().value as [string, PendingMaintenance] | undefined
-    if (!first) return
-    const [maintenanceKey, pending] = first
-    startSubmission(session, state, {
-      kind: 'maintenance',
-      text: pending.text,
-      maintenanceKey,
-      maintenanceRevision: pending.revision,
-      telemetry: pending.telemetry,
-      queuedAt: pending.queuedAt,
-      submitReason: reason,
-    })
-  }, delay)
-}
-
-/** Replies and focus reports contain no composer edits. Incomplete frames stay conservative. */
-export function isTerminalResponseInput(data: string): boolean {
-  return data.length > 0 && /^(?:\x1b\[(?:[IO]|[?>]?[\d;]*c|[\d;]+R)|\x1b\]7501;\?(?:\x07|\x1b\\))+$/.test(data)
-}
-
-function updateRawInputState(state: SessionInputState, data: string): void {
-  for (const ch of data) {
-    if (state.rawControlString) {
-      if (ch === '\x07' || (state.rawEscape === '\x1b' && ch === '\\')) {
-        state.rawControlString = false
-        state.rawEscape = ''
-      } else state.rawEscape = ch === '\x1b' ? ch : ''
-      continue
-    }
-    if (state.rawEscape) {
-      state.rawEscape += ch
-      if (state.rawEscape === '\x1b]') {
-        state.rawControlString = true
-        state.rawEscape = ''
-      } else if (state.rawEscape === '\x1b[' || state.rawEscape === '\x1bO') {
-        continue
-      } else if (state.rawEscape.startsWith('\x1b[') && ch >= '@' && ch <= '~') {
-        const sequence = state.rawEscape
-        state.rawEscape = ''
-        if (sequence === '\x1b[200~') state.rawPasteMode = true
-        else if (sequence === '\x1b[201~') state.rawPasteMode = false
-        // Up/history can restore text whose length the server cannot observe.
-        else if (sequence === '\x1b[A' || state.rawPasteMode) state.rawInputDirty = true
-      } else if (state.rawEscape.startsWith('\x1bO') && state.rawEscape.length === 3) {
-        if (ch === 'A' || state.rawPasteMode) state.rawInputDirty = true
-        state.rawEscape = ''
-      } else if (!state.rawEscape.startsWith('\x1b[') || state.rawEscape.length > 64) {
-        if (ch >= ' ' && ch !== '\x7f') state.rawInputDirty = true
-        state.rawEscape = ''
-      }
-      continue
-    }
-    if (ch === '\x1b') {
-      state.rawEscape = ch
-      continue
-    }
-    if (state.rawPasteMode) {
-      state.rawInputDirty = true
-      continue
-    }
-    if (ch === '\x15' || ch === '\x03') {
-      state.rawInputDirty = false
-      continue
-    }
-    if (ch === '\r' || ch === '\n') {
-      state.rawInputDirty = false
-      state.promptReady = false
-      continue
-    }
-    // Backspace stays conservative because the server cannot count graphemes.
-    if (ch >= ' ' && ch !== '\x7f') state.rawInputDirty = true
-  }
-}
-
-function writeRawNow(session: PtySession, state: SessionInputState, data: string): void {
-  if (session.state !== 'running') return
-  cancelMaintenanceTimer(state)
-  session.pty.write(data)
-  state.lastRawInputAt = Date.now()
-  updateRawInputState(state, data)
-  schedulePendingMaintenance(session, state, 'raw-input-cleared')
-}
-
-function disposeActiveTimers(active: ActiveSubmission): void {
-  if (active.clearTimer) clearTimeout(active.clearTimer)
-  if (active.quietTimer) clearTimeout(active.quietTimer)
-  if (active.hardTimer) clearTimeout(active.hardTimer)
-  if (active.postEnterTimer) clearTimeout(active.postEnterTimer)
-  try {
-    active.outputSubscription?.dispose()
-  } catch {
-    /* noop */
-  }
-  active.clearTimer = null
-  active.quietTimer = null
-  active.hardTimer = null
-  active.postEnterTimer = null
-  active.outputSubscription = null
-}
-
-function finishSubmission(
-  session: PtySession,
-  state: SessionInputState,
-  active: ActiveSubmission,
-  submitted: boolean,
-): void {
-  if (state.active !== active) return
-  disposeActiveTimers(active)
-  state.active = null
-
-  if (submitted && active.kind === 'maintenance' && active.maintenanceKey) {
-    const pending = state.pendingMaintenance.get(active.maintenanceKey)
-    // Only acknowledge the revision that actually reached Enter. A newer sync
-    // may have arrived while the previous reload was being rendered.
-    if (pending?.revision === active.maintenanceRevision) {
-      state.pendingMaintenance.delete(active.maintenanceKey)
-    }
-  }
-
-  const buffered = state.bufferedRawInput.splice(0)
-  for (const data of buffered) writeRawNow(session, state, data)
-
-  const next = state.queue.shift()
-  if (next && session.state === 'running') startSubmission(session, state, next)
-  else schedulePendingMaintenance(session, state, 'queue-drained')
-}
-
-function startSubmission(session: PtySession, state: SessionInputState, queued: QueuedSubmission): void {
-  if (session.state !== 'running') return
-  cancelMaintenanceTimer(state)
-
-  const active: ActiveSubmission = {
-    ...queued,
-    clearTimer: null,
-    quietTimer: null,
-    hardTimer: null,
-    postEnterTimer: null,
-    outputSubscription: null,
-    fired: false,
-  }
-  state.active = active
-  state.rawInputDirty = false
-  if (active.kind === 'maintenance') {
-    recordSkillsMaintenance(active.telemetry, session.id, 'started', active.maintenanceRevision!, active.queuedAt!, {
-      reason: active.submitReason,
-    })
-  }
-
-  // Clear, paste and Enter are coordinator-owned. No raw or programmatic input
-  // can interleave while this transaction is active.
-  try {
-    session.pty.write('\x15')
-  } catch {
-    finishSubmission(session, state, active, false)
-    return
-  }
-
-  active.clearTimer = setTimeout(() => {
-    active.clearTimer = null
-    if (state.active !== active || session.state !== 'running') {
-      finishSubmission(session, state, active, false)
-      return
-    }
-
-    const body = queued.text.replace(/\r\n?/g, '\n')
-    const fireEnter = () => {
-      if (active.fired || state.active !== active) return
-      active.fired = true
-      disposeActiveTimers(active)
-      let submitted = false
-      if (session.state === 'running') {
-        try {
-          session.pty.write('\r')
-          state.promptReady = false
-          submitted = true
-          if (active.kind === 'maintenance') {
-            recordSkillsMaintenance(
-              active.telemetry,
-              session.id,
-              'enter-written',
-              active.maintenanceRevision!,
-              active.queuedAt!,
-              { reason: active.submitReason },
-            )
-          }
-        } catch {
-          /* PTY exited between state check and write */
-        }
-      }
-      if (!submitted) finishSubmission(session, state, active, false)
-      else {
-        // Starting another Ctrl+U in the same tick can clear the command before
-        // Ink consumes Enter, so retain the transaction for one short settle.
-        active.postEnterTimer = setTimeout(
-          () => finishSubmission(session, state, active, true),
-          INPUT_POST_ENTER_SETTLE_MS,
-        )
-      }
-    }
-
-    active.outputSubscription = session.pty.onData(() => {
-      if (active.fired || state.active !== active) return
-      if (active.quietTimer) clearTimeout(active.quietTimer)
-      active.quietTimer = setTimeout(fireEnter, INPUT_ECHO_QUIET_MS)
-    })
-    active.hardTimer = setTimeout(fireEnter, INPUT_HARD_MAX_MS)
-    try {
-      session.pty.write(`\x1b[200~${body}\x1b[201~`)
-    } catch {
-      finishSubmission(session, state, active, false)
-    }
-  }, INPUT_CLEAR_SETTLE_MS)
-}
-
-function cancelActiveSubmission(state: SessionInputState): void {
-  const active = state.active
-  if (active) disposeActiveTimers(active)
-  state.active = null
-  state.queue = []
-  state.bufferedRawInput = []
-}
-
-export function writeCoordinatedInput(session: PtySession, data: string): void {
-  if (session.state !== 'running') return
-  const state = inputState(session)
-  if (data.includes('\x03')) {
-    cancelActiveSubmission(state)
-    writeRawNow(session, state, data)
-  } else if (state.active) {
-    state.bufferedRawInput.push(data)
-  } else {
-    writeRawNow(session, state, data)
-  }
-}
-
-export function submitCoordinatedText(session: PtySession, text: string): void {
-  if (session.state !== 'running') return
-  const state = inputState(session)
-  cancelMaintenanceTimer(state)
-  const queued: QueuedSubmission = { kind: 'user', text }
-  // A running PTY is not necessarily a CLI that can consume bracketed paste.
-  // After its first prompt, retain native mid-turn queuing even while busy.
-  if (!state.promptObserved || state.active) state.queue.push(queued)
-  else startSubmission(session, state, queued)
+/** What the CLI's screen shows of its input now. */
+export function reconcileSessionInputSurface(session: PtySession, surface: InputSurface): void {
+  inputOf(session).show(surface)
 }
 
 export function setSessionPromptReady(session: PtySession, promptReady: boolean): void {
-  const state = inputState(session)
-  state.promptReady = promptReady
-  if (promptReady) {
-    state.promptObserved = true
-    if (!state.active) {
-      const queued = state.queue.shift()
-      if (queued) startSubmission(session, state, queued)
-    }
-    for (const ready of readyWaiters.get(session)?.splice(0) ?? []) ready()
-  }
-  schedulePendingMaintenance(session, state, 'prompt-ready')
+  inputOf(session).setPromptReady(promptReady)
 }
 
-const readyWaiters = new WeakMap<PtySession, Array<() => void>>()
+export function notifySessionAttachmentChanged(session: PtySession): void {
+  inputOf(session).maintenance.schedule('reattach')
+}
 
 /** Resolves once the CLI shows its prompt (SessionStart/Stop hook, CLI mod),
  *  or after `timeoutMs`. Input typed into a CLI that has not started yet can
  *  lose its bracketed-paste markers, and a multi-line message then arrives as
  *  one submission per line. */
 export function whenPromptReady(session: PtySession, timeoutMs: number): Promise<void> {
-  if (inputState(session).promptReady) return Promise.resolve()
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs)
-    timer.unref?.()
-    let waiters = readyWaiters.get(session)
-    if (!waiters) readyWaiters.set(session, (waiters = []))
-    waiters.push(() => {
-      clearTimeout(timer)
-      resolve()
-    })
-  })
+  return inputOf(session).promptReady ? Promise.resolve() : nextPrompt(session, timeoutMs)
 }
 
-export function notifySessionAttachmentChanged(session: PtySession): void {
-  schedulePendingMaintenance(session, inputState(session), 'reattach')
+/** The reason typed input would be refused now, before anything sees it. */
+export function rawInputRefusal(session: PtySession, data: string): string | undefined {
+  const input = inputs.get(session)
+  return input ? input.refusal(data) : holdConfiguredInput(session, data, false)?.refusal
+}
+
+/** Returns the reason when typed input is refused: keys held while a message
+ *  is being typed reserve their bytes in the session's input budget. */
+export function writeCoordinatedInput(session: PtySession, data: string): string | undefined {
+  return session.state === 'running' ? inputOf(session).type(data) : undefined
+}
+
+export function submitCoordinatedText(
+  session: PtySession,
+  text: string,
+  written?: SubmissionWritten,
+  prepare?: PrepareSubmission,
+  guard?: () => boolean,
+  submitKey?: string,
+): void {
+  submitWithdrawableText(session, { text, written, prepare, guard, submitKey })
+}
+
+/** The returned function takes the text back as long as Enter was not pressed. */
+export function submitWithdrawableText(session: PtySession, submission: InputSubmission): () => boolean {
+  if (session.state !== 'running') {
+    submission.written?.(false)
+    return () => false
+  }
+  const input = inputOf(session)
+  input.submit(submission)
+  return () => input.withdraw(submission)
+}
+
+/**
+ * Work a CLI driver does at the CLI's first prompt before any message reaches
+ * it. It holds the input like a submission does: messages queue, typed keys are
+ * buffered, and both follow once `run` settles (PreparationOutcome). Teardown
+ * aborts `ended`: `run` checks it before each of its own writes to the PTY (they
+ * are not user input) and stops. Ctrl+C aborts `cancelled` and drops what was
+ * held; `run` then restores the CLI's prompt before it settles.
+ */
+export function prepareAtFirstPrompt(session: PtySession, run: Preparation): void {
+  inputOf(session).prepare(run)
+}
+
+/** One notification for the current startup command. */
+export function notifyAfterPreparation(session: PtySession, ready: () => void): void {
+  inputOf(session).afterPreparation(ready)
 }
 
 export function requestMaintenanceSubmission(
@@ -400,66 +107,23 @@ export function requestMaintenanceSubmission(
   text: string,
   telemetry?: SkillsReloadContext,
   overlayRefreshed?: boolean,
+  beforeSubmit?: () => boolean | void,
+  dispose?: () => void,
+  submitted?: () => void,
 ): void {
-  const state = inputState(session)
-  state.maintenanceRevision++
-  const queuedAt = Date.now()
-  const coalesced = state.pendingMaintenance.has(key)
-  // Only the fixed skills maintenance key participates in this diagnostic lane.
-  const context = key === 'reload-skills' ? telemetry : undefined
-  state.pendingMaintenance.set(key, { text, revision: state.maintenanceRevision, telemetry: context, queuedAt })
-  const blockedBy: SkillsReloadEvent['blockedBy'] =
-    session.state !== 'running'
-      ? 'not-running'
-      : session.detachedAt
-        ? 'detached'
-        : !state.promptReady
-          ? 'prompt-not-ready'
-          : state.rawInputDirty
-            ? 'raw-input'
-            : state.active
-              ? 'submission-active'
-              : state.queue.length
-                ? 'user-queue'
-                : state.lastRawInputAt + MAINTENANCE_INPUT_QUIET_MS > queuedAt
-                  ? 'input-quiet'
-                  : 'ready'
-  recordSkillsMaintenance(context, session.id, 'queued', state.maintenanceRevision, queuedAt, {
-    blockedBy,
-    coalesced,
-    overlayRefreshed,
-  })
-  schedulePendingMaintenance(session, state)
+  const request = { text, telemetry, overlayRefreshed, beforeSubmit, dispose, submitted }
+  inputOf(session).maintenance.request(key, request)
 }
 
-export function getSessionInputSnapshot(session: PtySession): {
-  promptReady: boolean
-  promptObserved: boolean
-  rawInputDirty: boolean
-  activeKind: 'user' | 'maintenance' | null
-  queuedSubmissions: number
-  pendingMaintenance: string[]
-} {
-  const state = inputState(session)
-  return {
-    promptReady: state.promptReady,
-    promptObserved: state.promptObserved,
-    rawInputDirty: state.rawInputDirty,
-    activeKind: state.active?.kind ?? null,
-    queuedSubmissions: state.queue.length,
-    pendingMaintenance: [...state.pendingMaintenance.keys()],
-  }
+export function getSessionInputSnapshot(session: PtySession): ReturnType<SessionInput['snapshot']> {
+  return inputOf(session).snapshot()
 }
 
 export function clearSessionInputState(session: PtySession): void {
-  const state = sessionInputStates.get(session)
-  if (!state) return
-  cancelMaintenanceTimer(state)
-  if (state.active) disposeActiveTimers(state.active)
-  for (const pending of state.pendingMaintenance.values()) {
-    recordSkillsMaintenance(pending.telemetry, session.id, 'cancelled', pending.revision, pending.queuedAt, {
-      reason: 'teardown',
-    })
-  }
-  sessionInputStates.delete(session)
+  clearConfiguredInput(session)
+  closePrompt(session)
+  clearSessionInputGuard(session)
+  const input = inputs.get(session)
+  inputs.delete(session)
+  input?.clear()
 }

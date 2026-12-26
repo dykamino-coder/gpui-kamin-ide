@@ -23,6 +23,9 @@ import { warnLog } from '../../logging'
 //    сразу — вложенный вызов не может заблокировать сам себя.
 
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { registeredTimers } from '../../utils/registered-timers'
+
+const { clearInterval, clearTimeout, setInterval, setTimeout } = registeredTimers('core.stats.database.write-lock')
 
 export class WriteQueueFullError extends Error {
   constructor(limit: number) {
@@ -66,32 +69,27 @@ interface Job {
   interrupted?: boolean
 }
 
-const limits = {
-  maxPending: Number(process.env.OCB_STATS_WRITE_MAX_PENDING) || 512,
-  waitTimeoutMs: Number(process.env.OCB_STATS_WRITE_WAIT_MS) || 120_000,
-  headTimeoutMs: Number(process.env.OCB_STATS_WRITE_HEAD_MS) || 120_000,
-}
+const maxPending = (): number => Number(process.env.OCB_STATS_WRITE_MAX_PENDING) || 512
+const waitMs = (): number => Number(process.env.OCB_STATS_WRITE_WAIT_MS) || 120_000
+const headMs = (): number => Number(process.env.OCB_STATS_WRITE_HEAD_MS) || 120_000
 
 const owner = new AsyncLocalStorage<Job>()
 const queue: Job[] = []
 let head: Job | null = null
 let headWatch: ReturnType<typeof setInterval> | null = null
 
-/** Test/ops hook: adjust the queue limits. */
-export function configureStatsWriteQueue(next: Partial<typeof limits>): void {
-  Object.assign(limits, next)
-}
-
 /** True inside a running write job (its calls need no new turn). */
 export function insideStatsWrite(): boolean {
-  return owner.getStore() !== undefined
+  // A timer or detached continuation can inherit the context of a job that
+  // has already relinquished the writer. It must queue behind the current one.
+  return head !== null && owner.getStore() === head
 }
 
 /** Record the native connection a write call runs on, so a stuck head can be
  *  interrupted. Returns a release function. */
 export function trackWriteCall(conn: Interruptible): () => void {
   const job = owner.getStore()
-  if (!job) return () => {}
+  if (!job || job !== head) return () => {}
   job.activeConn = conn
   return () => {
     if (job.activeConn === conn) job.activeConn = null
@@ -100,10 +98,10 @@ export function trackWriteCall(conn: Interruptible): () => void {
 
 /** Выполнить пишущую операцию строго после всех ранее поставленных. */
 export function withStatsWrite<T>(fn: () => Promise<T>, opts: WriteOptions = {}): Promise<T> {
-  if (owner.getStore()) return fn()
+  if (insideStatsWrite()) return fn()
   if (opts.signal?.aborted) return Promise.reject(opts.signal.reason ?? new Error('aborted'))
-  if (queue.length + (head ? 1 : 0) >= limits.maxPending) {
-    return Promise.reject(new WriteQueueFullError(limits.maxPending))
+  if (queue.length + (head ? 1 : 0) >= maxPending()) {
+    return Promise.reject(new WriteQueueFullError(maxPending()))
   }
   return new Promise<T>((resolve, reject) => {
     const job: Job = {
@@ -114,7 +112,7 @@ export function withStatsWrite<T>(fn: () => Promise<T>, opts: WriteOptions = {})
       label: opts.label ?? 'write',
       signal: opts.signal,
     }
-    const wait = opts.waitTimeoutMs ?? limits.waitTimeoutMs
+    const wait = opts.waitTimeoutMs ?? waitMs()
     const drop = (err: unknown): void => {
       const i = queue.indexOf(job)
       if (i === -1) return // already running or done
@@ -170,7 +168,7 @@ function ensureWatch(): void {
       return
     }
     const age = Date.now() - (head.startedAt ?? Date.now())
-    if (age > limits.headTimeoutMs && !head.interrupted && head.activeConn) {
+    if (age > headMs() && !head.interrupted && head.activeConn) {
       // Ask DuckDB to cancel the running statement; the job then fails on its
       // own and only then releases the turn.
       head.interrupted = true

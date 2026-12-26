@@ -1,15 +1,21 @@
 // Reuse possession of the upstream Bridge token; keep browser sessions opaque.
+import { BridgeHttp } from '@kamin/bridge-client/http'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs'
 import { privateRead, privateWrite } from './credentials.js'
 
 export const SESSION_COOKIE = 'kamin_workspace'
 
+/** Sign-in cannot be checked now: nobody is signed in or out by it. The boundary
+ * answers 503, and a page that is open connects again by itself. */
+export class AuthUnavailable extends Error { override readonly name = 'AuthUnavailable' }
+
 /** The sign-in contract of the workspace HTTP/WebSocket boundary. The server
  * calls only these members. Cookie values are opaque to the server but must
  * satisfy readSessionCookie(); createSessionCookie() mints one. `validate` is
  * called for every API request, every upgrade and periodically for open sockets,
- * so revocation closes existing connections. */
+ * so revocation closes existing connections. All but `logout` and `cookieHeader`
+ * may throw AuthUnavailable. */
 export interface WorkspaceAuthPolicy {
   /** `candidate` is the `token` field of the POST /auth/login JSON body. Returns a new cookie value or null. */
   login(candidate: unknown): Promise<string | null>
@@ -29,6 +35,9 @@ export function sessionCookieHeader(cookie: string, options: { secure: boolean; 
 }
 
 export interface TokenIdentity { id: string }
+/** The token's identity, or null when the server refuses the token (revoked,
+ * unknown, auth disabled). Throws when the server cannot answer (unreachable,
+ * timeout, server error): that is not a revocation. */
 export type ResolveToken = (token: string) => Promise<TokenIdentity | null>
 interface Session { identity: string; expiresAt: number }
 export interface PersistentAuth { secret: string; file: string }
@@ -39,23 +48,9 @@ export function serverTokenResolver(serverUrl: string): ResolveToken {
     throw new Error('Invalid Bridge server URL')
   }
   base.protocol = base.protocol === 'wss:' || base.protocol === 'https:' ? 'https:' : 'http:'
-  base.pathname = '/api/dashboard/tokens/resolve'
-  base.search = ''
-  base.hash = ''
-  return async token => {
-    try {
-      const response = await fetch(base, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-      })
-      if (!response.ok) return null
-      const result = await response.json() as { id?: unknown }
-      return typeof result.id === 'string' && result.id ? { id: result.id } : null
-    } catch { return null }
-  }
+  const http = new BridgeHttp(base.origin, undefined, { timeoutMs: 5000 })
+  // A refusal is null; no answer or a server failure throws (not a revocation).
+  return token => http.resolveToken(token)
 }
 
 /** Built-in policy: possession of the workspace's own Bridge token. */
@@ -91,7 +86,7 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
   }
   private save(): void { if (this.persistent) privateWrite(this.persistent.file, [...this.sessions]) }
   private async resolveIdentity(): Promise<TokenIdentity | null> {
-    try { return await this.resolve(this.token) } catch { return null }
+    try { return await this.resolve(this.token) } catch { throw new AuthUnavailable('The KBridge server does not answer') }
   }
   private prune(): void {
     for (const [key, value] of this.sessions) {
@@ -122,6 +117,7 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
     const key = cookie ? this.key(cookie) : ''
     const session = this.sessions.get(key)
     if (!session) return false
+    // An outage throws and keeps the session; only a refusal ends it.
     const identity = await this.resolveIdentity()
     // Logout/expiry can occur while the upstream request is outstanding.
     if (!identity || identity.id !== session.identity || session.expiresAt <= this.now() ||

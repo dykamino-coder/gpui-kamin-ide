@@ -3,7 +3,7 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::TermEvent;
+use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use gpui::{Context, px};
 
@@ -12,9 +12,14 @@ use crate::root::RootView;
 impl RootView {
     /// Терминал: профили, ввод, скролл, меню профилей, закрытие вкладок.
     pub(crate) fn apply_terminal(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
-            ShellEvent::Term(TermEvent::TermWakeup) => {} // cx.notify делает насос — грид перерисуется
+            // Кадр заказывает насос (`frame_need`).
+            ShellEvent::Term(TermEvent::TermWakeup) => self.term_find_recount(cx),
+            ShellEvent::Term(TermEvent::TermExited { id, code }) => self.terminal_exited(id, code),
+            ShellEvent::Term(TermEvent::TermRestart) => self.restart_terminal(),
+            ShellEvent::Term(TermEvent::TermClipboard(text)) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            }
             ShellEvent::Term(TermEvent::TermProfilesChanged) => {}
             ShellEvent::Term(TermEvent::TermEnsureShell) => {
                 self.term.spawn_pending = false;
@@ -58,26 +63,57 @@ impl RootView {
             }
             ShellEvent::Term(TermEvent::TermScroll(n)) => {
                 if let Some(t) = self.term.terminals.get_mut(self.term.term_active) {
-                    t.scroll(n);
+                    t.scroll(alacritty_terminal::grid::Scroll::Delta(n));
                 }
             }
             ShellEvent::Term(TermEvent::TermSelect(i)) if i < self.term.terminals.len() => {
                 self.term.term_active = i;
+                self.term_find_recount(cx);
             }
             ShellEvent::Term(TermEvent::TermClose(i)) => {
-                if i < self.term.terminals.len() {
-                    self.term.terminals[i].kill();
-                    self.term.terminals.remove(i);
-                    if self.term.term_active >= self.term.terminals.len() {
-                        self.term.term_active = self.term.terminals.len().saturating_sub(1);
-                    }
-                }
+                self.close_terminal(i);
             }
             ShellEvent::Term(TermEvent::ToggleTermMenu) => {
-                self.term.term_menu_open = !self.term.term_menu_open
+                self.term.term_menu_open = self.toggles_open("term_menu")
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
+        }
+    }
+
+    fn close_terminal(&mut self, i: usize) {
+        if i >= self.term.terminals.len() {
+            return;
+        }
+        self.term.terminals.remove(i).kill();
+        // Таб левее активного: активным остаётся тот же терминал.
+        if i < self.term.term_active || self.term.term_active >= self.term.terminals.len() {
+            self.term.term_active = self.term.term_active.saturating_sub(1);
+        }
+    }
+
+    /// `exit` закрывает таб. Ошибка и шелл, умерший сразу, остаются на экране:
+    /// иначе причина исчезла бы вместе с табом.
+    fn terminal_exited(&mut self, id: u64, code: u32) {
+        const TOO_SOON: std::time::Duration = std::time::Duration::from_secs(2);
+        let Some(i) = self.term.terminals.iter().position(|t| t.id == id) else {
+            return;
+        };
+        let term = &mut self.term.terminals[i];
+        term.exit = Some(code);
+        if code == 0 && term.started.elapsed() > TOO_SOON {
+            self.close_terminal(i);
+        }
+    }
+
+    pub(crate) fn restart_terminal(&mut self) {
+        let i = self.term.term_active;
+        let Some(old) = self.term.terminals.get(i).filter(|t| t.exit.is_some()) else {
+            return;
+        };
+        match crate::term::TermSession::spawn(&old.profile, old.cwd.as_deref(), self.tx.clone()) {
+            Ok(term) => self.term.terminals[i] = term,
+            Err(e) => self.push_syslog("error", "terminal", &format!("spawn failed: {e}")),
         }
     }
 }

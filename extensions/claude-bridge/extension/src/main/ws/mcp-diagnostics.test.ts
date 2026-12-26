@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mcpDiagnostic } from './mcp-diagnostics'
+import { mcpDiagnostic } from '@kamin/bridge-client/node'
 
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
 

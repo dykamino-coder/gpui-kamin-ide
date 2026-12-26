@@ -34,6 +34,7 @@ impl Scene {
         let chain = primitive.content_mask().bounds.intersect(&clip);
         let own = Bounds { origin: mark.own.origin + shift, size: mark.own.size }.intersect(&clip);
         primitive.content_mask_mut().bounds = own;
+        // Its curve node moved with it (`record::geometry`).
         let outer = (self.scroll.open.replace((mark.node, chain)), self.scroll.pivot.take());
         self.scroll.pivot = pivot;
         self.insert_image_primitive(primitive, images);
@@ -43,7 +44,8 @@ impl Scene {
     /// The landing map of a segment copy of this draft, moved by `offset`
     /// and clipped by `clip`, when the draft holds marks to follow.
     pub(super) fn segment_mapping(&self, offset: Point<ScaledPixels>, clip: Bounds<ScaledPixels>) -> Option<Box<Carry>> {
-        (!self.scroll.marks.is_empty()).then(|| Carry::mapping(self.paint_operations.len(), offset, Some(clip)))
+        (self.scroll.has_nodes || !self.scroll.marks.is_empty() || !self.scroll.relayed.is_empty())
+            .then(|| Carry::mapping(self.paint_operations.len(), offset, Some(clip)))
     }
 
     /// Relay the draft's nodes through the segment copy `output` made (`map`).

@@ -1,9 +1,8 @@
 //! Вклады расширений в статус-бар: разметка и rich-текст.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use crate::probe::registry::probe_area;
+use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -60,7 +59,7 @@ fn rich_text(
             let name = &after[2..end];
             if let Some(glyph) = crate::ui::codicon_map::codicon_by_name(name) {
                 // `.item:hover { color: text-primary }` наследуется и
-                // глифом-codicon (ревью ц.23)
+                // глифом-codicon
                 out.push(
                     codicon(glyph, 12.0)
                         .text_color(base)
@@ -88,7 +87,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
     // `prominentForeground`; всё остальное — несуществующая переменная, то
     // есть невалидный `color`, и элемент остаётся `--text-muted`.
     // Раньше мы красили любой id палитрой (`deco_color` с фолбэком
-    // accent-blue) — там, где оригинал показывает muted, был синий (ревью ц.13).
+    // accent-blue) — там, где оригинал показывает muted, был синий.
     let fg = it
         .color
         .as_deref()
@@ -97,23 +96,23 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
                 rgba(p.bg_primary)
             } else {
                 // `style={{ color }}` пропускает любую CSS-строку: hex,
-                // `rgb()`, именованные (ревью ц.17)
+                // `rgb()`, именованные
                 crate::colors::parse_css_color(c, rgba(p.text_muted))
             }
         })
         .unwrap_or(rgba(p.text_muted));
     // `.item:hover { background: bg-surface 60%; color: text-primary }` —
     // ровно как у встроенных элементов ниже. Две копии логики разошлись:
-    // здесь стояло `text-primary 8%` и цвет текста не поднимался (ревью ц.7).
+    // здесь стояло `text-primary 8%` и цвет текста не поднимался.
     let hover_bg = tint(rgba(p.bg_surface), 0.6);
     let hover_fg = rgba(p.text_primary);
-    // .item: padding 0 8, radius-xs (ревью ц.1: был r-sm + py1)
+    // .item: padding 0 8, radius-xs (был r-sm + py1)
     let group = SharedString::from(format!("sbi-g-{}", it.id));
     let mut el = div()
         .id(SharedString::from(format!("sbi-{}", it.id)))
         .group(group.clone())
         // Свой регион досье 118: раньше и оно, и 116/119/120 указывали на
-        // общий `status-bar`, то есть на кроп всей полосы (ревью ц.26)
+        // общий `status-bar`, то есть на кроп всей полосы
         .relative()
         .child(probe_area("status-item-contributed"))
         .flex()
@@ -125,7 +124,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
         .children(rich_text(&it.text, fg, &group, hover_fg));
     // Тултип — только у КЛИКАБЕЛЬНОГО элемента: некликабельный в оригинале
     // это `<button disabled>`, он гасит pointer-события, и `data-tooltip`
-    // не показывается (ревью ц.13)
+    // не показывается
     if let (Some(tip), true) = (&it.tooltip, it.command.is_some()) {
         el = el.tooltip(crate::ui::tooltip::tooltip(tip.clone()));
     }
@@ -133,13 +132,9 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
         el = el
             .cursor_pointer()
             .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let cmd = cmd.clone();
-                std::thread::spawn(move || {
-                    if let Some(c) = crate::host_link::client() {
-                        let _ = c.request("kamin:command:execute", vec![serde_json::json!(cmd)]);
-                    }
-                });
+                crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);
             });
     }
     // Кликабельный элемент — таб-стоп (`:focus-visible`)

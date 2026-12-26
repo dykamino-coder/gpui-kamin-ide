@@ -16,6 +16,25 @@ export function viewportUnfilled(scrollHeight: number, clientHeight: number, nea
   return scrollHeight - clientHeight <= nearTopPx
 }
 
+/** Fewer than two screens are drawn above the reader. A page of history can fold
+ *  into a few lines, so the next one is asked for until this much is there. */
+export function shortAbove(scrollTop: number, clientHeight: number): boolean {
+  return clientHeight > 0 && scrollTop < 2 * clientHeight
+}
+
+/** What an older page that added no rows means. `unavailable`: the host could
+ *  not serve it (offline and not held locally, or unreadable) — ask again
+ *  later, the history has not ended. Otherwise a cursor that moved back keeps
+ *  walking, and one that did not is the start. */
+export function olderPageOutcome(
+  page: { records: unknown[]; nextPos?: number; unavailable?: boolean },
+  before: number,
+): 'retry' | 'continue' | 'start' {
+  if (page.unavailable) return 'retry'
+  if (page.nextPos === undefined || page.nextPos <= 0 || page.nextPos >= before) return 'start'
+  return 'continue'
+}
+
 /** An older page that lands while the reader is at the bottom is normally stale:
  *  they scrolled back down while it was in flight. A page requested to FILL the
  *  viewport is the opposite case — an unfilled window is always "at the bottom"

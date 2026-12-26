@@ -7,30 +7,59 @@
 //! failed, the `Rc` was never released and the shutdown drain waited forever
 //! (INC-2026-0122). The window therefore revokes in `WM_DESTROY`, once.
 
+mod files;
+
 use std::cell::Cell;
 
 use anyhow::{Context as _, Result};
 use gpui_util::ResultExt;
 use windows::Win32::{
     Foundation::HWND,
-    System::Ole::{IDropTarget, RegisterDragDrop, RevokeDragDrop},
+    System::{
+        Com::IDataObject,
+        Ole::{
+            DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, RegisterDragDrop,
+            RevokeDragDrop,
+        },
+    },
 };
 
 /// Whether this window's drop target is registered with OLE.
 #[derive(Default)]
-pub(crate) struct DropTarget(Cell<bool>);
+pub(crate) struct DropTarget {
+    registered: Cell<bool>,
+    has_files: Cell<bool>,
+}
 
 impl DropTarget {
+    pub(super) fn enter(&self, data: &IDataObject) -> Option<gpui::ExternalPaths> {
+        let paths = files::read(data);
+        self.has_files.set(paths.is_some());
+        paths
+    }
+
+    pub(super) fn effect(&self) -> DROPEFFECT {
+        if self.has_files.get() {
+            DROPEFFECT_COPY
+        } else {
+            DROPEFFECT_NONE
+        }
+    }
+
+    pub(super) fn finish(&self) -> bool {
+        self.has_files.take()
+    }
+
     /// Registers `target` for `hwnd`; OLE holds it until [`Self::revoke`].
     pub(crate) fn register(&self, hwnd: HWND, target: &IDropTarget) -> Result<()> {
         unsafe { RegisterDragDrop(hwnd, target) }.context("unable to register drag-drop event")?;
-        self.0.set(true);
+        self.registered.set(true);
         Ok(())
     }
 
     /// Releases the target. Must run while `hwnd` is alive; later calls do nothing.
     pub(crate) fn revoke(&self, hwnd: HWND) {
-        if self.0.replace(false) {
+        if self.registered.replace(false) {
             unsafe { RevokeDragDrop(hwnd) }.log_err();
         }
     }

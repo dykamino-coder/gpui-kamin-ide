@@ -1,5 +1,9 @@
+import { encodeRecording } from '@kamin/bridge-ui/voice-recording'
+import { VOICE_DURATION_MS } from '@kamin/bridge-contracts/voice'
 import { useState, useCallback, useRef, useEffect } from 'preact/hooks'
 import { useBridge } from './useBridge'
+import { captureDraftOwner, draftOperations, startDraftOperation, type DraftOperation } from '../lib/draft-owner'
+import { ownErrors } from '../lib/own-errors'
 
 type VoiceState = 'idle' | 'countdown' | 'recording' | 'processing'
 
@@ -13,8 +17,6 @@ export interface VoiceInputHandlers {
   toggle: () => void
   setVisible: (v: boolean) => void
 }
-
-const MAX_RECORDING_MINUTES = 5
 
 function getSupportedMimeType(): string {
   const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
@@ -35,91 +37,29 @@ function sanitize(text: string): string {
   return cleaned.trim()
 }
 
-export function useVoiceInput(
-  onTextReady: (text: string) => void,
-): [VoiceInputState, VoiceInputHandlers] {
+export function useVoiceInput(): [VoiceInputState, VoiceInputHandlers] {
   const bridge = useBridge()
   const [voiceState, setVoiceState] = useState<VoiceState>('idle')
-  const [countdownDigit, setCountdownDigit] = useState(3)
+  const [countdownDigit] = useState(3)
   const [visible, setVisible] = useState(false)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
-  const audioChunksRef = useRef<BlobPart[]>([])
   const recordingModeRef = useRef<'chromium' | null>(null)
   const timerIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const maxDurationRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const countdownTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stateRef = useRef<VoiceState>('idle')
+  const mounted = useRef(true)
+  const operation = useRef<DraftOperation | null>(null)
 
   function updateState(s: VoiceState): void {
     stateRef.current = s
-    setVoiceState(s)
+    if (mounted.current) setVoiceState(s)
   }
 
   function stopTimer(): void {
     if (timerIntervalRef.current) { clearInterval(timerIntervalRef.current); timerIntervalRef.current = null }
     if (maxDurationRef.current) { clearInterval(maxDurationRef.current); maxDurationRef.current = null }
-  }
-
-  async function sendToWhisper(base64: string, mimeType: string): Promise<void> {
-    const result = await bridge.whisperTranscribe(base64, mimeType)
-    if (result.error) { console.warn('[voice] Whisper error:', result.error); return }
-    const text = (result.text || '').trim()
-    if (text) onTextReady(sanitize(text))
-  }
-
-  async function processChromiumRecording(): Promise<void> {
-    try {
-      const mr = mediaRecorderRef.current
-      const audioBlob = new Blob(audioChunksRef.current, { type: mr?.mimeType || 'audio/webm' })
-      const arrayBuffer = await audioBlob.arrayBuffer()
-      const ctx = new AudioContext()
-      const audioBuffer = await ctx.decodeAudioData(arrayBuffer)
-      ctx.close()
-      // Resample to 16kHz mono
-      const TARGET_RATE = 16000
-      const targetLength = Math.round(audioBuffer.duration * TARGET_RATE)
-      const offlineCtx = new OfflineAudioContext(1, targetLength, TARGET_RATE)
-      const source = offlineCtx.createBufferSource()
-      source.buffer = audioBuffer
-      source.connect(offlineCtx.destination)
-      source.start(0)
-      const resampled = await offlineCtx.startRendering()
-      // Encode to WAV
-      const length = resampled.length
-      const sampleRate = resampled.sampleRate
-      const bytesPerSample = 2
-      const blockAlign = bytesPerSample
-      const byteRate = sampleRate * blockAlign
-      const dataSize = length * blockAlign
-      const ab = new ArrayBuffer(44 + dataSize)
-      const v = new DataView(ab)
-      const w = (off: number, s: string) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)) }
-      w(0, 'RIFF'); v.setUint32(4, ab.byteLength - 8, true); w(8, 'WAVE')
-      w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true)
-      v.setUint16(22, 1, true); v.setUint32(24, sampleRate, true)
-      v.setUint32(28, byteRate, true); v.setUint16(32, blockAlign, true)
-      v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, dataSize, true)
-      let off = 44
-      const ch = resampled.getChannelData(0)
-      for (let i = 0; i < length; i++) {
-        const val = Math.max(-1, Math.min(1, ch[i]))
-        v.setInt16(off, val < 0 ? val * 0x8000 : val * 0x7FFF, true)
-        off += 2
-      }
-      // Chunked base64 encoding — avoids call stack overflow and main thread freeze on large audio
-      const bytes = new Uint8Array(ab)
-      let wavBase64 = ''
-      for (let i = 0; i < bytes.length; i += 8192) {
-        wavBase64 += String.fromCharCode(...bytes.subarray(i, i + 8192))
-      }
-      wavBase64 = btoa(wavBase64)
-      await sendToWhisper(wavBase64, 'audio/wav')
-    } catch (err) {
-      console.error('[voice] Chromium processing error:', err)
-    } finally {
-      updateState('idle')
-    }
   }
 
   function stopRecording(): void {
@@ -135,58 +75,109 @@ export function useVoiceInput(
     }
   }
 
-  function startCountdown(onFinish: () => void): void {
-    let count = 3
-    setCountdownDigit(count)
-    updateState('countdown')
-
-    countdownTimeoutRef.current = setTimeout(function tick() {
-      count--
-      if (stateRef.current !== 'countdown') return
-      if (count > 0) {
-        setCountdownDigit(count)
-        countdownTimeoutRef.current = setTimeout(tick, 1000)
-      } else {
-        onFinish()
-      }
-    }, 1000)
-  }
-
-  async function startRecording(): Promise<void> {
+  function startRecording(): void {
     if (stateRef.current !== 'idle') return
-
-    let stream: MediaStream | null = null
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    } catch {}
-
-    if (stream) {
-      recordingModeRef.current = 'chromium'
-      const mimeType = getSupportedMimeType()
-      const mr = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 16000 } : {})
-      audioChunksRef.current = []
-      mr.ondataavailable = (e) => audioChunksRef.current.push(e.data)
-      mr.onstop = () => void processChromiumRecording()
-      mediaRecorderRef.current = mr
-
-      updateState('recording')
-      mr.start()
-      const startTime = Date.now()
-      maxDurationRef.current = setInterval(() => {
-        if (stateRef.current !== 'recording') { stopTimer(); return }
-        if ((Date.now() - startTime) / 1000 >= MAX_RECORDING_MINUTES * 60) {
-          stopRecording()
+    const owner = captureDraftOwner()
+    if (!owner) return
+    updateState('processing')
+    let recording: Promise<Blob> | undefined
+    let encoded: string | undefined
+    let firstAttempt = true
+    operation.current = startDraftOperation(owner, 'Dictation', async (_id, signal, setType) => {
+      setType(recording || encoded ? 'transcribing' : 'microphone')
+      const initial = firstAttempt
+      firstAttempt = false
+      let recorder: MediaRecorder | undefined
+      const controlsMicrophone = (): boolean => operation.current?.id === _id
+      const abort = (): void => {
+        if (recorder?.state === 'recording') recorder.stop()
+        recorder?.stream.getTracks().forEach(track => track.stop())
+        if (controlsMicrophone()) { stopTimer(); updateState('idle') }
+      }
+      signal.addEventListener('abort', abort, { once: true })
+      try {
+        signal.throwIfAborted()
+        if (!recording && !encoded) {
+          if (!initial && !controlsMicrophone()) {
+            if (stateRef.current !== 'idle') throw new Error('Microphone is in use. Try again after recording finishes.')
+            operation.current = draftOperations.peek().find(op => op.id === _id) ?? null
+            updateState('processing')
+          }
+          recording = (async () => {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+            if (signal.aborted) {
+              stream.getTracks().forEach(track => track.stop())
+              signal.throwIfAborted()
+            }
+            try {
+              const mimeType = getSupportedMimeType()
+              const mr = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 16000 } : {})
+              recorder = mr
+              recordingModeRef.current = 'chromium'
+              const audioChunks: BlobPart[] = []
+              let rejectAborted: () => void = () => {}
+              const result = new Promise<Blob>((resolve, reject) => {
+                mr.ondataavailable = event => audioChunks.push(event.data)
+                mr.onerror = () => reject(new Error('Microphone recording failed'))
+                rejectAborted = () => reject(signal.reason)
+                signal.addEventListener('abort', rejectAborted, { once: true })
+                mr.onstop = () => resolve(new Blob(audioChunks, { type: mr.mimeType || 'audio/webm' }))
+              })
+              mediaRecorderRef.current = mr
+              mr.start()
+              setType('recording')
+              updateState('recording')
+              maxDurationRef.current = setTimeout(stopRecording, VOICE_DURATION_MS)
+              try { return await result }
+              finally {
+                signal.removeEventListener('abort', rejectAborted)
+                mr.ondataavailable = mr.onerror = mr.onstop = null
+              }
+            } finally { stream.getTracks().forEach(track => track.stop()) }
+          })()
+          recording.catch(() => { recording = undefined })
         }
-      }, 1000)
-    } else {
-      console.warn('[voice] No mic available — neither PWA bridge nor native getUserMedia')
-      updateState('idle')
-    }
+        if (!encoded) {
+          const blob = await recording!
+          signal.throwIfAborted()
+          setType('transcribing')
+          encoded = await encodeRecording(blob, signal)
+          recording = undefined
+        }
+        signal.throwIfAborted()
+        if (controlsMicrophone()) updateState('processing')
+        const result = await ownErrors(bridge).whisperTranscribe(encoded, 'audio/wav')
+        signal.throwIfAborted()
+        if (result.error) throw new Error(result.error)
+        recording = undefined; encoded = undefined
+        return { text: sanitize(result.text || '') }
+      } finally {
+        signal.removeEventListener('abort', abort)
+        if (controlsMicrophone()) {
+          stopTimer(); mediaRecorderRef.current = null; recordingModeRef.current = null
+          operation.current = null
+          updateState('idle')
+        }
+      }
+    }, 'microphone')
+    const started = operation.current
+    void started.done.then(() => {
+      // Cancellation can precede task startup while a browser draft is loading.
+      if (started.status === 'cancelled' && operation.current === started) {
+        stopTimer(); mediaRecorderRef.current = null; recordingModeRef.current = null
+        operation.current = null
+        updateState('idle')
+      }
+    })
   }
 
   // Cleanup on unmount: stop timers, media streams
   useEffect(() => {
+    mounted.current = true
     return () => {
+      mounted.current = false
+      operation.current?.discard()
+      if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop()
       stopTimer()
       if (countdownTimeoutRef.current) {
         clearTimeout(countdownTimeoutRef.current)

@@ -104,6 +104,8 @@ fn placed_replay_declines_records_with_groups_and_open_layers() {
     let mut grouped = record();
     grouped.groups.push(PaintGroup {
         scene: Default::default(),
+        host_quad: None,
+        live: None,
         bounds: rect(0., 0., 1., 1.),
         blur_radius: 0.,
         blend: 0,
@@ -114,6 +116,7 @@ fn placed_replay_declines_records_with_groups_and_open_layers() {
         mask_once: 0,
         mask_clip: None,
         projection: None,
+        plane: None,
         fragments: Vec::new(),
         label_dropped: false,
     });
@@ -200,6 +203,7 @@ fn finish_keeps_the_paint_order_of_equal_order_sprites() {
     let sprite = |tile_id: u32, x: f32| MonochromeSprite {
         order: 7,
         pad: 0,
+        corner_clip: Default::default(),
         bounds: rect(x, 0., 10., 10.),
         content_mask: ContentMask { bounds: rect(x, 0., 10., 10.) },
         color: Hsla::default(),

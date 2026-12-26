@@ -3,7 +3,10 @@
 //! a process per call.
 //!
 //! Protocol: one JSON object per line on stdin and stdout.
+//! - pass absolute search roots. Relative roots fall back to ripgrep in the caller's cwd.
 //! - request `{"id":1,"args":[…],"cwd":"…","timeoutMs":N,"maxBytes":N,"maxRecords":N}`;
+//! - opt in with `"progress":true` for occasional `{"id":1,"progress":true,"stdoutLen":0}` frames;
+//! - optional `"newest":N` for files-with-matches: when echoed, paths are newest first, NUL-delimited;
 //! - cancel `{"id":1,"cancel":true}`;
 //! - answer `{"id":1,"code":0,"stdoutLen":N,"stderr":"…","truncated":false,"timedOut":false}`
 //!   followed by exactly N bytes of stdout (no encoding: large listings would
@@ -12,9 +15,14 @@
 //!
 //! The process ends when stdin closes (its parent is gone) or after the idle
 //! time without a request. Requests run on their own threads; cancel and the
-//! deadline stop the walk between files.
+//! deadline are also checked while reading a file.
 
 mod args;
+mod config;
+mod newest;
+mod output;
+mod progress;
+mod reader;
 mod run;
 #[cfg(test)]
 mod run_diff_tests;
@@ -36,30 +44,27 @@ struct Request {
     #[serde(default)]
     cancel: bool,
     #[serde(default)]
+    progress: bool,
+    #[serde(default)]
     args: Vec<String>,
     #[serde(default)]
     cwd: String,
     timeout_ms: Option<u64>,
     max_bytes: Option<usize>,
     max_records: Option<usize>,
+    newest: Option<usize>,
 }
 
 type Running = Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>;
 
-/// Writes the header line and the raw stdout bytes in one piece: stdout is
-/// line buffered, and megabytes written through it in pieces cost a system
-/// call each.
-fn write_answer(out: &Mutex<std::io::Stdout>, header: &serde_json::Value, body: &[u8]) {
-    let Ok(mut frame) = serde_json::to_vec(header) else {
-        return;
-    };
-    frame.push(b'\n');
-    frame.extend_from_slice(body);
-    if let Ok(o) = out.lock() {
-        let mut o = o.lock();
-        let _ = o.write_all(&frame);
-        let _ = o.flush();
-    }
+/// Keep the frame contiguous on stdout without copying its body.
+fn write_answer(header: &serde_json::Value, body: &[u8]) -> std::io::Result<()> {
+    let mut line = serde_json::to_vec(header)?;
+    line.push(b'\n');
+    let mut out = std::io::stdout().lock();
+    out.write_all(&line)?;
+    out.write_all(body)?;
+    out.flush()
 }
 
 fn answer(req: &Request, cancelled: &AtomicBool) -> (serde_json::Value, Vec<u8>) {
@@ -69,14 +74,21 @@ fn answer(req: &Request, cancelled: &AtomicBool) -> (serde_json::Value, Vec<u8>)
             Vec::new(),
         )
     };
-    let q = match args::parse(&req.args) {
+    let mut q = match args::parse(&req.args) {
         Ok(q) => q,
         Err(why) => return unsupported(why),
     };
+    // WalkBuilder::current_dir scopes ignore rules, not filesystem reads.
+    // Each request may come from a different workspace. Let ripgrep run in
+    // the requested directory rather than resolving paths in the daemon.
+    if q.paths.iter().any(|path| path.is_relative()) {
+        return unsupported("relative search path".into());
+    }
     if !q.no_config && config_path_set() {
         return unsupported("RIPGREP_CONFIG_PATH is set".into());
     }
     let control = run::Control {
+        progress: req.progress.then(|| progress::Progress::new(req.id)),
         cancelled,
         deadline: req
             .timeout_ms
@@ -84,11 +96,15 @@ fn answer(req: &Request, cancelled: &AtomicBool) -> (serde_json::Value, Vec<u8>)
         max_bytes: req.max_bytes.unwrap_or(usize::MAX),
         max_records: req.max_records.unwrap_or(0),
     };
+    if q.mode == args::Mode::FilesWithMatches && control.max_records == 0 {
+        q.newest = req.newest.filter(|n| (1..=4096).contains(n));
+    }
     match run::run(&q, &PathBuf::from(&req.cwd), &control) {
         Ok(o) => (
             serde_json::json!({
                 "id": req.id,
                 "code": o.code,
+                "newest": q.newest,
                 "stdoutLen": o.stdout.len(),
                 "stderr": o.stderr,
                 "truncated": o.truncated,
@@ -159,7 +175,6 @@ fn opt_out_of_power_throttling() {}
 
 fn main() {
     opt_out_of_power_throttling();
-    let out = Arc::new(Mutex::new(std::io::stdout()));
     let running: Running = Arc::new(Mutex::new(HashMap::new()));
     let start = Instant::now();
     let last = Arc::new(AtomicU64::new(0));
@@ -194,15 +209,39 @@ fn main() {
         if let Ok(mut r) = running.lock() {
             r.insert(req.id, flag.clone());
         }
-        let (out, running, last) = (out.clone(), running.clone(), last.clone());
+        let (running, last) = (running.clone(), last.clone());
         std::thread::spawn(move || {
             let (header, body) = answer(&req, &flag);
+            // A full pipe can keep the reply in flight past the idle timeout.
+            let _ = write_answer(&header, &body);
             if let Ok(mut r) = running.lock() {
+                last.store(now_ms(start), Ordering::SeqCst);
                 r.remove(&req.id);
             }
-            last.store(now_ms(start), Ordering::SeqCst);
-            write_answer(&out, &header, &body);
         });
     }
     // stdin closed: the extension host is gone.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delegates_relative_roots_without_reading_the_daemons_working_directory() {
+        let cwd = std::env::temp_dir();
+        for args in [
+            serde_json::json!(["--files", "--", "."]),
+            serde_json::json!(["-l", "-e", "needle", "--", cwd, "src"]),
+        ] {
+            let req = serde_json::from_value(serde_json::json!({
+                "id": 7, "cwd": cwd, "args": args,
+            }))
+            .unwrap();
+            let (reply, body) = answer(&req, &AtomicBool::new(false));
+            assert_eq!(reply["id"], 7);
+            assert_eq!(reply["unsupported"], "relative search path");
+            assert!(body.is_empty());
+        }
+    }
 }

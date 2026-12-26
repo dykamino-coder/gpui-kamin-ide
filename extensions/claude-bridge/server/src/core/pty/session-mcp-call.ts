@@ -1,63 +1,34 @@
-// MCP-call routing extracted from session-core.ts (Sprint 5 / Stage E1).
+import { settledResults, rememberResult } from './mcp-settled-results'
 // Server queues an MCP call, ships it over the WS to the client host, awaits the
-// response (or denial). Pending calls + their timers live in this module.
+// response (or denial). Pending calls + their deadlines live in this module.
 
 import { randomUUID } from 'crypto'
-import type { WsMsgMcpResponse, WsMsgMcpDenied } from '../types/ws'
-import type { PtySession, PendingMcpCall } from './types'
+import type { ServerMessage, WsMsgMcpResponse, WsMsgMcpDenied } from '../types/ws'
+import type { PtySession } from '../types/pty'
+import type { PendingMcpCall } from '../types/mcp'
 import { eventBus } from '../events/bus'
 import { debugLog, warnLog } from '../logging'
 import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
-import { INTERACTIVE_TOOLS } from './interactive-tools'
+import { dropClientElicitations } from './client-elicitation'
+import { mcpCallTimeoutMs } from './mcp-call-timeout'
+import { writeWithTaskHooks } from '../hooks/task-completed'
+import { hookOffer, noteClientRan } from '../hooks/call-offer'
+import { mcpCallFrame } from './mcp-progress'
 import { traceSent } from './mcp-trace'
-
-/** Default MCP call timeout — most tools finish well under this. Heavy
- *  fs/shell tools (Grep/Glob/Bash/Read/etc.) hit HEAVY_TOOL_TIMEOUT_MS
- *  instead because on big repos (Rider solutions, node_modules) even a
- *  plain `rg` can genuinely take a minute+, and Bash legitimately runs
- *  `npm install` / `podman build` for many minutes. */
-const MCP_CALL_TIMEOUT_MS = 120_000
-const HEAVY_TOOL_TIMEOUT_MS = 1_800_000 // 30 minutes
-const HEAVY_TOOLS = new Set([
-  'Grep',
-  'Glob',
-  'Read',
-  'Bash',
-  'PowerShell',
-  'Write',
-  'Edit',
-  'NotebookEdit',
-  'WebFetch',
-  'WebSearch',
-  'Monitor',
-  // Worktree / LSP — cold-start + indexing on big repos legitimately
-  // exceed the 2-min default.
-  'EnterWorktree',
-  'ExitWorktree',
-  'LspDiagnostics',
-  'LspHover',
-  'LspDefinition',
-  'LspReferences',
-])
-/** Tools of the user's own MCP servers (registered by the client host) may
- *  wait for a person — a picker or an elicitation dialog open for 10 minutes.
- *  The client host bounds such a call itself (idle deadline restarted by
- *  progress, 30-minute total cap in extension `request-deadline.ts`); this
- *  backstop is slightly longer so the host's specific error reaches the CLI. */
-const EXTERNAL_TOOL_TIMEOUT_MS = 31 * 60_000
-
-/** Bridge-side deadline of one forwarded tool call; `null` waits for the user. */
-export function mcpCallTimeoutMs(session: Pick<PtySession, 'registeredTools'>, toolName: string): number | null {
-  if (INTERACTIVE_TOOLS.has(toolName)) return null
-  if (HEAVY_TOOLS.has(toolName)) return HEAVY_TOOL_TIMEOUT_MS
-  if (session.registeredTools?.some((tool) => tool.name === toolName)) return EXTERNAL_TOOL_TIMEOUT_MS
-  return MCP_CALL_TIMEOUT_MS
-}
-
+import { readServerAttachment } from './attachment-read'
+import { COMPONENT_URI, listComponentSkills, readComponent } from './user-components'
+import { onSocketWritable } from '../utils/socket-writes'
+import { commandsChanged } from './commands-change'
+import { InvokeDeadline } from '@kamin/bridge-contracts/invoke-policy'
+import { runtimeCounter } from '../utils/runtime-counters'
+import { ToolDeniedError } from './person-waits'
+import { questionLeftOpen } from './questions-left-open'
+import { planFileCall } from './claude-plan-file'
+export { mcpCallTimeoutMs } from './mcp-call-timeout'
 /** Pending MCP calls waiting for a client response. Key = requestId,
  *  shared across all sessions. */
 export const pendingMcpCalls = new Map<string, PendingMcpCall>()
-
+runtimeCounter('pendingMcpCalls', () => pendingMcpCalls.size)
 /** True iff the given session has any tool call awaiting a client
  *  response — used by the reaper to avoid killing sessions mid-Bash. */
 export function hasInflightMcpCall(sessionId: string): boolean {
@@ -74,8 +45,26 @@ export function sendMcpCall(
   signal?: AbortSignal,
   /** Caller-chosen id, so the caller can read the call's trace (mcp-trace). */
   requestId: string = randomUUID(),
+  onProgress?: PendingMcpCall['onProgress'],
 ): Promise<unknown> {
   if (signal?.aborted) return Promise.reject(new Error('MCP request cancelled'))
+  if (toolName === 'TodoWrite')
+    return writeWithTaskHooks(session, requestId, input.todos, signal, (completion, creation) =>
+      sendWorkspaceCall(session, toolName, input, signal, requestId, onProgress, completion, creation),
+    )
+  return sendWorkspaceCall(session, toolName, input, signal, requestId, onProgress)
+}
+
+function sendWorkspaceCall(
+  session: PtySession,
+  toolName: string,
+  input: Record<string, unknown>,
+  signal: AbortSignal | undefined,
+  requestId: string,
+  onProgress?: PendingMcpCall['onProgress'],
+  taskCompletionHook?: boolean,
+  taskCreationHook?: boolean,
+): Promise<unknown> {
   session.mcpCallCount++
   session.lastActivityAt = new Date()
 
@@ -88,7 +77,33 @@ export function sendMcpCall(
     lastActivityAt: session.lastActivityAt.toISOString(),
   })
 
-  const message = { type: 'mcp:call', requestId, toolName, input }
+  try {
+    const own = planFileCall(session, toolName, input) ?? (toolName === 'Read' && readServerAttachment(session, input))
+    if (own) return Promise.resolve(own)
+  } catch (error) {
+    return Promise.reject(error)
+  }
+
+  // Use the existing client Read pipeline (including allow/deny/ask and retry).
+  // Only an authorized successful read may expose the immutable published copy.
+  let componentResult: unknown
+  if (toolName === 'Read' && typeof input.file_path === 'string' && input.file_path.startsWith(COMPONENT_URI)) {
+    try {
+      const { source, content } = readComponent(session, input.file_path, input)
+      if (!source) throw new Error('Component has no authenticated source path; synchronize configuration again')
+      componentResult = { content }
+      input = { ...input, file_path: source }
+    } catch (error) {
+      return Promise.reject(error)
+    }
+  }
+
+  const message = {
+    ...mcpCallFrame(requestId, { toolName, input, onProgress }),
+    ...hookOffer(session, requestId, toolName, input),
+    taskCompletionHook,
+    taskCreationHook,
+  }
   try {
     if (Buffer.byteLength(JSON.stringify(message), 'utf8') > WS_SEND_MAX_BUFFER) {
       return Promise.reject(new Error(`MCP request exceeds transport frame limit: ${toolName}`))
@@ -100,66 +115,56 @@ export function sendMcpCall(
   return new Promise((resolveRaw, rejectRaw) => {
     const resolve = (value: unknown): void => {
       signal?.removeEventListener('abort', abort)
-      resolveRaw(value)
+      commandsChanged(session.id)
+      const failed = value && typeof value === 'object' && 'isError' in value && value.isError
+      try {
+        resolveRaw(
+          !failed && toolName === 'ListWorkspaceSkills'
+            ? { content: [{ type: 'text', text: JSON.stringify(listComponentSkills(session)) }] }
+            : componentResult !== undefined && !failed
+              ? componentResult
+              : value,
+        )
+      } catch (error) {
+        rejectRaw(error)
+      }
     }
     const reject = (error: Error): void => {
       signal?.removeEventListener('abort', abort)
+      commandsChanged(session.id)
       rejectRaw(error)
     }
     const abort = (): void => {
-      // A user interrupt carries its own wording so the tool result says the
-      // call was stopped instead of "denied" (INC-2026-0096).
-      if (signal?.reason instanceof McpCallInterrupted) {
-        interruptPendingCall(session, requestId, signal.reason.message)
-        return
-      }
-      sendToClient(session.ws, { type: 'mcp:cancel', requestId })
-      handleMcpDenied(requestId, 'MCP request cancelled')
+      const reason = signal?.reason
+      const interrupted = reason instanceof McpCallInterrupted
+      interruptPendingCall(session, requestId, interrupted ? reason.message : 'MCP request cancelled', interrupted)
     }
-    // Interactive tools (AskUserQuestion, ExitPlanMode) wait indefinitely —
-    // user may think forever. Heavy fs/shell tools get 30 min because on
-    // big repos they legitimately can run that long; external MCP tools may
-    // wait for a person. Everything else: 2 min.
+    // Progress never extends the deadline; an open permission card stops its clock (holdForPerson).
     const timeoutMs = mcpCallTimeoutMs(session, toolName)
-    const timer =
-      timeoutMs === null
-        ? null
-        : setTimeout(() => {
-            const pending = pendingMcpCalls.get(requestId)
-            if (pending?.retryTimer) clearInterval(pending.retryTimer)
-            pendingMcpCalls.delete(requestId)
-            reject(new Error(`MCP call timeout (${timeoutMs}ms): ${toolName}`))
-          }, timeoutMs)
+    const expire = (): void => {
+      interruptPendingCall(session, requestId, `MCP call timeout (${timeoutMs}ms): ${toolName}`, false)
+    }
+    const deadline = timeoutMs === null ? null : new InvokeDeadline(timeoutMs, expire)
 
-    // `delivered` — это «кадр ПРИНЯТ транспортом», а не «сокет был открыт».
-    // Раньше признак считался по `readyState` ДО отправки и результат
-    // `sendToClient` игнорировался, а тот возвращает `false` не только на
-    // закрытом сокете: при переполнении исходящего буфера (16 МиБ) кадр
-    // отбрасывается, состояние сокета при этом остаётся `OPEN`. Интерактивный
-    // запрос без timeout помечался доставленным, не уходил никуда, и
-    // `resendUndeliveredMcpCalls` его пропускал — пользователь не получал
-    // вопрос, а вызов инструмента вставал навсегда (INC-2026-0011).
-    //
-    // Запись кладём ДО отправки: ответ клиента приходит отдельным событием
-    // цикла и не может обогнать синхронный `sendToClient`, но порядок
-    // сохраняет запись валидной даже если это изменится.
+    // `delivered`: the transport took the frame, not just "the socket was open".
+    // A full send buffer refuses it on an open socket, and a question without a
+    // deadline would then wait forever (INC-2026-0011).
     pendingMcpCalls.set(requestId, {
       resolve,
       reject,
-      timer,
+      deadline,
       toolName,
       input,
+      onProgress,
+      taskCompletionHook,
+      taskCreationHook,
       delivered: false,
       createdAt: Date.now(),
       sessionId: session.id,
     })
 
     const pending = pendingMcpCalls.get(requestId)!
-    // Retry only frames the transport refused. Once enqueued, replaying a
-    // non-idempotent tool could repeat a write while the client is still working.
-    pending.retryTimer = setInterval(() => trySendMcpCall(session, requestId, pending), 1000)
-    pending.retryTimer.unref?.()
-    trySendMcpCall(session, requestId, pending)
+    trySendMcpCall(session, requestId, pending, message)
     const delivered = pending.delivered
 
     signal?.addEventListener('abort', abort, { once: true })
@@ -183,78 +188,60 @@ export function resendUndeliveredMcpCalls(session: PtySession): void {
   }
 }
 
-/**
- * Redeliver calls that went out on an earlier client socket but that the
- * currently bound client does not hold. A transport-accepted frame on a
- * half-open socket, or a client instance replaced by restart/self-update,
- * never answers; skipping it on reattach left the CLI waiting for the full
- * tool timeout (INC-2026-0093). The client keeps every call it received in
- * its report until the result is delivered, and drops duplicate request ids,
- * so an absent id means this client never got it and resending cannot repeat
- * a side effect on this client.
- */
-export function redeliverCallsMissingFromReport(session: PtySession, reportedIds: ReadonlySet<string>): void {
-  for (const [requestId, pending] of pendingMcpCalls) {
-    if (pending.sessionId !== session.id || !pending.delivered) continue
-    if (pending.deliveredTo === session.ws || reportedIds.has(requestId)) continue
-    warnLog('MCP call lost with a previous client socket — redelivering', {
-      sessionId: session.id,
-      requestId,
-      toolName: pending.toolName,
-      elapsedMs: Date.now() - pending.createdAt,
-    })
-    pending.delivered = false
-    pending.deliveredTo = undefined
-    trySendMcpCall(session, requestId, pending)
-    if (!pending.delivered && !pending.retryTimer) {
-      pending.retryTimer = setInterval(() => trySendMcpCall(session, requestId, pending), 1000)
-      pending.retryTimer.unref?.()
-    }
-  }
-}
-
-function trySendMcpCall(session: PtySession, requestId: string, pending: PendingMcpCall): void {
+/** Send one pending call on the session's current socket (mcp-call-report.ts redelivers through it). */
+export function trySendMcpCall(
+  session: PtySession,
+  requestId: string,
+  pending: PendingMcpCall,
+  frame?: ServerMessage,
+): void {
   if (pending.delivered || pendingMcpCalls.get(requestId) !== pending) return
+  pending.retryWait?.()
+  pending.retryWait = undefined
   const ws = session.ws
-  pending.delivered = sendToClient(ws, {
-    type: 'mcp:call',
+  pending.delivered = sendToClient(
+    ws,
+    frame ?? {
+      ...mcpCallFrame(requestId, pending),
+      ...hookOffer(session, requestId, pending.toolName, pending.input),
+      taskCompletionHook: pending.taskCompletionHook,
+      taskCreationHook: pending.taskCreationHook,
+    },
+  )
+  if (!pending.delivered) {
+    // Retry only refused frames. An accepted write must never run twice.
+    if (ws?.readyState === 1 && pendingMcpCalls.get(requestId) === pending) {
+      pending.retryWait = onSocketWritable(ws, () => trySendMcpCall(session, requestId, pending))
+    }
+    return
+  }
+  pending.deliveredTo = ws
+  commandsChanged(session.id)
+  traceSent(requestId)
+  debugLog('MCP request transport accepted', {
+    sessionId: session.id,
     requestId,
     toolName: pending.toolName,
-    input: pending.input,
+    elapsedMs: Date.now() - pending.createdAt,
   })
-  if (pending.delivered) {
-    pending.deliveredTo = ws
-    traceSent(requestId)
-  }
-  if (pending.delivered && pending.retryTimer) {
-    clearInterval(pending.retryTimer)
-    pending.retryTimer = undefined
-    debugLog('MCP request transport accepted', {
-      sessionId: session.id,
-      requestId,
-      toolName: pending.toolName,
-      elapsedMs: Date.now() - pending.createdAt,
-    })
-  }
 }
 
-// Bounded acknowledgement history contains IDs only, never tool payloads.
-// A lost ack must not turn a settled result into an unknown-request failure.
-const settledResults = new Map<string, { sessionId: string; expires: number }>()
-const RESULT_ACK_TTL_MS = 120_000
-const RESULT_ACK_MAX = 4096
+export function reportMcpProgress(sessionId: string, requestId: string, step: number): void {
+  const pending = pendingMcpCalls.get(requestId)
+  if (pending?.sessionId === sessionId && pending.delivered) pending.onProgress?.(step)
+}
 
 export function settleMcpResult(sessionId: string, outcome: WsMsgMcpResponse | WsMsgMcpDenied): boolean {
   if (outcome.sessionId && outcome.sessionId !== sessionId) return false
-  for (const [id, settled] of settledResults) {
-    if (Date.now() >= settled.expires) settledResults.delete(id)
-  }
   const settled = settledResults.get(outcome.requestId)
-  if (settled) return settled.sessionId === sessionId
+  if (settled) {
+    if (settled.expires > Date.now()) return settled.sessionId === sessionId
+    settledResults.delete(outcome.requestId)
+  }
   const pending = pendingMcpCalls.get(outcome.requestId)
   if (!pending || pending.sessionId !== sessionId) return false
-  settledResults.set(outcome.requestId, { sessionId, expires: Date.now() + RESULT_ACK_TTL_MS })
-  if (settledResults.size > RESULT_ACK_MAX) settledResults.delete(settledResults.keys().next().value!)
+  rememberResult(outcome.requestId, sessionId)
+  if (outcome.type === 'mcp:response') noteClientRan(sessionId, pending.toolName, pending.input, outcome.postHooks)
   if (outcome.type === 'mcp:response') handleMcpResponse(outcome.requestId, outcome.result)
   else handleMcpDenied(outcome.requestId, outcome.reason)
   return true
@@ -266,8 +253,8 @@ export function handleMcpResponse(requestId: string, result: unknown): void {
     warnLog('MCP response for unknown requestId', { requestId })
     return
   }
-  if (pending.timer) clearTimeout(pending.timer)
-  if (pending.retryTimer) clearInterval(pending.retryTimer)
+  pending.deadline?.dispose()
+  pending.retryWait?.()
   pendingMcpCalls.delete(requestId)
   const durationMs = Date.now() - pending.createdAt
   debugLog('MCP response received', { requestId, toolName: pending.toolName, durationMs })
@@ -277,11 +264,11 @@ export function handleMcpResponse(requestId: string, result: unknown): void {
 export function handleMcpDenied(requestId: string, reason: string): void {
   const pending = pendingMcpCalls.get(requestId)
   if (!pending) return
-  if (pending.timer) clearTimeout(pending.timer)
-  if (pending.retryTimer) clearInterval(pending.retryTimer)
+  pending.deadline?.dispose()
+  pending.retryWait?.()
   pendingMcpCalls.delete(requestId)
   debugLog('MCP call denied', { requestId, toolName: pending.toolName, reason })
-  pending.reject(new Error(`Tool denied by user: ${reason}`))
+  pending.reject(new ToolDeniedError(reason, pending))
 }
 
 /** Abort reason of a tool call the user stopped (Stop button or the CLI's
@@ -293,19 +280,18 @@ export class McpCallInterrupted extends Error {
   }
 }
 
-function interruptPendingCall(session: PtySession, requestId: string, reason: string): boolean {
+function interruptPendingCall(session: PtySession, requestId: string, reason: string, acknowledge = true): boolean {
   const pending = pendingMcpCalls.get(requestId)
   if (!pending || pending.sessionId !== session.id) return false
   // An undelivered call is simply never sent; a delivered one is running on the
   // client host, which kills the process tree it started for this request.
-  if (pending.delivered) sendToClient(session.ws, { type: 'mcp:cancel', requestId })
-  if (pending.timer) clearTimeout(pending.timer)
-  if (pending.retryTimer) clearInterval(pending.retryTimer)
+  if (pending.delivered && !questionLeftOpen(session, pending.toolName))
+    sendToClient(session.ws, { type: 'mcp:cancel', requestId })
+  pending.deadline?.dispose()
+  pending.retryWait?.()
   pendingMcpCalls.delete(requestId)
-  // The client still reports the outcome of the stopped call; acknowledge it
-  // as settled so its outbox does not retry a result nobody waits for.
-  settledResults.set(requestId, { sessionId: session.id, expires: Date.now() + RESULT_ACK_TTL_MS })
-  if (settledResults.size > RESULT_ACK_MAX) settledResults.delete(settledResults.keys().next().value!)
+  // Expired requests still reject late results, even when the host is asked to stop.
+  if (acknowledge && pending.delivered) rememberResult(requestId, session.id)
   debugLog('MCP call interrupted', { sessionId: session.id, requestId, toolName: pending.toolName })
   pending.reject(new Error(reason))
   return true
@@ -326,26 +312,25 @@ export function interruptPendingForSession(session: PtySession): number {
 export function rejectAllPending(reason: string): void {
   settledResults.clear()
   for (const [, pending] of pendingMcpCalls) {
-    if (pending.timer) clearTimeout(pending.timer)
-    if (pending.retryTimer) clearInterval(pending.retryTimer)
+    pending.deadline?.dispose()
+    pending.retryWait?.()
     pending.reject(new Error(reason))
   }
   pendingMcpCalls.clear()
 }
 
-/** Reject + clear the pending MCP calls belonging to ONE session. Called when a
- *  session is destroyed (tab close / reap) so its in-flight calls don't leak —
- *  especially INTERACTIVE tools (AskUserQuestion/ExitPlanMode), whose promise has
- *  no timeout and would otherwise keep its SSE stream + heartbeat interval alive
- *  forever. */
+/** Reject + clear ONE session's pending MCP calls and its client's relayed MCP questions when the session is
+ *  destroyed, so nothing leaks: an INTERACTIVE tool (AskUserQuestion/ExitPlanMode) has no timeout and would
+ *  otherwise keep its SSE stream + heartbeat interval alive forever. */
 export function rejectPendingForSession(sessionId: string, reason: string): void {
+  dropClientElicitations(sessionId)
   for (const [id, settled] of settledResults) {
     if (settled.sessionId === sessionId) settledResults.delete(id)
   }
   for (const [id, pending] of pendingMcpCalls) {
     if (pending.sessionId !== sessionId) continue
-    if (pending.timer) clearTimeout(pending.timer)
-    if (pending.retryTimer) clearInterval(pending.retryTimer)
+    pending.deadline?.dispose()
+    pending.retryWait?.()
     pendingMcpCalls.delete(id)
     pending.reject(new Error(reason))
   }

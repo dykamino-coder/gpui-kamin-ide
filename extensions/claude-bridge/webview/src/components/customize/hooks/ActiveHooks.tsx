@@ -16,9 +16,12 @@ import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { showToast } from '../../../signals/toasts'
+import { askToConfirm } from '../../../signals/confirm'
 import { HookDetail } from './HookDetail'
 import type { FlatHook } from './HookDetail'
+import { ProjectHooksReview } from './ProjectHooksReview'
 import { hookKey, filterHooks, groupHooks, HookListRow } from './hooks-list-builder'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface HookHandler {
   type: string
@@ -36,32 +39,19 @@ interface HookMatcher {
 }
 type HooksByEvent = Record<string, HookMatcher[]>
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
-}
-
-async function customConfirm(title: string, message: string, opts?: { confirmLabel?: string; isDanger?: boolean }): Promise<boolean> {
-  const show = (window as any).__showConfirmModal as ((o: { title: string; bodyHtml: string; confirmLabel?: string; isDanger?: boolean }) => Promise<boolean>) | undefined
-  if (typeof show === 'function') {
-    const result = await show({ title, bodyHtml: `<p>${escapeHtml(message)}</p>`, confirmLabel: opts?.confirmLabel ?? 'Delete', isDanger: opts?.isDanger ?? true })
-    return !!result
-  }
-  return false
-}
-
 export function ActiveHooks(): JSX.Element {
   const tab = tabs.value.find(row => row.id === activeTabId.value)
   const sessionId = tab?.status === 'connected' ? tab.sessionId : undefined
-  return <SessionHooks key={sessionId ?? ''} sessionId={sessionId} />
+  return <SessionHooks key={sessionId ?? ''} sessionId={sessionId} folder={tab?.cwd} />
 }
 
-function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
+function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: string }): JSX.Element {
   const generation = useRef(0)
   const bridge = useBridge()
   const [flatHooks, setFlatHooks] = useState<FlatHook[]>([])
   const [userHooks, setUserHooks] = useState<HooksByEvent>({})
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [editor, setEditor] = useState<{ event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } } | null>(null)
   const [showTest, setShowTest] = useState(false)
   const [filter, setFilter] = useState('')
@@ -72,22 +62,23 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
   async function refresh(showSpinner = true): Promise<void> {
     const request = ++generation.current
     if (showSpinner) setLoading(true)
-    setLoadError(false)
+    setLoadError(null)
     try {
       const [settingsList, active] = await Promise.all([
-        bridge.hooksList(),
-        sessionId ? bridge.hooksActive(sessionId) : { hooks: [] },
+        ownErrors(bridge).hooksList(),
+        sessionId ? ownErrors(bridge).hooksActive(sessionId) : { hooks: [] },
       ])
       if (request !== generation.current) return
+      if (!Array.isArray(active?.hooks)) throw new Error("The host sent no hooks.")
       const flat = (active?.hooks ?? []) as unknown as FlatHook[]
       const user = (settingsList?.hooks ?? {}) as unknown as HooksByEvent
       setFlatHooks(flat)
       setUserHooks(user)
       if (sessionId) writePanelCache('hooks.active.v2', { sessionId, flat, user })
-    } catch {
+    } catch (error) {
       // Surface the failure so a broken load reads as "couldn't load" (PanelError
       // + Retry) instead of silently falling through to the "No hooks" empty state.
-      if (request === generation.current) setLoadError(true)
+      if (request === generation.current) setLoadError(errorText(error))
     } finally {
       if (request === generation.current) setLoading(false)
     }
@@ -127,10 +118,10 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
   return (
     <ThreeColumnPanel>
       <ThreeColumnList
-        title="Hooks"
+        title="Active hooks"
         searchValue={filter}
         onSearchChange={setFilter}
-        searchPlaceholder="Search by event, matcher, source, or command…"
+        searchPlaceholder="Search hooks, plugins or scripts…"
         footer={
           <ThreeColumnListFooter
             label="New hook"
@@ -138,17 +129,14 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
           />
         }
       >
+        {folder && <ProjectHooksReview folder={folder} />}
         {loading && <div style="padding:var(--space-3);color:var(--text-muted);font-size:var(--fs-sm)">Loading…</div>}
-        {!loading && loadError && flatHooks.length === 0 && (
-          <PanelError message="Could not load hooks." onRetry={() => { setLoading(true); void refresh() }} />
+        {!loading && loadError && (
+          <PanelError message={loadError} kept={flatHooks.length > 0} onRetry={() => { setLoading(true); void refresh() }} />
         )}
         {!loading && !loadError && filtered.length === 0 && (
           <EmptyState
-            icon="fa-link"
-            title={!sessionId ? 'No connected chat' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
-            hint={!sessionId ? 'Connect a chat to see its active hooks.' : flatHooks.length === 0
-              ? <>Click <b>+ New hook</b>, install a template from the <b>Library</b> tab, or edit <code>~/.claude/settings.json</code> directly.</>
-              : 'Adjust the search query.'}
+            title={!sessionId ? 'No connected chat.' : flatHooks.length === 0 ? 'No active hooks.' : 'No hooks match the filter.'}
           />
         )}
         {sortedGroups.map(([gkey, g]) => (
@@ -185,23 +173,16 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
               }}
               onDelete={async () => {
                 const idx = findUserIndex(selected)
-                if (!idx) {
-                  showToast({
-                    type: 'info',
-                    title: 'Read-only hook',
-                    message: `Comes from ${selected.source.kind}${selected.source.pluginId ? `: ${selected.source.pluginId}` : ''}. Edit its source file directly.`,
-                    duration: 5000,
-                  })
-                  return
-                }
-                const ok = await customConfirm(
-                  'Delete hook?',
-                  `Delete this ${selected.event} hook from your user settings? This cannot be undone.`,
-                  { confirmLabel: 'Delete', isDanger: true },
-                )
+                if (!idx) return
+                const ok = await askToConfirm({ title: 'Delete hook?', text: `Delete this ${selected.event} hook from your user settings? This cannot be undone.` })
                 if (!ok) return
-                await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
-                setSelectedKey(null)
+                try {
+                  const result = await ownErrors(bridge).hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
+                  if (!result.ok) throw new Error(result.error ?? 'Hook not found')
+                  setSelectedKey(current => current === selectedKey ? null : current)
+                } catch (error) {
+                  showToast({ type: 'error', title: 'Delete failed', message: errorText(error), duration: 5000 })
+                }
                 refresh()
               }}
             />
@@ -220,7 +201,7 @@ function SessionHooks({ sessionId }: { sessionId?: string }): JSX.Element {
             <i class="fas fa-link" style="font-size:32px;opacity:0.3;margin-bottom:var(--space-3)" />
             <div style="font-size:var(--fs-md);margin-bottom:var(--space-2);color:var(--text-secondary)">Select a hook to inspect</div>
             <div style="font-size:var(--fs-sm);max-width:380px;line-height:var(--lh-base)">
-              Pick any hook from the list to see its event, source, runtime location, command and recent executions.
+              Choose a hook to see when and where it runs. Open Log for recent executions.
             </div>
           </div>
         )}

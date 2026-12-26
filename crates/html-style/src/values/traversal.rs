@@ -20,6 +20,9 @@ pub struct TraversalState {
     /// Адреса построенных элементов; порядок списка не является идентичностью.
     /// Ключ хранится в самом исходном узле и не зависит от style walk.
     elements: RefCell<Vec<usize>>,
+    /// The built elements by node key (`element`): the pointer names its
+    /// element by the key of a hit entry, which only a built box records.
+    keys: RefCell<std::collections::HashMap<u64, std::rc::Weak<markup5ever_rcdom::Node>>>,
     /// Адрес исходного текстового узла по его `TextId - 1`.
     texts: RefCell<Vec<usize>>,
     /// Keys of the same source texts; the traversal number is not an IFC identity.
@@ -43,9 +46,14 @@ pub struct TraversalState {
         RefCell<Option<std::rc::Rc<crate::style::cascade::inherit::ParentFacts<'static>>>>,
     /// A walk of one subtree of the built document (`rebuild`).
     rebuild: RefCell<Option<rebuild::Rebuild>>,
+    /// Count cascade computations per document without global test state.
+    #[cfg(any(test, feature = "engine-test-support"))]
+    pub cascade_builds: Cell<usize>,
 }
 
+mod keys;
 mod rebuild;
+pub use keys::KEYED_MISSES;
 
 impl TraversalState {
     pub fn retain(&self, source: Admitted) {
@@ -119,6 +127,7 @@ impl TraversalState {
 
     /// Обход построил коробку исходного элемента; его ключ выдан при создании.
     pub fn record_element(&self, handle: &Handle) {
+        self.index_element(handle);
         if self.rebuilt_element(handle) {
             return;
         }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import type { WebviewApi } from '../lib/webview-api'
-import type { KaminBridgeApi } from '../../shared/types'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { attachWorkspaceTerminal } from './workspace-terminal'
 import { guardTerminalQueries } from './terminal-query-guards'
 
@@ -53,6 +53,37 @@ describe('browser projection of host-owned file-panel terminal', () => {
     expect(f.postMessage.mock.calls).toEqual([[{ kind: 'send', channel: 'workspace:terminal-sync', args: ['chat'] }]])
   })
 
+  it('keeps new output behind a replacing snapshot while the old parser is busy', async () => {
+    const f = fixture()
+    const write = vi.spyOn(f.terminal, 'write')
+    f.snapshot()
+    f.event('pty:data', { ptyId: 'existing', sequence: 11, data: 'old' })
+    f.snapshot({ sequence: 12, screen: 'current' })
+    f.event('pty:data', { ptyId: 'existing', sequence: 13, data: '-after' })
+    await vi.waitFor(() => expect(f.onIdentity.mock.lastCall).toEqual(['existing']))
+    await flush(f.terminal)
+    expect(f.terminal.buffer.active.getLine(0)?.translateToString(true)).toBe('current-after')
+    expect(write.mock.calls.filter(([s]) => s === '-after')).toHaveLength(1)
+  })
+
+  it('drops an old shell exit waiting behind a newer screen', async () => {
+    const f = fixture()
+    f.snapshot()
+    f.event('pty:exit', { ptyId: 'existing', sequence: 11, exitCode: 7 })
+    f.snapshot({ ptyId: 'other', sequence: 1, screen: 'new' })
+    await vi.waitFor(() => expect(f.onIdentity.mock.lastCall).toEqual(['other']))
+    await flush(f.terminal)
+    expect(f.terminal.buffer.active.getLine(1)?.translateToString(true)).toBe('')
+  })
+
+  it('coalesces a burst of superseded snapshots instead of parsing every screen', async () => {
+    const f = fixture()
+    const reset = vi.spyOn(f.terminal, 'reset')
+    for (let i = 1; i <= 80; i++) f.snapshot({ sequence: i, screen: 'state-' + i })
+    await vi.waitFor(() => expect(f.terminal.buffer.active.getLine(0)?.translateToString(true)).toBe('state-80'))
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
   it('reconnect requests only a private snapshot and unmount never kills a shell', async () => {
     const f = fixture()
     f.snapshot(); f.disconnect()
@@ -67,6 +98,22 @@ describe('browser projection of host-owned file-panel terminal', () => {
     expect(f.postMessage.mock.calls.every(([frame]) => frame.channel === 'workspace:terminal-sync')).toBe(true)
     expect(f.ptySpawn).not.toHaveBeenCalled()
     expect(f.ptyKill).not.toHaveBeenCalled()
+  })
+
+  it('reports a missing shell after reconnect without recreating it', async () => {
+    const f = fixture()
+    f.snapshot()
+    await vi.waitFor(() => expect(f.onIdentity.mock.lastCall).toEqual(['existing']))
+    f.disconnect()
+    f.event('bridge:reconnected')
+    f.event('workspace:terminal-state', null, 'chat')
+    await flush(f.terminal)
+    await flush(f.terminal)
+    const lines = Array.from({ length: 5 }, (_, i) => f.terminal.buffer.active.getLine(i)?.translateToString(true))
+    expect(lines).toContain('[Terminal no longer available. Select a shell to start again.]')
+    expect(lines).toContain('host-history')
+    expect(f.ptySpawn).not.toHaveBeenCalled()
+    expect(f.onIdentity.mock.lastCall).toEqual([null])
   })
 
   it('creates once on first empty mount, recovers a lost reply and never retries on reconnect', async () => {
@@ -116,5 +163,29 @@ describe('browser projection of host-owned file-panel terminal', () => {
       expect(replies).toEqual(['user-input'])
       off()
     }
+  })
+})
+
+describe('browser terminal output pacing (W11)', () => {
+  it('holds one parse pipeline, not a closure per frame, and re-syncs from the host snapshot when it falls too far behind', async () => {
+    const messages = new Set<(frame: unknown) => void>()
+    const postMessage = vi.fn()
+    const api: WebviewApi = { postMessage, getState: () => undefined, setState: () => {},
+      onHostMessage: cb => { messages.add(cb); return () => { messages.delete(cb) } },
+      onDisconnect: () => () => {},
+    }
+    const pending: Array<() => void> = []
+    const terminal = { cols: 80, rows: 24, reset() {}, resize() {}, write: vi.fn((_data: string, done?: () => void) => { if (done) pending.push(done) }) }
+    projections.push(attachWorkspaceTerminal({ api, bridge: { ptySpawn: vi.fn(), ptyKill: vi.fn() } as never,
+      tabId: 'chat', cwd: '/w', terminal, onIdentity: () => {}, onProfile: () => {} }))
+    const event = (channel: string, ...args: unknown[]) => { for (const cb of messages) cb({ kind: 'event', channel, args }) }
+    event('workspace:terminal-state', { ptyId: 'p', profile: { id: 'sh' }, cols: 80, rows: 24, sequence: 1, screen: 'S' }, 'chat')
+    await vi.waitFor(() => expect(pending.length).toBe(1))
+    postMessage.mockClear()
+    const chunk = 'y'.repeat(1024 * 1024)
+    for (let i = 0; i < 40; i++) event('pty:data', { ptyId: 'p', sequence: 2 + i, data: chunk })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(terminal.write, 'the snapshot write is still being parsed').toHaveBeenCalledTimes(1)
+    expect(postMessage).toHaveBeenCalledWith({ kind: 'send', channel: 'workspace:terminal-sync', args: ['chat'] })
   })
 })

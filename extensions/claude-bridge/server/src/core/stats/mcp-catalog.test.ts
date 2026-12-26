@@ -4,11 +4,11 @@ import { Hono } from 'hono'
 import { initSchema } from './database/schema'
 import { observeMcpCall, observeMcpCatalog, readMcpReport, writeCatalog, writeMcpCall } from './mcp-catalog'
 import { builtinMcpTool, mcpCatalogBytes } from './mcp-tool-source'
-import type { PtySession, ToolDefinition } from '../pty/types'
+import type { PtySession, ToolDefinition } from '../types/pty'
 import { registerMcpReportRoutes } from '../dashboard/controllers/mcp-report'
 
 const { getDb } = vi.hoisted(() => ({ getDb: vi.fn() }))
-vi.mock('./database', () => ({ getDb }))
+vi.mock('./database/lifecycle', () => ({ getDb }))
 let instance: DuckDBInstance
 let db: DuckDBConnection
 const rare: ToolDefinition = {

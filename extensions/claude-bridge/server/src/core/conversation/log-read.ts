@@ -1,0 +1,201 @@
+// Reading a conversation log (unified-log.ts) or an engine's own journal by bytes:
+// its rows, its last row and where its whole lines end.
+
+import fs from 'node:fs'
+import * as accounting from '@kamin/bridge-contracts/engine-accounting'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { readRange, withLog } from './log-lines'
+
+export interface LogItem {
+  entry: JsonlEntry
+  /** Byte offset of the entry's line; `end` = where the next line starts. */
+  offset: number
+  end: number
+}
+
+/** Rows that hang on the chain but never parent the next entry: sub-agent side
+ *  chains, usage records (`system/api_usage`) and engine-reported cost. */
+export function offChain(e: { isSidechain?: unknown; type?: unknown; subtype?: unknown }): boolean {
+  return (
+    Boolean(e.isSidechain) ||
+    (e.type === 'system' &&
+      (e.subtype === accounting.ENGINE_USAGE_SUBTYPE ||
+        e.subtype === accounting.ENGINE_COST_SUBTYPE ||
+        e.subtype === accounting.ENGINE_CONTEXT_SUBTYPE ||
+        e.subtype === 'codex_turn_request'))
+  )
+}
+
+/** Bytes read per step by the whole-log scans below: they run on the server's
+ *  event loop, so neither holds the log in memory as one string. */
+const SCAN_CHUNK = 1024 * 1024
+
+/** Lines of `file` from the end backwards, read in chunks; stops when `visit`
+ *  returns true. */
+export function visitLinesBackwards(file: string, visit: (line: string) => boolean, strict = false): void {
+  try {
+    withLog(file, (fd, { size }) => {
+      let pos = size
+      let carry = Buffer.alloc(0)
+      const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+      while (pos > 0) {
+        const len = Math.min(SCAN_CHUNK, pos)
+        pos -= len
+        fs.readSync(fd, buf, 0, len, pos)
+        const data = carry.length ? Buffer.concat([buf.subarray(0, len), carry]) : buf.subarray(0, len)
+        let end = data.length
+        for (let nl = data.lastIndexOf(10, end - 1); nl !== -1; nl = data.lastIndexOf(10, end - 1)) {
+          if (visit(data.subarray(nl + 1, end).toString('utf8'))) return
+          end = nl
+          if (end === 0) break
+        }
+        carry = Buffer.from(data.subarray(0, end))
+      }
+      if (carry.length) visit(carry.toString('utf8'))
+    })
+  } catch (error) {
+    if (strict) throw error
+  }
+}
+
+/** Last main-chain uuid in a transcript file (side chains and usage rows
+ *  skipped), read from the end. */
+export function lastUuidIn(file: string): string | null {
+  let found: string | null = null
+  visitLinesBackwards(file, (line) => {
+    if (!line.trim()) return false
+    try {
+      const e = JSON.parse(line) as { uuid?: unknown; isSidechain?: unknown; type?: unknown; subtype?: unknown }
+      if (typeof e.uuid === 'string' && e.uuid && !offChain(e)) {
+        found = e.uuid
+        return true
+      }
+    } catch {
+      /* torn line */
+    }
+    return false
+  })
+  return found
+}
+
+/** A crash mid-append leaves a line without its newline: cut it, so the next
+ *  append does not glue onto it. The copy position (manifest) is saved after
+ *  the append, so the pump copies that entry again. */
+export function cutTornTail(file: string): void {
+  let fd: number | undefined
+  try {
+    fd = fs.openSync(file, 'r+')
+    const size = fs.fstatSync(fd).size
+    if (size === 0) return
+    const keep = wholeLinesEndOf(fd, size)
+    if (keep < size) fs.ftruncateSync(fd, keep)
+  } catch {
+    /* no log yet */
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+/** Entries of a log from byte `from` on, each with its own byte range. Only
+ *  that part of the file is read. */
+export function readLogEntries(file: string, from = 0, to = Infinity): LogItem[] {
+  validateRange(from, to, true)
+  const buf = withLog(file, (fd, { size }) => {
+    if (from > size || (Number.isFinite(to) && to > size))
+      throw new Error('Conversation journal no longer contains the requested range')
+    const end = Math.min(size, to)
+    const bytes = readRange(fd, from, end)
+    if (bytes.length < end - from) throw new Error(`Conversation journal ended before byte ${end}`)
+    return bytes
+  })
+  const out: LogItem[] = []
+  let pos = 0
+  while (pos < buf.length) {
+    const nl = buf.indexOf(0x0a, pos)
+    if (nl < 0) break // torn last line
+    const line = buf.subarray(pos, nl).toString('utf8')
+    if (line.trim()) {
+      out.push({ entry: JSON.parse(line) as JsonlEntry, offset: from + pos, end: from + nl + 1 })
+    }
+    pos = nl + 1
+  }
+  return out
+}
+
+export function validateRange(from: number, to: number, openEnd = false): void {
+  if (
+    !Number.isSafeInteger(from) ||
+    from < 0 ||
+    (!(openEnd && to === Infinity) && (!Number.isSafeInteger(to) || to < from))
+  )
+    throw new Error('Invalid conversation journal byte range')
+}
+
+/** Number of lines that end before byte `offset` (the line number there). */
+export function lineCountBefore(file: string, offset: number): number {
+  let count = 0
+  try {
+    withLog(file, (fd) => {
+      const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+      for (let pos = 0; pos < offset;) {
+        const n = fs.readSync(fd, buf, 0, Math.min(SCAN_CHUNK, offset - pos), pos)
+        if (n === 0) break
+        for (let i = buf.indexOf(10, 0); i !== -1 && i < n; i = buf.indexOf(10, i + 1)) count++
+        pos += n
+      }
+    })
+  } catch {
+    /* no log */
+  }
+  return count
+}
+
+/** Where the first line that begins after byte `at` starts. */
+export function nextLineStart(file: string, at: number): number {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const buf = Buffer.allocUnsafe(64 * 1024)
+    for (let pos = at; ;) {
+      const read = fs.readSync(fd, buf, 0, buf.length, pos)
+      if (!read) return pos
+      const end = buf.subarray(0, read).indexOf(10)
+      if (end >= 0) return pos + end + 1
+      pos += read
+    }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+/** Byte where the whole lines of `file` end (a torn last line excluded); 0
+ *  when there is no file. A position a reader of the file has reached. */
+export function wholeLinesEnd(file: string, required = false): number {
+  try {
+    return withLog(file, (fd) => wholeLinesEndOf(fd))
+  } catch (error) {
+    if (!required && (error as NodeJS.ErrnoException).code === 'ENOENT') return 0
+    throw error
+  }
+}
+
+/** The same for an open file, or for its first `size` bytes: the start of the
+ *  line that holds byte `size`. */
+export function wholeLinesEndOf(fd: number, size = fs.fstatSync(fd).size): number {
+  if (size === 0) return 0
+  // A complete journal ends in LF. Only an unfinished record needs a backward scan.
+  let buf = Buffer.allocUnsafe(1)
+  for (let pos = size; pos > 0;) {
+    const len = Math.min(buf.length, pos)
+    pos -= len
+    let read = 0
+    while (read < len) {
+      const n = fs.readSync(fd, buf, read, len - read, pos + read)
+      if (!n) throw new Error('Conversation journal changed during final boundary read')
+      read += n
+    }
+    const nl = buf.subarray(0, len).lastIndexOf(10)
+    if (nl !== -1) return pos + nl + 1
+    if (buf.length === 1 && pos > 0) buf = Buffer.allocUnsafe(Math.min(64 * 1024, pos))
+  }
+  return 0
+}

@@ -5,6 +5,9 @@
 // re-replayed. Anything read there is a half-rebuilt view. `waitForIdle` adds
 // quiescence — the state must not only be actionable, it must hold still — so a
 // script observes the settled result instead of the gap.
+import { boundTabId } from '../signals/session-binding'
+import { resumeNotFoundError } from '@kamin/bridge-client/transcript'
+import { refusalLabel } from './connection-refusal'
 import { snapshot } from './command-state'
 import { quiescenceKey, type BridgeState } from './command-model'
 
@@ -48,6 +51,9 @@ export function waitFor(check: StatePredicate, timeoutMs = 30_000): Promise<Brid
 }
 
 export interface IdleOptions {
+  /** Missing conversations fail immediately unless false. True also stops
+   *  on session limits, which otherwise retry automatically. */
+  failOnRefusal?: boolean
   /** How long the state must hold still before it counts as settled. */
   stableMs?: number
   timeoutMs?: number
@@ -58,7 +64,7 @@ export interface IdleOptions {
  *  This is what a script should await after `send()` — especially for
  *  `/compact`, whose post-turn rebuild is exactly the window that produces
  *  bogus reads. */
-export function waitForIdle(opts: IdleOptions = {}): Promise<BridgeState> {
+export function waitForIdle(opts: IdleOptions = {}, expectedTab?: string): Promise<BridgeState> {
   const { stableMs = 1500, timeoutMs = 120_000 } = opts
   return new Promise<BridgeState>((resolve, reject) => {
     const started = Date.now()
@@ -67,11 +73,35 @@ export function waitForIdle(opts: IdleOptions = {}): Promise<BridgeState> {
     const tick = (): void => {
       let s: BridgeState
       try { s = snapshot() } catch (err) { reject(err as Error); return }
+      if (expectedTab && s.activeTabId !== expectedTab) {
+        reject(new Error('Active tab changed while waiting for the chat'))
+        return
+      }
+      if (s.resumeNotFound && opts.failOnRefusal !== false) {
+        reject(resumeNotFoundError())
+        return
+      }
+      if (opts.failOnRefusal && s.refusal === 'session-limit') {
+        reject(Object.assign(new Error(refusalLabel(s.refusal)), { code: 'SESSION_LIMIT' }))
+        return
+      }
       const k = quiescenceKey(s)
       if (k !== key) { key = k; keySince = Date.now() }
-      if (!s.busy && Date.now() - keySince >= stableMs) { resolve(s); return }
+      const bound = !expectedTab || s.boundTabId === expectedTab
+      if (bound && !s.busy && Date.now() - keySince >= stableMs) { resolve(s); return }
       if (Date.now() - started > timeoutMs) { reject(fail(`waitForIdle timed out after ${timeoutMs}ms`, s)); return }
-      setTimeout(tick, POLL_MS)
+      if (!bound && stableMs === 0) {
+        // Wake as soon as the viewer binds. Recheck after the signal batch so
+        // replay and busy flags are current. The timer also covers supersession.
+        const timer = setTimeout(() => { unsubscribe(); tick() }, POLL_MS)
+        let scheduled = false
+        const unsubscribe = boundTabId.subscribe(id => {
+          if (scheduled || id !== expectedTab) return
+          scheduled = true
+          clearTimeout(timer)
+          queueMicrotask(() => { unsubscribe(); tick() })
+        })
+      } else setTimeout(tick, POLL_MS)
     }
     tick()
   })

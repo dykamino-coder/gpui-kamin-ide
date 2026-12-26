@@ -22,6 +22,24 @@ function pair(options?: ConstructorParameters<typeof JsonRpcConnection>[2]) {
 }
 
 describe('JsonRpcConnection', () => {
+  it.each(['thread/compact/start', 'thread/resume'])(
+    '%s rejects a late first response while a second request targets the same thread',
+    async (method) => {
+      const { conn, reply } = pair()
+      const first = conn.request(method, { threadId: 'same' }, { timeoutMs: 10 })
+      await expect(first).rejects.toBeInstanceOf(JsonRpcTimeoutError)
+      const second = conn.request(method, { threadId: 'same' })
+      const completed = vi.fn()
+      void second.then(completed)
+      reply({ id: 1, result: {} })
+      await Promise.resolve()
+      expect(completed).not.toHaveBeenCalled()
+      reply({ id: 2, result: { threadId: 'same' } })
+      await expect(second).resolves.toEqual({ threadId: 'same' })
+      expect(completed).toHaveBeenCalledTimes(1)
+      conn.close()
+    },
+  )
   it('frames requests without a jsonrpc member and resolves by id', async () => {
     const { conn, sent, reply } = pair()
     const result = conn.request('initialize', { clientInfo: { name: 'x' } })

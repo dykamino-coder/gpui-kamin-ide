@@ -1,5 +1,6 @@
-//! Панель Customize по частям (`plan/100-refactor-250.md`): навигация, страница, настройки.
+//! Панель Customize по частям: навигация, страница, настройки.
 
+pub mod legacy;
 pub mod nav;
 pub mod page;
 pub mod prefs;

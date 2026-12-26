@@ -1,6 +1,4 @@
 //! Слой модалки: ленивое создание prompt-инпута, фокус и сама коробка.
-//!
-//! Блок перенесён из `OverlayWindow::render` как есть (`plan/100-refactor-250.md`).
 
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
@@ -8,21 +6,21 @@ use crate::ui::modal::render_modal;
 use gpui::prelude::*;
 use gpui::{Context, Focusable as _, div};
 
-use gpui::Div;
+use crate::ui::overlay_cover::OverlayLayer;
 
 impl RootView {
     // Компонент дизайн-системы: аргументы — его пропсы.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn add_modal(
         &mut self,
-        mut layer: Div,
+        mut layer: OverlayLayer,
         modal: Option<crate::ui::modal::Modal>,
         p: &'static kamin_theme::Palette,
         tx: &smol::channel::Sender<ShellEvent>,
         modal_age_ms: u128,
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> OverlayLayer {
         if let Some(modal) = modal {
             // Prompt-модалка: лениво создать инпут в ЭТОМ окне + фокус.
             if let Some(seed) = &modal.prompt {
@@ -50,7 +48,7 @@ impl RootView {
                     window.focus(&input.read(cx).focus_handle(cx), cx);
                     // `inputRef.current?.select()` при открытии
                     // (`PromptModal.tsx:42-45`): предложенное имя выделено
-                    // целиком, ввод сразу заменяет его (ревью ц.20/22)
+                    // целиком, ввод сразу заменяет его
                     window.dispatch_action(Box::new(gpui_component::input::SelectAll), cx);
                     self.modal_input = Some(input);
                 }
@@ -82,7 +80,7 @@ impl RootView {
                     .as_ref()
                     .is_some_and(|inp| inp.read(cx).focus_handle(cx).is_focused(window)),
                 modal_age_ms,
-                window.text_style().font(),
+                crate::state::consts::ui_font(),
                 move |_, _| {
                     let _ = tx_cancel.try_send(ShellEvent::CloseModal);
                 },

@@ -1,11 +1,13 @@
 import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
-import type { ExternalMcpServerInfo } from '../../../../shared/types'
+import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
+import { openFolder } from '../../../lib/open-outside'
 import { ConnectorStatusDot } from './ConnectorStatusDot'
 import { ConnectorActions } from './ConnectorActions'
+import { ConnectorConsent } from './ConnectorConsent'
 import { ConnectorToolItem } from './ConnectorToolItem'
 import { TestLogPane } from './TestLogPane'
 import { BUILTIN_TOOLS } from '../../../../shared/builtin-tools'
@@ -27,7 +29,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
   useEffect(() => {
     setStatusDot(null)
     setStatusText(null)
-  }, [serverId])
+  }, [serverId, server === '__builtin' ? undefined : server.status, server === '__builtin' ? undefined : server.onDemand])
 
   if (server === '__builtin') {
     return (
@@ -35,12 +37,10 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         <div class={styles.header}>
           <h2>User Tools (built-in)</h2>
           <div class={styles.meta}>
-            <span class={styles.badge}>Built-in</span>
             <span>{BUILTIN_TOOLS.length} tools via MCP</span>
           </div>
         </div>
         <div class={styles.section}>
-          <h3>Tools</h3>
           <div class={styles.toolsGrid}>
             {[...BUILTIN_TOOLS].sort((a, b) => a.localeCompare(b)).map((t) => <ConnectorToolItem key={t} name={t} />)}
           </div>
@@ -53,8 +53,10 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
   }
 
   const sAny = server as any
-  const currentStatusDot = statusDot ?? (server.status === 'connecting' ? 'testing' : server.status)
-  const currentStatusText = statusText ?? (
+  const currentStatusDot = statusDot ?? (server.onDemand ? 'onDemand' : server.status)
+  const notAllowed = server.consent?.given === false
+  const currentStatusText = statusText ?? (notAllowed ? 'Not allowed yet' : server.onDemand
+    ? 'On demand · Starts automatically when you use a tool' :
     server.status === 'connecting' ? 'testing...' : `${server.status}${server.error ? ` — ${server.error}` : ''}`
   )
 
@@ -71,10 +73,10 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
           </span>
         </div>
 
-        {sAny.sourceType === 'claude-config' && (
+        {sAny.sourceType === 'user' && (
           <div class={styles.meta} style="margin-top:6px;">
-            <span class={`${styles.badge} ${styles.badgeConfig}`}>~/.claude.json</span>
-            <span>User MCP config</span>
+            <span class={`${styles.badge} ${styles.badgeConfig}`}>~/.kbridge/mcp.json</span>
+            <span>Yours, for every chat</span>
           </div>
         )}
         {sAny.sourceType === 'plugin' && (
@@ -85,6 +87,12 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             {sAny.marketplace && (
               <span style="color:var(--text-muted);">@ {sAny.marketplace}</span>
             )}
+          </div>
+        )}
+        {server.projectRoot && (
+          <div class={styles.meta} style="margin-top:6px;">
+            <span class={styles.badge}>Project: {server.projectRoot.split(/[\\/]/).filter(Boolean).at(-1) ?? server.projectRoot}</span>
+            <span>Only chats in this folder see it</span>
           </div>
         )}
         {server.autoDiscovered && !sAny.sourceType && (
@@ -100,8 +108,8 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         {server.sourcePath && (
           isBrowserHost() ? <ContainerPathButton path={server.sourcePath} /> : <div
             class={styles.sourcePath}
-            title="Click to open in editor"
-            onClick={() => bridge.openFolder(server.sourcePath!)}
+            title="Show in Explorer"
+            onClick={() => void openFolder(bridge, server.sourcePath!)}
           >
             <i class="fas fa-external-link-alt" style="margin-right:4px;font-size:9px;" />
             {server.sourcePath}
@@ -110,11 +118,17 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
 
         <div class={styles.meta} style="margin-top:8px;">
           <ConnectorStatusDot status={currentStatusDot as any} />
-          <span>{currentStatusText}</span>
+          <span role="status">{currentStatusText}</span>
         </div>
+        {server.warning && (
+          <div class={`${styles.meta} ${styles.warning}`}>
+            <i class="fas fa-triangle-exclamation" />
+            <span>{server.warning}</span>
+          </div>
+        )}
       </div>
 
-      <ConnectorActions
+      {notAllowed ? <ConnectorConsent server={server} /> : <ConnectorActions
         serverId={server.id}
         serverName={server.name}
         enabled={server.enabled}
@@ -130,7 +144,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             setStatusText(text)
           }
         }}
-      />
+      />}
 
       {server.tools.length > 0 && (
         <div class={styles.section}>
@@ -144,7 +158,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         </div>
       )}
 
-      <TestLogPane serverId={server.id} />
+      {!notAllowed && <TestLogPane serverId={server.id} />}
     </div>
   )
 }

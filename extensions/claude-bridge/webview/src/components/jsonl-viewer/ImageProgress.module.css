@@ -1,0 +1,34 @@
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  gap: 5px;
+  padding: 10px 4px;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+
+.status svg {
+  color: var(--accent-primary);
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.glint {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glint {
+    animation: glimmer 2.6s ease-in-out infinite;
+  }
+}
+
+@keyframes glimmer {
+  0% { transform: translateX(-22px); opacity: 0; }
+  32% { opacity: .2; }
+  68%, 100% { transform: translateX(118px); opacity: 0; }
+}

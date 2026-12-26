@@ -1,12 +1,18 @@
 import type { JSX } from 'preact'
-import { systemEntryDraws } from './entry-draws'
+import { systemEntryDraws } from '@kamin/bridge-client/chat-view'
+import { hasCliXmlTags } from './cli-xml'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { hasCliXmlTags } from './utils'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
-import { codexCatalog } from '../../signals/agent'
-import { MODEL_OPTIONS, gptModelOptions } from '../../lib/model-options'
-import { engineIcon } from '../../lib/engine-icon'
+import { engineInfo, namingModels } from '../../signals/agent'
+import { modelOption } from '@kamin/bridge-client/composer'
+import { bundledModelName, entryOf } from '@kamin/bridge-client/transcript'
+import { engineName } from '../../lib/engine-icon'
+import { EngineIcon } from '../common/EngineIcon'
+import { HookSummary } from './HookSummary'
+import { formatElapsed } from './compaction-time'
+import { TurnErrorNotice } from './TurnErrorNotice'
+import './system-divider.css'
 
 function formatNumber(n: number | undefined): string {
   if (n === undefined || n === null) return '—'
@@ -29,28 +35,26 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const trigger = meta.trigger
   const reduction = pre && post ? Math.max(0, 100 - Math.round((post / pre) * 100)) : null
   const parts: JSX.Element[] = []
-  if (trigger) parts.push(<span>trigger: <span style="color:var(--text-primary)">{trigger}</span></span>)
-  if (pre !== undefined) parts.push(<span>before: <span style="color:var(--text-primary)">{formatNumber(pre)}</span></span>)
-  if (post !== undefined) parts.push(<span>after: <span style="color:var(--text-primary)">{formatNumber(post)}</span></span>)
-  if (reduction !== null) parts.push(<span style="color:var(--accent-green)">-{reduction}%</span>)
+  if (trigger) parts.push(<span>{trigger === 'auto' ? 'automatic' : trigger}</span>)
+  if (pre !== undefined && post !== undefined) parts.push(<span>{formatNumber(pre)} → <span style="color:var(--text-primary)">{formatNumber(post)}</span> tokens</span>)
+  else if (pre !== undefined || post !== undefined) parts.push(<span>{pre !== undefined ? 'before' : 'after'}: {formatNumber(pre ?? post)} tokens</span>)
+  if (reduction) parts.push(<span style="color:var(--accent-green)">−{reduction}%</span>)
+  if (meta.durationMs) parts.push(<span>{formatElapsed(meta.durationMs)}</span>)
 
   return (
     <div
-      class="jsonl-entry"
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:11px"
+      class="jsonl-entry system-divider"
     >
-      <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
       <i class="fas fa-compress" style="font-size:10px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary);font-weight:600">Conversation compacted</span>
       {parts.length > 0 && (
-        <span style="display:inline-flex;gap:10px;align-items:center;font-size:10px">
+        <span class="system-divider-metrics">
           {parts.map((p, i) => <span key={i} style="color:var(--text-muted)">{p}</span>)}
         </span>
       )}
       {entry.timestamp && (
-        <span style="font-size:10px;color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
-      <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
   )
 }
@@ -60,24 +64,24 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
 function EngineSwitch({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const model = (entry as { model?: unknown }).model
   const engine = (entry as { engine?: unknown }).engine
-  const known = typeof model === 'string'
-    ? [...MODEL_OPTIONS, ...gptModelOptions(codexCatalog.value?.models ?? [])].find(o => o.value === model)
-    : undefined
+  // The model's entry in the list of the engine the chat moved to, or in the
+  // last list it reported (a reopened chat before it connects).
+  const info = engineInfo(engine)
+  const listed = typeof model === 'string' ? entryOf(model, namingModels(info.id)) : undefined
+  const known = listed ? modelOption(listed, info) : undefined
   const fallback = typeof entry.content === 'string' ? entry.content.replace(/^→\s*/, '') : ''
-  const label = known?.name ?? (fallback || (engine === 'codex' ? 'ChatGPT' : 'Claude'))
+  const cold = typeof model === 'string' && (!fallback || fallback === model) ? bundledModelName(info.id, model) : undefined
+  const label = known?.name ?? cold ?? (fallback || engineName(engine))
   return (
     <div
-      class="jsonl-entry"
+      class="jsonl-entry system-divider"
       data-engine-switch={typeof engine === 'string' ? engine : undefined}
-      style="background:transparent;border:none;border-radius:0;box-shadow:none;padding:6px 12px;margin:6px 40px 6px 40px;display:flex;align-items:center;gap:10px;color:var(--text-muted);font-size:11px"
     >
-      <div style="flex:1;height:1px;background:linear-gradient(to right, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
-      <i class={engineIcon(engine)} style="font-size:10px;color:var(--text-secondary)" />
-      <span style="color:var(--text-secondary);font-weight:600">→ {label}</span>
+      <EngineIcon engine={engine} size={10} />
+      <span class="system-divider-model" title={label}>→ {label}</span>
       {entry.timestamp && (
-        <span style="font-size:10px;color:var(--text-disabled)"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+        <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
       )}
-      <div style="flex:1;height:1px;background:linear-gradient(to left, transparent, var(--bg-overlay) 30%, var(--bg-overlay) 70%, transparent)" />
     </div>
   )
 }
@@ -86,8 +90,9 @@ function ApiErrorBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
   const retryIn = typeof entry.retryInMs === 'number' ? Math.round(entry.retryInMs) : null
   const attempt = entry.retryAttempt
   const maxRetries = entry.maxRetries
-  const cause = entry.cause ?? entry.error?.cause ?? {}
-  const code = cause.code ?? entry.error?.type ?? 'error'
+  const error = entry.error
+  const cause = entry.cause ?? (typeof error === 'string' ? undefined : error?.cause) ?? {}
+  const code = cause.code ?? (typeof error === 'string' ? error : error?.type) ?? 'error'
   const path = cause.path
   return (
     <div class="jsonl-entry jsonl-entry-system">
@@ -98,7 +103,7 @@ function ApiErrorBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:6px 12px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:11px;font-family:ui-monospace,Consolas,monospace;line-height:1.55">
+      <div style="padding:6px 12px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace;line-height:1.55">
         <span style="color:var(--accent-red)">{code}</span>
         {path && <span style="color:var(--text-muted)"> · {path}</span>}
         {retryIn !== null && (
@@ -121,7 +126,7 @@ function AwaySummaryBlock({ entry }: { entry: JsonlEntryData }): JSX.Element | n
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:12px;line-height:1.55;white-space:pre-wrap">{content}</div>
+      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap">{content}</div>
     </div>
   )
 }
@@ -137,13 +142,13 @@ function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-shuffle" style="font-size:10px;color:var(--accent-yellow)" />
+        <EngineIcon engine={entry.engine} size={10} />
         {' '}
         <span style="color:var(--accent-yellow);font-weight:600">Model fallback</span>
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:6px 12px;background:var(--tint-yellow-soft-2, var(--bg-primary));border:1px solid var(--tint-yellow-border, var(--bg-surface));border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:11px;line-height:1.55">
+      <div style="padding:6px 12px;background:var(--tint-yellow-soft-2, var(--bg-primary));border:1px solid var(--tint-yellow-border, var(--bg-surface));border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-xs);line-height:1.55">
         {content && <div style="color:var(--text-primary)">{content}</div>}
         {(from || to) && (
           <div style="margin-top:2px;font-family:ui-monospace,Consolas,monospace;color:var(--text-muted)">
@@ -151,6 +156,22 @@ function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Status divider for one-time permission policy reset (never a raw SYSTEM card). */
+function PermissionsResetLine({ entry }: { entry: JsonlEntryData }): JSX.Element {
+  return (
+    <div
+      class="jsonl-entry system-divider"
+      data-permissions-reset=""
+    >
+      <i class="fas fa-shield-halved" style="font-size:10px;color:var(--text-secondary)" />
+      <span style="color:var(--text-secondary)">{entry.content}</span>
+      {entry.timestamp && (
+        <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
+      )}
     </div>
   )
 }
@@ -164,6 +185,8 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   if (entry.subtype === 'api_error') return <ApiErrorBlock entry={entry} />
   if (entry.subtype === 'away_summary') return <AwaySummaryBlock entry={entry} />
   if (entry.subtype === 'model_fallback') return <ModelFallbackBlock entry={entry} />
+  if (entry.subtype === 'hook_summary') return <HookSummary entry={entry} />
+  if (entry.subtype === 'permissions_reset') return <PermissionsResetLine entry={entry} />
   // turn_duration / other meta subtypes are CLI timing bookkeeping — hide.
   if (entry.subtype === 'turn_duration') return null
   // CLI ≥2.1.219: init-событие несёт mcp_server_errors — MCP из конфига,
@@ -173,8 +196,8 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
     const errs = (entry as { mcp_server_errors?: { name?: string; error?: string }[] }).mcp_server_errors
     if (!errs || errs.length === 0) return null
     return (
-      <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border-left:2px solid var(--accent-red);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:12px">
-        <div style="color:var(--accent-red);font-weight:600;margin-bottom:4px">MCP серверы не поднялись</div>
+      <div class="jsonl-entry" style="margin:6px 0;padding:8px 12px;border:1px solid var(--tint-red-border);background:color-mix(in srgb, var(--accent-red) 8%, transparent);border-radius:6px;font-size:var(--fs-sm)">
+        <div style="color:var(--accent-red);font-weight:600;margin-bottom:4px">MCP servers did not start</div>
         {errs.map((e, i) => (
           <div key={i} style="color:var(--text-secondary)">
             {e.name || '?'}: {e.error || 'unknown error'}
@@ -186,21 +209,21 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
 
   const content = entry.content || ''
   if (!content.trim()) return null
+  if (entry.level === 'error') return <TurnErrorNotice entry={entry} text={content.trim()} />
 
-  const subtypeLabel = entry.subtype ? ` (${entry.subtype})` : ''
-
+  // The muted row already reads as a status line: no "System" caption over it.
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" />
-        {' '}
-        <span style="color:var(--text-disabled)">System{subtypeLabel}</span>
+        {entry.level === 'warning'
+          ? <i class="fas fa-triangle-exclamation" style="font-size:10px;color:var(--accent-yellow)" role="img" aria-label="Warning" />
+          : <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />}
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
       {hasCliXmlTags(content)
         ? <CliXmlContent text={content} />
-        : <div class="entry-text" style="color:var(--text-muted)">{content}</div>
+        : <div class="entry-text" style={{ color: entry.level === 'warning' ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{content}</div>
       }
     </div>
   )

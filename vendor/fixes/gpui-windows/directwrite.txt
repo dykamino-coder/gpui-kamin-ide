@@ -1,1 +1,1 @@
-DirectWrite: CSS font selection, shaping, vertical glyphs and fallback metrics.
+DirectWrite: CSS font selection, shaping, vertical glyphs and fallback metrics. Default-ignorable code points are dropped through gpui's shared `is_default_ignorable`.

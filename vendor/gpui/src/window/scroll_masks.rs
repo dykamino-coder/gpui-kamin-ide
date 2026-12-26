@@ -27,12 +27,17 @@ impl Frame {
     /// primitive the scene could not keep taints the node.
     pub(crate) fn with_scene_node<R>(&mut self, scale: f32, f: impl FnOnce(&mut Scene) -> R) -> R {
         let open = self.recorded_node();
-        self.scene.scroll.open = open.map(|index| {
-            let node = &self.scroll_nodes[index as usize];
-            (node.id, node.clip.scale(scale))
-        });
+        // A box's run painted again lands under the node its recording
+        // landed under (`ScrollBook::run_node`): no node is open then.
+        let run = self.scene.scroll.run_node.filter(|_| open.is_none());
+        self.scene.scroll.open = self.scene_node(scale).or(run);
         let result = f(&mut self.scene);
         self.scene.scroll.open = None;
+        // What the run's node could not take stays noted in the run's scene:
+        // the recording is refused (`Window::paint_box_run`).
+        if run.is_some() {
+            return result;
+        }
         if std::mem::take(&mut self.scene.scroll.lost) {
             if let Some(index) = open {
                 self.scroll_nodes[index as usize].tear();
@@ -49,12 +54,21 @@ impl Frame {
     /// The innermost open paint node a command painted now is marked under:
     /// none in a paint record while only the nodes open before it began are
     /// (`ScrollBook::record_base`), which mark its copy where it lands.
-    fn recorded_node(&self) -> Option<u32> {
+    pub(super) fn recorded_node(&self) -> Option<u32> {
         let open = &self.scroll_paint.open;
         if self.scene.scroll.record_base.is_some_and(|base| open.len() <= base) {
             return None;
         }
         open.last().map(|&(index, _)| index)
+    }
+
+    /// The node a command painted now is marked under (`recorded_node`),
+    /// with its real clip chain in scene pixels.
+    pub(super) fn scene_node(&self, scale: f32) -> Option<(ScrollNodeId, Bounds<ScaledPixels>)> {
+        self.recorded_node().map(|index| {
+            let node = &self.scroll_nodes[index as usize];
+            (node.id, node.clip.scale(scale))
+        })
     }
 }
 
@@ -99,11 +113,39 @@ impl Window {
         let scale = self.scale_factor();
         // The flat transform painted now, for a mark's move (`TransformPivot`).
         let pivot = self.transform_pivot.clone();
+        let mut primitive = primitive.into();
+        // KaminIDE patch: drawn through the curve node of the rounded boxes
+        // painting now (`Window::corner_clip`). The node keeps each box's
+        // curve with the paint node it was set under, as Blink's clip node
+        // keeps its parent and local space (clip_paint_property_node.h:83-142)
+        // and WebRender's clip tree node its parent (clip.rs:119-156): a
+        // scroll step moves the curves inside the node and takes the chain's
+        // outside it from where the node is then (`corner_clip::stepped`).
+        let curve = self.current_curve();
+        if let Some(slot) = primitive.corner_clip_mut().filter(|slot| slot.is_none()) {
+            *slot = curve;
+        }
         self.next_frame.with_scene_node(scale, |scene| {
             scene.scroll.pivot = pivot;
             scene.insert_primitive(primitive);
             scene.scroll.pivot = None;
         });
+    }
+
+    /// KaminIDE patch: the curve node of the rounded boxes painting now.
+    pub(crate) fn current_curve(&self) -> crate::CurveId {
+        self.corner_clip.as_ref().map_or(crate::CurveId::NONE, crate::scene::Curve::id)
+    }
+
+    /// KaminIDE patch: the paint node a curve set now is set under: the node
+    /// a command painted now is marked under, or a box run's when it paints
+    /// again (`Frame::with_scene_node`).
+    pub(crate) fn curve_level(&self) -> Option<ScrollNodeId> {
+        let frame = &self.next_frame;
+        match frame.recorded_node() {
+            Some(index) => Some(frame.scroll_nodes[index as usize].id),
+            None => frame.scene.scroll.run_node.map(|(id, _)| id),
+        }
     }
 
     /// The pivot of the current transformation, when it is the matrix the
@@ -118,7 +160,8 @@ impl Window {
     /// `matrix()` the current transformation): primitives drawn through
     /// that matrix keep its inputs, so a scrolled replay moves them as a
     /// fresh paint there would build them.
-    pub fn with_transform_pivot<R>(&mut self, pivot: crate::TransformPivot, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub fn with_transform_pivot<R>(&mut self, mut pivot: crate::TransformPivot, f: impl FnOnce(&mut Self) -> R) -> R {
+        pivot.motion = Some(self.scroll_motion());
         let outer = self.transform_pivot.replace(std::rc::Rc::new(pivot));
         let result = f(self);
         self.transform_pivot = outer;
@@ -132,16 +175,25 @@ impl Window {
     /// scrolled replay instead of refusing it as unmarked paint.
     pub(crate) fn with_copies_marked<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let scale = self.scale_factor();
+        // A record holds its own boxes' curves (`record_scene`): its copies
+        // are drawn under the curve node of the boxes around where they land,
+        // its own curves set under the paint node open there.
+        let (to, level) = (self.current_curve(), self.curve_level());
+        let place = (!to.is_none() || level.is_some()).then_some(crate::scene::CurveLanding { from: crate::CurveId::NONE, to, level });
         let frame = &mut self.next_frame;
         let open = frame.recorded_node();
-        let node = open.map(|index| {
+        frame.scene.scroll.open = frame.scene_node(scale);
+        let outer_place = std::mem::replace(&mut frame.scene.scroll.place, place);
+        // KaminIDE patch: copied hit entries land under the node too (`hits`).
+        frame.scene.hits.landing = open.map(|index| {
             let node = &frame.scroll_nodes[index as usize];
-            (node.id, node.clip.scale(scale))
+            crate::scene::hits::HitNode { id: node.id, at: node.children_offset }
         });
-        frame.scene.scroll.open = node;
         let result = f(self);
         let frame = &mut self.next_frame;
         frame.scene.scroll.open = None;
+        frame.scene.scroll.place = outer_place;
+        frame.scene.hits.landing = None;
         if std::mem::take(&mut frame.scene.scroll.lost) {
             if let Some(index) = open {
                 frame.scroll_nodes[index as usize].tear();

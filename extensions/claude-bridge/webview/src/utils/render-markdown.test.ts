@@ -1,8 +1,27 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import hljs from 'highlight.js/lib/common'
 import { renderMarkdown } from './render-markdown'
 
 /** Strip inline styles so assertions read as structure, not CSS. */
 const html = (md: string): string => renderMarkdown(md).replace(/ style="[^"]*"/g, '')
+
+it('evicts by source and markup length while keeping a frequently read message warm', () => {
+  const highlight = vi.spyOn(hljs, 'highlight')
+  const block = (id: string) => '```js\nconst marker = "' + id + '";\n```'
+  try {
+    const cold = renderMarkdown(block('oldest'))
+    const hot = renderMarkdown(block('recent'))
+    for (let i = 0; i < 8; i++) {
+      renderMarkdown(i + ' ' + 'large answer '.repeat(6000))
+      expect(renderMarkdown(block('recent'))).toBe(hot)
+    }
+    expect(highlight).toHaveBeenCalledTimes(2)
+    expect(renderMarkdown(block('oldest'))).toBe(cold)
+    expect(highlight).toHaveBeenCalledTimes(3)
+  } finally {
+    highlight.mockRestore()
+  }
+})
 
 describe('renderMarkdown — lists', () => {
   it('does not put <br> between list items', () => {
@@ -32,11 +51,9 @@ describe('renderMarkdown — lists', () => {
 
   it('separates consecutive numbered blocks that carry nested bullets', () => {
     const out = html('1. First:\n   - a\n\n2. Second:\n   - b')
-    // Each numbered line is its own paragraph, each nested list its own <ul>.
-    expect(out.match(/<ul>/g)).toHaveLength(2)
-    expect(out).toMatch(/<p>1\. First:<\/p>/)
-    expect(out).toMatch(/<p>2\. Second:<\/p>/)
-    expect(out).not.toMatch(/<br\s*\/?>\s*<ul>/i)
+    expect(out).toBe('<ol><li><p>First:</p><ul><li>a</li></ul></li><li><p>Second:</p><ul><li>b</li></ul></li></ol>')
+    // Prose between the items does not restart the numbers.
+    expect(html('1. one\n\ntext\n\n2. two')).toContain('<ol start="2"><li>two</li></ol>')
   })
 
   it('closes the list before the following paragraph', () => {
@@ -64,6 +81,15 @@ describe('renderMarkdown — paragraphs', () => {
 })
 
 describe('renderMarkdown — fenced code blocks', () => {
+  it('keeps unlabelled output literal and highlights an explicit language', () => {
+    for (const label of ['', 'unregistered-format']) {
+      const out = html('```' + label + '\nconst tag = "<b>";\n```')
+      expect(out).toContain('const tag = &quot;&lt;b&gt;&quot;;')
+      expect(out).not.toContain('hljs-keyword')
+    }
+    expect(html('```js\nconst tag = "hi";\n```')).toContain('hljs-keyword')
+  })
+
   // The tag mask used `\x00` and stripped it from the text, which broke the
   // `\x00CODEBLOCKn\x00` placeholders: the chat showed "CODEBLOCK0".
   it('renders a fenced block next to inline code, bold and lists', () => {

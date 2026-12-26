@@ -14,7 +14,7 @@ use gpui::{Font, FontFeatures, FontStyle, FontWeight};
 
 /// Шрифт UI с моноширинными цифрами (`font-variant-numeric: tabular-nums`).
 /// В OpenType это фича `tnum` — её просит пилюля версии на Welcome
-/// (`WelcomePlaceholder.module.css:65`, ревью ц.26).
+/// (`WelcomePlaceholder.module.css:65`).
 pub fn tnum(weight: FontWeight) -> Font {
     Font {
         family: crate::root::UI_FONT.into(),

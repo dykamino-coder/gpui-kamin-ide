@@ -1,3 +1,4 @@
+import { startPreviewServer } from '../../acceptance/preview-server.mjs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -39,13 +40,10 @@ export async function refreshRemote(t, root) {
   })
   // preview_mount предписывает publicPath:auto, root entry и полный HMR path.
   // /ws намеренно не обслуживается: старый proxy должен провалить этот тест.
-  const server = new DevServer({ host: '127.0.0.1', port: 0,
+  const server = new DevServer({ host: '127.0.0.1', port: 0, static: false,
     webSocketServer: { type: 'ws', options: { path: '/preview/remotes/refresh_demo/ws' } },
   }, compiler)
-  const compiled = new Promise((resolve, reject) => compiler.hooks.done.tap('refresh-fixture', stats => stats.hasErrors() ? reject(new Error(stats.toString({ all: false, errors: true }))) : resolve()))
-  await server.start()
-  t.after(async () => { await server.stop(); await new Promise(resolve => compiler.close(resolve)) })
-  await compiled
+  t.after(await startPreviewServer(server, compiler))
   return { name: 'refresh_demo', entry: `http://127.0.0.1:${server.server.address().port}/remoteEntry.js`, exposedModule: './App',
     edit: (label, unsafe = false) => fs.writeFile(source, component(label, unsafe)),
   }

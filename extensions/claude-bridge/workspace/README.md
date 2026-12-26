@@ -111,11 +111,14 @@ and prompt/status state, then continues live delivery. Socket loss, reload,
 logout and a slow page do not terminate work. Explicit tab End, Disconnect and
 host shutdown are terminal boundaries.
 
-Lost invokes reject as unknown outcomes; the browser never automatically retries
-mutations. Stable-ID user submissions are deduplicated on the host (up to 10,000
-receipts/32 MiB, then explicit rejection). Re-attach uses read synchronization,
-not replay of writes or commands. Presentation snapshots remain process-owned;
-full host-authoritative transcript reducers and queued-message state remain open.
+When a reply is lost, the browser reports an unknown outcome and leaves
+retries to the user. The host deduplicates submissions by stable ID and
+rejects new ones at 10,000 receipts or 32 MiB. Reopening a page reads host
+state without rerunning commands. The host reconciles queued messages with
+transcript rows even when all pages are closed. Browsers still process
+transcript events for display.
+Live acceptance checks settlement on disk before reconnecting, five fresh
+page loads and simultaneous retries of the same ID from two pages.
 
 Escape restores fallback queue text into the initiating page's composer and
 records dismissal of those exact display rows in the host. Other and reopened
@@ -150,24 +153,26 @@ text. Closing a session removes its draft. Limits are 256 KiB text, 32 attachmen
 visible and preserve the last accepted revision.
 
 The browser shell retains session/project navigation, tabs and pins, and a
-resizable dock for Claude Bridge, Bridge Console and Agents. Dock placement,
+resizable dock for KBridge, KBridge Console and Agents. Dock placement,
 active panels, project expansion and sidebar dimensions live in the host and
 synchronize across pages; validated layout operations persist across restart.
 The owner removed FilePanel and the project explorer from browser scope. The
-existing file services remain available for tools and attachments.
+existing file services remain available for tools and attachments. Pass the last
+fileViewerRead result as the optional third argument of fileViewerWrite to reject
+stale saves (both versions must fit the transport frame). Two arguments write
+unconditionally. Ordering covers resolved paths in one host, excluding aliases and external processes.
 
-Logical FileViews retain file/tree subscriptions with zero sockets and refresh
-watched bytes/directories on re-attach. Identity is an opaque sessionStorage value,
-not authoritative file content. There are at most 32 retained views, each with
-64 file and 8 tree subscriptions. FilePanel drafts, selections, scroll/undo and explorer projection are outside
-the revised browser scope.
+Up to 32 FileViews retain 64 file and 8 tree subscriptions each while disconnected
+and refresh on re-attach. sessionStorage holds an opaque identity only.
 
 Terminals belong to host chat tabs. Spawn is coalesced per tab and re-attach
 receives a bounded headless-xterm screen/scrollback snapshot before live output.
 Detach does not respawn a shell. Explicit kill/tab close/disconnect/shutdown
 terminates owned processes. Limits include 32 records (including pending spawns),
 5000 scrollback lines and an 8 MiB serialized snapshot budget; omitted history is
-reported. Shells/screens survive browser loss, not host restart.
+reported. During reconnects the host reuses one immutable snapshot per workspace
+for up to two seconds. Output, resize and disposal invalidate it immediately.
+Shells/screens survive browser loss, not host restart.
 
 The host answers OSC 4/10/11/12 color queries with zero pages, owns palette
 set/reset state (104/110/111/112 and RIS), and includes it in screen sync.
@@ -224,8 +229,10 @@ the checkout with 22 reviewed tool/handler assertion IDs. Collector tests reject
 omitted, unknown, duplicate and failed cases; inventory tests validate bindings.
 This is partial synthetic execution evidence. It explicitly records
 `candidateImageTested: false`: the fixture runner builds current sources inside
-an existing image. It is not a full-completion receipt, candidate-image or
-actual-model acceptance, and it does not lower the strict completion gate.
+an existing image. After a successful run, `fixture-coverage.json` indexes
+the execution reports by commit, run ID and browser version. Its `remaining`
+list tracks supported capabilities without a recorded fixture assertion.
+Live scenarios and lifecycle contracts remain subject to the full completion gate.
 
 Production browser smoke uses the real asset handler and boundary with an
 explicit synthetic backend. Linux CI/Podman runs headless Chromium and reports
@@ -266,9 +273,33 @@ exit 0 and empty cleanup failures. Each check contains `id`, `status`, `test` an
 `assertion`; only PASS with nonempty test/assertion names qualifies. Missing,
 unknown, duplicate, failed, skipped, blocked and stale evidence rejects completion.
 Failure output omits arbitrary receipt text. Receipts are limited to 4 MiB.
-The existing live harness emits a partial `completion.json` beside its summary,
-preserving each executed scenario's actual status. It supplies no per-capability
-or remaining-contract proof, so even its current 16/16 PASS cannot close this gate.
+The live harness records scenario outcomes in a partial `completion.json`.
+It records the restart and agent HMR contracts only when their dedicated
+checks finish successfully. Restart checks project bytes, a changed setting,
+the original session before navigation, a pinned conversation and its draft.
+The fixture run cannot supply live evidence. The other five contracts and
+per-capability evidence remain required even if all 22 live scenarios pass.
+The LSP and monitor scenarios install test plugins only in the disposable
+workspace HOME. The agent must return a value absent from its prompt. The
+runner independently checks the language server trace across edits and restart,
+and both unterminated monitor streams before the final exit record.
+The separate plugin acceptance smoke uses a synthetic upstream and cannot
+establish model behavior.
+The final disconnect scenario checks exact PTY replies for palette changes,
+colors, status, text dimensions and cursor position, first online and again
+after resize with zero pages. It completes a terminal command offline, checks
+reattachment and one explicit exit, then stops the container with a live shell
+and browser socket. A forced container exit or a surviving socket fails the run.
+The preview scenario asks the agent to mount, update and unmount a local webpack
+remote. It checks the proxy WebSocket, a component edit without a document reload
+or root remount, interaction after the props update, and removal of the panel.
+The attachment scenario uploads a UTF-8 file through the composer, changes the
+speech model preference and opens a new page. It checks the attachment chip,
+draft path, stored contents and preference on that page.
+The restart scenario recreates the workspace on the original volumes without
+resending a token. It checks the original browser session, a project file, the
+active conversation, its pin and the unsent draft in a fresh page. The separate
+Chromium test uses a synthetic upstream and produces no live receipt.
 The validator does not authenticate execution artifacts: remaining producing
 suites and exhaustive behavioral assertions stay open. Do not hand-author a
 PASS receipt. The schema unit fixture proves validation only; historical live
@@ -302,10 +333,16 @@ polish is explicitly outside the revised browser scope.
 transcript records, continues with zero pages, executes Bash, and restores five
 fresh pages without resubmitting or interrupting the session. TAP diagnostics
 record all production JS chunks (raw/gzip/Brotli), Chromium/source provenance
-and post-GC page heap. The test checks existing store/snapshot/render bounds,
-a 128 MiB page-heap ceiling and a 16 MiB spread between equal-tail reopens.
-These coarse renderer regression budgets do not measure host memory or browser
-RSS and do not replace the actual-model/composed-image acceptance contract.
+and post-GC heaps for both the page and the shared host. Each reopen measures
+time from page creation to the restored projection and to the newest message
+intersecting the viewport followed by two animation frames. The test checks
+store/snapshot/render bounds, a 128 MiB page-heap ceiling and a 16 MiB spread
+for each heap across equal-tail reopens. The same workload runs at 1440×1000
+and at 360×760 with software compositing and rasterization. The narrow test
+applies 4× CPU throttling to every new Chromium page and verifies the GPU
+feature status. Both tests check for horizontal page overflow after rendering.
+The slowdown applies to the page only. Host RSS is diagnostic only. The
+fixture does not measure browser RSS or establish actual-model parity.
 
 No release, version bump or image publication is part of this work. Claude lead
 reviews/merges implementation and the consolidated documentation PR.

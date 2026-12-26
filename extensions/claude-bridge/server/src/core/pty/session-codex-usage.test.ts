@@ -2,17 +2,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  codexPlanUsage,
-  isCompactCommand,
-  loadCodexChoice,
-  modelLine,
-  sessionContextFor,
-  startedContext,
-} from './session-codex'
-import { parseCodexRateLimits, type CodexRateLimits } from '../../shared/codex-rate-limits'
+import { codexPlanUsage } from './session-codex-usage'
+import { codexChatCommand, undeclaredCodexCommands } from './codex-chat-commands'
+import { loadCodexChoice } from './codex-choice'
+import { modelLine, sessionContextFor, startedContext } from './codex-session-context'
+import { parseCodexRateLimits } from '../codex/codex-rate-limits'
+import type { EngineRateLimits } from '../../shared/engine-rate-limits'
 
-const limits = (primary: number | null, secondary: number | null): CodexRateLimits => ({
+const limits = (primary: number | null, secondary: number | null): EngineRateLimits => ({
   buckets: [
     {
       id: 'codex',
@@ -36,16 +33,31 @@ describe('codex plan windows for the chat status row', () => {
   it('maps the account windows to a codex-tagged session:usage snapshot', () => {
     expect(codexPlanUsage(limits(12, 40), 'gpt-5.5', 'high')).toEqual({
       windows: [
-        { id: 'five_hour', label: '5-hour limit', percent: 12, resetsAt: '2026-11-20T03:00:00.000Z' },
-        { id: 'seven_day', label: 'Weekly limit', percent: 40, resetsAt: '2026-11-24T00:00:00.000Z' },
+        {
+          id: 'five_hour',
+          label: '5-hour limit',
+          scope: 'All models',
+          percent: 12,
+          resetsAt: '2026-11-20T03:00:00.000Z',
+        },
+        {
+          id: 'seven_day',
+          label: 'Weekly limit',
+          scope: 'All models',
+          percent: 40,
+          resetsAt: '2026-11-24T00:00:00.000Z',
+        },
       ],
       contextPercent: null,
       contextWindowSize: null,
-      autoCompactAt: null,
+      // gpt-5.5 is not in a list read here: codex's own limit, 500k.
+      autoCompactAt: 500_000,
       model: 'gpt-5.5',
       effort: 'high',
       observedAt: '2026-11-19T20:00:00.000Z',
       limitsObservedAt: '2026-11-19T20:00:00.000Z',
+      // The plan the account card shows comes with the same windows to the chat.
+      plan: 'plus',
       engine: 'codex',
     })
   })
@@ -61,6 +73,7 @@ describe('codex plan windows for the chat status row', () => {
       {
         id: 'seven_day',
         label: 'Weekly limit',
+        scope: 'All models',
         percent: 12,
         resetsAt: new Date(1900100000000).toISOString(),
       },
@@ -125,12 +138,20 @@ describe('effort choices saved across Bridge versions', () => {
   })
 })
 
-describe('/compact in a codex chat', () => {
+describe('chat commands in a codex chat', () => {
   it('is the command alone or with instructions, not a message that mentions it', () => {
-    expect(isCompactCommand('/compact')).toBe(true)
-    expect(isCompactCommand('/compact Summarise for a fresh agent')).toBe(true)
-    expect(isCompactCommand('  /compact\nkeep the plan')).toBe(true)
-    expect(isCompactCommand('/compaction notes')).toBe(false)
-    expect(isCompactCommand('please /compact later')).toBe(false)
+    expect(codexChatCommand('/compact')).toMatchObject({ args: '' })
+    expect(codexChatCommand('/compact Summarise for a fresh agent')).toMatchObject({
+      args: 'Summarise for a fresh agent',
+    })
+    expect(codexChatCommand('  /compact\nkeep the plan')).toMatchObject({ args: 'keep the plan' })
+    expect(codexChatCommand('/compaction notes')).toBeNull()
+    expect(codexChatCommand('please /compact later')).toBeNull()
+    expect(codexChatCommand('/plan the refactor')).toMatchObject({ args: 'the refactor' })
+    expect(codexChatCommand('/constructor')).toBeNull()
+  })
+
+  it('runs every command the ChatGPT chat declares, and only those', () => {
+    expect(undeclaredCodexCommands()).toEqual({ declared: [], runs: [] })
   })
 })

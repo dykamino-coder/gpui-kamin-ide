@@ -13,7 +13,8 @@ export function AskUserTextInput({ placeholder, value, onChange, onSubmit }: Ask
   const ref = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    if (ref.current) ref.current.focus()
+    // A plan above the field is read from its start.
+    ref.current?.focus({ preventScroll: true })
   }, [])
 
   return (
@@ -32,7 +33,7 @@ export function AskUserTextInput({ placeholder, value, onChange, onSubmit }: Ask
         borderRadius: '6px',
         padding: '8px',
         color: 'var(--text-primary)',
-        fontSize: '13px',
+        fontSize: 'var(--fs-sm)',
         fontFamily: 'inherit',
         resize: 'vertical',
         minHeight: '40px',

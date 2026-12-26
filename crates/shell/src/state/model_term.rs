@@ -1,5 +1,4 @@
 //! Поля `RootView`, вынесенные группой `term`
-//! (`plan/100-refactor-250.md`).
 
 #[derive(Default)]
 pub struct TerminalState {
@@ -14,8 +13,22 @@ pub struct TerminalState {
     pub pending_cwd: Option<String>,
     /// Coalesce shell requests until the event pump handles them.
     pub spawn_pending: bool,
+    /// Клавиатура сейчас у терминала, и окно активно.
+    pub focused: bool,
+    /// Набираемый в IME текст, ещё не принятый.
+    pub marked: String,
+    /// Кнопка мыши, нажатие которой ушло программе.
+    pub held: Option<u8>,
+    /// Последняя ячейка, о которой программе сообщила мышь.
+    pub reported: Option<(usize, usize)>,
+    /// Последнее нажатие клавиши: сразу после него курсор не мигает.
+    pub typed_at: Option<std::time::Instant>,
+    /// Доля строки (или щелчка), не докрученная тачпадом.
+    pub wheel_rest: f32,
     /// Идёт mouse-выделение в терминале (drag от mouse-down).
     pub term_selecting: bool,
+    /// Открытая полоса поиска.
+    pub find: Option<crate::state::term_find::TermFind>,
     /// Окно видимых табов терминала: индекс первого (overflow-шевроны).
     /// Горизонтальный скролл полосы табов терминала (`overflow-x: auto`).
     pub term_tab_scroll: gpui::ScrollHandle,

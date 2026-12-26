@@ -147,6 +147,7 @@ impl Window {
             corner_radii,
             tile,
             opacity,
+            corner_clip: Default::default(),
         });
         if self.next_frame.scene.len() > before {
             self.next_frame.scene.keep_image(tile, lease);

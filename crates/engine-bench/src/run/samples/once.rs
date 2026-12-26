@@ -89,7 +89,7 @@ pub(super) async fn sample_once(
                 }
                 // Scroll measures the standalone browser view, whose root scroller
                 // takes the wheel (`host::DocumentView`).
-                let doc = if args.mode == Mode::Scroll {
+                let doc = if matches!(args.mode, Mode::Scroll | Mode::Smooth | Mode::HoverScroll) {
                     builder.build_root_scroller()?
                 } else {
                     builder.build()?
@@ -156,6 +156,8 @@ pub(super) async fn sample_once(
                 timings,
                 layout: Counters::delta(after.layout, before.layout),
                 draw: Counters::delta(after.draw, before.draw),
+                scene_finish: Counters::delta(after.finish, before.finish),
+                frame_damage: Counters::delta(after.damage, before.damage),
                 present: Duration::ZERO,
                 readback: Duration::ZERO,
                 copy: Duration::ZERO,
@@ -176,7 +178,10 @@ pub(super) async fn sample_once(
         || after.frames.wrapping_sub(before.frames) != 1
         || phases.borrow().frame_renders() != 1;
     // Scroll mode's load is no sample: a page may draw again as it loads.
-    if ambiguous && !(args.mode == Mode::Scroll && matches!(step, Step::Cold(_))) {
+    if ambiguous
+        && !(matches!(args.mode, Mode::Scroll | Mode::Smooth | Mode::HoverScroll)
+            && matches!(step, Step::Cold(_)))
+    {
         return Err(format!(
             "unexpected extra/reused frame: start={seq}, completed={completed}, first={}, latest={}, draws={}, renders={}, layout retries={}; refusing an ambiguous phase sample",
             frame.seq,
@@ -211,6 +216,8 @@ pub(super) async fn sample_once(
             timings,
             layout: Counters::delta(after.layout, before.layout),
             draw: Counters::delta(after.draw, before.draw),
+            scene_finish: Counters::delta(after.finish, before.finish),
+            frame_damage: Counters::delta(after.damage, before.damage),
             present: Counters::delta(after.present, before.present),
             readback: after
                 .readback

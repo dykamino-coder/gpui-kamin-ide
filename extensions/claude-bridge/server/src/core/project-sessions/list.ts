@@ -2,20 +2,17 @@
 // Listing stats every candidate but opens only the files of the returned page,
 // and then reads only a bounded head and tail of each.
 
-import fs from 'node:fs'
+import { bounds } from './tool-schemas'
+import type fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { boolArg, intArg } from './args'
+import { readSubagentMeta } from './agent-metadata'
+import { plainFileStat } from './plain-files'
 import { redact } from './redact'
+import type { engineOf } from './render'
 import { summarize } from './summary'
-import {
-  isPlainFile,
-  listTranscripts,
-  resolveScope,
-  subagentDirs,
-  type CallerContext,
-  type TranscriptRef,
-} from './scope'
+import { listTranscripts, resolveScope, subagentDirs, type CallerContext, type TranscriptRef } from './scope'
 import { resolveTarget } from './target'
 import type { ToolOutput } from './types'
 
@@ -28,7 +25,11 @@ function oneLine(s: string, max: number): string {
 
 /** Engine and model fields of one listed chat. A chat that switched engines
  *  lists its segments in order; `engine`/`model` are the ones answering now. */
-function engines(ref: TranscriptRef, engine: 'claude' | 'codex' | null, model: string | null): Record<string, unknown> {
+function engines(
+  ref: TranscriptRef,
+  engine: ReturnType<typeof engineOf> | null,
+  model: string | null,
+): Record<string, unknown> {
   const mixed = ref.mixed
   if (!mixed) return { engine, model }
   const active = mixed.segments[mixed.active]!
@@ -40,24 +41,17 @@ function engines(ref: TranscriptRef, engine: 'claude' | 'codex' | null, model: s
 }
 
 export async function listSessions(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const limit = intArg(args.limit, 'limit', 50, 1, 200)
-  const offset = intArg(args.offset, 'offset', 0, 0, 1_000_000)
+  const limit = intArg(args.limit, 'limit', bounds.conversations)
+  const offset = intArg(args.offset, 'offset', bounds.offset)
   const includeArchived = boolArg(args.include_archived, 'include_archived', true)
   const scope = resolveScope(ctx)
-  const refs = listTranscripts(ctx, scope, includeArchived)
-    .map((ref) => {
-      try {
-        const st = fs.lstatSync(ref.file)
-        return { ref, size: st.size, mtimeMs: st.mtimeMs, stat: st }
-      } catch {
-        return null
-      }
-    })
-    .filter((r): r is NonNullable<typeof r> => r !== null)
-    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+  const refs = listTranscripts(ctx, scope, includeArchived).sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs)
   const page = refs.slice(offset, offset + limit)
   const conversations = []
-  for (const { ref, size, mtimeMs, stat } of page) {
+  for (const ref of page) {
+    ctx.signal?.throwIfAborted()
+    const { stat } = ref
+    const { size, mtimeMs } = stat
     const s = await summarize(ref.file, stat)
     const live = ctx.live.find((l) => l.ids.includes(ref.conversationId))
     let subagents = 0
@@ -100,31 +94,26 @@ export async function listSessions(ctx: CallerContext, args: Record<string, unkn
 }
 
 export async function listSubagents(ctx: CallerContext, args: Record<string, unknown>): Promise<ToolOutput> {
-  const limit = intArg(args.limit, 'limit', 100, 1, 500)
-  const offset = intArg(args.offset, 'offset', 0, 0, 1_000_000)
+  const limit = intArg(args.limit, 'limit', bounds.agents)
+  const offset = intArg(args.offset, 'offset', bounds.offset)
   const target = await resolveTarget(ctx, { session_id: args.session_id })
   const found: Array<{ id: string; dir: string; file: string; size: number; mtimeMs: number; stat: fs.Stats }> = []
   for (const dir of subagentDirs(target.ref)) {
+    ctx.signal?.throwIfAborted()
     for (const name of await fsp.readdir(dir)) {
       const m = /^agent-([A-Za-z0-9_-]{1,128})\.jsonl$/.exec(name)
       const file = path.join(dir, name)
-      if (!m || !isPlainFile(file)) continue
-      const st = await fsp.lstat(file)
+      if (!m) continue
+      const st = plainFileStat(file)
+      if (!st) continue
       found.push({ id: m[1]!, dir, file, size: st.size, mtimeMs: st.mtimeMs, stat: st })
     }
   }
   found.sort((a, b) => b.mtimeMs - a.mtimeMs)
   const agents = []
   for (const a of found.slice(offset, offset + limit)) {
-    let meta: Record<string, unknown> = {}
-    const metaFile = path.join(a.dir, `agent-${a.id}.meta.json`)
-    if (isPlainFile(metaFile) && fs.lstatSync(metaFile).size <= 64 * 1024) {
-      try {
-        meta = JSON.parse(await fsp.readFile(metaFile, 'utf8')) as Record<string, unknown>
-      } catch {
-        /* unreadable meta */
-      }
-    }
+    ctx.signal?.throwIfAborted()
+    const meta = (await readSubagentMeta(path.join(a.dir, `agent-${a.id}.meta.json`))) ?? {}
     const s = await summarize(a.file, a.stat)
     agents.push({
       agent_id: a.id,

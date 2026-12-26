@@ -2,7 +2,9 @@
 //! справа + тулбар (Clear). (Фильтр-инпут и copy — следующая итерация.)
 //! И System-панель: диагностика newest-first (level + source + message).
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
 pub use crate::ui::logs::system::system_panel;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, SharedString, div, px};
@@ -26,7 +28,7 @@ pub fn logs_panel(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // Пустая панель целиком (empty-state оригинала: inbox 32 + подсказка)
+    // Пустая панель целиком.
     if output.channels.is_empty() {
         return div()
             .size_full()
@@ -37,32 +39,7 @@ pub fn logs_panel(
             .gap(px(m::SPACE_2))
             .p(px(m::SPACE_5))
             .text_color(rgba(p.text_muted))
-            .child(
-                // `.empty i` — FontAwesome fa-inbox 32, opacity .6 (не codicon)
-                crate::ui::icon::fa("\u{f01c}", 32.0)
-                    .w(px(32.0))
-                    .h(px(32.0))
-                    .opacity(0.6),
-            )
-            .child(
-                // `.empty` кегля не задаёт — наследует базовые 16px документа;
-                // `<code>` внутри — моно fs-xs
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_baseline()
-                    .justify_center()
-                    .max_w(px(420.0))
-                    .text_size(px(16.0))
-                    .child("No output channels yet. Extensions register them via ")
-                    .child(
-                        div()
-                            .font_family("JetBrains Mono")
-                            .text_size(px(m::FS_XS))
-                            .child("vscode.window.createOutputChannel(name)"),
-                    )
-                    .child("."),
-            )
+            .child("No output channels yet.")
             .into_any_element();
     }
     // Левая колонка: каналы (.item: 8×12, border-резерв, hover surface 50%,
@@ -91,9 +68,9 @@ pub fn logs_panel(
         let group = SharedString::from(format!("och-group-{}", c.key));
         let mut row = div()
             .id(SharedString::from(format!("och-{}", c.key)))
+            .focus_ring(&format!("och-{}", c.key), 4.0, rgba(p.accent_primary))
             .group(group.clone())
             // `data-tooltip={`${extensionId} · ${name}`}` (`LogsPanel.tsx:91`)
-            // — пункт молча выпал из «Осталось» после ц.14 (ревью ц.26)
             .tooltip(crate::ui::tooltip::tooltip(format!(
                 "{} · {}",
                 c.extension_id, c.name
@@ -107,7 +84,7 @@ pub fn logs_panel(
             .border_1()
             .border_color(gpui::transparent_black())
             .cursor_pointer()
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
+            .on_press(move |_, _| {
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::SelectOutputChannel(key.clone())));
             })
             .child(
@@ -116,14 +93,14 @@ pub fn logs_panel(
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(name_color)
                     // `.item:hover { color: text-primary }` — собственный
-                    // цвет имени иначе не поднимается (ревью ц.16)
-                    .group_hover(group.clone(), {
+                    // цвет имени иначе не поднимается
+                    .group_hover(group, {
                         let tp = rgba(p.text_primary);
                         move |st| st.text_color(tp)
                     })
                     // `.item { align-items: flex-start }` (`:20`) + отсутствие
                     // `nowrap` у имени: длинное имя канала ПЕРЕНОСИТСЯ, а не
-                    // режется многоточием (ревью ц.26)
+                    // режется многоточием
                     .child(c.name.clone()),
             )
             .child(
@@ -142,7 +119,7 @@ pub fn logs_panel(
                 .border_color(tint(rgba(p.accent_primary), 0.35));
         } else {
             // `.item:hover { background: …; color: var(--text-primary) }`
-            // (ревью ц.14: правка цикла 13 ушла в системный лог)
+            // (правка цикла 13 ушла в системный лог)
             row = row.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)));
         }
         list = list.child(row);

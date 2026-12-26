@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { readFilePanelState, type FilePanelState } from '../../webview/shared/file-panel-state.js'
+import { readFilePanelState, type FilePanelState } from '@kamin/bridge-contracts/file-panel-state'
 import { fileFixture } from './file-fixture.js'
 
 function panel(root = resolve('/workspace')): FilePanelState {
@@ -66,7 +66,26 @@ test('zero-page FilePanel recovery retains chat mapping, order, active editor, c
   assert.deepEqual(snapshot(fresh).panel, closed)
   assert.deepEqual(snapshot(fresh).files, [join(f.root, 'a.txt')])
   assert.equal(await readFile(join(f.root, 'a.txt'), 'utf8'), 'disk bytes')
-  assert.deepEqual(f.forwarded.map(frame => frame.channel), ['workspace:sync', 'workspace:sync', 'workspace:sync'])
+  assert.deepEqual(f.forwarded.map(frame => 'channel' in frame && frame.channel), ['workspace:sync', 'workspace:sync', 'workspace:sync'])
+})
+
+test('a fresh page adopts the last detached panel in either closing order', async t => {
+  const f = await fileFixture(t)
+  for (const reverse of [true, false]) {
+    const first = f.client(), second = f.client()
+    await first.send('workspace:sync')
+    await second.send('workspace:sync')
+    const [early, late] = reverse ? [second, first] : [first, second]
+    await early.send('workspace:file-panel', panel(f.root))
+    await late.send('workspace:file-panel', { ...panel(f.root), attachActiveFile: false })
+    early.attachment.dispose()
+    late.attachment.dispose()
+    const fresh = f.client()
+    await fresh.send('workspace:sync')
+    assert.equal(snapshot(fresh).id, snapshot(late).id)
+    assert.equal(snapshot(fresh).panel.attachActiveFile, false)
+    fresh.attachment.dispose()
+  }
 })
 
 test('concurrent pages clone independent controls; invalid frames preserve the previous host state', async t => {

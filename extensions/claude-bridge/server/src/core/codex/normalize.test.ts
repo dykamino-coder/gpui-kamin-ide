@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentEvent } from '../../shared/agent-events'
+import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { GATE_TRACE, loadTrace, notifications, threadByPrompt } from './fixtures/load'
 import { CodexEventNormalizer } from './normalize'
-import { CODEX_PROTOCOL_VERSION } from './protocol'
 
 const trace = loadTrace(GATE_TRACE)
 const threads = threadByPrompt(trace)
@@ -22,7 +21,7 @@ const item = (completed: boolean, item: Record<string, unknown>) =>
     { threadId: 't', turnId: 'u', item, [completed ? 'completedAtMs' : 'startedAtMs']: 5 },
   ] as const
 
-describe(`CodexEventNormalizer on the recorded ${CODEX_PROTOCOL_VERSION} gate trace`, () => {
+describe(`CodexEventNormalizer on the recorded ${GATE_TRACE} gate trace`, () => {
   it('records a lockdown that starts threads without config warnings', () => {
     // 0.168+ warns on every thread when config.toml still sets the deprecated
     // `features.multi_agent`; the chat would show it as a notice.
@@ -31,7 +30,7 @@ describe(`CodexEventNormalizer on the recorded ${CODEX_PROTOCOL_VERSION} gate tr
     expect(methods).not.toContain('warning')
   })
 
-  it(`replays the root-turn and item lifecycle fields emitted by ${CODEX_PROTOCOL_VERSION}`, () => {
+  it(`replays the root-turn and item lifecycle fields recorded in ${GATE_TRACE}`, () => {
     const frames = notifications(trace)
     const turns = frames.filter((f) => f.method === 'turn/started')
     expect(turns).toHaveLength(3)
@@ -138,7 +137,10 @@ describe('CodexEventNormalizer edge cases', () => {
     expect(n().normalize(...item(true, { type: 'contextCompaction', id: 'c1' }))).toEqual([
       expect.objectContaining({ kind: 'context.compaction', id: 'c1', turnId: 'u' }),
     ])
-    expect(n().normalize(...item(false, { type: 'contextCompaction', id: 'c1' }))).toEqual([])
+    // Its start is the compaction's own start (PreCompact of an auto compaction).
+    expect(n().normalize(...item(false, { type: 'contextCompaction', id: 'c1' }))).toEqual([
+      expect.objectContaining({ kind: 'context.compacting', id: 'c1', turnId: 'u' }),
+    ])
     expect(n().normalize('thread/compacted', { threadId: 't', turnId: 'u' })).toEqual([])
   })
 
@@ -263,10 +265,125 @@ describe('CodexEventNormalizer edge cases', () => {
     ])
   })
 
-  it('reports unknown item types instead of dropping them', () => {
-    expect(n().normalize(...item(true, { type: 'plan', id: 'p', text: 'x' }))).toEqual([
-      expect.objectContaining({ kind: 'item.unsupported', itemType: 'plan', id: 'p' }),
+  // ChatGPT subagents (codex multi-agent, app-server v2 ThreadItem
+  // collabAgentToolCall / subAgentActivity, refs codex app-server-protocol
+  // v2/item.rs): a delegation is a tool call in the chat, like Claude's Agent.
+  it('shows a subagent spawn as an Agent tool call with what the subagent reported', () => {
+    const spawn = {
+      type: 'collabAgentToolCall',
+      id: 'c1',
+      tool: 'spawnAgent',
+      status: 'inProgress',
+      senderThreadId: 't',
+      receiverThreadIds: [],
+      prompt: 'Read the README and list its sections.',
+      model: 'gpt-6',
+      reasoningEffort: 'low',
+      agentsStates: {},
+    }
+    expect(n().normalize(...item(false, spawn))).toEqual([
+      expect.objectContaining({
+        kind: 'tool.started',
+        id: 'c1',
+        tool: { source: 'builtin', name: 'agent:spawnAgent' },
+        input: { prompt: spawn.prompt, model: 'gpt-6', agents: [] },
+      }),
     ])
-    expect(n().normalize(...item(false, { type: 'plan', id: 'p' }))).toEqual([])
+    const done = {
+      ...spawn,
+      status: 'completed',
+      receiverThreadIds: ['child-1'],
+      agentsStates: { 'child-1': { status: 'completed', message: 'Sections: Intro, Usage.' } },
+    }
+    expect(n().normalize(...item(true, done))).toEqual([
+      expect.objectContaining({
+        kind: 'tool.completed',
+        status: 'completed',
+        input: expect.objectContaining({ agents: ['child-1'] }),
+        output: [
+          { type: 'text', text: 'child-1 (completed): Sections: Intro, Usage.' },
+          { type: 'text', text: 'agent_id: child-1' },
+        ],
+      }),
+    ])
+    const failed = { ...done, status: 'failed', agentsStates: { 'child-1': { status: 'errored', message: 'quota' } } }
+    expect(n().normalize(...item(true, failed))).toEqual([
+      expect.objectContaining({ kind: 'tool.completed', status: 'failed' }),
+    ])
+  })
+
+  it("shows a subagent's start and end as notices, not as unsupported items", () => {
+    const activity = (kind: string) => ({
+      type: 'subAgentActivity',
+      id: `a-${kind}`,
+      kind,
+      agentThreadId: 'child-1',
+      agentPath: 'root/reader',
+      model: null,
+      reasoningEffort: null,
+    })
+    expect(n().normalize(...item(true, activity('started')))).toEqual([
+      expect.objectContaining({ kind: 'notice', level: 'info', message: 'Subagent root/reader started' }),
+    ])
+    expect(n().normalize(...item(true, activity('interrupted')))).toEqual([
+      expect.objectContaining({ kind: 'notice', level: 'warning', message: 'Subagent root/reader interrupted' }),
+    ])
+  })
+
+  it('reports unknown item types instead of dropping them', () => {
+    expect(n().normalize(...item(true, { type: 'hookPrompt', id: 'h', text: 'x' }))).toEqual([
+      expect.objectContaining({ kind: 'item.unsupported', itemType: 'hookPrompt', id: 'h' }),
+    ])
+    expect(n().normalize(...item(false, { type: 'hookPrompt', id: 'h' }))).toEqual([])
+  })
+
+  it('shows a proposed plan as the answer it is, marked for approval', () => {
+    expect(n().normalize(...item(true, { type: 'plan', id: 'p', text: '# Plan\n1. x' }))).toEqual([
+      expect.objectContaining({ kind: 'message.assistant', id: 'p', text: '# Plan\n1. x', plan: true }),
+    ])
+    expect(n().normalize(...item(false, { type: 'plan', id: 'p', text: '' }))).toEqual([])
+    expect(n().normalize(...item(true, { type: 'plan', id: 'p', text: '  ' }))).toEqual([])
+  })
+
+  it('preserves userMessage image/localImage/mention inputs and computes reasoning durationMs', () => {
+    const norm = n()
+    const [user] = norm.normalize(
+      ...item(true, {
+        type: 'userMessage',
+        id: 'u-media',
+        clientId: null,
+        content: [
+          { type: 'text', text: 'check this' },
+          { type: 'image', url: 'data:image/png;base64,aGVsbG8=' },
+          { type: 'localImage', path: '/tmp/shot.png' },
+          { type: 'skill', name: 'review' },
+          { type: 'mention', name: 'README.md' },
+        ],
+      }),
+    )
+    expect(user).toMatchObject({
+      kind: 'message.user',
+      text: 'check this\n@review\n@README.md',
+      media: [
+        { type: 'image', url: 'data:image/png;base64,aGVsbG8=' },
+        { type: 'image', url: '/tmp/shot.png' },
+      ],
+    })
+
+    expect(
+      norm.normalize('item/started', {
+        threadId: 't',
+        turnId: 'u',
+        startedAtMs: 1000,
+        item: { type: 'reasoning', id: 'r1', summary: [], content: [] },
+      }),
+    ).toEqual([])
+    const [done] = norm.normalize('item/completed', {
+      threadId: 't',
+      turnId: 'u',
+      completedAtMs: 4500,
+      item: { type: 'reasoning', id: 'r1', summary: ['step 1'], content: [] },
+    })
+    expect(done).toMatchObject({ kind: 'reasoning', id: 'r1', summary: ['step 1'], durationMs: 3500 })
   })
 })

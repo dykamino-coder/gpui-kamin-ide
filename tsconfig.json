@@ -16,7 +16,18 @@
     "resolveJsonModule": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    "jsxImportSource": "preact"
+    "jsxImportSource": "preact",
+    // Shared Bridge packages by name, from source, as every Bridge project resolves them.
+    "paths": {
+      "@kamin/bridge-client": ["./extensions/claude-bridge/packages/client/index.ts"],
+      "@kamin/bridge-client/*": ["./extensions/claude-bridge/packages/client/*.ts"],
+      "@kamin/bridge-contracts/*": ["./extensions/claude-bridge/packages/contracts/*.ts"],
+      "@kamin/bridge-browser-client/*": ["./extensions/claude-bridge/packages/browser-client/src/*.ts"],
+      "@kamin/bridge-host/*": ["./extensions/claude-bridge/packages/host/*.ts"],
+      "@kamin/bridge-submissions": ["./extensions/claude-bridge/packages/submission-contract/index.ts"],
+      "@kamin/bridge-submissions/fixtures": ["./extensions/claude-bridge/packages/submission-contract/fixtures.ts"],
+      "@kamin/bridge-elicitation": ["./extensions/claude-bridge/packages/elicitation-contract/index.ts"]
+    }
   },
   "include": ["src/**/*", "scripts/**/*"],
   "exclude": ["node_modules", "extensions-test-corpus", ".vite", "out"]

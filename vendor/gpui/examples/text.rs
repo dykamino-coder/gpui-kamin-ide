@@ -147,7 +147,7 @@ impl RenderOnce for Specimen {
                 },
                 DefiniteLength::Fraction(value) => value,
                 // KaminIDE patch: the fork's `calc()` lengths; this example never sets them.
-                DefiniteLength::Calc(..) => line_height,
+                DefiniteLength::Calc(..) | DefiniteLength::Math(_) => line_height,
             };
         }
 

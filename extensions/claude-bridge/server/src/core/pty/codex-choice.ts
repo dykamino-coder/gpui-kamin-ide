@@ -1,0 +1,69 @@
+// The model, effort and mode chosen in a ChatGPT chat, on disk per thread.
+import fs from 'node:fs'
+import path from 'node:path'
+import { isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
+import { transcriptPathOf } from '../conversation/native-paths'
+import { warnLog } from '../logging'
+import type { ResumeSettings } from './engine-driver'
+import { lastModelEntryFromJsonlTail } from './session-resume-helpers'
+/** The model and effort chosen in a codex chat. codex records them in its
+ *  rollout only with the next turn, so a choice made without a turn would be
+ *  lost when the app-server or Bridge restarts; Bridge keeps it next to the
+ *  session settings, per thread, and resumes the thread with it. */
+export interface CodexChoice {
+  collaborationMode?: CollaborationMode
+  model?: string
+  /** Bridge effort level (the selector's value). */
+  effort?: string
+  /** Hashes of the session instructions and the model line the thread's
+   *  context holds (see sessionContextFor). */
+  context?: { prompt: string; model: string }
+}
+
+/** The thread's saved choices; every thread Bridge starts has one (its own record). */
+export function choiceFile(settingsDir: string, threadId: string): string {
+  return path.join(settingsDir, `codex-choice-${threadId.replace(/[^\w.-]/g, '_')}.json`)
+}
+
+export function loadCodexChoice(settingsDir: string, threadId: string): CodexChoice | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(choiceFile(settingsDir, threadId), 'utf8')) as Record<string, unknown>
+    return {
+      ...(isCollaborationMode(raw.collaborationMode) ? { collaborationMode: raw.collaborationMode } : {}),
+      ...(typeof raw.model === 'string' && raw.model ? { model: raw.model } : {}),
+      ...(typeof raw.effort === 'string' && raw.effort
+        ? { effort: raw.effort === 'max' && raw.nativeEffort !== true ? 'xhigh' : raw.effort }
+        : {}),
+      ...(isContextRecord(raw.context) ? { context: raw.context } : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+/** What the thread goes on with: the choices made in the chat, else the model of its last answer. */
+export function codexResumeSettings(settingsDir: string, threadId: string): ResumeSettings {
+  const { model, effort } = loadCodexChoice(settingsDir, threadId) ?? {}
+  return {
+    model: model ?? lastModelEntryFromJsonlTail(transcriptPathOf(settingsDir, threadId), 'codex')?.model,
+    effort,
+  }
+}
+
+export function writeCodexChoice(settingsDir: string, threadId: string, choice: CodexChoice): void {
+  try {
+    fs.mkdirSync(settingsDir, { recursive: true })
+    fs.writeFileSync(
+      choiceFile(settingsDir, threadId),
+      JSON.stringify({ ...choice, ...(choice.effort === 'max' ? { nativeEffort: true } : {}) }),
+      { mode: 0o600 },
+    )
+  } catch (error) {
+    warnLog('codex choice not saved', { threadId, error: String(error) })
+  }
+}
+
+function isContextRecord(value: unknown): value is { prompt: string; model: string } {
+  const v = value as { prompt?: unknown; model?: unknown } | null
+  return Boolean(v) && typeof v?.prompt === 'string' && typeof v?.model === 'string'
+}

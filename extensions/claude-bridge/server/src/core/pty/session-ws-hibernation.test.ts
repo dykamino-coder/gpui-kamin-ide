@@ -1,224 +1,41 @@
-import { ResumeNotFoundError } from './session-resume-not-found'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EventEmitter } from 'node:events'
+import { describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-const h = vi.hoisted(() => ({
-  deleteData: vi.fn(),
-  submit: vi.fn(),
-  acquire: vi.fn(async (_ticket: unknown) => () => {}),
-  promote: vi.fn(),
-  hibernate: vi.fn(),
-  handles: [] as any[],
-  write: vi.fn(),
-  rememberEffort: vi.fn(),
-  wss: null as any,
-  root: '',
-  reattach: vi.fn((session: any, ws: any) => (session.ws = ws)),
-  restartEffort: vi.fn(),
-  restartModel: vi.fn(),
-  create: vi.fn(),
-  resolve: vi.fn(),
-  detach: vi.fn(),
-  destroy: vi.fn(),
-  find: vi.fn(),
-  sessions: new Map<string, any>(),
-  events: new Map<string, (data: any) => void>(),
-}))
-vi.mock('ws', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('ws')>()
-  const { EventEmitter } = await import('node:events')
-  return {
-    ...actual,
-    WebSocketServer: class extends EventEmitter {
-      constructor() {
-        super()
-        h.wss = this
-      }
-    },
-  }
-})
-vi.mock('./effort-selection', () => ({
-  effortForResume: () => null,
-  forgetEffortSelection: vi.fn(),
-  rememberEffortSelection: h.rememberEffort,
-}))
-vi.mock('../server/ws', () => ({ registerWsRoute: vi.fn() }))
-vi.mock('./session-hibernation', () => ({
-  hibernationBlocker: () => null,
-  acquireWakeSlot: (_limit: unknown, ticket: unknown) => h.acquire(ticket),
-  promoteWake: (ticket: { urgent: boolean }) => h.promote(ticket),
-  registerHibernationHandle: (handle: any) => {
-    h.handles.push(handle)
-    return () => {}
-  },
-}))
-vi.mock('../auth/tokens', () => ({ resolveToken: h.resolve }))
-vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn(), infoLog: vi.fn() }))
-vi.mock('../events/bus', () => ({
-  eventBus: {
-    emit: (name: string, data: any) => h.events.get(name)?.({ data }),
-    on: (name: string, fn: (data: any) => void) => {
-      h.events.set(name, fn)
-      return () => {}
-    },
-  },
-}))
-vi.mock('../hooks/bridge-emitter', () => ({ emitBridgeEvent: vi.fn() }))
-vi.mock('./session-manager', () => ({
-  createSession: h.create,
-  destroySession: h.destroy,
-  detachSession: h.detach,
-  reattachSession: h.reattach,
-  findSessionByConversation: h.find,
-  followCompactLinks: (id: string) => id,
-  writeInput: h.write,
-  submitText: h.submit,
-  resizeTerminal: vi.fn(),
-  handleMcpResponse: vi.fn(),
-  handleMcpDenied: vi.fn(),
-  handleElicitationResponse: vi.fn(),
-  getSession: (id: string) => h.sessions.get(id),
-  countUserSessions: () => 0,
-  restartWithEffort: h.restartEffort,
-  restartWithModel: h.restartModel,
-  getSessionTree: () => [],
-  deleteSessionByConversationId: h.deleteData,
-  hibernateSession: h.hibernate,
-}))
-// Inert boundaries for the opt-in real PTY test. No user settings/provider.
-vi.mock('./mcp-tasks', () => ({
-  mcpIdentity: async () => ({ id: 'synthetic-endpoint', token: 'synthetic-endpoint-token' }),
-  startMcpTaskDelivery: vi.fn(),
-  settleMcpTask: vi.fn(async () => false),
-  cancelEndedSessionTasks: vi.fn(async () => undefined),
-  mcpTasks: { hasWorkingOwner: () => false },
-}))
-vi.mock('./session-settings', () => ({
-  get SESSIONS_BASE() {
-    return h.root
-  },
-  sanitizeDirName: () => 'fixture',
-  writeSessionSettings: vi.fn(() => '{}'),
-  writeSessionClaudeMd: vi.fn(),
-  applySyncData: vi.fn(),
-}))
-vi.mock('./session-env', () => ({
-  buildSessionEnv: () => ({ PATH: h.root, HOME: h.root }),
-  modelForResume: (value: string) => value,
-}))
-vi.mock('./session-plugin-args', () => ({ buildSessionClaudeArgs: () => [] }))
-vi.mock('./session-resume-helpers', () => ({
-  findOrRecreateSettingsDir: () => h.root,
-  xbasename: (value: string) => path.basename(value),
-  repairTranscriptForResume: vi.fn(),
-  resolveNewestInChain: () => null,
-  lastModelEntryForResume: () => null,
-  lastEffortEntryForResume: () => null,
-}))
-vi.mock('./jsonl-watcher', () => ({
-  SKIP_LINE_MARKER: '__skip__',
-  JsonlWatcher: class {
-    start() {}
-    stop() {}
-    replayAll() {}
-  },
-}))
-vi.mock('./session-io', () => ({
-  sendToClient: vi.fn(),
-  writeInputToSession: vi.fn(),
-  submitTextToSession: vi.fn(),
-  resizeSessionTerminal: vi.fn(),
-  attachStartupAutoResponder: vi.fn(),
-  attachOutputDebounce: vi.fn(),
-  clearInputThrottle: vi.fn(),
-}))
-vi.mock('../proxy/native-mitm', () => ({ startNativeMitm: vi.fn() }))
-vi.mock('../proxy/streaming-settings', () => ({ getStreamingSettings: async () => ({ enabled: false }) }))
-vi.mock('./transcript-archive', () => ({ archiveTranscriptForSession: vi.fn(), dropArchivedTranscript: vi.fn() }))
-import { WebSocket } from 'ws'
-import { attachSessionWebSocket, getSessionWs, sleepAction } from './session-ws'
+import { h, Socket, makeSession, sent, socket, asleepChat } from './session-ws-hibernation.test-support'
+import { sleepAction } from './session-ws-policy'
+import { getSessionWs } from './session-ws-sockets'
 import { sendToClient } from './session-io'
 import { observeClaudePermission } from './claude-permissions'
 import * as dbLifecycle from '../stats/database/lifecycle'
 import { SessionCliControl } from './session-cli-control'
 import { setSessionPromptReady } from './session-input-coordinator'
-
-class Socket extends EventEmitter {
-  readyState: number = WebSocket.OPEN
-  send = vi.fn()
-  ping = vi.fn()
-  terminate = vi.fn()
-  close() {
-    this.readyState = WebSocket.CLOSED
-    this.emit('close')
-  }
-  message(message: any) {
-    return this.listeners('message')[0]!(JSON.stringify(message))
-  }
-}
-
-const makeSession = (id: string, ws: Socket, extra: Record<string, unknown> = {}) => ({
-  id,
-  ws,
-  tokenId: 'token',
-  effort: 'max',
-  model: 'opus-test',
-  settingsDir: '/sessions/fixture',
-  cwd: '/work',
-  cliConversationId: 'conv-1',
-  streamProtocol: 2,
-  lastActivityAt: new Date(0),
-  pty: { cols: 100, rows: 30 },
-  registeredTools: [{ name: 'user_tool', description: '', inputSchema: {} }],
-  registeredResources: [],
-  registeredResourceTemplates: [],
-  registeredPrompts: [],
-  launchConfig: { cwd: '/work', basePrompt: 'standing instructions', transcriptMirrorDir: '/mirror' },
-  jsonlWatcher: { replayAll: vi.fn() },
-  ...extra,
-})
-
-const sent = (socket: Socket) => socket.send.mock.calls.map(([frame]) => JSON.parse(frame))
-
-let socket: Socket
-beforeEach(() => {
-  vi.useFakeTimers()
-  h.create.mockReset()
-  h.submit.mockReset()
-  h.acquire.mockReset().mockImplementation(async () => () => {})
-  h.promote.mockReset()
-  h.find.mockReset()
-  h.destroy.mockReset()
-  h.hibernate.mockReset().mockResolvedValue(undefined)
-  h.resolve.mockReset().mockResolvedValue({ userName: 'tester', tokenId: 'token' })
-  h.sessions.clear()
-  h.handles.length = 0
-  vi.mocked(sendToClient).mockClear()
-  attachSessionWebSocket({} as any)
-  socket = new Socket()
-  h.wss.emit('connection', socket)
-})
-afterEach(() => {
-  socket.close()
-  vi.clearAllTimers()
-  vi.useRealTimers()
-})
-
-async function asleepChat(extra: Record<string, unknown> = {}) {
-  const session = makeSession('s-old', socket, extra)
-  h.sessions.set(session.id, session)
-  h.create.mockResolvedValueOnce(session)
-  await socket.message({ type: 'session:create', token: 'synthetic' })
-  const handle = h.handles.at(-1)
-  expect(handle.awakeSessionId()).toBe('s-old')
-  expect(handle.hibernate()).toBe(true)
-  h.sessions.delete(session.id)
-  return { session, handle }
-}
+import { INPUT_BUDGET } from './session-input-budget'
 
 describe('idle hibernation on the session socket', () => {
+  // Codex declares no chat-side mode change; Antigravity declares launch modes,
+  // but this session never received them.
+  it.each(['codex', 'antigravity'] as const)(
+    'answers a %s chat without a declared mode change as unavailable, never by Claude rules',
+    async (engine) => {
+      const session = makeSession('s-engine', socket, { engine })
+      h.sessions.set(session.id, session)
+      h.create.mockResolvedValueOnce(session)
+      await socket.message({ type: 'session:create', token: 'synthetic' })
+      vi.mocked(sendToClient).mockClear()
+      await socket.message({ type: 'session:change-claude-permission-mode', sessionId: session.id, mode: 'plan' })
+      expect(h.hibernate).not.toHaveBeenCalled()
+      expect(vi.mocked(sendToClient).mock.calls.map(([, m]) => m)).toEqual([
+        {
+          type: 'session:claude-permissions',
+          sessionId: session.id,
+          available: [],
+          reason: 'This engine has no permission modes to change from the chat.',
+        },
+      ])
+    },
+  )
+
   it('changes mode on the bound idle transcript exactly once and resumes without terminal input', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mode-ws-'))
     const store = vi.spyOn(dbLifecycle, 'getDataDir').mockReturnValue(dir)
@@ -241,7 +58,7 @@ describe('idle hibernation on the session socket', () => {
       await mode('plan')
       ctl.parser.feed('\x1b]7501;state=idle:app=claude-code\x07')
       await mode('plan', 'other')
-      await mode('bypassPermissions')
+      await mode('unknown-mode')
       expect(h.hibernate).not.toHaveBeenCalled()
       const fresh = makeSession('s-resumed', socket)
       h.create.mockImplementationOnce(async (...args) => {
@@ -299,7 +116,10 @@ describe('idle hibernation on the session socket', () => {
       h.sessions.set(fresh.id, fresh)
       return fresh
     })
-    await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1' })
+    const submissionContext = {
+      original: { text: 'continue', attachments: [{ path: '/work/input.txt', name: 'input.txt', ext: 'txt' }] },
+    }
+    await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1', submissionContext })
     const [, user, tokenId, config] = h.create.mock.calls[1]!
     expect([user, tokenId]).toEqual(['tester', 'token'])
     expect(config).toMatchObject({
@@ -318,9 +138,33 @@ describe('idle hibernation on the session socket', () => {
     expect(sent(socket)).toContainEqual(
       expect.objectContaining({ type: 'session:restarted', sessionId: 's-new', effort: 'max', model: 'opus-test' }),
     )
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'continue', 'sub-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'continue', 'sub-1', submissionContext)
     expect(getSessionWs('s-new')).toBe(socket)
     expect(h.handles.at(-1).awakeSessionId()).toBe('s-new')
+  })
+
+  // A woken chat used to replay its whole transcript, stamped with the new
+  // session before session:restarted named it: the client dropped part of it
+  // and could keep a 'loading' state with no completion (NOT-LOADED).
+  it.each([
+    [
+      'a paged client continues from what it shows',
+      { head: 'file-head', pos: 4096 },
+      { mode: 'paged', cursor: { head: 'file-head', pos: 4096 }, continued: true },
+    ],
+    ['a client without paged history gets it as before', null, undefined],
+  ] as const)('wakes with the history of the stopped watcher: %s', async (_name, end, history) => {
+    await asleepChat({ jsonlWatcher: { replayAll: vi.fn(), historyEnd: () => end } })
+    const fresh = makeSession('s-new', socket)
+    h.create.mockImplementationOnce(async () => {
+      h.sessions.set(fresh.id, fresh)
+      return fresh
+    })
+    await socket.message({ type: 'session:submitText', data: 'continue', submissionId: 'sub-1' })
+    expect(h.create.mock.calls[1]![3].history).toEqual(history)
+    // Only a client whose history goes on may keep what it shows.
+    const restarted = sent(socket).find((frame) => frame.type === 'session:restarted')
+    expect(restarted.historyKept).toBe(end ? true : undefined)
   })
 
   it('wakes once for messages that arrive while the CLI starts, in order', async () => {
@@ -345,9 +189,39 @@ describe('idle hibernation on the session socket', () => {
     await Promise.all([first, second])
     expect(h.create).toHaveBeenCalledTimes(2)
     expect(h.submit.mock.calls).toEqual([
-      ['s-new', 'one', 'a'],
-      ['s-new', 'two', 'b'],
+      ['s-new', 'one', 'a', undefined],
+      ['s-new', 'two', 'b', undefined],
     ])
+  })
+
+  it('refuses a message beyond the input budget while the chat wakes, and never delivers it', async () => {
+    await asleepChat()
+    let started!: () => void
+    const fresh = makeSession('s-new', socket)
+    h.create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          started = () => {
+            h.sessions.set(fresh.id, fresh)
+            resolve(fresh)
+          }
+        }),
+    )
+    const frames = () => vi.mocked(sendToClient).mock.calls.map(([, m]) => m as any)
+    const waiting: Array<Promise<unknown>> = []
+    for (let i = 0; i < INPUT_BUDGET.messages; i++) {
+      waiting.push(socket.message({ type: 'session:submitText', data: `m${i}`, submissionId: `w-${i}` }))
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    await socket.message({ type: 'session:submitText', data: 'one too many', submissionId: 'over' })
+    expect(frames()).toContainEqual(
+      expect.objectContaining({ type: 'session:submission', id: 'over', state: 'cancelled', rejected: true }),
+    )
+    expect(frames()).not.toContainEqual(expect.objectContaining({ id: 'over', state: 'queued' }))
+    started()
+    await Promise.all(waiting)
+    expect(h.submit).toHaveBeenCalledTimes(INPUT_BUDGET.messages)
+    expect(h.submit.mock.calls.some(([, text]) => text === 'one too many')).toBe(false)
   })
 
   it('confirms a message at once and reports asleep, waking and awake', async () => {
@@ -387,7 +261,7 @@ describe('idle hibernation on the session socket', () => {
     expect(frames()).toContainEqual(
       expect.objectContaining({ type: 'session:activity', sessionId: 's-new', hibernation: 'awake', isWorking: false }),
     )
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'hello', 'q-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'hello', 'q-1', undefined)
   })
 
   it('warms a sleeping chat without a message and promotes it when one arrives', async () => {
@@ -410,7 +284,7 @@ describe('idle hibernation on the session socket', () => {
     granted()
     await pending
     expect(h.create).toHaveBeenCalledTimes(2)
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'now', 'w-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'now', 'w-1', undefined)
   })
 
   it('wakes for a transcript request behind user messages, and a later message does not promote it twice', async () => {
@@ -426,7 +300,7 @@ describe('idle hibernation on the session socket', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(h.acquire).toHaveBeenLastCalledWith({ urgent: false })
     // Another non-user frame while it boots does not jump the queue.
-    const other = socket.message({ type: 'jsonl:segment-request', start: 0, end: 1 })
+    const other = socket.message({ type: 'mcp:cancel-hook' as never })
     await vi.advanceTimersByTimeAsync(0)
     expect(h.promote).not.toHaveBeenCalled()
     const typed = socket.message({ type: 'session:submitText', data: 'go', submissionId: 'u-1' })
@@ -435,7 +309,16 @@ describe('idle hibernation on the session socket', () => {
     granted()
     await Promise.all([sync, other, typed])
     expect(h.create).toHaveBeenCalledTimes(2)
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'go', 'u-1')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'go', 'u-1', undefined)
+  })
+
+  it('reads pages and downloads from the file of a sleeping chat', async () => {
+    await asleepChat()
+    await socket.message({ type: 'jsonl:segment-request', fromTs: '', toTs: '', paged: true })
+    await socket.message({ type: 'jsonl:download-request', transferId: 't-1' })
+    expect(h.create).toHaveBeenCalledTimes(1)
+    expect(sent(socket).filter((f) => f.type === 'jsonl:segment-response')).toHaveLength(1)
+    expect(sent(socket).filter((f) => f.type === 'jsonl:download-response')).toHaveLength(1)
   })
 
   it('does not wake for focus reports of the client terminal', async () => {
@@ -474,7 +357,7 @@ describe('idle hibernation on the session socket', () => {
     setSessionPromptReady(fresh as any, true)
     await vi.advanceTimersByTimeAsync(50)
     await pending
-    expect(h.submit).toHaveBeenCalledWith('s-new', 'x', 'x')
+    expect(h.submit).toHaveBeenCalledWith('s-new', 'x', 'x', undefined)
   })
   it('waits for the stopped CLI to finish before resuming its transcript', async () => {
     let finished!: () => void
@@ -490,13 +373,43 @@ describe('idle hibernation on the session socket', () => {
     expect(h.create).toHaveBeenCalledTimes(2)
   })
 
-  it('does not start a second CLI when the chat already runs on another socket', async () => {
-    await asleepChat()
-    h.find.mockReturnValue({ id: 'elsewhere' })
-    await socket.message({ type: 'session:submitText', data: 'x', submissionId: 'x' })
+  it.each(['claude', 'codex', 'antigravity'])(
+    'wakes onto the existing %s owner with its history cursor',
+    async (engine) => {
+      const cursor = { head: 'head', pos: 4096 }
+      await asleepChat({ engine, jsonlWatcher: { historyEnd: () => cursor } })
+      const live = makeSession('elsewhere', new Socket(), { engine })
+      h.sessions.set(live.id, live)
+      h.find.mockImplementation((_token, id) => (id === 'conv-1' ? live : undefined))
+      await socket.message({ type: 'session:submitText', data: 'x', submissionId: 'x' })
+      expect(h.create).toHaveBeenCalledTimes(1)
+      expect(live.ws).toBe(socket)
+      expect(getSessionWs(live.id)).toBe(socket)
+      expect(live.jsonlWatcher.replayAll).toHaveBeenCalledWith({ mode: 'paged', cursor, continued: true })
+      expect(sent(socket)).toContainEqual(
+        expect.objectContaining({ type: 'session:restarted', sessionId: live.id, historyKept: true }),
+      )
+      expect(h.submit).toHaveBeenCalledWith(live.id, 'x', 'x', undefined)
+    },
+  )
+
+  it.each(['claude', 'codex', 'antigravity'])('keeps the %s owner when a waiting wake closes', async (engine) => {
+    await asleepChat({ engine })
+    const ownerSocket = new Socket()
+    const live = makeSession('elsewhere', ownerSocket, { engine, state: 'running' })
+    new SessionCliControl(live as any)
+    h.sessions.set(live.id, live)
+    h.find.mockReturnValue(live)
+    await socket.message({ type: 'session:warm' })
+    await vi.advanceTimersByTimeAsync(0)
+    socket.close()
+    setSessionPromptReady(live as any, true)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(h.destroy).not.toHaveBeenCalled()
+    expect(h.sessions.get(live.id)).toBe(live)
+    expect(live.ws).toBe(ownerSocket)
     expect(h.create).toHaveBeenCalledTimes(1)
     expect(h.submit).not.toHaveBeenCalled()
-    expect(sendToClient).toHaveBeenCalledWith(socket, { type: 'session:exit', code: -1, sessionId: 's-old' })
   })
 
   it('reports a failed wake as an exited session so the client resumes it', async () => {
@@ -539,8 +452,8 @@ describe('idle hibernation on the session socket', () => {
   })
 })
 
-describe('command report polling', () => {
-  it('asks an idle chat for its command report every 10 s, not every second', async () => {
+describe('command report activity', () => {
+  it('does not poll an idle chat for its command report', async () => {
     const session = makeSession('s1', socket)
     h.sessions.set(session.id, session)
     h.create.mockResolvedValueOnce(session)
@@ -548,8 +461,7 @@ describe('command report polling', () => {
     vi.mocked(sendToClient).mockClear()
     await vi.advanceTimersByTimeAsync(25_000)
     const requests = vi.mocked(sendToClient).mock.calls.filter(([, m]) => (m as any).type === 'commands:request')
-    expect(requests.length).toBeGreaterThanOrEqual(2)
-    expect(requests.length).toBeLessThanOrEqual(3)
+    expect(requests).toHaveLength(0)
   })
 })
 
@@ -565,13 +477,16 @@ describe('sleepAction', () => {
       expect(sleepAction(type)).toBe('wake')
     for (const type of [
       'session:resize',
+      'session:conversation-id-ack',
+      'mcp:executor-ready',
+      'mcp:receipt',
       'mcp:response',
       'elicitation:response',
-      'hook:response',
       'mcp:register-external-tools',
     ])
       expect(sleepAction(type)).toBe('ignore')
-    for (const type of ['commands:list', 'commands:report', 'codex:models']) expect(sleepAction(type)).toBe('pass')
+    for (const type of ['hook:response', 'commands:list', 'commands:report', 'codex:models', 'engine:models'])
+      expect(sleepAction(type)).toBe('pass')
     for (const type of ['session:end', 'session:create', 'session:resume']) expect(sleepAction(type)).toBe('release')
   })
 })

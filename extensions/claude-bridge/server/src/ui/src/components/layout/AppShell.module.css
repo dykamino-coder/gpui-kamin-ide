@@ -54,3 +54,12 @@
 .hidden {
   display: none !important;
 }
+
+@media (max-width: 600px) {
+  .content {
+    padding: 16px 12px;
+  }
+  .terminalWrap {
+    margin: 12px;
+  }
+}

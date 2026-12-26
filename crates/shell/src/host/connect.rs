@@ -1,16 +1,19 @@
-//! Sidecar, WS и ре-резолв вебвью (`plan/100-refactor-250.md`).
+//! Sidecar, WS и ре-резолв вебвью.
 
-use crate::host::events::CzEvent;
-pub use crate::host::events::ShellEvent;
+use crate::events::CzEvent;
+pub use crate::events::ShellEvent;
 use crate::host::paths::{data_dirs, dev_repo};
 use crate::host::{deferred, rebind, status::request_status};
-use crate::host_link::{EVENT_TX, client, client_slot, t0, view_resolution};
+use crate::host_link::{EVENT_TX, client_slot, t0};
 use kamin_sidecar::{HostConfig, HostEndpoint, HostMode, HostState};
 use kamin_ws::WsClient;
 use serde_json::Value;
 use smol::channel::Sender;
 use std::sync::Arc;
 use std::time::Duration;
+
+pub(crate) use super::webview_resolve::request_view;
+pub use super::webview_resolve::resolve_webview;
 
 /// Старт всей связки. Дёргается один раз из main.
 pub fn start(tx: Sender<ShellEvent>) {
@@ -23,7 +26,7 @@ pub fn start(tx: Sender<ShellEvent>) {
     let _ = std::fs::create_dir_all(&data_dir);
     let _ = std::fs::create_dir_all(&cache_dir);
 
-    let state = HostState::default();
+    let state = crate::shutdown::host().clone();
     let state_for_reconnect = state.clone();
     let tx_endpoint = tx;
 
@@ -38,6 +41,7 @@ pub fn start(tx: Sender<ShellEvent>) {
             repo_root: dev_repo(),
         },
     };
+    super::webview_inventory::start(&mode, &data_dir, &cache_dir);
     kamin_sidecar::start(
         HostConfig {
             mode,
@@ -63,40 +67,39 @@ pub const KNOWN_WEBVIEWS: &[&str] = &[
     "claudeBridgeConsoleView",
 ];
 
-/// Contributed Customize webview IDs.
-pub(crate) fn dynamic_webviews() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
-    static S: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-        std::sync::OnceLock::new();
-    S.get_or_init(Default::default)
-}
+// Registration permits routing. Only views requested by the UI or the
+// activity bar should reconnect automatically after a host restart.
+static DYNAMIC: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, bool>>> =
+    std::sync::LazyLock::new(Default::default);
 
 pub fn register_dynamic_webview(id: &str) {
-    dynamic_webviews().lock().unwrap().insert(id.to_string());
+    DYNAMIC.lock().unwrap().entry(id.into()).or_default();
 }
 
 pub fn webview_known(id: &str) -> bool {
-    KNOWN_WEBVIEWS.contains(&id) || dynamic_webviews().lock().unwrap().contains(id)
+    KNOWN_WEBVIEWS.contains(&id) || DYNAMIC.lock().unwrap().contains_key(id)
 }
 
-/// Ленивый resolve contributed-вью (по клику страницы Customize).
-pub fn resolve_webview(id: String) {
-    #[cfg(debug_assertions)]
-    if id == crate::native_acceptance::VIEW {
-        return;
+pub(super) fn mark_open(id: &str) {
+    if !KNOWN_WEBVIEWS.contains(&id)
+        && let Some(open) = DYNAMIC.lock().unwrap().get_mut(id)
+    {
+        *open = true;
     }
-    std::thread::spawn(move || {
-        if let Some(client) = client() {
-            request_view(&client, &id);
-        }
-    });
 }
 
-pub(crate) fn request_view(client: &WsClient, id: &str) {
-    crate::host::view_resolution::request_once(view_resolution(), id, || {
-        client
-            .request("kamin:webviewView:resolve", vec![serde_json::json!(id)])
-            .map(|_| ())
-    });
+pub(super) fn open_views() -> Vec<String> {
+    let views = DYNAMIC.lock().unwrap();
+    KNOWN_WEBVIEWS
+        .iter()
+        .map(|id| (*id).to_owned())
+        .chain(
+            views
+                .iter()
+                .filter(|(_, open)| **open)
+                .map(|(id, _)| id.clone()),
+        )
+        .collect()
 }
 
 /// Retry через RETRY_DELAY_MS только к тому же хосту; новый ведёт on_endpoint.
@@ -151,12 +154,28 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                         0
                     };
                     let (toast, _) = crate::host::show_message::toast_for(ticket, params);
-                    let _ = req_tx.try_send(ShellEvent::Toast(toast));
+                    let event = match crate::host::show_message::owner_of(params) {
+                        Some(owner) => ShellEvent::OwnedToast(toast, owner),
+                        None => ShellEvent::Toast(toast),
+                    };
+                    let _ = req_tx.try_send(event);
                     if has_items {
                         kamin_ws::HostReply::Later
                     } else {
                         kamin_ws::HostReply::Now(Ok(Value::Null))
                     }
+                }
+                // (owner) → снять тосты владельца и вложенных путей; ожидающие
+                // запросы этих тостов получают `null`, как при dismiss.
+                "shell.closeMessages" => {
+                    if let Some(owner) = params
+                        .first()
+                        .and_then(Value::as_str)
+                        .and_then(crate::host::show_message::valid_owner)
+                    {
+                        let _ = req_tx.try_send(ShellEvent::CloseOwnedToasts(owner));
+                    }
+                    kamin_ws::HostReply::Now(Ok(Value::Null))
                 }
                 // Скрепка чата и загрузки страниц: нативные диалоги.
                 // Диалог блокирует — уводим в поток, ответ отдаём позже.
@@ -184,15 +203,22 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                         .unwrap_or_default();
                     kamin_ws::HostReply::Now(Ok(Value::String(text)))
                 }
+                // Файлы и папки, скопированные в Проводнике или в дереве.
+                "shell.readClipboardFiles" => {
+                    kamin_ws::HostReply::Now(Ok(Value::from(crate::os_clipboard::read_files())))
+                }
                 // env.openExternal: ссылка/путь — системному обработчику.
                 "shell.openExternal" => {
-                    let target = params
-                        .first()
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string();
-                    let ok = !target.is_empty() && open::that_detached(&target).is_ok();
-                    kamin_ws::HostReply::Now(Ok(Value::Bool(ok)))
+                    let target = params.first().and_then(Value::as_str);
+                    kamin_ws::HostReply::Now(Ok(crate::os_open::external_answer(target)))
+                }
+                "shell.revealPath" => {
+                    let path = params.first().and_then(Value::as_str).map(String::from);
+                    let ticket = deferred::defer(generation, req_id);
+                    std::thread::spawn(move || {
+                        deferred::reply(ticket, crate::os_open::reveal_answer(path.as_deref()));
+                    });
+                    kamin_ws::HostReply::Later
                 }
                 other => kamin_ws::HostReply::Now(Err(format!("not implemented: {other}"))),
             },
@@ -200,9 +226,20 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
 
         let (disc_tx, disc_state, own) = (tx.clone(), state.clone(), endpoint.clone());
         let on_disconnect = Arc::new(move || {
-            let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
-            *client_slot().lock().unwrap() = None;
+            #[cfg(test)]
+            trace(format_args!("disconnect generation={generation}"));
+            // Only while the slot is still this connection's: a replaced host's
+            // new connection may already own it, and clearing it would cut the
+            // live chat off (and, in tests, the next test's connection).
+            {
+                let mut slot = client_slot().lock().unwrap();
+                if slot.as_ref().is_some_and(|(own, _)| *own == generation) {
+                    *slot = None;
+                }
+            }
+            super::webview_inbound::wake();
             deferred::forget(generation);
+            let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             std::thread::sleep(Duration::from_millis(kamin_ws::RETRY_DELAY_MS));
             if let Some(next) = rebind::retry_target(disc_state.snapshot(), &own) {
                 connect_ws(next, disc_tx.clone(), disc_state.clone());
@@ -218,8 +255,15 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
         ) {
             Ok(client) => {
                 let client = Arc::new(client);
+                #[cfg(test)]
+                trace(format_args!(
+                    "connected generation={generation} client={:p}",
+                    client.as_ref()
+                ));
                 *client_slot().lock().unwrap() = Some((generation, client.clone()));
+                super::webview_inbound::wake();
                 rebind::adopt_endpoint(&endpoint, &tx);
+                super::webview_state::restore_panels(&client);
                 let _ = tx.try_send(ShellEvent::WsConnected);
                 // Гидрация: сессии + воркспейс (re-seed на реконнект — тот же путь)
                 if let Ok(snap) = client.request("kamin:sessions:list", vec![]) {
@@ -232,28 +276,14 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                         .and_then(Value::as_str)
                         .or_else(|| ws_folder.as_str())
                         .map(String::from);
+                    super::webview_owner::workspace(path.clone(), &tx);
                     let _ = tx.try_send(ShellEvent::Workspace(path));
                 }
                 // Contributed-вью: резолвить с РЕТРАЕМ — Bridge-VSIX может
                 // зарегистрировать провайдер позже коннекта. Ошибка запроса
                 // до регистрации оставляет вью доступным для повтора.
                 eprintln!("[t+{:.1}s] ws connected", t0().elapsed().as_secs_f32());
-                {
-                    std::thread::spawn(move || {
-                        for _ in 0..30 {
-                            for id in KNOWN_WEBVIEWS {
-                                request_view(&client, id);
-                            }
-                            if KNOWN_WEBVIEWS
-                                .iter()
-                                .all(|id| view_resolution().lock().unwrap().is_requested(id))
-                            {
-                                break;
-                            }
-                            std::thread::sleep(Duration::from_secs(2));
-                        }
-                    });
-                }
+                super::webview_resolve::retry(client, generation);
                 request_status(tx.clone());
             }
             Err(e) => {
@@ -265,4 +295,9 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
             }
         }
     });
+}
+
+#[cfg(test)]
+fn trace(event: std::fmt::Arguments<'_>) {
+    super::workspace_test_trace::record(event);
 }

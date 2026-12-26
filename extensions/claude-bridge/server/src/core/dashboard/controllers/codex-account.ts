@@ -16,12 +16,12 @@ import { eventBus } from '../../events/bus'
 export function registerCodexAccountRoutes(api: Hono, runtime: () => CodexRuntime = codexRuntime): void {
   const fail = (error: unknown) => ({ error: classifyCodexError((error as Error).message) })
   // Live dashboard refresh when the admin finishes (or fails) the device login.
-  runtime().onAccountChange((status) =>
+  runtime().account.onChange((status) =>
     eventBus.emit('codex:account-updated', { engine: 'codex', loggedIn: status.loggedIn }),
   )
 
   api.get('/api/dashboard/codex/account', async (c) => {
-    const status = await runtime().accountStatus({ fresh: c.req.query('force') === 'true' })
+    const status = await runtime().account.status({ fresh: c.req.query('force') === 'true' })
     return c.json(status)
   })
 
@@ -30,9 +30,9 @@ export function registerCodexAccountRoutes(api: Hono, runtime: () => CodexRuntim
   api.get('/api/dashboard/codex/limits', async (c) => {
     const fresh = c.req.query('force') === 'true'
     try {
-      const status = await runtime().accountStatus({ fresh })
+      const status = await runtime().account.status({ fresh })
       if (!status.loggedIn) return c.json({ limits: null })
-      return c.json({ limits: await runtime().rateLimits({ fresh }) })
+      return c.json({ limits: await runtime().account.limits({ fresh }) })
     } catch (error) {
       return c.json({ limits: null, ...fail(error) }, 502)
     }
@@ -40,17 +40,17 @@ export function registerCodexAccountRoutes(api: Hono, runtime: () => CodexRuntim
 
   api.post('/api/dashboard/codex/login', async (c) => {
     try {
-      const login = await runtime().startDeviceLogin()
+      const login = await runtime().account.startLogin()
       eventBus.emit('codex:account-updated', { engine: 'codex', pendingLogin: true })
       return c.json(login)
     } catch (error) {
       // "device code request failed with status 403" alone does not say who refused.
-      return c.json({ error: await runtime().explainFailure(fail(error).error) }, 502)
+      return c.json({ error: await runtime().network.explain(fail(error).error) }, 502)
     }
   })
 
   api.post('/api/dashboard/codex/login/cancel', async (c) => {
-    await runtime().cancelLogin()
+    await runtime().account.cancelLogin()
     return c.json({ ok: true })
   })
 
@@ -66,7 +66,7 @@ export function registerCodexAccountRoutes(api: Hono, runtime: () => CodexRuntim
 
   api.get('/api/dashboard/codex/models', async (c) => {
     try {
-      return c.json({ models: await runtime().models() })
+      return c.json({ models: await runtime().models.list() })
     } catch (error) {
       return c.json({ models: [], ...fail(error) }, 502)
     }

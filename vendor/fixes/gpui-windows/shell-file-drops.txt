@@ -1,0 +1,1 @@
+Windows Shell file drops: release every OLE storage medium and report copy only for a drag with readable file paths. Reject unsupported drags through Drop to prevent spurious mouse events in windowless chat views.

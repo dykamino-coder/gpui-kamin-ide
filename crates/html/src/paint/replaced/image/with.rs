@@ -127,7 +127,11 @@ pub(crate) fn image_with(e: &Element, base_font: Option<f32>, cx: &LayoutCx) -> 
         .map(crate::paint::background::Source::from_cpu)
         .map(|s| s.intrinsic());
         let own = e.style.used();
-        let sizing = PictureSizing::new(&own, natural, cx.constraints.cb_width());
+        // An auto-width block's content width accounts for its margins,
+        // padding and max-width constraints; the last authored width can belong to
+        // an ancestor and is not the percentage basis (CSS 2 §10.4).
+        let width = cx.constraints.avail_w();
+        let sizing = PictureSizing::new(&own, natural, width);
         return fit_local_image(src, e, local, d, image, vectorize, &sizing, vcx);
     }
     // Картинки БЕЗ АДРЕСА вовсе (`<img>` без `src`) не существует: коробки

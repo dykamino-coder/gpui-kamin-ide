@@ -25,7 +25,7 @@ pub(crate) type Tx = smol::channel::Sender<ShellEvent>;
 /// поверх базовой сортировки по created_at; неизвестные id — в конец.
 /// Порядок оригинала (`signals/sessions.ts::openSessions`): sleeping
 /// (закреплённые, но НЕ открытые) — СЛЕВА, активные — СПРАВА у «+»;
-/// внутри групп стабильный порядок (plan/99 п.39).
+/// внутри групп стабильный порядок.
 ///
 /// База — ВРЕМЯ СОЗДАНИЯ, как в оригинале («stable creation order»).
 /// Стояло `last_opened` — выбор сессии обновлял её время, и табы менялись
@@ -92,8 +92,8 @@ pub fn session_tabs(
 
     let mut row = div()
         .relative()
-        // Досье 18 — сам СТРИП; `tabs-slot` это слот титлбара (досье 04),
-        // и общий регион давал им один кроп (ревью ц.26)
+        // Досье 18 — сам СТРИП; `tabs-slot` это слот титлбара,
+        // и общий регион давал им один кроп
         .child(crate::probe::registry::probe_area("session-strip"))
         .flex()
         .items_center()
@@ -101,7 +101,7 @@ pub fn session_tabs(
         // `.strip { height: 100% }` (`SessionTabs.module.css:1-10`) в слоте
         // 42 px: у чипа 28 остаётся по 7 px сверху и снизу, и кольцо фокуса
         // (offset 2 + 2) видно целиком. Без этого ряд был высотой в чип и
-        // `overflow_hidden` срезал кольцо (ревью ц.25)
+        // `overflow_hidden` срезал кольцо
         .h_full()
         .overflow_hidden()
         // Своих боковых отступов у `.strip` нет: слева воздух даёт
@@ -120,7 +120,7 @@ pub fn session_tabs(
     let label_max_w_sleeping = (chip_w - CHIP_CHROME_W_SLEEPING).max(12.0);
     for (i, s) in visible.into_iter().enumerate() {
         // .dropBar: отдельная полоса 2×22 r1 accent + glow ПЕРЕД целью
-        // вставки (ревью ц.1: раньше border_l красил сам чип)
+        // вставки
         if drag_over == Some(s.id.as_str()) {
             row = row.child(
                 div()
@@ -148,7 +148,7 @@ pub fn session_tabs(
             switching == Some(s.id.as_str()),
             chip_w,
             // У СПЯЩЕГО чипа кнопки disconnect нет в DOM — метке достаётся
-            // на 24 px больше (`SessionTab.tsx:53`, ревью ц.19)
+            // на 24 px больше (`SessionTab.tsx:53`)
             if s.open {
                 label_max_w
             } else {

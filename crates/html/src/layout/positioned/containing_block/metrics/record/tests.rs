@@ -8,7 +8,7 @@ fn sample(html: &str, width: f32, window: &mut Window, app: &mut App) -> (Rc<Sna
         viewport: (400., 400.),
         normal_line_height: 1.2,
         text: Default::default(),
-        cx: Default::default(),
+        cx: crate::document::bound_cx(),
         frag: Default::default(),
     };
     opts.cx.values.doc = crate::layout::cx::BuildDoc::of(tree.doc.clone());
@@ -156,6 +156,20 @@ fn static_margin_edge_uses_the_parent_direction(cx: &mut gpui::TestAppContext) {
                     assert_eq!(metrics.normal_offset.y, px(15.));
                 }
             }
+        }
+        gpui::div()
+    });
+}
+
+#[gpui::test]
+fn all_auto_block_child_of_its_cb_records_its_flow_position(cx: &mut gpui::TestAppContext) {
+    let cx = cx.add_empty_window();
+    cx.draw(point(px(0.), px(0.)), size(px(400.), px(400.)), |window, app| {
+        for (margin, expected) in [("", point(px(8.), px(38.))), ("margin:5px 0 0 3px;", point(px(11.), px(43.)))] {
+            let html = format!("<section style='position:relative;width:120px;padding:8px;border:4px solid'><div style='height:30px'></div><div style='position:absolute;{margin}width:10px;height:10px'></div><div style='height:20px'></div></section>");
+            let (snapshot, id) = sample(&html, 200., window, app);
+            let metrics = snapshot.get(id).expect("static position recorded from the probe");
+            assert_eq!(metrics.normal_offset, expected, "{margin}");
         }
         gpui::div()
     });

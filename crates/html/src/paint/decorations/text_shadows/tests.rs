@@ -53,7 +53,6 @@ fn span(style: Computed, children: Vec<Node>) -> crate::dom::Element {
         anim: None,
         tag: "span".into(),
         style: style.into(),
-        hover: None,
         first_letter: None,
         first_line: None,
         children: children.into(),

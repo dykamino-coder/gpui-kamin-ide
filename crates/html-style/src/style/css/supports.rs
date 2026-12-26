@@ -4,6 +4,7 @@ use crate::style::css::*;
 use crate::values::ValueCx;
 
 mod at_rule;
+pub(super) use at_rule::top_level as top_level_at_rule;
 #[cfg(test)]
 mod declaration_tests;
 #[cfg(test)]

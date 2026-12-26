@@ -28,9 +28,9 @@ impl RootView {
         match event {
             ShellEvent::NativeAcceptance(action) => {
                 let slot = crate::activity::PanelSlot::Sidebar;
-                if !matches!(action, Action::InspectEditor(_)) {
+                if !matches!(action, Action::InspectEditor(_) | Action::Projects { .. }) {
                     crate::host_link::register_dynamic_webview(VIEW);
-                    self.sidebar_visible = true;
+                    self.layout.sidebar_visible = true;
                 }
                 match action {
                     Action::InspectEditor(sender) => {
@@ -41,13 +41,24 @@ impl RootView {
                         let _ = sender.send(serde_json::json!({"ok": true, "location": location}));
                         return;
                     }
+                    Action::Projects { width, snapshot } => {
+                        self.layout.sidebar_visible = true;
+                        self.layout.sidebar_width_px = width;
+                        self.layout_booted = true;
+                        self.pending_view_resolve = false;
+                        self.expanded_projects =
+                            snapshot.projects.iter().map(|p| p.id.clone()).collect();
+                        self.sessions = Some(*snapshot);
+                        self.activity.pin(slot, "projects");
+                        self.activity.set_active(slot, "projects");
+                    }
                     Action::Loaders => {
                         self.activity.pin(slot, LOADERS);
                         self.activity.set_active(slot, LOADERS);
                     }
                     Action::Waiting => {
                         crate::web::reset_fixture();
-                        crate::ui::chat_webview::drop_html(VIEW);
+                        crate::host::webview_documents::drop_html(VIEW);
                         self.pending_html.remove(VIEW);
                         self.webviews_alive.remove(VIEW);
                         self.webview_cover.remove(VIEW);
@@ -69,7 +80,7 @@ impl RootView {
                     }
                     Action::Error => {
                         crate::web::reset_fixture();
-                        crate::ui::chat_webview::drop_html(VIEW);
+                        crate::host::webview_documents::drop_html(VIEW);
                         self.pending_html.remove(VIEW);
                         self.webviews_alive.remove(VIEW);
                         self.view_resolve_tries.insert(VIEW.into(), 45);
@@ -79,7 +90,7 @@ impl RootView {
                     Action::Clear => {
                         self.activity.unpin(slot, TOOL);
                         self.activity.unpin(slot, LOADERS);
-                        crate::ui::chat_webview::drop_html(VIEW);
+                        crate::host::webview_documents::drop_html(VIEW);
                         crate::web::reset_fixture();
                         self.pending_html.remove(VIEW);
                         self.webviews_alive.remove(VIEW);

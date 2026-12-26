@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseClientFrame } from '../src/protocol.js'
+import { parseClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 test('existing invoke/send shapes round trip without accepting host frames or invalid identities', () => {
   const invoke = { kind: 'invoke', id: 1, generation: 'document-a', channel: 'get-config', args: [] }

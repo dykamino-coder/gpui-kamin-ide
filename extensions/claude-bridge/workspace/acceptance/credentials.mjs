@@ -5,9 +5,10 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
-import { check, outcome, exitStatus, markdown, CheckFailure } from './report.mjs'
+import { assertImageSource, check, outcome, exitStatus, markdown, CheckFailure } from './report.mjs'
 import { command, OwnedResources, poll, upstreamHealth } from './resources.mjs'
-import { ready, raw, newTab, turn, transcript, complete } from './browser.mjs'
+import { requested } from './engine.mjs'
+import { closePrivateTabs, ready, raw, openChat, newTab, turn, transcript, complete } from './browser.mjs'
 
 async function main() {
   check(process.platform === 'linux' && process.env.BRIDGEWEB_ACC_CONTAINER === '1', 'USE_PODMAN_CONTAINER_RUNNER')
@@ -25,7 +26,7 @@ async function main() {
   const directory = path.join(values['report-dir'], owned.name)
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const report = { started: new Date().toISOString(), source: process.env.BRIDGEWEB_ACC_SOURCE,
-    sourceDirty: process.env.BRIDGEWEB_ACC_SOURCE_DIRTY === '1', results: [], metrics: {}, cleanup: [] }
+    sourceDirty: process.env.BRIDGEWEB_ACC_SOURCE_DIRTY === '1', results: [], metrics: { requested }, cleanup: [] }
   const record = async (name, fn) => {
     let error
     try { await fn() } catch (e) { error = e }
@@ -54,6 +55,7 @@ async function main() {
       const [image] = JSON.parse(await command('podman', ['image', 'inspect', values.image]))
       report.imageId = image.Id
       report.imageSource = image.Config?.Labels?.['org.opencontainers.image.revision'] || 'unspecified'
+      assertImageSource(report)
       await owned.start(undefined, `ws://host.containers.internal:${server.port || 80}`)
       // Resolve only this run's own automatically registered identity in-container.
       // The secret never crosses this pipe or enters the report.
@@ -91,9 +93,7 @@ async function main() {
         if (chatted && restarted) await record('same-agent-conversation-after-restart', async () => {
           // The existing Resume action reattaches the server conversation. This
           // asserts conversation continuity, not survival of local child PIDs.
-          const config = await raw(page, 'getConfig')
-          const id = await raw(page, 'resumeSession', { ...config, cwd: '/workspace', conversationId })
-          await page.evaluate(id => window.bridgeCmd.switchTab(id), id)
+          const id = await openChat(page, { conversationId })
           await poll(async () => (await transcript(page, nonce)).done, { timeout: 30_000, code: 'HISTORY_AFTER_RESTART' })
           const followup = `acceptance-${randomUUID()}`
           await turn(page, `What exact marker did I ask you to remember before the workspace restarted? Reply with that marker followed by :ok, then ${followup}:ok. Use no tools.`)
@@ -110,6 +110,11 @@ async function main() {
           complete(snapshot)
           check((await raw(page, 'listTabs')).find(t => t.id === id)?.conversationId === conversationId, 'SAME_CONVERSATION')
         })
+        // This private volume starts empty. Close its tabs after the continuity
+        // check so the next teardown doesn't leave engines in detach grace.
+        try {
+          await closePrivateTabs(page)
+        } catch { report.cleanup.push('PRIVATE_TAB_CLOSE') }
         await record('recreate-same-volume-without-bootstrap', async () => {
           await owned.recreate()
           await sameCookie()

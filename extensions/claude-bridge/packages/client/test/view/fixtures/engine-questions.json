@@ -1,0 +1,180 @@
+{
+ "codex": [
+  {
+   "type": "user",
+   "uuid": "p",
+   "parentUuid": null,
+   "timestamp": "2026-12-01T00:00:00.000Z",
+   "sessionId": "t",
+   "engine": "codex",
+   "turnId": "u",
+   "message": {
+    "role": "user",
+    "content": "Pick one."
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "r",
+   "parentUuid": "p",
+   "timestamp": "2026-12-01T00:00:02.000Z",
+   "sessionId": "t",
+   "engine": "codex",
+   "turnId": "u",
+   "message": {
+    "role": "assistant",
+    "id": "r",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "The colour is theirs to pick."
+     }
+    ]
+   },
+   "thinkingDurationMs": 1000
+  },
+  {
+   "type": "assistant",
+   "uuid": "q:tool_use",
+   "parentUuid": "r",
+   "timestamp": "2026-12-01T00:00:02.000Z",
+   "sessionId": "t",
+   "engine": "codex",
+   "turnId": "u",
+   "message": {
+    "role": "assistant",
+    "id": "q",
+    "content": [
+     {
+      "type": "tool_use",
+      "id": "q",
+      "name": "mcp__bridge__AskUserQuestion",
+      "input": {}
+     }
+    ]
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "q:tool_result",
+   "parentUuid": "q:tool_use",
+   "timestamp": "2026-12-01T00:10:02.000Z",
+   "sessionId": "t",
+   "engine": "codex",
+   "turnId": "u",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "q",
+      "content": [
+       {
+        "type": "text",
+        "text": "ok"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "a",
+   "parentUuid": "q:tool_result",
+   "timestamp": "2026-12-01T00:10:05.000Z",
+   "sessionId": "t",
+   "engine": "codex",
+   "turnId": "u",
+   "message": {
+    "role": "assistant",
+    "id": "a",
+    "content": [
+     {
+      "type": "text",
+      "text": "Blue it is."
+     }
+    ]
+   }
+  }
+ ],
+ "antigravity": [
+  {
+   "type": "user",
+   "uuid": "f0a45c55670c1d60a7686c73b28725ffff81d8624594c42b5cd4703177817072",
+   "parentUuid": null,
+   "sessionId": "native",
+   "engine": "antigravity",
+   "timestamp": "2026-12-01T00:00:00.000Z",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "Pick one."
+     }
+    ]
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "19c91be2adf2c83d7a903fcb090cab9e99938a92fd2f133c99d39641f33dd35f",
+   "parentUuid": "f0a45c55670c1d60a7686c73b28725ffff81d8624594c42b5cd4703177817072",
+   "sessionId": "native",
+   "engine": "antigravity",
+   "timestamp": "2026-12-01T00:00:02.000Z",
+   "message": {
+    "id": "19c91be2adf2c83d7a903fcb090cab9e99938a92fd2f133c99d39641f33dd35f",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "The colour is theirs to pick."
+     },
+     {
+      "type": "tool_use",
+      "id": "native:step:1:0",
+      "name": "mcp__bridge_interactive__AskUserQuestion",
+      "input": {}
+     }
+    ]
+   }
+  },
+  {
+   "type": "user",
+   "uuid": "d2f71f3234a353c33574a474528730c7f2dfd38d89d4dc84e6ffc9c7720e5219",
+   "parentUuid": "19c91be2adf2c83d7a903fcb090cab9e99938a92fd2f133c99d39641f33dd35f",
+   "sessionId": "native",
+   "engine": "antigravity",
+   "timestamp": "2026-12-01T00:10:02.000Z",
+   "message": {
+    "role": "user",
+    "content": [
+     {
+      "type": "tool_result",
+      "tool_use_id": "native:step:1:0",
+      "content": "Blue"
+     }
+    ]
+   }
+  },
+  {
+   "type": "assistant",
+   "uuid": "84389dda70308536fe848dbd86de580f8952083d5d085f0eec72efd371698b36",
+   "parentUuid": "d2f71f3234a353c33574a474528730c7f2dfd38d89d4dc84e6ffc9c7720e5219",
+   "sessionId": "native",
+   "engine": "antigravity",
+   "timestamp": "2026-12-01T00:10:05.000Z",
+   "message": {
+    "id": "84389dda70308536fe848dbd86de580f8952083d5d085f0eec72efd371698b36",
+    "role": "assistant",
+    "content": [
+     {
+      "type": "text",
+      "text": "Blue it is."
+     }
+    ]
+   }
+  }
+ ]
+}

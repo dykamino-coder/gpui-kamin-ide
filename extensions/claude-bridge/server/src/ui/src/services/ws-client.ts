@@ -1,21 +1,20 @@
 import { commandSnapshots, commandOutput } from '../signals/commands'
+import { engineAccountsEventAt } from '../signals/engines'
 import { getSessionToken } from '../signals/auth'
+import * as wire from '@kamin/bridge-contracts/dashboard-wire'
+import { WIRE, type WireRefusal } from '@kamin/bridge-contracts/wire-versions'
 import {
-  serverHealth,
-  healthCheckedAt,
-  serverStats,
+  serverStartedAt,
   isConnected,
+  feedWireRefusal,
   terminalSessions,
   ptySessions,
-  cachedAccount,
-  accountCheckedAt,
-  cachedUsage,
   codexAccountEventAt,
   type PtySessionInfo,
 } from '../signals/server'
 import { isCodexAccountEvent } from '../components/dashboard/codex-account-model'
-import { addRequest, updateRequest, addError, seedErrors } from '../signals/requests'
-import type { BridgeEvent, InitData, ExtendedStats, HealthCheck, RequestLogEntry } from '../types'
+import type { BridgeEvent, InitData } from '../types'
+import { mergeRow, newRow, type SessionRow } from './session-rows'
 
 class DashboardWSClient {
   private ws: WebSocket | null = null
@@ -23,7 +22,32 @@ class DashboardWSClient {
   private url = ''
   private generation = 0
   private stopped = true
+  /** seq of the last event of this socket; null until its first snapshot. */
+  private lastSeq: number | null = null
+  /** The event revision the shown session list reflects (WS or REST). */
+  private membershipSeq = -1
+  private resyncRequested = false
   onReconnect: (() => void) | null = null
+
+  /** Merge the REST session list. A list at least as new as the shown one
+   *  also sets the membership: closed sessions go, missing ones come back. */
+  reconcileSessions(rows: readonly SessionRow[], revision?: number) {
+    const byId = new Map(rows.map((s) => [s.id, s]))
+    const merge = (p: PtySessionInfo): PtySessionInfo => {
+      const st = byId.get(p.id)
+      return st ? mergeRow(p, st) : p
+    }
+    if (typeof revision !== 'number' || revision < this.membershipSeq) {
+      ptySessions.value = ptySessions.value.map(merge)
+      return
+    }
+    this.membershipSeq = revision
+    const shown = new Map(ptySessions.value.map((p) => [p.id, p]))
+    ptySessions.value = rows.map((st) => {
+      const p = shown.get(st.id)
+      return p ? mergeRow(p, st) : mergeRow(newRow(st), st)
+    })
+  }
 
   connect(url: string) {
     this.disconnect()
@@ -42,13 +66,15 @@ class DashboardWSClient {
     const socket = this.ws
     this.ws = null
     socket?.close()
+    this.lastSeq = null
+    this.membershipSeq = -1
     isConnected.value = false
     commandSnapshots.value = []
     commandOutput.value = null
   }
 
-  send(msg: object) {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg))
+  send(msg: wire.DashboardClientFrame) {
+    if (this.ws?.readyState === WebSocket.OPEN) wire.sendDashboardFrame(this.ws, msg)
   }
 
   private doConnect(generation: number) {
@@ -56,12 +82,15 @@ class DashboardWSClient {
     try {
       const socket = new WebSocket(this.url)
       this.ws = socket
+      // A new socket starts a new numbered stream with its own snapshot.
+      this.lastSeq = null
+      this.resyncRequested = false
       // Logout/login and retry replacement invalidate every old socket callback.
       const current = () => !this.stopped && generation === this.generation && this.ws === socket
       socket.onopen = () => {
         if (current()) {
           isConnected.value = true
-          this.send({ type: 'commands:subscribe', token: getSessionToken() })
+          this.send({ type: 'commands:subscribe', token: getSessionToken(), wire: WIRE.dashboard })
         }
       }
       socket.onclose = () => {
@@ -77,13 +106,20 @@ class DashboardWSClient {
       }
       socket.onmessage = (e: MessageEvent) => {
         if (!current()) return
-        try {
-          this.handleMessage(JSON.parse(e.data))
-        } catch {}
+        const frame = wire.readDashboardServerFrame(e.data)
+        // No feed wire both sides speak (the server's refusal, or its snapshot's wire).
+        if (frame?.type === 'wire-refused') return this.refuseWire(frame.refusal)
+        if (frame) this.handleMessage(frame)
       }
     } catch {
       this.scheduleReconnect(generation)
     }
+  }
+
+  /** No wire both sides speak: stop for good and say which side to update. */
+  private refuseWire(refusal: WireRefusal) {
+    this.disconnect()
+    feedWireRefusal.value = refusal
   }
 
   private scheduleReconnect(generation: number) {
@@ -94,7 +130,36 @@ class DashboardWSClient {
     }, 3000)
   }
 
+  /** Numbered events: a gap means broadcasts were skipped for this socket, so
+   *  the shown list may be wrong; one new snapshot is requested. */
+  private trackSeq(msg: BridgeEvent & { seq?: unknown }): number | null {
+    const seq = typeof msg.seq === 'number' ? msg.seq : null
+    if (msg.type === 'init') {
+      this.lastSeq = seq
+      this.resyncRequested = false
+      // A restarted server counts from 0 again: the snapshot is the reference.
+      this.membershipSeq = seq ?? -1
+      return seq
+    }
+    if (seq === null || this.lastSeq === null) return seq
+    if (seq !== this.lastSeq + 1 && !this.resyncRequested) {
+      this.resyncRequested = true
+      this.send({ type: 'dashboard:resync' })
+    }
+    if (seq > this.lastSeq) this.lastSeq = seq
+    return seq
+  }
+
+  /** Membership events already contained in the shown list are skipped. */
+  private membershipCurrent(seq: number | null): boolean {
+    if (seq === null) return true
+    if (seq <= this.membershipSeq) return false
+    this.membershipSeq = seq
+    return true
+  }
+
   private handleMessage(msg: BridgeEvent) {
+    const seq = this.trackSeq(msg)
     switch (msg.type) {
       case 'commands:snapshots':
         commandSnapshots.value = msg.data as typeof commandSnapshots.value
@@ -106,63 +171,25 @@ class DashboardWSClient {
         const d = msg.data as InitData & {
           terminalSessions?: number
           ptySessions?: PtySessionInfo[]
-          account?: unknown
-          healthCheckedAt?: number
-          accountCheckedAt?: number
-          usage?: unknown
         }
-        serverStats.value = d.stats
-        if (d.health) {
-          serverHealth.value = d.health
-          healthCheckedAt.value = d.healthCheckedAt ? new Date(d.healthCheckedAt) : new Date()
-        }
-        if (d.account) {
-          cachedAccount.value = d.account as any
-        }
-        if (d.accountCheckedAt) {
-          accountCheckedAt.value = new Date(d.accountCheckedAt)
-        }
-        if (d.usage) {
-          cachedUsage.value = d.usage
-        }
-        if (d.stats?.requestLog) seedErrors(d.stats.requestLog)
+        serverStartedAt.value = d.stats?.startedAt ?? null
         if (typeof d.terminalSessions === 'number') terminalSessions.value = d.terminalSessions
         if (d.ptySessions) ptySessions.value = d.ptySessions
         this.onReconnect?.()
         break
       }
-      case 'stats:updated':
-        serverStats.value = msg.data as ExtendedStats
-        break
-      case 'health:updated':
-        serverHealth.value = msg.data as HealthCheck
-        healthCheckedAt.value = new Date()
-        break
       case 'codex:account-updated':
         codexAccountEventAt.value = Date.now()
+        engineAccountsEventAt.value++
+        break
+      case 'claude:account-updated':
+      case 'antigravity:account-updated':
+        engineAccountsEventAt.value++
         break
       case 'account:updated':
-        // The ChatGPT (codex) account shares the event name; it must not
-        // replace the cached Claude account.
-        if (isCodexAccountEvent(msg.data)) {
-          codexAccountEventAt.value = Date.now()
-          break
-        }
-        cachedAccount.value = msg.data as any
-        accountCheckedAt.value = new Date()
+        // The Claude account shares the event name; only the ChatGPT card listens here.
+        if (isCodexAccountEvent(msg.data)) codexAccountEventAt.value = Date.now()
         break
-      case 'usage:updated':
-        cachedUsage.value = msg.data
-        break
-      case 'request:start':
-        addRequest(msg.data as RequestLogEntry)
-        break
-      case 'request:complete': {
-        const e = msg.data as RequestLogEntry
-        updateRequest(e.id, e)
-        if (e.status === 'error') addError(e)
-        break
-      }
       case 'terminal:sessions': {
         const t = msg.data as { count: number }
         terminalSessions.value = t.count
@@ -181,21 +208,23 @@ class DashboardWSClient {
           mcpCallCount: number
           inputCount: number
         }
-        ptySessions.value = [
-          ...ptySessions.value,
-          {
-            id: s.sessionId,
-            userName: s.userName,
-            tokenId: s.tokenId,
-            engine: s.engine ?? 'claude',
-            cwd: s.cwd || '',
-            state: s.state || 'running',
-            createdAt: s.createdAt,
-            lastActivityAt: s.lastActivityAt,
-            mcpCallCount: s.mcpCallCount || 0,
-            inputCount: s.inputCount || 0,
-          },
-        ]
+        if (!this.membershipCurrent(seq)) break
+        const row: PtySessionInfo = {
+          id: s.sessionId,
+          userName: s.userName,
+          tokenId: s.tokenId,
+          engine: s.engine ?? 'claude',
+          cwd: s.cwd || '',
+          state: s.state || 'running',
+          createdAt: s.createdAt,
+          lastActivityAt: s.lastActivityAt,
+          mcpCallCount: s.mcpCallCount || 0,
+          inputCount: s.inputCount || 0,
+        }
+        // A repeated creation (or one the REST list already added) replaces the row.
+        ptySessions.value = ptySessions.value.some((p) => p.id === row.id)
+          ? ptySessions.value.map((p) => (p.id === row.id ? { ...p, ...row } : p))
+          : [...ptySessions.value, row]
         break
       }
       case 'session:updated': {
@@ -229,6 +258,7 @@ class DashboardWSClient {
       }
       case 'session:destroyed': {
         const s = msg.data as { sessionId: string }
+        if (!this.membershipCurrent(seq)) break
         ptySessions.value = ptySessions.value.filter((p) => p.id !== s.sessionId)
         break
       }

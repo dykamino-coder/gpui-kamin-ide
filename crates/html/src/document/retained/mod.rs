@@ -15,6 +15,12 @@
 
 #[cfg(test)]
 mod animation_tests;
+#[cfg(test)]
+mod auto_margin_center_tests;
+#[cfg(test)]
+mod auto_margin_context_tests;
+#[cfg(test)]
+mod auto_margin_kind_tests;
 mod box_repaint;
 #[cfg(test)]
 mod box_repaint_tests;
@@ -27,6 +33,8 @@ mod column_repaint_tests;
 #[cfg(test)]
 mod column_unseen_tests;
 #[cfg(test)]
+mod composite_tests;
+#[cfg(test)]
 mod content_image_tests;
 #[cfg(test)]
 mod content_replay_tests;
@@ -34,12 +42,27 @@ mod content_replay_tests;
 mod content_resize_tests;
 mod counters;
 #[cfg(test)]
+mod decor_repaint_tests;
+#[cfg(test)]
 mod hover_repaint_tests;
 #[cfg(test)]
 mod hover_replay_tests;
 #[cfg(test)]
 mod input_replay_tests;
+#[cfg(test)]
+mod painted_rects;
+#[cfg(test)]
+mod pointer_axes_tests;
+#[cfg(test)]
+mod pointer_target_tests;
+mod run_usage;
+#[cfg(test)]
+mod scrollbar_track_tests;
 mod snapshot;
+#[cfg(test)]
+mod table_out_of_flow_tests;
+#[cfg(test)]
+mod why_ledger_tests;
 pub use snapshot::FrameCounters;
 #[cfg(test)]
 mod decorated_fill_tests;
@@ -58,6 +81,8 @@ mod framed_layer_tests;
 mod invalidation_tests;
 #[cfg(test)]
 mod kept_paragraph_tests;
+#[cfg(test)]
+mod kept_plan_tests;
 #[cfg(test)]
 mod key_reuse_tests;
 #[cfg(test)]
@@ -89,14 +114,24 @@ mod replaced_max_width_tests;
 #[cfg(test)]
 mod replaced_owner_tests;
 #[cfg(test)]
+mod replaced_svg_limits_tests;
+#[cfg(test)]
 mod slot_display_tests;
 pub use prepared::UpdatePhase;
 #[cfg(test)]
 mod attr_scope_tests;
 #[cfg(test)]
+mod band_cull_tests;
+#[cfg(test)]
+mod band_plan_tests;
+#[cfg(test)]
 mod band_rerecord_tests;
 #[cfg(test)]
 mod band_value_tests;
+#[cfg(test)]
+mod far_edit_tests;
+#[cfg(test)]
+mod far_subtree_tests;
 mod record;
 pub(crate) use record::frame_miss_code;
 mod builder;
@@ -203,17 +238,15 @@ impl Document {
         self.retained.unsettled.get().map(record::FrameMiss::code)
     }
 }
-
-#[cfg(test)]
-mod extent_settle_tests;
-#[cfg(test)]
-mod moved_glyph_tests;
-#[cfg(test)]
-mod scroll_open_tests;
-
 #[cfg(test)]
 mod deferred_group_tests;
 #[cfg(test)]
+mod extent_settle_tests;
+#[cfg(test)]
 mod lifted_tests;
 #[cfg(test)]
+mod moved_glyph_tests;
+#[cfg(test)]
 mod outline_scroll_tests;
+#[cfg(test)]
+mod scroll_open_tests;

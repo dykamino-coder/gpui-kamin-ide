@@ -4,7 +4,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  bypassBeforePlan,
   observeClaudePermission,
+  noteLaunchedClaudeMode,
   permissionChangeBlocker,
   publishClaudePermissions,
   pristineClaudeChatId,
@@ -12,9 +14,14 @@ import {
   retainClaudeMode,
 } from './claude-permissions'
 import { SessionCliControl } from './session-cli-control'
-import type { PtySession } from './types'
-import * as conversations from '../conversation/conversation'
+import { answerNativePlanApproval } from './claude-plan-approval'
+import { notePlanTranscript } from './plan-transcript'
+import type { PtySession } from '../types/pty'
+import type { HookInputPayload } from '../hooks/types'
+import * as nativePaths from '../conversation/native-paths'
 import * as database from '../stats/database/lifecycle'
+
+vi.mock('../hooks/bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn(async () => undefined) }))
 
 let dir: string
 beforeEach(() => {
@@ -59,6 +66,24 @@ function fixture(id = 'chat-one', owner = 'owner-one') {
 }
 
 describe('native Claude permission selection', () => {
+  it.each([undefined, 'default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const)(
+    'reports actual launch %s before a hook, without treating a pending request as applied',
+    (mode) => {
+      const a = fixture()
+      a.session.launchConfig = { claudePermissionMode: mode }
+      noteLaunchedClaudeMode(a.session)
+      publishClaudePermissions(a.session)
+      expect(a.frames.at(-1)).toMatchObject({
+        selected: mode ?? 'bypassPermissions',
+        available: ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'],
+      })
+      a.session.launchConfig!.claudePermissionMode = mode === 'plan' ? 'default' : 'plan'
+      publishClaudePermissions(a.session)
+      expect(a.frames.at(-1).selected).toBe(mode ?? 'bypassPermissions')
+      a.hook('acceptEdits')
+      expect(a.frames.at(-1).selected).toBe('acceptEdits')
+    },
+  )
   it('keeps requested distinct from the main CLI observation, including native-only modes', () => {
     const a = fixture()
     a.session.launchConfig = { claudePermissionMode: 'plan' }
@@ -72,7 +97,7 @@ describe('native Claude permission selection', () => {
     a.hook('bypassPermissions')
     expect(a.frames.at(-1)).toMatchObject({
       selected: 'bypassPermissions',
-      available: ['default', 'acceptEdits', 'plan'],
+      available: ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'],
       requested: 'plan',
     })
     a.hook('plan')
@@ -92,6 +117,8 @@ describe('native Claude permission selection', () => {
     a.status('done')
     a.control.rawInput('\r')
     expect(permissionChangeBlocker(a.session)).toContain('idle')
+    // The line started a turn: its reply must be saved, not an older one.
+    a.status('working')
     a.status('idle')
     a.record('assistant', new Date(0).toISOString())
     expect(permissionChangeBlocker(a.session)).toContain('saved')
@@ -115,7 +142,7 @@ describe('native Claude permission selection', () => {
     a.session.inputCount = 0
     a.session.mcpCallCount = 0
     a.session.jsonlWatcher = { getFilePath: () => null } as any
-    vi.spyOn(conversations, 'slugDirOf').mockReturnValue(dir)
+    vi.spyOn(nativePaths, 'slugDirOf').mockReturnValue(dir)
     const startup = () =>
       observeClaudePermission(a.session, {
         hook_event_name: 'SessionStart',
@@ -150,5 +177,106 @@ describe('native Claude permission selection', () => {
     const store = path.join(dir, 'claude-permission-selections')
     fs.writeFileSync(path.join(store, fs.readdirSync(store)[0]!), '{')
     expect(() => restoredClaudeMode(a.session.tokenId, 'first', a.session.settingsDir, canonical)).toThrow()
+  })
+  // A plan returns to exactly the mode the chat had before Plan: Bypass only
+  // for a chat that had Bypass; a rejected plan stays in Plan; a plan decided
+  // in the Console gets no mode from Bridge at all.
+  describe.each(['default', 'acceptEdits', 'bypassPermissions'] as const)('a chat in %s switched to Plan', (before) => {
+    const planChat = () => {
+      const a = fixture()
+      a.session.launchConfig = { claudePermissionMode: before }
+      noteLaunchedClaudeMode(a.session)
+      const keepsBypass = bypassBeforePlan(a.session, 'plan')
+      a.session.launchConfig = { claudePermissionMode: 'plan', claudeBypassBeforePlan: keepsBypass }
+      noteLaunchedClaudeMode(a.session)
+      const answer = answerNativePlanApproval(
+        a.session,
+        {
+          hook_event_name: 'PermissionRequest',
+          tool_name: 'ExitPlanMode',
+          tool_input: { plan: 'Write.' },
+          session_id: a.session.id,
+        } as unknown as HookInputPayload,
+        new AbortController().signal,
+      )
+      const card = () => a.session.pendingElicitations.values().next().value!
+      return { a, answer, card, keepsBypass }
+    }
+    it('its Plan launch keeps Bypass available only if it had Bypass', () => {
+      expect(planChat().keepsBypass).toBe(before === 'bypassPermissions')
+    })
+    it('a plan approved in the chat returns to that mode', async () => {
+      const { answer, card } = planChat()
+      card().resolve({ action: 'accept' })
+      expect(await answer).toMatchObject({
+        hookSpecificOutput: { decision: { updatedPermissions: [{ type: 'setMode', mode: before }] } },
+      })
+    })
+    it('a rejected plan stays in Plan and sets no mode', async () => {
+      const { answer, card } = planChat()
+      card().resolve({ action: 'deny' })
+      const result = (await answer) as { hookSpecificOutput: { decision: Record<string, unknown> } }
+      expect(result.hookSpecificOutput.decision.behavior).toBe('deny')
+      expect(result.hookSpecificOutput.decision).not.toHaveProperty('updatedPermissions')
+    })
+    it('a plan decided in the Console withdraws the card and Bridge sets no mode', async () => {
+      const { a, answer } = planChat()
+      notePlanTranscript(a.session, [
+        { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'p', name: 'ExitPlanMode', input: {} }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'p', content: 'approved' }] } },
+      ])
+      expect(JSON.stringify(await answer)).not.toContain('setMode')
+      expect(a.session.pendingElicitations.size).toBe(0)
+    })
+  })
+  // Live 1.0.170 candidate: a chat in Bypass switched to Plan from the mode menu
+  // (a relaunch with --permission-mode plan) approved its plan into Default; the
+  // next Bridge tool then waited for a permission in the Console, and the chat
+  // still showed Plan.
+  it('an approved plan entered by relaunch returns to the mode before it and shows that mode', async () => {
+    const a = fixture()
+    a.session.launchConfig = { claudePermissionMode: 'bypassPermissions' }
+    noteLaunchedClaudeMode(a.session)
+    a.session.launchConfig.claudePermissionMode = 'plan'
+    noteLaunchedClaudeMode(a.session)
+    const payload = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'Write.' } }
+    const answer = answerNativePlanApproval(
+      a.session,
+      { ...payload, session_id: a.session.id } as unknown as HookInputPayload,
+      new AbortController().signal,
+    )
+    a.session.pendingElicitations.values().next().value!.resolve({ action: 'accept' })
+    expect(await answer).toMatchObject({
+      hookSpecificOutput: {
+        decision: { updatedPermissions: [{ type: 'setMode', mode: 'bypassPermissions', destination: 'session' }] },
+      },
+    })
+    expect(a.frames.filter((f) => f.type === 'session:claude-permissions').at(-1).selected).toBe('bypassPermissions')
+  })
+  // Live 1.0.170 candidate: the plan approved in the Console left its card in the
+  // chat and the footer on Plan; only the transcript recorded the decision.
+  it('a plan decided in the Console withdraws its card and shows the mode the CLI recorded', async () => {
+    const a = fixture()
+    a.session.launchConfig = { claudePermissionMode: 'plan' }
+    noteLaunchedClaudeMode(a.session)
+    const payload = { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input: { plan: 'Write.' } }
+    const answer = answerNativePlanApproval(
+      a.session,
+      { ...payload, session_id: a.session.id } as unknown as HookInputPayload,
+      new AbortController().signal,
+    )
+    const { requestId } = a.frames.find((f) => f.type === 'elicitation:request')
+    notePlanTranscript(a.session, [
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 'plan-1', name: 'ExitPlanMode', input: {} }] },
+      },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'plan-1', content: 'approved' }] } },
+      { type: 'permission-mode', permissionMode: 'default', sessionId: a.session.id },
+    ])
+    expect(await answer).toBeDefined()
+    expect(a.session.pendingElicitations.size).toBe(0)
+    expect(a.frames).toContainEqual({ type: 'elicitation:resolved', requestId })
+    expect(a.frames.filter((f) => f.type === 'session:claude-permissions').at(-1).selected).toBe('default')
   })
 })

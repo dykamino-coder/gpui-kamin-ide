@@ -4,23 +4,110 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createBrowserEnvironment } from '../src/browser-environment.js'
-import type { InvokeFrame, HostAttachment, HostFrame, WorkspaceBackend } from '../src/protocol.js'
+import type { HostAttachment, WorkspaceBackend } from '../src/protocol.js'
+import type { InvokeFrame, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
-test('Tools usage relay reaches attached views and stops at detach', async () => {
-  let delegated = 0
-  const backend = createBrowserEnvironment({ root: os.tmpdir() }).wrap({ attach() { return {
-    async receive() { delegated++ }, dispose() {},
+test('noninteractive notifications release immediately and cannot exhaust picker capacity', async () => {
+  const browser = createBrowserEnvironment({ root: os.tmpdir(), timeoutMs: 20 })
+  const outputs: HostFrame[] = []
+  let completed = 0
+  const view = browser.wrap({ attach() { return {
+    async receive(frame) {
+      if (frame.kind !== 'invoke') return
+      if (frame.channel === 'notify') { await browser.environment.message('error', 'Actual cause', []); completed++ }
+      else await assert.rejects(browser.environment.pickPaths({ canSelectFolders: true }), /timed out/)
+    }, dispose() {},
+  } } }).attach({ async postMessage(frame) { outputs.push(frame); return true } })
+  const notices = Array.from({ length: 40 }, (_, i) => view.receive({ kind: 'invoke', channel: 'notify', id: i + 1, generation: 'doc', args: [] }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(completed, 40)
+  await view.receive({ kind: 'invoke', channel: 'picker', id: 41, generation: 'doc', args: [] })
+  await Promise.all(notices)
+  assert.equal(outputs.filter(frame => frame.channel === 'workspace:effect').length, 41)
+  assert.ok(outputs.some(frame => frame.channel === 'workspace:effect-cancel'))
+  view.dispose()
+})
+
+test('closing an owner retires only its current shortcuts and nested decisions', async () => {
+  const browser = createBrowserEnvironment({ root: os.tmpdir() })
+  const events: HostFrame[] = []
+  const view = browser.wrap({ attach() { return { async receive() {}, dispose() {} } } })
+    .attach({ async postMessage(frame) { events.push(frame); return true } })
+  const notices = browser.environment.notices!
+  const prompt = (owner: string) => notices.show('Review', { owner }, 'Open')
+  const first = prompt('tab/a/question/x')
+  const second = prompt('tab/a/question/x')
+  const other = prompt('tab/ab/question/x')
+  const decision = notices.show('Resume?', { owner: 'tab/a/resume' }, 'Yes', 'No')
+  const shown = events.filter(frame => frame.channel === 'workspace:effect')
+    .map(frame => (frame.args as { id: string, payload: { shortcut: boolean } }[])[0])
+  assert.deepEqual(shown.map(item => item.payload.shortcut), [true, true, true, false])
+  notices.close('tab/a')
+  assert.deepEqual(await Promise.all([first, second, decision]), [undefined, undefined, undefined])
+  assert.deepEqual(events.filter(frame => frame.channel === 'workspace:effect-cancel').map(frame => frame.args),
+    [0, 1, 3].map(i => [shown[i].id]))
+  await view.receive({ kind: 'send', channel: 'workspace:effect-result', args: [shown[2].id, 'Open'] })
+  assert.equal(await other, 'Open')
+  view.dispose()
+})
+
+test('timed shortcuts age out without a reply and leave all decision slots available', async () => {
+  const browser = createBrowserEnvironment({ root: os.tmpdir(), timeoutMs: 100 })
+  const events: HostFrame[] = []
+  const view = browser.wrap({ attach() { return { async receive() {}, dispose() {} } } })
+    .attach({ async postMessage(frame) { events.push(frame); return true } })
+  const message = browser.environment.message
+  const shortcuts = Array.from({ length: 12 }, () => message('info', 'Done', ['Open'], 8000))
+  assert.equal(events.filter(e => e.channel === 'workspace:effect-cancel').length, 4)
+  const choices = Array.from({ length: 32 }, () => message('info', 'Confirm?', ['Yes']))
+  const decisions = events.filter(e => e.channel === 'workspace:effect').slice(12)
+  assert.equal(decisions.length, 32)
+  for (const frame of decisions) {
+    const { id } = (frame.args as { id: string }[])[0]
+    await view.receive({ kind: 'send', channel: 'workspace:effect-result', args: [id, 'Yes'] })
+  }
+  assert.deepEqual(await Promise.all(choices), Array(32).fill('Yes'))
+  assert.deepEqual(await Promise.all(shortcuts), Array(12).fill(undefined))
+  assert.equal(events.filter(e => e.channel === 'workspace:effect-cancel').length, 12)
+  view.dispose()
+})
+
+test('background completion after detach can still reach an open page', async () => {
+  const browser = createBrowserEnvironment({ root: os.tmpdir() })
+  let resume!: () => void
+  const gate = new Promise<void>(resolve => { resume = resolve })
+  const backend = browser.wrap({ attach() { return {
+    async receive() {
+      await gate
+      assert.equal(await browser.environment.message('info', 'Finished', ['Open'], 8000), 'Open')
+      await assert.rejects(browser.environment.clipboard.readText(), /closed/)
+    }, dispose() {},
   } } })
-  const outputs: HostFrame[][] = [[], []]
-  const views = outputs.map(out => backend.attach({ async postMessage(frame) { out.push(frame); return true } }))
-  await views[0].receive({ kind: 'send', channel: 'toolusage:open', args: ['Bash'] })
-  assert.deepEqual(outputs.map(out => out.at(-1)?.args), [['Bash'], ['Bash']])
-  views[1].dispose()
-  await views[0].receive({ kind: 'send', channel: 'toolusage:open', args: ['Read'] })
-  assert.equal(outputs[0].length, 2)
-  assert.equal(outputs[1].length, 1)
-  assert.equal(delegated, 0)
-  views[0].dispose()
+  const first = backend.attach({ async postMessage() { return false } })
+  const second = backend.attach({ async postMessage(frame) {
+    const { id } = (frame.args as { id: string }[])[0]
+    await second.receive({ kind: 'send', channel: 'workspace:effect-result', args: [id, 'Open'] })
+    return true
+  } })
+  const task = first.receive({ kind: 'send', channel: 'background', args: [] })
+  first.dispose()
+  resume()
+  await task
+  second.dispose()
+})
+
+test('browser environment delegates tool history to the shared host', async () => {
+  const received: unknown[] = []
+  const backend = createBrowserEnvironment({ root: os.tmpdir() }).wrap({ attach() { return {
+    async receive(frame) { received.push(frame) }, dispose() {},
+  } } })
+  const view = backend.attach({ async postMessage() { throw new Error('Unexpected local broadcast') } })
+  const frame = { kind: 'send' as const, channel: 'toolusage:open', args: ['Read'] }
+  await view.receive(frame)
+  assert.deepEqual(received, [frame])
+  view.dispose()
+  await assert.rejects(view.receive(frame), /closed/)
+  assert.equal(received.length, 1)
 })
 
 test('browser environment owns file effects and replies per view without disposing the backend', async t => {
@@ -97,10 +184,15 @@ test('browser environment owns file effects and replies per view without disposi
   assert.equal(outputs[0].at(-1)?.ok, true)
   await assert.rejects(fs.stat(path.dirname(exportPath)), { code: 'ENOENT' })
 
-  await views[0].receive({ ...invoke('save-dropped-file', 4), args: [Buffer.from('drop bytes').toString('base64'), 'drop.txt'] })
+  const uploadArgs = [Buffer.from('drop bytes').toString('base64'), 'drop.txt', 'stable-upload-operation']
+  await views[0].receive({ ...invoke('save-dropped-file', 4), args: uploadArgs })
   const dropped = outputs[0].at(-1)?.result as string
   assert.equal(await fs.readFile(dropped, 'utf8'), 'drop bytes')
   assert.ok(dropped.startsWith(path.join(root, '.bridge-uploads') + path.sep))
+  const beforeRetry = await fs.readdir(path.join(root, '.bridge-uploads'), { recursive: true })
+  await views[0].receive({ ...invoke('save-dropped-file', 5), args: uploadArgs })
+  assert.equal(outputs[0].at(-1)?.result, dropped, 'lost acknowledgement must reuse the physical file')
+  assert.deepEqual(await fs.readdir(path.join(root, '.bridge-uploads'), { recursive: true }), beforeRetry)
 
   const choosing = views[1].receive(invoke('folder'))
   await effect(1, 'container-folder')

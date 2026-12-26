@@ -4,6 +4,89 @@ Task: [INC-2026-0087](../runtime-issues/INC-2026-0087.md).
 Runtime overview: [README.md](README.md). Podman runbook: [PACKAGING.md](PACKAGING.md).
 Status: implementation in progress; the current live suite passed, while full parity and final composed acceptance remain open.
 
+## Assembling the workspace host from shared packages (review §3.5)
+
+Goal: the browser workspace runtime assembles its chats from shared packages
+only, and the KaminIDE extension uses the same handlers. Done: the runtime
+reaches no extension file, and the import gate forbids `workspace -> extension`
+outright (tests included).
+
+**What it reached before.** Measured with esbuild on `workspace/src/runtime.ts`
+(sources only, packages external), the runtime pulled in 218 extension files
+(26.7k non-blank lines):
+
+- 192 under `extension/src/main`: MCP tools and their manager (98), IPC
+  handlers (22), sync (11), marketplace (9), plugins and LSP (15), hooks (4),
+  config and state helpers, the tab manager and the tab adapter;
+- 26 from the rest of `extension/src`: `bridge-host.ts`, `core-ipc.ts`,
+  catch-up, view frames and resyncs, diagnostics, attachments, and the
+  `host-compat` IPC facade.
+
+That is the whole application host: the workspace serves every IDE feature in
+the browser. The host and KaminIDE already share it at runtime; only its home
+is the extension.
+
+**Home.** A new shared package, `packages/host` (`@kamin/bridge-host`),
+Node-only and never packed with the SDK. It is not the client library's
+`host/` folder:
+
+- the library is the protocol SDK for third-party programs, under
+  `CLIENT_API_VERSION` and its portability tests;
+- the application host (config store, tool executors that run shells and edit
+  files, plugins, marketplaces, sync, LSP, monitors, hooks) is a Node
+  application layer about twice the library's size, with Node-only
+  dependencies.
+
+The parts that are pure tab policy belong with `SessionTabs` and go to the
+library: in this step, `host/session-record.ts`, which reopens a remembered
+chat.
+
+**What stays KaminIDE-only (extension).**
+
+- Activation (`index.ts`) and the webview roles of `vscode`.
+- The native session strip and its menu (`sessions-bridge.ts`,
+  `session-menu.ts`, `native-respawn-state.ts`, `delete-native-session.ts`).
+- The `BridgeHost` adapter (`bridge-host.ts`): the profile's one-time Electron
+  import, the palette commands, the chat and console panels it opens, the
+  status bar's server count, and the frames KaminIDE's shell gives again after
+  a restart.
+
+The toast and human windows, the displayed tab and the IPC facade moved to the
+host package: the workspace runtime reaches them too (it configures the toast
+gate and notices itself).
+
+**What stays workspace-only.** The browser server and its sign-in, socket
+frames and limits, file views, the terminal screen, and the workspace
+environment that stands in for `vscode`.
+
+**Order.** Bottom-up, because a shared package may import no application
+(the gate's FORBIDDEN rule). Each move takes its dependencies along or after
+them. The extension's files reference each other in cycles, so steps 4 and 5
+went by layers of the import graph (a cycle moves as one), not by area:
+
+1. Restored chats are created through the library's `SessionTabs`
+   (`createTab`/`resumeSession`), and `session-record` moves to the library.
+2. The Node helpers that server, extension and workspace share move to
+   `@kamin/bridge-host`: `bounded-file`, `process-tree`, `file-access`,
+   `sync-namespace`, `local-metadata`, `hook-process`.
+3. The webview and workspace modules the host imports move to contracts or
+   the host: todos, plan approval, session settings, the tool name, draft
+   state, refusal restores, submission state and presentation.
+4. `extension/src/main` moves by area: utilities, config and state; hooks;
+   sync; plugins and marketplaces; MCP tools (about five steps); IPC; the tab
+   adapter and the tab manager.
+5. `BridgeHost` splits: its neutral core (view outbox, catch-up, invoke
+   routing, handler registration) goes to the host package. KaminIDE keeps a
+   thin adapter.
+6. The gate forbids `workspace -> extension`.
+
+Until step 6 the gate's `--base` rule already keeps the count of
+`workspace -> extension` pairs from growing.
+
+**Size.** About 400 file moves: 198 production files and 215 tests under
+`extension/src/main`, plus the 26 host files. A pure move is a rename plus its
+import paths, with no logic change, so one layer was reviewed in one PR
+regardless of its file count; logic changes stay within 20 files per PR.
 ## Host text-area size query follow-up
 
 Terminal applications can query the current character dimensions with `CSI 18 t`.
@@ -128,7 +211,7 @@ customize roots. The browser now needs its own small shell around those current
 tools. It must not reuse the standalone titlebar, updater or window controls.
 The shell follows GPUI's titlebar, activity rail, sessions list and panel slots:
 42 px top bar, 48 px rail, 270 px resizable sessions sidebar, 8 px dock gutters,
-session tabs and movable Claude Bridge, Bridge Console and Agents panels.
+session tabs and movable KBridge, KBridge Console and Agents panels.
 FilePanel and the explorer are outside the corrected browser layout scope.
 
 The shared `ChatRoot` remains mounted once, including while settings or another
@@ -218,8 +301,20 @@ The shared runtime cancels owned foreground/background shell work and external
 MCP requests before dropping tracking; transient upstream reconnect retains work
 for acknowledged result delivery. Client shutdown detaches server CLI sessions.
 
-Shared ConnectionManager caches transcripts/streaming state. Presentation state
-indexes current tab/global status, prompts and submission receipts. Re-attach
+The shared ConnectionManager retains a contiguous raw history window for
+the disk mirror and a separate index of the newest 4,500 chat rows. Both
+reference the original records. The chat index orders historical pages by
+file position and appends unpositioned live messages in arrival order.
+A replayed UUID replaces its unpositioned copy before the host selects a
+snapshot. Telemetry cannot displace the chat tail. For each outgoing batch,
+BridgeHost shares one projection per panel role. Chat views receive a
+16,384-character preview per oversized text result or text part, with the
+original length. Images stay intact. Task and agent panels read the original
+records through their own projection. Tool history queries still return full
+results from the raw window.
+
+The host also tracks live streams,
+tab and global status, prompts and submission receipts. Re-attach
 performs read synchronization followed by live events. Request IDs are retained
 and duplicate permission responses cannot settle the same retained prompt twice.
 Stable submission IDs are deduplicated; the 10,000-receipt/32 MiB limit rejects
@@ -230,11 +325,13 @@ accepted row leaves the bounded replay tail; equal prose never commits another
 identity. This extends receipt recovery without completing transcript reduction.
 Proof includes both receipt/row arrival orders, an actual shared-host transport
 test and Linux production-browser acceptance with zero pages, 4600 subsequent
-records and two fresh pages. Host restart persistence of in-flight receipts is
-outside this bounded change.
+records and two fresh pages. The host journals accepted submissions before
+dispatch and restores unresolved receipts as unconfirmed after restart.
 Lost invoke results are unknown outcomes, never automatically retried mutations.
-These mechanisms do not complete the host-authoritative transcript reducer and
-queued-message migration; the browser still processes substantial page state.
+Queue settlement runs on the host. Live acceptance checks its journal while
+all pages are closed, then checks stable history across five reopens and a
+single reply to simultaneous retries from two pages. The host-authoritative
+transcript reducer remains open. Browsers still reduce transcript events.
 
 Logical FileViews keep file/tree subscriptions alive with zero sockets, associate
 an opaque view identity with the page and refresh snapshots on attach. The host
@@ -368,8 +465,9 @@ Implementation and exact-candidate validation:
 
 Exercise the production browser bundle and real shared BridgeHost with a
 deterministic synthetic upstream: 8,000 distinct transcript records while attached,
-another 2,000 with no attached page, then five fresh-page reattachments. Each row
-contains roughly 1 KiB of prose. Record every production JS chunk's summed raw,
+another 2,000 with no attached page, then 21,000 bookkeeping rows to
+evict the raw history before five fresh-page reattachments. Each assistant
+message contains roughly 1 KiB of prose. Record every production JS chunk's summed raw,
 gzip and Brotli bytes, Chromium version, exact runner source/dirty state, and
 post-GC page heap at startup, during the long turn and after every reattachment.
 

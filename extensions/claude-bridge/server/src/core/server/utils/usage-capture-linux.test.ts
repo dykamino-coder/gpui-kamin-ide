@@ -3,6 +3,13 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 const fixture = vi.hoisted(() => ({ root: '' }))
+// Exercise the PTY fallback deterministically. The control probe runs before
+// Bash reads BASH_ENV and would otherwise start an installed account CLI.
+vi.mock('./usage-control', () => ({
+  captureControlUsage: async () => {
+    throw new Error('control unavailable in PTY fixture')
+  },
+}))
 vi.mock('../../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('../../config/settings', () => ({
   injectProxyEnv: (env: Record<string, string>) => {
@@ -43,11 +50,14 @@ const epoch = Math.floor(Date.now()/1000)+86400;
 const probe = cp.spawnSync('/bin/sh',['-c',settings.statusLine.command],{input:JSON.stringify({version:'2.1.284',token:'synthetic-secret',rate_limits:{five_hour:{used_percentage:41,resets_at:epoch},seven_day:{used_percentage:73,resets_at:epoch+86400},seven_day_fable:{used_percentage:99,resets_at:epoch}}}),encoding:'utf8'});
 if(probe.status!==0)process.exit(2);
 process.stdout.write('Current session\\r\\n12% used\\r\\nResets old\\r\\nCurrent week (Sonnet only)\\r\\n20% used\\r\\nResets old');
-setTimeout(()=>{process.stdout.write('\\x1b[2J\\x1b[HCurrent session\\r\\n23% used\\r\\nResets 6pm (UTC)\\r\\nCurrent week (all models)\\r\\n42% used\\r\\nResets Monday\\r\\nBonus promo\\r\\nCurrent week (Fable)\\r\\n17% used\\r\\nResets Monday\\r\\nEsc to cancel');setTimeout(()=>process.exit(0),80)},40);
+setTimeout(()=>{process.stdout.write('\\x1b[2J\\x1b[HCurrent session\\r\\n23% used\\r\\nResets 6pm (UTC)\\r\\nCurrent week (all models)\\r\\n42% used\\r\\nResets Monday\\r\\nBonus promo\\r\\nCurrent week (Fable)\\r\\n17% used\\r\\nResets Monday\\r\\nEsc to cancel');setTimeout(()=>process.exit(0),7500)},40);
 `
       await fs.writeFile(path.join(root, 'bin', 'claude'), cli, { mode: 0o700 })
       const { captureUsage } = await import('./usage-capture')
+      const started = performance.now()
       const data = await captureUsage(true)
+      // The disposable CLI stays open on the finished screen like the real TUI.
+      expect(performance.now() - started).toBeLessThan(6500)
       expect(data).toMatchObject({ source: 'statusline', claudeCodeVersion: '2.1.284' })
       expect(data.windows).toEqual(
         expect.arrayContaining([

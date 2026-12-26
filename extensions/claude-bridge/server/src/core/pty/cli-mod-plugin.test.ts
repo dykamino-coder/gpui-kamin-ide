@@ -15,7 +15,14 @@ const TOOL_CALL_EVENTS = [
   'settings.read',
   'classic.ConfigChange',
 ]
-const TRANSPORT_EVENTS = ['session.start', 'turn.start', 'turn.complete']
+const TRANSPORT_EVENTS = [
+  'classic.PostCompact',
+  'classic.PreCompact',
+  'command.run',
+  'session.start',
+  'turn.start',
+  'turn.complete',
+]
 
 function events(register: (on: any) => unknown): string[] {
   const seen: string[] = []
@@ -54,6 +61,8 @@ describe('CLI mod entries', () => {
       'hooks/bridge-conditions.js',
       'hooks/conditions.js',
       'hooks/transport.js',
+      'hooks/input-delivery.js',
+      'hooks/version.js',
     ])
       expect(fs.readFileSync(path.join(root, file), 'utf8')).toBe(
         fs.readFileSync(path.join(CLI_MOD_PLUGIN, file), 'utf8'),

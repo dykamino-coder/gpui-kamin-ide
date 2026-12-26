@@ -22,11 +22,6 @@ pub fn ratio_from_width(width_px: f32, viewport_w: f32) -> f32 {
     (width_px / area).clamp(crate::FILE_RATIO_MIN, crate::FILE_RATIO_MAX)
 }
 
-/// height = max(minPx, round(ratio · available))
-pub fn height_from_ratio(ratio: f32, available: f32, min_px: f32) -> f32 {
-    (ratio * available).round().max(min_px)
-}
-
 /// clampGrowth (centre-column-width.ts): предел роста панели — центральной
 /// колонке должно остаться >= MAIN_MIN (PANEL_MIN_SIZE = 100), а НЕ CHAT_MIN
 /// 550: 550 участвует только в ratio-математике (side_area), но не ограничивает

@@ -12,6 +12,17 @@ describe('bridge context in the chat', () => {
     expect(withoutBridgeContext('plain <b>text</b>')).toBe('plain <b>text</b>')
   })
 
+  // The server signs every block with a marker line (server engine/handoff.ts);
+  // an expanded user command carries its block before the typed text.
+  it('shows only the typed text around signed blocks before and after it', () => {
+    const sign = (inner: string) => `<!-- bridge-context hmac=${'a'.repeat(64)} length=${inner.length} -->\n${inner}`
+    const typed = '/live1436 "two words" tail'
+    const expansion = '<bridge-context>\nBridge note…\n<user-component name="live1436">\nBODY\n</user-component>\n</bridge-context>'
+    expect(withoutBridgeContext(`${typed}\n\n${sign(block)}`)).toBe(typed)
+    expect(withoutBridgeContext(`${sign(expansion)}\n\n${typed}`)).toBe(typed)
+    expect(withoutBridgeContext(`${sign(`${expansion}\n\n${sign(block)}`)}\n\n${typed}`)).toBe(typed)
+  })
+
   it('hides a block whose history quotes an earlier block', () => {
     const quoted = `<bridge-context>\nBridge note…\n<conversation-history>\nUser: hi\nAssistant: echo: hi ${block} [model=gpt]\n</conversation-history>\n</bridge-context>`
     expect(withoutBridgeContext(`next question\n\n${quoted}`)).toBe('next question')
@@ -42,6 +53,15 @@ describe('bridge context in the chat', () => {
     expect(plain.message!.content).toBe('')
     // Tool input is data, not chat text: left as the model wrote it.
     expect((tool.message!.content as Array<{ input: { note: string } }>)[0]!.input.note).toBe(block)
+  })
+
+  it('shows the text the CLI stored as pasted content', () => {
+    const content = '\n\n<pasted_content id="9459">\nLIVE-164 item1c: reply with one word: beta\n\n<!-- bridge-context hmac=' +
+      'a'.repeat(64) +
+      ' length=10 -->\n<bridge-context>\n[note]\n</bridge-context>\n</pasted_content id="9459">\n'
+    const row = { type: 'user', message: { role: 'user', content } } as JsonlEntryData
+    stripBridgeContext(row)
+    expect(row.message?.content).toBe('LIVE-164 item1c: reply with one word: beta')
   })
 
   it('the store and the receipts never hold the hidden block', () => {

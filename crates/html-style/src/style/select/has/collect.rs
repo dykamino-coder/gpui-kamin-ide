@@ -1,18 +1,20 @@
 //! Сбор аргументов :has() в прежнем порядке: псевдоклассы, предок, сосед.
 //! Вложенный :has() — синтаксическая ошибка; отказ worklist — отдельный Result.
 
+use super::HasArg;
 use crate::budget::admission::{Admission, Buffer, Error};
-use crate::style::css::{Selector, TypeNamespace, default_ns, nth_of_parts, split_selector_list};
+use crate::style::css::{Prepared, Selector};
+use std::rc::Rc;
 
 enum Task {
     Selector(Selector),
-    Pseudo(String, TypeNamespace),
+    Pseudo(String, Option<Rc<Prepared>>),
 }
 
 pub fn retain_valid_rules(
     admission: &Admission,
     rules: &mut Vec<crate::style::css::Rule>,
-    out: &mut Vec<String>,
+    out: &mut Vec<HasArg>,
 ) -> Result<(), Error> {
     let mut failure = None;
     rules.retain(|rule| {
@@ -33,7 +35,7 @@ pub fn retain_valid_rules(
 pub fn collect_has_args(
     admission: &Admission,
     sel: &Selector,
-    out: &mut Vec<String>,
+    out: &mut Vec<HasArg>,
 ) -> Result<bool, Error> {
     let mut stack = Buffer::default();
     stack.push(Task::Selector(sel.clone()), admission)?;
@@ -47,11 +49,12 @@ pub fn collect_has_args(
                 if let Some(ancestor) = sel.ancestor.take() {
                     stack.push(Task::Selector(ancestor.0), admission)?;
                 }
-                for pseudo in sel.pseudo.into_iter().chain(sel.also).rev() {
-                    stack.push(Task::Pseudo(pseudo, sel.argument_namespace), admission)?;
+                for pseudo in sel.pseudo.iter().chain(&sel.also).rev() {
+                    let prepared = sel.arguments.iter().find(|p| p.raw == *pseudo).cloned();
+                    stack.push(Task::Pseudo(pseudo.clone(), prepared), admission)?;
                 }
             }
-            Task::Pseudo(pseudo, namespace) => {
+            Task::Pseudo(pseudo, prepared) => {
                 let Some((name, arg)) = pseudo.split_once('(') else {
                     continue;
                 };
@@ -62,22 +65,19 @@ pub fn collect_has_args(
                     if arg.to_ascii_lowercase().contains("has(") {
                         return Ok(false);
                     }
+                    let parsed = prepared
+                        .as_deref()
+                        .and_then(|p| super::prepared_arg(arg, p));
+                    let Some(parsed) = parsed else {
+                        return Ok(false);
+                    };
                     admission.work(out.len())?;
-                    if !out.iter().any(|a| a == arg) {
-                        out.push(arg.to_string());
+                    if !out.iter().any(|a| a.id == parsed.id) {
+                        out.push(parsed);
                     }
                     continue;
                 }
-                let list = match name {
-                    "is" | "where" | "matches" | "any" => default_ns::is_args(arg, namespace),
-                    "not" | "host" | "host-context" | "slotted" | "has-slotted" => {
-                        split_selector_list(arg)
-                            .into_iter()
-                            .filter_map(Selector::parse)
-                            .collect()
-                    }
-                    _ => nth_of_parts(arg).map_or_else(Vec::new, |(_, list)| list),
-                };
+                let list = prepared.map_or_else(Vec::new, |p| p.list.clone());
                 for sel in list.into_iter().rev() {
                     stack.push(Task::Selector(sel), admission)?;
                 }
@@ -101,6 +101,9 @@ mod tests {
         selector.prev = Some(Box::new((Selector::parse(":has(.prev)").unwrap(), false)));
         let mut out = Vec::new();
         assert!(collect_has_args(&Admission::default(), &selector, &mut out).unwrap());
-        assert_eq!(out, [".own", ".a", ".b", ".prev"]);
+        assert_eq!(
+            out.iter().map(|a| a.id).collect::<Vec<_>>(),
+            [".own", ".a", ".b", ".prev"].map(super::super::has_id)
+        );
     }
 }

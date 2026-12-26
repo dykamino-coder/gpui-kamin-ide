@@ -1,0 +1,236 @@
+.grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: stretch;
+}
+.card {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.card > div {
+  height: 100%;
+  box-sizing: border-box;
+}
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.signIn {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.signIn {
+  width: 100%;
+}
+/* In the account slot, the height of the button it replaces. */
+.signInNote {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-primary);
+  border-radius: var(--radius-md);
+}
+.signIn[data-primary='true'] {
+  color: var(--bg-terminal);
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+}
+.signIn[data-primary='true']:hover:not(:disabled) {
+  background: var(--accent-green-hover);
+  border-color: var(--accent-green-hover);
+}
+.signIn[data-primary='true']:disabled {
+  opacity: 0.6;
+}
+.signIn:hover:not(:disabled) {
+  border-color: var(--accent-blue);
+}
+.signIn:disabled {
+  color: var(--text-secondary);
+  cursor: default;
+}
+.switch {
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  background: var(--bg-tertiary);
+  cursor: pointer;
+}
+.switch span {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 120ms ease;
+}
+.switch[aria-checked='true'] {
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
+}
+.switch[aria-checked='true'] span {
+  transform: translateX(14px);
+  background: var(--bg-primary);
+}
+.switch:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.card button:focus-visible,
+.card summary:focus-visible,
+.card a:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 3px;
+}
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border-primary);
+  padding-top: 14px;
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.details > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(0, 1.5fr);
+  gap: 12px;
+}
+.details dt {
+  color: var(--text-secondary);
+}
+.details dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.summary dd {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--accent-red);
+  overflow-wrap: anywhere;
+}
+.accountDetails {
+  margin-top: 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.accountDetails summary {
+  cursor: pointer;
+}
+.limits {
+  display: grid;
+  gap: 18px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-primary);
+}
+/* Four gauges per row on every engine card, so the same window sits in the same place. */
+.rings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 4px;
+}
+.limit {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.missing {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+.limit strong {
+  margin-bottom: 6px;
+  white-space: nowrap;
+}
+.ring {
+  position: relative;
+  width: 56px;
+  height: 56px;
+}
+.ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ringTrack,
+.ringValue {
+  fill: none;
+  stroke-width: 3.5;
+}
+.ringTrack {
+  stroke: var(--bg-tertiary);
+}
+.ringValue {
+  stroke: var(--accent-blue);
+  stroke-linecap: round;
+}
+.ringPercent {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.scope,
+.reset {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.limit .scope {
+  margin-top: 6px;
+}
+.limit .reset {
+  margin-top: 2px;
+}
+.limits .error {
+  margin: 0;
+}

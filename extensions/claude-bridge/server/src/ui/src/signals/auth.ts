@@ -3,8 +3,7 @@
 // ============================================================================
 
 import { signal } from '@preact/signals'
-
-const TOKEN_KEY = 'dashboard_session_token'
+import { TOKEN_KEY, answerError, http, onSignedOut } from '../services/http'
 
 export const isAuthenticated = signal(false)
 export const authChecked = signal(false)
@@ -26,15 +25,20 @@ function clearSessionToken(): void {
   localStorage.removeItem(TOKEN_KEY)
 }
 
+// Any 401 answer ends the stored session.
+onSignedOut(() => {
+  isAuthenticated.value = false
+  clearSessionToken()
+})
+
 /** Check current session against backend */
 export async function checkSession(): Promise<void> {
   try {
-    const token = getSessionToken()
-    const headers: Record<string, string> = {}
-    if (token) headers['Authorization'] = `Bearer ${token}`
-
-    const res = await fetch('/api/dashboard/auth/session', { headers })
-    const data = await res.json()
+    const data = (await http().call('dashboard.session')).data as {
+      authEnabled?: boolean
+      authenticated?: boolean
+    } | null
+    if (!data || typeof data !== 'object') throw new Error('no session answer')
 
     if (!data.authEnabled) {
       // Auth not enabled — treat as authenticated
@@ -57,20 +61,14 @@ export async function login(username: string, password: string): Promise<boolean
   loginLoading.value = true
 
   try {
-    const res = await fetch('/api/dashboard/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    })
-
-    const data = await res.json()
-
-    if (!res.ok) {
-      loginError.value = data.error || 'Login failed'
+    const answer = await http().call('dashboard.login', { json: { username, password } })
+    const token = (answer.data as { token?: unknown } | null)?.token
+    if (!answer.ok || typeof token !== 'string') {
+      loginError.value = answer.ok ? 'Login failed' : answerError(answer)
       return false
     }
 
-    setSessionToken(data.token)
+    setSessionToken(token)
     isAuthenticated.value = true
     return true
   } catch {
@@ -86,11 +84,10 @@ export async function logout(): Promise<void> {
   const token = getSessionToken()
   if (token) {
     try {
-      await fetch('/api/dashboard/auth/logout', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-      })
-    } catch { /* ignore */ }
+      await http().call('dashboard.logout')
+    } catch {
+      /* ignore */
+    }
   }
   clearSessionToken()
   isAuthenticated.value = false

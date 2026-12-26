@@ -14,6 +14,16 @@ use std::sync::{LazyLock, Mutex};
 /// Прямоугольник попапа: x, y, ширина, высота в CSS px вью.
 type PopupRect = (i32, i32, i32, i32);
 
+#[cfg(feature = "probe")]
+pub(crate) fn resource_counts() -> [Option<usize>; 4] {
+    [
+        RECTS.lock().ok().map(|m| m.len()),
+        INCOMING.lock().ok().map(|m| m.len()),
+        SLOTS.lock().ok().map(|m| m.len()),
+        SW.lock().ok().map(|m| m.len()),
+    ]
+}
+
 static RECTS: LazyLock<Mutex<HashMap<String, PopupRect>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -52,7 +62,7 @@ pub(crate) fn put(id: &str, handle: isize, width: i32, height: i32) {
     let Some(device) = super::shared_texture::device() else {
         return;
     };
-    let Some(shared) = open_by_handle(device.raw() as isize, handle) else {
+    let Ok(shared) = open_by_handle(device.raw() as isize, handle) else {
         return;
     };
     let desc = shared.desc();
@@ -61,7 +71,7 @@ pub(crate) fn put(id: &str, handle: isize, width: i32, height: i32) {
     }
     let _ = super::shared_texture::with_current_device(&device, || {
         // Only a frame accepted for the current device generation is a new
-        // producer frame for the bounded wait-retry budget (INC-2026-0021).
+        // producer frame for the bounded wait-retry budget.
         super::copy_frame::frame_arrived(&copy_key(id));
         if let Ok(mut map) = INCOMING.lock() {
             map.insert(id.to_string(), shared);

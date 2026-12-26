@@ -74,6 +74,14 @@ impl Document {
                 }
             }
         }
+        // A state change restyles like a class change of its element: the
+        // rules that read the state find their subjects from it. Its element
+        // is in the flat tree (`set_states`), of any namespace.
+        for change in &batch.states.changes {
+            let id = index.id(&change.element);
+            changed.elements.push(id.unwrap_or(UNADDRESSED));
+        }
+        changed.states = batch.states.changed();
         Some(changed)
     }
 }

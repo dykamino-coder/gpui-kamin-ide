@@ -9,7 +9,7 @@ import { jsonlEntriesByTab } from './jsonl.ts'
 import { activeTabId } from './tabs.ts'
 import { activePlan } from './plan.ts'
 import { activeTodos } from './todos.ts'
-import { projectPlanTodoEntries } from './jsonl-project.ts'
+import { projectTaskRows } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
 
 let failures = 0
@@ -49,7 +49,7 @@ const planFull = JSON.stringify(activePlan.value)
 const todosFull = JSON.stringify(activeTodos.value)
 
 // --- Filtered store (what the tools panels keep)
-const filtered = projectPlanTodoEntries(entries)
+const filtered = projectTaskRows(entries)
 jsonlEntriesByTab.value = new Map([[TAB, filtered]])
 const planFiltered = JSON.stringify(activePlan.value)
 const todosFiltered = JSON.stringify(activeTodos.value)

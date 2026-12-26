@@ -6,6 +6,7 @@
 // write through vscode.env.clipboard → the native KaminIDE clipboard, which has no
 // focus requirement (see memory: reference_kaminide_clipboard).
 import { showToast } from '../signals/toasts'
+import { errorText, ownErrors } from './own-errors'
 
 interface ClipboardBridge {
   writeClipboard?: (text: string) => Promise<void> | void
@@ -21,23 +22,32 @@ export async function copyToClipboard(bridge: ClipboardBridge, text: string): Pr
 
 /** Convenience for call sites that don't already hold the bridge (global click
  *  delegates, tool renderers): reads window.kaminBridge and routes through
- *  the host clipboard, falling back to navigator.clipboard only outside the
+ *  the host clipboard (the caller shows a failure), falling back to navigator.clipboard only outside the
  *  webview (dashboard). */
 export async function writeClipboardText(text: string): Promise<void> {
   const bridge = (window as unknown as { kaminBridge?: ClipboardBridge }).kaminBridge
-  await copyToClipboard(bridge ?? {}, text)
+  await copyToClipboard(bridge ? ownErrors(bridge) : {}, text)
 }
 
-/** Copy + HONEST feedback: the success toast fires only after the write actually
- *  resolves; a rejection shows an error toast instead. Replaces the fire-and-
- *  forget `void writeClipboardText(t).catch(()=>{}); showToast(success)` pattern
- *  that claimed "Copied" even when the write failed (and the direct
- *  navigator.clipboard path, which always rejects inside the sandboxed iframe). */
-export async function copyWithToast(text: string, successTitle: string, duration = 1500): Promise<void> {
+/** Copy + HONEST feedback, only after the write actually resolved. Success is
+ *  shown on the control the user clicked (`data-copied`, theme CSS), where they
+ *  already look; a toast is only for the failure, which needs their attention
+ *  (owner's rule, 18.12: toasts only where attention is needed). */
+export async function copyWithFeedback(text: string, successTitle: string, duration = 1500): Promise<void> {
+  const control = document.activeElement instanceof HTMLElement ? document.activeElement : null
   try {
     await writeClipboardText(text)
-    showToast({ type: 'success', title: successTitle, duration })
-  } catch {
-    showToast({ type: 'error', title: 'Copy failed', message: 'Could not access clipboard' })
+    if (!control?.isConnected) return
+    // The bubble is placed against the control itself.
+    const anchored = ['', 'static'].includes(getComputedStyle(control).position)
+    if (anchored) control.style.position = 'relative'
+    control.dataset.copied = successTitle
+    setTimeout(() => {
+      if (control.dataset.copied !== successTitle) return
+      delete control.dataset.copied
+      if (anchored) control.style.position = ''
+    }, duration)
+  } catch (error) {
+    showToast({ type: 'error', title: 'Copy failed', message: errorText(error) })
   }
 }

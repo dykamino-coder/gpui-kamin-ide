@@ -11,6 +11,8 @@ use gpui::{
 };
 use windows::Win32::Graphics::Direct3D11::{D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE};
 
+// KaminIDE patch: the rounded overflow clip of every instance kind.
+mod corner_clip;
 // KaminIDE patch: elliptical corners drawn by the quad, not a masked group.
 mod ellipse;
 mod ellipse_large;
@@ -80,6 +82,7 @@ impl Frame {
         let bounds = b(20., 60., 50., 30.);
         s.shadows.push(Shadow {
             order: next(),
+            corner_clip: Default::default(),
             blur_radius: ScaledPixels(self.shadow_blur),
             bounds,
             corner_radii: Corners::default(),

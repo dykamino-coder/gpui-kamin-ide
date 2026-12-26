@@ -1,13 +1,17 @@
 import { useSignalEffect } from '@preact/signals'
-import { activeWidgets } from '../../signals/widgets'
+import { activeWidgets, watchReceipts } from '../../signals/widgets'
 import { activeTabId } from '../../signals/tabs'
 import { activeLocalQueue } from '../../signals/queue'
 import { ElicitationWidget } from './ElicitationWidget'
+import { connectorTitle } from './ConnectorForm'
 import { McpElicitationWidget, type McpElicitationData } from './McpElicitationWidget'
 import { PermissionWidget } from './PermissionWidget'
 import { AskUserWidget } from './AskUserWidget'
 import { QueueWidget } from './QueueWidget'
-import type { ElicitationRequest, PermissionRequest } from '../../../shared/types'
+import { WidgetHeader } from './WidgetHeader'
+import { WidgetBody } from './WidgetBody'
+import cardStyles from './ElicitationWidget.module.css'
+import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 import styles from './WidgetsPanel.module.css'
 
 export function WidgetsPanel() {
@@ -20,16 +24,7 @@ export function WidgetsPanel() {
     return !widgetTabId || widgetTabId === currentTabId
   })
 
-  // Resolved widgets are removed immediately on response — no lingering disabled cards.
-  // Kept as a safety net only for orphaned resolved state older than 2 min.
-  useSignalEffect(() => {
-    const stale = activeWidgets.value.filter(w => w.resolved).length
-    if (stale > 0) {
-      setTimeout(() => {
-        activeWidgets.value = activeWidgets.value.filter(w => !w.resolved)
-      }, 2 * 60 * 1000)
-    }
-  })
+  useSignalEffect(watchReceipts)
 
   const hasQueue = activeLocalQueue.value.length > 0
   const hasWidgets = widgets.length > 0 || hasQueue
@@ -38,34 +33,48 @@ export function WidgetsPanel() {
   return (
     <div class={panelClass}>
       {widgets.map(w => {
+        const key = JSON.stringify([w.data?.tabId, w.type, w.requestId])
+        if (w.closed) {
+          const { toolName, message, connector } = w.data.request as ElicitationRequest
+          return <div key={key} class={cardStyles.card} role="status">
+            <WidgetHeader icon="fas fa-ban" title={connector ? connectorTitle(connector.name) : toolName || 'Question'} />
+            <WidgetBody><div class="widget-message">{connector?.message ?? message}</div><p>Cancelled: connection lost</p></WidgetBody>
+          </div>
+        }
         if (w.type === 'elicitation') {
           return (
             <ElicitationWidget
-              key={w.requestId}
+              card={w.data}
+              key={key}
               tabId={w.data.tabId}
               request={w.data.request as ElicitationRequest}
+              answered={w.resolved}
             />
           )
         }
         if (w.type === 'permission') {
           return (
             <PermissionWidget
-              key={w.requestId}
+              key={key}
+              tabId={w.data.tabId}
               request={w.data.request as PermissionRequest}
+              answered={w.resolved}
             />
           )
         }
         if (w.type === 'askUser') {
           return (
             <AskUserWidget
-              key={w.requestId}
+              card={w.data}
+              key={key}
               tabId={w.data.tabId}
               data={w.data.data}
+              answered={w.resolved}
             />
           )
         }
         if (w.type === 'mcpElicitation') {
-          return <McpElicitationWidget key={w.requestId} data={w.data as McpElicitationData} />
+          return <McpElicitationWidget key={key} data={w.data as McpElicitationData} />
         }
         return null
       })}

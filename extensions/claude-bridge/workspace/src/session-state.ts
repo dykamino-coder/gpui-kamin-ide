@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { permissionSelection, type PermissionSelection } from '@kamin/bridge-contracts/permission-policy'
+import { workspaceScope } from '@kamin/bridge-host/workspace-credentials'
 
 export interface OpenSession {
   id: string
@@ -8,6 +10,12 @@ export interface OpenSession {
   conversationId?: string
   sessionTitle?: string
   workspacePermission?: string
+  /** The saved choice with its origin, as the desktop keeps it: without it a
+   *  chosen Antigravity 'ask' reads as the old automatic one and is reset. */
+  permissionSelection?: PermissionSelection
+  engine?: string
+  model?: string
+  effort?: string
   label: string
   createdAt: string
 }
@@ -19,46 +27,133 @@ interface SessionState {
   tabs: OpenSession[]
 }
 
+const MAX_BYTES = 1024 * 1024
+const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max
+function validTab(tab: any): tab is OpenSession {
+  return !!tab && text(tab.id, 128) && text(tab.cwd, 32768) && text(tab.label, 128) &&
+    /^#\d+$/.test(tab.label) && Number.isSafeInteger(Number(tab.label.slice(1))) &&
+    text(tab.createdAt, 64) && Number.isFinite(Date.parse(tab.createdAt)) &&
+    (tab.conversationId === undefined || text(tab.conversationId, 128)) &&
+    ['engine', 'model', 'effort', 'workspacePermission'].every(key => tab[key] === undefined || text(tab[key], 256)) &&
+    (tab.sessionTitle === undefined || typeof tab.sessionTitle === 'string' && tab.sessionTitle.length <= 65536)
+}
+
+function project(tab: OpenSession): OpenSession {
+  const { id, cwd, label, createdAt } = tab
+  const result: OpenSession = { id, cwd, label, createdAt }
+  for (const key of ['conversationId', 'sessionTitle', 'workspacePermission', 'engine', 'model', 'effort'] as const) {
+    if (tab[key] !== undefined) result[key] = tab[key]
+  }
+  // Only a well-formed choice is kept; anything else restores as before.
+  const selection = permissionSelection(tab.permissionSelection)
+  if (selection) result.permissionSelection = selection
+  return result
+}
+
 /** Host-owned open set, independent of browser lifetime and renderer pin/order state. */
 export class WorkspaceSessionState {
+  readonly recovery = { skipped: 0, reasons: {} as Record<string, number>, notices: [] as string[] }
   private readonly file: string
   private readonly scope: string
+  private last?: { key: string; stamp?: string }
+  private checked = false
+  private writable = true
 
-  constructor(storage: string, root: string, serverUrl: string, token: string) {
+  constructor(storage: string, root: string, serverUrl: string, token: string,
+    private readonly report: (message: string) => void = message => console.warn(`[workspace sessions] ${message}`)) {
     this.file = path.join(storage, 'workspace-sessions.json')
     // Neither connection credentials nor a reusable bearer are written to disk.
-    this.scope = createHash('sha256').update(JSON.stringify([root, serverUrl, token])).digest('hex')
+    this.scope = workspaceScope(root, serverUrl, token)
+  }
+
+  recordSkippedSession(id: string, reason: string): void {
+    this.recovery.skipped++
+    this.recovery.reasons[reason] = (this.recovery.reasons[reason] ?? 0) + 1
+    this.report(`Skipped ${JSON.stringify(id)}: ${reason}`)
+  }
+
+  private notice(message: string): void {
+    this.recovery.notices.push(message)
+    this.report(message)
   }
 
   load(): Pick<SessionState, 'active' | 'tabs'> {
+    this.last = undefined
+    this.recovery.skipped = 0
+    this.recovery.reasons = {}
+    this.recovery.notices = []
     const empty = { active: null, tabs: [] }
-    try {
-      if (fs.statSync(this.file).size > 1024 * 1024) return empty
-      const state = JSON.parse(fs.readFileSync(this.file, 'utf8'))
-      const text = (value: unknown, max: number) => typeof value === 'string' && value.length > 0 && value.length <= max
-      if (state.version !== 1 || state.scope !== this.scope || !Array.isArray(state.tabs) || state.tabs.length > 500 ||
-          !(state.active === null || text(state.active, 128))) return empty
-      const ids = new Set<string>()
-      for (const tab of state.tabs) {
-        if (!tab || !text(tab.id, 128) || ids.has(tab.id) || !text(tab.cwd, 32768) ||
-            !text(tab.label, 128) || !/^#\d+$/.test(tab.label) ||
-            !Number.isSafeInteger(Number(tab.label.slice(1))) || !text(tab.createdAt, 64) ||
-            !Number.isFinite(Date.parse(tab.createdAt)) ||
-            !(tab.conversationId === undefined || text(tab.conversationId, 128)) ||
-            !(tab.sessionTitle === undefined || typeof tab.sessionTitle === 'string' && tab.sessionTitle.length <= 65536)) return empty
-        ids.add(tab.id)
+    this.checked = true
+    this.writable = false
+    let missing = 0
+    for (const file of [this.file, `${this.file}.bak`]) {
+      try {
+        if (fs.statSync(file).size > MAX_BYTES) throw new Error('Snapshot exceeds 1 MiB')
+        const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+        if (!state || state.version !== 1 || !Array.isArray(state.tabs) || typeof state.scope !== 'string' ||
+          !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error('Invalid snapshot envelope')
+        if (state.scope !== this.scope) { this.writable = true; return empty }
+        const ids = new Set<string>()
+        const tabs: OpenSession[] = []
+        for (const [index, tab] of state.tabs.entries()) {
+          const id = typeof tab?.id === 'string' ? tab.id.slice(0, 128) : `row ${index}`
+          if (!validTab(tab) || ids.has(tab.id) || tabs.length >= 500) {
+            this.recordSkippedSession(id, ids.has(tab?.id) ? 'duplicate ID' : !validTab(tab) ? 'invalid session record' : '500-tab capacity exceeded')
+            continue
+          }
+          ids.add(tab.id)
+          tabs.push(project(tab))
+        }
+        const active = state.active === null ? null : ids.has(state.active) ? state.active as string : tabs[0]?.id ?? null
+        if (state.active !== active) this.notice('Active session unavailable; selected first readable session')
+        this.writable = true
+        if (file !== this.file) this.notice('Recovered sessions from last readable backup')
+        return { active, tabs }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          missing++
+        } else this.notice(`Cannot read ${path.basename(file)}: ${error instanceof Error ? error.message : String(error)}`)
       }
-      if (state.active !== null && !ids.has(state.active)) return empty
-      return { active: state.active, tabs: state.tabs }
-    } catch { return empty }
+    }
+    if (missing === 2) this.writable = true
+    else this.notice('Session persistence disabled to preserve unreadable source; saved tab count is unknown')
+    return empty
+  }
+
+  private stamp(bytes: number): string | undefined {
+    const main = fs.statSync(this.file, { throwIfNoEntry: false })
+    const backup = fs.statSync(this.file + '.bak', { throwIfNoEntry: false })
+    if (main?.size !== bytes || backup?.size !== bytes) return
+    return [main, backup].map(s => [s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':')).join('/')
   }
 
   save(tabs: OpenSession[], active: string | null): void {
-    const state: SessionState = { version: 1, scope: this.scope, active,
-      tabs: tabs.map(({ id, cwd, conversationId, sessionTitle, label, createdAt, workspacePermission }) =>
-        ({ id, cwd, conversationId, sessionTitle, label, createdAt, workspacePermission })) }
+    if (tabs.length > 500 || tabs.some(tab => !validTab(tab)) || new Set(tabs.map(tab => tab.id)).size !== tabs.length ||
+        (active !== null && !tabs.some(tab => tab.id === active))) throw new Error('Invalid session snapshot; existing data preserved')
+    const state: SessionState = { version: 1, scope: this.scope, active, tabs: tabs.map(project) }
+    const serialized = JSON.stringify(state)
+    const bytes = Buffer.byteLength(serialized)
+    if (bytes > MAX_BYTES) throw new Error('Session snapshot exceeds 1 MiB; existing data preserved')
+    if (!this.checked) this.load()
+    if (!this.writable) throw new Error('Unreadable session snapshot; refusing to overwrite recovery data')
+    // List and selection events often project to the same durable state.
+    // Verify on the first repeat, so actual tab switches need no extra I/O.
+    const key = bytes <= 32768 ? serialized : createHash('sha256').update(serialized).digest('base64url')
+    if (this.last?.key === key) {
+      const stamp = this.stamp(bytes)
+      if (stamp && this.last.stamp === stamp) return
+      if (stamp && fs.readFileSync(this.file, 'utf8') === serialized && fs.readFileSync(this.file + '.bak', 'utf8') === serialized) {
+        this.last.stamp = stamp
+        return
+      }
+    }
+    this.last = undefined
     const temporary = `${this.file}.tmp`
-    fs.writeFileSync(temporary, JSON.stringify(state), { mode: 0o600 })
+    // Keep a readable recovery point even if a later write/file edit is corrupt.
+    fs.writeFileSync(`${this.file}.bak.tmp`, serialized, { mode: 0o600 })
+    fs.renameSync(`${this.file}.bak.tmp`, `${this.file}.bak`)
+    fs.writeFileSync(temporary, serialized, { mode: 0o600 })
     fs.renameSync(temporary, this.file)
+    this.last = { key }
   }
 }

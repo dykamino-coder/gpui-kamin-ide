@@ -107,7 +107,7 @@ pub enum TextAlign {
 
 /// `user-select` (css-ui-4 §6.1): вычисленное значение — ключевое слово как
 /// задано; свойство не наследуется, а `auto` решается в используемое
-/// значение по родителю (`Computed::no_select`).
+/// the used value comes from the parent (`TreeFacts::selection`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UserSelect {
     Auto,

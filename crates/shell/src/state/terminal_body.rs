@@ -1,7 +1,5 @@
 //! Тело тула «Терминал»: тулбар профилей, грид xterm-подобного вывода,
 //! ресайз по фактическим размерам области и колесо прокрутки.
-//!
-//! Вынесено из `state/tools.rs` без изменения поведения.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, div, px};
@@ -29,6 +27,8 @@ impl RootView {
             let rows = (h / TERM_CELL_H).floor() as u16;
             term.resize(cols, rows);
         }
+        let found = self.term_find_visible();
+        let height = crate::probe::registry::bounds_of("terminal").map_or(0.0, |[.., h]| h);
         // Локальный PTY-терминал (создаётся лениво при первом показе)
         let Some(t) = self.term.terminals.get(self.term.term_active) else {
             // Карта и тулбар рисуются ВСЕГДА (`TerminalView.tsx:55-72`);
@@ -49,14 +49,9 @@ impl RootView {
                 &self.tx,
             );
             return Some(
-                // `.root { margin: 0 6 6 }` — отступы даёт ОБЁРТКА
-                // (padding), иначе `size_full` + margin выносит карту
-                // за правый край панели
                 div()
                     .size_full()
                     .min_h(px(0.))
-                    .px(px(6.0))
-                    .pb(px(6.0))
                     .child(
                         div()
                             .flex()
@@ -88,7 +83,12 @@ impl RootView {
                     .into_any_element(),
             );
         };
-        let grid_el = crate::state::term_grid::term_grid(t, p, cx);
+        let grid_el = crate::state::term_grid::term_grid(self, t, found, p, cx);
+        let find = self
+            .term
+            .find
+            .as_ref()
+            .map(|f| crate::ui::term_find::term_find(&f.find, &f.input, p, cx));
         let panel_w = crate::probe::registry::bounds_of("terminal")
             .map(|[_, _, w, _]| w)
             .unwrap_or(280.0);
@@ -106,51 +106,15 @@ impl RootView {
         );
         Some(
             div()
-                // `.root { margin: 0 6 6 }` — отступы даёт обёртка через
-                // padding: `size_full` + margin выносил карту за правый
-                // край панели (замер: +31.2 px)
+                .relative()
                 .size_full()
                 .min_h(px(0.))
-                .px(px(6.0))
-                .pb(px(6.0))
                 .child(
                     div()
                         .id("terminal-body")
                         .track_focus(&self.terminal_focus)
                         .key_context("Terminal")
-                        .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                            let Some(term) = this.term.terminals.get_mut(this.term.term_active)
-                            else {
-                                return;
-                            };
-                            // Ctrl+C с выделением — копия+сброс, НЕ SIGINT (xterm)
-                            if ev.keystroke.modifiers.control
-                                && ev.keystroke.key == "c"
-                                && !ev.keystroke.modifiers.shift
-                                && term.has_selection()
-                            {
-                                if let Some(text) = term.selection_text() {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                                }
-                                term.selection_clear();
-                                cx.stop_propagation();
-                                cx.notify();
-                                return;
-                            }
-                            // Ctrl+V — вставка клипборда (мультистрока: CRLF → CR)
-                            if ev.keystroke.modifiers.control && ev.keystroke.key == "v" {
-                                if let Some(text) = cx.read_from_clipboard().and_then(|i| i.text())
-                                {
-                                    term.write(text.replace("\r\n", "\r").as_bytes());
-                                }
-                                cx.stop_propagation();
-                            } else if let Some(bytes) = crate::term::keystroke_bytes(&ev.keystroke)
-                            {
-                                term.write(&bytes);
-                                cx.stop_propagation();
-                            }
-                            cx.notify();
-                        }))
+                        .on_key_down(cx.listener(Self::term_key_down))
                         // Внутренний drag из дерева → путь в PTY
                         .on_drop(cx.listener(
                             |this, f: &crate::ui::file_list::DraggedFile, _, cx| {
@@ -158,7 +122,7 @@ impl RootView {
                                     this.term.terminals.get_mut(this.term.term_active)
                                 {
                                     // Мультивыбор: все пути через пробел
-                                    // (`dragPaths`, ревью ц.24)
+                                    // (`dragPaths`)
                                     let line = f
                                         .paths
                                         .iter()
@@ -172,7 +136,7 @@ impl RootView {
                                         })
                                         .collect::<Vec<_>>()
                                         .join(" ");
-                                    term.write(line.as_bytes());
+                                    term.paste(&line);
                                     cx.notify();
                                 }
                             },
@@ -193,7 +157,7 @@ impl RootView {
                                     })
                                     .collect::<Vec<_>>()
                                     .join(" ");
-                                term.write(joined.as_bytes());
+                                term.paste(&joined);
                                 cx.notify();
                             }
                         }))
@@ -211,8 +175,8 @@ impl RootView {
                         // за правый край панели
                         .bg(rgba(p.bg_mantle))
                         .rounded(px(m::RADIUS_MD))
-                        .font_family("JetBrains Mono")
-                        .text_size(px(13.0))
+                        .font_family(crate::ui::term_canvas::FONT)
+                        .text_size(px(crate::ui::term_canvas::FONT_SIZE))
                         .line_height(px(TERM_CELL_H))
                         .text_color(rgba(p.editor_fg))
                         .child(toolbar)
@@ -232,9 +196,25 @@ impl RootView {
                                 .pl(px(14.0))
                                 .flex()
                                 .flex_col()
-                                .child(grid_el),
+                                .child(
+                                    div()
+                                        .relative()
+                                        .flex_1()
+                                        .min_h(px(0.))
+                                        .flex()
+                                        .flex_col()
+                                        .child(grid_el)
+                                        .child(crate::ui::term_scrollbar::term_scrollbar(
+                                            t, height,
+                                        )),
+                                )
+                                .when_some(t.exit, |el, code| {
+                                    el.child(crate::ui::term_exit::term_exit(code, p, &self.tx))
+                                }),
                         ),
                 )
+                // Не внутри тела: его клавиши уходят программе.
+                .children(find)
                 .into_any_element(),
         )
     }

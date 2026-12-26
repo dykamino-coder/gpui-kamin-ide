@@ -126,6 +126,40 @@ fn host_only_frames_skip_every_engine_entry_and_keep_document_layers(cx: &mut Te
     }
 }
 
+/// The cached document view replays its composition groups on host-only
+/// frames: its commands alone composited labels of groups the frame never
+/// made, and masked or blended boxes vanished whenever only the host repainted.
+#[gpui::test]
+fn host_only_frames_keep_the_document_composition_groups(cx: &mut TestAppContext) {
+    let html = "<style>body{margin:0}</style>\
+        <div style='width:60px;height:40px;background:red;filter:blur(2px)'></div>\
+        <div style='width:30px;height:30px;background:lime;mix-blend-mode:multiply'></div>";
+    let (host, cx) = cx.add_window_view(move |window, cx| {
+        let page = DocumentView::open(
+            &mut Document::builder(html, ""),
+            size(px(400.), px(300.)),
+            window,
+            cx,
+        )
+        .unwrap();
+        Host { page, pulse: false }
+    });
+    frame(cx);
+    frame(cx);
+    let built = cx.update(|window, _| window.painted_groups());
+    assert!(built.0.len() >= 2, "the page made no groups: {built:?}");
+    for pulse in [true, false, true] {
+        cx.update(|_, cx| {
+            host.update(cx, |host, cx| {
+                host.pulse = pulse;
+                cx.notify();
+            })
+        });
+        draw(cx);
+        assert_eq!(cx.update(|window, _| window.painted_groups()), built);
+    }
+}
+
 #[gpui::test]
 fn root_document_view_also_skips_an_unchanged_window_frame(cx: &mut TestAppContext) {
     let (_one, _reader) = crate::why::test_reader();
@@ -166,10 +200,17 @@ fn root_document_view_also_skips_an_unchanged_window_frame(cx: &mut TestAppConte
         )
     });
     let fixed = super::fixed_tests::boxes(cx);
+    let builds = cx.update(|_, cx| page.read(cx).document.retained_frames().0);
     super::fixed_tests::wheel(cx);
     draw(cx);
     assert!(super::fixed_tests::root(&page, cx).offset().y < px(0.));
     assert_eq!(super::fixed_tests::boxes(cx), fixed);
+    assert_eq!(
+        cx.update(|_, cx| page.read(cx).document.retained_frames().0),
+        builds,
+        "host-only cached frames must carry the document's record: {:?}",
+        crate::why::take()
+    );
     cx.update(|_, cx| {
         assert!(
             page.read(cx).document.take_root_phases()["work_calls"]["total"]
@@ -180,4 +221,5 @@ fn root_document_view_also_skips_an_unchanged_window_frame(cx: &mut TestAppConte
     });
 }
 
+mod continuity_tests;
 mod sibling_tests;

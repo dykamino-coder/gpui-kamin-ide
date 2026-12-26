@@ -1,0 +1,207 @@
+{
+  "about": "Claude Code 2.1.336 PTY output, recorded live through Bridge (62x12 console, 16.12.2026). key = the Shift+Tab the console sent; the outputs after it are the CLI's answer.",
+  "bypassLaunch": {
+    "cols": 62,
+    "rows": 12,
+    "events": [
+      {
+        "out": "\u001b7\u001b[r\u001b8\u001b[?25h"
+      },
+      {
+        "out": "\u001b[?2004h\u001b[?2031h\u001b[?1004h\u001b]0;Claude Code\u0007"
+      },
+      {
+        "out": "\u001b[?1049h\u001b[2J\u001b[H\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h\u001b[?25l\u001b[?25l\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[45C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;211m⏵⏵ bypass permissions on\u001b[38;5;246m (shift+tab to cycle) · ← for age…\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [61, 12]
+      },
+      {
+        "out": "\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+      },
+      {
+        "out": "\u001b[2J\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[44C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m─────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m─────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;211m⏵⏵ bypass permissions on\u001b[38;5;246m (shift+tab to cycle) · ← for ag…\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[>0q\u001b[?u\u001b]7501;?\u0007\u001b[c"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[8B\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+      },
+      {
+        "out": "\u001b]7501;state=idle:app=claude-code\u0007"
+      },
+      {
+        "out": "\u001b[2J\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[45C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \r\u001b[1B\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;211m⏵⏵ bypass permissions on\u001b[38;5;246m (shift+tab to cycle) · ← for age…\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[8B\u001b[7m \u001b[27m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle) ·\u001b[42G← for agents\u001b[39m\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [61, 12]
+      },
+      {
+        "out": "\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+      },
+      {
+        "out": "\u001b[2J\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[44C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m─────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m─────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle) · ← for agents\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "out": "\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+      },
+      {
+        "out": "\u001b[2J\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[45C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle) · ← for agents\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;246m⏸ manual mode on · ← for agents\u001b[39m\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [61, 12]
+      },
+      {
+        "out": "\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+      },
+      {
+        "out": "\u001b[2J\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[44C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m─────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m─────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;246m⏸ manual mode on · ← for agents\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "out": "\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+      },
+      {
+        "out": "\u001b[2J\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[45C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;246m⏸ manual mode on · ← for agents\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;147m⏵⏵ accept edits on\u001b[22G\u001b[38;5;246m(shift+tab to cycle) · ← for agents\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;73m⏸ plan mode on\u001b[38;5;246m (shift+tab \u001b[30Go cycle) · ←\u001b[43Gfor\u001b[47Gagents\u001b[39m\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[H\r\u001b[1B\u001b[K\r\u001b[1B\u001b[38;5;246m●\u001b[39m \u001b[38;5;246mSession was started with bypass permissions, so plan\r\u001b[1B\u001b[39m  \u001b[38;5;246mmode won't ask before most edits or commands. Start\r\u001b[2C\u001b[1Ba new session without bypass permissions for \r\u001b[2C\u001b[1Bprompts in plan mode.\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[H\r\u001b[45C\u001b[6B\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[H\r\u001b[37C\u001b[11B\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;211m⏵⏵ bypass permissions on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [62, 12]
+      }
+    ]
+  },
+  "acceptEditsLaunch": {
+    "cols": 62,
+    "rows": 12,
+    "events": [
+      {
+        "out": "\u001b7\u001b[r\u001b8\u001b[?25h"
+      },
+      {
+        "out": "\u001b[?2004h\u001b[?2031h\u001b[?1004h\u001b]0;Claude Code\u0007"
+      },
+      {
+        "out": "\u001b[?1049h\u001b[2J\u001b[H\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h\u001b[?25l\u001b[?25l\u001b[H\r\u001b[1B\u001b[38;5;174m ▐\u001b[48;5;16m▛███▛█\u001b[12G\u001b[39m\u001b[49m\u001b[1mClaude Code\u001b[24G\u001b[22m\u001b[38;5;246mv2.1.336\r\u001b[1B\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[12G\u001b[38;5;246mHaiku 5.5 with low effort · Claude Ultra\r\u001b[1B\u001b[38;5;174m ▝▝   ▝▝ \u001b[12G\u001b[38;5;246m~/…/recorded-workspace\r\u001b[45C\u001b[3B○ low · /effort\r\u001b[1B\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[1B\u001b[39m❯ \u001b[7m \r\u001b[1B\u001b[27m\u001b[38;5;244m──────────────────────────────────────────────────────────────\r\u001b[2C\u001b[2B\u001b[38;5;147m⏵⏵ accept edits on\u001b[38;5;246m (shift+tab to cycle) · ← for agents\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[>0q\u001b[?u\u001b]7501;?\u0007\u001b[c"
+      },
+      {
+        "out": "\u001b]7501;state=idle:app=claude-code\u0007"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "out": "\u001b[H\r\u001b[45C\u001b[6B\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[H\r\u001b[41C\u001b[11B\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b(B\u000f\u001b[?2004h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;73m⏸ plan mode on\u001b[38;5;246m (shift+tab \u001b[30Go cycle)\u001b[39m\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "out": "\u001b[H\u001b[3G\u001b[38;5;246mwhile actions Claude identifies as risky are blocked\r\u001b[1B\u001b[39m  \u001b[38;5;246mand Claude may try a different approach. Ideal for \r\u001b[1B\u001b[39m  \u001b[38;5;246mlong-running tasks. Claude can make mistak\u001b[46Gs that \r\u001b[1B\u001b[39m  \u001b[38;5;246mallow harmful commands to run, it's recommended to \r\u001b[2C\u001b[1Bonly use in isolated environments. Shift+Tab to \r\u001b[2C\u001b[1Bchange mode.\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;246m⏸ manual mode on\u001b[39m\u001b[K\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;147m⏵⏵ accept edits on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m\u001b[12;1H\u001b[9;3H"
+      },
+      {
+        "resize": [62, 12]
+      },
+      {
+        "key": "shift+tab"
+      },
+      {
+        "out": "\u001b[H\r\u001b[2C\u001b[11B\u001b[38;5;73m⏸ plan mode on\u001b[38;5;246m (shift+tab \u001b[30Go cycle)\u001b[39m\u001b[K\u001b[12;1H\u001b[9;3H"
+      }
+    ]
+  }
+}

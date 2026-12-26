@@ -88,6 +88,12 @@ pub mod frame_perf {
     pub static HITTEST_US: AtomicU32 = AtomicU32::new(0);
     /// Время фазы paint (сбор примитивов), мкс.
     pub static PAINT_US: AtomicU32 = AtomicU32::new(0);
+    /// KaminIDE patch: closing a drawn frame after paint (frame layouts
+    /// released, layout engine and text system frame ends, `Frame::finish`), µs.
+    pub static FINISH_US: AtomicU32 = AtomicU32::new(0);
+    /// KaminIDE patch: the frame damage against the last drawn scene, the
+    /// scroll step that may move it included (`scene::damage`), µs.
+    pub static DAMAGE_US: AtomicU32 = AtomicU32::new(0);
     /// Узлов раскладки заведено за период.
     pub static LAYOUT_NODES: AtomicU32 = AtomicU32::new(0);
     /// Вызовов `compute_layout` (полных проходов раскладки) за период.
@@ -164,6 +170,8 @@ mod svg_renderer;
 mod tab_stop;
 /// KaminIDE patch: GPU readback of drawn frames (WPT runner).
 pub mod frame_capture;
+/// KaminIDE patch: solved layouts kept as data and served by identity.
+mod solved;
 mod taffy;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test;
@@ -315,7 +323,11 @@ pub use svg_renderer::*;
 pub use text_system::FontStretch;
 pub(crate) use tab_stop::*;
 use taffy::TaffyLayoutEngine;
-pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline};
+pub use solved::{
+    LayoutIdentity, LayoutWork, LeafOutputs, SolvedLayout, SolvedMode, enter_layout_identity, layout_work,
+    solved_layout_measure, take_solved_misses, with_layout_identity,
+};
+pub use taffy::{AvailableSpace, FinalLayout, FlexItemLayout, FlexLayout, FlexLineLayout, LayoutEpoch, LayoutId, LayoutMeasurement, LayoutSpace, LayoutTreeId, CompactMeasure, Measure, MeasuredBox, MeasuredContent, MeasuredStaticPosition, RowItemBaseline, LineFit};
 #[cfg(any(test, feature = "test-support"))]
 pub use test::*;
 pub use text_system::*;

@@ -1,4 +1,5 @@
 import './linux-browser-only.mjs'
+import { firstConversation } from './fixtures/host-read.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -19,12 +20,7 @@ test('crashed host restores uncertain and committed receipts to fresh pages with
       const frame = JSON.parse(event.payload.toString())
       if (frame.channel === 'session:submission') receipts.push(frame.args[1])
     }))
-    await page.goto(fixture.origin)
-    if (await page.locator('#workspace-token').isVisible()) {
-      await page.locator('#workspace-token').fill('synthetic-preview-token')
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    }
-    await page.getByRole('tablist', { name: 'Open sessions', exact: true }).waitFor()
+    await fixture.openPage(page)
     return { page, receipts }
   }
   let { page } = await open()
@@ -79,4 +75,69 @@ test('crashed host restores uncertain and committed receipts to fresh pages with
   await fixture.wait(frame => frame.type === 'session:submitText' && frame.submissionId === 'new-restart')
   assert.equal(fixture.receivedFrames().filter(frame => frame.type === 'session:submitText' && frame.submissionId === 'pending-restart').length, 1)
   assert.equal(fixture.receivedFrames().filter(frame => frame.type === 'session:submitText' && frame.submissionId === 'committed-restart').length, 1)
+})
+
+for (const blockJournal of [false, true]) test('a refused draft survives host death and resolves with ' +
+    (blockJournal ? 'the second journal write blocked' : 'both writes complete'), { timeout: 45000 }, async t => {
+  const fixture = await previewFixture(t, { conversations: true })
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  async function open() {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(8000)
+    await fixture.openPage(page)
+    return page
+  }
+  const page = await open()
+  await page.getByRole('button', { name: 'No folder session', exact: true }).click()
+  const tab = await firstConversation(page, 8000)
+  const file = name => ({ name, path: '/workspace/' + name, ext: 'txt' })
+  const original = { text: 'Верни текст', attachments: [file('first.txt')] }
+  const busy = { text: 'next', attachments: Array.from({ length: 32 }, (_, i) => file(i + '.txt')) }
+  const save = (view, draft) => view.evaluate(async ({ id, draft }) => {
+    const { revision } = await window.kaminBridge.invoke('workspace:draft:get', id)
+    return (await window.kaminBridge.invoke('workspace:draft:update', id, revision, draft)).accepted
+  }, { id: tab.id, draft })
+  const read = view => view.evaluate(async id => (await window.kaminBridge.invoke('workspace:draft:get', id)).value, tab.id)
+  assert.equal(await save(page, busy), true)
+  const messages = [original, { text: 'И второй', attachments: [file('second.txt')] }]
+  const button = view => view.getByRole('button', { name: 'Put back', exact: true })
+  for (const [index, source] of messages.entries()) {
+    const key = 'held-restart-' + index
+    await page.evaluate(({ id, source, key }) => window.kaminBridge.submitText(id,
+      'wire text with file path ' + key, key, source), { id: tab.id, source, key })
+    await fixture.wait(frame => frame.type === 'session:submitText' && frame.submissionId === key)
+    fixture.send(tab.conversationId, { type: 'session:submission', id: key, state: 'cancelled', rejected: true })
+    await button(page).nth(index).waitFor()
+  }
+  await page.close()
+  await fixture.restart(true)
+  const fresh = await open()
+  await button(fresh).nth(1).waitFor()
+  assert.deepEqual(await read(fresh), busy)
+  assert.equal(await save(fresh, { text: busy.text, attachments: [] }), true)
+  // Reserve the temp filename as a directory. Only the submission ledger's
+  // rename path fails. Its old receipt must still be pending on disk.
+  const journal = fixture.root + '/storage/workspace-submissions.json'
+  if (blockJournal) await fs.mkdir(journal + '.tmp')
+  await button(fresh).first().click()
+  await button(fresh).nth(1).waitFor({ state: 'hidden' })
+  await button(fresh).click()
+  await button(fresh).waitFor({ state: 'hidden' })
+  const expected = { text: messages.map(m => m.text).join('\n') + '\nnext', attachments: messages.flatMap(m => m.attachments) }
+  assert.deepEqual(await read(fresh), expected)
+  const durable = JSON.parse(await fs.readFile(journal, 'utf8'))
+  assert.equal(durable.submissions.length, 2)
+  for (const saved of durable.submissions) assert.equal(!!saved.receipt.kept, blockJournal)
+  await fresh.close()
+  await fixture.restart(true)
+  if (blockJournal) await fs.rmdir(journal + '.tmp')
+  const final = await open()
+  assert.deepEqual(await read(final), expected)
+  assert.equal(await button(final).count(), 0)
+  for (const key of ['held-restart-0', 'held-restart-1']) {
+    assert.equal(await final.evaluate(({ id, key }) => window.kaminBridge.resolveKeptRefusal(id, key, 'restore'),
+      { id: tab.id, key }), 'missing')
+    assert.equal(fixture.receivedFrames().filter(f => f.type === 'session:submitText' && f.submissionId === key).length, 1)
+  }
 })

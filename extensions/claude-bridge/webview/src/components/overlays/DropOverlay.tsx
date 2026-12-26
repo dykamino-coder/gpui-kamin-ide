@@ -12,7 +12,7 @@ export function DropOverlay({ active }: DropOverlayProps): JSX.Element | null {
     <div class={styles.dropOverlay}>
       <div class={styles.dropContent}>
         <i class="fas fa-paperclip" />
-        <span>Drop files to attach</span>
+        <span>Drop files or folders to attach</span>
       </div>
     </div>
   )

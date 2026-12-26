@@ -14,7 +14,7 @@
 // If the delta path rebuilt the full-history map every frame, that is the
 // 33ms/record cost landing ~30×/sec on the live turn — the exact "chat doesn't
 // fly" the shared cache exists to remove. This test pins that it does not.
-import { getToolResults, buildToolResultMap, dropToolResults } from './tool-result-cache.ts'
+import { getToolResults, buildToolResultMap, dropToolResults } from '../signals/render-models.ts'
 
 type Block = { type: string; text?: string; tool_use_id?: string; content?: unknown; is_error?: boolean }
 type Rec = { type: string; message?: { id?: string; content?: Block[] }; __streaming?: true }

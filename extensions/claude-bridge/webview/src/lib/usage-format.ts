@@ -1,4 +1,4 @@
-import type { SessionUsage } from '../../shared/types'
+import type { SessionUsage } from '@kamin/bridge-contracts/types'
 
 // Compact text for the limits row under the chat input. Labels mirror the
 // dashboard plan-usage view (BR-20): "5 hours" → "5h", "Week (all)" → "7d".
@@ -52,19 +52,21 @@ export function usageItems(usage: SessionUsage | undefined, now: number = Date.n
   if (!usage) return []
   const items: UsageItem[] = []
   const reported = reportedNote(usage.limitsObservedAt, now)
+  const plan = usage.plan ? `Plan ${usage.plan} · ` : ''
   for (const w of usage.windows) {
     if (w.resetsAt && Date.parse(w.resetsAt) <= now) continue
-    const label = SHORT[w.id] ?? w.label
+    const scope = w.scope && w.scope !== 'All models' ? w.scope : ''
+    const label = [scope, SHORT[w.id] ?? w.label].filter(Boolean).join(' · ')
     const reset = w.resetsAt ? formatReset(w.resetsAt, now) : ''
     const remaining = formatPercent(Math.max(0, 100 - w.percent))
-    const resetNotice = w.resetsAt ? `, resets ${new Date(w.resetsAt).toLocaleString()}` : ''
+    const resetNotice = w.resetsAt ? `, resets ${new Date(w.resetsAt).toLocaleString('en-US')}` : ''
     items.push({
       key: w.id,
       label,
       percent: w.percent,
       reset,
       level: usageLevel(w.percent),
-      title: `${w.label} limit: ${formatPercent(w.percent)} used, ${remaining} remaining${resetNotice}${reported}`,
+      title: `${plan}${scope ? `${scope} · ` : ''}${w.label} limit: ${formatPercent(w.percent)} used, ${remaining} remaining${resetNotice}${reported}`,
     })
   }
   if (usage.contextPercent !== null) {

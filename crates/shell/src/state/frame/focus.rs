@@ -1,10 +1,15 @@
 //! Фокус кадра: шаг табуляции, замер строки для probe, кольца фокуса.
-//!
-//! Кусок `render` вынесен как есть (`plan/100-refactor-250.md`): порядок вызовов в кадре прежний.
 
 use crate::state::consts::UI_FONT;
 use crate::state::model::RootView;
 use gpui::{Context, Window, px};
+
+/// Клавиши окна принадлежат корню: он в фокусе на старте и получает их, пока
+/// элемента с фокусом нет на экране (панель скрыли, строка ушла из списка).
+pub(crate) fn own_keys(root: &gpui::FocusHandle, window: &mut Window, cx: &mut gpui::App) {
+    window.focus(root, cx);
+    window.set_focus_fallback(root);
+}
 
 impl RootView {
     pub(crate) fn frame_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -18,14 +23,10 @@ impl RootView {
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.
         if self.pending_quit {
             self.pending_quit = false;
-            // Последний лейаут активной сессии — синхронно, до убийства хоста
-            // Job'ом (иначе «лейаут не тот, каким оставил» после перезагрузки).
-            self.persist_active_session_layout_sync();
             window.remove_window();
             return;
         }
-        // `:focus-visible`: снимок фокуса на кадр + чеканка новых хэндлов
-        // (рисующие функции не получают ни `cx`, ни `window`)
+        // Выполнить отложенный шаг до кадрового снимка `:focus-visible`.
         if let Some(forward) = self.pending_focus_step.take() {
             if forward {
                 window.focus_next(cx);
@@ -77,9 +78,13 @@ impl RootView {
             );
             crate::probe::registry::record_shape(req.text, w);
         }
-        crate::ui::focus_ring::begin_frame(window);
-        if crate::ui::focus_ring::flush(cx) {
-            cx.notify();
+        crate::ui::focus_ring::begin_frame(window, cx);
+        let focused = self.terminal_focus.is_focused(window) && window.is_window_active();
+        if std::mem::replace(&mut self.term.focused, focused) != focused {
+            self.term.marked.clear();
+            if let Some(term) = self.active_terminal() {
+                term.report_focus(focused);
+            }
         }
     }
 }

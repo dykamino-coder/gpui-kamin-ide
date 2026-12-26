@@ -6,6 +6,8 @@ use super::box_repaint_tests::frames;
 use crate::{Document, RenderOpts};
 use gpui::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window};
 
+mod random_pages;
+
 pub(super) struct View {
     pub(super) doc: Document,
     pub(super) viewport: (f32, f32),
@@ -28,9 +30,10 @@ impl View {
 }
 
 impl Render for View {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.doc.set_viewport(self.viewport).unwrap();
-        self.doc.render_viewport(&self.opts())
+        let root = self.doc.render_viewport(&self.opts());
+        crate::host::pointer::with_pointer(root, cx, |view| &mut view.doc)
     }
 }
 
@@ -41,14 +44,33 @@ pub(super) fn open<'a>(
     open_document(cx, Document::builder(html, "").build().unwrap())
 }
 
+/// `open`, the document drawing every subtree: a reference, or a test of
+/// boxes painted off the screen, which no skipped far subtree stands in for.
+pub(super) fn open_drawn<'a>(
+    cx: &'a mut TestAppContext,
+    html: &str,
+) -> (gpui::Entity<View>, &'a mut VisualTestContext) {
+    let doc = Document::builder(html, "").build().unwrap();
+    doc.state.far.draw_all.set(true);
+    open_document(cx, doc)
+}
+
 /// The host with the document step over an already built document.
 pub(super) fn open_document(
     cx: &mut TestAppContext,
     doc: Document,
 ) -> (gpui::Entity<View>, &mut VisualTestContext) {
+    open_sized(cx, doc, (400., 300.))
+}
+
+pub(super) fn open_sized(
+    cx: &mut TestAppContext,
+    doc: Document,
+    viewport: (f32, f32),
+) -> (gpui::Entity<View>, &mut VisualTestContext) {
     let (view, cx) = cx.add_window_view(|_, _| View {
         doc,
-        viewport: (400., 300.),
+        viewport,
         step: None,
     });
     let stepped = view.clone();

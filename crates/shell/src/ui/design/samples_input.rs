@@ -1,6 +1,4 @@
 //! Семплы: строка списка, поле ввода.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
 use crate::colors::tint;
@@ -40,7 +38,7 @@ pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
             .text_size(px(m::FS_MD))
             .text_color(rgba(p.text_secondary))
             // `.listItem { cursor: pointer }`, `.listItemDisabled { cursor:
-            // not-allowed }` — курсора у семпла не было вовсе (ревью ц.15)
+            // not-allowed }` — курсора у семпла не было вовсе
             .cursor(if disabled {
                 gpui::CursorStyle::OperationNotAllowed
             } else {
@@ -63,7 +61,7 @@ pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
             let fill = rgba(p.accent_primary);
             // `[data-theme=light] .listItemActive:hover { background:
             // var(--accent-action-hover) }` — ховер МЕНЯЕТ заливку, у нас
-            // она держалась прежней (ревью ц.13)
+            // она держалась прежней
             let fill_hover = rgba(p.accent_action_hover);
             row = row
                 .bg(fill)
@@ -86,7 +84,7 @@ pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
 }
 /// `.input` — 8/12, border bg-surface, r-sm, bg-base, fs-md, max-w 360;
 /// `:focus` → рамка accent-primary. Это ЖИВОЙ `<input>` оригинала
-/// (`component-samples.tsx:88-94`), а не статичный div (ревью ц.24).
+/// (`component-samples.tsx:88-94`), а не статичный div.
 pub(crate) fn sample_input(
     input: Option<&gpui::Entity<gpui_component::input::InputState>>,
     focused: bool,

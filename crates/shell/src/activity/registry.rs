@@ -1,6 +1,4 @@
 //! Реестр активностей: поиск по id, интернирование, singleton-проверка.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::activity::ActivityItem;
 use crate::activity::BUILTIN_ACTIVITIES;

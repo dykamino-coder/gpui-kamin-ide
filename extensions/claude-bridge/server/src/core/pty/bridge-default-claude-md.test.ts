@@ -58,13 +58,13 @@ describe('Bridge standing instructions', () => {
       'immediately',
       'tasks/get',
       'tasks/cancel',
-      'almost 24 hours',
+      'MCP background tasks share the command timeout',
       'default 25 minutes, maximum 30 minutes',
       'bash_id',
       'BashOutput',
       'KillShell',
       'no automatic completion notification',
-      'TaskOutput cannot read',
+      'BashOutput with the task ID as bash_id',
       'Running commands list',
     ])
       expect(text).toContain(phrase)

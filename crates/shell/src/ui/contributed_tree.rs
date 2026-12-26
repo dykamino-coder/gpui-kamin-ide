@@ -108,11 +108,9 @@ pub fn tree_view_body(
             .flex_1()
             .min_h(px(0.))
             // Видимый ползунок, как у файлового дерева: в оригинале оба тела
-            // получают один и тот же вебкитовский thumb (ревью ц.18)
+            // получают один и тот же вебкитовский thumb
             .overflow_y_scrollbar_with(&st.scroll)
             .pt(px(m::SPACE_1))
-            .px(px(6.0))
-            .pb(px(m::SPACE_2))
             .text_size(px(m::FS_SM))
             .child(
                 // Список строк отдельным элементом: с него снимаем bounds

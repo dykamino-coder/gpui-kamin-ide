@@ -18,19 +18,12 @@ vi.mock('os', async (importOriginal) => {
   return { ...mocked, default: mocked }
 })
 
-vi.mock('../sync/routes', () => ({
+vi.mock('../sync/storage', () => ({
   getUserSyncDir: () => syncRoots.user,
   getProjectSyncDir: () => syncRoots.project,
 }))
 
-import {
-  applySyncData,
-  pickInstructionFile,
-  settingsDenyRules,
-  writeSessionClaudeMd,
-  ensureGlobalBridgeClaudeMd,
-  GLOBAL_BRIDGE_CLAUDE_MD,
-} from './session-settings'
+import { applySyncData, pickInstructionFile, settingsDenyRules, writeSessionClaudeMd } from './session-settings'
 import { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 import { BRIDGE_ONLY_MCP_TOOLS, getDisallowedBuiltinTools } from './session-env'
 
@@ -67,6 +60,30 @@ afterEach(() => {
 })
 
 describe('AGENTS.md sync', () => {
+  it('replaces synced text that has top-level headings of its own', () => {
+    write(syncRoots.user, 'CLAUDE.md', '# Mine\n\nold user rule')
+    write(syncRoots.project, 'CLAUDE.md', '# Project\n\nold project rule')
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    write(syncRoots.user, 'CLAUDE.md', '# Mine\n\nnew user rule')
+    write(syncRoots.project, 'CLAUDE.md', '# Project\n\nnew project rule')
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    expect(read(settingsDir, 'CLAUDE.md')).toBe(
+      '# Bridge session\n\n# User Instructions (synced)\n\n# Mine\n\nnew user rule\n\n# Project Instructions (synced)\n\n# Project\n\nnew project rule\n',
+    )
+  })
+
+  it('tells Claude of the rules that come with the files they are for', () => {
+    write(syncRoots.user, 'rules/py.md', '---\npaths: "**/*.py"\n---\nUse tabs')
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    const session = read(settingsDir, 'CLAUDE.md')
+    expect(session).toContain('# Rules for certain files (synced)')
+    expect(session).toContain('- user, rules/py.md: `**/*.py`')
+    expect(session).not.toContain('Use tabs')
+    fs.rmSync(path.join(syncRoots.user, 'rules'), { recursive: true })
+    applySyncData(settingsDir, '0123456789abcdef', '/work')
+    expect(read(settingsDir, 'CLAUDE.md')).toBe('# Bridge session\n')
+  })
+
   it('installs one full standing prompt even without a user working directory', () => {
     writeSessionClaudeMd(settingsDir)
     write(syncRoots.user, 'CLAUDE.md', 'user-rule')
@@ -78,13 +95,13 @@ describe('AGENTS.md sync', () => {
     expect(session).not.toContain('undefined')
   })
 
-  it('replaces the obsolete global full prompt with an idempotent pointer', () => {
-    write(syncRoots.home, '.claude/CLAUDE.md', BRIDGE_DEFAULT_CLAUDE_MD)
-    ensureGlobalBridgeClaudeMd()
-    ensureGlobalBridgeClaudeMd()
-    expect(read(syncRoots.home, '.claude/CLAUDE.md')).toBe(GLOBAL_BRIDGE_CLAUDE_MD)
-    expect(GLOBAL_BRIDGE_CLAUDE_MD).not.toContain('## Where things run')
+  it('leaves the global CLAUDE.md of the home alone', () => {
+    write(syncRoots.home, '.claude/CLAUDE.md', 'my own rules\n')
+    write(syncRoots.user, 'CLAUDE.md', 'user-rule')
+    applySyncData(settingsDir, '0123456789abcdef', undefined)
+    expect(read(syncRoots.home, '.claude/CLAUDE.md')).toBe('my own rules\n')
   })
+
   it('uses project AGENTS.md pair in the CLAUDE.md slots when the project has no CLAUDE.md', () => {
     write(syncRoots.project, 'AGENTS.md', 'agents-root-rule\n')
     write(syncRoots.project, '.claude/AGENTS.md', 'agents-dot-rule\n')

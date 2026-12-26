@@ -1,6 +1,4 @@
 //! Пункты меню: иконка, строка, разделитель, глифы.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::colors::{rgba, tint};
 use gpui::prelude::*;
@@ -10,7 +8,6 @@ use kamin_theme::Palette;
 
 pub(crate) const MENU_W: f32 = 180.0;
 pub(crate) const SUB_W: f32 = 180.0;
-pub(crate) const MARGIN: f32 = 8.0;
 // FontAwesome-глифы пунктов (fa-solid, как в оригинале file-context-menu.ts)
 pub(crate) const FA_OPEN_IN: &str = "\u{f08e}"; // arrow-up-right-from-square
 pub(crate) const FA_NEW_FILE: &str = "\u{e494}"; // file-circle-plus
@@ -77,6 +74,7 @@ pub(crate) fn item_owned(
     };
     let row = div()
         .id(id)
+        .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -93,7 +91,6 @@ pub(crate) fn item_owned(
         .hover(move |s| s.bg(hover_bg))
         // `onClick` (`FileContextMenu.tsx:107`), а не mouse-down: нажал и увёл
         // курсор — действие НЕ выполняется. Для строки Delete это критично
-        // (ревью ц.25)
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
             on_click();
@@ -102,12 +99,13 @@ pub(crate) fn item_owned(
         .child(div().flex_1().whitespace_nowrap().child(label));
     // Пункты меню оригинала — `<button role="menuitem">`, значит таб-стопы с
     // `button:focus-visible` (`theme/global.css:38-43`). Кольцо ставим в ОБЩЕМ
-    // конструкторе: так его получают ВСЕ пункты сразу (ревью ц.26)
+    // конструкторе: так его получают ВСЕ пункты сразу
     crate::ui::focus_ring::focusable(row, id, m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }
 pub(crate) fn divider(p: &Palette) -> AnyElement {
     div()
+        .flex_shrink_0()
         .h(px(1.0))
         .mx(px(m::SPACE_2))
         .my(px(m::SPACE_1))

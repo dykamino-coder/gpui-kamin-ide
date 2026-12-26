@@ -4,8 +4,8 @@
 //! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
-use crate::host::events::CzEvent;
-use crate::host::events::TreeEvent;
+use crate::events::CzEvent;
+use crate::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
 use gpui::Context;
 
@@ -42,10 +42,10 @@ impl RootView {
                 self.status_items.remove(&id);
             }
             ShellEvent::Cz(CzEvent::ThemesList(themes)) => {
-                // Restore персиста contributed-темы при ПЕРВОМ списке (бут без
-                // кэша: contrib_theme_id ещё None). С кэшем тема уже применена
-                // на старте — реестр её только подтверждает.
-                if self.contrib_theme_id.is_none()
+                // Сохранённая тема при ПЕРВОМ списке: без кэша она применится
+                // здесь, а с кэшем сверится с файлом — его мог обновить
+                // поставщик, пока приложение не работало.
+                if self.contrib_theme_asked.is_none()
                     && let Some(saved) = crate::layout_store::load_raw_key("contributedThemeId")
                     && let Some(saved_id) = saved.as_str()
                     && let Some((id, _, path, dark_ui)) =
@@ -125,11 +125,11 @@ impl RootView {
                 crate::layout_store::save_patch(serde_json::json!({ "iconThemeId": &id }));
                 self.icon_theme_id = Some(id);
             }
-            ShellEvent::Cz(CzEvent::UpdateAvailable(version, url)) => {
-                self.update_available = Some((version, url));
+            ShellEvent::Cz(CzEvent::UpdateAvailable(info)) => {
+                self.update_available = Some(info);
             }
             ShellEvent::Cz(CzEvent::KeybindingsList(items)) => {
-                self.contrib_keys = crate::contrib_keys::build_map(&items);
+                self.contrib_keys = crate::contrib_keys::Bindings::new(&items);
             }
             ShellEvent::Cz(CzEvent::CustomizePages(pages)) => {
                 // Contributed-страницы обязаны попасть в реестр известных
@@ -163,7 +163,6 @@ impl RootView {
                     let opened = crate::state::reveal_slot::reveal(
                         &mut self.activity,
                         &mut self.layout,
-                        &mut self.sidebar_visible,
                         &container,
                         tool.as_ref().map(|tool| tool.location.as_str()),
                     );
@@ -174,21 +173,6 @@ impl RootView {
                 }
             }
             ShellEvent::Cz(CzEvent::SetCustomizeContribPage(id)) => {
-                // Кеш с прошлого запуска — страница открывается МГНОВЕННО, а
-                // resolve уходит в фон лишь чтобы обновить. Без этого каждая
-                // страница тянула ~1.6 МБ HTML через IPC и WS хоста, и его
-                // цикл вставал полусекундными паузами (замер: 16 пауз ≈ 7 с).
-                if !crate::ui::chat_webview::has_html(&id) && !self.pending_html.contains_key(&id) {
-                    let cache = crate::host_link::data_dirs()
-                        .1
-                        .join("webview-html")
-                        .join(format!("{id}.html"));
-                    if let Ok(html) = std::fs::read_to_string(&cache)
-                        && !html.is_empty()
-                    {
-                        self.pending_html.insert(id.clone(), html);
-                    }
-                }
                 // Выбор страницы Customize подразумевает сам режим Customize:
                 // иначе страница «выбрана», но экран показывает рабочую область
                 self.cz.customize_open = true;
@@ -197,9 +181,8 @@ impl RootView {
                 if self.cz.customize_contrib.as_deref() != Some(id.as_str()) {
                     self.cz.cz_nav_done = None;
                 }
-                if !crate::ui::chat_webview::has_html(&id) {
-                    host_link::resolve_webview(id.clone());
-                }
+                // Cached HTML can be visible before its live provider attaches.
+                host_link::resolve_webview(id.clone());
                 self.cz.customize_contrib = Some(id);
             }
             // Сюда диспетчер чужого не пришлёт

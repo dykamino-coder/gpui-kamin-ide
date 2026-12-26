@@ -1,0 +1,29 @@
+{
+  // The library and its examples alone: no Node and no DOM types, so a
+  // built-in of either runtime used by them fails here. The tests are checked
+  // by their runner (the extension suite), which adds Node types.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022"],
+    "types": [],
+    "strict": true,
+    // As strict as the repository root project, which also reaches this package.
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "verbatimModuleSyntax": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "paths": {
+      "@kamin/bridge-client": ["./index.ts"],
+      "@kamin/bridge-client/*": ["./*.ts"],
+      "@kamin/bridge-submissions": ["../submission-contract/index.ts"],
+      "@kamin/bridge-elicitation": ["../elicitation-contract/index.ts"],
+      "@kamin/bridge-contracts/*": ["../contracts/*.ts"]
+    }
+  },
+  "files": ["index.ts", "composer.ts", "http.ts", "host.ts", "chat-view.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"],
+  "include": ["session/**/*.ts", "view/**/*.ts", "host/**/*.ts"]
+}

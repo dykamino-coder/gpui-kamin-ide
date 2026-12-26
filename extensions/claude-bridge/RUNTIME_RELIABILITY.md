@@ -1,6 +1,6 @@
 # Claude Bridge runtime reliability backlog
 
-Текущий CLI pin и аудит переходов `2.1.296` → `2.1.312` → `2.1.322` → `2.1.327` → `2.1.328`:
+Текущий CLI pin и аудит переходов `2.1.296` → `2.1.312` → `2.1.322` → `2.1.327` → `2.1.328` → `2.1.336`:
 [CLI compatibility](server/CLAUDE_CODE_COMPATIBILITY.md). Старые versioned gates
 ниже сохраняют исходную версию и не заменяют приёмку нового binary.
 
@@ -864,13 +864,35 @@ system instruction или orchestration layer; недетерминирован�
 
 ### BR-16 — Stabilize upward history scroll anchoring
 
+**Status:** done (2026-12-25), published in [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1). The live Windows CEF gate passed:
+150 wheel steps up with 227 arrivals of older records, 90 steps inside one long answer and
+120 steps while an answer was written; none was off by more than 2 px, the worst by 1.1 px.
+A wheel turned fast (60 steps at 100 ms) moved the text back by 5 to 14 px in single frames,
+three times, on the server build before the release. The notes below are history.
+
 **Close-out audit 2026-09-06:** Scroll-up anchoring не считается исправленным наличием
 retention/window code. Сначала paired classification BR-22, затем bounded implementation и
 измеренный Windows CEF displacement; произвольный anchor fix в этой ревизии запрещён.
 
-**Status:** waiting/ready after classification. **Dependency:** BR-22 должен
+**Former status:** waiting/ready after classification. **Dependency:** BR-22 должен
 сначала классифицировать пустое render window; после этого BR-16 выполняется
 отдельно. **Acceptance:** automated + Windows CEF runtime merge gate.
+
+**Реализация 2026-12-24:** [#2182](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2182),
+живой Windows CEF gate ещё не пройден, задача остаётся открытой.
+Причина сдвига при прокрутке вверх: строка вне экрана не верстается и занимает
+условную высоту, а настоящую получала, когда её край уже вошёл в экран. Привязка
+браузера держит первую видимую строку, то есть её саму, и всё ниже уезжало на
+разницу. Теперь смонтированная строка верстается за два экрана до появления
+(`webview/src/components/jsonl-viewer/useNearRows.ts`), и высота меняется выше
+экрана, где её гасит браузер. Страница при этом прокрутку не пишет.
+На странице в headless Chromium: 130 шагов колеса по 150 px, со сдвигом больше
+2 px 16 до правки и 0 после; сторож в CI — `workspace/test/reading-row.smoke.mjs`.
+Известное ограничение: если перетащить ползунок прокрутки сразу больше чем на два
+экрана, строки получают настоящую высоту уже на экране, и текст может сдвинуться.
+Следующий шаг: повторить замер колеса в клиенте с этой правкой; допуск прежний, 2 px.
+
+Описание ниже относится к коду до этой правки.
 
 Текущий scroll-up path нарушает собственный anchor contract в двух проверяемых
 местах:
@@ -1772,6 +1794,11 @@ switch/reconnect и pointer activity, а текущий incident возника�
 создадут лишний конфликт или скроют регрессию друг друга.
 
 ### BR-23 — Make session-complete notifications transient and turn-scoped
+
+**Status:** done (2026-12-25). Live Agent Teams pass on the pages of [KaminIDE 1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1): two background
+teammates that ended 55 s apart gave one notice for each turn of the main chat, and two
+reports within 2 s gave one. The notice closed by itself after about 8 s, stayed under the
+mouse, and `Open` led to the right chat. The notes below are history.
 
 **Fix and Windows gate (2026-11-13, kmaint2):** Change PR
 [#834](https://github.com/dykamino-coder/gpui-kamin-ide/pull/834) merged as

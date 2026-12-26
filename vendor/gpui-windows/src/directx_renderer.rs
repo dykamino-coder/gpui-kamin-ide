@@ -60,7 +60,7 @@ mod texture_pool;
 mod gpu_memory;
 pub(crate) use gpu_memory::texture_bytes;
 mod shader_identity;
-#[cfg(debug_assertions)]
+#[cfg(any(not(gpui_baked_shaders), all(debug_assertions, test)))]
 mod shader_compilation;
 mod present_gate;
 mod quad_clear;
@@ -134,6 +134,8 @@ pub(crate) struct DirectXRenderer {
     unpresented: bool,
     /// KaminIDE patch: the frame the target keeps and the damage of each buffer (`retained`).
     retained: retained::Retained,
+    /// KaminIDE patch: the GPU copy of the curve table (`corner_clips`).
+    corner_clips: Option<corner_clips::CornerClipBuffer>,
 }
 
 /// KaminIDE patch: ресурсы backdrop blur. Копия бэкбуфера (сэмплить
@@ -177,6 +179,8 @@ struct BlurScratch {
     group_slots: Vec<usize>,
     /// Режим смешивания каждой группы (`mix-blend-mode`).
     group_blend: Vec<u32>,
+    /// KaminIDE patch: sampled live opacity of each group (`PaintGroup::live`).
+    group_alpha: Vec<f32>,
     /// Обрезающий многоугольник каждой группы: вершины парами и их число.
     group_poly: Vec<([[f32; 4]; 4], u32)>,
     /// Маска-изображение каждой группы: SRV плитки, её прямоугольник
@@ -621,6 +625,7 @@ impl DirectXRenderer {
             font_info: Self::get_font_info(),
             blur: BlurScratch::default(),
             gpu_timer: batch_cost::GpuTimer::new(directx_devices.instrumentation.clone()),
+            corner_clips: None,
             capture: None,
             timing_main: false,
             layer_cache: Default::default(),
@@ -937,6 +942,8 @@ impl DirectXRenderer {
             _ => [0.0f32; 4],
         };
         self.pre_draw(&clear_color, within.is_none())?;
+        // KaminIDE patch: the curve table every primitive of the frame names.
+        self.bind_corner_clips()?;
         // KaminIDE patch: pre_draw wrote the frame parameters for the viewport size.
         let viewport = self.res().viewport;
         self.blur.frame_globals = Some([viewport.Width, viewport.Height]);
@@ -1082,6 +1089,7 @@ impl DirectXRenderer {
             self.blur.group_regions.clear();
             self.blur.group_slots.clear();
             self.blur.group_blend.clear();
+            self.blur.group_alpha.clear();
             self.blur.group_poly.clear();
             self.blur.group_mask.clear();
             self.blur.group_clip.clear();
@@ -1100,6 +1108,7 @@ impl DirectXRenderer {
         self.clear_group_stage()?;
         self.blur.group_slots.clear();
         self.blur.group_blend.clear();
+        self.blur.group_alpha.clear();
         self.blur.group_poly.clear();
         self.blur.group_mask.clear();
         self.blur.group_clip.clear();
@@ -1110,6 +1119,7 @@ impl DirectXRenderer {
         for (i, group) in scene.groups.iter().enumerate() {
             self.blur.group_slots.push(i);
             self.blur.group_blend.push(group.blend);
+            self.blur.group_alpha.push(group.live.as_ref().map_or(1.0, |live| live.opacity()));
             let mut poly = [[0.0f32; 4]; 4];
             for (i, point) in group.polygon.iter().take(8).enumerate() {
                 poly[i / 2][(i % 2) * 2] = point.x.0;
@@ -1123,7 +1133,11 @@ impl DirectXRenderer {
                         | if group.polygon_inverse { 16 } else { 0 },
                 ));
             self.blur.group_proj.push(match group.projection {
-                Some(h) => [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], 0.0], [h[6], h[7], h[8], 1.0]],
+                // proj[1][3]: a live group, sampled bilinearly (shaders.hlsl).
+                Some(h) => {
+                    let live = if group.live.is_some() { 1.0 } else { 0.0 };
+                    [[h[0], h[1], h[2], 0.0], [h[3], h[4], h[5], live], [h[6], h[7], h[8], 1.0]]
+                }
                 None => [[0.0; 4]; 3],
             });
             self.blur
@@ -2156,6 +2170,7 @@ impl DirectXRenderer {
         let place = *self.blur.group_place.get(slot)?;
         self.blur.groups.get(place.page)?;
         let blend_mode = self.blur.group_blend.get(g).copied().unwrap_or(0);
+        let alpha = self.blur.group_alpha.get(g).copied().unwrap_or(1.0);
         let (poly, poly_count) = self
             .blur
             .group_poly
@@ -2204,7 +2219,7 @@ impl DirectXRenderer {
             src_scale: [s.bounds.size.width.0 / vw, s.bounds.size.height.0 / vh],
             texel: [1.0 / vw, 1.0 / vh],
             blur_pass: 3.0,
-            pad: s.opacity,
+            pad: s.opacity * alpha,
             blend_mode,
             poly_count,
             pad2: [0.0, 0.0],
@@ -2814,6 +2829,8 @@ struct PathRasterizationSprite {
     bounds: Bounds<ScaledPixels>,
     color_bounds: Bounds<ScaledPixels>,
     color_transform: TransformationMatrix,
+    /// KaminIDE patch: the path's rounded clip, its curve node (`gpui::CurveId`).
+    corner_clip: gpui::CurveId,
 }
 
 #[derive(Clone, Copy)]
@@ -3278,9 +3295,6 @@ const BUFFER_COUNT: usize = 3;
 pub(crate) mod shader_resources {
     use anyhow::Result;
 
-    #[cfg(debug_assertions)]
-    use windows::Win32::Graphics::Direct3D::ID3DBlob;
-
     #[derive(Copy, Clone, Debug, Eq, PartialEq)]
     pub(crate) enum ShaderModule {
         Quad,
@@ -3308,39 +3322,32 @@ pub(crate) mod shader_resources {
         Fragment,
     }
 
-    pub(crate) struct RawShaderBytes<'t> {
-        inner: &'t [u8],
-
-        #[cfg(debug_assertions)]
-        _blob: ID3DBlob,
+    pub(crate) struct RawShaderBytes {
+        #[cfg(gpui_baked_shaders)]
+        inner: &'static [u8],
+        #[cfg(not(gpui_baked_shaders))]
+        inner: Vec<u8>,
     }
 
-    impl<'t> RawShaderBytes<'t> {
+    impl RawShaderBytes {
         pub(crate) fn new(module: ShaderModule, target: ShaderTarget) -> Result<Self> {
-            #[cfg(not(debug_assertions))]
-            {
-                Ok(Self::from_bytes(module, target))
-            }
-            #[cfg(debug_assertions)]
-            {
-                let blob = build_shader_blob(module, target)?;
-                let inner = unsafe {
-                    std::slice::from_raw_parts(
-                        blob.GetBufferPointer() as *const u8,
-                        blob.GetBufferSize(),
-                    )
-                };
-                Ok(Self { inner, _blob: blob })
-            }
+            #[cfg(gpui_baked_shaders)]
+            let inner = Self::from_bytes(module, target);
+            #[cfg(not(gpui_baked_shaders))]
+            let inner = super::shader_compilation::compile_shader(
+                module.as_str(),
+                target == ShaderTarget::Vertex,
+            )?;
+            Ok(Self { inner })
         }
 
-        pub(crate) fn as_bytes(&'t self) -> &'t [u8] {
-            self.inner
+        pub(crate) fn as_bytes(&self) -> &[u8] {
+            self.inner.as_ref()
         }
 
-        #[cfg(not(debug_assertions))]
-        fn from_bytes(module: ShaderModule, target: ShaderTarget) -> Self {
-            let bytes = match module {
+        #[cfg(gpui_baked_shaders)]
+        fn from_bytes(module: ShaderModule, target: ShaderTarget) -> &'static [u8] {
+            match module {
                 ShaderModule::Quad => match target {
                     ShaderTarget::Vertex => QUAD_VERTEX_BYTES,
                     ShaderTarget::Fragment => QUAD_FRAGMENT_BYTES,
@@ -3393,19 +3400,14 @@ pub(crate) mod shader_resources {
                     ShaderTarget::Vertex => GROUP_TILES_VERTEX_BYTES,
                     ShaderTarget::Fragment => GROUP_TILES_FRAGMENT_BYTES,
                 },
-            };
-            Self { inner: bytes }
+            }
         }
     }
 
-    // KaminIDE patch: compile embedded HLSL without a runtime worktree path.
-    #[cfg(debug_assertions)]
-    use super::shader_compilation::build_shader_blob;
-
-    #[cfg(not(debug_assertions))]
+    #[cfg(gpui_baked_shaders)]
     include!(concat!(env!("OUT_DIR"), "/shaders_bytes.rs"));
 
-    #[cfg(debug_assertions)]
+    #[cfg(any(not(gpui_baked_shaders), all(debug_assertions, test)))]
     impl ShaderModule {
         pub fn as_str(self) -> &'static str {
             match self {
@@ -3595,6 +3597,7 @@ mod amd {
 
 mod backdrop;
 mod analytic_gradient;
+mod corner_clips;
 mod layer_cache;
 mod recovery;
 mod batch_cost;

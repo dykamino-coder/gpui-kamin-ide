@@ -1,63 +1,22 @@
-// Cost + context estimation using Anthropic's published base API rates.
-// Keep this estimate aligned with server dashboard pricing when models change.
-// ChatGPT (codex) lines use the OpenAI list prices shared with the dashboard.
+// Cost + context estimation using Anthropic's published base API rates: the
+// rate table and the money formula are shared with the dashboard
+// (@kamin/bridge-contracts/anthropic-pricing); this file derives their inputs from raw usage.
+// Every other engine's usage lines are priced by the table the server's engine
+// registry names for it (agent:preferences `engines[].pricing`), with the list
+// prices shared with the dashboard (server shared/engine-pricing.ts). An engine
+// that reports its own cost (`system/engine_cost` lines) is shown at that figure.
 //
 // Per-million-token rates in USD.
-import { isEngineUsageLine } from '../../../server/src/shared/engine-accounting'
-import { OPENAI_PRICES_AS_OF, openAiRequestCost } from '../../../server/src/shared/openai-pricing'
-
-export interface CostTier {
-  input: number
-  output: number
-  cacheWrite: number
-  cacheRead: number
-  /** Long-prompt rate: applies to the WHOLE request once its prompt (input +
-   *  cache read + cache write) exceeds `tokens` (Haiku 5.5: 100K). */
-  above?: { tokens: number; tier: CostTier }
-  /** Fast-mode multiplier for every component when the API reports
-   *  `usage.speed === 'fast'` (CLI 2.1.322 bills Fable 5.2 and Opus 5.5 fast
-   *  turns at exactly 2× the standard rates). */
-  fast?: number
-}
-
-const TIER_3_15: CostTier = { input: 3, output: 15, cacheWrite: 3.75, cacheRead: 0.3 }
-const TIER_2_10: CostTier = { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 }
-const TIER_15_75: CostTier = { input: 15, output: 75, cacheWrite: 18.75, cacheRead: 1.5 }
-const TIER_5_25: CostTier = { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 }
-const TIER_4_20: CostTier = { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2, fast: 2 }
-const TIER_FABLE_5_1: CostTier = { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 0.25 }
-const TIER_FABLE_5_2: CostTier = { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2, fast: 2 }
-const TIER_HAIKU: CostTier = { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 }
-// Haiku 5.5 (platform.claude.com pricing): $0.10/$0.50 up to a 100K-token
-// prompt, $0.50/$2.50 above; cache reads $0.01/$0.05. Cache writes follow the
-// usual 1.25× input rate.
-const TIER_HAIKU_5_5: CostTier = {
-  input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01,
-  above: { tokens: 100_000, tier: { input: 0.5, output: 2.5, cacheWrite: 0.625, cacheRead: 0.05 } },
-}
-
-/** Infer pricing tier from a model identifier. Falls back to Sonnet rate
- *  when nothing matches — keeps the per-session cost estimate within an
- *  order of magnitude for unknown models rather than silently showing $0. */
-export function tierForModel(modelId: string | undefined | null): CostTier {
-  const m = (modelId || '').toLowerCase()
-  if (m.includes('haiku-5')) return TIER_HAIKU_5_5
-  if (m.includes('haiku')) return TIER_HAIKU
-  if (m.includes('fable-5-2')) return TIER_FABLE_5_2
-  if (m.includes('fable-5-1')) return TIER_FABLE_5_1
-  if (m.includes('opus-5-5')) return TIER_4_20
-  // Opus 5 and legacy 4.5+ use the previous rate.
-  if (m.includes('opus-5')) return TIER_5_25
-  if (m.includes('opus-4-1') || m.includes('opus-4-0') || m.includes('opus-4')) {
-    // Ветка 4.x ЖИВА только для стоимости СТАРЫХ логов (4.8 и ранее из
-    // пикера выпилены): Opus 4.5+ — дешёвый tier, 4.0/4.1 — дорогой.
-    if (m.includes('opus-4-5') || m.includes('opus-4-6') || m.includes('opus-4-7') || m.includes('opus-4-8')) return TIER_5_25
-    return TIER_15_75
-  }
-  if (m.includes('sonnet-5-5')) return { ...TIER_2_10, cacheRead: 0.1 }
-  if (m.includes('sonnet-5')) return TIER_2_10
-  return TIER_3_15
-}
+import { engineContextFactOf, engineCostOf, isEngineUsageLine, isServiceUsage } from '@kamin/bridge-contracts/engine-accounting'
+import { ConversationCost, type ConversationCostTotals, type EngineCost } from '@kamin/bridge-contracts/conversation-cost'
+import { legacyServiceUsage, type LegacyUsageState } from '@kamin/bridge-contracts/legacy-usage'
+import type { PricingTable } from '@kamin/bridge-contracts/engine-pricing'
+import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
+import type { UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
+export type { ConversationCostTotals, EngineCost } from '@kamin/bridge-contracts/conversation-cost'
+export { anthropicRate as tierForModel, costForUsage, type CostTier, type UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
+import { engines } from '../signals/agent'
+import { contextOccupancy } from '@kamin/bridge-contracts/context-occupancy'
 
 /** Fallback context window size in tokens, used only while the CLI has not
  *  reported its own `context_window.context_window_size` (see
@@ -76,32 +35,6 @@ export function contextLimitForModel(modelId: string | undefined | null): number
   // Bedrock/Vertex/gateway spellings of the same families.
   if (/claude-(?:instant|[23])\b|(?:opus|sonnet|haiku)-[34]\b/.test(m)) return 200_000
   return 1_000_000
-}
-
-export interface UsageBlock {
-  input_tokens?: number
-  output_tokens?: number
-  cache_read_input_tokens?: number
-  cache_creation_input_tokens?: number
-  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number }
-  /** `'fast'` on fast-mode turns; absent or `null` at standard speed. */
-  speed?: string | null
-}
-
-export function costForUsage(usage: UsageBlock, base: CostTier): number {
-  const inTok = usage.input_tokens ?? 0
-  const outTok = usage.output_tokens ?? 0
-  const cacheRead = usage.cache_read_input_tokens ?? 0
-  const cacheWrite = usage.cache_creation_input_tokens ?? 0
-  const tier = base.above && inTok + cacheRead + cacheWrite > base.above.tokens ? base.above.tier : base
-  const hourWrite = Math.max(0, Math.min(cacheWrite, usage.cache_creation?.ephemeral_1h_input_tokens ?? 0))
-  const speed = usage.speed === 'fast' ? (base.fast ?? 1) : 1
-  return speed * (
-    (inTok * tier.input +
-      outTok * tier.output +
-      cacheWrite * tier.cacheWrite + hourWrite * (2 * tier.input - tier.cacheWrite) +
-      cacheRead * tier.cacheRead) / 1_000_000
-  )
 }
 
 /** Effective input token count for context-usage display: regular input +
@@ -133,8 +66,31 @@ interface StatEntry {
   /** `codex` on ChatGPT lines; absent on Claude CLI lines. */
   engine?: string
   uuid?: string
+  parentUuid?: string | null
   /** Model window codex reported with a usage line. */
   contextWindow?: number
+  /** An engine's own cost increase (`system/engine_cost`). */
+  costUsd?: number
+  estimated?: boolean
+  costMode?: string
+  sessionId?: string
+  conversationId?: string
+  timestamp?: string
+  usageKind?: string
+}
+
+/** The cost of the records the page holds (the fallback for older servers). */
+export function foldCost(entries: StatEntry[], pricingOf: (engine: string) => PricingTable = enginePricing): ConversationCostTotals {
+  const fold = new ConversationCost(pricingOf)
+  for (const entry of entries) fold.accept(entry)
+  return fold.totals()
+}
+
+/** The price table the server's registry names for `engine`; an engine the
+ *  client does not know has no price (its tokens stay tokens). */
+export function enginePricing(engine: string, list: readonly AgentEngineInfo[] = engines.value): PricingTable {
+  const known = KNOWN_ENGINES.find(info => info.id === engine)
+  return list.find(info => info.id === engine)?.pricing ?? known?.pricing ?? 'unpriced'
 }
 
 export interface ContextStats {
@@ -142,19 +98,19 @@ export interface ContextStats {
   pct: number | null
   /** Effective input tokens driving the bar (window occupancy). */
   used: number | null
-  /** Token count the pct is against: the auto-compact point when known. */
+  /** Full model window, never the auto-compact threshold. */
   limit: number
-  /** `compact` — where the CLI auto-compacts (server policy); `cli` — the
-   *  CLI-reported model window (older servers); `model` — estimated from the id. */
-  limitSource: 'compact' | 'cli' | 'engine' | 'model'
-  /** Cumulative $ cost of the segment's Claude responses (deduped by message.id). */
+  /** `cli` — live snapshot; `engine` — response; `model` — estimated from id. */
+  limitSource: 'cli' | 'engine' | 'model'
+  autoCompactPercent: number | null
+  /** Cumulative session cost (deduped by message.id). */
   cost: number
-  /** ChatGPT (codex) responses: billed by the ChatGPT plan, so only the
-   *  API-equivalent list price of priced models; null when the segment has
-   *  no codex usage. */
-  codexCost: number | null
-  /** codex tokens of models without a published API price (shown as tokens). */
-  codexUnpricedTokens: number
+  /** Other engines' responses (usage lines), one entry per engine in order of
+   *  first use: list price under the engine's registry table, or tokens. */
+  engineCosts: EngineCost[]
+  modelEstimated?: boolean
+  /** The part of the cost the chat's agents spent, per engine. */
+  agents?: EngineCost[]
   /** Model id used to estimate the limit (empty when none is known). */
   model: string
   /** Compact metadata is provisional until a real post-boundary usage arrives. */
@@ -179,13 +135,24 @@ export function computeContextStats(
   entries: StatEntry[],
   isLiveSegment: boolean,
   tabModel: string | null | undefined,
-  /** The session's `session:usage`: `autoCompactAt` is the meter's 100%;
-   *  `contextWindowSize` (older servers) is the live model window. */
-  session?: { autoCompactAt?: number | null; contextWindowSize?: number | null } | null,
+  /** The active engine's live snapshot. The threshold is only a policy hint. */
+  session?: { autoCompactAt?: number | null; contextWindowSize?: number | null; contextTokens?: number | null; contextPercent?: number | null; engine?: string; observedAt?: string } | null,
+  /** Price table of an engine (default: the server's registry). */
+  pricingOf: (engine: string) => PricingTable = enginePricing,
+  /** Cost belongs to the whole session; context belongs to the selected segment. */
+  costEntries: StatEntry[] = entries,
+  /** The server's totals over the whole conversation; the page then sums nothing. */
+  conversationCost?: ConversationCostTotals | null,
 ): ContextStats | null {
-  let cumulativeCost = 0
-  let codexCost: number | null = null
-  let codexUnpricedTokens = 0
+  // The page's own sum is only a fallback for a server that does not publish
+  // the conversation's totals (`session:cost`): it covers the loaded pages.
+  const { cost: cumulativeCost, engineCosts, modelEstimated, agents } = conversationCost ?? foldCost(costEntries, pricingOf)
+  const legacy: LegacyUsageState = {}
+  const legacyServices = new Set<string>()
+  for (const entry of costEntries) {
+    const service = legacyServiceUsage(legacy, entry)
+    if (service) legacyServices.add(service)
+  }
   let peakUsage: UsageBlock | null = null
   let peakUsedTokens = -1
   let peakModel: string | null = null
@@ -194,9 +161,15 @@ export function computeContextStats(
   let latestUsedTokens = -1
   let latestModel: string | null = null
   let latestWindow = 0
-  const messageCosts = new Map<string, number>()
   let lastCompact: { postTokens?: number } | null = null
+  let compactTimestamp = Number.NaN
   let switchedSinceUsage = false
+  // An engine's own count of its window (`system/engine_context`), newer than
+  // the latest usage line: what the engine's /context shows and compacts by,
+  // with the window it counts in (0: not named).
+  let latestEngineContext: number | null = null
+  let latestContextWindow = 0
+  let latestContextTimestamp = Number.NaN
 
   for (const e of entries) {
     if ((e.isSidechain || e.subagentId) && e.type !== 'assistant') continue
@@ -204,51 +177,54 @@ export function computeContextStats(
       // A completed compact invalidates previous Current occupancy immediately.
       // Synthetic summaries and hook errors are not newer model usage.
       lastCompact = e.compactMetadata ?? {}
+      compactTimestamp = Date.parse(e.timestamp ?? '')
       latestUsage = null
       latestUsedTokens = -1
+      latestEngineContext = null
+      latestContextWindow = 0
       continue
     }
     if (isLiveSegment && e.type === 'system' && e.subtype === 'engine_switch') {
+      const fromEngine = (e as { fromEngine?: unknown }).fromEngine
+      if (typeof fromEngine === 'string' && fromEngine === e.engine) continue
       // The joining engine has its own window and has not answered yet: the
       // leaving engine's occupancy is not its context. Pending until it does.
       switchedSinceUsage = true
       latestUsage = null
       latestUsedTokens = -1
+      latestEngineContext = null
+      latestContextWindow = 0
       lastCompact = null
       continue
     }
-    // ChatGPT (codex): one `api_usage` line per model response; its item lines
-    // carry no usage (shared/engine-accounting.ts). The plan bills it, so the
-    // price is the API equivalent at OpenAI list prices, never a Claude rate.
-    const codex = isEngineUsageLine(e)
-    if (!codex && e.type !== 'assistant') continue
+    const counted = engineContextFactOf(e)
+    if (counted !== null) {
+      latestContextTimestamp = Date.parse(e.timestamp ?? '')
+      latestEngineContext = counted.tokens
+      latestContextWindow = counted.window ?? 0
+      if (counted.tokens > peakUsedTokens && peakUsage) {
+        peakUsedTokens = counted.tokens
+        if (counted.window) peakWindow = counted.window
+      }
+      continue
+    }
+    const reported = engineCostOf(e)
+    if (reported !== null) {
+      continue
+    }
+    // Other engines: one `api_usage` line per model response; their item lines
+    // carry no usage (shared/engine-accounting.ts). A plan bills them, so the
+    // price is the API equivalent under the engine's registry table.
+    const engineLine = isEngineUsageLine(e)
+    if (!engineLine && e.type !== 'assistant') continue
     const model = e.model ?? e.message?.model
     if (model === '<synthetic>') continue
     const usage = e.usage ?? e.message?.usage
     if (!usage) continue
     const modelId = typeof model === 'string' ? model : null
-    if (codex) {
-      const tokens = {
-        input: usage.input_tokens ?? 0,
-        cacheRead: usage.cache_read_input_tokens ?? 0,
-        cacheWrite: usage.cache_creation_input_tokens ?? 0,
-        output: usage.output_tokens ?? 0,
-      }
-      const usd = openAiRequestCost(modelId, tokens)
-      codexCost = (codexCost ?? 0) + (usd ?? 0)
-      if (usd === null) codexUnpricedTokens += tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output
-    } else {
-      const messageId = e.message?.id
-      const cost = costForUsage(usage, tierForModel(modelId))
-      if (messageId) {
-        const previous = messageCosts.get(messageId) ?? 0
-        cumulativeCost += Math.max(previous, cost) - previous
-        messageCosts.set(messageId, Math.max(previous, cost))
-      } else cumulativeCost += cost
-    }
     // Стоимость включает субагентов, их отдельное окно не меняет главный бар.
-    if (e.isSidechain || e.subagentId) continue
-    const window = codex && typeof e.contextWindow === 'number' ? e.contextWindow : 0
+    if (e.isSidechain || e.subagentId || isServiceUsage(e) || (e.uuid && legacyServices.has(e.uuid))) continue
+    const window = engineLine && typeof e.contextWindow === 'number' ? e.contextWindow : 0
     const used = effectiveInputTokens(usage)
     if (used > peakUsedTokens) {
       peakUsedTokens = used
@@ -258,34 +234,48 @@ export function computeContextStats(
     }
     // Chronological input → last assignment is the newest real turn.
     switchedSinceUsage = false
+    latestEngineContext = null
+    latestContextWindow = 0
+    latestContextTimestamp = Date.parse(e.timestamp ?? '')
     latestUsedTokens = used
     latestUsage = usage
     latestWindow = window
     if (modelId) latestModel = modelId
   }
 
-  if (!peakUsage && !lastCompact) return null
+  const snapshotAfterCompact = !lastCompact || Date.parse(session?.observedAt ?? '') > compactTimestamp
+  // A delayed status line must not replace a newer journal observation, even
+  // when that older snapshot explicitly says the occupancy is unknown.
+  const snapshotAfterUsage = !Number.isFinite(latestContextTimestamp) || Date.parse(session?.observedAt ?? '') >= latestContextTimestamp
+  const hasSnapshot = isLiveSegment && session?.contextTokens !== undefined && !switchedSinceUsage && snapshotAfterCompact && snapshotAfterUsage
+  if (!peakUsage && !lastCompact && !engineCosts.length && !conversationCost && latestEngineContext === null && !hasSnapshot) return null
   const useUsage = isLiveSegment ? (latestUsage ?? peakUsage) : peakUsage
   const useUsedTokens = isLiveSegment && latestUsedTokens >= 0 ? latestUsedTokens : peakUsedTokens
   const useModel = isLiveSegment ? (latestModel ?? peakModel) : peakModel
-  // 100% — точка автосжатия, которую сервер задаёт CLI и сообщает в
-  // session:usage: сжатие к ней и приводит, в любом сегменте. Без неё (старый
-  // сервер) — окно модели из status line, только для текущего сегмента:
-  // архивный мог идти на другой модели.
+  // Archived segments retain their response/model window; a live token
+  // snapshot is authoritative over the journal, which can arrive later.
   const valid = (n: number | null | undefined): number => (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0)
   // codex reports its model's window with each response: exact, not a guess,
   // and it outranks the Claude CLI's auto-compact point and status-line window
   // (a chat switched from Claude still holds those; 25.8K of a 258K codex
   // window is 10%, not 3% of a 900K Claude compact point).
-  const engineLimit = valid(isLiveSegment && latestUsage ? latestWindow : peakWindow)
-  const compactLimit = engineLimit ? 0 : valid(session?.autoCompactAt)
-  const cliLimit = engineLimit || compactLimit ? 0 : isLiveSegment ? valid(session?.contextWindowSize) : 0
+  // An engine's own count names its window too (agy: its status line's).
+  const engineLimit = valid(
+    isLiveSegment
+      ? latestEngineContext !== null && latestContextWindow
+        ? latestContextWindow
+        : latestUsage
+          ? latestWindow
+          : peakWindow
+      : peakWindow,
+  )
+  const cliLimit = isLiveSegment && (hasSnapshot || !engineLimit) ? valid(session?.contextWindowSize) : 0
   // Оценка по имени: у сессии ДВА источника модели, и легаси может застрять в
   // ЛЮБОМ из них (витки хранят opus-4-8 до апгрейда, а таб уже живой opus-5
   // после hot-switch — инцидент «100% при 510K»). Берём максимум окон обоих.
   const tabLimit = tabModel ? contextLimitForModel(tabModel) : 0
   const jsonlLimit = useModel ? contextLimitForModel(useModel) : 0
-  const limit = compactLimit || cliLimit || engineLimit || Math.max(tabLimit, jsonlLimit) || contextLimitForModel(null)
+  const limit = cliLimit || engineLimit || Math.max(tabLimit, jsonlLimit) || contextLimitForModel(null)
   const modelForLimit = engineLimit
     ? (useModel ?? tabModel ?? '')
     : ((tabLimit >= jsonlLimit ? tabModel : useModel) ?? useModel ?? tabModel ?? '')
@@ -300,69 +290,26 @@ export function computeContextStats(
     used = null
     freshness = 'switch'
   }
-  const pct = used === null ? null : Math.min(100, Math.round((used / limit) * 100))
+  // After its usage line, after a compaction or a switch: the engine's own
+  // count is the newest word on the window (agy: 30.7k where usage says 22.5k).
+  if (isLiveSegment && latestEngineContext !== null) {
+    used = latestEngineContext
+    freshness = 'usage'
+  }
+  if (hasSnapshot) {
+    used = contextOccupancy(session.contextTokens, limit) === null ? null : session.contextTokens!
+    freshness = used === null ? 'pending' : 'usage'
+  }
+  const pct = contextOccupancy(used, limit)
   return {
     pct,
     used,
     limit,
-    limitSource: compactLimit ? 'compact' : cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
+    limitSource: cliLimit ? 'cli' : engineLimit ? 'engine' : 'model',
+    autoCompactPercent: isLiveSegment ? contextOccupancy(session?.autoCompactAt, limit) : null,
     cost: cumulativeCost,
-    codexCost,
-    codexUnpricedTokens,
+    engineCosts, ...(modelEstimated ? { modelEstimated } : {}), ...(agents ? { agents } : {}),
     model: modelForLimit,
     freshness,
   }
-}
-
-/** One amount of the cost chip and the agent it belongs to. */
-export interface CostPart {
-  engine: 'claude' | 'codex'
-  text: string
-}
-
-/** The chip's cost amounts, each with its agent (the chip draws the agent's
- *  icon before it: the same icons as the engine-switch dividers), and the
- *  tooltip. The chip text is only the icon and the amount; what an amount
- *  means lives in the tooltip. Claude responses show their API cost; ChatGPT
- *  responses are billed by the ChatGPT plan, so their amount is the
- *  API-equivalent list price, or tokens where no price is published. */
-export function costDisplay(s: Pick<ContextStats, 'cost' | 'codexCost' | 'codexUnpricedTokens'>): {
-  parts: CostPart[]
-  /** The amounts as plain text (tooltips, logs). */
-  text: string
-  tooltip: string
-} {
-  const parts: CostPart[] = []
-  const notes: string[] = []
-  if (s.codexCost === null || s.cost > 0) {
-    parts.push({ engine: 'claude', text: formatCost(s.cost) })
-    notes.push(`Claude ${formatCost(s.cost)}: session cost at Anthropic API prices`)
-  }
-  if (s.codexCost !== null) {
-    const priced = s.codexCost > 0 || s.codexUnpricedTokens === 0
-    if (priced) {
-      parts.push({ engine: 'codex', text: formatCost(s.codexCost) })
-      notes.push(
-        `ChatGPT ${formatCost(s.codexCost)}: billed by the ChatGPT plan; this is the equivalent at OpenAI API ` +
-          `prices (list prices as of ${OPENAI_PRICES_AS_OF})`,
-      )
-    }
-    if (s.codexUnpricedTokens > 0) {
-      const tokens = formatTokenCount(s.codexUnpricedTokens)
-      parts.push({ engine: 'codex', text: `${tokens} tok` })
-      notes.push(`${tokens} ChatGPT tokens of a model without a published API price`)
-    }
-  }
-  const label = { claude: 'Claude', codex: 'ChatGPT' } as const
-  return {
-    parts,
-    text: parts.map((p) => `${label[p.engine]} ${p.text}`).join(' · '),
-    tooltip: notes.join(' · '),
-  }
-}
-
-function formatTokenCount(n: number): string {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K'
-  return String(n)
 }

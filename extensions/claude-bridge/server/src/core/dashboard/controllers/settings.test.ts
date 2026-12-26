@@ -34,6 +34,16 @@ vi.mock('../../config/settings', () => ({
   saveCaCert: store.saveCaCert,
   getEditableSettings: () => ({ ...store.values }),
   getProxySettings: () => ({ ...store.values }),
+  getSetting: (key: string) => store.values[key] ?? '',
+}))
+// Parsing is ca-certificate.test.ts's subject; here only its verdict matters.
+const info = { subject: 'Corp Root', issuer: 'Corp Root', validFrom: 'a', validTo: 'b', fingerprint: 'f' }
+vi.mock('../../config/ca-certificate', () => ({
+  caCertificates: (content: Buffer | string) => {
+    const text = String(content)
+    if (text.includes('site')) throw new Error('"chatgpt.com" is a site certificate, not a CA.')
+    return { pem: text, certificates: [info] }
+  },
 }))
 vi.mock('../authz', () => ({ denyApiToken: () => null }))
 
@@ -53,6 +63,32 @@ const put = (body: unknown) =>
   })
 
 describe('proxy settings routes', () => {
+  it('stores a normalized mirror and permits clearing it', async () => {
+    const saved = await put({ githubReleasesMirror: '  https://MIRROR.example/github  ' })
+    expect(await saved.json()).toMatchObject({ githubReleasesMirror: 'https://mirror.example/github/' })
+    expect(await (await put({ githubReleasesMirror: '' })).json()).toMatchObject({ githubReleasesMirror: null })
+  })
+
+  it.each([
+    false,
+    42,
+    'http://mirror.example',
+    'https://user:pass' + '@mirror.example',
+    'https://mirror.example?token=private',
+    'https://mirror.example/#x',
+    'https://mirror.example/%2e%2e',
+    'https://mirror.example/a/../b',
+    'https://mirror.example/a\\b',
+    'https://mirror.example:99999',
+    'https://mirror.example/' + 'a'.repeat(2050),
+  ])('rejects unsafe mirror input before writing any setting', async (githubReleasesMirror) => {
+    store.setSetting.mockClear()
+    const result = await put({ githubReleasesMirror, logLevel: 'info' })
+    expect(result.status).toBe(400)
+    expect(await result.text()).not.toContain('private')
+    expect(store.setSetting).not.toHaveBeenCalled()
+  })
+
   it('persists the request-history limit edited in Configuration', async () => {
     const res = await put({ maxRequests: 2500 })
     expect(res.status).toBe(200)
@@ -80,6 +116,28 @@ describe('proxy settings routes', () => {
     const form = new FormData()
     form.append('cert', new File(['-----BEGIN CERTIFICATE-----'], 'corp.pem'))
     const res = await app().request('/api/dashboard/proxy-settings/cert', { method: 'POST', body: form })
-    expect(await res.json()).toMatchObject({ path: '/data/certs/corp.pem', caCert: '/data/certs/corp.pem' })
+    expect(await res.json()).toMatchObject({
+      path: '/data/certs/corp.pem',
+      caCert: '/data/certs/corp.pem',
+      certificates: [info],
+    })
+  })
+
+  it('stores pasted certificate text', async () => {
+    const form = new FormData()
+    form.append('pem', '-----BEGIN CERTIFICATE-----')
+    const res = await app().request('/api/dashboard/proxy-settings/cert', { method: 'POST', body: form })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ path: '/data/certs/pasted-ca.pem', certificates: [info] })
+  })
+
+  it('refuses a site certificate with the reason and keeps the stored CA', async () => {
+    store.saveCaCert.mockClear()
+    const form = new FormData()
+    form.append('pem', 'site certificate')
+    const res = await app().request('/api/dashboard/proxy-settings/cert', { method: 'POST', body: form })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: '"chatgpt.com" is a site certificate, not a CA.' })
+    expect(store.saveCaCert).not.toHaveBeenCalled()
   })
 })

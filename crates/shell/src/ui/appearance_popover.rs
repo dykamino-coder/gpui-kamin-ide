@@ -1,9 +1,7 @@
 //! Поповер оформления: темы и наборы иконок.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
-use crate::colors::{rgba, tint};
-use crate::host::events::CzEvent;
+use crate::colors::rgba;
+use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -22,6 +20,7 @@ pub fn appearance_popover(
     icon_themes: &[(String, String, String)],
     icon_active: Option<&str>,
     vw: f32,
+    vh: f32,
     window: &mut gpui::Window,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -44,66 +43,7 @@ pub fn appearance_popover(
                 on: bool,
                 ev: Option<ShellEvent>,
                 tx: Sender<ShellEvent>| {
-        let hover_bg = tint(rgba(p.text_primary), 0.10);
-        let mut row = div()
-            .id(id)
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_2))
-            .px(px(m::SPACE_3))
-            .py(px(m::SPACE_2))
-            .rounded(px(m::RADIUS_SM))
-            .text_size(px(m::FS_SM))
-            .text_color(rgba(p.text_primary))
-            .child(
-                div()
-                    .w(px(16.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        crate::ui::icon::fa(glyph, 12.0)
-                            .text_color(rgba(p.text_primary))
-                            .into_any_element(),
-                    ),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .whitespace_nowrap()
-                    .child(label),
-            );
-        // .picked: постоянный accent-фон 16% (hover его не перебивает)
-        if on {
-            row = row.bg(tint(rgba(p.accent_primary), 0.16));
-        }
-        if let Some(ev) = ev {
-            row = row
-                .cursor_pointer()
-                .when(!on, |r| r.hover(move |s| s.bg(hover_bg)))
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _ = tx.try_send(ev.clone());
-                });
-        }
-        // Галка всегда в вёрстке (visibility) — ширина колонок стабильна
-        row = row.child(
-            div()
-                .w(px(12.0))
-                .flex_shrink_0()
-                .flex()
-                .justify_center()
-                .child(
-                    // .itemTick — fa-check (не codicon), ревью ц.1
-                    crate::ui::icon::fa("\u{f00c}", 10.0)
-                        .text_color(rgba(p.accent_primary))
-                        .when(!on, |c| c.invisible()),
-                ),
-        );
-        row.into_any_element()
+        crate::ui::appearance_item::item(id, glyph, label, on, ev, tx, p)
     };
     let column = |title: &'static str, rows: Vec<AnyElement>, w: f32| {
         div()
@@ -222,7 +162,7 @@ pub fn appearance_popover(
         .collect();
     // `grid-template-columns: repeat(3, minmax(140px, 1fr))` — равные треки:
     // ширину задаёт самая длинная подпись ЛЮБОЙ из колонок, а не своя
-    // (ревью ц.15: колонки расходились на десятки px)
+    // (колонки расходились на десятки px)
     let col = col_w(&dark_labels, window)
         .max(col_w(&light_labels, window))
         .max(col_w(&icon_labels, window));
@@ -243,6 +183,7 @@ pub fn appearance_popover(
         builtin_active,
         theme_choice,
         vw,
+        vh,
         column,
         tx,
         p,

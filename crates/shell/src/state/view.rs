@@ -3,19 +3,14 @@
 //! Сама сборка разложена по соседям — `state::frame` (пролог кадра),
 //! `state::metrics` (размеры), `state::columns` (колонки и тело),
 //! `state::handlers` (действия и мышь). Здесь остался только порядок
-//! (`plan/100-refactor-250.md`).
 
 use crate::colors::rgba;
-use crate::host::events::EdEvent;
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::state::consts::UI_FONT;
+use crate::state::consts::ui_font;
 use crate::state::model::RootView;
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, Context, Font, FontFeatures, FontStyle, FontWeight, IntoElement, Render, Window,
-    div,
-};
-use std::sync::Arc;
+use gpui::{AnyElement, Context, IntoElement, Render, Window, div};
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -23,7 +18,6 @@ impl Render for RootView {
         #[cfg(all(debug_assertions, windows))]
         crate::native_acceptance::device::observe(window);
         let _draw_started = std::time::Instant::now();
-
         let _ctx_started = std::time::Instant::now();
         let crate::state::frame_ctx::FrameCtx {
             p,
@@ -91,13 +85,13 @@ impl Render for RootView {
         let root = div()
             .relative()
             .track_focus(&self.focus_handle)
-            .key_context("Root")
+            .key_context(self.keys_go_to())
             // `window.addEventListener("scroll", …, true)` оригинала
             // (`FileContextMenu.tsx:50,53`): ЛЮБОЕ прокручивание закрывает
             // файловое контекст-меню. `on_scroll_wheel` тут не годится — он
             // работает в bubble-фазе и только когда никакой вложенный
             // скроллер колесо не забрал; регистрируем оконный слушатель
-            // капчур-фазы через канвас (ревью ц.23)
+            // капчур-фазы через канвас
             // Ховер-пилюля группы иногда залипала: если `mouseleave` не
             // пришёл (строка перерисовалась, курсор ушёл рывком), она висела
             // вечно. Любое НАЖАТИЕ в окне её снимает — как в оригинале, где
@@ -196,31 +190,17 @@ impl Render for RootView {
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.
             .capture_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, _, cx| {
-                if !(this.sov.quickopen_open || this.sov.fif_open || this.sov.ws_open) {
-                    return;
+                if this.picker_key(&ev.keystroke, cx) {
+                    cx.stop_propagation();
+                    cx.notify();
                 }
-                let delta = match ev.keystroke.key.as_str() {
-                    "down" => 1,
-                    "up" => -1,
-                    _ => return,
-                };
-                cx.stop_propagation();
-                this.move_overlay_active(delta);
-                cx.notify();
             }))
             .map(|root| self.bind_actions(root, cx))
             .map(|root| self.bind_mouse(root, window, cx))
             .flex()
             .flex_col()
             .size_full()
-            .font(Font {
-                family: UI_FONT.into(),
-                features: FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
-                fallbacks: None,
-                weight: FontWeight::NORMAL,
-                style: FontStyle::Normal,
-                stretch: gpui::FontStretch::Normal,
-            })
+            .font(ui_font())
             .text_color(rgba(p.text_primary))
             // Браузерный `line-height: normal` для Bricolage = 1.169 (замер в
             // оригинале: 13px → 15.2px строка). gpui по умолчанию 1.618 —
@@ -248,7 +228,7 @@ impl Render for RootView {
             ))
             .child(crate::ui::status_bar::status_bar(
                 self.status_counts,
-                self.update_available.clone(),
+                self.update_available.as_ref().map(|u| u.version.clone()),
                 self.update_progress,
                 self.status_items.values().cloned().collect(),
                 !self.ed.editor_tabs.is_empty(),
@@ -263,7 +243,7 @@ impl Render for RootView {
             ))
             // Скрим под инпутными оверлеями затемняет фон только в main.
             .map(|root| self.with_main_overlays(root, p))
-            // Ф6: весь стек оверлеев (тултипы/меню/пикеры/модалки) — слоем
+            // Весь стек оверлеев (тултипы/меню/пикеры/модалки) — слоем
             // ЭТОГО окна, второго окна больше нет.
             .child(self.overlay_stack(window, cx));
         crate::web::draw_took(_draw_started.elapsed().as_micros() as u32);

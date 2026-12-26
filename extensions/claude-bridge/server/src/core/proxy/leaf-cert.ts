@@ -5,11 +5,13 @@
 // rejects such leaves with ECONNRESET on the client handshake.
 // ============================================================================
 
-import * as x509 from "@peculiar/x509"
-import * as asn1X509 from "@peculiar/asn1-x509"
-import { AsnConvert } from "@peculiar/asn1-schema"
-import { webcrypto } from "node:crypto"
-import type { BridgeCa } from "./ca-store"
+// @peculiar/x509 needs the Reflect metadata polyfill before it loads (tsyringe).
+import 'reflect-metadata'
+import * as x509 from '@peculiar/x509'
+import * as asn1X509 from '@peculiar/asn1-x509'
+import { AsnConvert } from '@peculiar/asn1-schema'
+import { webcrypto } from 'node:crypto'
+import type { BridgeCa } from './ca-store'
 
 interface LeafCert {
   certPem: string
@@ -22,10 +24,10 @@ const CERT_TTL_MS = 30 * 24 * 60 * 60 * 1000 // 30 days
 const cache = new Map<string, LeafCert>()
 
 const KEY_ALGO: RsaHashedKeyGenParams = {
-  name: "RSASSA-PKCS1-v1_5",
+  name: 'RSASSA-PKCS1-v1_5',
   modulusLength: 2048,
   publicExponent: new Uint8Array([1, 0, 1]),
-  hash: "SHA-256",
+  hash: 'SHA-256',
 }
 
 // One leaf keypair shared across all hosts — saves ~150ms per first-touch.
@@ -33,7 +35,7 @@ const KEY_ALGO: RsaHashedKeyGenParams = {
 let leafKeyPairPromise: Promise<CryptoKeyPair> | null = null
 async function getLeafKeyPair(): Promise<CryptoKeyPair> {
   if (!leafKeyPairPromise) {
-    leafKeyPairPromise = webcrypto.subtle.generateKey(KEY_ALGO, true, ["sign", "verify"]) as Promise<CryptoKeyPair>
+    leafKeyPairPromise = webcrypto.subtle.generateKey(KEY_ALGO, true, ['sign', 'verify']) as Promise<CryptoKeyPair>
   }
   return leafKeyPairPromise
 }
@@ -46,33 +48,29 @@ async function loadCAOnce(ca: BridgeCa): Promise<{ cert: x509.X509Certificate; s
   const caCert = new x509.X509Certificate(ca.certPem)
   // Import PKCS#8 private key from PEM
   const keyB64 = ca.keyPem
-    .replace(/-----BEGIN [^-]+-----/g, "")
-    .replace(/-----END [^-]+-----/g, "")
-    .replace(/\s+/g, "")
-  const keyDer = Buffer.from(keyB64, "base64")
-  const signingKey = await webcrypto.subtle.importKey(
-    "pkcs8",
-    keyDer,
-    KEY_ALGO,
-    false,
-    ["sign"],
-  )
+    .replace(/-----BEGIN [^-]+-----/g, '')
+    .replace(/-----END [^-]+-----/g, '')
+    .replace(/\s+/g, '')
+  const keyDer = Buffer.from(keyB64, 'base64')
+  const signingKey = await webcrypto.subtle.importKey('pkcs8', keyDer, KEY_ALGO, false, ['sign'])
   caState = { cert: caCert, signingKey }
   return caState
 }
 
 function pemFromArrayBuffer(buf: ArrayBuffer, label: string): string {
-  const b64 = Buffer.from(buf).toString("base64")
+  const b64 = Buffer.from(buf).toString('base64')
   const lines: string[] = []
   for (let i = 0; i < b64.length; i += 64) lines.push(b64.slice(i, i + 64))
-  return `-----BEGIN ${label}-----\n${lines.join("\n")}\n-----END ${label}-----\n`
+  return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`
 }
 
 function generateSerial(): string {
   const buf = new Uint8Array(20)
   webcrypto.getRandomValues(buf)
   buf[0] = buf[0]! & 0x7f // ensure positive
-  return Array.from(buf).map((b) => b.toString(16).padStart(2, "0")).join("")
+  return Array.from(buf)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
 }
 
 const inflight = new Map<string, Promise<{ certPem: string; keyPem: string }>>()
@@ -89,10 +87,7 @@ export async function mintLeafCert(host: string, ca: BridgeCa): Promise<{ certPe
       const { cert: caCert, signingKey: caKey } = await loadCAOnce(ca)
       const leafKp = await getLeafKeyPair()
 
-      const subjectDN = new x509.Name([
-        { CN: [host] },
-        { O: ["open-claude-bridge MITM"] },
-      ]).toString()
+      const subjectDN = new x509.Name([{ CN: [host] }, { O: ['open-claude-bridge MITM'] }]).toString()
       const issuerDN = caCert.subject
 
       const notBefore = new Date(Date.now() - 24 * 60 * 60 * 1000)
@@ -100,25 +95,14 @@ export async function mintLeafCert(host: string, ca: BridgeCa): Promise<{ certPe
 
       const extensions: x509.Extension[] = []
       extensions.push(new x509.BasicConstraintsExtension(false, undefined, true))
-      extensions.push(new x509.KeyUsagesExtension(
-        x509.KeyUsageFlags.digitalSignature | x509.KeyUsageFlags.keyEncipherment,
-        true,
-      ))
-      extensions.push(new x509.ExtendedKeyUsageExtension(
-        [asn1X509.id_kp_serverAuth, asn1X509.id_kp_clientAuth],
-        false,
-      ))
-      extensions.push(new x509.SubjectAlternativeNameExtension(
-        [{ type: "dns", value: host }],
-        false,
-      ))
-      const policyInfo = new asn1X509.PolicyInformation({ policyIdentifier: "2.23.140.1.2.1" })
+      extensions.push(
+        new x509.KeyUsagesExtension(x509.KeyUsageFlags.digitalSignature | x509.KeyUsageFlags.keyEncipherment, true),
+      )
+      extensions.push(new x509.ExtendedKeyUsageExtension([asn1X509.id_kp_serverAuth, asn1X509.id_kp_clientAuth], false))
+      extensions.push(new x509.SubjectAlternativeNameExtension([{ type: 'dns', value: host }], false))
+      const policyInfo = new asn1X509.PolicyInformation({ policyIdentifier: '2.23.140.1.2.1' })
       const policies = new asn1X509.CertificatePolicies([policyInfo])
-      extensions.push(new x509.Extension(
-        asn1X509.id_ce_certificatePolicies,
-        false,
-        AsnConvert.serialize(policies),
-      ))
+      extensions.push(new x509.Extension(asn1X509.id_ce_certificatePolicies, false, AsnConvert.serialize(policies)))
       extensions.push(await x509.AuthorityKeyIdentifierExtension.create(caCert, false))
 
       const cert = await x509.X509CertificateGenerator.create({
@@ -133,9 +117,9 @@ export async function mintLeafCert(host: string, ca: BridgeCa): Promise<{ certPe
         extensions,
       })
 
-      const certPem = cert.toString("pem")
-      const keyDer = await webcrypto.subtle.exportKey("pkcs8", leafKp.privateKey)
-      const keyPem = pemFromArrayBuffer(keyDer, "PRIVATE KEY")
+      const certPem = cert.toString('pem')
+      const keyDer = await webcrypto.subtle.exportKey('pkcs8', leafKp.privateKey)
+      const keyPem = pemFromArrayBuffer(keyDer, 'PRIVATE KEY')
 
       const result = { certPem, keyPem }
       cache.set(host, { certPem, keyPem, expiresAt: Date.now() + CERT_TTL_MS })

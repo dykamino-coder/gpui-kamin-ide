@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../types/jsonl'
-import {
-  analyzeTurns,
-  loopSignal,
-  ProjectTurnHistory,
-  type CompletedTurn,
-  type TurnObservation,
-} from './loop-observation'
+import { analyzeTurns, loopSignal, type TurnObservation } from './loop-observation'
 
 const epoch = 1_700_000_000_000
 const timestamp = (ms = 0) => new Date(epoch + ms).toISOString()
@@ -35,7 +29,6 @@ const end = (durationMs = 10_000, ms = durationMs): JsonlEntryData => ({
   timestamp: timestamp(ms),
   durationMs,
 })
-const base = { durationMs: 10_000, toolCalls: 2, samples: 5 }
 const current = (extra: Partial<TurnObservation> = {}): TurnObservation => ({
   key: 'u',
   startedAt: epoch,
@@ -46,6 +39,36 @@ const current = (extra: Partial<TurnObservation> = {}): TurnObservation => ({
 })
 
 describe('passive turn observations', () => {
+  it('never inspects earlier turns past the last prompt or a terminal event', () => {
+    const old = call('old')
+    Object.defineProperty(old, 'message', {
+      get() {
+        throw new Error('read a completed turn')
+      },
+    })
+    for (const boundary of [
+      end(),
+      { ...prompt(), interruptedByUser: true },
+      { ...prompt(), skippedByUser: true },
+      { ...end(), subtype: 'compact_boundary' },
+      { ...call('stop'), message: { stop_reason: 'end_turn' } },
+      { ...prompt(), timestamp: 'invalid' },
+    ]) {
+      expect(analyzeTurns([old, boundary as JsonlEntryData, call('orphan')]).current).toBeNull()
+    }
+    expect(analyzeTurns([old, prompt(), call('new')]).current).toEqual(current({ toolCalls: 1, repeatedCalls: 1 }))
+  })
+
+  it('ignores end markers off the main chain while scanning backwards', () => {
+    const ignored = [
+      { ...end(), isSidechain: true },
+      { ...end(), subagentId: 'child' },
+      { ...end(), __streaming: true },
+    ]
+    const rows = [prompt(), call('1'), ...ignored, call('2')]
+    expect(analyzeTurns(rows).current).toEqual(current({ toolCalls: 2, repeatedCalls: 2 }))
+  })
+
   it('compares canonical arguments while deduplicating repeated tool IDs', () => {
     const a = call('1', { path: 'a', options: { b: 2, a: 1 } })
     const b = call('2', { options: { a: 1, b: 2 }, path: 'a' })
@@ -58,7 +81,7 @@ describe('passive turn observations', () => {
       call('4', { options: { b: 2, a: 1 }, path: 'a' }),
     ])
     expect(analysis.current).toMatchObject({ toolCalls: 4, repeatedCalls: 4 })
-    expect(loopSignal(analysis.current, null, epoch + 2000, true)).toBe('repeated-calls')
+    expect(loopSignal(analysis.current, epoch + 2000, true)).toBe('repeated-calls')
   })
   it('resets an identical-call streak when the arguments or tool change', () => {
     const analysis = analyzeTurns([
@@ -69,13 +92,13 @@ describe('passive turn observations', () => {
       call('4', { path: 'b' }, 'Write'),
     ])
     expect(analysis.current?.repeatedCalls).toBe(1)
-    expect(loopSignal(analysis.current, null, epoch + 2000, true)).toBeNull()
+    expect(loopSignal(analysis.current, epoch + 2000, true)).toBeNull()
   })
   it('recognizes repeated errors once per result and resets on success', () => {
     const entries = [prompt(), call('1'), result('1'), result('1'), call('2'), result('2'), call('3'), result('3')]
     const analysis = analyzeTurns(entries)
     expect(analysis.current?.repeatedErrors).toBe(3)
-    expect(loopSignal(analysis.current, null, epoch + 3000, true)).toBe('repeated-errors')
+    expect(loopSignal(analysis.current, epoch + 3000, true)).toBe('repeated-errors')
     expect(analyzeTurns([...entries, call('4'), result('4', false)]).current?.repeatedErrors).toBe(0)
   })
   it('does not compare unrelated tools or different errors', () => {
@@ -101,7 +124,6 @@ describe('passive turn observations', () => {
       result('real'),
     ]
     expect(analyzeTurns(entries).current).toMatchObject({ key: 'u', toolCalls: 1 })
-    expect(analyzeTurns(entries).completed).toEqual([])
   })
   it('never conflates oversized, cyclic or excessively deep inputs', () => {
     const cycle: Record<string, unknown> = {}
@@ -109,7 +131,7 @@ describe('passive turn observations', () => {
     for (const input of [{ text: 'x'.repeat(10000) }, cycle, Array(129).fill(1)]) {
       const analysis = analyzeTurns([prompt(), ...Array.from({ length: 5 }, (_, i) => call(`${i}`, input))])
       expect(analysis.current?.repeatedCalls).toBe(1)
-      expect(loopSignal(analysis.current, null, epoch + 1000, true)).toBeNull()
+      expect(loopSignal(analysis.current, epoch + 1000, true)).toBeNull()
     }
   })
   it('never treats trimmed display-only errors as identical complete results', () => {
@@ -139,9 +161,9 @@ describe('passive turn observations', () => {
       ...prompt('abort', 2000),
       message: { role: 'user', content: '[Request interrupted by user for tool use]' },
     }
-    expect(analyzeTurns([prompt(), call('1'), marker, end()])).toEqual({ completed: [], current: null })
+    expect(analyzeTurns([prompt(), call('1'), marker, end()])).toEqual({ current: null })
   })
-  it('learns CLI turn_duration and end_turn completion without counting tool results as prompts', () => {
+  it('clears the observed turn at CLI turn_duration and end_turn', () => {
     const analysis = analyzeTurns([
       prompt('one'),
       call('1'),
@@ -155,16 +177,13 @@ describe('passive turn observations', () => {
       },
     ])
     expect(analysis.current).toBeNull()
-    expect(analysis.completed.map((t) => [t.key, t.durationMs, t.toolCalls])).toEqual([
-      ['one', 10000, 1],
-      ['two', 5000, 0],
-    ])
+    expect(analyzeTurns([prompt(), call('one'), end()]).current).toBeNull()
   })
-  it.each(['interruptedByUser', 'skippedByUser'] as const)('excludes %s turns from the baseline', (flag) => {
+  it.each(['interruptedByUser', 'skippedByUser'] as const)('excludes %s turns from detection', (flag) => {
     const analysis = analyzeTurns([prompt(), call('1'), { type: 'user', [flag]: true }, end()])
-    expect(analysis).toEqual({ completed: [], current: null })
+    expect(analysis).toEqual({ current: null })
   })
-  it('drops incomplete and compacted turns without learning their duration', () => {
+  it('drops incomplete and compacted turns before further calls', () => {
     const analysis = analyzeTurns([
       prompt(),
       call('1'),
@@ -172,7 +191,14 @@ describe('passive turn observations', () => {
       { type: 'system', subtype: 'compact_boundary' },
       end(),
     ])
-    expect(analysis).toEqual({ completed: [], current: null })
+    expect(analysis).toEqual({ current: null })
+  })
+  it('reads only the last turn: a new row does not rescan the arguments of the earlier ones', () => {
+    let reads = 0
+    const old = (id: string) => call(id, { get path() { reads++; return 'a' } })
+    const analysis = analyzeTurns([prompt('one'), old('1'), result('1'), old('2'), prompt('two', 20000), call('3')])
+    expect(analysis.current).toMatchObject({ key: 'two', toolCalls: 1, repeatedCalls: 1 })
+    expect(reads).toBe(0)
   })
   it('requires a valid timestamp and stable user identity for live detection', () => {
     expect(analyzeTurns([{ ...prompt(), timestamp: 'invalid' }, call('1')]).current).toBeNull()
@@ -180,46 +206,12 @@ describe('passive turn observations', () => {
   })
 })
 
-describe('project baseline and notification decision', () => {
-  const turns = (n: number): CompletedTurn[] =>
-    Array.from({ length: n }, (_, i) => ({
-      key: `t${i}`,
-      endedAt: epoch + i * 10000,
-      durationMs: 10000,
-      toolCalls: 2,
-    }))
-  it('requires five completed samples, deduplicates replay and separates projects/conversations', () => {
-    const history = new ProjectTurnHistory()
-    expect(history.observe('server/project-a', 'conversation', turns(4))).toBeNull()
-    expect(history.observe('server/project-a', 'conversation', turns(5))).toEqual(base)
-    expect(history.observe('server/project-a', 'conversation', turns(5))).toEqual(base)
-    expect(history.observe('server/project-b', 'conversation', turns(4))).toBeNull()
-    expect(history.observe('server/project-a', 'another-conversation', turns(5))?.samples).toBe(10)
-  })
-  it('uses the median of the latest forty turns, so one long turn does not set the norm', () => {
-    const history = new ProjectTurnHistory()
-    const values = turns(45)
-    values[44].durationMs = 10_000_000
-    expect(history.observe('p', 'c', values)).toEqual({ ...base, samples: 40 })
-  })
-  it('bounds project history to thirty-two recently observed projects', () => {
-    const history = new ProjectTurnHistory()
-    for (let i = 0; i < 33; i++) history.observe(`p${i}`, 'c', turns(5))
-    expect(history.observe('p0', 'c', [])).toBeNull()
-    expect(history.observe('p32', 'c', [])).toEqual(base)
-  })
-  it('signals strictly above 2.5× the project norm, including turns without tools', () => {
-    expect(loopSignal(current(), base, epoch + 25000, true)).toBeNull()
-    expect(loopSignal(current(), base, epoch + 25001, true)).toBe('long-turn')
-    expect(loopSignal(current({ toolCalls: 5 }), base, epoch + 1000, true)).toBeNull()
-    expect(loopSignal(current({ toolCalls: 6 }), base, epoch + 1000, true)).toBe('many-calls')
-  })
-  it('requires live working state and never alerts on completed/historical turns', () => {
-    expect(loopSignal(current({ repeatedCalls: 10 }), base, epoch + 100000, false)).toBeNull()
-    expect(loopSignal(null, base, epoch + 100000, true)).toBeNull()
-    expect(loopSignal(current({ repeatedCalls: 10 }), base, epoch - 1, true)).toBeNull()
-    expect(loopSignal(current(), null, epoch + 100000, true)).toBeNull()
-    expect(loopSignal(current(), { ...base, samples: 4 }, epoch + 100000, true)).toBeNull()
+describe('notification decision', () => {
+  it('ignores elapsed time and volume without repeated calls', () => {
+    expect(loopSignal(current({ toolCalls: 500 }), epoch + 100000, true)).toBeNull()
+    expect(loopSignal(current({ repeatedCalls: 10 }), epoch + 100000, false)).toBeNull()
+    expect(loopSignal(null, epoch + 100000, true)).toBeNull()
+    expect(loopSignal(current({ repeatedCalls: 10 }), epoch - 1, true)).toBeNull()
   })
   it('does not mutate any incoming JSONL or tool definition', () => {
     const entries = [prompt(), call('1'), result('1'), end()]

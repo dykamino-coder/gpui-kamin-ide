@@ -3,10 +3,12 @@ import { FILE_INVOKES, filePath, invokeFile } from './file-operations.js'
 import { FILE_SENDS } from './file-watches.js'
 import { FileViews } from './file-views.js'
 import type { ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
-import { readFilePanelState } from '../../webview/shared/file-panel-state.js'
+import { readFilePanelState } from '@kamin/bridge-contracts/file-panel-state'
+import { invokeFailure, invokeResult, readWorkspaceSync, type InvokeReplyFrame } from '@kamin/bridge-contracts/workspace-protocol'
 
 export interface WorkspaceFilesOptions {
   root?: string
+  onMutation?(path: string): void
   /** Forward asynchronous watch errors to the host's shared logger/UI. */
   onWatchError(error: Error): void
 }
@@ -14,11 +16,13 @@ export interface WorkspaceFilesOptions {
 /** Container environment services for the existing file panel, not agent tools. */
 export class WorkspaceFiles implements WorkspaceBackend {
   private root: string
+  private onMutation: WorkspaceFilesOptions['onMutation']
   private views = new Set<HostAttachment>()
   private disposed = false
   private fileViews: FileViews
 
   constructor(private backend: WorkspaceBackend, options: WorkspaceFilesOptions) {
+    this.onMutation = options.onMutation
     this.root = resolve(options.root ?? '/workspace')
     this.fileViews = new FileViews(error => options.onWatchError(error))
   }
@@ -33,14 +37,13 @@ export class WorkspaceFiles implements WorkspaceBackend {
         if (disposed) throw new Error('File view disposed')
         if (frame.kind === 'send' && frame.channel === 'workspace:sync') {
           if (!logical) {
-            const identity = frame.args[0] as { fileViewId?: unknown } | undefined
-            logical = this.fileViews.attach(view, identity?.fileViewId)
+            logical = this.fileViews.attach(view, readWorkspaceSync(frame.args).fileViewId)
           }
           await child.receive(frame)
           if (!disposed) {
             await view.postMessage({ kind: 'event', channel: 'workspace:files-state',
               args: [{ id: logical.id, ...logical.watches.paths(), panel: logical.panel }] })
-            await logical.watches.snapshot({ postMessage: frame => disposed ? Promise.resolve(false) : view.postMessage(frame) })
+            if (!disposed) await logical.watches.snapshot(view)
           }
         } else if (frame.kind === 'send' && frame.channel === 'workspace:file-panel') {
           if (frame.args.length !== 1) throw new Error('Expected one FilePanel state')
@@ -48,10 +51,10 @@ export class WorkspaceFiles implements WorkspaceBackend {
           if (!logical) logical = this.fileViews.attach(view, frame.fileViewId)
           logical.panel = panel
         } else if (frame.kind === 'invoke' && (FILE_INVOKES as readonly string[]).includes(frame.channel)) {
-          let reply: Record<string, unknown>
-          try { reply = { ok: true, result: await invokeFile(this.root, frame.channel, frame.args) } }
-          catch (error) { reply = { ok: false, error: error instanceof Error ? error.message : String(error) } }
-          if (!disposed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ...reply })
+          let reply: InvokeReplyFrame
+          try { reply = invokeResult(frame, await invokeFile(this.root, frame.channel, frame.args, this.onMutation)) }
+          catch (error) { reply = invokeFailure(frame, error, String(error)) }
+          if (!disposed) await view.postMessage(reply)
         } else if (frame.kind === 'send' && (FILE_SENDS as readonly string[]).includes(frame.channel)) {
           if (frame.args.length !== 1) throw new Error('Expected one file watch path')
           if (!logical) logical = this.fileViews.attach(view, frame.fileViewId)
@@ -62,7 +65,7 @@ export class WorkspaceFiles implements WorkspaceBackend {
         if (disposed) return
         disposed = true
         this.views.delete(attachment)
-        logical?.sockets.delete(view)
+        if (logical) this.fileViews.detach(logical, view)
         child.dispose()
       },
     }

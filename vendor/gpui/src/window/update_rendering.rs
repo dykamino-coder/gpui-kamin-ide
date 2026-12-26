@@ -160,6 +160,9 @@ impl Window {
     /// engine, depth first, relative to the layout root: two passes placed a
     /// subtree the same if they give equal lists.
     pub fn subtree_layout_bounds(&mut self, root: crate::LayoutId) -> Vec<crate::Bounds<crate::Pixels>> {
+        if let Some(index) = root.stub_index() {
+            return self.solved_subtree_bounds(index);
+        }
         let scale = self.scale_factor();
         self.layout_engine
             .as_mut()

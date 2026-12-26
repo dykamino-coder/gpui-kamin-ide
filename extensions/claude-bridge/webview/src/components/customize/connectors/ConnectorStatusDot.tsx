@@ -1,7 +1,7 @@
 import type { JSX } from 'preact'
 import styles from './ConnectorStatusDot.module.css'
 
-type Status = 'connected' | 'disconnected' | 'error' | 'testing' | 'connecting'
+type Status = 'onDemand' | 'connected' | 'disconnected' | 'error' | 'testing' | 'connecting'
 
 interface Props {
   status: Status

@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './ConnectorActions.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   serverId: string
@@ -33,19 +34,17 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
       // Unimplemented host channel resolves null — guard `result?.ok` so a
       // stuck "Authorizing…" button (TypeError on null.ok) can't happen; the
       // finally always re-enables it.
-      const result = await bridge.oauthConnectMcpServer(serverId)
+      const result = await ownErrors(bridge).oauthConnectMcpServer(serverId)
       if (result?.ok) {
-        showToast({ type: 'success', title: serverName, message: 'OAuth authorization complete' })
         setAuthLabel('Re-auth')
         onStatusChange('connected', 'authorized — reconnecting', serverId)
       } else {
         const msg = result?.error || 'External MCP management is not available yet'
-        showToast({ type: 'error', title: serverName, message: msg })
         setAuthLabel('Retry OAuth')
         onStatusChange('error', `oauth error — ${msg}`, serverId)
       }
     } catch (err) {
-      showToast({ type: 'error', title: serverName, message: err instanceof Error ? err.message : String(err) })
+      onStatusChange('error', `authorization failed — ${errorText(err)}`, serverId)
       setAuthLabel('Retry OAuth')
     } finally {
       setAuthDisabled(false)
@@ -57,17 +56,12 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
     setTestDisabled(true)
     onStatusChange('testing', 'testing...', serverId)
     try {
-      const result = await bridge.testMcpServer(serverId)
+      const result = await ownErrors(bridge).testMcpServer(serverId)
       const ok = !!result?.ok
-      showToast({
-        type: ok ? 'success' : 'error',
-        title: serverName,
-        message: ok ? `Connected — ${result.tools.length} tools` : (result?.error || 'External MCP management is not available yet'),
-      })
-      onStatusChange(ok ? 'connected' : 'error', ok ? `connected — ${result.tools.length} tools` : `error — ${result?.error || 'failed'}`, serverId)
+      onStatusChange(ok ? 'connected' : 'error', ok ? `connected — ${result.tools.length} tool${result.tools.length === 1 ? "" : "s"}` : `error — ${result?.error || 'failed'}`, serverId)
       setTestLabel(ok ? 'OK' : 'Fail')
     } catch (err) {
-      showToast({ type: 'error', title: serverName, message: err instanceof Error ? err.message : String(err) })
+      onStatusChange('error', `test failed — ${errorText(err)}`, serverId)
       setTestLabel('Fail')
     } finally {
       setTestDisabled(false)
@@ -76,8 +70,12 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
   }
 
   async function handleRemove(): Promise<void> {
-    try { await bridge.removeMcpServer(serverId) } catch { /* honest no-op if unimplemented */ }
-    onRemoved()
+    try {
+      await ownErrors(bridge).removeMcpServer(serverId)
+      onRemoved()
+    } catch (err) {
+      showToast({ type: 'error', title: serverName, message: errorText(err) })
+    }
   }
 
   return (
@@ -100,7 +98,7 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
           {authLabel}
         </button>
       )}
-      {(!autoDiscovered || sourceType === 'claude-config') && (
+      {(!autoDiscovered || sourceType === 'user') && (
         <button class={styles.danger} onClick={handleRemove}>Remove</button>
       )}
     </div>

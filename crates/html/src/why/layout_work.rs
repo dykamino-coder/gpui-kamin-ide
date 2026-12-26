@@ -30,6 +30,20 @@ pub(super) fn render(out: &mut String, profile: &Value) {
         c["layout_cache_misses"],
         c["layout_cache_hits"],
     );
+    let e = &profile["layout_engine"];
+    if e.is_object() {
+        let _ = writeln!(
+            out,
+            "    layout engine: nodes created={} measures={}+{} probed layouts={}; solved nodes={} hits={} misses={}",
+            e["nodes_created"],
+            e["measures_performed"],
+            e["measures_probed"],
+            e["layouts"],
+            e["solved_nodes"],
+            e["solved_hits"],
+            e["solved_misses"],
+        );
+    }
 }
 
 #[cfg(test)]
@@ -47,5 +61,13 @@ mod tests {
         assert!(out.contains("line_break_ns: 2.500 ms"));
         assert!(out.contains("layout units=4"));
         assert!(out.contains("same as last frame=1"));
+        assert!(!out.contains("layout engine"), "absent is not zero");
+        let mut out = String::new();
+        super::render(
+            &mut out,
+            &serde_json::json!({"intervals_inclusive_ns": {}, "counts": {}, "layout_engine": {"nodes_created": 0, "solved_misses": 2}}),
+        );
+        assert!(out.contains("layout engine: nodes created=0"), "{out}");
+        assert!(out.contains("misses=2"), "{out}");
     }
 }

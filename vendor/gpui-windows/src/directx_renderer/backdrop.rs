@@ -63,7 +63,8 @@ pub(super) fn opaque_backdrop(scene: &Scene, width: u32, height: u32) -> Option<
             && b.origin.x.0 + b.size.width.0 >= w
             && b.origin.y.0 + b.size.height.0 >= h
     };
-    if !(flat && unit && covers(&quad.bounds) && covers(&quad.content_mask.bounds)) {
+    // A rounded overflow clip leaves the frame's corners to what is below.
+    if !(flat && unit && quad.corner_clip.is_none() && covers(&quad.bounds) && covers(&quad.content_mask.bounds)) {
         return None;
     }
     let rgba = Rgba::from(color);
@@ -92,6 +93,7 @@ mod tests {
         let window = rect(0.0, 0.0, W as f32, H as f32);
         Quad {
             order: 0,
+            corner_clip: Default::default(),
             border_style: Default::default(),
             bounds: window,
             content_mask: ContentMask { bounds: window },
@@ -139,7 +141,10 @@ mod tests {
         let mut moved = quad(dark());
         moved.transformation =
             TransformationMatrix::unit().translate(point(ScaledPixels(1.0), ScaledPixels(0.0)));
-        for q in [translucent, rounded, bordered, partial, clipped, moved] {
+        let mut curved = quad(dark());
+        let curve = gpui::Curve::new(gpui::CornerClip { bounds: rect(0.0, 0.0, W as f32, H as f32), radii_x: [8.0; 4], radii_y: [8.0; 4] });
+        curved.corner_clip = curve.id();
+        for q in [translucent, rounded, bordered, partial, clipped, moved, curved] {
             assert_eq!(opaque_backdrop(&scene_of(vec![q]), W, H), None);
         }
     }
@@ -182,6 +187,7 @@ mod tests {
         let mut scene = Scene::default();
         scene.insert_primitive(Shadow {
             order: 0,
+            corner_clip: Default::default(),
             blur_radius: ScaledPixels(4.0),
             bounds: rect(10.0, 10.0, 50.0, 50.0),
             corner_radii: Corners::default(),

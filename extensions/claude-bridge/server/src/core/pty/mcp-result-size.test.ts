@@ -4,16 +4,17 @@
 // ceiling, and results are cut below it. In-memory HTTP routing only.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Hono } from 'hono'
-import type { PtySession } from './types'
+import type { PtySession } from '../types/pty'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn(), call: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: mocks.call }))
-vi.mock('./session-ws', () => ({ getSessionWs: vi.fn() }))
+vi.mock('./session-ws-sockets', () => ({ getSessionWs: vi.fn() }))
 vi.mock('./session-io', () => ({ sendToClient: vi.fn() }))
 vi.mock('../events/bus', () => ({ eventBus: { emit: vi.fn() } }))
 vi.mock('../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn(), errorLog: vi.fn() }))
 
-import { handleMcpRequest, truncateMcpResult, withResultSize } from './mcp-http-handler'
+import { handleMcpRequest } from './mcp-http-handler'
+import { truncateMcpResult, withResultSize } from './mcp-result-size'
 
 const app = new Hono().post('/mcp/:sessionId', handleMcpRequest)
 let session: PtySession
@@ -60,6 +61,27 @@ describe('result size of forwarded tools', () => {
     expect(tools.length).toBeGreaterThan(10)
     for (const tool of tools) expect(tool._meta?.['anthropic/maxResultSizeChars'], tool.name).toBe(500_000)
     expect(tools.map((tool) => tool.name)).toContain('external_dump')
+  })
+
+  it('loads the tools that wait for the person and the core tools up front', async () => {
+    // Claude's first turn offered no question tool; the model tried the disabled
+    // native AskUserQuestion and found the Bridge one by ToolSearch 4 s later.
+    const tools = (await rpc('tools/list')).result.tools as Array<{ name: string; _meta?: Record<string, unknown> }>
+    const upfront = tools.filter((tool) => tool._meta?.['anthropic/alwaysLoad'] === true).map((tool) => tool.name)
+    expect(upfront).toContain('AskUserQuestion')
+    expect(upfront).toContain('Read')
+    expect(upfront).not.toContain('external_dump')
+  })
+
+  it('drops a disabled tool from tools/list and refuses a call from an earlier schema', async () => {
+    // Codex kept a disabled tool in ALL_TOOLS; its call reached the gateway.
+    session.registeredTools = []
+    const tools = (await rpc('tools/list')).result.tools as Array<{ name: string }>
+    expect(tools.map((tool) => tool.name)).not.toContain('external_dump')
+    const answer = await rpc('tools/call', { name: 'external_dump', arguments: {} })
+    expect(answer.error.code).toBe(-32602)
+    expect(answer.error.message).toContain('it was disabled, removed or never declared')
+    expect(mocks.call).not.toHaveBeenCalled()
   })
 
   it('keeps metadata a tool already declares', () => {

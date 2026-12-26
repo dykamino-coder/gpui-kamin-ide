@@ -29,7 +29,7 @@ fn stable_measured_children_are_not_rebuilt(cx: &mut gpui::TestAppContext) {
         let tree = crate::document::parsed::parse(&format!("<section>{contents}</section>"), "");
         let opts = RenderOpts {
             text: Default::default(), viewport: (800., 600.), normal_line_height: 1.2,
-            cx: Default::default(), frag: Default::default(),
+            cx: crate::document::bound_cx(), frag: Default::default(),
         };
         let recipe = Recipe::new(host(&tree), &BoxStyle::default(), &opts, 4, None,
             crate::layout::fragment::types::StackAxis::Horizontal, None).unwrap();

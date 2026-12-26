@@ -5,7 +5,7 @@ vi.mock('@bridge/storage', () => ({ storage: { getItem: () => null, setItem: vi.
 import { useBridgeListeners } from './useBridgeListeners'
 import { tabs } from '../signals/tabs'
 import { usageByTab, usageForEngine } from '../signals/session-usage'
-import type { KaminBridgeApi, SessionUsage, TabInfo } from '../../shared/types'
+import type { KaminBridgeApi, SessionUsage, TabInfo } from '@kamin/bridge-contracts/types'
 
 afterEach(() => { for (const cleanup of effects.splice(0)) cleanup() })
 
@@ -21,7 +21,7 @@ it('a chat switched to ChatGPT drops the Claude usage and ignores a late Claude 
     if (name.startsWith('on')) return (callback: (...args: any[]) => void) => { listeners.set(name, callback); return () => {} }
     return () => Promise.resolve(name === 'listTabs' ? [] : null)
   } }) as KaminBridgeApi
-  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat', true)
+  useBridgeListeners(bridge, { current: new Map() }, { value: false }, 'chat')
   tabs.value = [{ id: 't1', engine: 'claude', model: 'claude-opus-5-5' } as unknown as TabInfo]
   usageByTab.value = new Map()
   const shown = () => usageForEngine(usageByTab.value.get('t1'), tabs.value.find(t => t.id === 't1')?.engine)

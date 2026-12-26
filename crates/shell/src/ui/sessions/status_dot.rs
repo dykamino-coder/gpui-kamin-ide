@@ -1,7 +1,7 @@
 //! Точка статуса сессии слева от имени.
 //!
-//! Вынесено из `row.rs` (`plan/100-refactor-250.md`). Работающая сессия —
-//! статичная точка и время работы, обновляемое раз в секунду (INC-2026-0001).
+//! Работающая сессия —
+//! статичная точка и время работы, обновляемое раз в секунду.
 
 use crate::colors::rgba;
 use gpui::prelude::*;
@@ -9,19 +9,25 @@ use gpui::{AnyElement, Rgba, SharedString, div, px};
 use kamin_model::Session;
 use kamin_theme::Palette;
 
-/// Bridge-статус из metadata (VSIX пишет `bridgeStatus`/`bridgeWorking`):
-/// working=blue 6px, connected=green, connecting=yellow, error=red,
-/// disconnected=muted; нет статуса → активный tab-color / muted.
+fn flag(s: &Session, name: &str) -> bool {
+    let value = s.metadata.as_ref().and_then(|m| m.get(name));
+    value.and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// Bridge-статус из metadata (VSIX пишет `bridgeStatus`/`bridgeWorking`/
+/// `bridgeAsks`): asks=orange 6px, working=blue 6px, connected=green,
+/// connecting=yellow, error=red, disconnected=muted; нет статуса → активный
+/// tab-color / muted. A question holds the turn, so it stands above working.
 pub(crate) fn status_dot(s: &Session, is_active: bool, tab_color: Rgba, p: &Palette) -> AnyElement {
     let meta = s.metadata.as_ref();
-    let working = meta
-        .and_then(|m| m.get("bridgeWorking"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let asks = flag(s, "bridgeAsks");
+    let working = flag(s, "bridgeWorking");
     let bridge = meta
         .and_then(|m| m.get("bridgeStatus"))
         .and_then(|v| v.as_str());
-    let (dot_color, dot_size, status_tip) = if working {
+    let (dot_color, dot_size, status_tip) = if asks {
+        (rgba(p.accent_orange), 6.0, Some("Waiting for you"))
+    } else if working {
         (rgba(p.accent_blue), 6.0, Some("Working…"))
     } else {
         match bridge {
@@ -57,8 +63,8 @@ pub(crate) fn status_dot(s: &Session, is_active: bool, tab_color: Rgba, p: &Pale
     // working: статичная точка и время работы рядом. Подпись меняется раз в
     // секунду по общему такту (`anim_tick`), а прежний пульс
     // `bridgeWorkingPulse` перерисовывал окно на каждой развёртке, пока Claude
-    // работает (INC-2026-0001). Секундный шаг перерисовывает только подпись
-    // (`ui::ticking`), а не всё окно (INC-2026-0064).
+    // работает. Секундный шаг перерисовывает только подпись
+    // (`ui::ticking`), а не всё окно.
     let since = working_since(&s.id);
     let elapsed = crate::ui::anim_tick::now().saturating_sub(since);
     // Коробка подписи — по шаблону текущей длины; к смене длины («9s» →

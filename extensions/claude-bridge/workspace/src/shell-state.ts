@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { applyShellOperation, defaultShellState, validateShellState } from '../../webview/shared/workspace-shell.js'
+import { replaceState } from '@kamin/bridge-host/atomic-state'
+import { applyShellOperation, defaultShellState, validateShellState } from '@kamin/bridge-contracts/workspace-shell'
 import type { WorkspaceBackend, ClientView } from './protocol.js'
+import { invokeReply, invokeResult } from '@kamin/bridge-contracts/workspace-protocol'
 
 /** Authoritative shell preferences survive browser disconnects and host restarts. */
 export function withWorkspaceShell(backend: WorkspaceBackend, file?: string): WorkspaceBackend {
@@ -23,20 +25,20 @@ export function withWorkspaceShell(backend: WorkspaceBackend, file?: string): Wo
         if (frame.kind !== 'invoke' || !['workspace:shell:get', 'workspace:shell:update'].includes(frame.channel)) {
           await inner.receive(frame); return
         }
+        let result = state
         try {
           if (frame.channel === 'workspace:shell:update') {
             const next = applyShellOperation(state, frame.args[0])
             if (file) {
               fs.mkdirSync(path.dirname(file), { recursive: true })
-              fs.writeFileSync(file + '.tmp', JSON.stringify(next), { mode: 0o600 })
-              fs.renameSync(file + '.tmp', file)
+              replaceState(file, JSON.stringify(next))
             }
-            state = next
-            await Promise.allSettled([...views].map(v => v.postMessage({ kind: 'event', channel: 'workspace:shell:state', args: [state] })))
+            result = state = next
+            await Promise.allSettled([...views].map(v => v.postMessage({ kind: 'event', channel: 'workspace:shell:state', args: [next] })))
           }
-          if (!closed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: true, result: state })
+          if (!closed) await view.postMessage(invokeResult(frame, result))
         } catch {
-          if (!closed) await view.postMessage({ kind: 'invoke-reply', id: frame.id, generation: frame.generation, ok: false, error: 'Workspace layout could not be saved' })
+          if (!closed) await view.postMessage(invokeReply(frame, { ok: false, error: 'Workspace layout could not be saved' }))
         }
       },
       dispose() { if (!closed) { closed = true; views.delete(view); inner.dispose() } },

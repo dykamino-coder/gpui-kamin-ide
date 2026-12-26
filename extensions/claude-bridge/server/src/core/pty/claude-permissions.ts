@@ -1,24 +1,73 @@
-// The interactive CLI owns its permission mode. Report only an observation
-// from this terminal, and retain explicit launch choices across a cold resume.
+// The interactive CLI owns its permission mode. Report actual launch arguments
+// until a native observation arrives; retain explicit choices across cold resume.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
-import { getDataDir } from '../stats/database/lifecycle'
-import type { PtySession } from './types'
-import { getSessionInputSnapshot } from './session-input-coordinator'
+import type { PtySession } from '../types/pty'
+import { isClaudeMode, retainModeSelection, selectableClaudeModes, type ClaudeMode } from './permission-selections'
+export {
+  forgetClaudeMode,
+  isClaudeMode,
+  restoredClaudeMode,
+  selectableClaudeModes,
+  type ClaudeMode,
+} from './permission-selections'
 import { sessionCliControl } from './session-cli-control'
-import { hibernationBlocker } from './session-hibernation'
 import { sendToClient } from './session-io'
 import { activeSegment, loadManifest } from '../conversation/manifest'
-import { nativeTranscriptPath, slugDirOf } from '../conversation/conversation'
+import { nativeTranscriptPath, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
 import type { HookInputPayload } from '../hooks/types'
+import { modeChangeIdle } from './permission-modes'
+import { engineDriver } from './engine-drivers'
+import { engineOrLegacy } from '../engine/engines'
+import { notePlanMode } from './plan-approval'
 
-export const selectableClaudeModes = ['default', 'acceptEdits', 'plan'] as const
-export type ClaudeMode = (typeof selectableClaudeModes)[number]
-export function isClaudeMode(mode: unknown): mode is ClaudeMode {
-  return selectableClaudeModes.some((candidate) => candidate === mode)
-}
 const observed = new WeakMap<PtySession, { mode: string; id: string }>()
+// Capture actual launch arguments once; launchConfig later holds pending requests.
+const launched = new WeakMap<PtySession, string>()
+/** Processes whose launch put Bypass in the CLI's own mode cycle. */
+const bypassLaunched = new WeakSet<PtySession>()
+export function noteLaunchedClaudeMode(session: PtySession, args?: readonly string[]): void {
+  const previous = observed.get(session)?.mode ?? launched.get(session)
+  let mode = session.launchConfig?.claudePermissionMode ?? 'bypassPermissions'
+  const bypass = args
+    ? args.some((arg) => /^--(allow-)?dangerously-skip-permissions$/.test(arg))
+    : mode === 'bypassPermissions'
+  if (bypass) bypassLaunched.add(session)
+  else bypassLaunched.delete(session)
+  if (args) {
+    // The effective mode is the last permission flag the CLI receives, including
+    // a --permission-mode from extra arguments after the default bypass flag.
+    mode = 'default'
+    const flag = '--permission-mode'
+    args.forEach((arg, i) => {
+      const value = arg === flag ? args[i + 1] : arg.startsWith(`${flag}=`) ? arg.slice(flag.length + 1) : undefined
+      if (arg === '--dangerously-skip-permissions') mode = 'bypassPermissions'
+      else if (isClaudeMode(value)) mode = value
+    })
+  }
+  launched.set(session, mode)
+  // The mode menu enters Plan by relaunching the CLI in it: the mode it left
+  // is the one an approved plan returns to, as when the CLI reports the change.
+  notePlanMode(session, previous, mode)
+}
+
+/** Bridge answered a plan approval with this mode: the chat shows it at once,
+ *  not only after the CLI's next hook reports it. */
+export function noteClaudeModeSet(session: PtySession, payload: HookInputPayload, mode: string): void {
+  observeClaudePermission(session, { ...payload, permission_mode: mode })
+}
+/** The mode Claude was started with (its launch arguments). */
+export function launchedClaudeMode(session: PtySession): string | undefined {
+  return launched.get(session)
+}
+export const claudeBypassLaunched = (session: PtySession): boolean => bypassLaunched.has(session)
+/** The CLI's screen shows `mode` for the running conversation (claude-mode-switch.ts). */
+export function noteClaudeScreenMode(session: PtySession, mode: string): void {
+  if (session.teardown || session.isSubAgent || observedClaudeMode(session) === mode) return
+  const id =
+    (session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId) ?? pristineIds.get(session)
+  if (id) adoptClaudeMode(session, mode, id)
+}
 // SessionStart is the native CLI's prompt-ready signal before a transcript exists.
 const pristineIds = new WeakMap<PtySession, string>()
 export function observedClaudeMode(session: PtySession): string | undefined {
@@ -26,23 +75,30 @@ export function observedClaudeMode(session: PtySession): string | undefined {
   const id = session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId
   return receipt && (!id || receipt.id === id) ? receipt.mode : undefined
 }
-export function publishClaudePermissions(session: PtySession, reason?: string) {
-  if (session.engine === 'codex') return
-  const selected = observedClaudeMode(session)
+/** A switch to `mode` keeps Bypass available only for a chat going from Bypass
+ *  to Plan: the approved plan returns there, and a chat that never ran in
+ *  Bypass can not reach it through the Plan launch (session-env.ts). */
+export function bypassBeforePlan(session: PtySession, mode: string): boolean {
+  return mode === 'plan' && (observedClaudeMode(session) ?? launched.get(session)) === 'bypassPermissions'
+}
+export function publishClaudePermissions(session: PtySession, reason?: string): void {
+  const state = engineDriver(engineOrLegacy(session.engine)).permissionModes?.list(session, reason)
+  if (state) sendToClient(session.ws, { type: 'session:claude-permissions', sessionId: session.id, ...state })
+}
+export function nativeClaudePermissions(session: PtySession, reason?: string) {
+  const selected = observedClaudeMode(session) ?? launched.get(session)
   const supported =
     selected !== undefined || pristineIds.has(session) || sessionCliControl(session)?.pinnedModReady() === true
-  sendToClient(session.ws, {
-    type: 'session:claude-permissions',
-    sessionId: session.id,
+  return {
     available: supported ? selectableClaudeModes : [],
     selected,
     requested: session.launchConfig?.claudePermissionMode,
     reason: reason ?? (supported ? undefined : 'Open the native Console to see the available Claude modes.'),
-  })
+  }
 }
 
 export function observeClaudePermission(session: PtySession, payload: HookInputPayload): void {
-  if (session.engine === 'codex' || session.teardown || session.isSubAgent || payload.agent_id) return
+  if (engineOrLegacy(session.engine) !== 'claude' || session.teardown || session.isSubAgent || payload.agent_id) return
   if (
     payload.hook_event_name === 'SessionStart' &&
     payload.source === 'startup' &&
@@ -53,7 +109,7 @@ export function observeClaudePermission(session: PtySession, payload: HookInputP
     const first = pristineIds.get(session) !== payload.session_id
     pristineIds.set(session, payload.session_id)
     // The pinned CLI omits permission_mode on startup. A registered native
-    // startup announces its basic interactive modes, never a selected value.
+    // startup announces its interactive modes; selection comes from launch or hooks.
     if (first && !payload.permission_mode) publishClaudePermissions(session)
   } else if (['Notification', 'UserPromptSubmit', 'SessionEnd'].includes(payload.hook_event_name))
     pristineIds.delete(session)
@@ -66,72 +122,19 @@ export function observeClaudePermission(session: PtySession, payload: HookInputP
     return
   const nativeId = session.conversation ? currentSegment(session)?.nativeId : session.cliConversationId
   if (!payload.session_id || (nativeId && payload.session_id !== nativeId)) return
-  observed.set(session, { mode, id: payload.session_id })
+  adoptClaudeMode(session, mode, payload.session_id)
+}
+function adoptClaudeMode(session: PtySession, mode: string, id: string): void {
+  const previous = observed.get(session)?.mode ?? launched.get(session)
+  observed.set(session, { mode, id })
+  notePlanMode(session, previous, mode)
   publishClaudePermissions(session)
 }
-const digest = (value: string) => createHash('sha256').update(value).digest('hex')
-
-function ownerStore(owner: string) {
-  const file = path.join(getDataDir(), 'claude-permission-selections', digest(owner) + '.json')
-  let values: Record<string, { id: string; mode: ClaudeMode }>
-  try {
-    values = JSON.parse(fs.readFileSync(file, 'utf8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    values = {}
-  }
-  if (!values || typeof values !== 'object' || Array.isArray(values))
-    throw new Error('The saved Claude permission choices are unreadable.')
-  return { file, values }
-}
-export function restoredClaudeMode(
-  owner: string,
-  id: string | undefined,
-  directory: string,
-  canonical: (id: string) => string,
-): ClaudeMode | undefined {
-  if (!id) return
-  const { values } = ownerStore(owner)
-  const keyed = values[digest(id)]
-  // An inline /resume can share a directory between distinct conversations.
-  // Only a confirmed compact chain lets the directory receipt identify its successor.
-  const key = Object.hasOwn(values, digest(id)) ? digest(id) : digest(directory)
-  if (!Object.hasOwn(values, key)) return
-  const entry = values[key]
-  if (!entry || typeof entry !== 'object') throw new Error('The saved Claude permission mode is unreadable.')
-  if (typeof entry.id !== 'string' || !isClaudeMode(entry.mode))
-    throw new Error('The saved Claude permission mode is unreadable.')
-  if (keyed || canonical(entry.id) === id) return entry.mode
-}
-
 export function retainClaudeMode(session: PtySession, mode: ClaudeMode, alias?: string): void {
-  const { file, values } = ownerStore(session.tokenId)
   const id = session.conversation?.id ?? session.cliConversationId ?? pristineIds.get(session)
   if (!id) throw new Error('Claude has not reported the conversation identity.')
   // One atomic write covers the current ID, compaction and multi-engine handoff.
-  for (const key of [session.settingsDir, session.cliConversationId, id, alias])
-    if (key) values[digest(key)] = { id, mode }
-  writeSelections(file, values)
-}
-
-function writeSelections(file: string, values: ReturnType<typeof ownerStore>['values']) {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = file + '.' + randomUUID() + '.tmp'
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(values), { mode: 0o600 })
-    fs.renameSync(tmp, file)
-  } finally {
-    fs.rmSync(tmp, { force: true })
-  }
-}
-
-export function forgetClaudeMode(owner: string, id: string): void {
-  const { file, values } = ownerStore(owner)
-  const group = values[digest(id)]?.id ?? id
-  const keys = Object.keys(values).filter((k) => k === digest(id) || values[k]?.id === group)
-  if (!keys.length) return
-  for (const key of keys) delete values[key]
-  writeSelections(file, values)
+  retainModeSelection(session.tokenId, id, mode, [session.settingsDir, session.cliConversationId ?? undefined, alias])
 }
 
 function currentSegment(session: PtySession) {
@@ -165,7 +168,7 @@ export function pristineClaudeChatId(session: PtySession): string | undefined {
   try {
     // The JSONL watcher discovers files asynchronously. A native log already
     // on disk rules out a fresh restart, even before its first WS event.
-    if (fs.readdirSync(slugDirOf(session.settingsDir)).some((name) => name.endsWith('.jsonl'))) return
+    if (fs.readdirSync(slugDirOf(session.settingsDir)).some((name) => transcriptIdOf(name))) return
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return
   }
@@ -179,18 +182,7 @@ export function permissionChangeBlocker(
   if (!pristineId && !observedClaudeMode(session) && !sessionCliControl(session)?.pinnedModReady())
     return 'The active Claude runtime has not reported a permission mode. Use the native Console.'
   const idleSince = sessionCliControl(session)?.safeRestartSince()
-  const input = getSessionInputSnapshot(session)
-  const blocked = hibernationBlocker(session, Date.now(), 0)
-  if (
-    blocked ||
-    !input.promptReady ||
-    !input.promptObserved ||
-    input.rawInputDirty ||
-    input.activeKind ||
-    input.queuedSubmissions ||
-    input.pendingMaintenance.length ||
-    (idleSince === undefined && !pristineId)
-  )
+  if (!modeChangeIdle(session, !!pristineId))
     return 'Claude must be idle at an empty prompt. Finish or dismiss any pending request in the native Console.'
   if (pristineId) return
   const segment = currentSegment(session)

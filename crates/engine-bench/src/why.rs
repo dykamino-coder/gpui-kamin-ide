@@ -6,8 +6,7 @@
 //! memory snapshots show owners and what grew. A failed sample keeps its error.
 //! `why.json` (schema `kamin_html::why::SCHEMA`) is for the browser panel
 //! and `tools/engine-compare`; `why.txt` for people; `--why-compare A B`
-//! reads two of them (`compare`). Detailed text geometry is opt-in with
-//! `KAMIN_DIAG_TEXT_GEOMETRY=1`, so ordinary journal timing stays comparable.
+//! reads two of them (`compare`).
 
 pub(super) mod compare;
 
@@ -21,6 +20,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 thread_local! {
     static REPORT: RefCell<Option<kamin_html::why::Report>> = const { RefCell::new(None) };
+    /// `--why-geometry`: held for the whole run, beside the report.
+    static GEOMETRY: RefCell<Option<kamin_html::why::GeometryRequest>> = const { RefCell::new(None) };
 }
 
 /// One sample in the shared engine journal.
@@ -35,17 +36,17 @@ impl Watch {
         if args.why.is_none() {
             return Ok(None);
         }
+        if args.why_geometry {
+            GEOMETRY.with(|g| {
+                g.borrow_mut()
+                    .get_or_insert_with(kamin_html::why::request_geometry);
+            });
+        }
         window
             .read_with(cx, |view, _| {
                 REPORT.with(|report| {
                     let mut report = report.borrow_mut();
-                    let report = report.get_or_insert_with(|| {
-                        if std::env::var_os("KAMIN_DIAG_TEXT_GEOMETRY").is_some_and(|v| v == "1") {
-                            kamin_html::why::Report::with_text_geometry()
-                        } else {
-                            kamin_html::why::Report::new()
-                        }
-                    });
+                    let report = report.get_or_insert_with(kamin_html::why::Report::new);
                     Some(Self(report.watch(&view.doc)))
                 })
             })
@@ -109,6 +110,27 @@ impl Watch {
                 .expect("sample report")
                 .write(args.why.as_deref().ok_or("--why without a directory")?)
         })
+    }
+}
+
+impl Watch {
+    /// End the watch of one input dispatched without a frame (a pointer move
+    /// of `--mode pointer`): its entry holds what the input did (journal
+    /// notes, restyle and damage counters, document root phases) and `fields`.
+    pub(super) fn end_input(
+        self,
+        cx: &mut AsyncApp,
+        window: WindowHandle<View>,
+        fields: serde_json::Value,
+    ) -> Result<()> {
+        window.update(cx, |view, _, _| {
+            REPORT.with(|report| {
+                let mut report = report.borrow_mut();
+                let report = report.as_mut().expect("input watch began a report");
+                report.record(self.0, &view.doc, false, fields).map(|_| ())
+            })
+        })??;
+        Ok(())
     }
 }
 

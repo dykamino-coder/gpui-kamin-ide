@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
-import { activePlan, type PlanTask } from '../../signals/plan'
+import type { PlanTask } from '@kamin/bridge-client/chat-view'
+import { activePlan } from '../../signals/plan'
 import { EmptyState } from '../ui/EmptyState'
 import { PanelTabs } from '../ui/PanelTabs'
 import { STATUS_STYLES } from './status-styles'
@@ -15,15 +16,7 @@ const ACTIVE_STATUSES = new Set<PlanTask['status']>(['pending', 'in_progress'])
 export function PlanList(): JSX.Element {
   const plan = activePlan.value
   const [tab, setTab] = useState<'active' | 'completed'>('active')
-  if (!plan) {
-    return (
-      <EmptyState
-        icon="fa-list-check"
-        title="No active plan."
-        hint={<>Claude will populate this panel when it calls <code>TaskCreate</code>.</>}
-      />
-    )
-  }
+  if (!plan) return <EmptyState title="No active plan." />
 
   const activeTasks = plan.tasks.filter((t) => ACTIVE_STATUSES.has(t.status))
   const completedTasks = plan.tasks.filter((t) => !ACTIVE_STATUSES.has(t.status))
@@ -42,7 +35,7 @@ export function PlanList(): JSX.Element {
       />
       <div style="flex:1;overflow-y:auto;padding:var(--space-2) var(--space-2) var(--space-7);display:flex;flex-direction:column;gap:var(--space-1)">
         {shown.length === 0
-          ? <div style="color:var(--text-disabled);font-size:12px;text-align:center;padding:24px">{tab === 'completed' ? 'Nothing completed yet.' : 'No active tasks.'}</div>
+          ? <div style="color:var(--text-disabled);font-size:var(--fs-xs);text-align:center;padding:24px">{tab === 'completed' ? 'Nothing completed yet.' : 'No active tasks.'}</div>
           : shown.map((t) => <PlanRow key={t.id} task={t} />)}
       </div>
     </div>

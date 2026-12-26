@@ -8,15 +8,23 @@ use serde_json::{Value, json};
 use crate::endpoint::Endpoint;
 use crate::frame::RpcFrame;
 
+/// Приёмник исходящих кадров эндпоинта: текст кадра разбирается обратно.
+struct Outbox(std::sync::mpsc::Receiver<String>);
+
+impl Outbox {
+    fn recv(&self) -> Result<RpcFrame, std::sync::mpsc::RecvError> {
+        self.0
+            .recv()
+            .map(|text| serde_json::from_str(&text).unwrap())
+    }
+}
+
 /// Эндпоинт + приёмник кадров + журнал вызовов хендлера.
-type TestRig = (
-    Endpoint,
-    std::sync::mpsc::Receiver<RpcFrame>,
-    Arc<Mutex<Vec<(String, Value)>>>,
-);
+type TestRig = (Endpoint, Outbox, Arc<Mutex<Vec<(String, Value)>>>);
 
 fn make_endpoint() -> TestRig {
     let (tx, rx) = channel();
+    let rx = Outbox(rx);
     let events: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
     let ev = events.clone();
     let ep = Endpoint::new(
@@ -131,4 +139,43 @@ fn fail_all_rejects_pending() {
         rx.recv().unwrap().unwrap_err(),
         "kamin-host connection lost"
     );
+}
+
+#[test]
+fn notification_keeps_no_pending_entry() {
+    let (ep, outbox, _) = make_endpoint();
+    ep.notify("kamin:pty:write", vec![json!("ls\r")]).unwrap();
+    assert!(matches!(outbox.recv().unwrap(), RpcFrame::Req { .. }));
+    assert_eq!(ep.pending_count(), 0);
+}
+
+#[test]
+fn request_without_transport_fails_at_once_and_keeps_no_pending_entry() {
+    let (ep, outbox, _) = make_endpoint();
+    drop(outbox);
+    let rx = ep.request("x", vec![]);
+    let result = rx
+        .recv_timeout(std::time::Duration::from_millis(100))
+        .unwrap();
+    assert_eq!(result.unwrap_err(), "kamin-host connection lost");
+    assert_eq!(ep.pending_count(), 0);
+}
+
+#[test]
+fn full_outbox_refuses_the_request_with_the_reason() {
+    let (tx, _rx) = channel();
+    let ep = Endpoint::with_outbox_limit(
+        tx,
+        Arc::new(|_: &str, _: &Value| {}),
+        Arc::new(|_: u64, _: &str, _: &[Value]| crate::endpoint::HostReply::Later),
+        256,
+    );
+    let first = ep.request("big", vec![json!("x".repeat(200))]);
+    let second = ep.request("big", vec![json!("x".repeat(200))]);
+    assert!(first.try_recv().is_err(), "the first request is queued");
+    let refused = second
+        .recv_timeout(std::time::Duration::from_millis(100))
+        .unwrap();
+    assert!(refused.unwrap_err().contains("outbox is full"));
+    assert_eq!(ep.pending_count(), 1);
 }

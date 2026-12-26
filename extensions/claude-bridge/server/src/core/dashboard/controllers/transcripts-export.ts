@@ -7,26 +7,20 @@
 // multi-MB transcript never rides one request and can't hit the single-shot
 // download timeout). The client writes each to <chosen-folder>/<id>.jsonl.
 //
-// SECURITY: every response is scoped to the CALLER's own token. A Bridge session
-// always runs with cwd = its settingsDir (SESSIONS_BASE/<tokenId[-cwd]>/<sid>), so
-// the CLI's project-slug for it — the `~/.claude/projects/<slug>/` dir holding its
-// JSONL — is that path slugified, which embeds the tokenId VERBATIM (a UUID is
-// alphanumeric, so it survives). We therefore enumerate `projects/` DIRECTLY,
-// matching dirs whose name contains `-<tokenId>-`: that finds every transcript the
-// token ever wrote — including ones whose settingsDir was since reaped, which a
-// walk over the (surviving) settingsDirs would miss (the "only 22 of 177" bug).
-// The `-…-` boundaries + a full UUID keep it from matching any other token. The
-// range endpoint re-verifies ownership before reading a byte (IDOR class closed
-// elsewhere in the 2026-07 audit).
+// Match the caller's token at its settings path prefix, including histories
+// whose settings were reaped. If the CLI truncated that prefix we need the
+// caller's surviving settings to identify the transcript.
 
+import { SESSIONS_BASE } from '../../pty/session-paths'
+import { projectOwner } from '../../conversation/project-owner'
 import type { Context, Hono } from 'hono'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
-import os from 'os'
 import { resolveToken } from '../../auth/tokens'
+import { projectsDir, transcriptIdOf } from '../../conversation/native-paths'
 
-const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects')
+const PROJECTS_DIR = projectsDir()
 /** Hard ceiling on a single range request, so a bad `len` can't ask the server
  *  to buffer an arbitrary slice. The client batches well under this. */
 const MAX_RANGE_LEN = 8 * 1024 * 1024
@@ -43,27 +37,27 @@ async function callerTokenId(c: Context): Promise<string | null> {
   return (await resolveToken(auth.slice(7)))?.tokenId ?? null
 }
 
-/** A project-slug dir belongs to this token iff the slugified settingsDir path it
- *  was built from contained the tokenId — i.e. the dir name has `-<tokenId>-`. The
- *  surrounding `-` (path separators, always present around the id in the slug) plus
- *  a full 36-char UUID make this exact: no other token's dir can match. */
-function ownsProjectDir(name: string, tokenId: string): boolean {
-  return name.includes(`-${tokenId}-`)
+interface OwnedTranscript {
+  size: number
+  filePath: string
+  dev: number
+  ino: number
 }
 
 /** Every JSONL the token owns → conversationId, byte size, and absolute path.
  *  Scans `projects/` directly (not the settingsDirs, which get reaped) so orphaned
  *  transcripts still surface. Deduped by conversationId. */
-async function listTokenTranscripts(tokenId: string): Promise<Map<string, { size: number; filePath: string }>> {
-  const out = new Map<string, { size: number; filePath: string }>()
+async function listTokenTranscripts(tokenId: string): Promise<Map<string, OwnedTranscript>> {
+  const out = new Map<string, OwnedTranscript>()
   let dirs: fs.Dirent[]
   try {
     dirs = await fsp.readdir(PROJECTS_DIR, { withFileTypes: true })
   } catch {
     return out
   }
+  const owner = await projectOwner(SESSIONS_BASE, tokenId)
   for (const d of dirs) {
-    if (!d.isDirectory() || !ownsProjectDir(d.name, tokenId)) continue
+    if (!d.isDirectory() || !owner.owns(d.name)) continue
     const slugDir = path.join(PROJECTS_DIR, d.name)
     let files: string[]
     try {
@@ -72,13 +66,13 @@ async function listTokenTranscripts(tokenId: string): Promise<Map<string, { size
       continue
     }
     for (const f of files) {
-      if (!f.endsWith('.jsonl')) continue
-      const conversationId = f.slice(0, -'.jsonl'.length)
+      const conversationId = transcriptIdOf(f)
+      if (!conversationId) continue
       if (out.has(conversationId)) continue
       const filePath = path.join(slugDir, f)
       try {
-        const st = await fsp.stat(filePath)
-        if (st.isFile()) out.set(conversationId, { size: st.size, filePath })
+        const st = await fsp.lstat(filePath)
+        if (st.isFile()) out.set(conversationId, { size: st.size, filePath, dev: st.dev, ino: st.ino })
       } catch {
         /* vanished between readdir and stat */
       }
@@ -93,9 +87,9 @@ async function listTokenTranscripts(tokenId: string): Promise<Map<string, { size
 // export runs but long enough to serve a file's batches from one scan; the set
 // doesn't change mid-export.
 const LIST_TTL_MS = 10_000
-const listCache = new Map<string, { at: number; map: Map<string, { size: number; filePath: string }> }>()
+const listCache = new Map<string, { at: number; map: Map<string, OwnedTranscript> }>()
 
-async function listTokenTranscriptsCached(tokenId: string): Promise<Map<string, { size: number; filePath: string }>> {
+async function listTokenTranscriptsCached(tokenId: string): Promise<Map<string, OwnedTranscript>> {
   const now = Date.now()
   const hit = listCache.get(tokenId)
   if (hit && now - hit.at < LIST_TTL_MS) return hit.map
@@ -135,15 +129,21 @@ export function registerTranscriptExportRoutes(api: Hono): void {
     const offset = Math.max(0, Number.parseInt(c.req.query('offset') ?? '0', 10) || 0)
     const reqLen = Number.parseInt(c.req.query('len') ?? String(MAX_RANGE_LEN), 10)
     const len = Math.min(MAX_RANGE_LEN, Number.isFinite(reqLen) && reqLen > 0 ? reqLen : MAX_RANGE_LEN)
-    if (offset >= owned.size) {
-      return new Response('', { status: 200, headers: { 'X-Total-Size': String(owned.size) } })
-    }
-    const end = Math.min(owned.size, offset + len)
-    const fd = await fsp.open(owned.filePath, 'r')
+    const fd = await fsp.open(owned.filePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0)).catch(() => null)
+    if (!fd) return c.json({ error: 'Transcript unavailable' }, 404)
     try {
-      const buf = Buffer.alloc(end - offset)
-      const { bytesRead } = await fd.read(buf, 0, buf.length, offset)
-      return new Response(buf.subarray(0, bytesRead), {
+      // The enumeration is cached. Recheck the open file before serving
+      // any bytes, including a zero-length range.
+      const current = await fd.stat()
+      if (!current.isFile() || current.dev !== owned.dev || current.ino !== owned.ino || current.size < owned.size)
+        return c.json({ error: 'Transcript changed during export' }, 409)
+      const buf = Buffer.allocUnsafe(Math.max(0, Math.min(len, owned.size - offset)))
+      for (let read = 0; read < buf.length;) {
+        const { bytesRead } = await fd.read(buf, read, buf.length - read, offset + read)
+        if (!bytesRead) return c.json({ error: 'Incomplete transcript range' }, 409)
+        read += bytesRead
+      }
+      return new Response(buf, {
         status: 200,
         headers: { 'Content-Type': 'application/x-ndjson', 'X-Total-Size': String(owned.size) },
       })

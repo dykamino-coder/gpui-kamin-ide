@@ -31,22 +31,13 @@ impl Default for Report {
 
 impl Report {
     pub fn new() -> Self {
-        Self::with_reader(super::subscribe())
-    }
-
-    /// Enable detailed geometry only when explicitly requested by this reader.
-    pub fn with_text_geometry() -> Self {
-        Self::with_reader(super::subscribe_text_geometry())
-    }
-
-    fn with_reader(reader: super::Subscription) -> Self {
         Self {
             frames: Vec::new(),
             owners: super::memory::Owners::default(),
             memory_samples: Vec::new(),
             idle_samples: Vec::new(),
             status: Value::Null,
-            _reader: reader,
+            _reader: super::subscribe(),
         }
     }
 
@@ -111,6 +102,13 @@ impl Report {
         });
         let mut entry = super::to_json(&super::take());
         entry["document_roots"] = doc.take_root_phases();
+        entry["scene_layer_runs"] = doc.layer_run_usage();
+        // What the input before the frame and the frame itself did again.
+        entry["rebuilds"] = super::rebuilds::to_json(&kamin_style::journal::take_rebuilds());
+        if kamin_style::journal::geometry_requested() {
+            entry["geometry"] =
+                super::rebuilds::geometry_json(&kamin_style::journal::take_geometry());
+        }
         let after = crate::paint_path::read();
         let path: serde_json::Map<String, Value> = crate::paint_path::NAMES
             .iter()

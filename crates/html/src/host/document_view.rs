@@ -152,20 +152,24 @@ impl Render for DocumentView {
         })
     }
 
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.place = Some(window.element_place());
         let root = self.document.state_rc().root_scroll.clone();
         let focus = self.focus.clone();
         let released = root.clone();
         // An anonymous wrapper preserves the document step's element-id place.
         // Wheel input is handled by the document's existing scroll adapters.
-        div()
+        let host = div()
             .w(px(self.opts.viewport.0))
             .h(px(self.opts.viewport.1))
             .bg(gpui::white())
             .track_focus(&self.focus)
             .on_key_down(move |event, window, cx| {
-                if focus.is_focused(window) && root.as_ref().is_some_and(|root| root.key(event)) {
+                if focus.is_focused(window)
+                    && root
+                        .as_ref()
+                        .is_some_and(|root| root.key(event, window, cx))
+                {
                     cx.stop_propagation();
                     window.refresh();
                 }
@@ -174,8 +178,11 @@ impl Render for DocumentView {
                 if let Some(root) = &released {
                     root.released(event);
                 }
-            })
-            .child(self.document.render_viewport(&self.opts))
+            });
+        let root = self.document.render_viewport(&self.opts);
+        host.child(super::pointer::with_pointer(root, cx, |view| {
+            &mut view.document
+        }))
     }
 }
 
@@ -187,9 +194,13 @@ fn size_style((width, height): (f32, f32)) -> gpui::SizeRefinement<gpui::Length>
 }
 
 #[cfg(test)]
+mod band_scroll_tests;
+#[cfg(test)]
 mod bar_wheel_tests;
 #[cfg(test)]
 mod embedding_tests;
+#[cfg(test)]
+mod fixed_geometry_tests;
 #[cfg(test)]
 mod fixed_hoisted_tests;
 #[cfg(test)]
@@ -214,4 +225,8 @@ mod scroll_replay_tests;
 #[cfg(test)]
 mod scrollbar_convergence_tests;
 #[cfg(test)]
+mod smooth_scroll_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_frame_tests;

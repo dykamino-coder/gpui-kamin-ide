@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import type { ConnectionState, TabInfo } from '../../shared/types'
+import type { ConnectionState, TabInfo } from '@kamin/bridge-contracts/types'
 import {
   applyConnectionEvent,
+  CLOSED_TABS_REMEMBERED,
   ConnectionSnapshotRequestGate,
   forgetTabConnection,
+  isClosedTab,
   mergeInitialTabSnapshot,
   mergeReconnectTabSnapshot,
   reconcilePromptReadiness,
@@ -38,6 +40,12 @@ function tab(
 
 describe('tab connection reconciliation', () => {
   beforeEach(resetConnectionReconciliation)
+
+  it('remembers a bounded number of closed tabs, the most recent ones', () => {
+    for (let i = 0; i <= CLOSED_TABS_REMEMBERED; i++) forgetTabConnection(`closed-${i}`)
+    expect(isClosedTab('closed-0')).toBe(false)
+    expect(isClosedTab(`closed-${CLOSED_TABS_REMEMBERED}`)).toBe(true)
+  })
 
   it('keeps the no-session recovery flag through stale snapshots and clears it on confirmation', () => {
     const missing = applyConnectionEvent([tab('A', 'connecting', 1)], 'A', {
@@ -126,12 +134,12 @@ describe('tab connection reconciliation', () => {
     expect(gate.isCurrent(second)).toBe(false)
   })
 
-  it('does not resurrect or update a tab after its close event', () => {
+  it('rejects late events after close until authoritative membership returns', () => {
     forgetTabConnection('A')
     expect(applyConnectionEvent([], 'A', {
       status: 'connected', authority: 'authority-a', authorityGeneration: 1, authoritySequence: 100, revision: 9,
     })).toEqual({ tabs: [], accepted: false })
-    expect(reconcileTabSnapshot([tab('A', 'connected', 9)])).toEqual([])
+    expect(reconcileTabSnapshot([tab('A', 'connected', 9)])[0]?.id).toBe('A')
   })
 
   it('orders each tab independently', () => {

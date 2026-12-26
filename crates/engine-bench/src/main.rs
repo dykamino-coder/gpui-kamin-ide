@@ -38,6 +38,8 @@ mod pixels;
 #[cfg(windows)]
 mod plan;
 #[cfg(windows)]
+mod pointer_moves;
+#[cfg(windows)]
 mod process;
 #[cfg(all(windows, feature = "work-counters"))]
 mod profile_state;

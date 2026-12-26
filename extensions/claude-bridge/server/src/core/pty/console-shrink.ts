@@ -18,13 +18,13 @@
 // deployments where the KaminIDE 5s heartbeat is known to be present.
 // ============================================================================
 
-import { sessions } from './session-core'
 import { debugLog } from '../logging'
+import { followSessionPolicies, sessionDeadline } from './session-policy'
+import type { PtySession } from '../types/pty'
 
 export const CONSOLE_SHRINK_COLS = 40
 export const CONSOLE_SHRINK_ROWS = 12
-export const CONSOLE_SHRINK_AFTER_MS = 12_000  // > 2× the client's 5s heartbeat
-export const CONSOLE_SHRINK_SWEEP_MS = 15_000
+export const CONSOLE_SHRINK_AFTER_MS = 12_000 // > 2× the client's 5s heartbeat
 
 export function isConsoleShrinkEnabled(): boolean {
   const v = process.env.BRIDGE_IDLE_CONSOLE_SHRINK
@@ -43,42 +43,50 @@ export interface ShrinkableSession {
 /** Pure decision: should this session's PTY be shrunk now? */
 export function decideConsoleShrink(s: ShrinkableSession, now: number): boolean {
   if (s.state !== 'running') return false
-  if (s.consoleShrunk) return false              // already small — don't churn
+  if (s.consoleShrunk) return false // already small — don't churn
   if (s.cols <= CONSOLE_SHRINK_COLS) return false // client is already tiny
   return now - s.lastResizeAt > CONSOLE_SHRINK_AFTER_MS
 }
 
-let timer: ReturnType<typeof setInterval> | null = null
+let stopPolicies: (() => void) | undefined
 
-/** Start the shared shrink sweep (one timer for all sessions). No-op unless
+/** Attach resize-expiry policies. No-op unless
  *  BRIDGE_IDLE_CONSOLE_SHRINK is set. */
 export function startConsoleShrinkSweep(): void {
-  if (timer || !isConsoleShrinkEnabled()) return
-  timer = setInterval(sweep, CONSOLE_SHRINK_SWEEP_MS)
-  timer.unref?.()
+  if (stopPolicies || !isConsoleShrinkEnabled()) return
+  stopPolicies = followSessionPolicies((session) =>
+    sessionDeadline(session.id, 'core.pty.console-shrink', (now) => shrink(session, now)),
+  )
   debugLog('Idle-console PTY shrink enabled', {
-    afterMs: CONSOLE_SHRINK_AFTER_MS, size: `${CONSOLE_SHRINK_COLS}x${CONSOLE_SHRINK_ROWS}`,
+    afterMs: CONSOLE_SHRINK_AFTER_MS,
+    size: `${CONSOLE_SHRINK_COLS}x${CONSOLE_SHRINK_ROWS}`,
   })
 }
 
 export function stopConsoleShrinkSweep(): void {
-  if (timer) { clearInterval(timer); timer = null }
+  stopPolicies?.()
+  stopPolicies = undefined
 }
 
-function sweep(): void {
-  const now = Date.now()
-  for (const session of sessions.values()) {
-    // Whole per-session body guarded: reading `session.pty.cols` on an exited
-    // pty can throw, and this runs on a bare setInterval — an escaping throw
-    // would reach the process handler. Isolate so one bad session can't abort
-    // the sweep or crash the server.
-    try {
-      const cols = session.pty.cols
-      if (!decideConsoleShrink({ state: session.state, consoleShrunk: session.consoleShrunk, lastResizeAt: session.lastResizeAt, cols }, now)) continue
-      // NB: resize the pty DIRECTLY (not resizeSessionTerminal) so we don't stamp
-      // lastResizeAt — that field must reflect real CLIENT resizes only.
-      session.pty.resize(CONSOLE_SHRINK_COLS, CONSOLE_SHRINK_ROWS)
-      session.consoleShrunk = true
-    } catch { /* pty exited / cols getter threw — skip this session */ }
+function shrink(session: PtySession, now: number): number | undefined {
+  // A PTY may exit before its resize deadline.
+  try {
+    if (session.state !== 'running' || session.consoleShrunk) return
+    const due = session.lastResizeAt + CONSOLE_SHRINK_AFTER_MS + 1
+    if (due > now) return due
+    const cols = session.pty.cols
+    if (
+      !decideConsoleShrink(
+        { state: session.state, consoleShrunk: session.consoleShrunk, lastResizeAt: session.lastResizeAt, cols },
+        now,
+      )
+    )
+      return
+    // NB: resize the pty DIRECTLY (not resizeSessionTerminal) so we don't stamp
+    // lastResizeAt — that field must reflect real CLIENT resizes only.
+    session.pty.resize(CONSOLE_SHRINK_COLS, CONSOLE_SHRINK_ROWS)
+    session.consoleShrunk = true
+  } catch {
+    /* pty exited / cols getter threw — skip this session */
   }
 }

@@ -1836,6 +1836,7 @@ pub fn div() -> Div {
         layout_observer: None,
         child_painter: None,
         paint_metadata: None,
+        far_cull: None,
     }
 }
 
@@ -1850,7 +1851,20 @@ pub struct Div {
     prepaint_order_fn: Option<Box<dyn Fn(&mut Window, &mut App) -> SmallVec<[usize; 8]>>>,
     // KaminIDE patch: layout inputs must observe this node, not a wrapper box.
     layout_observer: Option<Box<dyn LayoutObserver>>,
+    // KaminIDE patch: the subtree may be skipped far from the window (`Window::far_subtree`).
+    far_cull: Option<FarCull>,
 }
+
+/// KaminIDE patch: the owner of a subtree that may be skipped far from the
+/// window, given the subtree's window rect and layout node from layout; it
+/// keeps what the skipped prepaint would have published (the subtree's
+/// scrollable overflow, for instance) and returns what the skipped paint
+/// does instead, or `None` when the subtree is drawn.
+pub type FarCull = Box<dyn FnOnce(Bounds<Pixels>, LayoutId, &mut Window) -> Option<FarPaint>>;
+
+/// KaminIDE patch: run at the paint of a subtree skipped far from the window:
+/// only a painted frame learns which boxes it left out, not a probe's prepaint.
+pub type FarPaint = Box<dyn FnOnce(&mut Window)>;
 
 /// KaminIDE patch: observes a box's layout lifecycle without adding a node.
 /// The request phase records identity; prepaint sees the completed layout.
@@ -1883,6 +1897,24 @@ impl Div {
         self
     }
 
+    /// KaminIDE patch: the box records a hit entry that names `key` (not 0)
+    /// in the current key space when it paints (`Window::record_hit`), with
+    /// the cursor it asks for: a host finds the box under a point with
+    /// `Window::element_at`, without a hitbox per box. The entry is replayed
+    /// with the box's paint.
+    pub fn hit_key(mut self, key: u64, cursor: Option<crate::CursorStyle>) -> Self {
+        self.interactivity.hit_key = key;
+        self.interactivity.hit_cursor = cursor;
+        self
+    }
+
+    /// KaminIDE patch: the box is the root of its key space (the root
+    /// element): its entry lies under the bottom layer (`Window::record_hit`).
+    pub fn hit_root(mut self) -> Self {
+        self.interactivity.hit_root = true;
+        self
+    }
+
     /// KaminIDE patch: name the values the box's own paint binds in a scene
     /// layer (`LayerHandle::set_background`) by `owner`; 0 for none.
     pub fn paint_owner(mut self, owner: u32) -> Self {
@@ -1901,6 +1933,14 @@ impl Div {
     /// Layout, prepaint and event registration keep their original order.
     pub fn paint_children_with(mut self, painter: crate::ChildPainter) -> Self {
         self.child_painter = Some(painter);
+        self
+    }
+
+    /// KaminIDE patch: skip the prepaint and paint of this subtree when its
+    /// layout overflow lies far from the window and cull agrees
+    /// (Window::far_subtree); its rect is offered to the open ink sinks.
+    pub fn cull_far(mut self, cull: FarCull) -> Self {
+        self.far_cull = Some(cull);
         self
     }
 
@@ -1954,6 +1994,8 @@ pub struct DivFrameState {
     /// bounds (set in prepaint) for device-pixel snapping of CSS borders.
     layout_id: Option<LayoutId>,
     exact_bounds: Option<Bounds<Pixels>>,
+    /// KaminIDE patch: the window rect of a subtree skipped far from the window.
+    far: Option<(Bounds<Pixels>, Option<FarPaint>)>,
 }
 
 /// Interactivity state displayed an manipulated in the inspector.
@@ -2083,6 +2125,7 @@ impl Element for Div {
                 child_layout_ids,
                 layout_id: Some(layout_id),
                 exact_bounds: None,
+                far: None,
             },
         )
     }
@@ -2101,6 +2144,16 @@ impl Element for Div {
         if let Some(observer) = &mut self.layout_observer
             && !observer.prepaint(window)
         {
+            return None;
+        }
+        // KaminIDE patch: a subtree far from the window is not drawn.
+        request_layout.far = None;
+        if let Some(cull) = self.far_cull.take()
+            && let Some(id) = request_layout.layout_id
+            && let Some(far) = window.far_subtree(id, bounds)
+            && let Some(paint) = cull(far, id, window)
+        {
+            request_layout.far = Some((far, Some(paint)));
             return None;
         }
         let image_cache = self
@@ -2238,6 +2291,14 @@ impl Element for Div {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // KaminIDE patch: a skipped subtree's rect is the ink it paints for records.
+        if let Some((far, paint)) = request_layout.far.as_mut() {
+            window.offer_ink(*far);
+            if let Some(paint) = paint.take() {
+                paint(window);
+            }
+            return;
+        }
         let image_cache = self
             .image_cache
             .as_mut()
@@ -2341,6 +2402,10 @@ pub struct Interactivity {
     /// KaminIDE patch: the owner the box's own paint binds its values to
     /// (`Window::with_paint_owner`); 0 for none.
     pub(crate) paint_owner: u32,
+    /// KaminIDE patch: the key its hit entry names (`Div::hit_key`); 0 for none.
+    pub(crate) hit_key: u64,
+    pub(crate) hit_cursor: Option<crate::CursorStyle>,
+    pub(crate) hit_root: bool,
     pub(super) box_run: crate::scene::BoxContents,
     /// The element ID of the element. In id is required to support a stateful subset of the interactivity such as on_click.
     pub element_id: Option<ElementId>,
@@ -2392,6 +2457,9 @@ impl Default for Interactivity {
         Self {
             box_painter: None,
             paint_owner: 0,
+            hit_key: 0,
+            hit_cursor: None,
+            hit_root: false,
             box_run: crate::scene::BoxContents::Own,
             element_id: None,
             active: None,
@@ -3725,6 +3793,11 @@ impl Interactivity {
         // whether this paint showed it (`compute_style`).
         let hovered = self.rare().is_some_and(|rare| rare.hover_style.is_some());
         window.run_hover = hitbox.filter(|_| hovered).map(|h| (h.id, window.hover_shown(h.id, cx)));
+        // KaminIDE patch: where the box lies, before its own commands.
+        if self.hit_key != 0 {
+            let radii = style.corner_radii.to_pixels(window.rem_size()).clamp_radii_for_quad_size(bounds.size);
+            window.record_hit(self.hit_key, bounds, radii, self.hit_cursor, self.hit_root);
+        }
         window.with_run(self.paint_owner, bounds, painter, |window| {
             style.paint_box_with(bounds, self.box_painter.as_ref(), window, cx)
         });

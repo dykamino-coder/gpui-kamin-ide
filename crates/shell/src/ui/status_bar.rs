@@ -3,7 +3,8 @@
 //! symbol-keyword), справа — бренд-пилюля «KaminIDE {version}» accent-primary.
 //! Contributed-items + encoding/EOL (editor-scoped) — на фазе редактора/VSIX.
 
-use crate::host::events::CzEvent;
+use crate::events::CzEvent;
+use crate::ui::activate::Activate;
 pub use crate::ui::status::contrib::ContribItem;
 use crate::ui::status::item::{CIRCLE_FILLED, CIRCLE_SLASH, SYMBOL_KEYWORD, WARNING, item};
 
@@ -33,7 +34,7 @@ pub struct StatusCounts {
 /// `eol` — Some при открытом редакторе (детект при открытии файла).
 pub fn status_bar(
     counts: StatusCounts,
-    update: Option<(String, String)>,
+    update: Option<String>,
     // Идёт установка: (скачано, всего) → заливка + «Updating …»
     downloading: Option<(u64, Option<u64>)>,
     contrib_items: Vec<ContribItem>,
@@ -45,7 +46,7 @@ pub fn status_bar(
     p: &Palette,
 ) -> AnyElement {
     let has_update = update.is_some();
-    // align-items: stretch — пилюли на всю высоту 24 (ревью ц.1)
+    // align-items: stretch — пилюли на всю высоту 24
     let mut left = div().flex().gap(px(2.0)).child(item(
         Some(CIRCLE_FILLED),
         format!("{} active", counts.ext_active),
@@ -123,14 +124,19 @@ pub fn status_bar(
         .cursor_pointer()
         // `.item:hover { color: text-primary }` (0,1,1) перебивает
         // `.brand { color: accent-primary }` (0,1,0) — цвет тоже поднимается
-        // (ревью ц.14)
         .hover(move |st| st.bg(brand_hover).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip("Check for updates"))
-        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+        .on_press(move |_, cx| {
             cx.stop_propagation();
-            let _ = tx_check.try_send(ShellEvent::Cz(CzEvent::CheckForUpdates));
+            if !crate::update_check::is_checking() {
+                let _ = tx_check.try_send(ShellEvent::Cz(CzEvent::CheckForUpdates));
+            }
         })
-        .child(format!("KaminIDE {version}"));
+        .child(if crate::update_check::is_checking() {
+            "Checking for updates…".to_string()
+        } else {
+            format!("KaminIDE {version}")
+        });
 
     div()
         .id("status-bar")
@@ -151,7 +157,7 @@ pub fn status_bar(
                 .gap(px(2.0))
                 .ml_auto()
                 .children({
-                    // Правая группа: priority ASC (ревью ц.1; левая — desc)
+                    // Правая группа: priority ASC (левая — desc)
                     let mut right: Vec<&ContribItem> =
                         items.iter().filter(|i| i.alignment == 2).copied().collect();
                     right.sort_by(|a, b| a.priority.total_cmp(&b.priority));
@@ -163,7 +169,7 @@ pub fn status_bar(
                 // Порядок: contributed → encoding/EOL → update → brand
                 // `UTF-8` рисуется при ЛЮБОМ открытом файле, а строка EOL —
                 // только когда он известен (`StatusBar.tsx:55-63`); общий
-                // `when_some` гасил и кодировку (ревью ц.15)
+                // `when_some` гасил и кодировку
                 .when(has_file, |row| {
                     row.child(
                         div()
@@ -181,7 +187,7 @@ pub fn status_bar(
                 .when_some(eol, |row, eol| {
                     row.child(item(None, eol, rgba(p.text_muted), "End of line", p, None))
                 })
-                .when_some(update, |row, (ver, _url)| {
+                .when_some(update, |row, ver| {
                     row.child(crate::ui::status_update_pill::update_pill(
                         &ver,
                         downloading,

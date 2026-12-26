@@ -21,6 +21,8 @@ use super::scroll_nodes::ScrollNodeRecord;
 use super::scroll_replay::ScrollReplay;
 use super::*;
 
+mod groups;
+
 /// The scroll node of a deferred draw, and the plan its copy replays with.
 #[derive(Clone, Default)]
 pub(crate) struct DeferredScroll {
@@ -156,7 +158,7 @@ impl Window {
                 let node = |id: ScrollNodeId| plan.scaled(id, scale);
                 let labels = self.rendered_frame.scene.group_labels(scenes.clone(), groups.clone());
                 self.replay_groups(groups, Some((&labels, &node)));
-                self.replay_scenes_scrolled(scenes, &plan);
+                self.replay_scenes_scrolled(scenes, range.start.hit_edge()..range.end.hit_edge(), &plan);
             }
         }
         self.next_frame.scene.relabel = 0;

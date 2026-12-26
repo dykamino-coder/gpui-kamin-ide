@@ -5,11 +5,12 @@ import { sessions } from '../pty/session-core'
 import type { PtySession } from '../types/pty'
 import { handleLocalHookResponse } from './dispatcher'
 import { conditionHolds } from './hook-condition'
-import { BASH_HOME_HEADER, rewriteHooksForCli } from './proxy-rewriter'
+import { BASH_HOME_HEADER } from './hook-environment'
+import { rewriteHooksForCli } from './proxy-rewriter'
 import { BASH_HOME_ENV } from './hook-environment'
 import { clearSession, listSession } from './registry'
 import { createHooksRoutes } from './routes'
-import { bashRuleMatches } from './rule-matchers'
+import { bashRuleMatches } from './bash-rule'
 
 vi.mock('./audit-log', () => ({ appendExecution: vi.fn() }))
 const sessionId = 'bash-cli-home'
@@ -35,7 +36,8 @@ describe('Bash hook conditions in the CLI environment', () => {
   it.each(['echo "$CUSTOM_FROM_SETTINGS"', 'echo $CUSTOM_FROM_SETTINGS'])(
     'keeps native conservative matching for %s',
     (command) => {
-      expect(bashRuleMatches('unrelated *', command)).toBe(true)
+      expect(bashRuleMatches('unrelated part *', command)).toBe(true)
+      expect(bashRuleMatches('unrelated *', command)).toBe(false)
     },
   )
 

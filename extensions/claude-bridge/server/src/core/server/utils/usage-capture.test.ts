@@ -37,6 +37,7 @@ vi.mock('node-pty', () => ({
 }))
 vi.mock('../../logging', () => ({ debugLog: vi.fn(), warnLog: vi.fn() }))
 vi.mock('../../config/settings', () => ({ injectProxyEnv: vi.fn() }))
+vi.mock('./usage-control', () => ({ captureControlUsage: vi.fn().mockRejectedValue(new Error('unsupported control')) }))
 
 beforeEach(() => {
   vi.resetModules()
@@ -80,7 +81,7 @@ describe('BR-20 actual capture contract', () => {
         expect.objectContaining({ model: 'Fable', percent: 19 }),
       ]),
     )
-    expect(proc.kill).toHaveBeenCalledTimes(1)
+    expect(proc.kill).not.toHaveBeenCalled()
   })
   it('uses the production shell capture even when a fake opt-in is present', async () => {
     vi.stubEnv('NODE_ENV', 'production')
@@ -167,6 +168,29 @@ describe('BR-20 actual capture contract', () => {
     })
     expect(fake.processes[0]!.kill).toHaveBeenCalledTimes(1)
   })
+  it('stops a settled fake usage screen promptly, including redraws split across chunks', async () => {
+    vi.stubEnv('NODE_ENV', 'test')
+    vi.stubEnv('BRIDGE_DEV_FAKE_CLI', '1')
+    vi.stubEnv('BRIDGE_FAKE_CLI_HOME', os.homedir())
+    const { captureUsage } = await import('./usage-capture')
+    const pending = captureUsage(true)
+    await vi.waitFor(() => expect(fake.processes[0]?.data).toBeTypeOf('function'))
+    const proc = fake.processes[0]!
+    proc.data!(common(12))
+    await vi.advanceTimersByTimeAsync(100)
+    proc.data!('\x1b[2J\x1b[HCurrent session\r\n27% used\r\nEsc to cancel')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(proc.kill).not.toHaveBeenCalled()
+    proc.data!('\x1b[2J\x1b[H' + common(36).slice(0, -5))
+    await vi.advanceTimersByTimeAsync(800)
+    expect(proc.kill).not.toHaveBeenCalled()
+    proc.data!('ancel')
+    await vi.advanceTimersByTimeAsync(800)
+    expect(proc.kill).toHaveBeenCalledTimes(1)
+    expect((await pending).session?.percent).toBe(36)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('finishes a non-exiting capture on its render deadline without retaining kill timers', async () => {
     const { captureUsage } = await import('./usage-capture')
     const promise = captureUsage(true)

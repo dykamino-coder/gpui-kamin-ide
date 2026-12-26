@@ -19,6 +19,9 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from html_source_inventory import texts, PREFIX
 from html_guard_paths import logical_path, normalize
+from git_blobs import read_blob
+from bridge_wire_gate import wire_debt
+from mcp_revision_gate import revision_literals
 
 
 def git(*args):
@@ -97,6 +100,48 @@ PARTIAL_FALLBACK = re.compile(
     r"partial_cmp\s*\((?:[^()]|\([^()]*\))*\)\s*\.unwrap_or(?:_else|_default)?\s*\("
 )
 
+BRIDGE_ROOTS = tuple(f"extensions/claude-bridge/{part}/src/"
+                     for part in ("server", "extension", "webview"))
+TS_EXCLUDED_DIRS = {"test", "tests", "__tests__", "__mocks__", "fixtures",
+                    "__fixtures__", "test-fixtures", "generated", "__generated__"}
+
+
+def production_ts(path, source):
+    """Handwritten Bridge sources; declaration files count like other TS."""
+    return (path.startswith(BRIDGE_ROOTS) and path.endswith((".ts", ".tsx"))
+            and not TS_EXCLUDED_DIRS.intersection(Path(path).parts)
+            and not re.search(r"\.(?:test|spec|test-support|generated|gen)\.tsx?$", path)
+            and not re.search(r"^\s*(?://|/\*|\*)\s*(?:@generated\b|Code generated\b|DO NOT EDIT\b)",
+                              "\n".join(source.splitlines()[:10]), re.MULTILINE))
+
+
+def bridge_size_debt(base, head):
+    """Read committed changes only; renames retain inherited production debt."""
+    changes = iter(git("diff", "--raw", "--no-abbrev", "--find-renames", "-z",
+                       "--diff-filter=AMR", f"{base}..{head}", "--", *BRIDGE_ROOTS)
+                   .decode("utf-8").rstrip("\0").split("\0"))
+    with subprocess.Popen(["git", "-C", str(REPO), "cat-file", "--batch"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as reader:
+        for record in changes:
+            if not record:
+                continue
+            _, _, before, after, status = record.split()
+            old_path = next(changes)
+            path = next(changes) if status.startswith("R") else old_path
+            if not path.endswith((".ts", ".tsx")):
+                continue
+            source = read_blob(reader, after)
+            if not production_ts(path, source):
+                continue
+            old = "" if status == "A" else read_blob(reader, before)
+            old_size = len(old.splitlines()) if production_ts(old_path, old) else 0
+            size = len(source.splitlines())
+            if size > 250 and size > old_size:
+                yield ("5 file over 250 lines (grew)", path, f"{old_size} -> {size}")
+    if reader.returncode:
+        raise subprocess.CalledProcessError(reader.returncode, reader.args)
+
+
 
 def windows(src):
     lines = [re.sub(r"\s+", "", line) for line in src.splitlines()]
@@ -134,6 +179,10 @@ def check(args):
         elif line.startswith("+") and not line.startswith("+++") and current:
             if cyrillic_added(current, line[1:]):
                 bad.append((ENGLISH_ONLY, current, line[1:].strip()[:110]))
+            if (current.startswith("crates/shell/src/ui/")
+                    and re.search(r"^(?!\s*//).*crate::state::", line[1:])):
+                bad.append(("shell UI layer: state dependency", current,
+                            line[1:].strip()[:110]))
             # Preserve the existing added-test exemption; shared state is still
             # checked even inside a new test module.
             if "#[cfg(test)]" in line:
@@ -175,6 +224,10 @@ def check(args):
                 if count >= args.dup_min and count > old_count:
                     dups.append((filename, other, f"{old_count}->{count}"))
 
+    bad.extend(bridge_size_debt(base, head))
+    bad.extend(("test-written file committed", name, "") for name in git("diff", "--name-only", "--diff-filter=A", base, head).decode().splitlines() if name.startswith("extensions/claude-bridge/server/.claude/"))
+    bad.extend(wire_debt(base, head, REPO))
+    bad.extend(revision_literals(head, REPO))
     for name, filename, detail in bad:
         print(f"RULE {name}: {filename}: {detail}")
     for filename, other, count in dups[:60]:

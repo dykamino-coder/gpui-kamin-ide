@@ -19,6 +19,32 @@ IDENT = re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
 
 def tokens(source, keep_literals=False):
     """Ignore comments and literals without losing diagnostic line numbers."""
+    return test_pub_mods(list(lexemes(source, keep_literals)))
+
+
+def test_pub_mods(words):
+    """kamin-layout's `test_pub_mod! { mod x; }` reads as `#[test_pub_mod] mod x;`:
+    the declaration stays at its module's level for every lexical check."""
+    out, index = [], 0
+    while index < len(words):
+        word, line = words[index]
+        if (word == 'test_pub_mod' and [w for w, _ in words[index + 1:index + 3]] == ['!', '{']
+                and not (index and words[index - 1][0] == '::')):
+            depth, end = 0, index + 2
+            for end in range(index + 2, len(words)):
+                depth += (words[end][0] == '{') - (words[end][0] == '}')
+                if not depth:
+                    break
+            out += [('#', line), ('[', line), (word, line), (']', line)]
+            out += test_pub_mods(words[index + 3:end])
+            index = end + 1
+            continue
+        out.append(words[index])
+        index += 1
+    return out
+
+
+def lexemes(source, keep_literals=False):
     offset, line = 0, 1
     while match := TOKEN.search(source, offset):
         line += source.count('\n', offset, match.start())

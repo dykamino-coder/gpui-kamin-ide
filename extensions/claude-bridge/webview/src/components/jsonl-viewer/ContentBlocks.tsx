@@ -1,22 +1,24 @@
+import type { ToolResultMap } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import type { ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'
 import { JsonlTextBlock } from './JsonlTextBlock'
 import { JsonlToolUse } from './JsonlToolUse'
-import { ThinkingBlock } from './ThinkingBlock'
+import { StepThinkingBlock } from './step-expansion'
 import { ToolResultBlock } from './ToolResultBlock'
 import { ToolUseGroup } from './ToolUseGroup'
 import { WidgetBlock } from './WidgetBlock'
 
 /** ShowWidget renders as its own clean visual, never a tool chip — so it must
- *  never be folded into a tool group. */
+ *  never be folded into a tool group. All engines arrive normalized as
+ *  `ShowWidget` or `mcp__<server>__ShowWidget`. */
 function isWidgetBlock(block: ContentBlock | undefined): boolean {
-  return !!block && block.type === 'tool_use' && stripMcpPrefix(block.name || '') === 'ShowWidget'
+  return block?.type === 'tool_use' && stripMcpPrefix(block.name || '') === 'ShowWidget'
 }
 
 function renderToolUse(
   block: ContentBlock, key: string | number,
-  toolResults?: Map<string, { content: string; isError: boolean }>,
+  toolResults?: ToolResultMap,
 ): JSX.Element {
   return (
     <JsonlToolUse
@@ -31,7 +33,7 @@ function renderToolUse(
 
 export function renderContentBlocks(
   content: ContentBlock[],
-  toolResults?: Map<string, { content: string; isError: boolean }>,
+  toolResults?: ToolResultMap,
   streamingActiveBlock?: number,
 ): JSX.Element[] {
   // Streaming turns render blocks live/standalone (cursor + partial); only a
@@ -68,13 +70,19 @@ export function renderContentBlocks(
     }
     switch (block.type) {
       case 'thinking':
-        out.push(<ThinkingBlock key={i} thinking={block.thinking || ''} isStreaming={streamingActiveBlock === i} durationMs={block.durationMs} />)
+        out.push(<StepThinkingBlock key={i} blockKey={i} thinking={block.thinking || ''} isStreaming={streamingActiveBlock === i} durationMs={block.durationMs} expanded={block.thinkingExpanded} />)
         break
       case 'text':
         out.push(<JsonlTextBlock key={i} text={block.text || ''} isStreaming={streamingActiveBlock === i} />)
         break
       case 'tool_result':
         out.push(<ToolResultBlock key={i} block={block} />)
+        break
+      case 'image':
+      case 'attachment':
+      case 'tool_reference':
+        // Media and tool references render as in a tool result: picture, chip, tool name.
+        out.push(<ToolResultBlock key={i} block={{ type: 'tool_result', content: [block] }} />)
         break
       default: {
         // A block type we don't explicitly render — e.g. a NEW Anthropic type

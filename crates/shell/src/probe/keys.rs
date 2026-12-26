@@ -1,23 +1,27 @@
 //! Клавиши probe: коды VK и отправка нажатий.
-//!
-//! Перенесено без изменения поведения (`plan/100-refactor-250.md`).
 
 use crate::probe::input::sleep_ms;
-use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    PostMessageW, WA_ACTIVE, WM_ACTIVATE, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+};
 
 /// Текст в сфокусированный инпут (WM_CHAR посимвольно).
 /// gpui ставит input_handler только у АКТИВНОГО окна — шлём WM_ACTIVATE
 /// (wparam=WA_ACTIVE) перед вводом, если окно в фоне.
 /// Ввод в ЗАДАННОЕ окно. Инпуты оверлеев (палитра, quick-open, find-in-files,
 /// prompt-модалка) живут в overlay-окне, и ввод в главное до них не доходил —
-/// поэтому их поведение было непроверяемо кадром (ревью ц.28).
+/// поэтому их поведение было непроверяемо кадром.
 pub fn type_text_to(overlay: bool, text: &str) -> Result<(), String> {
     let hwnd = crate::probe::shot::find_window(overlay).ok_or("window not found")?;
-    const WM_ACTIVATE: u32 = 0x0006;
-    const WA_ACTIVE: usize = 1;
     unsafe {
-        let _ = PostMessageW(Some(hwnd), WM_ACTIVATE, WPARAM(WA_ACTIVE), LPARAM(0));
+        let _ = PostMessageW(
+            Some(hwnd),
+            WM_ACTIVATE,
+            WPARAM(WA_ACTIVE as usize),
+            LPARAM(0),
+        );
     }
     sleep_ms(30);
     for ch in text.encode_utf16() {
@@ -44,15 +48,32 @@ fn vk_of(name: &str) -> Option<usize> {
         "pagedown" => 0x22,
         "backspace" => 0x08,
         "delete" => 0x2E,
+        "space" => 0x20,
         _ => return None,
     })
 }
-/// Нажатие клавиши. gpui на Windows читает клавиатуру через очередь
-/// потока-владельца окна и синтетический `PostMessage(WM_KEYDOWN)` игнорирует
-/// (проверено: ни Escape, ни стрелки не доходили), поэтому шлём настоящий
-/// `SendInput`, предварительно подняв окно на передний план.
+/// Та же клавиша сообщением самому окну: на скрытом рабочем столе стенда
+/// системного ввода нет. Модификаторы так не передать, их gpui спрашивает у
+/// системы.
+fn post_key(hwnd: HWND, vk: u16, extended: bool) -> Result<(), String> {
+    let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as isize;
+    let down = 1 | (scan << 16) | (isize::from(extended) << 24);
+    let up = down | (0b11 << 30);
+    for (message, wparam, lparam) in [
+        (WM_ACTIVATE, WA_ACTIVE as usize, 0),
+        (WM_KEYDOWN, usize::from(vk), down),
+        (WM_KEYUP, usize::from(vk), up),
+    ] {
+        unsafe { PostMessageW(Some(hwnd), message, WPARAM(wparam), LPARAM(lparam)) }
+            .map_err(|e| e.to_string())?;
+        sleep_ms(15);
+    }
+    Ok(())
+}
+/// Нажатие клавиши: настоящий `SendInput` в окно, поднятое на передний план,
+/// а где его нет, `post_key`.
 /// Клавиша в ЗАДАННОЕ окно. Esc/стрелки в оверлеях обрабатывает overlay-окно,
-/// и `SetForegroundWindow` главного окна уводил фокус ввода мимо (ревью ц.28).
+/// и `SetForegroundWindow` главного окна уводил фокус ввода мимо.
 pub fn press_key_to(overlay: bool, name: &str, repeat: u32) -> Result<(), String> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
@@ -89,8 +110,10 @@ pub fn press_key_to(overlay: bool, name: &str, repeat: u32) -> Result<(), String
     for _ in 0..repeat.max(1) {
         let inputs = [mk(false), mk(true)];
         let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-        if sent != 2 {
-            return Err(format!("SendInput sent {sent} of 2"));
+        match sent {
+            2 => {}
+            0 => post_key(hwnd, vk, extended)?,
+            _ => return Err(format!("SendInput sent {sent} of 2")),
         }
         sleep_ms(45);
     }

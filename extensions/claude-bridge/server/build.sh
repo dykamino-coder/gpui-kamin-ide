@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# Build script for Open Claude Bridge
+# Build script for KBridge
 # =============================================================================
 # Usage:
 #   ./build.sh                    # Build bridge image
@@ -64,7 +64,8 @@ if [ -n "$LATEST_KAMIN" ]; then
 fi
 
 echo "==> Building bridge image..."
-podman build $NO_CACHE --build-arg CLAUDE_CODE_CACHE_BUST="$(date +%s)" -f Dockerfile -t opencode-claude-max-proxy_bridge:latest .
+podman build $NO_CACHE --build-arg CLAUDE_CODE_CACHE_BUST="$(date +%s)" \
+  --build-context bridge-packages=../packages -f Dockerfile -t opencode-claude-max-proxy_bridge:latest .
 echo "==> Bridge image built successfully"
 
 echo ""

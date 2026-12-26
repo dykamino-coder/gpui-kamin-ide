@@ -40,7 +40,9 @@ use containing::inherit_containing;
 /// The registry keys a box stage copies from its layout parent: a remembered stage
 /// takes them from the parent of this frame (`materialize::stage_memo`).
 pub(crate) use containing::reidentify;
+pub use context::{inherit_selection, seed_unwrapped_selection};
 use decorate::decorate;
+pub(crate) use decorate::redecorated;
 pub use flow_align::note as note_flow_align;
 pub use fragment::group as fragment_group_style;
 pub use marker::content as marker_content;
@@ -156,7 +158,7 @@ pub(crate) fn box_stage_from(
     let mut c = BoxStyle::shared(computed);
     c.element_style = element;
     c.context = f.layout.context.clone();
-    context::inherit_context(f, own, &mut c);
+    context::inherit_context(f, own, &mut c, vcx);
     inherit_containing(f, own, &mut c);
     quirks::percentage_height(&f.layout, own, &mut c, vcx);
     let applicability = c.context.applicability;

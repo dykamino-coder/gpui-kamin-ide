@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict'
+import { homeEnvironment } from '../../../packages/test-support/home-env.mjs'
 import { fork } from 'node:child_process'
 import { once, EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import fs from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 
-const require = createRequire(new URL('../../../webview/package.json', import.meta.url))
-const webpack = require('webpack')
-const DevServer = require('webpack-dev-server')
 const cleanups = new Map()
 
-export async function previewFixture(t, { conversations = false, holdSync = false, prepare } = {}) {
+export async function previewFixture(t, { sampleMemory = false, persistentAuth = false, conversations = false, holdSync = false, filePanel = false, terminals = false, prepare, onDelete, onHooks, onTranscripts, onAdmin, onSync, registry = false, httpProxy } = {}) {
   const base = process.env.BRIDGE_PREVIEW_ROOT || os.tmpdir()
   const root = await fs.mkdtemp(path.join(base, 'bridgeweb-acc-preview-'))
   const cleanup = []
@@ -38,7 +35,13 @@ export async function previewFixture(t, { conversations = false, holdSync = fals
   const syncPending = new Promise(resolve => { syncArrived = resolve })
   const reply = res => { res.setHeader('Content-Type', 'application/json'); res.end('{"ok":true}') }
   const http = createServer((req, res) => {
+    if (onAdmin && ['/api/bridge-version', '/api/dashboard/tokens', '/api/dashboard/tokens/resolve', '/pending'].includes(req.url))
+      return onAdmin(req, res)
+    if (onSync && req.url.startsWith('/api/sync/')) return onSync(req, res)
     req.resume()
+    if (onTranscripts && req.url.startsWith('/api/dashboard/transcripts')) return onTranscripts(req, res)
+    if (onHooks && req.url.startsWith('/api/hooks/')) return onHooks(req, res)
+    if (onDelete && req.method === 'DELETE' && req.url.startsWith('/api/conversations/')) return onDelete(req, res)
     if (holdSync && /^\/api\/sync\/[a-f0-9]{16}\/user$/.test(req.url)) { heldSync.push(res); syncArrived(); return }
     reply(res)
   })
@@ -50,18 +53,23 @@ export async function previewFixture(t, { conversations = false, holdSync = fals
   const frames = [], events = new EventEmitter()
   ws.on('connection', socket => {
     peer = socket
+    socket.once('close', () => events.emit('disconnected'))
+    let sessionId = 'preview-session'
     socket.on('message', raw => {
       const frame = JSON.parse(raw.toString())
       frames.push(frame); events.emit('frame')
       if (['session:create', 'session:resume'].includes(frame.type)) {
         const conversationId = frame.conversationId || (conversations ? `00000000-0000-4000-8000-${String(++conversation).padStart(12, '0')}` : undefined)
-        socket.send(JSON.stringify({ type: 'session:created', sessionId: conversationId || 'preview-session' }))
+        sessionId = conversationId || 'preview-session'
+        socket.send(JSON.stringify({ type: 'session:created', sessionId }))
         if (conversations) {
           peers.set(conversationId, socket)
+          events.emit('attached')
+          socket.once('close', () => { if (peers.get(conversationId) === socket) peers.delete(conversationId) })
           socket.send(JSON.stringify({ type: 'session:conversation-id', conversationId }))
         }
       }
-      if (frame.type === 'mcp:response') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId: 'preview-session', requestId: frame.requestId, accepted: true }))
+      if (frame.type === 'mcp:response' || frame.type === 'mcp:denied') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId, requestId: frame.requestId, accepted: true }))
     })
   })
   cleanup.push(async () => {
@@ -72,12 +80,19 @@ export async function previewFixture(t, { conversations = false, holdSync = fals
   })
   async function boot() {
     const child = fork(fileURLToPath(new URL('./preview-child.cjs', import.meta.url)), [root, `ws://127.0.0.1:${http.address().port}`], {
-      cwd: tmp, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
-        KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' },
+      cwd: tmp, execArgv: sampleMemory ? ['--expose-gc'] : [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      env: { PATH: process.env.PATH, USER: 'fixture user', USERDOMAIN: 'test domain', ...homeEnvironment(home), TMPDIR: tmp, TEMP: tmp, TMP: tmp,
+        ...(httpProxy ? { HTTP_PROXY: httpProxy, NODE_USE_ENV_PROXY: '1', NO_PROXY: '127.0.0.1' } : {}),
+        TEST_PERSISTENT_AUTH: persistentAuth ? '1' : '',
+        TEST_MCP_REGISTRY: registry ? '1' : '',
+        TEST_TERMINALS: terminals ? '1' : '',
+        TEST_FILE_PANEL: filePanel ? '1' : '', KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' },
     })
     // Output is deliberately consumed without printing shared runtime payloads.
-    child.stdout.resume(); child.stderr.resume()
+    // Only a child that dies before it is ready reports the tail of its stderr: its own startup error.
+    let startupError = '', started = false
+    child.stdout.resume()
+    child.stderr.on('data', chunk => { if (!started) startupError = (startupError + chunk).slice(-2000) })
     const exited = once(child, 'exit')
     const stop = async (crash = false) => {
       if (child.exitCode !== null || child.signalCode !== null) return
@@ -90,8 +105,26 @@ export async function previewFixture(t, { conversations = false, holdSync = fals
       return { code, signal, forced }
     }
     cleanup.push(stop)
-    const [ready] = await once(child, 'message', { signal: AbortSignal.timeout(15000) })
-    return { origin: ready.origin, stop }
+    // A child that fails or exits says so at once instead of leaving a bare 15 s abort.
+    const [ready] = await Promise.race([
+      once(child, 'message', { signal: AbortSignal.timeout(15000) }).finally(() => { started = true })
+        .catch(error => { throw error?.name === 'AbortError' ? new Error('Preview child was not ready within 15 s') : error }),
+      exited.then(([code, signal]) => started ? new Promise(() => {}) : Promise.reject(new Error(`Preview child exited before it was ready (${code ?? signal}): ${startupError.trim()}`))),
+    ])
+    if (ready.failed) throw new Error(`Preview child failed to start: ${ready.failed}`)
+    async function memory() {
+      assert.ok(sampleMemory && !filePanel, 'Memory sampling needs a dedicated fixture IPC channel')
+      const pending = once(child, 'message', { signal: AbortSignal.timeout(5000) })
+      child.send('fixture-memory')
+      const [{ memory }] = await pending
+      assert.ok(memory.heapUsed > 0 && memory.rss > 0)
+      return memory
+    }
+    return { origin: ready.origin, stop, memory, log: () => child.send('fixture-log'), async waitForDetach() {
+      assert.ok(filePanel)
+      const [message] = await once(child, 'message', { signal: AbortSignal.timeout(5000) })
+      assert.equal(message.detached, true)
+    } }
   }
   let runtime = await boot()
   async function wait(predicate) {
@@ -102,12 +135,16 @@ export async function previewFixture(t, { conversations = false, holdSync = fals
       await once(events, 'frame', { signal })
     }
   }
-  async function tool(toolName, input, conversationId) {
+  async function callTool(toolName, input, conversationId) {
     const requestId = `preview-${++id}`
     const socket = conversationId === undefined ? peer : peers.get(conversationId)
     assert.ok(socket, 'Synthetic upstream needs an established session')
     socket.send(JSON.stringify({ type: 'mcp:call', requestId, toolName, input }))
-    const result = await wait(frame => frame.type === 'mcp:response' && frame.requestId === requestId)
+    return wait(frame => (frame.type === 'mcp:response' || frame.type === 'mcp:denied') && frame.requestId === requestId)
+  }
+  async function tool(toolName, input, conversationId) {
+    const result = await callTool(toolName, input, conversationId)
+    assert.equal(result.type, 'mcp:response')
     assert.equal(result.isError, undefined)
     assert.equal(result.result?.isError, undefined, 'Shared MCP handler must succeed')
     return result
@@ -117,11 +154,37 @@ export async function previewFixture(t, { conversations = false, holdSync = fals
       const timer = setTimeout(() => reject(new Error('Initial user sync did not arrive')), 15000); timer.unref()
     })])
   }
-  return { root, get origin() { return runtime.origin }, wait, tool, waitForSync,
+  return { root, get origin() { return runtime.origin }, wait, tool, callTool, waitForSync,
+    async openPage(page) {
+      await page.goto(runtime.origin)
+      // /auth/session may finish after load. The form starts hidden even for a
+      // signed-out page, and restart can invalidate a previous browser cookie.
+      const login = page.locator('#workspace-token')
+      const sessions = page.getByRole('tablist', { name: 'Open sessions', exact: true })
+      await login.or(sessions).filter({ visible: true }).first().waitFor()
+      if (await login.isVisible()) {
+        await login.fill('synthetic-preview-token')
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      }
+      await sessions.waitFor()
+    },
+    memory() { return runtime.memory() },
+    log() { runtime.log() },
+    waitForDetach() { return runtime.waitForDetach() },
     async releaseSync() {
       await waitForSync()
       holdSync = false
       for (const response of heldSync.splice(0)) reply(response)
+    },
+    async waitForPeer(id) {
+      const signal = AbortSignal.timeout(5000)
+      while (peers.get(id)?.readyState !== 1) await once(events, 'attached', { signal })
+    },
+    connections() { return ws.clients.size },
+    async waitForConnections(n) {
+      const signal = AbortSignal.timeout(10000)
+      while (ws.clients.size > n) await once(events, 'disconnected', { signal })
+      assert.equal(ws.clients.size, n)
     },
     receivedFrames() { return structuredClone(frames) },
     send(conversationId, frame) { assert.ok(peers.has(conversationId)); peers.get(conversationId).send(JSON.stringify(frame)) },
@@ -130,39 +193,9 @@ export async function previewFixture(t, { conversations = false, holdSync = fals
   }
 }
 
-export async function remoteFixture(t, root, { name = 'preview_fixture', requiredVersion = '19.3.1', hot = true } = {}) {
-  const directory = path.join(root, name)
-  await fs.mkdir(directory)
-  const component = text => `import React from 'react'; export default function Panel(props) {
-    const [count, setCount] = React.useState(0);
-    if (props.fail) throw new Error('Fixture render failure');
-    return React.createElement('button', {id:'remote-counter', onClick:()=>setCount(count+1)}, ${JSON.stringify(text)}+' '+props.label+' '+count);
-  }`
-  await fs.writeFile(path.join(directory, 'component.js'), component('Before'))
-  await fs.writeFile(path.join(directory, 'panel.js'), `
-    import React from 'react'; import {createRoot} from 'react-dom/client'; import Component from './component';
-    ${hot ? `import ${JSON.stringify(require.resolve('webpack-dev-server/client/index.js') + '?url=%2Fpreview%2Fremotes%2F' + name + '%2Fws&apply=hmr-only&overlay=false&logging=none')};` : ''}
-    export function mount(element, initial) {
-      window.__previewMounts = (window.__previewMounts || 0) + 1;
-      const root = createRoot(element); let props = initial; const render=()=>root.render(React.createElement(Component,props)); render();
-      ${hot ? `module.hot.accept('./component', render);` : ''}
-      return {update(next){props=next;render()}, unmount(){root.unmount()}};
-    }
-  `)
-  const compiler = webpack({ mode: 'development', context: directory, entry: {}, devtool: false,
-    output: { path: path.join(directory, 'dist'), publicPath: 'auto', uniqueName: name, chunkFilename: '[name].[contenthash].js' },
-    resolve: { modules: [path.dirname(require.resolve('react/package.json')).replace(/[/\\]react$/, '')] },
-    plugins: [new webpack.container.ModuleFederationPlugin({ name, filename: 'remoteEntry.js',
-      exposes: { './Panel': './panel.js', './Component': './component.js' },
-      shared: Object.fromEntries(['react', 'react-dom', 'react-dom/client'].map(pkg => [pkg, { singleton: true, strictVersion: true, requiredVersion, import: false }])) })],
-    infrastructureLogging: { level: 'none' }, stats: 'errors-only' })
-  const server = new DevServer({ host: '127.0.0.1', port: 0, hot: hot ? 'only' : false, liveReload: false,
-    client: false, allowedHosts: 'all', webSocketServer: hot ? { type: 'ws', options: { path: `/preview/remotes/${name}/ws` } } : false }, compiler)
-  await server.start()
-  cleanups.get(root).push(async () => { await server.stop(); await new Promise(resolve => compiler.close(() => resolve())) })
-  const port = server.server.address().port
-  await new Promise((resolve, reject) => compiler.hooks.done.tap('fixture-ready', stats => stats.hasErrors() ? reject(new Error(stats.toString({ all: false, errors: true }))) : resolve()))
-  return { name, entry: `http://127.0.0.1:${port}/remoteEntry.js`, exposedModule: './Panel',
-    async edit(text) { await fs.writeFile(path.join(directory, 'component.js'), component(text)) },
-  }
+export async function remoteFixture(t, root, options) {
+  const { startRemote } = await import('../../acceptance/preview-remote.mjs')
+  const remote = await startRemote(root, options)
+  cleanups.get(root).push(remote.close)
+  return remote
 }

@@ -45,6 +45,7 @@ pub(super) fn renderer(device: &DirectXDevices) -> DirectXRenderer {
         backdrop: None,
         skip_draws: false,
         gpu_timer: Default::default(),
+        corner_clips: None,
         capture: None,
         timing_main: false,
         unpresented: false,

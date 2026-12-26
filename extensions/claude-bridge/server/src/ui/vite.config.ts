@@ -15,6 +15,11 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
+      '@kamin/bridge-contracts': resolve(__dirname, '../../../packages/contracts'),
+      '@kamin/bridge-ui': resolve(__dirname, '../../../packages/ui'),
+      '@kamin/bridge-submissions/navigation': resolve(__dirname, '../../../packages/submission-contract/navigation.ts'),
+      '@kamin/bridge-submissions': resolve(__dirname, '../../../packages/submission-contract/index.ts'),
+      '@kamin/bridge-client': resolve(__dirname, '../../../packages/client'),
     },
   },
   server: {

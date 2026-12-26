@@ -1,15 +1,27 @@
 //! Публикация активных оверлей-состояний для probe-команды `overlay`.
-//!
-//! Вынесено из `mod.rs` без изменения поведения
-//! (`plan/100-refactor-250.md`).
 
 use crate::root::RootView;
 
 /// Собирает список активных оверлеев кадра и отдаёт его в probe-реестр.
 pub(crate) fn publish_states(r: &RootView) {
-    let mut st: Vec<&'static str> = Vec::new();
+    let mut st = open_overlays(r);
     if !r.toasts.is_empty() {
         st.push("toasts");
+    }
+    if r.hover_pill.is_some() {
+        st.push("hover_pill");
+    }
+    crate::probe::registry::set_overlay_states(st);
+}
+
+/// Открытые меню, поиски и диалоги: Escape и Enter — им.
+pub(crate) fn open_overlays(r: &RootView) -> Vec<&'static str> {
+    let mut st: Vec<&'static str> = Vec::new();
+    if r.term.term_menu_open {
+        st.push("term_menu");
+    }
+    if r.ed.file_tabs_overflow_open {
+        st.push("file_tabs_overflow");
     }
     if r.session_menu.is_some() {
         st.push("session_menu");
@@ -35,6 +47,9 @@ pub(crate) fn publish_states(r: &RootView) {
     if r.tool_picker.is_some() {
         st.push("tool_picker");
     }
+    if r.file_panel_menu.is_some() {
+        st.push("file_panel_menu");
+    }
     if r.modal.is_some() {
         st.push("modal");
     }
@@ -56,8 +71,5 @@ pub(crate) fn publish_states(r: &RootView) {
     if r.sov.ws_open {
         st.push("ws");
     }
-    if r.hover_pill.is_some() {
-        st.push("hover_pill");
-    }
-    crate::probe::registry::set_overlay_states(st);
+    st
 }

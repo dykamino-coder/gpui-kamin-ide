@@ -10,9 +10,15 @@
 // ============================================================================
 
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import type { CodexCommand } from './binary'
-import { JsonRpcClosedError, JsonRpcConnection } from './jsonrpc'
+import { JsonRpcClosedError, JsonRpcConnection, JsonRpcTimeoutError } from './jsonrpc'
 import type { ClientInfo, InitializeParams, InitializeResponse } from './protocol'
+import { endProcessTree } from '@kamin/bridge-host/process-tree'
+import { registeredTimers } from '../utils/registered-timers'
+
+const { clearTimeout, setTimeout } = registeredTimers('core.codex.app-server')
 
 export interface CodexExit {
   code: number | null
@@ -46,22 +52,25 @@ export const BRIDGE_CLIENT_INFO: ClientInfo = { name: 'kamin_bridge', title: 'Ka
 
 /** Kills the app-server and everything it started (the npm launcher, the native
  *  binary and its children). Field lesson: terminating only the launcher left
- *  the native app-server holding the thread store. */
+ *  the native app-server holding the thread store. The launcher's native codex
+ *  sits in its libuv job object, so it also ends when only the root can be
+ *  terminated (packages/host/process-tree.ts). */
 export function killProcessTree(child: ChildProcessWithoutNullStreams): void {
-  if (child.pid === undefined) return
-  if (process.platform === 'win32') {
-    // TerminateProcess on the Node launcher would orphan the native codex.
-    nodeSpawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on(
-      'error',
-      () => child.kill(),
-    )
-    return
+  void endProcessTree(child)
+}
+
+// Codex indexes existing rollouts before it answers initialize. Killing it
+// mid-backfill leaves a lease that can block the next start as well. Inspect
+// file metadata only on slow starts, never the index or transcript contents.
+async function indexModified(dir: string, since: number): Promise<number> {
+  const files = await fs.readdir(dir).catch(() => [])
+  let latest = since
+  for (const name of files) {
+    if (!/^state_\d+\.sqlite(?:-wal)?$/.test(name)) continue
+    const stat = await fs.stat(path.join(dir, name)).catch(() => undefined)
+    if (stat && stat.mtimeMs > latest) latest = stat.mtimeMs
   }
-  try {
-    process.kill(-child.pid, 'SIGKILL') // detached → own process group
-  } catch {
-    child.kill('SIGKILL')
-  }
+  return latest
 }
 
 export class CodexAppServer {
@@ -126,9 +135,39 @@ export class CodexAppServer {
       clientInfo: this.options.clientInfo ?? BRIDGE_CLIENT_INFO,
       capabilities: { experimentalApi: true, requestAttestation: false },
     }
-    this.initializeResult = await this.rpc.request<InitializeResponse>('initialize', params, {
-      timeoutMs: this.options.initializeTimeoutMs ?? 20_000,
-    })
+    const { env, initializeTimeoutMs } = this.options
+    const dir = env.CODEX_SQLITE_HOME || env.CODEX_HOME
+    const idleMs = 20_000
+    const watch = dir && initializeTimeoutMs === undefined
+    const controller = new AbortController()
+    const started = Date.now()
+    let lastWrite = started
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const check = async () => {
+      if (!dir) return
+      const latest = await indexModified(dir, lastWrite)
+      if (!timer) return
+      if (latest === lastWrite) {
+        controller.abort(new JsonRpcTimeoutError('initialize', Date.now() - started))
+        return
+      }
+      lastWrite = latest
+      schedule()
+    }
+    const schedule = () => {
+      timer = setTimeout(check, idleMs)
+      timer.unref?.()
+    }
+    if (watch) schedule()
+    try {
+      this.initializeResult = await this.rpc.request<InitializeResponse>('initialize', params, {
+        signal: controller.signal,
+        timeoutMs: initializeTimeoutMs ?? (watch ? 180_000 : idleMs),
+      })
+    } finally {
+      clearTimeout(timer)
+      timer = undefined
+    }
     this.rpc.notify('initialized')
   }
 

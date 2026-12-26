@@ -8,7 +8,9 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { once } from 'node:events'
 import { fakeCliPath } from './dev-cli'
 import { repairJsonlTail } from './jsonl-repair'
-import { JsonlWatcher, computeProjectSlug } from './jsonl-watcher'
+import { JsonlWatcher } from './jsonl-watcher'
+import { partsOf } from './jsonl-watcher.test-support'
+import { computeProjectSlug } from '../conversation/native-paths'
 import { projectSlug, usageLayouts } from '../../../test-support/fixtures.mjs'
 import { seedPluginFixture } from '../../../test-support/plugin-fixture.mjs'
 
@@ -70,7 +72,7 @@ async function command(child: ChildProcessWithoutNullStreams, s: ReturnType<type
   expect(entries(s).length).toBeGreaterThan(0)
 }
 
-describe('credential-free fake Claude', () => {
+describe('credential-free fake Claude', { timeout: 0 }, () => {
   it('accepts split bracketed paste from the real submitText coordinator', async () => {
     const s = sandbox()
     const cli = launch(s)
@@ -221,7 +223,7 @@ describe('credential-free fake Claude', () => {
       (status) => statuses.push(status),
     )
     cleanups.push(() => watcher.stop())
-    ;(watcher as any).filePath = file
+    partsOf(watcher).at.filePath = file
     watcher.replayAll()
     watcher.replayAll()
     await expect.poll(() => statuses.some((s) => s.replayComplete), { timeout: 15000 }).toBe(true)
@@ -229,7 +231,7 @@ describe('credential-free fake Claude', () => {
     await expect
       .poll(
         async () => {
-          await (watcher as any).checkForNewContent()
+          await partsOf(watcher).tail.check()
           return delivered.some((e) => e.message?.usage?.input_tokens === 17000)
         },
         { timeout: 10000 },

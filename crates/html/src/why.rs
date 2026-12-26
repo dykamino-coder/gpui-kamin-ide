@@ -19,6 +19,12 @@ pub use layout_inputs::to_json as layout_inputs;
 mod memory;
 pub use element_kinds::to_json as request_layout_kinds;
 mod paint_work;
+pub(crate) mod rebuilds;
+pub use kamin_style::journal::{
+    Draw as RebuildDraw, ROOT_PHASES, Request as GeometryRequest, WORKS as REBUILD_WORKS,
+    Work as RebuildWork, last_rebuild, open_draw, request_geometry, take_frame_summaries,
+};
+pub use rebuilds::phases_ms as draw_phases_ms;
 mod report;
 pub(crate) mod root;
 mod text;
@@ -74,10 +80,13 @@ pub const CODES: &[&str] = &[
     "no_layer.unrecorded",
     "no_layer.frame_unrecorded",
     "not_own",
+    "paragraph.refused",
     "plan_text.refused",
     "scroll_extent.layout_bars",
     "scroll_extent.relayout",
-    "text.line_geometry",
+    "scroll_animation.prepare",
+    "paint_path.rebase_all",
+    "paint_path.rebox_unit",
 ];
 
 /// Whether `code` belongs to the protocol: listed, or a frame miss or a
@@ -90,18 +99,9 @@ pub fn is_code(code: &str) -> bool {
         })
 }
 
-static GEOMETRY_READERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Whether a reader requested the detailed text geometry payload.
-#[inline]
-pub(crate) fn text_geometry_enabled() -> bool {
-    GEOMETRY_READERS.load(std::sync::atomic::Ordering::Relaxed) != 0
-}
-
 /// A reader: the journal and the frame trace record while one lives.
 #[must_use = "the journal records only while the subscription lives"]
 pub struct Subscription {
-    geometry: bool,
     _journal: kamin_style::journal::Subscription,
     _frames: gpui::dirty_sources::trace::Trace,
 }
@@ -109,26 +109,8 @@ pub struct Subscription {
 /// Start recording for a new reader.
 pub fn subscribe() -> Subscription {
     Subscription {
-        geometry: false,
         _journal: kamin_style::journal::subscribe(),
         _frames: trace::Trace::start(),
-    }
-}
-
-/// Subscribe to detailed text geometry as well as the ordinary journal.
-/// Ordinary readers avoid collecting and serializing geometry for every paragraph.
-pub fn subscribe_text_geometry() -> Subscription {
-    let mut reader = subscribe();
-    GEOMETRY_READERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    reader.geometry = true;
-    reader
-}
-
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        if self.geometry {
-            GEOMETRY_READERS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-        }
     }
 }
 
@@ -174,6 +156,8 @@ pub fn to_json(entry: &Entry) -> Value {
         }))).collect::<serde_json::Map<_, _>>(),
         "frames": entry.frames.iter().map(|e| json!({"kind": e.kind, "site": site(e.site), "detail": e.detail})).collect::<Vec<_>>(),
         "frames_dropped": entry.frames_dropped,
+        "scroll_animation": {"frames": j.scroll_animation_frames, "builds": j.scroll_animation_builds},
+        "window_frames": {"frames": j.window_frames, "builds": j.window_document_builds},
     })
 }
 

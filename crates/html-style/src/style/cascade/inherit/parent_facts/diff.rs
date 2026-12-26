@@ -80,7 +80,7 @@ fn tree(a: &TreeFacts<'_>, b: &TreeFacts<'_>) -> Option<&'static str> {
         inline_format,
         flat_mode,
         inline_decoration,
-        no_select,
+        selection,
         foreground,
         filter,
         filter_ops,
@@ -107,5 +107,11 @@ mod tests {
         let mut c = a.clone();
         c.tree.font_px += 1.0;
         assert_eq!(a.first_difference(&c), Some("tree.font_px"));
+        for editable in [false, true] {
+            let mut c = a.clone();
+            c.tree.selection.set_editable(editable);
+            c.tree.selection.set_control(!editable);
+            assert_eq!(a.first_difference(&c), Some("tree.selection"));
+        }
     }
 }

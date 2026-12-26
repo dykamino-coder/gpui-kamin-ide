@@ -15,7 +15,7 @@ vi.mock('os', async (importOriginal) => {
   return { ...mocked, default: mocked }
 })
 
-vi.mock('../sync/routes', () => ({
+vi.mock('../sync/storage', () => ({
   getUserSyncDir: () => syncRoots.user,
   getProjectSyncDir: () => syncRoots.project,
 }))
@@ -117,7 +117,10 @@ describe('session settings skills integration', () => {
     // Compaction policy rides the --settings flag, which outranks user/project/
     // local settings and the process env in CLI 2.1.322 (a stale profile value
     // cannot win); the shared local file no longer carries it.
-    expect(flagSettings.env).toEqual({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '530k', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '92' })
+    expect(flagSettings.env).toEqual({
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: '600k',
+      CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '86.2069',
+    })
     expect(localSettings.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined()
     expect(localSettings.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBeUndefined()
     expect(localSettings.env.DISABLE_AUTOUPDATER).toBe('1')

@@ -283,6 +283,11 @@ pub struct Drawable<E: Element> {
     /// The drawn element.
     pub element: E,
     phase: ElementDrawPhase<E::RequestLayoutState, E::PrepaintState>,
+    /// KaminIDE patch: while its window records or serves solved layouts
+    /// (`crate::solved`), where the element was made until it is requested,
+    /// then its layout identity, given there (the origin is read only to name
+    /// it); 0 otherwise.
+    solved: u64,
 }
 
 #[derive(Default)]
@@ -319,12 +324,15 @@ impl<E: Element> Drawable<E> {
         Drawable {
             element,
             phase: ElementDrawPhase::Start,
+            solved: crate::solved::frame::element(),
         }
     }
 
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> LayoutId {
         match mem::take(&mut self.phase) {
             ElementDrawPhase::Start => {
+                self.solved = crate::solved::frame::named(self.solved);
+                let _scope = crate::solved::enter_phase(self.solved, crate::solved::Phase::Request);
                 // KaminIDE patch: self-time of request_layout by element type.
                 let _prof = cx
                     .instrumentation()
@@ -476,6 +484,7 @@ impl<E: Element> Drawable<E> {
                 request_layout,
                 ..
             } => {
+                let _scope = crate::solved::enter_phase(self.solved, crate::solved::Phase::Prepaint);
                 Self::push_element_id(&self.element, global_id.as_ref(), window);
 
                 let bounds = window.layout_bounds(*layout_id);
@@ -570,6 +579,7 @@ impl<E: Element> Drawable<E> {
                 prepaint,
                 ..
             } => {
+                let _scope = crate::solved::enter_phase(self.solved, crate::solved::Phase::Paint);
                 Self::push_element_id(&self.element, global_id.as_ref(), window);
 
                 if *node_id != DispatchNodeId::NONE {

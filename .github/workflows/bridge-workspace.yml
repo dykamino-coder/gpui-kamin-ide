@@ -9,14 +9,11 @@ on:
     branches: [main]
     paths:
       - extensions/claude-bridge/workspace/**
-      - src/kamin-host/services/pty*.ts
-      - src/kamin-host/services/shells.ts
       - package.json
       - package-lock.json
       - extensions/claude-bridge/extension/**
       - extensions/claude-bridge/webview/**
-      - extensions/claude-bridge/browser-client/**
-      - extensions/claude-bridge/server/src/core/pty/mcp-tools-defs.ts
+      - extensions/claude-bridge/packages/**
       - .github/workflows/bridge-workspace.yml
   workflow_dispatch:
 
@@ -42,9 +39,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: npm
           cache-dependency-path: |
             package-lock.json

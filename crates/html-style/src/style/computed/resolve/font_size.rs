@@ -56,16 +56,19 @@ impl Computed {
             size
         };
         // A `clamp(2rem, 1rem + 5vw, 4rem)` tree: the viewport is folded above,
-        // font leaves of `font-size` resolve against the PARENT font size.
+        // font leaves of `font-size` resolve against the PARENT font size, and
+        // so do its percentage leaves (css-fonts-4 §font-size: a percentage
+        // of the parent's font size; `max(16px, 100%)`).
         let size = size.resolve_math(vcx, |s| {
-            s.fold_font(parent_px, || {
-                let (ch, ex) = metrics();
-                let cap = font.units.map_or_else(
-                    || crate::style::font_metrics::vertical(family, font.metric_px, vcx).2,
-                    |units| units[0],
-                );
-                [cap, ch, ex, ic()]
-            })
+            s.fold_percent(parent_px)
+                | s.fold_font(parent_px, || {
+                    let (ch, ex) = metrics();
+                    let cap = font.units.map_or_else(
+                        || crate::style::font_metrics::vertical(family, font.metric_px, vcx).2,
+                        |units| units[0],
+                    );
+                    [cap, ch, ex, ic()]
+                })
         });
         Some(match size {
             // A folded tree may go below zero: the font size is clamped to the
@@ -125,6 +128,10 @@ mod tests {
             ("150%", Some(30.0)),
             ("calc(1em + 4px)", Some(24.0)),
             ("calc(50% + 1em + 2px)", Some(32.0)),
+            // A math function's percentage leaf is of the parent's size too.
+            ("max(16px, 100%)", Some(20.0)),
+            ("min(16px, 100%)", Some(16.0)),
+            ("clamp(1px, 50% + 1em, 25px)", Some(25.0)),
             ("larger", Some(24.0)),
             ("10vw", None),
         ] {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { DuckDBConnection } from '@duckdb/node-api'
-import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
+import { OPENAI_LONG_CONTEXT_TOKENS } from '@kamin/bridge-contracts/openai-pricing'
 
 // Oracle = the raw jsonl_accounting_events SQL the endpoints ran before the
 // rollup. Every rollup-derived number must match it on a synthetic corpus.
@@ -12,13 +12,19 @@ import { OPENAI_LONG_CONTEXT_TOKENS } from '../../../shared/openai-pricing'
 let dir: string
 let lc: typeof import('./lifecycle')
 let rollup: typeof import('./rollup')
+let source: typeof import('./rollup-source')
+let levels: typeof import('./rollup-select')
 let q: typeof import('./stats-queries')
 let cards: typeof import('./cards-overview')
 let db: DuckDBConnection
 
+// Usage belongs to its owner whether or not the chat was deleted, a subagent's to its
+// chat's owner; lists and chat counts are of live chats, messages of the chats themselves.
 const RAW = `FROM jsonl_accounting_events e
-  INNER JOIN session_tokens st ON st.session_id = e.session_id AND st.deleted = 0
+  INNER JOIN session_tokens st ON st.session_id = COALESCE(e.parent_session_id, e.session_id)
   WHERE (e.model IS NULL OR e.model != '<synthetic>')`
+const LIVE = 'st.deleted = 0 AND e.parent_session_id IS NULL'
+const LIVE_CHATS = `COUNT(DISTINCT e.session_id) FILTER (WHERE ${LIVE})`
 const TOKEN_SUM = `(COALESCE(e.input_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0))`
 
 async function all(sql: string, params: unknown[] = []): Promise<Array<Record<string, unknown>>> {
@@ -33,6 +39,8 @@ beforeAll(async () => {
   vi.resetModules()
   lc = await import('./lifecycle')
   rollup = await import('./rollup')
+  source = await import('./rollup-source')
+  levels = await import('./rollup-select')
   q = await import('./stats-queries')
   cards = await import('./cards-overview')
   await lc.initStatsDb()
@@ -57,27 +65,29 @@ afterAll(async () => {
 
 async function rawUserTotals() {
   return num(
-    await all(`SELECT st.user_name AS user_name, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS user_inputs,
+    await all(`SELECT st.user_name AS user_name, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS user_inputs,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.input_tokens,0) ELSE 0 END) AS input_uncached,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS output_tokens,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read,
       SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_creation,
-      MIN(e.timestamp) AS first_seen, MAX(e.timestamp) AS last_seen
+      MIN(e.timestamp) FILTER (WHERE ${LIVE}) AS first_seen,
+      MAX(e.timestamp) FILTER (WHERE ${LIVE}) AS last_seen
       ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' GROUP BY 1 ORDER BY 1`),
   )
 }
 
 async function rawCost() {
   return num(
-    await all(`SELECT st.user_name AS user_name, e.model AS model, e.engine AS engine,
+    await all(`SELECT st.user_name AS key, COALESCE(e.model, '') AS model, e.engine AS engine, e.fast AS fast, FALSE AS reported,
       (${TOKEN_SUM} > 100000) AS long_prompt,
       (${TOKEN_SUM} > ${OPENAI_LONG_CONTEXT_TOKENS}) AS long_context,
       SUM(COALESCE(e.input_tokens,0)) AS input_tokens, SUM(COALESCE(e.output_tokens,0)) AS output_tokens,
       SUM(COALESCE(e.cache_read_tokens,0)) AS cache_read_tokens, SUM(COALESCE(e.cache_write_tokens,0)) AS cache_write_tokens,
-      SUM(COALESCE(e.cache_write_1h_tokens,0)) AS cache_write_1h_tokens
-      ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type = 'assistant'
-        AND e.model IS NOT NULL AND e.model != ''
-      GROUP BY 1, 2, 3, 4, 5 ORDER BY user_name, model, long_prompt, engine, long_context`),
+      SUM(COALESCE(e.cache_write_1h_tokens,0)) AS cache_write_1h_tokens, 0 AS estimated_tokens
+      ${RAW} AND st.user_name IS NOT NULL AND st.user_name != '' AND e.type IN ('assistant', 'service')
+      GROUP BY 1, 2, 3, 4, 5, 6, 7
+      HAVING SUM(COALESCE(e.input_tokens,0) + COALESCE(e.output_tokens,0) + COALESCE(e.cache_read_tokens,0) + COALESCE(e.cache_write_tokens,0)) > 0
+      ORDER BY key, model, long_prompt, engine, long_context, fast`),
   )
 }
 
@@ -93,17 +103,18 @@ async function rawCtx(userFilter = '') {
 
 async function checkUsers(): Promise<void> {
   const totals = (await q.userTotals(db)).sort((a, b) => a.user_name.localeCompare(b.user_name))
-  expect(totals.map(({ tokens_7d: _a, tokens_30d: _b, ...r }) => r)).toEqual(await rawUserTotals())
+  expect(totals.map(({ tokens_7d: _a, tokens_30d: _b, context_tokens: _c, ...r }) => r)).toEqual(await rawUserTotals())
   const cost = (await q.userCostRows(db)).sort(
     (a, b) =>
-      a.user_name.localeCompare(b.user_name) ||
+      a.key.localeCompare(b.key) ||
       a.model.localeCompare(b.model) ||
       +a.long_prompt - +b.long_prompt ||
       a.engine.localeCompare(b.engine) ||
-      +a.long_context - +b.long_context,
+      +a.long_context - +b.long_context ||
+      +a.fast - +b.fast,
   )
   expect(cost).toEqual(await rawCost())
-  const ctx = await q.userContextTokens(db)
+  const ctx = new Map(totals.map((r) => [r.user_name, r.context_tokens]))
   for (const r of await rawCtx()) expect(ctx.get(String(r.u))).toBe(r.ctx)
 }
 
@@ -115,8 +126,8 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
   ].join(' AND ')
   const got = (await q.legacyOverview(db, { range, tokenId, compact: false, tzOffsetMin: 0 })) as any
   const counters = num(
-    await all(`SELECT COUNT(DISTINCT e.session_id) AS sessions, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um,
-      SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS am ${RAW} AND ${f}`),
+    await all(`SELECT ${LIVE_CHATS} AS sessions, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS um,
+      SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS am ${RAW} AND ${f}`),
   )[0]!
   expect([got.sessions, got.userMessages, got.assistantMessages]).toEqual([
     counters.sessions,
@@ -130,9 +141,10 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
   )
   expect(got.models.map((m: any) => ({ name: m.name, in: m.in, out: m.out }))).toEqual(models)
   const hourly = num(
-    await all(`SELECT strftime(e.timestamp::TIMESTAMP, '%Y-%m-%dT%H') AS utcHour, e.model AS model, e.session_id AS sessionId,
-      SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS userMessages,
-      SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS assistantMessages,
+    await all(`SELECT strftime(e.timestamp::TIMESTAMP, '%Y-%m-%dT%H') AS utcHour, e.model AS model,
+      CASE WHEN ${LIVE} THEN e.session_id ELSE '' END AS sessionId,
+      SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS userMessages,
+      SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS assistantMessages,
       SUM(CASE WHEN e.type='assistant' THEN ${TOKEN_SUM} ELSE 0 END) AS tokens
       ${RAW} AND ${f} GROUP BY 1, 2, 3`),
   )
@@ -153,8 +165,8 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
     expect(compact.models).toEqual(got.models)
     const ch = num(
       await all(`SELECT strftime(e.timestamp::TIMESTAMP, '%Y-%m-%dT%H') AS utcHour, NULLIF(e.model, '') AS model,
-        SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS userMessages,
-        SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS assistantMessages,
+        SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS userMessages,
+        SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS assistantMessages,
         SUM(CASE WHEN e.type='assistant' THEN ${TOKEN_SUM} ELSE 0 END) AS tokens
         ${RAW} AND ${f} GROUP BY 1, 2`),
     )
@@ -164,9 +176,11 @@ async function checkOverview(range: 'all' | '30d' | '7d', tokenId: string | null
     expect(csort(compact.hourly)).toEqual(csort(ch))
     const daily = num(
       await all(`SELECT strftime(e.timestamp::TIMESTAMP - INTERVAL (${tzOffsetMin}) MINUTE, '%Y-%m-%d') AS date,
-        COUNT(DISTINCT e.session_id) AS sessions ${RAW} AND ${f} GROUP BY 1 ORDER BY 1`),
+        ${LIVE_CHATS} AS sessions ${RAW} AND ${f} GROUP BY 1 ORDER BY 1`),
     )
-    expect(compact.dailySessions).toEqual(daily)
+    // A day only deleted chats were active on counts no chat, listed or not.
+    const counted = (days: Array<Record<string, unknown>>) => days.filter((day) => Number(day.sessions) > 0)
+    expect(counted(compact.dailySessions)).toEqual(counted(daily))
   }
 }
 
@@ -181,17 +195,17 @@ async function checkCards(range: 'all' | '30d' | '7d', zoneKey: keyof typeof ZON
   const single = await cards.cardsOverview(db, { range, tzOffsetMin: -offset, subject: 'user00' })
   expect(single.user00).toEqual(got.user00)
   // The per-hour path and the 15-minute path agree card for card (heatmap split included).
-  if (rollup.rollupReady()) expect(await cards.cardsOverview(db, { range, tz: zone, grain: 'bucket' })).toEqual(got)
+  if (source.rollupReady()) expect(await cards.cardsOverview(db, { range, tz: zone, grain: 'bucket' })).toEqual(got)
   const allOnly = await cards.cardsOverview(db, { range, tz: zone, subject: '*' })
   expect(allOnly['*']).toEqual(got['*'])
   const local = `(e.timestamp::TIMESTAMP + INTERVAL ${offset} MINUTE)` // neither zone has DST
   const days = num(
     await all(`SELECT COALESCE(st.user_name, '') AS u, strftime(${local}, '%Y-%m-%d') AS d,
-      COUNT(DISTINCT e.session_id) AS ss, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um
+      ${LIVE_CHATS} AS ss, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS um
       ${RAW} AND ${f} GROUP BY ALL ORDER BY 1, 2`),
   )
   const hours = num(
-    await all(`SELECT COALESCE(st.user_name, '') AS u, hour(${local}) AS h, SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS um
+    await all(`SELECT COALESCE(st.user_name, '') AS u, hour(${local}) AS h, SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS um
       ${RAW} AND ${f} GROUP BY ALL ORDER BY 1, 2`),
   )
   const users = [...new Set(days.map((d) => String(d.u)))].filter(Boolean)
@@ -220,15 +234,15 @@ async function checkSessions(user: string): Promise<void> {
   const raw = num(
     await all(
       `SELECT e.session_id, MIN(e.timestamp) AS started_at, MAX(e.timestamp) AS last_activity_at,
-        SUM(CASE WHEN e.type='user' THEN 1 ELSE 0 END) AS user_messages,
-        SUM(CASE WHEN e.type='assistant' THEN 1 ELSE 0 END) AS assistant_messages,
+        SUM(CASE WHEN e.type='user' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS user_messages,
+        SUM(CASE WHEN e.type='assistant' AND e.is_subagent=0 THEN 1 ELSE 0 END) AS assistant_messages,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.input_tokens,0) ELSE 0 END) AS in_tokens,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_read_tokens,0) ELSE 0 END) AS cache_read_tokens,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.cache_write_tokens,0) ELSE 0 END) AS cache_write_tokens,
         SUM(CASE WHEN e.type='assistant' THEN COALESCE(e.output_tokens,0) ELSE 0 END) AS out_tokens,
         arg_max(e.model, e.timestamp) FILTER (WHERE e.type='assistant' AND COALESCE(e.is_subagent,0)=0
           AND e.model IS NOT NULL AND e.model != '') AS model
-      ${RAW} AND st.user_name = ? GROUP BY 1 ORDER BY last_activity_at DESC, session_id DESC`,
+      ${RAW} AND ${LIVE} AND st.user_name = ? GROUP BY 1 ORDER BY last_activity_at DESC, session_id DESC`,
       [user],
     ),
   )
@@ -263,14 +277,9 @@ async function checkSessions(user: string): Promise<void> {
 
 /** Every delta-maintained level equals its recompute from scratch. */
 async function checkDerived(): Promise<void> {
-  const l1 = `(${rollup.rollupSelect()})`
-  const levels: Array<[string, string]> = [
-    ['stats_user_model', rollup.userModelSelect(l1)],
-    ['stats_user_hour', rollup.userHourSelect(l1)],
-    ['stats_user_hour_sessions', rollup.userHourSessionsSelect(l1)],
-    ['stats_session_live', rollup.sessionLiveSelect(l1)],
-  ]
-  for (const [table, fresh] of levels) {
+  const l1 = `(${levels.rollupSelect()})`
+  const derived = Object.entries(levels.DERIVED).map(([table, { select }]) => [table, select(l1)])
+  for (const [table, fresh] of [...derived, ['stats_session_live', levels.sessionLiveSelect(l1)]]) {
     const diff = await all(
       `SELECT COUNT(*) AS n FROM ((SELECT * FROM ${table} EXCEPT ALL SELECT * FROM (${fresh}))
         UNION ALL (SELECT * FROM (${fresh}) EXCEPT ALL SELECT * FROM ${table}))`,
@@ -281,8 +290,8 @@ async function checkDerived(): Promise<void> {
 
 describe('stats rollup equals the raw-event formulas', () => {
   it('inline fallback (before the build) matches the raw oracle', async () => {
-    expect(rollup.rollupReady()).toBe(false)
-    expect(rollup.rollupBuildStatus()).toMatchObject({ ready: false, pct: 0 })
+    expect(source.rollupReady()).toBe(false)
+    expect(source.rollupBuildStatus()).toMatchObject({ ready: false, pct: 0 })
     await checkUsers()
     await checkOverview('all', null)
   }, 60_000)
@@ -317,8 +326,8 @@ describe('stats rollup equals the raw-event formulas', () => {
 
   it('background build is resumable and matches for every range and user', async () => {
     await rollup.startRollupBuild(() => lc.getDb())
-    expect(rollup.rollupReady()).toBe(true)
-    expect(rollup.rollupBuildStatus()).toMatchObject({ ready: true, pct: 100 })
+    expect(source.rollupReady()).toBe(true)
+    expect(source.rollupBuildStatus()).toMatchObject({ ready: true, pct: 100 })
     await checkDerived()
     await checkUsers()
     await checkSessions('user01')
@@ -332,7 +341,7 @@ describe('stats rollup equals the raw-event formulas', () => {
   }, 120_000)
 
   it('incremental refresh after sweeper/proxy writes equals a full recompute', async () => {
-    const before = rollup.rollupRevision()
+    const before = source.rollupRevision()
     const folder = join(dir, 'projects', 'slug')
     mkdirSync(folder, { recursive: true })
     const sid = (await all(`SELECT session_id FROM session_tokens WHERE deleted = 0 LIMIT 1`))[0]!.session_id as string
@@ -386,18 +395,18 @@ describe('stats rollup equals the raw-event formulas', () => {
       await sweeper.sweepOneByPath(join(folder, `${id}.jsonl`))
     }
     await rollup.drainRollup(() => lc.getDb())
-    expect(rollup.rollupRevision()).not.toBe(before)
+    expect(source.rollupRevision()).not.toBe(before)
     expect((await all('SELECT COUNT(*) AS n FROM stats_rollup_dirty'))[0]!.n).toBe(0n)
     const cols =
       'session_id, bucket, model, engine, long_prompt, events, user_msgs, assistant_msgs, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, last_ctx'
     const diff = await all(
-      `SELECT COUNT(*) AS n FROM ((SELECT ${cols} FROM stats_rollup EXCEPT ALL SELECT ${cols} FROM (${rollup.rollupSelect()}))
-        UNION ALL (SELECT ${cols} FROM (${rollup.rollupSelect()}) EXCEPT ALL SELECT ${cols} FROM stats_rollup))`,
+      `SELECT COUNT(*) AS n FROM ((SELECT ${cols} FROM stats_rollup EXCEPT ALL SELECT ${cols} FROM (${levels.rollupSelect()}))
+        UNION ALL (SELECT ${cols} FROM (${levels.rollupSelect()}) EXCEPT ALL SELECT ${cols} FROM stats_rollup))`,
     )
     if (diff[0]!.n !== 0n)
       console.log(
-        await all(`SELECT 'table' AS src, ${cols} FROM stats_rollup EXCEPT ALL SELECT 'table', ${cols} FROM (${rollup.rollupSelect()})
-          UNION ALL (SELECT 'fresh', ${cols} FROM (${rollup.rollupSelect()}) EXCEPT ALL SELECT 'fresh', ${cols} FROM stats_rollup)`),
+        await all(`SELECT 'table' AS src, ${cols} FROM stats_rollup EXCEPT ALL SELECT 'table', ${cols} FROM (${levels.rollupSelect()})
+          UNION ALL (SELECT 'fresh', ${cols} FROM (${levels.rollupSelect()}) EXCEPT ALL SELECT 'fresh', ${cols} FROM stats_rollup)`),
       )
     expect(diff[0]!.n).toBe(0n)
     await checkDerived()
@@ -416,11 +425,15 @@ describe('stats rollup equals the raw-event formulas', () => {
       (await all(`SELECT session_id FROM session_tokens WHERE user_name = 'user02' AND deleted = 0 LIMIT 1`))[0]!
         .session_id,
     )
+    const spend = await q.userCostRows(db)
+    const page = await q.userSessionsPage(db, 'user02')
     await db.run('UPDATE session_tokens SET deleted = 1 WHERE session_id = ?', [sid])
     // As the soft-delete route does.
     await rollup.markRollupSessionsDirty(db, [sid])
     await rollup.drainRollup(() => lc.getDb())
     await checkDerived()
+    expect(await q.userCostRows(db)).toEqual(expect.arrayContaining(spend))
+    expect((await q.userSessionsPage(db, 'user02')).total).toBe(page.total - 1)
     await checkUsers()
     await checkSessions('user02')
     await checkOverview('all', null)

@@ -63,15 +63,14 @@ pub fn activity_bar(
     p: &Palette,
     on_activate: impl Fn(&'static str) + Clone + 'static,
     on_gear: impl Fn() + 'static,
-    on_dots: impl Fn(f32, f32) + 'static,
 ) -> AnyElement {
     let mut bar = div()
         .id("activity-bar")
         .relative()
         .flex_shrink_0()
         // gpui/taffy — border-box: чтобы зазор `.body gap 8` не съедал ширину
-        // бара, прибавляем 4 к ширине, а не отнимаем из неё (ревью ц.6:
-        // плитки уезжали на 2px влево)
+        // бара, прибавляем 4 к ширине, а не отнимаем из неё
+        // (иначе плитки уезжали на 2px влево)
         .w(px(m::ACTIVITY_BAR_WIDTH + 4.0))
         .h_full()
         .pr(px(4.0))
@@ -84,10 +83,10 @@ pub fn activity_bar(
         .py(px(m::SPACE_3))
         .child(probe_area("activity-bar"))
         // `data-activity-drop` в оригинале висит и на самом `<nav>` бара —
-        // колонка иконок тонируется вместе с картой (ревью ц.14). Скругления
+        // колонка иконок тонируется вместе с картой. Скругления
         // у нава нет, поэтому радиус 0. Ширина тинта — ровно `<nav>` 48, а не
         // весь бокс 52 с компенсирующим `pr 4`; красное blocked-состояние
-        // раньше терялось (ревью ц.15).
+        // раньше терялось.
         .child(
             div()
                 .absolute()
@@ -140,47 +139,11 @@ pub fn activity_bar(
     }
     bar = bar.child(list);
     // «…» — пикер тулов сайдбара (как рейлы правых карт; оригинал ActivityBar)
-    bar = bar.child({
-        let hover_bg = {
-            let mut c = rgba(p.bg_surface);
-            c.a = 0.5;
-            c
-        };
-        div()
-            .id("activity-dots")
-            // Якорь пикера — рект кнопки (ревью ц.15)
-            .relative()
-            .child(probe_area(crate::ui::tool_picker::picker_anchor_id(
-                crate::activity::PanelSlot::Sidebar,
-            )))
-            .w(px(32.0))
-            .h(px(32.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(8.0))
-            .text_color(rgba(p.text_muted))
-            .cursor_pointer()
-            .tooltip(crate::ui::tooltip::tooltip("Add or remove items"))
-            .group("activity-dots-group")
-            .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                move |e: &gpui::MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    on_dots(f32::from(e.position.x), f32::from(e.position.y));
-                },
-            )
-            .child(
-                // `.picker:hover { color: text-primary }` красит и глиф;
-                // бокс = кегль, как у остальных кодиконов (ревью ц.17)
-                crate::ui::icon::codicon("\u{ea7c}", 18.0)
-                    .text_color(rgba(p.text_muted))
-                    .group_hover("activity-dots-group", {
-                        let tp = rgba(p.text_primary);
-                        move |st| st.text_color(tp)
-                    }),
-            )
-    });
+    bar = bar.child(crate::ui::slot_tabs::dots(
+        crate::activity::PanelSlot::Sidebar,
+        false,
+        tx,
+        p,
+    ));
     bar.into_any_element()
 }

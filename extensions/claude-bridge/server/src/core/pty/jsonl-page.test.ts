@@ -2,8 +2,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HISTORY_PAGE_BYTES, HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
-import { SegmentIndexBuilder } from './segment-index'
+import {
+  HISTORY_PAGE_BYTES,
+  HISTORY_PAGE_RECORDS,
+  HISTORY_SKIP_BYTES,
+  readChatPage,
+  readHistoryPage,
+} from './jsonl-page'
+import { SegmentIndexBuilder } from './segment-index-builder'
 
 const dirs: string[] = []
 afterEach(async () => {
@@ -17,6 +23,52 @@ async function fixture() {
 const line = (row: unknown) => `${JSON.stringify(row)}\n`
 
 describe('bounded history pages', () => {
+  it('keeps a split Claude summary, prose and calls together across a page limit', async () => {
+    const file = await fixture()
+    const parts = ['thinking', 'text', 'tool_use'].map((type, apiBlockIndex) => ({
+      type: 'assistant',
+      uuid: type,
+      message: { id: 'answer', content: [{ type }] },
+      apiBlockIndex,
+    }))
+    await writeFile(file, [...parts, { type: 'user', uuid: 'result' }].map(line).join(''))
+    const end = await readHistoryPage(file, Infinity, 0, 3)
+    expect(end.records.map((r) => r.uuid)).toEqual(['result'])
+    const previous = await readHistoryPage(file, end.nextPos, 0, 3)
+    expect(previous.records.map((r) => r.uuid)).toEqual(['thinking', 'text', 'tool_use'])
+    expect(previous.nextPos).toBe(0)
+    // When a message itself exceeds the limit, make progress without dropping a block.
+    const bounded = await readHistoryPage(file, end.nextPos, 0, 2)
+    expect(bounded.records.map((r) => r.uuid)).toEqual(['text', 'tool_use'])
+    expect(bounded.nextPos).toBeLessThan(end.nextPos)
+  })
+  it('pages every transcript row across bookkeeping windows and oversized rows', async () => {
+    const file = await fixture()
+    let seed = 42
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+    const rows: unknown[] = []
+    const expected: string[] = []
+    for (let i = 0; i < 12; i++) {
+      expected.push('assistant-' + i)
+      rows.push({
+        type: 'assistant',
+        uuid: expected.at(-1),
+        message: { content: 'x'.repeat(Math.floor(HISTORY_PAGE_BYTES * (0.8 + random()))) },
+      })
+      for (let j = 0; j < 3; j++)
+        rows.push({ type: 'file-history-snapshot', padding: 'x'.repeat(Math.floor(random() * 5000)) })
+    }
+    await writeFile(file, rows.map(line).join(''))
+    let before = Infinity
+    const actual: string[] = []
+    for (let i = 0; i < 100 && before > 0; i++) {
+      const page = await readHistoryPage(file, before)
+      expect(page.nextPos).toBeLessThan(before)
+      actual.unshift(...page.records.map((row) => row.uuid!))
+      before = page.nextPos
+    }
+    expect(actual).toEqual(expected)
+  })
   it('paints a 256 MiB transcript tail without reading or transmitting its prefix', async () => {
     const file = await fixture()
     const fh = await open(file, 'w')
@@ -108,5 +160,77 @@ describe('bounded history pages', () => {
     const page = await readHistoryPage(file, Infinity)
     expect(page.records.at(-1)?.uuid).toBe('huge')
     expect(page.endPos).toBe(Buffer.byteLength(first + huge))
+  })
+})
+
+it('filters only top-level snapshots in history pages', async () => {
+  const file = await fixture()
+  const content =
+    line({ type: 'user', uuid: 'nested', payload: { type: 'file-history-snapshot' } }) +
+    '{"type": "file-history-snapshot", "uuid": "skip"}\n'
+  await writeFile(file, content)
+  const page = await readHistoryPage(file, Infinity)
+  expect(page.records.map((r) => r.uuid)).toEqual(['nested'])
+  expect(page.endPos).toBe(Buffer.byteLength(content))
+})
+
+it('uses byte cursors across blank, malformed and non-ASCII rows with a partial tail', async () => {
+  const file = await fixture()
+  const a = '\n' + line({ type: 'user', uuid: '🚀' }) + 'bad\n'
+  const b = line({ type: 'assistant', uuid: 'ответ' })
+  await writeFile(file, a + b + '\n{"unfinished"')
+  const page = await readHistoryPage(file, Infinity, 0, 1)
+  expect(page.nextPos).toBe(Buffer.byteLength(a))
+  expect(page.records).toMatchObject([{ uuid: 'ответ', _pos: Buffer.byteLength(a), _posEnd: Buffer.byteLength(a + b) }])
+  const previous = await readHistoryPage(file, page.nextPos)
+  expect(previous.records).toMatchObject([{ uuid: '🚀', _pos: 1 }])
+  expect((await readHistoryPage(file, previous.nextPos)).nextPos).toBe(0)
+  expect((await readHistoryPage(file, 0)).records).toEqual([])
+})
+
+describe('the page of a chat', () => {
+  const blob = line({ type: 'api-request-blob', hash: 'h', message: 'x'.repeat(30_000) })
+  const said = (uuid: string) => line({ type: 'user', uuid, message: { role: 'user', content: uuid } })
+
+  it('goes on past the records a chat has no use for until there is a message', async () => {
+    const file = await fixture()
+    await writeFile(file, said('first') + blob.repeat(300) + said('last'))
+    const newest = await readChatPage(file, Infinity)
+    expect(newest.records.map((r) => r.uuid)).toEqual(['last'])
+    const older = await readChatPage(file, newest.nextPos)
+    expect(older.records.map((r) => r.uuid)).toEqual(['first'])
+    expect(older.nextPos).toBe(0)
+  })
+
+  it('leaves such records out of a page that has messages', async () => {
+    const file = await fixture()
+    await writeFile(
+      file,
+      said('a') + line({ type: 'cost-state' }) + line({ type: 'mode', mode: 'default' }) + said('b'),
+    )
+    expect((await readChatPage(file, Infinity)).records.map((r) => r.uuid ?? r.type)).toEqual(['a', 'mode', 'b'])
+  })
+
+  it('reads a bounded part of the file for one request and stops when nobody waits', async () => {
+    const file = await fixture()
+    await writeFile(file, said('first') + blob.repeat(Math.ceil((HISTORY_SKIP_BYTES * 1.5) / blob.length)))
+    const page = await readChatPage(file, Infinity)
+    expect(page.records).toEqual([])
+    expect(page.bytesRead).toBeGreaterThanOrEqual(HISTORY_SKIP_BYTES)
+    expect(page.bytesRead).toBeLessThan(HISTORY_SKIP_BYTES + 2 * HISTORY_PAGE_BYTES)
+    // The cursor goes on from there: the next request finds the message.
+    expect((await readChatPage(file, page.nextPos)).records.map((r) => r.uuid)).toEqual(['first'])
+    expect((await readChatPage(file, Infinity, 0, { wanted: () => false })).bytesRead).toBeLessThan(
+      2 * HISTORY_PAGE_BYTES,
+    )
+  })
+
+  it('does not look below the lower end of its range', async () => {
+    const file = await fixture()
+    const below = said('of another part')
+    await writeFile(file, below + blob.repeat(40))
+    const page = await readChatPage(file, Infinity, Buffer.byteLength(below))
+    expect(page.records).toEqual([])
+    expect(page.nextPos).toBe(Buffer.byteLength(below))
   })
 })

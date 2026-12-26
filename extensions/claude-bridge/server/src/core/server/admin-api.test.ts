@@ -25,59 +25,60 @@ vi.mock('../auth/dashboard-auth', () => ({
   validateCredentials: (user: string, password: string) => user === 'synthetic' && password === 'test-only',
 }))
 vi.mock('../logging', () => ({
-  DEBUG: false,
-  VERBOSE: false,
   LOG_PATH: '',
   warnLog: vi.fn(),
   errorLog: vi.fn(),
   infoLog: vi.fn(),
   debugLog: vi.fn(),
-  verboseLog: vi.fn(),
-  writeLogFile: vi.fn(),
 }))
 vi.mock('../dashboard/helpers/system-info', () => ({
-  getSDKVersion: () => 'synthetic',
   readClaudeLocalInfo: () => ({ email: 'synthetic@example.invalid', expiresAt: 1800000000000 }),
 }))
 vi.mock('../pty/dev-cli', () => ({
+  devCli: () => false,
   claudeInvocation: () => {
     throw new Error('Synthetic CLI unavailable')
   },
+}))
+vi.mock('../engine/cli-status', () => ({
+  engineCliStatus: async () => ({ available: false, version: null, reason: 'Synthetic CLI unavailable' }),
 }))
 vi.mock('../dashboard/system-stats', () => ({
   startSystemStatsSampler: vi.fn(),
   getSystemStats: () => ({ cpuPercent: 1 }),
   getProcessTreeStats: () => null,
 }))
+vi.mock('../codex/availability', () => ({ codexStatus: async () => ({ enabled: true }) }))
 vi.mock('../codex/codex-runtime', () => ({
-  codexStatus: async () => ({ enabled: true }),
   codexRuntime: () => ({
-    onAccountChange: vi.fn(),
-    accountStatus: async () => fixture.account,
-    rateLimits: async () => ({
-      buckets: [
-        {
-          id: 'test',
-          name: 'Test',
-          primary: { usedPercent: 20, windowMinutes: 300, resetsAt: 1800000000 },
-          secondary: null,
-          reached: null,
-        },
-      ],
-      credits: null,
-      planType: 'test',
-      usageAllowed: true,
-      readAt: 1800000000,
-    }),
-    startDeviceLogin: async () => ({
-      loginId: 'test',
-      verificationUrl: 'https://example.invalid',
-      userCode: 'TEST',
-      startedAt: 1,
-    }),
-    cancelLogin: vi.fn(),
+    account: {
+      onChange: vi.fn(),
+      status: async () => fixture.account,
+      limits: async () => ({
+        buckets: [
+          {
+            id: 'test',
+            name: 'Test',
+            primary: { usedPercent: 20, windowMinutes: 300, resetsAt: 1800000000 },
+            secondary: null,
+            reached: null,
+          },
+        ],
+        credits: null,
+        planType: 'test',
+        usageAllowed: true,
+        readAt: 1800000000,
+      }),
+      startLogin: async () => ({
+        loginId: 'test',
+        verificationUrl: 'https://example.invalid',
+        userCode: 'TEST',
+        startedAt: 1,
+      }),
+      cancelLogin: vi.fn(),
+    },
     logout: vi.fn(),
-    models: async () => [{ id: 'synthetic', displayName: 'Synthetic' }],
+    models: { list: async () => [{ id: 'synthetic', displayName: 'Synthetic' }] },
   }),
 }))
 
@@ -86,14 +87,17 @@ import { getDb } from '../stats/database/lifecycle'
 import { initSchema } from '../stats/database/schema'
 import { startRollupBuild } from '../stats/database/rollup'
 import { contracts, createSpecification, registeredContracts, openApiPath, contractMiddleware } from '../api/registry'
-import { recordEvent } from '../telemetry/store'
 import { resolveToken } from '../auth/tokens'
-import { tokenHash } from '../sync/routes'
+import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { generateSyntheticStats } from '../stats/database/synthetic-stats'
 
 let instance: DuckDBInstance
 let db: DuckDBConnection
 beforeAll(async () => {
+  // Runtime routes serve cwd-relative assets; copy the real build into this
+  // worker's private cwd alongside its writable server state.
+  const dashboard = new URL('../../../dist/dashboard/', import.meta.url)
+  if (fs.existsSync(dashboard)) fs.cpSync(dashboard, path.resolve('dist/dashboard'), { recursive: true })
   fixture.dataDir = fs.mkdtempSync(path.join(process.env.BRIDGE_TEST_DATA_DIR || os.tmpdir(), 'bridge-api-'))
   fs.mkdirSync(path.join(fixture.dataDir, 'bridge-sync'))
   instance = await DuckDBInstance.create(':memory:', { threads: '2', memory_limit: '256MB' })
@@ -108,13 +112,6 @@ beforeAll(async () => {
     endIso: new Date().toISOString(),
   })
   await startRollupBuild(async () => db)
-  await recordEvent({
-    sessionId: 'synthetic-session',
-    userName: 'Synthetic',
-    eventName: 'claude_code.api_request',
-    timestamp: new Date().toISOString(),
-    data: { model: 'synthetic', inputTokens: 12, outputTokens: 4 },
-  })
 }, 30000)
 afterAll(() => {
   db?.disconnectSync()
@@ -147,11 +144,15 @@ describe('admin API discovery', () => {
     vi.unstubAllEnvs()
   })
 
-  it('serves Scalar using only local assets', async () => {
+  // The page is the dashboard build output: `npm test` builds it first
+  // (package.json pretest), a bare `vitest run` may not have it. CI always
+  // requires it, so a missing build fails there instead of skipping.
+  const builtDocs = fs.existsSync(new URL('../../../dist/dashboard/api-docs.html', import.meta.url))
+  it.skipIf(!builtDocs && !process.env.CI)('serves Scalar using only local assets', async () => {
     const response = await createApp().request('/api/docs')
     expect(response.status).toBe(200)
     const html = await response.text()
-    expect(html).toContain('Bridge API')
+    expect(html).toContain('KBridge API')
     expect(html).toContain('/ui/assets/')
     expect(html).not.toMatch(/https?:\/\/(?:cdn|unpkg|fonts)\./)
   })
@@ -163,6 +164,8 @@ describe('admin API discovery', () => {
       '/api/bridge-version',
       '/api/download/check',
       '/api/dashboard/status',
+      '/api/dashboard/engines',
+      '/api/dashboard/network-check',
       '/api/dashboard/config',
       '/api/dashboard/proxy-settings',
       '/api/dashboard/account',
@@ -170,6 +173,8 @@ describe('admin API discovery', () => {
       '/api/dashboard/codex/account',
       '/api/dashboard/codex/limits',
       '/api/dashboard/codex/models',
+      '/api/engines/codex/account/status',
+      '/api/engines/codex/account/limits',
       '/api/dashboard/terminal',
       '/api/dashboard/sessions',
       '/api/dashboard/sessions/stats',
@@ -182,8 +187,6 @@ describe('admin API discovery', () => {
       '/api/dashboard/users',
       '/api/dashboard/tokens/tok-user00/sessions',
       '/api/dashboard/users/Synthetic/requests',
-      '/api/dashboard/user-chat/Synthetic',
-      '/api/dashboard/requests',
       '/api/dashboard/errors/count',
       '/api/dashboard/errors/timeseries',
       '/api/dashboard/errors/recent',
@@ -198,13 +201,23 @@ describe('admin API discovery', () => {
       )!
       expect(route.response?.safeParse(body).success, url).toBe(true)
     }
-    const requests = await (await app.request('/api/dashboard/requests')).json()
-    expect(requests).toHaveLength(1)
-    expect(requests[0].inputTokens).toBe(12)
+    const stats = await (await app.request('/api/dashboard/stats')).json()
+    expect(stats.requests).toBeGreaterThan(0)
     const users = await (await app.request('/api/dashboard/users')).json()
     expect(users.length).toBeGreaterThan(0)
     const cards = await (await app.request('/api/dashboard/stats/users-overview')).json()
     expect(Object.keys(cards.cards).length).toBeGreaterThan(0)
+  })
+
+  it('receives no telemetry and still deletes what older versions stored', async () => {
+    const app = createApp()
+    for (const url of ['/otel/v1/logs', '/otel/v1/metrics'])
+      expect((await app.request(url, { method: 'POST', body: '{}' })).status, url).toBe(404)
+    const at = new Date().toISOString()
+    await db.run(`INSERT INTO otel_events (user_name, event_name, timestamp) VALUES ('Old', 'e', ?)`, [at])
+    await db.run(`INSERT INTO otel_metrics (user_name, metric_name, value, timestamp) VALUES ('Old', 'm', 1, ?)`, [at])
+    const cleared = await app.request('/api/dashboard/requests/filter?userName=Old', { method: 'DELETE' })
+    expect(await cleared.json()).toEqual({ ok: true, deleted: 1, events: 1, metrics: 1, legacy: 0 })
   })
 
   it('validates token writes before mutation and masks non-admin read/rename responses', async () => {
@@ -219,6 +232,9 @@ describe('admin API discovery', () => {
     const renamed = await write(`/api/dashboard/tokens/${token.id}`, 'PATCH', { name: 'Renamed' })
     expect(renamed.status).toBe(200)
     expect((await renamed.json()).token).not.toBe(token.token)
+    const other = await (await write('/api/dashboard/tokens', 'POST', { name: 'Other token' })).json()
+    expect((await write(`/api/dashboard/tokens/${other.id}`, 'PATCH', { name: 'Renamed' })).status).toBe(409)
+    expect((await write(`/api/dashboard/tokens/${other.id}`, 'PATCH', { name: 'Other token' })).status).toBe(200)
     const listed = await (await app.request('/api/dashboard/tokens')).json()
     expect(listed.find((t: { id: string }) => t.id === token.id).name).toBe('Renamed')
     expect(JSON.stringify(listed)).not.toContain(token.token)
@@ -280,12 +296,16 @@ describe('admin API discovery', () => {
       const denied = await app.request('/api/docs')
       expect(denied.status).toBe(401)
       expect(denied.headers.get('www-authenticate')).toContain('Basic')
+      expect((await app.request('/api/engines/codex/account/login', { method: 'POST' })).status).toBe(401)
       for (const authorization of [
         'Basic ' + Buffer.from('synthetic:test-only').toString('base64'),
         'Bearer synthetic-admin',
       ]) {
         expect((await app.request('/api/openapi.json', { headers: { authorization } })).status).toBe(200)
         expect((await app.request('/api/dashboard/config', { headers: { authorization } })).status).toBe(200)
+        expect((await app.request('/api/engines/codex/account/status', { headers: { authorization } })).status).toBe(
+          200,
+        )
       }
       await db.run(
         "INSERT INTO api_tokens (id,name,plugin_id,token,created_at,cache) VALUES ('scoped','Scoped','user','synthetic-scoped','2026-01-01',1)",
@@ -293,6 +313,14 @@ describe('admin API discovery', () => {
       await resolveToken('synthetic-scoped')
       expect(
         (await app.request('/api/openapi.json', { headers: { authorization: 'Bearer synthetic-scoped' } })).status,
+      ).toBe(403)
+      expect(
+        (
+          await app.request('/api/engines/codex/account/login', {
+            method: 'POST',
+            headers: { authorization: 'Bearer synthetic-scoped' },
+          })
+        ).status,
       ).toBe(403)
     } finally {
       fixture.authEnabled = false

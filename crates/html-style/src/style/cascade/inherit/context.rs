@@ -5,8 +5,15 @@
 
 use super::*;
 use crate::style::computed::BoxStyle;
+mod selection;
+pub use selection::{inherit as inherit_selection, seed_unwrapped as seed_unwrapped_selection};
 
-pub(super) fn inherit_context(f: &ParentFacts<'_>, own: &Computed, c: &mut BoxStyle) {
+pub(super) fn inherit_context(
+    f: &ParentFacts<'_>,
+    own: &Computed,
+    c: &mut BoxStyle,
+    vcx: ValueCx<'_>,
+) {
     // What propagates through the element tree comes from its parent; orthogonal
     // flow limits and `line-clamp` come from the parent box.
     // `c.tree` holds the used values layout gave the box itself.
@@ -42,11 +49,18 @@ pub(super) fn inherit_context(f: &ParentFacts<'_>, own: &Computed, c: &mut BoxSt
     // is `none` under a box whose used value is `none`, selectable otherwise
     // (a parent's `all` is selectable too).
     use crate::style::computed::UserSelect as U;
-    c.tree.no_select = match c.reset_context.user_select {
+    let parent_selection = c
+        .tree
+        .selection
+        .unwrapped_parent()
+        .unwrap_or(parent.selection);
+    let mut selection = selection::inherit(parent_selection, c.decor_box, vcx);
+    selection.set_no_select(match c.reset_context.user_select {
         Some(U::None) => Some(true),
         Some(U::Text | U::Contain | U::All) => Some(false),
-        Some(U::Auto) | None => parent.no_select,
-    };
+        Some(U::Auto) | None => parent.selection.no_select(),
+    });
+    c.tree.selection = selection;
 }
 
 /// Contents of the same line use its physical axes; an atomic box and an

@@ -9,12 +9,44 @@ import { initSchema } from './schema'
 import { writeSessionToken } from './session-owners'
 import { drainRollup } from './rollup'
 import { statsWriteDepth } from './write-lock'
-import type { PtySession, SessionConfig } from '../../pty/types'
+import type { PtySession, SessionConfig } from '../../types/pty'
+// Loaded with the file, not inside a test: the session wiring pulls in most of
+// the server, and a cold load of it takes seconds on Windows, which must not
+// count against a test's own time. vi.mock above is hoisted over these imports.
+import { attachSessionJsonlWatcher } from '../../pty/session-jsonl-wiring'
+import { registerStatsRoutes } from '../../dashboard/controllers/stats'
+import { sweepOneByPath } from '../jsonl-sweeper'
 
 const state = vi.hoisted(() => ({
   db: undefined as unknown as DuckDBConnection,
   discovered: undefined as unknown as (id: string) => void,
+  // Settled when a discovery's owner write has finished: the watcher callback
+  // writes in the background, and the rollup mark is its last step.
+  ownerWrites: [] as Array<() => void>,
 }))
+vi.mock('./rollup', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./rollup')>()
+  return {
+    ...real,
+    markRollupSessionsDirty: async (...args: Parameters<typeof real.markRollupSessionsDirty>) => {
+      try {
+        return await real.markRollupSessionsDirty(...args)
+      } finally {
+        state.ownerWrites.shift()?.()
+      }
+    },
+  }
+})
+/** Run a discovery and wait for its owner write and the rollup it triggers,
+ *  however long the machine takes. */
+async function discovered(id: string) {
+  const written = new Promise<void>((resolve) => state.ownerWrites.push(resolve))
+  state.discovered(id)
+  await written
+  // The mark schedules a rollup drain (debounced): run it now, so no writer is
+  // left behind this discovery when the test checks the write queue.
+  await drainRollup()
+}
 vi.mock('./lifecycle', () => ({ getDb: async () => state.db, getDbBackground: async () => state.db }))
 vi.mock('../../pty/session-manager', () => ({ getAllSessions: () => [] }))
 vi.mock('../../logging/lifecycle', () => ({ lifecycleLog: vi.fn() }))
@@ -36,6 +68,7 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'session-owner-writers-'))
 })
 afterEach(async () => {
+  state.ownerWrites.length = 0
   await drainRollup()
   state.db.disconnectSync()
   instance.closeSync()
@@ -49,7 +82,6 @@ async function owners() {
 }
 
 it('maintains owners through actual transcript discovery, duplicate discovery and HTTP deletion', async () => {
-  const { attachSessionJsonlWatcher } = await import('../../pty/session-jsonl-wiring')
   const session = {
     id: 'pty',
     ws: { readyState: 3 },
@@ -59,17 +91,15 @@ it('maintains owners through actual transcript discovery, duplicate discovery an
   } as PtySession
   attachSessionJsonlWatcher(session, {} as SessionConfig, 0, { recordCompactLink() {} })
   const discover = async (id: string) => {
-    state.discovered(id)
-    await vi.waitFor(async () => {
-      expect(await owners()).toEqual([{ user_name: 'alice', sessions: 1n }])
-      expect(statsWriteDepth()).toBe(0)
-    })
+    await discovered(id)
+    expect(await owners()).toEqual([{ user_name: 'alice', sessions: 1n }])
+    expect(statsWriteDepth()).toBe(0)
   }
   await discover('conversation')
   await discover('conversation')
 
   const app = new Hono()
-  ;(await import('../../dashboard/controllers/stats')).registerStatsRoutes(app)
+  registerStatsRoutes(app)
   for (let i = 0; i < 2; i++) {
     expect((await app.request('/api/dashboard/sessions/conversation', { method: 'DELETE' })).status).toBe(200)
     expect(await owners()).toEqual([])
@@ -81,18 +111,15 @@ it('heals an unattributed session through the real watcher callback', async () =
     state.db.run(`INSERT INTO session_tokens
     (session_id, token_id, user_name, created_at) VALUES ('legacy', '', '', '2026-01-01')`),
   )
-  const { attachSessionJsonlWatcher } = await import('../../pty/session-jsonl-wiring')
   attachSessionJsonlWatcher(
     { id: 'pty', ws: { readyState: 3 }, tokenId: 'synthetic-token', userName: 'bob', settingsDir: dir } as PtySession,
     {} as SessionConfig,
     0,
     { recordCompactLink() {} },
   )
-  state.discovered('legacy')
-  await vi.waitFor(async () => {
-    expect(await owners()).toEqual([{ user_name: 'bob', sessions: 1n }])
-    expect(statsWriteDepth()).toBe(0)
-  })
+  await discovered('legacy')
+  expect(await owners()).toEqual([{ user_name: 'bob', sessions: 1n }])
+  expect(statsWriteDepth()).toBe(0)
 })
 
 it('maintains the same roster when the JSONL sweeper discovers the session first', async () => {
@@ -110,9 +137,27 @@ it('maintains the same roster when the JSONL sweeper discovers the session first
       message: { role: 'user', content: 'synthetic' },
     }) + '\n',
   )
-  const { sweepOneByPath } = await import('../jsonl-sweeper')
   expect((await sweepOneByPath(file)).inserted).toBe(1)
   expect(await owners()).toEqual([{ user_name: 'carol', sessions: 1n }])
   expect((await sweepOneByPath(file)).inserted).toBe(0)
+  expect(await owners()).toEqual([{ user_name: 'carol', sessions: 1n }])
+
+  // Only the watcher knows the full client path. A later resume elsewhere
+  // must not move the old transcript into another project's tool scope.
+  for (const [tokenId, cwd, expected] of [
+    ['other-token', '/work/unrelated', null],
+    ['synthetic-token', '/work/app_one', '/work/app_one'],
+    ['synthetic-token', '/work/app/one', '/work/app_one'],
+  ] as const) {
+    attachSessionJsonlWatcher(
+      { id: 'pty', ws: { readyState: 3 }, tokenId, userName: 'carol', settingsDir: dir } as PtySession,
+      { cwd } as SessionConfig,
+      0,
+      { recordCompactLink() {} },
+    )
+    await discovered('swept')
+    const row = await state.db.runAndReadAll("SELECT token_id, cwd FROM session_tokens WHERE session_id = 'swept'")
+    expect(row.getRowObjects()).toEqual([{ token_id: 'synthetic-token', cwd: expected }])
+  }
   expect(await owners()).toEqual([{ user_name: 'carol', sessions: 1n }])
 })

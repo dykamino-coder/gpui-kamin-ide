@@ -1,0 +1,195 @@
+import { signal } from '@preact/signals'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { captureAnchor, drawnPlace, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
+
+export const readingSegment = signal<{ tab: string; toTs: string } | null>(null)
+const ESTIMATE = 80
+const MIN_ROWS = 48
+export const MOUNT_LIMIT = 112
+
+// Three screens of estimated rows with headroom for short messages.
+// A larger fetched history should not mount more rich markdown on a small screen.
+export function mountedRows(height: number): number {
+  return Math.min(MOUNT_LIMIT, Math.max(MIN_ROWS, Math.ceil(height / ESTIMATE) * 3))
+}
+
+function overscan(limit: number) {
+  return Math.floor(limit / 3)
+}
+
+// The fetch window can grow while the mounted window slides both ways.
+// Keep the first visible message surrounded by overscan, even after prepend.
+export function windowEnd(total: number, cap: number, index: number, limit = MOUNT_LIMIT) {
+  if (index < 0 || cap <= limit) return total
+  return Math.min(total, Math.max(total - cap + limit, index + limit - overscan(limit)))
+}
+
+export function useHistoryWindow(
+  ref: { current: HTMLDivElement | null },
+  reader: { current: ScrollReader | null },
+  tab: string,
+  view: string,
+  rows: JsonlEntryData[],
+  cap: number,
+  atBottom: boolean,
+) {
+  const scope = JSON.stringify([tab, view])
+  const [limit, setLimit] = useState(MIN_ROWS)
+  const needsWindow = cap > MIN_ROWS
+  useLayoutEffect(() => {
+    if (!needsWindow || typeof ResizeObserver === 'undefined') return
+    const host = ref.current?.closest<HTMLElement>('.chat-panel')
+    if (!host) return
+    const observer = new ResizeObserver(([box]) => {
+      if (box) setLimit(mountedRows(box.contentRect.height))
+    })
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [scope, needsWindow])
+  const [cursor, setCursor] = useState<{ scope: string; key: string | null; index: number } | null>(null)
+  const anchor = useRef<ScrollAnchor | null>(null)
+  const anchorRow = useRef<WeakRef<RowEl> | null>(null)
+  const landing = useRef(false)
+  const saved = tabScrollMemory.get(tab)
+  const key = (cursor?.scope === scope && cursor.key) || saved?.anchor?.key
+  const index =
+    atBottom || cap <= limit
+      ? -1
+      : key
+        ? cursor?.scope === scope && rows[cursor.index] && rowKey(rows[cursor.index]) === key
+          ? cursor.index
+          : rows.findIndex((e) => rowKey(e) === key)
+        : cursor?.scope === scope
+          ? cursor.index
+          : -1
+  const total = rows.length
+  // The row being read may not be a live one: it is on an archive page, or its key
+  // changed as an older page brought an earlier step of its fold. The window then
+  // stays where the reader last was in it: at that row, or as far from the end.
+  const live = useRef<{ scope: string; key: string | null; fromEnd: number } | null>(null)
+  if (atBottom || live.current?.scope !== scope) live.current = null
+  let at = index
+  if (at < 0 && live.current && cap > limit) {
+    const { key: last, fromEnd } = live.current
+    at = rows.findIndex((e) => rowKey(e) === last)
+    if (at < 0) at = Math.max(0, total - fromEnd)
+  }
+  if (at >= 0) live.current = { scope, key: rowKey(rows[at]), fromEnd: total - at }
+  const end = windowEnd(total, cap, at, limit)
+  // The effects below outlive the render that made them. They read the rows
+  // here: a closure over `rows` would keep a list the chat has let go of.
+  const latest = useRef({ rows, cap, end, limit })
+  latest.current = { rows, cap, end, limit }
+
+  useLayoutEffect(() => {
+    const container = ref.current
+    const host = container?.closest<HTMLElement>('.chat-panel')
+    if (!host || !container) return
+    anchor.current = null
+    landing.current = false
+    readingSegment.value = null
+    reader.current = (sample, pinned) => {
+      const { rows, cap, end, limit } = latest.current
+      landing.current = false
+      if (pinned) {
+        anchor.current = null
+        readingSegment.value = null
+        setCursor(null)
+        return
+      }
+      const hit = sample && sample.anchor.offset < host.clientHeight ? sample : null
+      anchor.current = hit?.anchor ?? null
+      anchorRow.current = hit && new WeakRef(hit.row)
+      if (hit?.historyEnd != null && readingSegment.peek()?.toTs !== hit.historyEnd)
+        readingSegment.value = { tab, toTs: hit.historyEnd }
+      // Detached archive pages have their own window. Their rows have no
+      // live index, so keep the live window parked while reading them.
+      if (cap <= limit || (hit && hit.index == null)) return
+      let i = hit?.index ?? -1
+      if (i < 0) {
+        const top = host.getBoundingClientRect().top
+        // A scrollbar jump can land completely in a spacer.
+        const first = container.querySelector<HTMLElement>('[data-window-start]')
+        const last = container.querySelector<HTMLElement>('[data-window-end]')
+        if (first && first.getBoundingClientRect().bottom > top)
+          i = Number(first.dataset.windowStart) - Math.ceil((first.getBoundingClientRect().bottom - top) / ESTIMATE)
+        else if (last) i = end + Math.floor((top - last.getBoundingClientRect().top) / ESTIMATE)
+        else return
+        landing.current = true
+      }
+      i = Math.max(0, Math.min(rows.length - 1, i))
+      const target = windowEnd(rows.length, cap, i, limit)
+      if (
+        Math.abs(target - end) >= overscan(limit) / 2 ||
+        (target !== end && (target === rows.length || i <= rows.length - cap + overscan(limit)))
+      )
+        setCursor({ scope, key: rowKey(rows[i]), index: i })
+    }
+    return () => {
+      reader.current = null
+      readingSegment.value = null
+    }
+  }, [scope])
+
+  useLayoutEffect(() => {
+    if (atBottom) return
+    const el = ref.current
+    const host = el?.closest<HTMLElement>('.chat-panel')
+    if (!el || !host) return
+    // A prepend can invalidate the anchor and leave the viewport wholly
+    // inside the leading spacer at zero. Chromium emits no scroll event
+    // there. Reposition only the live window, never an older archive page.
+    const recoverTop = () => {
+      if (host.scrollTop > 1 || !el.firstElementChild?.hasAttribute('data-window-start')) return
+      const first = Math.max(0, total - cap)
+      if (end <= windowEnd(total, cap, first, limit)) return
+      landing.current = true
+      anchor.current = null
+      setCursor({ scope, key: rowKey(latest.current.rows[first]), index: first })
+    }
+    // A jump into a spacer can leave scrollTop unchanged at zero after
+    // mounting. There is no second scroll event to record the real row.
+    if (landing.current) {
+      landing.current = false
+      const hit = captureAnchor(host, el)
+      if (hit && hit.anchor.offset < host.clientHeight) {
+        rememberScroll(tab, { scrollTop: host.scrollTop, atBottom: false, anchor: hit.anchor })
+        reader.current?.(hit, false)
+      } else recoverTop()
+      return
+    }
+    const place = anchor.current ?? saved?.anchor
+    const row = place && drawnPlace(el, place)?.row
+    if (!place || !row) return recoverTop()
+    // While the row being read stays in the page the browser holds it, and keeps
+    // a wheel step going. At zero, or for a row drawn anew, it does not.
+    const held = anchorRow.current?.deref() === row && host.scrollTop > 1
+    if (!held) restoreAnchor(host, el, place)
+    // Off-screen rows first use intrinsic heights. Re-anchor after Chromium
+    // measures the newly visible rows, unless the reader has moved again.
+    let frame = 0
+    const settle = () => {
+      restoreAnchor(host, el, anchor.current ?? place)
+    }
+    const cancel = () => cancelAnimationFrame(frame)
+    const input = ['wheel', 'pointerdown', 'touchmove', 'keydown']
+    for (const name of input) host.addEventListener(name, cancel, { passive: true })
+    frame = requestAnimationFrame(() => {
+      if (!held) settle()
+      frame = requestAnimationFrame(settle)
+    })
+    return () => {
+      cancel()
+      for (const name of input) host.removeEventListener(name, cancel)
+    }
+  }, [end, scope, cap, limit, atBottom, total])
+
+  return {
+    end,
+    limit: Math.min(cap, limit),
+    top: (start: number) => Math.max(0, start - Math.max(0, total - cap)) * ESTIMATE,
+    bottom: (total - end) * ESTIMATE,
+  }
+}

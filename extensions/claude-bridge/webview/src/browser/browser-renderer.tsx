@@ -1,6 +1,7 @@
 import { render } from 'preact'
 import '@xterm/xterm/css/xterm.css'
-import '@fortawesome/fontawesome-free/css/all.min.css'
+import '../theme/icons'
+import '../theme/brand-icons'
 import '../theme/global.css'
 import '../theme/dark-theme.css'
 import '../theme/light-theme.css'
@@ -16,20 +17,16 @@ import { installHljsThemeSwapper } from '../theme/highlight-theme'
 import { notifyHostReady } from '../lib/host-ready'
 import { installExternalLinkHandler } from '../lib/external-links'
 import { installCommandApi } from '../lib/command-api'
-import { updateShell } from './shell/state'
-import { activeTabId } from '../signals/tabs'
 import { connectDrafts } from './drafts'
 
-export function mount(root: HTMLElement): void {
-  window.kaminBridge.openPermissionConsole = tabId => {
-    if (tabId === activeTabId.value) updateShell({ type: 'activate', panel: 'console' })
-  }
+/** @lintignore Called through the `import('./browser-renderer')` namespace in browser-entry.ts. */
+export function mount(root: HTMLElement, signOut: () => void): void {
   connectDrafts()
   applyInitialTheme()
   installHljsThemeSwapper()
   installExternalLinkHandler()
   installCommandApi(window.kaminBridge)
   root.style.cssText = 'display:flex;height:100%;width:100%;overflow:hidden'
-  render(<WorkspaceShell />, root)
+  render(<WorkspaceShell signOut={signOut} />, root)
   notifyHostReady()
 }

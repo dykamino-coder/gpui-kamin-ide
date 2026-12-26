@@ -4,8 +4,10 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { AssistantEntry } from './AssistantEntry'
+import { MessageActions } from './MessageActions'
+import { TurnErrorNotice } from './TurnErrorNotice'
 import { stripBridgeContext } from '../../utils/bridge-context'
-import { withoutBridgeContextWhileStreaming } from '../../../shared/bridge-context'
+import { withoutBridgeContextWhileStreaming } from '@kamin/bridge-submissions'
 
 const block = '<bridge-context>\nBridge note\n<conversation-history>\nUser: SECRET-HISTORY\n</conversation-history>\n</bridge-context>'
 const answer = `Your message was:\n${block}\nDone.`
@@ -15,11 +17,32 @@ function strings(node: unknown, out: string[] = []): string[] {
   if (typeof node === 'string') out.push(node)
   else if (Array.isArray(node)) for (const n of node) strings(n, out)
   else if (node && typeof node === 'object' && 'props' in node) {
-    for (const v of Object.values((node as { props: Record<string, unknown> }).props)) strings(v, out)
+    const props = (node as { props: Record<string, unknown> }).props
+    if ('type' in node && node.type === MessageActions && typeof props.text === 'function') out.push(props.text())
+    for (const v of Object.values(props)) strings(v, out)
   }
   return out
 }
 
+it('shows a provider limit as the turn-error notice only on a structured API failure and keeps the reset time', () => {
+  const text = "You've hit your weekly limit · resets 7am (UTC)"
+  const row = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } } as JsonlEntryData
+  const failure = { ...row, isApiErrorMessage: true, error: 'rate_limit' }
+  const notice = AssistantEntry({ entry: failure }) as { type: unknown; props: { text: string } }
+  expect(notice.type).toBe(TurnErrorNotice)
+  expect(notice.props.text).toBe(text)
+  expect((AssistantEntry({ entry: row }) as { type: unknown }).type).not.toBe(TurnErrorNotice)
+  expect(strings(AssistantEntry({ entry: { ...failure, isApiErrorMessage: false } }))).toContain(text)
+})
+
+it('a reply that talks about errors is a reply', () => {
+  for (const text of ['The context window is 1M tokens.', 'Open Claude Bridge failed with a timeout: here is why.', 'API Error: 529 means overloaded.']) {
+    const row = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } } as JsonlEntryData
+    const shown = strings(AssistantEntry({ entry: row }))
+    expect(shown).toContain(text)
+    for (const badge of ['Claude CLI', 'Open Claude Bridge', 'Anthropic API']) expect(shown).not.toContain(badge)
+  }
+})
 function stub(text: string): JsonlEntryData {
   return {
     type: 'assistant',
@@ -28,6 +51,33 @@ function stub(text: string): JsonlEntryData {
     message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text }] },
   } as unknown as JsonlEntryData
 }
+
+it('renders the captured conversation help with an engine title, bounded height and no stripe', () => {
+  const entry = {
+    type: 'assistant', localCommand: true, localResponseKind: 'session-help',
+    localResponseTitle: 'Claude � Session help',
+    message: { role: 'assistant', content: '/my-project-command � Session command\n/help\nShift+Enter' },
+  } as JsonlEntryData
+  const card = AssistantEntry({ entry })!
+  const shown = strings(card).join('\n')
+  expect(shown).toContain('Claude � Session help')
+  expect(shown).toContain('/my-project-command')
+  expect(shown).toContain('max-height:320px;overflow:auto')
+  expect(shown).not.toContain('Usage: claude')
+  expect(card.props.style).not.toContain('border-left')
+})
+
+it('serializes image-only replies only when copy or save needs their text', () => {
+  let serialized = 0
+  const image = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: 'abcd' },
+    toJSON() { serialized++; return { type: this.type, source: this.source } } }
+  const entry: JsonlEntryData = { type: 'assistant', message: { role: 'assistant', content: [image] } }
+  const card = AssistantEntry({ entry })
+  expect(serialized).toBe(0)
+  const payloads = strings(card)
+  expect(serialized).toBe(1)
+  expect(payloads).toContain(JSON.stringify([image], null, 2))
+})
 
 it('never shows the hidden block at any point of the stream', () => {
   for (let n = 1; n <= answer.length; n++) {

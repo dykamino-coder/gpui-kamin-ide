@@ -12,6 +12,7 @@
 mod arena;
 mod budget;
 mod diagnostics;
+pub mod element_states;
 mod font_facts;
 pub use font_facts::UsedFace;
 pub use font_facts::UsedFontKey;
@@ -94,6 +95,8 @@ pub struct DocumentValues {
     pub images: RefCell<crate::resources::images::store::ImageStore>,
     /// Неизменяемые факты CSS-картинок для прохода стиля, подготовленные оркестратором.
     pub background_images: RefCell<Rc<crate::resources::css_images::facts::BackgroundImages>>,
+    /// Hover, focus and other dynamic states of the elements (lement_states).
+    pub element_states: element_states::ElementStates,
     /// Expression arenas of `Len::Calc`, `Len::Anchor` and `Len::Math` (`arena`).
     pub calc: Arena<Sum>,
     pub anchor: Arena<Rc<AnchorFn>>,
@@ -135,6 +138,7 @@ impl DocumentValues {
     ) -> Rc<Self> {
         let next = Self::with_initial(media, fonts, previous.initial_styles.clone());
         next.images.replace(previous.images.borrow().continuing());
+        next.element_states.continuing(&previous.element_states);
         next
     }
 
@@ -173,6 +177,7 @@ impl DocumentValues {
             profiles: Default::default(),
             images: Default::default(),
             background_images: Default::default(),
+            element_states: Default::default(),
             calc: Default::default(),
             anchor: Default::default(),
             math: Default::default(),
