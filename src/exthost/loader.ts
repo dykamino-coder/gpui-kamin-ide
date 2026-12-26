@@ -215,7 +215,7 @@ export class ExtensionLoader {
       return
     }
     if (isRetired(entry)) {
-      await this.release(entry)
+      if (!entry.deactivated) await this.release(entry)
       return
     }
     entry.descriptor.active = true
