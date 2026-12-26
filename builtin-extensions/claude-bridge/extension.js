@@ -58807,7 +58807,12 @@ function transcriptFrame(msg, ctx) {
       if (statusData.status !== "watching" || replayComplete !== void 0) {
         ctx.setCachedJsonlStatus(cacheableStatus);
       }
-      const announce2 = () => emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
+      const announce2 = () => emitPageEvent(
+        ctx.window.webContents,
+        "jsonl-status",
+        ctx.tabId,
+        ctx.historyId && replayComplete ? { ...statusData, historyId: ctx.historyId() } : statusData
+      );
       if (statusData.compacted) ctx.batcher.replaceMain(announce2);
       else announce2();
       break;
@@ -59570,6 +59575,7 @@ function createHandlerCtx(host) {
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head3) => history.noteTranscriptFingerprint(head3),
+    historyId: () => history.historyId,
     resetTranscriptMirror: () => {
       history.mirrorHead = null;
       void history.mirror?.reset();
@@ -60999,7 +61005,7 @@ function getViewSnapshot(maxRecords = 200) {
       entries: slot.entries.slice(-count)
     })),
     boundaries: this.lastSegmentIndex,
-    status: this.cachedJsonlStatus ?? unsaid
+    status: { ...this.cachedJsonlStatus ?? unsaid, historyId: this.historyId }
   };
 }
 function replayJsonlToRenderer(opts = {}) {
@@ -61033,7 +61039,7 @@ function replayJsonlToRenderer(opts = {}) {
       }
     }
     if (this.cachedJsonlStatus) {
-      send("jsonl-status", this.tabId, this.cachedJsonlStatus);
+      send("jsonl-status", this.tabId, { ...this.cachedJsonlStatus, historyId: this.historyId });
     } else if (this.state.status !== "authenticated") {
       send("jsonl-status", this.tabId, {
         status: "watching",
@@ -61235,6 +61241,8 @@ var ChatHistoryStore = class {
   );
   mirror = null;
   mirrorHead = null;
+  // A new file or conversation invalidates every page cursor, even on views that missed the reset.
+  historyId = newId();
   selectedSubagent = null;
   getViewSnapshot(maxRecords = 200) {
     return getViewSnapshot.call(this, maxRecords);
@@ -61275,6 +61283,7 @@ var ChatHistoryStore = class {
     if (!this.rendererMuted && !this.window.isDestroyed()) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, this.streams.imageProgress);
   }
   clearJsonlCache() {
+    this.historyId = newId();
     if (!this.disposed) this.stopImageProgress();
     this.jsonlKeys.reset();
     this.chatWindow.reset();
@@ -63626,7 +63635,7 @@ var SavedSessionList = class {
   remove(conversationId) {
     const own = this.own();
     const rest = own.filter((entry) => entry.conversationId !== conversationId);
-    if (rest.length !== own.length) this.save(rest);
+    if (rest.length !== own.length) return this.save(rest);
   }
   /** Called after each change: an entry added, renamed or removed, or the list of another token. */
   onDidChange(listener) {
@@ -63642,8 +63651,9 @@ var SavedSessionList = class {
     return this.port.read().savedSessionsByToken[this.port.token()] ?? [];
   }
   save(own) {
-    this.port.write({ savedSessionsByToken: { ...this.port.read().savedSessionsByToken, [this.port.token()]: own } });
+    const saved = this.port.write({ savedSessionsByToken: { ...this.port.read().savedSessionsByToken, [this.port.token()]: own } });
     this.changed();
+    return saved;
   }
 };
 
@@ -63677,7 +63687,7 @@ var ConfigStore = class {
     read: () => this.data,
     write: (patch) => {
       this.data = { ...this.data, ...patch };
-      this.persist();
+      return this.persist();
     },
     token: () => this.currentKey()
   });
@@ -63705,14 +63715,14 @@ var ConfigStore = class {
   setNotifications(patch) {
     if (typeof patch?.backgroundToasts !== "boolean") return;
     this.data.notifications = { backgroundToasts: patch.backgroundToasts };
-    this.persist();
+    return this.persist();
   }
   getLayout() {
     return this.data.layout ?? {};
   }
   setLayout(patch) {
     this.data.layout = { ...this.getLayout(), ...patch };
-    this.persist();
+    return this.persist();
   }
   get() {
     return this.data.config;
@@ -63773,7 +63783,7 @@ var ConfigStore = class {
     this.history.add(session, continues);
   }
   removeSavedSession(conversationId) {
-    this.history.remove(conversationId);
+    return this.history.remove(conversationId);
   }
   /** One-shot migration: pull the Electron Bridge's saved sessions into this
    *  store so a user upgrading from the Electron app keeps their project/session
@@ -63830,11 +63840,30 @@ init_emit_bridge_event();
 init_host_compat();
 var import_os2 = __toESM(require("os"), 1);
 init_toast_window();
+function orderedRead(read) {
+  let pending6;
+  return {
+    track(save) {
+      pending6 = save;
+      const clear = () => {
+        if (pending6 === save) pending6 = void 0;
+      };
+      void save?.then(clear, clear);
+      return save;
+    },
+    read: async () => {
+      if (pending6 && await pending6 === false) throw new Error("Could not save settings");
+      return read();
+    }
+  };
+}
 function registerConfigIPC(ctx) {
-  ipcMain.handle("get-config", () => ctx.configStore.get());
-  ipcMain.handle("base-prompt:get", () => ctx.configStore.getBasePrompt());
+  const connection = orderedRead(() => ctx.configStore.get());
+  ipcMain.handle("get-config", connection.read);
+  const prompt2 = orderedRead(() => ctx.configStore.getBasePrompt());
+  ipcMain.handle("base-prompt:get", prompt2.read);
   ipcMain.handle("base-prompt:set", async (_e, text8) => {
-    const saved = await ctx.configStore.setBasePrompt(text8);
+    const saved = await prompt2.track(ctx.configStore.setBasePrompt(text8));
     const tm = ctx.getTabManager();
     if (tm) {
       for (const info of tm.listTabs()) {
@@ -63846,14 +63875,16 @@ function registerConfigIPC(ctx) {
   ctx.configStore.onDidChange((config, previous) => {
     if (previous?.token && config?.token && previous.token !== config.token) ctx.getTabManager()?.closeAllTabs();
   });
-  ipcMain.handle("set-config", (_event, config) => ctx.configStore.set(config));
-  ipcMain.handle("layout:get", () => ctx.configStore.getLayout());
+  ipcMain.handle("set-config", (_event, config) => connection.track(ctx.configStore.set(config)));
+  const layout = orderedRead(() => ctx.configStore.getLayout());
+  ipcMain.handle("layout:get", layout.read);
   ipcMain.on("layout:set", (_event, patch) => {
-    ctx.configStore.setLayout(patch);
+    layout.track(ctx.configStore.setLayout(patch));
   });
-  ipcMain.handle("notifications:get", () => ctx.configStore.getNotifications());
+  const notifications = orderedRead(() => ctx.configStore.getNotifications());
+  ipcMain.handle("notifications:get", notifications.read);
   ipcMain.on("notifications:set", (_event, patch) => {
-    ctx.configStore.setNotifications(patch);
+    notifications.track(ctx.configStore.setNotifications(patch));
   });
   ipcMain.handle("notifications:test", (_event, variant, tabId) => {
     const mode = variant ?? "single";
@@ -71290,8 +71321,8 @@ function registerSessionsIPC(ctx) {
   ipcMain.handle("session:get-saved", () => {
     return ctx.configStore.getSavedSessions();
   });
-  ipcMain.handle("session:remove-saved", (_event, conversationId) => {
-    ctx.configStore.removeSavedSession(conversationId);
+  ipcMain.handle("session:remove-saved", async (_event, conversationId) => {
+    if (await ctx.configStore.removeSavedSession(conversationId) === false) throw new Error("Could not save the chat list");
   });
   ipcMain.handle("session:delete-data", (_event, conversationId) => {
     return deleteConversationWithTabs(ctx.configStore.get(), conversationId, tm());
@@ -80390,12 +80421,11 @@ var SessionsBridge = class {
   /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
    *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
-    const tm = this.host.getTabManager();
-    const activeTab2 = tm.getActiveTabId();
-    if (!activeTab2) return;
-    const kid = this.pairs.sessions.get(activeTab2);
-    if (!kid) return;
-    this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
+    const unset = !this.host.getConfigStore().get().token && kaminide8.sessions.active;
+    if (unset) return this.displayGap.changed(unset.id, true);
+    const activeTab2 = this.host.getTabManager().getActiveTabId();
+    const kid = activeTab2 && this.pairs.sessions.get(activeTab2);
+    if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
   displayGap = new DisplayGap((kid, showing) => {
     void kaminide8.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });

@@ -53,7 +53,7 @@ export class ConfigStore {
   /** The chats the person can open again. */
   readonly history = new SavedSessionList({
     read: () => this.data,
-    write: (patch) => { this.data = { ...this.data, ...patch }; this.persist() },
+    write: (patch) => { this.data = { ...this.data, ...patch }; return this.persist() },
     token: () => this.currentKey(),
   })
 
@@ -92,19 +92,19 @@ export class ConfigStore {
     return { backgroundToasts: this.data.notifications?.backgroundToasts !== false }
   }
 
-  setNotifications(patch: Partial<NotificationsConfig>): void {
+  setNotifications(patch: Partial<NotificationsConfig>): Promise<boolean> | undefined {
     if (typeof patch?.backgroundToasts !== 'boolean') return
     this.data.notifications = { backgroundToasts: patch.backgroundToasts }
-    this.persist()
+    return this.persist()
   }
 
   getLayout(): LayoutState {
     return this.data.layout ?? {}
   }
 
-  setLayout(patch: Partial<LayoutState>): void {
+  setLayout(patch: Partial<LayoutState>): Promise<boolean> {
     this.data.layout = { ...this.getLayout(), ...patch }
-    this.persist()
+    return this.persist()
   }
 
   get(): ConnectionConfig {
@@ -168,7 +168,7 @@ export class ConfigStore {
 
   getSavedSessions(): SavedSession[] { return this.history.get() }
   addSavedSession(session: SavedSession, continues?: string): void { this.history.add(session, continues) }
-  removeSavedSession(conversationId: string): void { this.history.remove(conversationId) }
+  removeSavedSession(conversationId: string) { return this.history.remove(conversationId) }
 
   /** One-shot migration: pull the Electron Bridge's saved sessions into this
    *  store so a user upgrading from the Electron app keeps their project/session

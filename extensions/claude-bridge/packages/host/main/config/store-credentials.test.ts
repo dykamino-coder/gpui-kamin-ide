@@ -85,8 +85,7 @@ test('memory mode ignores stale disk credentials and never imports desktop migra
   expect(store.get().token).toBe('')
   store.migrateFromElectron()
   expect(reads.mock.calls.map(([target]) => target)).toEqual([file])
-  store.setLayout({ filePanelVisible: true })
-  await flushStateWrites()
+  expect(await store.setLayout({ filePanelVisible: true })).toBe(true)
   expect(fs.readFileSync(file, 'utf8').includes('synthetic-old-token')).toBe(false)
 })
 

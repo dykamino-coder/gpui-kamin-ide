@@ -4,6 +4,7 @@ import type { PtySession } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
 import type { OpeningAgentPreview } from './opening-agent-preview'
 import type { SleepingChat } from './session-wake'
+import type { TranscriptSource } from './transcript-reader'
 import type { ConfigMailbox } from './session-ws-opening'
 import type { LiveAttach } from './session-ws-live'
 import type { sendSessionError } from './session-error'
@@ -29,8 +30,10 @@ export interface SocketContext {
   heldForStart: Map<string, string>
   returnHeldForStart(warning: string): void
   liveAttach: Omit<LiveAttach, 'live' | 'tokenId' | 'msg'>
-  /** The transcript of the sleeping chat on this socket; undefined while a session runs. */
-  readonly sleepingTranscript: SleepingChat['transcript'] | undefined
+  /** The transcript a starting chat was shown from, until its engine takes input. */
+  openingTranscript: TranscriptSource | undefined
+  /** Where the chat is read from without its session: it sleeps, or its engine still starts. */
+  readonly storedTranscript: TranscriptSource | undefined
   /** Leaves the chat asleep without a session; `show` sends what the client sees of it. */
   fallAsleep(session: SleepingChat, show: () => void): void
   beginStartup(reason: DestroyReason): SocketStartup

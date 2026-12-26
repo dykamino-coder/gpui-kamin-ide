@@ -1,0 +1,120 @@
+//! Unread byte ranges between resident runs of one transcript. No row references.
+import type { JsonlEntryData as Row } from '../types/jsonl'
+
+const histories = new Map<string, string>()
+export interface HistoryGap {
+  tab: string
+  /** Last held record before this gap. */
+  after: number
+  /** Exclusive end of that record, or the first possible byte after its start. */
+  lower: number
+  before: number
+}
+const gaps = new Map<string, HistoryGap[]>()
+const markers = new WeakMap<Row, HistoryGap>()
+export const gapOf = (row: Row) => markers.get(row)
+export const historyOf = (tab: string) => histories.get(tab)
+export const nameHistory = (tab: string, id: string) => histories.set(tab, id)
+
+export function forgetHistory(tab: string): void {
+  histories.delete(tab)
+  gaps.delete(tab)
+}
+
+export function trimGaps(tab: string, rows: readonly Row[]): void {
+  const all = gaps.get(tab)
+  if (!all) return
+  const start = rows.find(row => row._pos !== undefined)?._pos ?? Infinity
+  const kept = all.filter(gap => gap.after >= start)
+  if (kept.length) gaps.set(tab, kept)
+  else gaps.delete(tab)
+}
+
+/** If the hard ceiling would drop the reader, release a distant run instead.
+ * Its neighbours are still resident, so it is another pageable interval. */
+export function keepReadingPlace(tab: string, rows: readonly Row[], keep: number, anchor: string): Row[] | undefined {
+  const all = gaps.get(tab)
+  if (!all) return
+  const cut = Math.floor(keep / 2)
+  const resume = cut + rows.length - keep
+  const left = rows[cut - 1]
+  const before = rows[resume]?._pos
+  if (left?._pos === undefined || before === undefined || before <= left._pos) return
+  const after = left._pos
+  const lower = left._posEnd ?? after + 1
+  if (lower >= before) return
+  const key = anchor.replace(/^steps-/, '').replace(/^tool-group-/, '').replace(/:part-\d+$/, '')
+  const nearStart = rows.slice(0, rows.length - keep).some(row =>
+    row.uuid === key || row.message?.id === key || 'gap:' + row._pos === key)
+  if (!nearStart) return
+  gaps.set(tab, [
+    ...all.filter(gap => gap.after < after),
+    { tab, after, lower, before },
+    ...all.filter(gap => gap.after >= before),
+  ])
+  return rows.slice(0, cut).concat(rows.slice(resume))
+}
+
+/** Both runs belong to the same file. A forward jump may skip any number of
+ * records, including none when the new tail starts at the next byte. */
+export function continuesAfter(tab: string, held: readonly Row[], tail: readonly Row[]): boolean {
+  let last: Row | undefined
+  for (const row of held) {
+    if (row._pos !== undefined && row._pos > (last?._pos ?? -1)) last = row
+  }
+  if (!last || last._pos === undefined) return false
+  let before = Infinity
+  for (const row of tail) if (row._pos !== undefined) before = Math.min(before, row._pos)
+  const after = last._pos
+  const lower = last._posEnd ?? after + 1
+  if (!Number.isSafeInteger(before) || before < lower) return false
+  if (before > lower) {
+    const all = gaps.get(tab) ?? []
+    all.push({ tab, after, lower, before })
+    gaps.set(tab, all)
+  }
+  return true
+}
+
+export function currentGap(gap: HistoryGap): boolean {
+  return !!gaps.get(gap.tab)?.includes(gap)
+}
+
+/** The connection came back: what was asked over the old one gets no answer, and
+ *  a page that was refused may be there now. Every gap on the screen asks again. */
+export function renewGaps(tab: string): void {
+  const all = gaps.get(tab)
+  if (all) gaps.set(tab, all.map(gap => ({ ...gap })))
+}
+
+/** A moving cursor replaces the request's identity, so late answers do nothing. */
+export function advanceGap(gap: HistoryGap, next: number): void {
+  const all = gaps.get(gap.tab)
+  if (!all) return
+  const i = all.indexOf(gap)
+  if (i < 0) return
+  if (next > gap.lower) all[i] = { ...gap, before: next }
+  else all.splice(i, 1)
+  if (!all.length) gaps.delete(gap.tab)
+}
+
+/** Insert before grouping so a tool run or a fold cannot straddle unread rows. */
+export function withGaps(tab: string, rows: Row[]): Row[] {
+  const all = gaps.get(tab)
+  if (!all || !rows.length) return rows
+  let i = 0
+  const result: Row[] = []
+  for (const row of rows) {
+    result.push(row)
+    if (row._pos === undefined) continue
+    while (all[i] && all[i]!.after < row._pos) i++
+    const gap = all[i]
+    if (gap && gap.after === row._pos) {
+      const marker = { type: 'history_gap', uuid: 'gap:' + gap.after }
+      markers.set(marker, gap)
+      result.push(marker)
+      i++
+    }
+  }
+  return result
+}
