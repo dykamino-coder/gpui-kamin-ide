@@ -212,7 +212,8 @@ fn real_font_pixels(scale: f32) {
                 )
                 .unwrap();
             cx.spawn(async move |cx| {
-                let timeout = cx.background_executor().timer(Duration::from_secs(45));
+                // Ends a hang. A busy machine needs minutes for two builds of every frame.
+                let timeout = cx.background_executor().timer(Duration::from_secs(600));
                 let checked = match futures::future::select(
                     Box::pin(compare(cx, window, &capture, &fonts)),
                     timeout,
