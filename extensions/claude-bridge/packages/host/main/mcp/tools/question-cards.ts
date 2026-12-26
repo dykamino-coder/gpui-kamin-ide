@@ -15,12 +15,16 @@ import { ipcMain } from '@kaminide/host-compat'
 import type { AskUserQuestionCard } from '@kamin/bridge-contracts/api-prompts'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { CALL_SESSION_ENDED } from '@kamin/bridge-contracts/call-end'
+import { asked, type Asked } from '@kamin/bridge-client/transcript'
 
 /** The chats the questions belong to. */
 export interface QuestionChats {
   conversation(tabId: string): string | undefined
   /** False when the chat could not take the message now. */
   send(tabId: string, text: string): boolean
+  /** The card waits without its call: `withdraw` when the chat goes on without
+   *  it. Returns the end of that. */
+  hold(tabId: string, requestId: string, asked: Asked, withdraw: () => void): () => void
 }
 
 interface Card {
@@ -97,11 +101,18 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
   const requestId = left ?? randomUUID()
   let conversation = chats?.conversation(tabId)
   return new Promise<string | null>((resolve, reject) => {
-    let kept = !!left
+    let kept = false
+    let release: (() => void) | undefined
+    const keep = () => {
+      kept = true
+      const what = card.isPlanApproval ? asked('plan', card) : asked('question', card)
+      release = chats?.hold(tabId, requestId, what, () => close(null))
+    }
     const close = (answer: string | null) => {
       // An answered call is still on its way to the server: its end matters until then.
       if (answer === null) signal?.removeEventListener('abort', ended)
       if (!cards.delete(requestId)) return
+      release?.()
       resolved(tabId, requestId)
       resolve(answer)
     }
@@ -132,14 +143,17 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
     const ended = () => {
       if (signal!.reason !== CALL_SESSION_ENDED) return close(null)
       if (!sameChat()) return close(null)
-      kept = true
+      keep()
       resolve(null)
       // Answered, but the server never took it. A chat that cannot take the message asks again.
-      if (given !== undefined && !say(given) && window) show()
+      if (given === undefined) return
+      if (say(given)) release?.()
+      else if (window) show()
     }
     const entry: Card = { tabId, plan: card.isPlanApproval === true, kept: () => kept, answer, withdraw: () => close(null) }
     signal?.addEventListener('abort', ended, { once: true })
     try {
+      if (left) keep()
       // Registers first: publication can synchronously answer.
       show()
     } catch (error) {

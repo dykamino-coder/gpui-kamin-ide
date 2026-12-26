@@ -15,6 +15,7 @@ import { invalidateFileCache } from '@kamin/bridge-host/main/utils/file-read-cac
 import { WorkspaceFiles } from './files.js'
 import { WorkspacePreview } from './preview.js'
 import { createSharedBackend } from './runtime.js'
+import { StartupError } from './startup-error.js'
 import { startWorkspaceServer } from './server.js'
 import { withWorkspaceShell } from './shell-state.js'
 import { TerminalWorkspaceBackend } from './terminals.js'
@@ -24,7 +25,7 @@ declare const BRIDGE_VERSION: string
 export const version: string = BRIDGE_VERSION
 
 export {
-  SESSION_COOKIE, readSessionCookie, createSessionCookie, sessionCookieHeader,
+  AuthUnavailable, SESSION_COOKIE, readSessionCookie, createSessionCookie, sessionCookieHeader,
   type WorkspaceAuthPolicy,
 } from './auth.js'
 export { resetCredentials }
@@ -87,6 +88,7 @@ export function bridgeTokenAuth(bridge: BridgeCredentialContext, ttlMs = 30 * 24
  * registries are process-wide (see createSharedBackend). */
 export async function startHeadlessWorkspace(options: HeadlessWorkspaceOptions): Promise<HeadlessWorkspace> {
   const root = fs.realpathSync(options.root)
+  if (!fs.statSync(root).isDirectory()) throw new StartupError(`${options.root}: this is a file, and the workspace has to be a folder`)
   const storage = path.resolve(options.storage)
   const publicUrl = new URL(options.origin)
   if (publicUrl.origin !== options.origin || !['http:', 'https:'].includes(publicUrl.protocol)) {

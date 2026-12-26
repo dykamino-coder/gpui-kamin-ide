@@ -16,6 +16,26 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
 })
 
+test('announces every change of the history list, and nothing else', () => {
+  const store = new ConfigStore(fixture().root)
+  const heard: string[][] = []
+  const stop = store.history.onDidChange(() => heard.push(store.getSavedSessions().map(({ label }) => label)))
+  const chat = (conversationId: string, label: string) =>
+    ({ conversationId, label, cwd: '/w', folderName: 'w', model: '', lastActivity: '2026-12-26' })
+  store.addSavedSession(chat('a', 'First'))
+  store.addSavedSession(chat('b', 'Second'))
+  store.addSavedSession(chat('a', 'Renamed'))
+  store.addSavedSession(chat('c', 'Continued'), 'b')
+  store.setLayout({ sidebarWidth: 300 })
+  store.removeSavedSession('unknown')
+  store.removeSavedSession('a')
+  store.set({ ...store.get(), cwd: '/elsewhere' })
+  store.set({ ...store.get(), token: 'synthetic-other' })
+  stop()
+  store.addSavedSession(chat('d', 'Unheard'))
+  expect(heard).toEqual([['First'], ['Second', 'First'], ['Renamed', 'Second'], ['Continued', 'Renamed'], ['Continued'], []])
+})
+
 test('memory credential survives every store mutation but never enters atomic disk writes', () => {
   const { root, file } = fixture()
   const store = new ConfigStore(root, false)

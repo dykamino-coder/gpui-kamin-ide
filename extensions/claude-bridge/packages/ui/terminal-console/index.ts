@@ -10,6 +10,8 @@ export const CONSOLE_OPTIONS = {
   overviewRuler: CONSOLE_OVERVIEW_RULER,
   allowProposedApi: true,
   macOptionClickForcesSelection: true,
+  // The CLIs choose their colours for a dark console, also on a light page.
+  minimumContrastRatio: 4.5,
 }
 
 export function configureConsole(

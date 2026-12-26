@@ -46,7 +46,7 @@ await workspace.close()                         // idempotent
 
 Declarations (`headless.d.ts`) are generated from `src/headless.ts` at build
 time. Exports: `startHeadlessWorkspace`, `bridgeTokenAuth`, `version`
-(BridgeHost version reported to the server), `SESSION_COOKIE`,
+(BridgeHost version reported to the server), `AuthUnavailable`, `SESSION_COOKIE`,
 `readSessionCookie`, `createSessionCookie`, `sessionCookieHeader`,
 `resetCredentials`, `WorkspacePreview` and the option/result types.
 
@@ -63,6 +63,11 @@ container: sign-in with the Bridge token).
 | `logout(cookie)` | `POST /auth/logout` | Forget the session; the server closes its sockets. |
 | `cookieHeader(cookie, secure)` | after login/logout | Full `Set-Cookie` value. Use `sessionCookieHeader`. |
 | `loginLocal()` | only with `autoLogin: true` | Optional loopback auto-login. Off by default. |
+
+`login`, `loginLocal` and `validate` may throw `AuthUnavailable` when they cannot
+decide now, for example while the Bridge server is silent. A request then gets
+503, and an open socket closes with 1013: the page connects again by itself and
+nobody is signed out.
 
 Cookie name is `kamin_workspace` (`SESSION_COOKIE`); values must be 43
 base64url characters (`createSessionCookie()`). The Bridge token never reaches

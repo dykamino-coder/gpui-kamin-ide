@@ -68,7 +68,34 @@ it.each(KINDS)('%s of the chat in front of the person gives neither', (_what, as
   expect([shown, marked()]).toEqual([[], ['open']])
 })
 
-it('a form of a connector is of no chat: it needs a notice only while no chat page is visible', () => {
+it('a form of a connector is of the chat that called it: a notice and a mark there, both gone with its end', () => {
+  const { ledger, marked, go } = chats()
+  const form = (requestId: string, tabId: string) =>
+    ledger.observe('mcp-elicitation-request', [{ requestId, tabId, serverName: 'zel', message: 'Which berth?' }])
+  form('q', 'other')
+  expect(shown).toEqual([expect.objectContaining({ tabId: 'other', requestId: 'q', title: 'A connector is waiting for your answer', message: 'zel: Which berth?' })])
+  expect(marked()).toEqual(['other'])
+  // The person goes there, sees the form, comes back without an answer.
+  go({ active: 'other' })
+  expect([shown, marked()]).toEqual([[], []])
+  go({ active: 'open' })
+  expect([shown, marked()]).toEqual([[], ['other']])
+  expect(ledger.answer('mcp-elicitation-response:q', [])).toBe(true)
+  expect(marked()).toEqual([])
+  ledger.observe('mcp-elicitation-resolved', ['q'])
+  form('q2', 'other')
+  ledger.observe('mcp-elicitation-resolved', ['q2'])
+  form('q3', 'open')
+  expect([shown, marked(), announced, ledger.open().length]).toEqual([[], [], 2, 1])
+})
+
+it("the Bridge server's card of a connector says that a connector waits, as the client's own form does", () => {
+  const { ledger } = chats()
+  ledger.observe('elicitation-request', ['other', { requestId: 'q', toolName: 'elicitation', message: 'zel: Which berth?', connector: { name: 'zel', message: 'Which berth?' } }])
+  expect(shown).toEqual([expect.objectContaining({ tabId: 'other', title: 'A connector is waiting for your answer', message: 'zel: Which berth?' })])
+})
+
+it('a form of a connector that no known chat called needs a notice only while no chat page is visible', () => {
   const { ledger, marked, go } = chats()
   const form = (requestId: string) => ledger.observe('mcp-elicitation-request', [{ requestId, serverName: 'weather', message: 'Which city?' }])
   form('seen')

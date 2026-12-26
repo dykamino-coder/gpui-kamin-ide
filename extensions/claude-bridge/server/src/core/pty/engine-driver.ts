@@ -7,7 +7,6 @@ import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from '../types/pty'
 import type { ResumeSettings, SettingsChange, SettingsOutcome } from './engine-settings'
-import type { UserConfigRoots } from './user-config-snapshot'
 import type { TerminalInputGrammar } from './terminal-input-screen'
 
 /** Configuration refusal is recoverable without discarding the transport. */
@@ -96,7 +95,6 @@ export interface EngineDriver {
   >
   /** Files and reload syntax belong to the engine, never to the sync route. */
   readonly userConfiguration?: {
-    validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void
     invalidate?(session: PtySession): void
     /** Capture under the source lock. Undefined keeps an identical queued generation. */
     prepare?(

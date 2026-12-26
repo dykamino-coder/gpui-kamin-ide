@@ -20,6 +20,7 @@ import type { TabEngine } from '../session/tab-engine.js'
 import type { PermissionSelection, TabPermissions } from '../session/tab-permissions.js'
 import type { ViewSnapshot } from './chat-history-replay.js'
 import type { HistoryRange } from './chat-history-store.js'
+import type { LeftCards } from './left-cards.js'
 import { DELETION_TIMEOUT_MS, type DeletionResult } from './deletion.js'
 import type { RefusalRestore } from './refusal-restores.js'
 import type { SessionTabPorts, TabSocket, TabView } from './session-tab-ports.js'
@@ -146,13 +147,14 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   keepRestore(id: string, draft: RefusalRestore['draft']): void { this.session.restores.note(id, { draft, unrestored: [] }) }
 
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
-  interruptSession(): void { this.session.send({ type: 'session:interrupt' }) }
+  interruptSession(): void { this.session.idle.stopped(); this.session.send({ type: 'session:interrupt' }) }
 
   /** Escape: stop the turn and take back every message no engine has taken
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession(): void {
     this.session.core.desk.returnHeld(RETURNED_BY_ESCAPE)
+    this.session.idle.stopped()
     this.session.send({ type: 'session:interrupt', returnQueue: true })
   }
 
@@ -176,6 +178,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   /** Shows again the card of a plan that was open when the chat's last tab closed. */
   reopenPlan(card: ElicitationRequest): void { this.session.elicitations.reopen(card) }
+  get leftCards(): LeftCards { return this.session.left }
   /** Answer a question this session asked ('unknown' otherwise); an answer the
    *  socket cannot carry now keeps it open and offers its card again. */
   respondElicitation(

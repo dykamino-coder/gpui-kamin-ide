@@ -2,8 +2,9 @@
 // instead of the tab.
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
-import { approvedPlanMessage } from '@kamin/bridge-contracts/plan-approval'
+import { approvedPlanMessage, rejectedPlanMessage } from '@kamin/bridge-contracts/plan-approval'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
+import { asked } from '../session/asked-calls.js'
 import { TabEngine } from '../session/tab-engine.js'
 import { TabPermissions } from '../session/tab-permissions.js'
 import { newId } from '../session/util.js'
@@ -55,6 +56,8 @@ export function tabElicitations<S extends TabSocket>(tab: TabSession<S>): TabEli
         if (!left) permissions.finishPlanMode()
         return tab.submitText(approvedPlanMessage(plan, left || inPlan), newId())
       },
+      reject: (plan) => tab.submitText(rejectedPlanMessage(plan), newId()),
+      hold: (requestId, plan, withdraw) => tab.left.hold(requestId, asked('plan', { plan }), withdraw),
       show: (card) => emitPageEvent(tab.window.webContents, 'elicitation-request', tabId, card),
       undelivered: (requestId) => {
         const reason = 'The chat is not connected yet. Answer again in a moment.'

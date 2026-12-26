@@ -5,7 +5,7 @@ import type { BrowserWindow } from '@kaminide/host-compat'
 import type { McpResult, ToolContext } from '../tool-registry'
 import { errorResult, textResult } from '../tool-result'
 import { askInTab, closeQuestionCards, openQuestionCards, planWaits, type QuestionChats } from './question-cards'
-import { PLAN_APPROVED, PLAN_REJECTED, approvedPlanMessage } from '@kamin/bridge-contracts/plan-approval'
+import { PLAN_APPROVED, PLAN_REJECTED, approvedPlanMessage, rejectedPlanMessage } from '@kamin/bridge-contracts/plan-approval'
 import { planAnswerMessage, questionAnswerMessage } from '@kamin/bridge-client/transcript'
 import type { AskUserQuestionCard, AskUserQuestionItem } from '@kamin/bridge-contracts/api-prompts'
 
@@ -148,7 +148,8 @@ export async function enterPlanMode(_input: Record<string, unknown>, context?: T
 
 /** The decision about a plan whose call ended. It is about the chat as it is now. */
 function planMessage(tabId: string, plan: string, answer: string): string | null {
-  if (!answer || answer === PLAN_REJECTED) return null
+  if (!answer) return null
+  if (answer === PLAN_REJECTED) return rejectedPlanMessage(plan)
   if (answer !== PLAN_APPROVED) return planAnswerMessage(plan, `I do not approve it yet: ${answer}`)
   return approvedPlanMessage(plan, captureApproval?.(tabId)?.() === true)
 }

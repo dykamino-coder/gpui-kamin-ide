@@ -266,7 +266,6 @@ export function PluginsPanel(): JSX.Element {
               installPath={p.installPath}
               counts={(p as any).counts}
               dependencies={(p as any).dependencies}
-              isRemoteSource={(p as any).isRemoteSource}
               onRefresh={loadInstalled}
               onOpenAsMarketplace={handleOpenAsMarketplace}
             />
@@ -304,7 +303,6 @@ export function PluginsPanel(): JSX.Element {
               installPath={(p as any).installPath}
               pluginPath={p.pluginPath}
               counts={(p as any).counts}
-              isRemoteSource={(p as any).isRemoteSource}
               isDownloaded={(p as any).isDownloaded}
               cloneFailed={(p as any).cloneFailed}
               cloneError={(p as any).cloneError}

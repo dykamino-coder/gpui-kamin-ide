@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { bridgeStatePath, initBridgeState } from '../../bridge-state'
 import { listEnabledInstalledPlugins } from '../../plugins/enabled'
 import { loadPluginOptions } from '../../plugins/options'
 import { pluginDataDir } from '../../plugins/plugin-id'
@@ -47,6 +48,7 @@ beforeEach(() => {
   put(own('plugins/data/lint-shop/state.txt'), 'kept')
   put(own('settings.json'), { enabledPlugins: { [ID]: true }, pluginConfigs: { [ID]: { options: { level: 'high' } } } })
   put(own('credentials.json'), { pluginSecrets: { [ID]: { key: 'synthetic' } } })
+  initBridgeState(own('state'))
   registerInstallHandlers(async () => {})
   registerOptionsHandlers(async () => {})
 })
@@ -76,13 +78,15 @@ it('updates one beside the used copy and keeps the switch, the options and the d
   expect(fs.readFileSync(path.join(pluginDataDir(ID), 'state.txt'), 'utf8')).toBe('kept')
 })
 
-it('removes one with its files and its switch', async () => {
+it('removes one with its files, its switch and the review of its hooks', async () => {
   const { cacheDir } = await newVersion()
+  put(bridgeStatePath('plugin-hook-approvals.json'), { [ID]: ['seen'], 'other@shop': ['seen'] })
   await call('uninstall', 'lint', 'shop')
   expect(fs.existsSync(cacheDir)).toBe(false)
   expect(read(own('plugins/installed_plugins.json')).plugins).toEqual({})
   expect(read(own('settings.json')).enabledPlugins).toEqual({})
   expect(await active()).toEqual([])
+  expect(read(bridgeStatePath('plugin-hook-approvals.json'))).toEqual({ 'other@shop': ['seen'] })
 })
 
 it('goes on with the used copy when a new one was not published', async () => {

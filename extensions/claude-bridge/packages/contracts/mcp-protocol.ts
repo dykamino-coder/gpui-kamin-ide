@@ -200,6 +200,8 @@ export type ServerMessage =
       requestedSchema?: Record<string, unknown>
       /** A tool waits for the person's permission (Allow / Always / Deny). */
       permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+      /** A connector asks, not the model; `message` names it for a client that does not read this. */
+      connector?: { name?: string; message: string }
       /** When the server asked (ms): the wait is not the turn's work. */
       askedAt?: number
     }
