@@ -18,10 +18,6 @@ import type { PersonWaits } from './person-waits'
 export class AntigravityTranscript extends AntigravityProjectionLog {
   private readonly native: NativeTranscriptFile
   private readonly media = new StepMediaReader()
-  /** A rewritten file read again: the steps projected before (moved to
-   *  `${output}.steps.prev`), up to the first changed one or rewindUntil. */
-  private previous: StepLedger | null = null
-  private rewindUntil = 0
   private readonly stream = new AntigravityStepStream()
   streaming?: (entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number }) => void
   thinking?: (index: number) => { thinkingDurationMs?: number; thinkingExpanded?: boolean }
@@ -92,11 +88,10 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     const fd = fs.openSync(this.input, 'r')
     let output: number | undefined
     try {
-      // A rewind can grow the file. Check the seal too and deduplicate
-      // replayed steps by index and content.
+      // A rewind can grow the file. Check the seal and deduplicate replayed steps.
       const size = fs.fstatSync(fd).size
       if (this.native.rewritten(fd, size, this.cursor)) this.restart(size)
-      if (this.native.readTo(size)) return
+      else if (this.native.readTo(size)) return
       output = fs.openSync(this.output, 'a')
       let chunks: string[] = []
       let chunkBytes = 0
@@ -129,12 +124,13 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     this.diagnostic('native transcript rewritten')
     this.cursor.seal = undefined
     this.media.reset()
-    this.rewindUntil = size
-    // Only the steps the rewritten file still holds stay projected. The old
-    // ledger stays readable aside until the new one replaces it.
+    this.cursor.rewindUntil = size
+    // Subsequent rewrites before divergence still refer to the original branch.
     const steps = `${this.output}.steps`
-    this.previous = this.ledger
-    if (this.ledger.file === steps && fs.existsSync(steps)) this.ledger.moveTo(`${steps}.prev`)
+    if (!this.previous) {
+      this.previous = this.ledger
+      if (this.ledger.file === steps && fs.existsSync(steps)) this.ledger.moveTo(steps + '.prev')
+    }
     this.ledger = StepLedger.fresh(steps)
     this.cursor.input = 0
     this.cursor.ordinal = 0
@@ -178,7 +174,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     // A duplicate can outlive its offloaded file. Never block later rows on it.
     const old = index !== null && !unfinished ? this.previous?.get(index) : undefined
     const known = index !== null && !unfinished ? this.ledger.get(index) : undefined
-    const rewritten = !!this.previous && offset <= this.rewindUntil
+    const rewritten = this.cursor.rewindUntil !== undefined && offset <= this.cursor.rewindUntil
     const fork = !rewritten && known && known.digest !== digest && row.type === 'USER_INPUT'
     if (index !== null && !fork && (this.previous ? old?.digest === digest : known)) {
       this.stream.finish(index)
@@ -190,12 +186,12 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     if (index !== null && !unfinished) {
       this.stream.finish(index)
       // A different user message at a known index marks agy's /rewind fork.
-      if (fork || this.previous) Object.assign(this.cursor, { children: [], renderedFiles: [], finishedImages: [] })
-      if (fork) this.fork(index, known.parent)
-      else if (this.previous) {
-        // Only commit a changed branch once its first row's media is ready.
+      if (fork || this.previous) {
+        Object.assign(this.cursor, { children: [], renderedFiles: [], finishedImages: [] })
         this.previous = null
-        if (old) this.fork(index, old.parent)
+        delete this.cursor.rewindUntil
+        if (fork) this.fork(index, known.parent)
+        else if (old) this.fork(index, old.parent)
         else {
           this.cursor.calls = []
           this.cursor.gaps = []

@@ -32,7 +32,7 @@ it('removes the turn and everything after it but the accounting', async () => {
   await change.apply()
   const kept = [...history().slice(0, 2), cost].join('\n') + '\n'
   expect(read()).toBe(kept)
-  expect(reset).toHaveBeenLastCalledWith('b')
+  expect(reset).toHaveBeenLastCalledWith('b', ['two', 'three'])
   // Repeated after a crash: a row written since then stays.
   fs.appendFileSync(file, `${row('e', 'four')}\n`)
   await change.apply()

@@ -77,6 +77,10 @@ export function hasRemoteImages(event: AgentEvent): boolean {
 export class InOrder {
   private held: Array<() => void | Promise<void>> | null = null
 
+  get pending(): boolean {
+    return this.held !== null
+  }
+
   constructor(private readonly failed: (error: unknown) => void) {}
 
   run(step: () => void | Promise<void>): void {
@@ -105,7 +109,8 @@ export class InOrder {
   private async drain(): Promise<void> {
     while (this.held?.length) {
       try {
-        await this.held.shift()!()
+        const step = this.held.shift()!()
+        if (step) await step
       } catch (error) {
         this.failed(error)
       }

@@ -132,8 +132,8 @@ export class CodexTranscripts {
 
   private openNavigation(): CodexNavigation {
     const { session, journal, chat } = this
-    const projection = new CodexNavigationProjection(session, journal.file, (parent) => {
-      journal.rewound(parent)
+    const projection = new CodexNavigationProjection(session, journal.file, (parent, turns) => {
+      journal.rewound(parent, turns)
       const threadId = chat.agent().conversationId()
       if (threadId)
         writeCodexChoice(session.settingsDir, threadId, {
@@ -142,8 +142,8 @@ export class CodexTranscripts {
         })
     })
     return new CodexNavigation(new NavigationStore(`${journal.file}.navigation-state`), () => chat.agent(), {
-      busy: () => chat.busy() || journal.behind,
-      hold: () => projection.hold(),
+      busy: () => chat.busy() || journal.pending,
+      hold: () => journal.hold(() => projection.hold()),
       prepare: (turnId) => projection.prepare(turnId),
       apply: () => projection.apply(),
     })

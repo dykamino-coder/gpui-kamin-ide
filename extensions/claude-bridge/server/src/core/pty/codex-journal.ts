@@ -50,6 +50,35 @@ export class CodexJournal {
     this.rows = new JournalFile(file, hooks)
   }
 
+  private readonly discarded = new Set<string>()
+
+  /** Picture downloads count as pending even before the first disk write. */
+  get pending(): boolean {
+    return this.order.pending || this.rows.behind
+  }
+
+  /** Hold new events through both the engine decision and local publication. */
+  async hold(acquire: () => Promise<() => void>): Promise<() => void> {
+    let resume!: () => void
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    this.run(() => gate)
+    try {
+      const release = await acquire()
+      return () => {
+        try {
+          release()
+        } finally {
+          resume()
+        }
+      }
+    } catch (error) {
+      resume()
+      throw error
+    }
+  }
+
   /** Rows are waiting for the disk. */
   get behind(): boolean {
     return this.rows.behind
@@ -60,15 +89,20 @@ export class CodexJournal {
   }
 
   /** The file was cut at another row (/rewind). */
-  rewound(parent: string | null): void {
+  rewound(parent: string | null, turns: readonly string[] = []): void {
+    for (const turn of turns) this.discarded.add(turn)
     this.lastUsage = transcriptTail(this.file).usage
     this.projector.resetParent(parent)
   }
 
   add(event: AgentEvent): void {
-    this.run(() =>
-      hasRemoteImages(event) ? inlineRemoteImages(event).then((ready) => this.write(ready)) : this.write(event),
-    )
+    this.run(() => {
+      if ('turnId' in event && event.turnId && this.discarded.has(event.turnId)) {
+        warnLog('Ignored late event of a discarded turn', { kind: event.kind })
+        return
+      }
+      return hasRemoteImages(event) ? inlineRemoteImages(event).then((ready) => this.write(ready)) : this.write(event)
+    })
   }
 
   addSwitchMarker(marker: SwitchMarkerEntry): void {

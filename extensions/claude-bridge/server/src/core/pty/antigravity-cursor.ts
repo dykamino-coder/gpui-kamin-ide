@@ -28,6 +28,8 @@ export type Cursor = {
   /** How many times agy's /rewind forked the conversation: the entries of a
    *  step index written again get new uuids. */
   branch?: number
+  /** The original steps remain authoritative until the first divergence, even on reopen. */
+  rewindUntil?: number
   /** The last bytes read before `input` (base64): a rewritten file of any
    *  length no longer has them there. */
   seal?: string
