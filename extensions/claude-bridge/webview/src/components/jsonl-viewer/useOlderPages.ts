@@ -59,12 +59,22 @@ export function useOlderPages(opts: {
   const missed = useRef<number | null>(null)
   const timer = useRef<number | undefined>(undefined)
 
+  /** The page at `before` did not come. True when it had failed once already. */
+  const missedAgain = (before: number): boolean => {
+    const again = missed.current === before
+    missed.current = before
+    // Nothing is on the screen to scroll up from: say that, with a way to ask again.
+    if (again && !rows.drawn.current) failTabLoad(activeTabId.peek()!, STALLED_REASON)
+    return again
+  }
+
   const request = useCallback((page: PageRequest) => {
     pending.current = page
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
       if (pending.current !== page) return
       pending.current = null
+      missedAgain(page.before)
       setRetries((n) => n + 1)
     }, OLDER_PAGE_TIMEOUT_MS)
     bridge.loadOlderPage(page.tab, page.before, OLDER_PAGE, pageRange(page.segment))
@@ -101,13 +111,7 @@ export function useOlderPages(opts: {
     const unavailable = ({ fill, before }: PageRequest) => {
       // Not the start: the next approach to the top asks for the same page, and
       // a reader's gesture can ask at once.
-      if (!fill) return
-      if (missed.current === before) {
-        // Nothing is on the screen to scroll up from: say that, with a way to ask again.
-        if (!rows.drawn.current) failTabLoad(activeTabId.peek()!, STALLED_REASON)
-        return
-      }
-      missed.current = before
+      if (!fill || missedAgain(before)) return
       timer.current = window.setTimeout(() => setRetries((n) => n + 1), UNAVAILABLE_RETRY_MS)
     }
     return bridge.onOlderPage((id: string, reply: OlderPage) => {
