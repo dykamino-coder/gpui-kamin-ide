@@ -9,7 +9,7 @@ import * as v8 from "node:v8"
 import { runInNewContext } from "node:vm"
 import { CACHE_FILE, cacheDirFor, loadCache, saveCache } from "./index-cache.js"
 import { indexable, inspectFile, toPosix, walk } from "./index-walk.js"
-import type { FsEvent } from "./watcher.js"
+import type { IndexEvent } from "./watch-batch.js"
 
 export { initIndexCacheDir } from "./index-cache.js"
 
@@ -122,7 +122,7 @@ export function clearIndex(): void {
 // Serialize batches after the initial scan and any background cache refresh.
 let indexQueue: Promise<void> = Promise.resolve()
 
-export function applyFsEventBatch(batch: readonly FsEvent[]): Promise<void> {
+export function applyFsEventBatch(batch: readonly IndexEvent[]): Promise<void> {
   const root = currentRoot
   if (!root || !batch.length) return indexQueue
   const gen = indexGeneration
@@ -133,7 +133,7 @@ export function applyFsEventBatch(batch: readonly FsEvent[]): Promise<void> {
     if (!current()) return
     await refresh
     if (current()) await applyBatch(root, batch, current)
-  }).catch(() => { /* a failed batch must not block later changes */ })
+  }).catch((err: unknown) => { console.error("File index update failed", err) })
   return indexQueue
 }
 
@@ -146,7 +146,7 @@ function removed(rel: string, dirs: Map<string, number>, since = -1): boolean {
   return false
 }
 
-async function applyBatch(root: string, batch: readonly FsEvent[], current: () => boolean): Promise<void> {
+async function applyBatch(root: string, batch: readonly IndexEvent[], current: () => boolean): Promise<void> {
   const intent = new Map<string, { file: IndexedFile | null; order: number }>()
   const dirs = new Map<string, number>()
   let deletion = false
@@ -162,7 +162,8 @@ async function applyBatch(root: string, batch: readonly FsEvent[], current: () =
       if (!indexable(rel, true)) continue
       for (const file of await walk(root, current, ev.path)) intent.set(file.rel, { file, order })
     } else if (indexable(rel)) {
-      const file = await inspectFile(ev.path, rel)
+      const file = ev.file === undefined ? await inspectFile(ev.path, rel)
+        : ev.file && { ...ev.file, abs: ev.path, rel }
       if (!file) deletion = true
       intent.set(rel, { file, order })
     }

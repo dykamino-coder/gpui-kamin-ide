@@ -13,14 +13,10 @@ import { openChildPort } from "./port.js"
 import { EVT_FATAL } from "./protocol.js"
 import { RpcEndpoint } from "./rpc.js"
 
-// Монитор блокировок цикла РОДИТЕЛЯ: у ребёнка блокировок ноль, а RPC отвечают
-// через 10-25 с — значит держит этот процесс. Тик раз в секунду: частый будил бы
-// простаивающий процесс, а долгую блокировку видно и так.
-{
-  // Этот файл — ОДИН И ТОТ ЖЕ для родителя и для форкнутого exthost-ребёнка
-  // (fork(selfScript)), поэтому монитор помечает роль: без метки 18 блоков
-  // выглядели родительскими, хотя могли приходить из ребёнка.
-  const role = process.argv.some((a) => a.includes(EXTHOST_ROLE_VALUE)) ? "child" : "parent"
+// Opt in for both roles when diagnosing delayed RPCs. Even an unref'ed
+// interval would otherwise wake both event loops once a second while idle.
+if (process.env.KAMIN_HOST_LOOP_MONITOR === "1") {
+  const role = argValue(EXTHOST_ROLE_ARG) === EXTHOST_ROLE_VALUE ? "child" : "parent"
   const t0 = Date.now()
   const TICK_MS = 1000
   const LAG_MS = 400

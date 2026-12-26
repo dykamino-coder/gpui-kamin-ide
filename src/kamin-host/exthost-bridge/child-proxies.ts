@@ -57,7 +57,7 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
     documents: {
       list: () => documents.listDocs(),
       get: (uri) => documents.getDoc(uri),
-      open: (doc) => { documents.syncDocOpen(doc) },
+      open: (doc) => { documents.openFromDisk(doc) },
       onDidOpen: (fn) => documents.onDocOpen(fn),
       onDidChange: (fn) => documents.onDocChange(fn),
       onDidClose: (fn) => documents.onDocClose(fn),

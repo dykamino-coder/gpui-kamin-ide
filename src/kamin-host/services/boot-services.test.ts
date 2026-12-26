@@ -73,5 +73,6 @@ it("skips vendor folders inside the project, whatever folder the project itself 
   const gone = [join("src", "file.ts"), "distillery"]
   for (const name of [...gone, join("a", "node_modules"), join("node_modules", "pkg"), ".git"]) report("rename", name)
   await vi.advanceTimersByTimeAsync(100)
+  await vi.waitFor(() => { expect(batches).toHaveLength(1); })
   expect(batches).toEqual([gone.flatMap(name => ["unlink", "unlinkDir"].map(kind => ({ kind, path: join(root, name) })))])
 })

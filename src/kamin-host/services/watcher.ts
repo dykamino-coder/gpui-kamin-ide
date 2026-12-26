@@ -9,6 +9,7 @@
 import * as nodeFs from "node:fs"
 import { join as joinPath } from "node:path"
 import { isProfileSizedRoot } from "./profile-root.js"
+import { WatchBatch, WatchReads, type IndexEvent } from "./watch-batch.js"
 
 export interface FsEvent {
   kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
@@ -36,19 +37,21 @@ interface ActiveWatch {
   watcher?: nodeFs.FSWatcher
   timer?: NodeJS.Timeout
   root: string
+  reads: WatchReads
+  queue: Promise<void>
   retries: number
 }
 
-type SinkFn = (batch: FsEvent[]) => void
+type SinkFn = (batch: FsEvent[], index: IndexEvent[]) => void
 let active: ActiveWatch | null = null
 const WATCHER_RESTART_DELAY_MS = 5000
 const WATCHER_RESTART_MAX = 5
 
 function onWatchError(owner: ActiveWatch, err: unknown): void {
   if (active !== owner || owner.timer) return
+  console.warn("fs/watcher error:", err)
   const code = (err as NodeJS.ErrnoException | null)?.code
   if (owner.watcher && (code === "EPERM" || code === "EACCES" || code === "ENOENT")) return
-  console.warn("fs/watcher error:", err)
   if (owner.retries >= WATCHER_RESTART_MAX) {
     stopWorkspaceWatch()
     return
@@ -61,7 +64,7 @@ function onWatchError(owner: ActiveWatch, err: unknown): void {
   owner.timer.unref()
 }
 
-let pending: FsEvent[] = []
+let pending = new WatchBatch()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 const eventSinks = new Set<SinkFn>()
 
@@ -81,7 +84,7 @@ export function watchWorkspace(root: string, delayMs = 0): void {
 }
 
 function startWatch(root: string, delayMs: number, retries: number): void {
-  const owner: ActiveWatch = { root, retries }
+  const owner: ActiveWatch = { root, retries, reads: new WatchReads(), queue: Promise.resolve() }
   active = owner
   const start = (): void => {
     delete owner.timer
@@ -101,42 +104,32 @@ export function stopWorkspaceWatch(): void {
   active = null
   clearTimeout(old.timer)
   old.watcher?.close()
-  pending = []
+  pending = new WatchBatch()
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
 }
 
-/** Один нативный рекурсивный вотчер на всё дерево. Тип события
- *  восстанавливаем stat'ом: rename+существует → add/addDir, rename+нет →
- *  unlink (+unlinkDir — из события не отличить, потребители дешёво терпят
- *  оба), change по файлу → change. Игноры — те же паттерны, вручную. */
 function watchRecursive(owner: ActiveWatch): nodeFs.FSWatcher {
-  const { root } = owner
-  const w = nodeFs.watch(root, { recursive: true }, (eventType, filename) => {
+  const w = nodeFs.watch(owner.root, { recursive: true }, (kind, filename) => {
     if (!filename || active !== owner || ignored(filename)) return
-    const full = joinPath(root, filename)
-    let st: nodeFs.Stats | null = null
-    try { st = nodeFs.statSync(full) } catch { /* удалён */ }
-    if (eventType === "rename") {
-      if (st) enqueue({ kind: st.isDirectory() ? "addDir" : "add", path: full })
-      else {
-        enqueue({ kind: "unlink", path: full })
-        enqueue({ kind: "unlinkDir", path: full })
-      }
-      return
-    }
-    if (st && !st.isDirectory()) enqueue({ kind: "change", path: full })
+    pending.push({ kind, path: joinPath(owner.root, filename) }, owner.reads, () => active === owner)
+    flushTimer ??= setTimeout(() => { flush(owner) }, DEBOUNCE_MS)
   })
   w.on("error", (err: unknown) => { onWatchError(owner, err) })
   return w
 }
 
-function enqueue(ev: FsEvent): void {
-  pending.push(ev)
-  if (flushTimer) return
-  flushTimer = setTimeout(() => {
-    const batch = pending
-    pending = []
-    flushTimer = null
-    for (const sink of eventSinks) sink(batch)
-  }, DEBOUNCE_MS)
+function flush(owner: ActiveWatch): void {
+  const batch = pending
+  pending = new WatchBatch()
+  flushTimer = null
+  const current = () => active === owner
+  const ready = batch.resolve(owner.reads, current)
+  owner.queue = owner.queue.then(async () => {
+    const { events, index } = await ready
+    if (!current() || !events.length) return
+    for (const sink of eventSinks) {
+      try { sink(events, index) }
+      catch (err) { console.error("fs/watcher delivery failed", err) }
+    }
+  }).catch((err: unknown) => { console.error("fs/watcher batch failed", err) })
 }
