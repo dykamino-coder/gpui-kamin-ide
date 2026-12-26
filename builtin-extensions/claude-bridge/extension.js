@@ -49602,7 +49602,7 @@ function pickup(id, item2, engine) {
   const own = facts[kind];
   const contents = kind === "plugin" ? item2?.contents : void 0;
   if (!contents) return PICKUP[own];
-  const agents2 = contents.agents && facts.agent !== own ? " Its agents come when the chat is started again." : "";
+  const agents2 = contents.agents && facts.agent !== own ? ' Its agents come after "Reconnect session" in the header of the chat.' : "";
   if (own !== "next-start" || !(contents.hooks || contents.mcpServers)) return PICKUP[own] + agents2;
   if (!(contents.skills || contents.commands || contents.agents || contents.lspServers)) return PICKUP[contents.hooks ? facts.hook : "at-once"];
   const early = [contents.hooks && "hooks", contents.mcpServers && "connectors"].filter(Boolean).join(" and ");
@@ -49674,8 +49674,8 @@ var init_manage_extension = __esm({
     PICKUP = {
       "at-once": "This chat has the change now.",
       "after-turn": "This chat takes the change once this turn has ended.",
-      "next-start": "This chat takes the change when it is started again. New chats have it.",
-      unverified: "New chats have the change. It is not known whether this chat takes it before it is started again."
+      "next-start": 'This chat takes the change after the user presses "Reconnect session" in its header; the conversation stays. New chats have it.',
+      unverified: 'New chats have the change. It is not known whether this chat takes it before the user presses "Reconnect session" in its header.'
     };
     NotApproved = class extends Error {
     };
