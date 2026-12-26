@@ -62273,7 +62273,6 @@ init_settings_file();
 var defaults = { serverUrl: "ws://localhost:3456", token: "" };
 var withoutCount = ({ messageCount: _, ...entry }) => entry;
 var notificationsDefaults = { backgroundToasts: true };
-var terminalPrefsDefaults = { useConptyDll: false };
 function tokenKey(token) {
   if (!token) return "no-token";
   return tokenHash(token);
@@ -62303,8 +62302,7 @@ var ConfigStore = class {
       savedSessionsByToken: {},
       basePromptByToken: {},
       layout: {},
-      notifications: { ...notificationsDefaults },
-      terminal: { ...terminalPrefsDefaults }
+      notifications: { ...notificationsDefaults }
     };
     const raw = this.file.read();
     return raw === "unreadable" ? base : { ...base, ...raw };
@@ -62314,13 +62312,6 @@ var ConfigStore = class {
   }
   persist() {
     this.file.write(this.stored(this.data));
-  }
-  getTerminalPrefs() {
-    return { ...terminalPrefsDefaults, ...this.data.terminal };
-  }
-  setTerminalPrefs(patch) {
-    this.data.terminal = { ...this.getTerminalPrefs(), ...patch };
-    this.persist();
   }
   getNotifications() {
     return { backgroundToasts: this.data.notifications?.backgroundToasts !== false };

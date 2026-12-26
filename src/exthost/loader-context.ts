@@ -14,11 +14,10 @@ import type { Disposable, ExtensionDescriptor } from "../api/types.js"
 import { ExtensionMode, ExtensionKind, EnvironmentVariableMutatorType } from "./api/enums.js"
 import { Disposable as DisposableImpl, EventEmitter, type EventSignature } from "./api/shared.js"
 import type { ExtensionFacade } from "./api/types.js"
-import type { EnvHost, EnvVarMutationDto, StorageHost } from "./host-services.js"
+import type { StorageHost } from "./host-services.js"
 
-// `vscode.EnvironmentVariableCollection` (#11). Mutations are kept here (vscode's
-// get/forEach are synchronous) and pushed as a full snapshot to the parent, which
-// applies them to integrated-terminal spawns. `persistent` defaults to true.
+// `vscode.EnvironmentVariableCollection`: an extension reads back what it set. The
+// terminals of the shell do not take the changes. `persistent` defaults to true.
 interface EnvMutatorOptions { applyAtProcessCreation?: boolean; applyAtShellIntegration?: boolean }
 // vscode.EnvironmentVariableMutator — fields are readonly in the d.ts.
 interface EnvMutator { readonly value: string; readonly type: number; readonly options: EnvMutatorOptions }
@@ -37,37 +36,21 @@ interface EnvVarCollection {
   [Symbol.iterator]: () => IterableIterator<[string, EnvMutator]>
 }
 
-/** Flatten a description (string | MarkdownString) to the plain string the DTO carries. */
-function descText(v: EnvDescription | undefined): string | undefined {
-  return typeof v === "string" ? v : v?.value
-}
-
-function makeEnvCollection(env: EnvHost, extId: string): EnvVarCollection {
+function makeEnvCollection(): EnvVarCollection {
   const vars = new Map<string, EnvMutator>()
-  let persistent = true
-  let description: EnvDescription | undefined
-  const push = (): void => {
-    const out: Record<string, EnvVarMutationDto> = {}
-    for (const [k, m] of vars) out[k] = { type: m.type, value: m.value }
-    const desc = descText(description)
-    env.sync(extId, desc === undefined ? { persistent, vars: out } : { persistent, description: desc, vars: out })
-  }
   const setter = (type: number) => (variable: string, value: string, options?: EnvMutatorOptions): void => {
     vars.set(variable, { value, type, options: options ?? { applyAtProcessCreation: true } })
-    push()
   }
   const collection: EnvVarCollection = {
-    get persistent() { return persistent },
-    set persistent(v: boolean) { persistent = v; push() },
-    get description() { return description },
-    set description(v: EnvDescription | undefined) { description = v; push() },
+    persistent: true,
+    description: undefined,
     replace: setter(EnvironmentVariableMutatorType.Replace),
     append: setter(EnvironmentVariableMutatorType.Append),
     prepend: setter(EnvironmentVariableMutatorType.Prepend),
     get: (variable) => vars.get(variable),
     forEach: (cb, thisArg) => { for (const [k, m] of vars) cb.call(thisArg, k, m, collection) },
-    delete: (variable) => { vars.delete(variable); push() },
-    clear: () => { vars.clear(); push() }, // d.ts: clears mutators only (not description)
+    delete: (variable) => { vars.delete(variable) },
+    clear: () => { vars.clear() }, // d.ts: clears mutators only (not description)
     [Symbol.iterator]: () => vars.entries(),
   }
   return collection
@@ -113,7 +96,7 @@ export interface ExtensionContextStub {
   environmentVariableCollection: EnvVarCollection & { getScoped: (scope: unknown) => EnvVarCollection }
 }
 
-export function makeContext(extPath: string, subscriptions: Disposable[], extension: ExtensionFacade, storage: StorageHost, env: EnvHost, extId: string): ExtensionContextStub {
+export function makeContext(extPath: string, subscriptions: Disposable[], extension: ExtensionFacade, storage: StorageHost, extId: string): ExtensionContextStub {
   const extensionUri = URI.file(extPath)
   // B9: persistence dirs live under the host data root (not the read-only,
   // once-VSIX-packaged extension dir). storageUri is undefined with no folder.
@@ -127,24 +110,17 @@ export function makeContext(extPath: string, subscriptions: Disposable[], extens
   const secretChange = new EventEmitter<{ key: string }>()
   subscriptions.push(new DisposableImpl(storage.onSecretChange(extId, (key) => { secretChange.fire({ key }) })))
 
-  // environmentVariableCollection (#11): the global collection + isolated scoped
-  // collections (getScoped, keyed by workspace-folder uri). Writes to a scoped
-  // collection do NOT alias the global one (d.ts isolation contract). All
-  // contributions are dropped on disable/unload (no stale terminal PATH).
-  const envCollection = makeEnvCollection(env, extId)
+  // The global collection and one per workspace folder: a scoped collection does
+  // not alias the global one.
+  const envCollection = makeEnvCollection()
   const scoped = new Map<string, EnvVarCollection>()
-  const scopedId = (key: string): string => `${extId}::scope::${key}`
   const getScoped = (scope: unknown): EnvVarCollection => {
     const wf = (scope as { workspaceFolder?: { uri?: { toString: () => string } } } | undefined)?.workspaceFolder
     const key = wf?.uri?.toString() ?? "default"
     let c = scoped.get(key)
-    if (!c) { c = makeEnvCollection(env, scopedId(key)); scoped.set(key, c) }
+    if (!c) { c = makeEnvCollection(); scoped.set(key, c) }
     return c
   }
-  subscriptions.push(new DisposableImpl(() => {
-    env.drop(extId)
-    for (const key of scoped.keys()) env.drop(scopedId(key))
-  }))
 
   return {
     subscriptions,

@@ -19,8 +19,6 @@ export type LayoutState = import("@kamin/bridge-contracts/types").LayoutState
 
 export interface NotificationsConfig { backgroundToasts: boolean }
 
-export interface TerminalPrefs { useConptyDll: boolean }
-
 interface StoreData {
   config: ConnectionConfig
   savedSessions: SavedSession[]
@@ -36,13 +34,11 @@ interface StoreData {
   defaultEngineByToken?: Record<string, AgentEngine>
   layout: LayoutState
   notifications: NotificationsConfig
-  terminal: TerminalPrefs
   /** One-shot marker: the Electron Bridge's saved sessions have been imported. */
   migratedFromElectron?: boolean
 }
 
 const notificationsDefaults: NotificationsConfig = { backgroundToasts: true }
-const terminalPrefsDefaults: TerminalPrefs = { useConptyDll: false }
 
 function tokenKey(token: string | undefined): string {
   if (!token) return "no-token"
@@ -74,7 +70,6 @@ export class ConfigStore {
       basePromptByToken: {},
       layout: {},
       notifications: { ...notificationsDefaults },
-      terminal: { ...terminalPrefsDefaults },
     }
     const raw = this.file.read()
     return raw === 'unreadable' ? base : { ...base, ...(raw as Partial<StoreData> | undefined) }
@@ -86,15 +81,6 @@ export class ConfigStore {
 
   private persist(): void {
     this.file.write(this.stored(this.data))
-  }
-
-  getTerminalPrefs(): TerminalPrefs {
-    return { ...terminalPrefsDefaults, ...this.data.terminal }
-  }
-
-  setTerminalPrefs(patch: Partial<TerminalPrefs>): void {
-    this.data.terminal = { ...this.getTerminalPrefs(), ...patch }
-    this.persist()
   }
 
   getNotifications(): NotificationsConfig {

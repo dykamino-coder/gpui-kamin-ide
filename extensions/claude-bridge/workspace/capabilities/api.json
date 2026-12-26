@@ -672,18 +672,6 @@
     }
   },
   {
-    "id": "api:getTerminalPrefs",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "packages/host/main/config/store.ts",
-    "routes": [
-      "invoke:terminal:get-prefs"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
     "id": "api:getToolUsageEntries",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2784,18 +2772,6 @@
     ],
     "sources": {
       "packages/contracts/api-plugins.ts": 1
-    }
-  },
-  {
-    "id": "api:setTerminalPrefs",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "packages/host/main/config/store.ts",
-    "routes": [
-      "invoke:terminal:set-prefs"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
     }
   },
   {

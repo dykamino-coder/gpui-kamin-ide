@@ -77,15 +77,14 @@ impl RootView {
                     Some(sev)
                 };
             }
-            ShellEvent::Cz(CzEvent::PrefsLoaded(toasts, conpty, skip_delete_confirm)) => {
-                self.cz.app_prefs = Some((toasts, conpty, skip_delete_confirm));
+            ShellEvent::Cz(CzEvent::PrefsLoaded(toasts, skip_delete_confirm)) => {
+                self.cz.app_prefs = Some((toasts, skip_delete_confirm));
             }
             ShellEvent::Cz(CzEvent::SetPref(key, value)) => {
                 // Оптимистично + RPC в фоне
-                if let Some((toasts, conpty, skip_delete_confirm)) = self.cz.app_prefs.as_mut() {
+                if let Some((toasts, skip_delete_confirm)) = self.cz.app_prefs.as_mut() {
                     match key {
                         "backgroundToasts" => *toasts = value,
-                        "useConptyDll" => *conpty = value,
                         "skipDeleteConfirm" => *skip_delete_confirm = value,
                         _ => {}
                     }

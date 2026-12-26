@@ -15,7 +15,7 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
       'tab:list': [tab], 'tab:list-snapshot': { revision: 1, tabs: [tab] }, 'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [],
       'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
       'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'preparation-fixture',
-      'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+      'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {},
       'view:start': { config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace', whisperUrl: 'http://fixture.invalid' }, tabs: [tab], persisted: [], activeTabId: tab.id },
       'bridge:server-fetch': { ok: false, status: 404, data: null },
     }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { create } from "tar";
 import { tmpdir } from "node:os";
@@ -84,6 +84,8 @@ function checkPackage(layout) {
         if (layout === "graphics" && name === "dxil.dll") continue;
         put(base + name, "current " + name);
       }
+      put(base + "locales/en-US_NEUTER.pak", "current gender pack");
+      put(base + "locales/de.pak", "a language nobody opens");
       if (layout !== "legacy") put("target/release/libcef.dll", "stale");
     }
     put("target/ripgrep/" + directory + ".zip", zip);
@@ -119,6 +121,7 @@ require('node:module').syncBuiltinESMExports();
     for (const file of ["libcef.dll", "locales/en-US.pak", "dxil.dll", "vk_swiftshader_icd.json"]) {
       assert.equal(readFileSync(join(fixture, "dist-installer", file), "utf8"), "current " + file);
     }
+    assert.deepEqual(readdirSync(join(fixture, "dist-installer/locales")).sort(), ["en-US.pak", "en-US_NEUTER.pak"]);
     assert.deepEqual(readFileSync(join(fixture, "dist-installer/rg.exe")), exe);
     assert.deepEqual(readFileSync(join(fixture, "dist-installer/ripgrep-LICENSE-MIT.txt")), license);
   } finally {
