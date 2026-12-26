@@ -118,14 +118,6 @@ pub(crate) fn by_layer(nodes: Vec<Node>, flex_ctx: bool) -> Vec<Node> {
             Node::Text(_) => false,
         }
     }
-    let mut after_positioned = vec![false; nodes.len()];
-    let mut seen = false;
-    for (i, n) in nodes.iter().enumerate().rev() {
-        after_positioned[i] = seen;
-        if positioned_inside(n, 0) {
-            seen = true;
-        }
-    }
     // Внутри таблицы порядок детей — это её СТРОЕНИЕ (ряды, группы, ячейки), и
     // перестановка ломает саму решётку, а не краску.
     let table_here = nodes.iter().any(|n| match n {
@@ -147,16 +139,23 @@ pub(crate) fn by_layer(nodes: Vec<Node>, flex_ctx: bool) -> Vec<Node> {
         }
         Node::Text(_) => false,
     });
-    let over_at = |i: usize, n: &Node| match n {
-        Node::Element(e) => over(e) && !after_positioned[i] && !table_here,
-        Node::Text(_) => false,
-    };
-    let touched = nodes.iter().enumerate().any(|(i, n)| {
-        over_at(i, n)
-            || match n {
-                Node::Element(e) => movable(e),
-                Node::Text(_) => false,
-            }
+    // Boxes that move together keep their order, so only a positioned sibling that
+    // stays in its place holds the earlier ones.
+    let mut raised = vec![false; nodes.len()];
+    let mut held = table_here;
+    for (i, n) in nodes.iter().enumerate().rev() {
+        let (up, down) = match n {
+            Node::Element(e) => (over(e) && !held, movable(e)),
+            Node::Text(_) => (false, false),
+        };
+        raised[i] = up;
+        held |= !up && !down && positioned_inside(n, 0);
+    }
+    let touched = nodes.iter().zip(&raised).any(|(n, &up)| {
+        up || match n {
+            Node::Element(e) => movable(e),
+            Node::Text(_) => false,
+        }
     });
     if !touched {
         return nodes;
@@ -168,7 +167,7 @@ pub(crate) fn by_layer(nodes: Vec<Node>, flex_ctx: bool) -> Vec<Node> {
             Node::Element(e) if movable(e) => {
                 e.style.used().reset_positioned.z_index.unwrap_or(0).min(0)
             }
-            _ if over_at(i, n) => 1,
+            _ if raised[i] => 1,
             _ => 0,
         })
         .collect();
