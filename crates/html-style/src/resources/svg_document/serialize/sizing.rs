@@ -78,7 +78,8 @@ pub fn serialize_viewport(
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
     // The root's presented properties come from the cascade (`export_presented`).
-    let exported = super::export_presented(e);
+    let color = e.style.used().current_color();
+    let exported = super::export_presented(e, color);
     for (k, v) in &e.attrs {
         if k == "width" || k == "height" || super::is_presented(k) {
             continue;
@@ -124,6 +125,7 @@ pub fn serialize_viewport(
     let cx = SerializeCx {
         view_box: view_box_ratio(e).unwrap_or(viewport),
         in_clip: false,
+        color,
     };
     for child in &e.children {
         match child {

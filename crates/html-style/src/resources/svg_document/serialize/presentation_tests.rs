@@ -17,8 +17,8 @@ fn author_rule_wins_over_each_presentation_attribute() {
         "rect { fill: green; stroke: blue; stroke-width: 2 }",
     );
     let r = rect(&out);
-    assert!(r.contains("fill:green"), "{out}");
-    assert!(r.contains("stroke:blue"), "{out}");
+    assert!(r.contains("fill:rgba(0,128,0,1)"), "{out}");
+    assert!(r.contains("stroke:rgba(0,0,255,1)"), "{out}");
     assert!(r.contains("stroke-width:2"), "{out}");
     assert!(!out.contains("red") && !out.contains('9'), "{out}");
 }
@@ -26,8 +26,11 @@ fn author_rule_wins_over_each_presentation_attribute() {
 #[test]
 fn presentation_attribute_wins_over_inheritance_and_stays_without_rules() {
     let out = exported(r##"<svg fill="blue"><rect fill="#f00"/><rect/></svg>"##, "");
-    assert!(rect(&out).contains("fill:#f00"), "{out}");
-    assert!(out.contains("<svg") && out.contains("fill:blue"), "{out}");
+    assert!(rect(&out).contains("fill:rgba(255,0,0,1)"), "{out}");
+    assert!(
+        out.contains("<svg") && out.contains("fill:rgba(0,0,255,1)"),
+        "{out}"
+    );
     assert_eq!(out.matches("fill").count(), 2, "{out}");
 }
 
@@ -37,21 +40,42 @@ fn style_attribute_and_important_rule_keep_their_precedence() {
         r#"<svg><rect fill="red" style="fill: green; opacity: 0.5"/></svg>"#,
         "rect { fill: red }",
     );
-    assert!(rect(&out).contains("fill:green"), "{out}");
+    assert!(rect(&out).contains("fill:rgba(0,128,0,1)"), "{out}");
     assert!(rect(&out).contains("opacity:0.5"), "{out}");
     assert!(!out.contains("red"), "{out}");
     let out = exported(
         r#"<svg><rect style="stroke: red"/></svg>"#,
         "rect { stroke: green !important }",
     );
-    assert!(rect(&out).contains("stroke:green"), "{out}");
+    assert!(rect(&out).contains("stroke:rgba(0,128,0,1)"), "{out}");
     assert!(!out.contains("red"), "{out}");
 }
 
 #[test]
 fn paint_with_a_fallback_survives_the_cascade() {
     let out = exported(r##"<svg><rect fill="url(#a) #0000ff"/></svg>"##, "");
-    assert!(rect(&out).contains("fill:url(#a) #0000ff"), "{out}");
+    assert!(rect(&out).contains("fill:url(#a) rgba(0,0,255,1)"), "{out}");
+}
+
+#[test]
+fn every_css_color_reaches_the_rasterizer_as_rgba() {
+    for (value, expected) in [
+        ("light-dark(red, blue)", "rgba(255,0,0,1)"),
+        ("oklch(100% 0 0)", "rgba(255,255,255,1)"),
+        ("color-mix(in srgb, red, blue)", "rgba(128,0,128,1)"),
+        ("rgb(0 128 0 / 50%)", "rgba(0,128,0,0.5)"),
+        ("color-mix(in srgb, currentColor, blue)", "rgba(0,64,128,1)"),
+        ("currentcolor", "currentColor"),
+        ("none", "none"),
+        ("context-stroke", "context-stroke"),
+        ("url(#a) light-dark(red, blue)", "url(#a) rgba(255,0,0,1)"),
+    ] {
+        let css = format!("svg {{ color: green }} rect {{ fill: {value}; stroke: {value} }}");
+        let out = exported("<svg><g><rect/></g></svg>", &css);
+        let r = rect(&out);
+        assert!(r.contains(&format!("fill:{expected}")), "{value}: {out}");
+        assert!(r.contains(&format!("stroke:{expected}")), "{value}: {out}");
+    }
 }
 
 #[test]

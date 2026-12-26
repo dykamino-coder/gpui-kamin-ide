@@ -2,6 +2,7 @@
 //! in `super`).
 
 use super::super::{ResetFragmentation, ResetGenerated, ResetSvgMath};
+use crate::style::values::svg_paint::SvgPaint;
 use crate::style::values::value::StyleColor;
 
 pub(super) fn svg_math(g: &ResetSvgMath) -> bool {
@@ -23,11 +24,8 @@ pub(super) fn svg_math(g: &ResetSvgMath) -> bool {
         svg_geometry: _,
         svg_path_length: _,
     } = g;
-    let current = |paint: &Option<String>| {
-        paint
-            .as_deref()
-            .is_some_and(|p| p.to_ascii_lowercase().contains("currentcolor"))
-    };
+    let current =
+        |paint: &Option<SvgPaint>| paint.as_ref().is_some_and(SvgPaint::depends_on_current);
     current(svg_fill) || current(svg_stroke) || *mathml
 }
 

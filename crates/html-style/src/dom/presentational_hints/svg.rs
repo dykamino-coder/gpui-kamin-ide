@@ -3,6 +3,8 @@
 use super::hint;
 use crate::dom::Element;
 use crate::style::css::{Rule, Selector, parse_decls};
+use crate::style::values::svg_paint::rgba;
+use crate::style::values::value::Color;
 use markup5ever_rcdom::{Handle, NodeData};
 
 /// The experimental mapping uses an SVG number as a CSS pixel length.
@@ -22,10 +24,11 @@ pub(super) fn path_length(tag: &str, attrs: &[(String, String)]) -> Option<Rule>
 }
 
 /// An SVG presentation attribute whose property the cascade computes, and
-/// that computed value of an element in the attribute's syntax.
+/// that computed value of an element with this `currentcolor`, in the
+/// attribute's syntax.
 pub(crate) struct Presented {
     pub(crate) name: &'static str,
-    pub(crate) computed: fn(&Element) -> Option<String>,
+    pub(crate) computed: fn(&Element, Color) -> Option<String>,
 }
 
 /// The SVG 2 §6.6 presentation attributes mapped into the cascade, one row
@@ -40,29 +43,33 @@ pub(crate) struct Presented {
 pub(crate) const PRESENTED: [Presented; 4] = [
     Presented {
         name: "color",
-        computed: |e| {
-            let c = e.style.used().inh.ui.color?;
-            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            Some(format!(
-                "rgba({},{},{},{})",
-                byte(c.r),
-                byte(c.g),
-                byte(c.b),
-                c.a.clamp(0.0, 1.0)
-            ))
-        },
+        computed: |e, _| e.style.used().inh.ui.color.map(rgba),
     },
     Presented {
         name: "fill",
-        computed: |e| e.style.used().reset_svg_math.svg_fill.clone(),
+        computed: |e, current| {
+            e.style
+                .used()
+                .reset_svg_math
+                .svg_fill
+                .as_ref()
+                .map(|p| p.to_svg(current))
+        },
     },
     Presented {
         name: "stroke",
-        computed: |e| e.style.used().reset_svg_math.svg_stroke.clone(),
+        computed: |e, current| {
+            e.style
+                .used()
+                .reset_svg_math
+                .svg_stroke
+                .as_ref()
+                .map(|p| p.to_svg(current))
+        },
     },
     Presented {
         name: "stroke-width",
-        computed: |e| e.style.used().reset_svg_math.svg_stroke_width.clone(),
+        computed: |e, _| e.style.used().reset_svg_math.svg_stroke_width.clone(),
     },
 ];
 
