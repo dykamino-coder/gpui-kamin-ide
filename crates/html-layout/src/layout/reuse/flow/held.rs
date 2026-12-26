@@ -17,10 +17,11 @@ use super::{FlowCx, Mark};
 use crate::dom::Element;
 use crate::layout::cx::deferred::HeldPaintLast;
 use crate::layout::options::RenderOpts;
+use crate::paint::coordinator::PaintKey;
 use gpui::{AnyElement, IntoElement};
 
 /// `child` in its step-8 wrapper with paint key `key`.
-pub(super) fn paint_last(child: AnyElement, key: u64) -> AnyElement {
+pub(super) fn paint_last(child: AnyElement, key: PaintKey) -> AnyElement {
     crate::paint::coordinator::PaintLast::new(child)
         .key(key)
         .into_any_element()

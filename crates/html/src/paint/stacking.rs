@@ -74,6 +74,16 @@ pub(crate) fn z_index_applies(c: &Computed, parent: &Computed) -> bool {
     )
 }
 
+/// The stack level (CSS 2.1 §9.9.1) of a child of `parent` in the queue of its
+/// stacking context. `lifted`: a positive level is drawn after the whole
+/// document instead (`layered`), which only a box of the root context may be.
+pub(crate) fn queue_level(c: &Computed, parent: &Computed, lifted: bool) -> i32 {
+    match c.reset_positioned.z_index {
+        Some(z) if z > 0 && !lifted && z_index_applies(c, parent) => z,
+        _ => 0,
+    }
+}
+
 /// Будет ли элемент с таким стилем отложен.
 pub(crate) fn defers(c: &Computed, parent: &Computed, under_tf: bool) -> bool {
     // `fixed` под трансформированным предком — абсолют в его блоке, а не

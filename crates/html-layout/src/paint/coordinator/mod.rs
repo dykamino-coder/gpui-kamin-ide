@@ -20,7 +20,7 @@ pub(crate) use capture::replay_moved;
 pub use children::{atomic, box_policy};
 pub use collector::PaintCollect;
 pub(crate) use deferred::REPLAY;
-pub use deferred::{PaintInline, PaintLast};
+pub use deferred::{PaintInline, PaintKey, PaintLast};
 pub(crate) use recording::with_late_jobs;
 pub use root::roots;
 

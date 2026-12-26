@@ -18,9 +18,24 @@ pub(super) fn positioned(tag: &dyn std::any::Any) -> bool {
     tag.is::<PositionedTag>() || tag.is::<ReplayTag>()
 }
 
+/// Place of a positioned box among those of its stacking context (CSS 2.1
+/// Appendix E steps 8 and 9): its stack level, then the tree order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PaintKey {
+    pub level: i32,
+    pub order: u64,
+}
+
+/// Level zero: `z-index: auto | 0`.
+impl From<u64> for PaintKey {
+    fn from(order: u64) -> Self {
+        Self { level: 0, order }
+    }
+}
+
 pub struct PaintLast {
     child: Option<AnyElement>,
-    key: u64,
+    key: PaintKey,
 }
 pub struct PaintInline {
     child: Option<AnyElement>,
@@ -30,11 +45,11 @@ impl PaintLast {
     pub fn new(child: AnyElement) -> Self {
         Self {
             child: Some(child),
-            key: 0,
+            key: PaintKey::default(),
         }
     }
-    pub fn key(mut self, key: u64) -> Self {
-        self.key = key;
+    pub fn key(mut self, key: impl Into<PaintKey>) -> Self {
+        self.key = key.into();
         self
     }
 }

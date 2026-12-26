@@ -79,7 +79,7 @@ pub(crate) struct ReplayRecord {
     pub(super) inert: bool,
     /// The paint key of the block's step-8 wrapper, which goes on outside
     /// the records (`flow::held`).
-    pub(super) paint_last: Option<u64>,
+    pub(super) paint_last: Option<crate::paint::coordinator::PaintKey>,
     /// Диапазоны последнего кадра; `None` только на время их правки.
     ranges: Cell<Option<Ranges>>,
 }
