@@ -44,7 +44,7 @@ export function PluginCardActions({ name, marketplace, isCached, isRemoteSource 
       if (isRemoteSource) {
         // Remote git plugin — pull sub-clone first, then refresh cache in
         // a single backend roundtrip.
-        const res: any = await ownErrors(bridge).refreshPluginSource?.(name, marketplace)
+        const res = await ownErrors(bridge).refreshPluginSource?.(name, marketplace)
         if (!res?.ok) throw new Error(res?.error || 'refresh failed')
       } else {
         await ownErrors(bridge).syncPluginCache(name, marketplace)

@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useState, useEffect, useRef } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
+import type { InstalledPluginInfo } from '@kamin/bridge-contracts/plugin-contents'
 import type { MarketplaceInfo, MarketplacePlugin } from '@kamin/bridge-contracts/types'
 import { PluginsTabs } from './PluginsTabs'
 import { MarketplaceRow } from './MarketplaceRow'
@@ -27,7 +28,7 @@ export function PluginsPanel(): JSX.Element {
   const [marketplaces, setMarketplaces] = useState<MarketplaceInfo[]>([])
   const [selectedMarketplace, setSelectedMarketplace] = useState<string | null>(null)
   const [plugins, setPlugins] = useState<MarketplacePlugin[]>([])
-  const [installedPlugins, setInstalledPlugins] = useState<any[]>([])
+  const [installedPlugins, setInstalledPlugins] = useState<InstalledPluginInfo[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   // Background revalidation in progress (cache already painted) — drives the
@@ -116,7 +117,7 @@ export function PluginsPanel(): JSX.Element {
   async function loadInstalled(force = false, generation?: number): Promise<void> {
     if (disposed.current || currentTab.current !== 'installed') return
     generation ??= ++loadGeneration.current
-    const cached = force ? null : readPluginsCache<any[]>('installed')
+    const cached = force ? null : readPluginsCache<InstalledPluginInfo[]>('installed')
     if (cached) {
       setInstalledPlugins(cached); setLoading(false); setBgRefreshing(true)
     } else {
@@ -216,8 +217,8 @@ export function PluginsPanel(): JSX.Element {
           handleTabChange('installed')
         } else await handleRefresh()
       }
-    } catch (err: any) {
-      showToast({ type: 'error', title: 'Plugin install failed', message: err?.message || String(err), duration: 5000 })
+    } catch (err) {
+      showToast({ type: 'error', title: 'Plugin install failed', message: errorText(err), duration: 5000 })
     }
   }
 
@@ -258,15 +259,14 @@ export function PluginsPanel(): JSX.Element {
               key={`${p.marketplace}/${p.name}`}
               name={p.name}
               version={p.version}
-              description={(p as any).description}
+              description={p.description}
               marketplace={p.marketplace} marketplaceAddress={p.marketplaceAddress}
-              isCached={(p as any).isCached}
+              isCached={p.isCached}
               isInstalled={true}
-              enabled={(p as any).enabled !== false}
+              enabled={p.enabled !== false}
               installPath={p.installPath}
-              counts={(p as any).counts}
-              dependencies={(p as any).dependencies}
-              isRemoteSource={(p as any).isRemoteSource}
+              counts={p.counts}
+              dependencies={p.dependencies}
               onRefresh={loadInstalled}
               onOpenAsMarketplace={handleOpenAsMarketplace}
             />
@@ -298,17 +298,17 @@ export function PluginsPanel(): JSX.Element {
               version={p.version}
               description={p.description}
               marketplace={p.marketplace} marketplaceAddress={marketplaces.find((m) => m.name === p.marketplace)?.address}
-              author={(p as any).author}
-              isCached={(p as any).isCached}
+              author={p.author}
+              isCached={p.isCached}
               isInstalled={p.isInstalled}
-              installPath={(p as any).installPath}
+              installPath={p.installPath}
               pluginPath={p.pluginPath}
-              counts={(p as any).counts}
-              isRemoteSource={(p as any).isRemoteSource}
-              isDownloaded={(p as any).isDownloaded}
-              cloneFailed={(p as any).cloneFailed}
-              cloneError={(p as any).cloneError}
-              declaredSourcePath={(p as any).declaredSourcePath}
+              counts={p.counts}
+              isRemoteSource={p.isRemoteSource}
+              isDownloaded={p.isDownloaded}
+              cloneFailed={p.cloneFailed}
+              cloneError={p.cloneError}
+              declaredSourcePath={p.declaredSourcePath}
               onRefresh={() => loadMarketplacePlugins(selectedMarketplace!)}
             />
           ))}

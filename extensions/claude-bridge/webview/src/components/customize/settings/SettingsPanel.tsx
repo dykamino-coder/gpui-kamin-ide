@@ -129,8 +129,8 @@ export function SettingsPanel(): JSX.Element {
     let cancelled = false
     setStreamingLoading(true)
     serverFetch(bridge, httpUrl, `/api/dashboard/tokens/${encodeURIComponent(tokenIdResolved)}/streaming-settings`)
-      .then(r => r.ok ? r.data : null)
-      .then((s: any) => {
+      .then(r => r.ok ? r.data as { enabled?: unknown; showSideQuests?: unknown; showThinkingStream?: unknown } | null : null)
+      .then((s) => {
         if (cancelled || !s) return
         if (typeof s.enabled === 'boolean') setStreamingEnabled(s.enabled)
         if (typeof s.showSideQuests === 'boolean') setStreamingShowSide(s.showSideQuests)
