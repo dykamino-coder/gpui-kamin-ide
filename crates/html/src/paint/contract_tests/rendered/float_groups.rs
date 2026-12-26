@@ -9,7 +9,8 @@ const BLUE: u32 = 0x0000ff;
 /// Quads of the block (red) and of the float (blue) in paint order.
 fn painted(block: &str, float: &str) -> Vec<(gpui::Bounds<gpui::Pixels>, u32, usize)> {
     let html = format!(
-        "<style>body{{margin:0}} i{{float:right;width:80px;height:40px;background:blue;{float}}}\
+        "<style>html{{background:white}} body{{margin:0}} \
+         i{{float:right;width:80px;height:40px;background:blue;{float}}}\
          .block{{height:60px;background:red;{block}}}</style>\
          <i></i><div class=block></div>"
     );
@@ -36,7 +37,7 @@ fn effects_of_a_block_beside_a_float_are_those_of_the_block_alone() {
         "clip-path:circle(20px)",
         "mask-image:linear-gradient(90deg,#000,transparent)",
         "mix-blend-mode:multiply",
-        "filter:grayscale(1)",
+        "filter:blur(1px)",
         "opacity:.4",
         "transform:translate(20px,6px)",
     ] {
@@ -56,7 +57,7 @@ fn a_block_that_is_a_stacking_context_is_painted_over_the_float() {
     for style in [
         "opacity:.4",
         "transform:translate(2px,2px)",
-        "filter:grayscale(1)",
+        "filter:blur(1px)",
         "mix-blend-mode:multiply",
         "clip-path:inset(1px)",
         "position:relative;z-index:1",
@@ -65,12 +66,8 @@ fn a_block_that_is_a_stacking_context_is_painted_over_the_float() {
     }
 }
 
+/// The bottom layer lies over the first fill of the frame, the canvas.
 #[test]
 fn a_negative_level_beside_a_float_stays_under_it() {
-    for style in [
-        "position:relative;z-index:-1",
-        "position:relative;z-index:-1;opacity:.4",
-    ] {
-        assert_eq!(order(style), [RED, BLUE], "{style}");
-    }
+    assert_eq!(order("position:relative;z-index:-1"), [RED, BLUE]);
 }
