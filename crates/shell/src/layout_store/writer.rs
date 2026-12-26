@@ -73,7 +73,8 @@ fn request_flush() -> Option<Receiver<bool>> {
     Some(rx)
 }
 
-pub(crate) async fn flush_before(deadline: Instant) -> bool {
+/// `pause` is the caller's timer: a task of the window may be woken only by its own executor.
+pub(crate) async fn flush_before(deadline: Instant, pause: &impl AsyncFn(Duration)) -> bool {
     let Some(rx) = request_flush() else {
         return true;
     };
@@ -83,7 +84,7 @@ pub(crate) async fn flush_before(deadline: Instant) -> bool {
             Err(mpsc::TryRecvError::Disconnected) => return false,
             Err(_) if Instant::now() >= deadline => return false,
             Err(_) => {
-                smol::Timer::after(Duration::from_millis(5)).await;
+                pause(Duration::from_millis(5)).await;
             }
         }
     }
