@@ -6318,6 +6318,18 @@ function approvedHashes(owner2) {
     return void 0;
   }
 }
+function forgetApprovals(owners) {
+  try {
+    const file = bridgeStatePath("plugin-hook-approvals.json");
+    const store2 = readJsonObject(file);
+    const known2 = owners.filter((owner2) => Object.hasOwn(store2, owner2));
+    if (!known2.length) return;
+    for (const owner2 of known2) delete store2[owner2];
+    writeJsonAtomic(file, store2);
+  } catch (error) {
+    console.warn("[hooks] the review of a removed plugin was not forgotten:", error);
+  }
+}
 function filterApprovedHooks(pluginId, hooks) {
   const approved = new Set(approvedHashes(pluginId));
   if (!approved.size) return {};
@@ -6389,6 +6401,7 @@ var init_plugin_hooks = __esm({
     import_fs11 = __toESM(require("fs"), 1);
     init_client_tools();
     init_bridge_state();
+    init_json_settings();
     init_effective_manifest();
     init_enabled();
     init_hook_declarations();
@@ -64868,6 +64881,9 @@ async function refreshAllMarketplaces(window10, reloadPlugins, review) {
   return { ok: results.every((r) => r.ok), results };
 }
 
+// ../packages/host/main/plugins/operations.ts
+init_plugin_hooks();
+
 // ../packages/host/main/plugins/declared-files.ts
 var import_path23 = __toESM(require("path"), 1);
 var import_fs20 = __toESM(require("fs"), 1);
@@ -64940,7 +64956,7 @@ async function updatePlugin(id) {
   const { name, marketplace } = splitPluginId(id);
   if (marketplace === "local") throw new Error(`${name} came from a folder. Install that folder again to update it.`);
   const market = await refreshMarketplaceOnce(marketplace, reviewPublication);
-  if (!market.ok) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`);
+  if (!market.ok && !market.lastUpdated) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`);
   await installListed(name, marketplace, void 0, true);
 }
 async function uninstallPlugin(id) {
@@ -64950,6 +64966,7 @@ async function uninstallPlugin(id) {
     if (dependants.length) throw new Error("Cannot uninstall " + id + "; required by enabled plugin(s): " + dependants.join(", "));
     await data.uninstall(name, marketplace);
   });
+  forgetApprovals([id]);
 }
 var toldUninstalled = (id) => tellHooks("PluginUninstalled", { pluginId: id });
 async function switchPlugin(id, enabled) {
@@ -65168,6 +65185,7 @@ init_bridge_home();
 init_known_store();
 init_own_files();
 init_validators();
+init_plugin_hooks();
 function removeMarketplace(name) {
   assertValidName(name, "marketplace name");
   const known2 = knownMarketplaces();
@@ -65215,6 +65233,7 @@ function removeMarketplace(name) {
     if (changed2) writeOwn("installedPlugins", data);
     throw error;
   }
+  forgetApprovals(Object.keys(rows2).filter((id) => !(id in keep)));
   for (const dir of candidates) {
     if (!retained.has(identity2(import_path26.default.resolve(dir)))) import_fs23.default.rmSync(dir, { recursive: true, force: true });
   }
@@ -69815,10 +69834,11 @@ function registerInstallHandlers(reloadMcp) {
       title: "Select plugin folder"
     });
     if (result.canceled || result.filePaths.length === 0) return null;
-    const marketplace = "local";
-    const { pluginName, version: version2, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] });
+    const { kind, root } = await recognize(result.filePaths[0]);
+    if (kind !== "plugin") throw new Error("This folder is a skill, not a plugin.");
+    const { pluginName, version: version2, cacheDir } = await installFolder({ source: root });
     await reloadMcp();
-    return { name: pluginName, marketplace, version: version2, installPath: cacheDir };
+    return { name: pluginName, marketplace: "local", version: version2, installPath: cacheDir };
   });
   ipcMain.handle("plugins:uninstall", async (_event, pluginName, marketplace) => {
     const id = `${pluginName}@${marketplace}`;
