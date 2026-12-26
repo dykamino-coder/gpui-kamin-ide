@@ -27,9 +27,9 @@ mod styling;
 pub(crate) use collect::paragraph_pieces_routed;
 pub(crate) use probed::{paint_inline_step7, paragraph_probed};
 
-/// Атомы, поставленные в строку абзаца: байтовое место распорки в тексте,
-/// элемент, выравнивание по строке, протяжённость руби и то, от чего зависит
-/// его ширина (`shares::atom_inline`).
+/// The atoms put on the lines of a paragraph: the byte of the spacer in the
+/// text, the element, its alignment on the line, the ruby extents and what
+/// its width depends on (`shares::atom_inline`).
 pub(crate) type LineAtoms = Vec<(
     usize,
     AnyElement,
