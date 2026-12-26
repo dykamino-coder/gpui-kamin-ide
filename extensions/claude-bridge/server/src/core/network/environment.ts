@@ -7,13 +7,11 @@ import { mergeLoopbackNoProxy } from '../config/no-proxy'
 import { buildCliCaBundle, readCaFile } from '../proxy/outbound-tls'
 import { ENGINE_CAPABILITIES } from '@kamin/bridge-contracts/engine-capabilities'
 import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
+import { sharedInterception, type Interception } from './shared-interception'
 
 export type NetworkEngine = DashboardEngineId
 type Environment = Record<string, string | undefined>
-export interface Interception {
-  port: number
-  caCertPath: string
-}
+export type { Interception }
 export function claudeStreamingEnabled(settings: { enabled: boolean }, developmentCli: unknown): boolean {
   return settings.enabled && !developmentCli
 }
@@ -30,14 +28,20 @@ export function engineNetworkEnvironment(
   )
     mergeLoopbackNoProxy(env as Record<string, string>)
   const caEnv = net.caEnv[0]
-  if (net.trust === 'native' && caEnv && env.NODE_EXTRA_CA_CERTS && !env[caEnv]) env[caEnv] = env.NODE_EXTRA_CA_CERTS
-  if (net.interception && interception) {
-    const caBundle = buildCliCaBundle(interception.caCertPath, env.NODE_EXTRA_CA_CERTS)
-    env.HTTPS_PROXY = env.HTTP_PROXY = env.https_proxy = env.http_proxy = `http://127.0.0.1:${interception.port}`
-    env.NODE_EXTRA_CA_CERTS = caBundle
-    env.CLAUDE_CODE_PROXY_RESOLVES_HOSTS = '1'
+  // 'shared' engines go through the one Bridge proxy when it runs: the corporate
+  // proxy, NO_PROXY and CA then apply inside Bridge, as for Claude.
+  const via = net.interception === 'shared' ? (interception ?? sharedInterception()) : net.interception && interception
+  if (via) {
+    const caBundle = buildCliCaBundle(via.caCertPath, env.NODE_EXTRA_CA_CERTS)
+    env.HTTPS_PROXY = env.HTTP_PROXY = env.https_proxy = env.http_proxy = `http://127.0.0.1:${via.port}`
+    if (net.trust === 'native' && caEnv) env[caEnv] = caBundle
+    else {
+      env.NODE_EXTRA_CA_CERTS = caBundle
+      env.CLAUDE_CODE_PROXY_RESOLVES_HOSTS = '1'
+    }
     mergeLoopbackNoProxy(env as Record<string, string>)
-  }
+  } else if (net.trust === 'native' && caEnv && env.NODE_EXTRA_CA_CERTS && !env[caEnv])
+    env[caEnv] = env.NODE_EXTRA_CA_CERTS
   return env
 }
 

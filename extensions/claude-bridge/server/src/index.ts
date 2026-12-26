@@ -28,6 +28,7 @@ import { listen } from './core/server/listen'
 import { getSetting } from './core/config/settings'
 import { engineProcessEnv } from './core/network/process-env'
 import { initializeOutboundTls } from './core/proxy/outbound-tls'
+import { startEngineProxy } from './core/network/shared-proxy'
 import { registeredTimers } from './core/utils/registered-timers'
 
 const { setTimeout } = registeredTimers('index')
@@ -99,6 +100,7 @@ async function startup(): Promise<void> {
   }
 
   initializeOutboundTls(getSetting('caCert'))
+  await startEngineProxy()
 
   const app = createApp()
 
@@ -217,9 +219,8 @@ async function startup(): Promise<void> {
 const SHUTDOWN_WATCHDOG_MS = 8_000
 let shuttingDown = false
 async function shutdown(): Promise<void> {
-  // Bound to SIGINT + SIGTERM AND called from the fatal-exception path — a second
-  // trigger (double signal, or a signal during an exception shutdown) must not
-  // re-run the teardown (double closeDb pool drain, etc.).
+  // Bound to SIGINT/SIGTERM and the fatal-exception path: a second trigger must
+  // not re-run the teardown (double closeDb pool drain, etc.).
   if (shuttingDown) return
   shuttingDown = true
   console.log('\n[bridge] Shutting down...')
