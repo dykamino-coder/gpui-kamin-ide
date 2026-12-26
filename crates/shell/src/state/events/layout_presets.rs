@@ -8,14 +8,12 @@ use crate::events::CzEvent;
 use crate::events::EdEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::{request_extensions, request_extensions_blocking};
-use gpui::Context;
 
 use crate::root::RootView;
 
 impl RootView {
     /// Раскладка: пресеты (сохранение, применение, экспорт и импорт).
-    pub(crate) fn apply_layout_presets(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
+    pub(crate) fn apply_layout_presets(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::Cz(CzEvent::ToggleCustomize) => {
                 if self.cz.legacy_bridge.is_none() {

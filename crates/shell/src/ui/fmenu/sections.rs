@@ -17,7 +17,6 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 /// Встроенные пункты: New, буфер, переименование, удаление, пути.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn builtin_items(
     mut rest: gpui::Stateful<gpui::Div>,
     p: &Palette,

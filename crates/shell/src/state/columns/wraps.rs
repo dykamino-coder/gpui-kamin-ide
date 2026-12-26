@@ -15,8 +15,6 @@ pub(crate) struct Wraps {
     pub file_wrap: AnyElement,
     pub file_right_handle: AnyElement,
     pub right_wrap: AnyElement,
-    pub main_column_present: bool,
-    pub file_fills: bool,
     pub right_fills: bool,
 }
 
@@ -29,10 +27,8 @@ impl RootView {
         main_column: AnyElement,
         file_column: AnyElement,
         right_column_el: AnyElement,
-        _sidebar_w: f32,
         file_w: f32,
         right_w: f32,
-        _no_sessions: bool,
     ) -> Wraps {
         let main_wrap: AnyElement = div()
             .flex_1()
@@ -107,8 +103,6 @@ impl RootView {
             file_wrap,
             file_right_handle,
             right_wrap,
-            main_column_present,
-            file_fills,
             right_fills,
         }
     }
