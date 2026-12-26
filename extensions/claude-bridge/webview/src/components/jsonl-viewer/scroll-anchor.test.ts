@@ -2,15 +2,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 // Same hook harness as useChatScrollPin.view.test.ts: a second call is a re-render.
 const harness = vi.hoisted(() => ({ effects: [] as Array<() => unknown>, refs: [] as Array<{ current: unknown }>, deps: [] as Array<unknown[] | undefined>, slot: 0, fx: 0, scroll: () => {} }))
-vi.mock('preact/hooks', () => ({
-  useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
-  useEffect: (effect: () => unknown, deps?: unknown[]) => {
+vi.mock('preact/hooks', () => {
+  const useEffect = (effect: () => unknown, deps?: unknown[]) => {
     const i = harness.fx++, old = harness.deps[i]
     if (i in harness.deps && deps && old && deps.every((d, n) => Object.is(d, old[n]))) return
     harness.deps[i] = deps
     harness.effects.push(effect)
-  },
-}))
+  }
+  return { useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }), useEffect, useLayoutEffect: useEffect }
+})
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'a' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
 vi.mock('../../signals/scroll-memory', () => {
@@ -27,6 +27,7 @@ afterEach(() => { harness.effects = []; harness.refs = []; harness.deps = []; vi
 it('returning to a long chat puts the row the reader was on back in place, not the old pixel offset', () => {
   const frames: Array<() => void> = []
   const flush = () => { for (let n = 0; n < 20 && frames.length; n++) frames.shift()!() }
+  vi.stubGlobal('cancelAnimationFrame', () => {})
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { frames.push(callback); return frames.length })
   vi.stubGlobal('window', {})
   vi.stubGlobal('MutationObserver', class { observe() {} disconnect() {} })

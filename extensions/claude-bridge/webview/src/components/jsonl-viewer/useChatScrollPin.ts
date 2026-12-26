@@ -2,18 +2,17 @@
 // actual landing. Follow new rows, streaming text and changes in viewport
 // height only while pinned. Scrolling up releases the pin.
 
-import { useEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { listenForScrollInput } from './scroll-input'
 import { watchOpenedRow } from './opened-row'
 import { createScrollMotion, ownScroll, scrollCounters } from './scroll-motion'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
 import { shortAbove, viewportUnfilled } from './fill-viewport'
-import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
-import { captureAnchor, restoreAnchor, type ScrollReader } from './scroll-anchor'
+import { rememberScroll } from '../../signals/scroll-memory'
+import { AT_BOTTOM_PX, useRestoredPlace } from './restored-place'
+import { captureAnchor, type ScrollReader } from './scroll-anchor'
 
-// Distance (px) from the bottom still counted as "at bottom".
-const AT_BOTTOM_PX = 80
 // How long after a wheel/key/touch input a scroll-up counts as the reader's.
 const USER_INTENT_MS = 600
 // Fetch earlier messages as the viewport approaches the start.
@@ -38,7 +37,7 @@ export function useChatScrollPin(
   const containerRef = useRef<HTMLDivElement | null>(null)
   // Whether the view should follow the bottom as content grows.
   const stickRef = useRef<boolean>(true)
-  const restoringRef = useRef<boolean>(false)
+
   const prevTopRef = useRef<number>(0)
   const motionRef = useRef<ReturnType<typeof createScrollMotion> | null>(null)
   // Keeps the active-tab id available to the once-attached scroll handler.
@@ -67,55 +66,30 @@ export function useChatScrollPin(
     () => stickRef.current ? host() : null,
     top => { prevTopRef.current = top },
   )
-  useEffect(() => motion.cancel, [currentTabId, viewKey])
+  useLayoutEffect(() => motion.cancel, [currentTabId, viewKey])
 
-  // Restore after replay. An empty viewport would incorrectly pin a tab previously left above the end.
   const hasEntries = entriesLength > 0
-  useEffect(() => {
-    if (!currentTabId) return
-    let cancelled = false
-    const saved = tabScrollMemory.get(currentTabId)
-    if (saved && !saved.atBottom && !hasEntries) return
-    restoringRef.current = true
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        if (cancelled || tabRef.current !== currentTabId) return
-        const el = host()
-        if (!el) { restoringRef.current = false; return }
-        if (saved && !saved.atBottom) {
-          // The row the reader was on, at the same offset (the viewer drew a
-          // window that contains it). Only when that row is gone does the pixel
-          // offset stand in — clamped, the tab may have shrunk since the save.
-          const container = containerRef.current
-          if (!(saved.anchor && container && restoreAnchor(el, container, saved.anchor))) {
-            el.scrollTop = Math.max(0, Math.min(saved.scrollTop, el.scrollHeight - el.clientHeight))
-          }
-        } else {
-          el.scrollTop = el.scrollHeight
-        }
-        const atBottom = distFromBottom(el) < AT_BOTTOM_PX
-        pin(atBottom, el)
-        prevTopRef.current = el.scrollTop
-        // What the rows grew by until now was not followed.
-        requestAnimationFrame(() => { if (!cancelled) { restoringRef.current = false; motion.follow(true) } })
-      })
-    })
-    return () => { cancelled = true }
-  }, [currentTabId, hasEntries])
+  const restoringRef = useRestoredPlace(currentTabId, hasEntries, {
+    host, container: containerRef, pin, pinned: () => stickRef.current,
+    toEnd: () => motion.land(true),
+    placed: top => { prevTopRef.current = top },
+    settled: () => motion.follow(true),
+  })
 
   // A new segment of the same tab starts pinned. Tab changes use the saved position above.
   const viewRef = useRef({ tab: currentTabId, key: viewKey })
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prev = viewRef.current
     viewRef.current = { tab: currentTabId, key: viewKey }
     if (prev.tab !== currentTabId || prev.key === viewKey) return
     pin(true)
+    motion.land(true)
     motion.follow(true)
   }, [currentTabId, viewKey])
 
   // Replacing a streaming entry changes the array reference but can preserve its length.
   useEffect(() => {
-    if (stickRef.current) motion.follow(restoringRef.current)
+    if (stickRef.current) motion.follow(restoringRef.current !== null)
   }, [entries])
 
   // Scroll handling + growth observation, wired to the stable scroll host.
@@ -200,21 +174,23 @@ export function useChatScrollPin(
     })
 
     const row = watchOpenedRow(h)
-    const follow = () => {
+    const follow = (go: (jump: boolean) => void) => {
       if (!stickRef.current || restoringRef.current) return
       if (row.leavesView()) {
         motion.cancel()
         pin(false, h)
         recordPosition(h.scrollTop)
-      } else motion.follow(false)
+      } else go(false)
     }
     // Inner content can grow without resizing its flex box. The outer scroll
     // host shrinks when the composer gains attachments without changing rows.
     const target = containerRef.current
-    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(follow) : null
+    const mo = typeof MutationObserver !== 'undefined' ? new MutationObserver(() => follow(motion.follow)) : null
     if (target) mo?.observe(target, { childList: true, subtree: true, characterData: true })
     const resize = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
-      follow()
+      // The layout of this frame is done and nothing of it is painted yet.
+      restoringRef.current?.()
+      follow(motion.land)
       fillIfShort()
     }) : null
     resize?.observe(h)

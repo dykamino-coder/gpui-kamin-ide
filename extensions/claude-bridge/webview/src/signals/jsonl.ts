@@ -37,12 +37,14 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
   for (const entry of held.streams.values()) showStream(tabId, entry)
 }
 
-/** Wipes a tab's transcript for a new one; the tab then owes a refill. */
-export function clearJsonlEntries(tabId: string): void {
+/** Wipes a tab's transcript for a new one; the tab then owes a refill. `anew`:
+ *  the conversation starts from nothing, so no history of it is waited for. */
+export function clearJsonlEntries(tabId: string, anew = false): void {
   clearMessageText(tabId)
   transcriptDrops.clear(tabId)
   clearTaskProjection(tabId)
-  completedReplays.delete(tabId)
+  if (anew) completedReplays.add(tabId)
+  else completedReplays.delete(tabId)
   clearThinkingExpanded(tabId)
   dropGrownStubs(tabId)
   startGeneration(tabId)

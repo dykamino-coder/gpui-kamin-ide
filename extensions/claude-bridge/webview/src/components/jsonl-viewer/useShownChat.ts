@@ -15,9 +15,9 @@ const REPLAY_WATCHDOG_MS = 20_000
  *  message typed against what is visible would go to a chat nobody sees: until
  *  the two agree the composer does not send. Returns the tab whose transcript is
  *  still coming, with its setter. */
-export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string | null, held: number, missing: boolean) {
+export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string | null, held: number, missing: boolean, generation: number) {
   const [replaying, setReplaying] = useState<string | null>(tab)
-  const replayed = useJsonlReplay(bridge, tab, setReplaying)
+  const replayed = useJsonlReplay(bridge, tab, setReplaying, generation)
 
   useLayoutEffect(() => {
     if (!tab) {

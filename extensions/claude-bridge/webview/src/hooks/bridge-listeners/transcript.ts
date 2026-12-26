@@ -137,7 +137,7 @@ export function listenToTranscript(
       // hold are from the old file (different `_ord` space, so they'd coexist
       // with the new ones instead of being replaced) — drop them and let the
       // server's post-switch replay repaint the new file.
-      clearJsonlEntries(tabId)
+      clearJsonlEntries(tabId, status.status === 'searching')
       // The transcript file switched — the old boundary index + any archived
       // view are stale; drop them (a fresh index arrives at the next replay).
       setArchivedView(tabId, null)

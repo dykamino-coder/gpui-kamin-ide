@@ -10,16 +10,20 @@ const harness = vi.hoisted(() => ({
   fx: 0,
   memory: new Map<string, unknown>(),
 }))
-vi.mock('preact/hooks', () => ({
-  useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
-  useEffect: (effect: () => unknown, deps?: unknown[]) => {
+vi.mock('preact/hooks', () => {
+  const useEffect = (effect: () => unknown, deps?: unknown[]) => {
     const i = harness.fx++,
       old = harness.deps[i]
     if (i in harness.deps && deps && old && deps.every((d, n) => Object.is(d, old[n]))) return
     harness.deps[i] = deps
     harness.effects.push(effect)
-  },
-}))
+  }
+  return {
+    useRef: (current: unknown) => (harness.refs[harness.slot++] ??= { current }),
+    useEffect,
+    useLayoutEffect: useEffect,
+  }
+})
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
 vi.mock('../../signals/ui', () => ({ chatAtBottom: { value: true } }))
 vi.mock('../../signals/scroll-memory', () => ({
@@ -48,6 +52,17 @@ function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: numb
     return frames.length
   })
   vi.stubGlobal('window', { addEventListener() {}, removeEventListener() {} })
+  let laidOut = () => {}
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        laidOut = callback
+      }
+      observe() {}
+      disconnect() {}
+    },
+  )
   let grown = () => {}
   vi.stubGlobal(
     'MutationObserver',
@@ -92,8 +107,27 @@ function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: numb
     grown()
     flush()
   }
-  return { host, on, render, scrolled }
+  return { host, on, render, scrolled, laidOut: () => laidOut() }
 }
+
+// The place was set two frames after the rows came, and the growth of the rows
+// was followed one frame late: a long chat showed its middle before its end.
+it.each([
+  { left: 'its end', saved: { scrollTop: 0, atBottom: true }, place: [750, 9500], pinned: true },
+  { left: 'the place of its reader', saved: { scrollTop: 600 }, place: [600, 600], pinned: false },
+])('a chat opens at $left before any frame is drawn, and stays there as its rows grow', ({ saved, place, pinned }) => {
+  const { host, render, laidOut } = openChat(saved, 500)
+  render([])
+  vi.stubGlobal('requestAnimationFrame', () => 1) // no frame comes
+  host.scrollHeight = 1250
+  render([1, 2, 3])
+  expect(host.scrollTop).toBe(place[0])
+  host.scrollHeight = 10_000
+  host.scrollTop = 700
+  laidOut()
+  expect(host.scrollTop).toBe(place[1])
+  expect(chatAtBottom.value).toBe(pinned)
+})
 
 // Live 1.0.167 (W21): the chat document is new after every chat switch, so it
 // mounts before the chat's rows replay. Restoring at mount met an empty chat,
@@ -127,6 +161,32 @@ it('a chat opened at its end stays there while its rows take their real heights'
   expect(chatAtBottom.value).toBe(true)
   for (let n = 0; n < 9 && frames.length; n++) frames.shift()!()
   expect(host.scrollTop).toBe(1130)
+})
+
+// On a busy computer the frames of an opening are further apart than the pause
+// after which a new line is eased: a row that took its height counted as one.
+it('an opening lasts until the rows keep their heights, and ends when the reader scrolls', () => {
+  const { host, on, render, laidOut } = openChat({ scrollTop: 0, atBottom: true }, 500)
+  let now = 1000
+  vi.stubGlobal('performance', { now: () => now })
+  const frames: Array<(at: number) => void> = []
+  render([])
+  vi.stubGlobal('requestAnimationFrame', (callback: (at: number) => void) => frames.push(callback))
+  const frame = (grow: number) => {
+    now += 700
+    for (const callback of frames.splice(0)) callback(now)
+    host.scrollHeight += grow
+    if (grow) laidOut()
+    return host.scrollHeight - host.clientHeight - host.scrollTop
+  }
+  host.scrollHeight = 1250
+  render([1, 2, 3])
+  expect([frame(60), frame(0), frame(60), frame(0), frame(60)]).toEqual([0, 0, 0, 0, 0])
+  on.wheel!({ deltaY: -300 })
+  host.scrollTop -= 300
+  on.scroll!()
+  expect(frame(60)).toBe(360)
+  expect(chatAtBottom.value).toBe(false)
 })
 
 // The rows at the end are not drawn yet when a click takes the reader there.
