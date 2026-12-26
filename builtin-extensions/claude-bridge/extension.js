@@ -3632,9 +3632,10 @@ var init_question_ledger = __esm({
       /** Every host→page event passes here. */
       observe(channel, args) {
         if (QUESTIONS.has(channel)) {
-          const global2 = channel === "mcp-elicitation-request";
-          const request2 = global2 ? args[0] : args[1];
-          const tabId = global2 ? null : typeof args[0] === "string" ? args[0] : null;
+          const form = channel === "mcp-elicitation-request";
+          const request2 = form ? args[0] : args[1];
+          const owner2 = form ? request2?.tabId : args[0];
+          const tabId = typeof owner2 === "string" ? owner2 : null;
           if (request2 && typeof request2.requestId === "string")
             this.questions.set(
               questionKey(channel, tabId, request2.requestId),
@@ -3654,7 +3655,9 @@ var init_question_ledger = __esm({
         if (channel === "mcp-activity" && typeof data?.requestId === "string" && data.status !== "pending" && (data.status === "completed" || data.status === "denied"))
           this.resolve(questionKey("permission-request", args[0], data.requestId));
         if (channel === "tab:closed") this.forgetTab(args[0]);
-        if (channel === "mcp-elicitation-resolved" && typeof args[0] === "string") this.resolve(questionKey("mcp-elicitation-request", null, args[0]));
+        if (channel === "mcp-elicitation-resolved") {
+          for (const [key2, question] of this.questions) if (question.kind === "mcp-elicitation-request" && question.requestId === args[0]) this.resolve(key2);
+        }
       }
       /** A page answered. The first answer to a pending question goes to its
        *  recipient and keeps the card out of later replays until the receipt; a
@@ -3667,7 +3670,7 @@ var init_question_ledger = __esm({
           return this.mark(question, typeof args[tabArg] === "string" ? args[tabArg] : void 0, args[0]);
         }
         if (channel.startsWith("mcp-elicitation-response:"))
-          return this.mark("mcp-elicitation-request", null, channel.slice("mcp-elicitation-response:".length));
+          return this.mark("mcp-elicitation-request", void 0, channel.slice("mcp-elicitation-response:".length));
         return true;
       }
       /** The cards still waiting for an answer, oldest first. */
@@ -3681,7 +3684,7 @@ var init_question_ledger = __esm({
       forgetTab(tabId) {
         for (const [key2, question] of this.questions) if (question.tabId === tabId) this.resolve(key2);
       }
-      // Disconnecting chats leaves global prompts owned by live MCP servers.
+      // Disconnecting chats leaves the forms of live MCP servers that no chat called.
       forgetSessions() {
         for (const [key2, question] of this.questions) if (question.tabId !== null) this.resolve(key2);
       }
@@ -48886,29 +48889,37 @@ function trackToolCall(serverId, tabId) {
     for (const watch of [...watchers]) watch();
   };
 }
-function callerOf(serverId) {
-  const tabs2 = /* @__PURE__ */ new Set();
-  for (const call of calls2) if (call.serverId === serverId) tabs2.add(call.tabId);
-  if (tabs2.size !== 1) return void 0;
-  const tabId = tabs2.values().next().value;
+function callingTabs(serverId) {
+  return [...new Set([...calls2].filter((call) => call.serverId === serverId).map((call) => call.tabId))];
+}
+function callerOf(serverId, known2) {
+  const tabs2 = callingTabs(serverId);
+  const free = tabs2.filter((tab) => !asking.some((one) => one.tabId === tab && one.serverId === serverId));
+  const tabId = known2 || (tabs2.length === 1 ? tabs2[0] : free.length === 1 ? free[0] : void 0);
+  if (!tabId) return void 0;
+  const question = { tabId, serverId };
+  asking.push(question);
   const controller = new AbortController();
   const watch = () => {
-    for (const call of calls2) if (call.tabId === tabId && call.serverId === serverId) return;
+    if (callingTabs(serverId).includes(tabId)) return;
     release();
     controller.abort(new Error("the tool call ended"));
   };
   const release = () => {
     watchers.delete(watch);
+    const at2 = asking.indexOf(question);
+    if (at2 >= 0) asking.splice(at2, 1);
   };
   watchers.add(watch);
   return { tabId, ended: controller.signal, release };
 }
-var calls2, watchers;
+var calls2, watchers, asking;
 var init_elicitation_callers = __esm({
   "../packages/host/main/mcp/elicitation-callers.ts"() {
     "use strict";
     calls2 = /* @__PURE__ */ new Set();
     watchers = /* @__PURE__ */ new Set();
+    asking = [];
   }
 });
 
@@ -48951,7 +48962,7 @@ async function executeTool(toolName, input, context3) {
     if (externalManager && serverId) {
       const end = trackToolCall(serverId, context3?.tabId);
       try {
-        return await externalManager.callTool(toolName, input, context3?.signal, context3?.onProgress, folder);
+        return await externalManager.callTool(toolName, input, context3?.signal, context3?.onProgress, folder, context3?.tabId);
       } finally {
         end();
       }
@@ -52870,11 +52881,12 @@ init_plan_approval();
 init_toast_window();
 var PLAN2 = "A plan is waiting for your decision";
 var QUESTION = "A chat is waiting for your answer";
+var CONNECTOR = "A connector is waiting for your answer";
 var WORDS = {
   "permission-request": (_card, chat) => ["A chat is waiting for your permission", chat],
-  "elicitation-request": ({ toolName, message }, chat) => toolName === PLAN_TOOL ? [PLAN2, chat] : [QUESTION, message || chat],
+  "elicitation-request": ({ toolName, message, connector }, chat) => toolName === PLAN_TOOL ? [PLAN2, chat] : [connector ? CONNECTOR : QUESTION, message || chat],
   "ask-user-question": ({ isPlanApproval, questions, question }, chat) => isPlanApproval ? [PLAN2, chat] : [QUESTION, questions?.[0]?.question || question || chat],
-  "mcp-elicitation-request": ({ serverName, message }, chat) => ["A connector is waiting for your answer", [serverName, message].filter(Boolean).join(": ") || chat]
+  "mcp-elicitation-request": ({ serverName, message }, chat) => [CONNECTOR, [serverName, message].filter(Boolean).join(": ") || chat]
 };
 function chatNotices(tabs2, pageVisible, open) {
   const onScreen = (tabId) => tabs2.getActiveTabId() === tabId && pageVisible();
@@ -52886,10 +52898,11 @@ function chatNotices(tabs2, pageVisible, open) {
   let marked = /* @__PURE__ */ new Set();
   const asked = ({ channel, args }) => {
     const words = WORDS[channel];
-    const own = channel !== "mcp-elicitation-request";
-    const tabId = own ? args[0] : tabs2.getActiveTabId() ?? "";
-    const card = args[own ? 1 : 0];
-    return words && typeof tabId === "string" ? { key: JSON.stringify([channel, own ? tabId : null, card.requestId]), tabId, card, words: (chat) => words(card, chat) } : void 0;
+    const form = channel === "mcp-elicitation-request";
+    const card = args[form ? 0 : 1];
+    const chat = form ? card.tabId : args[0];
+    const tabId = form ? chat ?? tabs2.getActiveTabId() ?? "" : chat;
+    return words && typeof tabId === "string" ? { key: JSON.stringify([channel, chat ?? null, card.requestId]), tabId, card, words: (name) => words(card, name) } : void 0;
   };
   const closeNotice = (tabId, requestId) => closeToastsMatching((shown2) => shown2.kind === "question" && shown2.requestId === requestId && shown2.tabId === tabId);
   tabs2.hooks.onSessionIdle = (tabId, rawTitle) => {
@@ -52916,12 +52929,12 @@ function chatNotices(tabs2, pageVisible, open) {
         const [title, text7] = words(`Tab \xAB${nameOf(tabId)}\xBB`);
         spawnToast({ kind: "question", tabId, requestId, title, message: text7.slice(0, 240), sticky: true });
       }
-      const asking = new Set(unseen.map(({ tabId }) => tabId));
-      const changed2 = [...marked, ...asking].filter((tabId) => marked.has(tabId) !== asking.has(tabId));
-      marked = asking;
+      const asking2 = new Set(unseen.map(({ tabId }) => tabId));
+      const changed2 = [...marked, ...asking2].filter((tabId) => marked.has(tabId) !== asking2.has(tabId));
+      marked = asking2;
       for (const tabId of changed2) {
-        tabs2.acts.markAsking(tabId, asking.has(tabId));
-        tabs2.hooks.onAsking?.(tabId, asking.has(tabId));
+        tabs2.acts.markAsking(tabId, asking2.has(tabId));
+        tabs2.hooks.onAsking?.(tabId, asking2.has(tabId));
       }
     }
   };
@@ -55279,6 +55292,14 @@ var SessionIdleTracker = class {
    *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
    *  нельзя — в поле это неверно. */
   hookSeen = false;
+  /** The person stopped the running turn. Work the console still shows after
+   *  that is the end of the same turn; only a new one, opened by the CLI's own
+   *  event or after this one has settled, is told of again. */
+  stop = null;
+  /** The person stopped the turn: its end is no news to them. */
+  stopped() {
+    if (this.wasWorking) this.stop ??= "asked";
+  }
   /** Call on every socket (re)open — starts a window during which an idle
    *  transition won't fire a toast (covers the attach-replay blip). */
   armSettle() {
@@ -55308,6 +55329,7 @@ var SessionIdleTracker = class {
   track(rawTitle, isWorking, hookDriven = false) {
     if (hookDriven) this.hookSeen = true;
     if (isWorking) {
+      if (hookDriven && this.stop === "idle") this.stop = null;
       this.lastWorkingAt = Date.now();
       this.wasWorking = true;
       if (this.debounceTimer) {
@@ -55317,15 +55339,18 @@ var SessionIdleTracker = class {
       return;
     }
     if (!this.wasWorking) return;
+    if (this.stop) this.stop = "idle";
     const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
       if (!this.wasWorking) return;
       this.wasWorking = false;
+      const status = this.stop ? "interrupted" : "completed";
+      this.stop = null;
       if (this.settleActive()) return;
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return;
-      this.onIdle(rawTitle ?? "");
+      this.onIdle(rawTitle ?? "", status);
     }, wait2);
   }
   /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
@@ -55336,6 +55361,7 @@ var SessionIdleTracker = class {
       this.debounceTimer = null;
     }
     this.wasWorking = false;
+    this.stop = null;
   }
 };
 
@@ -57160,6 +57186,7 @@ function infoFrame(msg, ctx) {
         message,
         requestedSchema: msg.requestedSchema,
         ...msg.permission ? { permission: msg.permission } : {},
+        ...msg.connector ? { connector: msg.connector } : {},
         ...typeof msg.askedAt === "number" ? { askedAt: msg.askedAt } : {}
       });
       break;
@@ -57396,6 +57423,26 @@ function sessionFrame(msg, ctx) {
   return true;
 }
 
+// ../packages/client/session/stopped-turn.ts
+var CLAUDE = /* @__PURE__ */ new Set(["[Request interrupted by user]", "[Request interrupted by user for tool use]"]);
+var NOTE = "Interrupted by user";
+function firstText(message) {
+  const content = message?.content;
+  if (typeof content === "string") return content.trim();
+  const block = Array.isArray(content) ? content.find((one) => one?.type === "text") : void 0;
+  return typeof block?.text === "string" ? block.text.trim() : "";
+}
+function lastTurnStopped(rows2) {
+  for (let i = rows2.length - 1; i >= 0; i--) {
+    const row = rows2[i];
+    if (row.isSidechain) continue;
+    if (row.type === "system" && row.content === NOTE) return true;
+    if (row.type === "user") return CLAUDE.has(firstText(row.message));
+    if (row.type === "assistant") return false;
+  }
+  return false;
+}
+
 // ../packages/client/host/transcript-frames.ts
 init_page_events();
 function transcriptFrame(msg, ctx) {
@@ -57440,6 +57487,7 @@ function transcriptFrame(msg, ctx) {
       ctx.pushJsonlCache(entries3, msg.replay === true);
       ctx.streams?.reconcile(entries3);
       ctx.batcher.queueMain(entries3);
+      if (msg.replay !== true && lastTurnStopped(entries3)) ctx.noteTurnStopped?.();
       break;
     }
     case "jsonl:status": {
@@ -58188,6 +58236,7 @@ var TabHooks = class {
 };
 
 // ../packages/client/host/tab-session.ts
+init_attention();
 init_page_events();
 
 // ../packages/client/host/handler-ctx.ts
@@ -58581,6 +58630,7 @@ function events(tab) {
     },
     trackActivityForIdle: (rawTitle, isWorking, hookDriven) => idle.track(rawTitle, isWorking, hookDriven),
     noteReplayCompleteForIdle: () => idle.noteReplayComplete(),
+    noteTurnStopped: () => idle.stopped(),
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven);
     },
@@ -58592,7 +58642,7 @@ function events(tab) {
 }
 
 // ../packages/contracts/engine-capabilities.ts
-var CLAUDE = {
+var CLAUDE2 = {
   usageLines: "assistant",
   agentsInOwnCost: false,
   transcript: "native",
@@ -58675,12 +58725,12 @@ var ANTIGRAVITY = {
   }
 };
 var ENGINE_CAPABILITIES = {
-  claude: CLAUDE,
+  claude: CLAUDE2,
   codex: CODEX,
   antigravity: ANTIGRAVITY
 };
 function capabilitiesOf(engine) {
-  if (engine === void 0 || engine === null) return CLAUDE;
+  if (engine === void 0 || engine === null) return CLAUDE2;
   return typeof engine === "string" && Object.prototype.hasOwnProperty.call(ENGINE_CAPABILITIES, engine) ? ENGINE_CAPABILITIES[engine] : null;
 }
 
@@ -60553,9 +60603,9 @@ var TabSession = class {
     this.history = tabHistory(this);
     this.commands = ports.commands(tabId, tabEventPublisher(views, tabId), () => this.tools.reporter.changed());
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry));
-    this.idle = new SessionIdleTracker((rawTitle) => {
+    this.idle = new SessionIdleTracker((rawTitle, status) => {
       this.permissions.retryPermissionChoice();
-      tabHooks.onSessionIdle?.(tabId, rawTitle);
+      if (attentionFor({ kind: "turn-end", status })) tabHooks.onSessionIdle?.(tabId, rawTitle);
     });
   }
   config;
@@ -60837,6 +60887,7 @@ var SessionTab = class {
   }
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
   interruptSession() {
+    this.session.idle.stopped();
     this.session.send({ type: "session:interrupt" });
   }
   /** Escape: stop the turn and take back every message no engine has taken
@@ -60844,6 +60895,7 @@ var SessionTab = class {
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession() {
     this.session.core.desk.returnHeld(RETURNED_BY_ESCAPE);
+    this.session.idle.stopped();
     this.session.send({ type: "session:interrupt", returnQueue: true });
   }
   /** The user is typing in a chat the server put to sleep: start its CLI. */
@@ -65227,7 +65279,7 @@ var EXPANSION_LIMIT = "applies to typed user commands only, excluding Bridge pro
 var ELICITATION_FIELDS = "mcp_server_name, message, mode (form or url), url, elicitation_id, requested_schema";
 var ELICITATION_DECIDES = "accept, decline or cancel answers before the card, which is then not shown and runs no ElicitationResult; exit 2 or decision:block declines";
 var CLIENT_ELICITATION_SOURCE = "the Bridge client's relay: an MCP server the client runs (the tools behind the Bridge gateway) asks while this chat's tool call to it is in flight";
-var CLIENT_ELICITATION_LIMIT = "a question is relayed only when exactly one chat of the client has a tool call to that server in flight; with none or several it is asked in the client's own dialog and runs no hook; a client or server older than the relay also asks in the client's dialog";
+var CLIENT_ELICITATION_LIMIT = "a question is relayed only when the chat that asks is known: the server asks it on the stream of that chat's call, or one chat alone has a call to that server in flight that does not wait for an answer already; otherwise it is asked in the client's own form and runs no hook; a client or server older than the relay also asks in the client's form";
 var RESULT_FIELDS = "mcp_server_name, action, content, mode, elicitation_id";
 var RESULT_DECIDES = "replaces the person's action and content, or declines (exit 2, decision:block); not run for a request withdrawn before an answer";
 var EXPANSION_FIELDS = "expansion_type (slash_command), command_name, command_args, command_source, prompt";
@@ -65239,7 +65291,7 @@ var PERMISSION_LIMIT = "updatedInput and updatedPermissions are refused; calls a
 
 // ../packages/contracts/hook-cells-claude.ts
 var TOOL = "tool_name, tool_input, tool_use_id";
-var CLIENT_MCP = "the CLI runs it for MCP servers it connects to; a server the Bridge client runs does not reach the CLI: the client relays its question and Bridge runs the command and http declarations itself (prompt and agent declarations do not run for it); a question is relayed only when exactly one chat of the client has a tool call to that server in flight, otherwise it is asked in the client's own dialog and runs no hook";
+var CLIENT_MCP = "the CLI runs it for MCP servers it connects to; a server the Bridge client runs does not reach the CLI: the client relays its question and Bridge runs the command and http declarations itself (prompt and agent declarations do not run for it); a question is relayed only when the chat that asks is known: the server asks it on the stream of that chat's call, or one chat alone has a call to that server in flight that does not wait for an answer already; otherwise it is asked in the client's own form and runs no hook";
 var rows = {
   PreToolUse: [
     TOOL,
@@ -75067,29 +75119,17 @@ var import_crypto10 = require("crypto");
 init_elicitation_callers();
 init_page_events();
 var CANCELLED = /* @__PURE__ */ Symbol("cancelled MCP request");
-function relayed(serverId, state, params, signal) {
-  const caller = callerOf(serverId);
-  if (!caller) return void 0;
-  const stopper = new AbortController();
-  const stop = () => stopper.abort();
-  signal.addEventListener("abort", stop, { once: true });
-  caller.ended.addEventListener("abort", stop, { once: true });
-  const release = () => {
-    caller.release();
-    signal.removeEventListener("abort", stop);
-  };
+function relayQuestion(state, params) {
   const url = params?.mode === "url";
-  const answer = relayToTab(caller.tabId, {
+  return {
     serverName: state.config.name,
     mode: url ? "url" : "form",
     message: typeof params?.message === "string" ? params.message : "",
     ...url ? { url: params?.url } : params?.requestedSchema ? { requestedSchema: params.requestedSchema } : {},
     ...typeof params?.elicitationId === "string" ? { elicitationId: params.elicitationId } : {}
-  }, stopper.signal);
-  if (!answer) release();
-  return answer?.finally(release);
+  };
 }
-function elicit(ctx, serverId, state, msg, signal) {
+function elicit(ctx, serverId, state, msg, signal, tabId) {
   const pending6 = state.elicitations ??= /* @__PURE__ */ new Map();
   const id = msg.id;
   if (pending6.has(id) || signal?.aborted) return Promise.resolve(CANCELLED);
@@ -75097,13 +75137,17 @@ function elicit(ctx, serverId, state, msg, signal) {
     const requestId = (0, import_crypto10.randomUUID)();
     const channel = `mcp-elicitation-response:${requestId}`;
     const relay = new AbortController();
+    const caller = callerOf(serverId, tabId);
+    const asker = caller ? { tabId: caller.tabId } : { calledFrom: callingTabs(serverId) };
     let detach;
     let timer;
     const cancel = () => settle2(CANCELLED);
+    const callEnded = () => settle2({ action: "cancel" });
     function settle2(value2) {
       if (pending6.get(id) !== cancel) return;
       pending6.delete(id);
       signal?.removeEventListener("abort", cancel);
+      caller?.release();
       if (timer) clearTimeout(timer);
       relay.abort();
       if (detach) {
@@ -75121,8 +75165,9 @@ function elicit(ctx, serverId, state, msg, signal) {
     }
     pending6.set(id, cancel);
     signal?.addEventListener("abort", cancel, { once: true });
+    caller?.ended.addEventListener("abort", callEnded, { once: true });
     noteMcpActivity(state);
-    const answer = relayed(serverId, state, msg.params, relay.signal);
+    const answer = caller && relayToTab(caller.tabId, relayQuestion(state, msg.params), relay.signal);
     if (answer) {
       timer = setTimeout(() => settle2({ action: "cancel" }), MCP_ELICITATION_TIMEOUT_MS);
       timer.unref?.();
@@ -75142,7 +75187,8 @@ function elicit(ctx, serverId, state, msg, signal) {
         serverId,
         serverName: state.config.name,
         message: msg.params?.message,
-        requestedSchema: msg.params?.requestedSchema
+        requestedSchema: msg.params?.requestedSchema,
+        ...asker
       });
     }).catch(dismiss);
   });
@@ -75221,11 +75267,11 @@ var prompt = (item2) => ({
 
 // ../packages/host/main/mcp/server-message-handlers.ts
 init_page_events();
-function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
+function handleServerMessage2(ctx, serverId, msg, sendResponse, signal, tabId) {
   const state = ctx.servers.get(serverId);
   if (!state) return;
   if (msg.id !== void 0 && typeof msg.method === "string") {
-    handleServerRequest(ctx, serverId, msg, signal).then((result) => {
+    handleServerRequest(ctx, serverId, msg, signal, tabId).then((result) => {
       if (result === CANCELLED) return;
       sendResponse({ jsonrpc: "2.0", id: msg.id, result });
     }).catch((err) => {
@@ -75246,11 +75292,11 @@ function handleServerMessage2(ctx, serverId, msg, sendResponse, signal) {
     }
   }
 }
-async function handleServerRequest(ctx, serverId, msg, signal) {
+async function handleServerRequest(ctx, serverId, msg, signal, tabId) {
   const method = msg.method;
   const state = ctx.servers.get(serverId);
   if (method === "elicitation/create") {
-    return elicit(ctx, serverId, state, msg, signal);
+    return elicit(ctx, serverId, state, msg, signal, tabId);
   }
   if (method === "sampling/createMessage") {
     throw new Error("sampling/createMessage is not implemented by open-claude-bridge");
@@ -75303,8 +75349,8 @@ function handleServerNotification(ctx, serverId, msg) {
 function mcpFrames(parsed2) {
   return (Array.isArray(parsed2) ? parsed2 : [parsed2]).filter((m) => !!m && typeof m === "object" && !Array.isArray(m));
 }
-function handleServerFrame(ctx, serverId, frame, sendResponse, signal) {
-  for (const message of mcpFrames(frame)) handleServerMessage2(ctx, serverId, message, sendResponse, signal);
+function handleServerFrame(ctx, serverId, frame, sendResponse, signal, tabId) {
+  for (const message of mcpFrames(frame)) handleServerMessage2(ctx, serverId, message, sendResponse, signal, tabId);
 }
 
 // ../packages/host/main/mcp/transports/sse-legacy.ts
@@ -77400,8 +77446,8 @@ var McpServerManager = class {
     connect: (wanted) => this.connectEnabled(wanted)
   });
   /** What the transports may use. Built anew for every use: `onToolsChanged`
-   *  may be set after construction, and a call brings its own signal. */
-  ctx(signal) {
+   *  may be set after construction, and a call brings its own signal and chat. */
+  ctx(signal, tabId) {
     return {
       shutdownSignal: signal ? AbortSignal.any([this.shutdown.signal, signal]) : this.shutdown.signal,
       window: this.window,
@@ -77409,7 +77455,7 @@ var McpServerManager = class {
       appendLog: (id, level, msg) => this.appendLog(id, level, msg),
       notifyChanged: this.publication.notifyChanged,
       onToolsChanged: this.publishing(),
-      handleServerMessage: (id, msg, sendResponse, ended) => handleServerFrame(this.msgCtx(), id, msg, sendResponse, ended),
+      handleServerMessage: (id, msg, sendResponse, ended) => handleServerFrame(this.msgCtx(), id, msg, sendResponse, ended, tabId),
       buildHttpHeaders: (id) => httpHeadersFor(id, this.servers.get(id)),
       tryRefreshTokens: (id) => tryRefreshTokens(id, this.servers.get(id)),
       saveConfig: (id) => this.keep(id),
@@ -77686,7 +77732,7 @@ var McpServerManager = class {
     return this.views.owner(toolName, folder)?.id;
   }
   /** Execute a tool on an external server */
-  async callTool(toolName, input, signal, onProgress, folder) {
+  async callTool(toolName, input, signal, onProgress, folder, tabId) {
     if (this.disposed) throw new Error("MCP manager is disposed");
     signal?.throwIfAborted();
     const found = this.views.owner(toolName, folder);
@@ -77694,7 +77740,7 @@ var McpServerManager = class {
       console.log(`[MCP] lazy start "${found.state.config.name}" for tool "${toolName}"`);
       await this.connections.connect(found.id);
     }
-    const ctx = this.ctx(signal);
+    const ctx = this.ctx(signal, tabId);
     ctx.onProgress = onProgress;
     ctx.shutdownSignal?.throwIfAborted();
     if (!found || this.servers.get(found.id) !== found.state || found.state.status !== "connected" || !found.state.tools.includes(found.raw))

@@ -38,7 +38,8 @@ function server() {
   const cancel = (requestId: number) =>
     handleServerMessage(ctx, 's', { method: 'notifications/cancelled', params: { requestId } }, reply)
   const dialogs = () => send.mock.calls.filter(([channel]) => channel === 'mcp-elicitation-request')
-  return { ask, cancel, reply, dialogs }
+  const resolved = () => send.mock.calls.filter(([channel]) => channel === 'mcp-elicitation-resolved').map(([, id]) => id)
+  return { ask, cancel, reply, dialogs, resolved }
 }
 
 const call = (tabId: string) => { const end = trackToolCall('s', tabId); ends.push(end); return end }
@@ -70,6 +71,38 @@ it('a server that does not advertise the relay (an older server) leaves the ques
   expect(mcp.dialogs()).toHaveLength(1)
 })
 
+it("the form of a chat whose server cannot take the question names the chat and goes with the chat's call", async () => {
+  const end = call('no-socket')
+  const mcp = server()
+  mcp.ask(1)
+  await vi.dynamicImportSettled()
+  expect(mcp.dialogs()[0]![1]).toMatchObject({ tabId: 'no-socket', serverName: 'weather', message: FORM_REQUEST.message })
+  end()
+  await settled()
+  expect(mcp.reply).toHaveBeenCalledExactlyOnceWith({ jsonrpc: '2.0', id: 1, result: { action: 'cancel' } })
+  expect(mcp.resolved()).toEqual([mcp.dialogs()[0]![1].requestId])
+})
+
+it('a question that comes while another chat still waits for its answer is of the chat that does not wait', async () => {
+  const [first, second] = ['waits', 'asks'].map(fakeSocket)
+  for (const tab of [first!, second!]) tab.serverSays({ type: 'session:created', sessionId: 'a', clientElicitation: 1 })
+  const mcp = server()
+  call('waits')
+  mcp.ask(1)
+  call('asks')
+  mcp.ask(2)
+  await vi.dynamicImportSettled()
+  expect([first!.requests(), second!.requests()].map(requests => requests.length)).toEqual([1, 1])
+  expect(mcp.dialogs()).toEqual([])
+  // The first chat has its answer: either of the two may ask now.
+  first!.serverSays({ ...ACCEPT, id: first!.requests()[0].id })
+  second!.serverSays({ ...ACCEPT, id: second!.requests()[0].id })
+  await settled()
+  mcp.ask(3)
+  await vi.dynamicImportSettled()
+  expect(mcp.dialogs()[0]![1]).toMatchObject({ calledFrom: ['waits', 'asks'] })
+})
+
 it('with no calling chat, or two chats calling the same server, no chat is guessed', async () => {
   const one = fakeSocket('tab-3')
   const two = fakeSocket('tab-4')
@@ -81,7 +114,7 @@ it('with no calling chat, or two chats calling the same server, no chat is guess
   mcp.ask(2)
   await vi.dynamicImportSettled()
   expect([...one.requests(), ...two.requests()]).toEqual([])
-  expect(mcp.dialogs()).toHaveLength(2)
+  expect(mcp.dialogs().map(([, { tabId, calledFrom }]) => [tabId, calledFrom])).toEqual([[undefined, []], [undefined, ['tab-3', 'tab-4']]])
 })
 
 it("the MCP server's cancellation withdraws the relayed question on the Bridge server", async () => {

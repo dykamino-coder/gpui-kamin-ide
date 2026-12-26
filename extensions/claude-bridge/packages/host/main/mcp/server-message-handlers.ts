@@ -29,13 +29,14 @@ export function handleServerMessage(
   msg: any,
   sendResponse: (response: Record<string, unknown>) => void,
   signal?: AbortSignal,
+  tabId?: string | null,
 ): void {
   const state = ctx.servers.get(serverId)
   if (!state) return
 
   // Server → client request (needs a response)
   if (msg.id !== undefined && typeof msg.method === 'string') {
-    handleServerRequest(ctx, serverId, msg, signal).then(result => {
+    handleServerRequest(ctx, serverId, msg, signal, tabId).then(result => {
       if (result === CANCELLED) return
       sendResponse({ jsonrpc: '2.0', id: msg.id, result })
     }).catch(err => {
@@ -71,12 +72,12 @@ export function handleServerMessage(
  *  - `ping` → echo
  *  - everything else → reject as unimplemented
  */
-async function handleServerRequest(ctx: MessageHandlerCtx, serverId: string, msg: any, signal?: AbortSignal): Promise<any> {
+async function handleServerRequest(ctx: MessageHandlerCtx, serverId: string, msg: any, signal?: AbortSignal, tabId?: string | null): Promise<any> {
   const method = msg.method as string
   const state = ctx.servers.get(serverId)!
 
   if (method === 'elicitation/create') {
-    return elicit(ctx, serverId, state, msg, signal)
+    return elicit(ctx, serverId, state, msg, signal, tabId)
   }
 
   if (method === 'sampling/createMessage') {
