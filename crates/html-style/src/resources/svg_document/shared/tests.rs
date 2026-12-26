@@ -86,3 +86,50 @@ fn the_generation_follows_what_is_shared() {
     assert_eq!(written(&page("M1 1").replace("M9 9", "M8 8"), 2).1, first);
     assert_ne!(written(&page("M2 2"), 2).1, first);
 }
+
+fn pixels(svg: &str) -> Vec<u8> {
+    let tree = resvg::usvg::Tree::from_str(svg, &Default::default()).unwrap();
+    let mut pix = resvg::tiny_skia::Pixmap::new(20,20).unwrap();
+    resvg::render(&tree, Default::default(), &mut pix.as_mut());
+    pix.take()
+}
+
+fn matches_rect(svg:&str, width:usize, color:&str){
+    let reference=written(&format!(r#"<svg><rect width="{width}" height="{width}" fill="{color}"/></svg>"#),1).0;
+    assert!(pixels(svg)==pixels(&reference),"{svg}");
+}
+
+#[test]
+fn pattern_inherits_from_its_source_and_tracks_repaint(){
+    let page=r##"<svg fill="red"><pattern id="p" width="1" height="1"><rect width="10" height="10"/></pattern></svg><svg fill="blue"><rect width="10" height="10" fill="url(#p)"/></svg>"##;
+    let (out, generation)=written(page,2);
+    matches_rect(&out,10,"red");
+    let (green,next)=written(&page.replace("red","green"),2);
+    assert_ne!(generation,next);
+    matches_rect(&green,10,"green");
+}
+
+#[test]
+fn decoded_fragment_names_the_same_target_in_markup(){
+    let page=r##"<svg><rect id="a" width="1" height="1"/></svg><svg><use href="#%61"/></svg>"##;
+    let (out,_)=written(page,2);
+    assert!(out.contains("href=\"#a\""),"{out}");
+    matches_rect(&out,1,"black");
+}
+
+#[test]
+fn first_target_precedes_a_local_duplicate(){
+    let page=r##"<svg><rect id="x" width="1" height="1"/></svg><svg><g id="x"/><use href="#x"/></svg>"##;
+    let (out,_)=written(page,2);
+    matches_rect(&out,1,"black");
+    assert_eq!(out.matches("id=\"x\"").count(),1,"{out}");
+}
+
+#[test]
+fn imported_ancestor_already_contains_the_descendant(){
+    for (one,two) in [("a","b"),("b","a")] {
+        let page=format!(r##"<svg><g id="a"><g id="b"/></g></svg><svg><use href="#{one}"/><use href="#{two}"/></svg>"##);
+        let (out,_)=written(&page,2);
+        assert_eq!(out.matches("id=\"b\"").count(),1,"{out}");
+    }
+}
