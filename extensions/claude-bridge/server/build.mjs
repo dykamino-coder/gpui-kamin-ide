@@ -44,6 +44,6 @@ if (left.length)
 for (const file of Object.keys(metafile.outputs).filter((name) => name.endsWith('.mjs'))) {
   const text = fs.readFileSync(path.join(server, file), 'utf8')
   const escaped = (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, '0')}`
-  fs.writeFileSync(path.join(server, file), text.replace(/[^\x00-\x7f]/g, escaped))
+  fs.writeFileSync(path.join(server, file), text.replace(/[\u0080-\uffff]/g, escaped))
 }
 console.log(`[server] built → ${outdir}`)
