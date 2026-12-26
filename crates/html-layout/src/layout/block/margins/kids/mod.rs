@@ -128,22 +128,8 @@ pub(super) fn collapse_kid_margins(
         {
             continue;
         }
-        // Снизу плавающий ИЛИ АБСОЛЮТНЫЙ ребёнок ЗАКРЫВАЕТ подъём: float
-        // заякорен в потоке после последнего блока (box-shadow-overlapping-002),
-        // а статическая позиция абсолютного считается от места в потоке —
-        // утёкший отступ поднимал их обоих (z-index-015: квадрат вставал
-        // на отступ параграфа выше эталона).
         let child_bottom =
-            first_in_flow(e.children.iter().enumerate().rev().take_while(|(_, c)| {
-                !matches!(c, Node::Element(ch)
-                if ch.style.used().reset_box_layout.float.is_some()
-                    || matches!(
-                        ch.style.used().reset_positioned.position,
-                        Some(crate::style::computed::Position::Absolute)
-                            | Some(crate::style::computed::Position::Fixed)
-                    ))
-            }))
-            .and_then(|(i, ch)| {
+            first_in_flow(e.children.iter().enumerate().rev()).and_then(|(i, ch)| {
                 with_inner_dimensions(
                     &e.style.used(),
                     &BoxDimensions::for_element(e, &e.style.used()),

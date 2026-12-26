@@ -93,13 +93,17 @@ fn bottom_chain(
     let mut vcx = vcx;
     let mut strut = strut_of(0.0);
     'level: loop {
-        for (i, node) in children.iter().enumerate().rev() {
+        for (i, node) in children
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(super::struts::flow_child)
+        {
             let child = match node {
                 Node::Text(text) if blank_text(text) => continue,
                 Node::Text(_) => return Some(strut),
                 Node::Element(child) => child,
             };
-            // Preserve the existing static-position anchor boundary.
             if !in_flow(&child.style.used()) {
                 return Some(strut);
             }

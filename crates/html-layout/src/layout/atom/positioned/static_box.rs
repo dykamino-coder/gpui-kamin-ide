@@ -1,6 +1,7 @@
 //! Абсолютный строчный атом с обеими свободными осями.
 
 use crate::dom::Element;
+use crate::layout::atom::control::control_atom;
 use crate::layout::build_contracts::Effect;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::anchor;
@@ -54,7 +55,8 @@ pub(in crate::layout::atom) fn static_position_atom(
                 _ => opts.cx.contracts.build.replaced(&copy, None, &opts.cx),
             })
         }
-        _ => None,
+        // A bare styled box would lose the checkbox or the field itself.
+        _ => control_atom(e, &merged, inherited, opts),
     };
     let inner = opts.cx.contracts.build.styled_box(e, &merged, &opts.cx);
     let inner = inner.children(super::children::children(e, &positioned, opts));

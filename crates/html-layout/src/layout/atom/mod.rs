@@ -16,6 +16,7 @@ use crate::style::computed::BoxStyle;
 use crate::style::values::value::Len;
 use gpui::AnyElement;
 
+mod control;
 mod own_box;
 mod pct;
 pub(crate) mod positioned;
