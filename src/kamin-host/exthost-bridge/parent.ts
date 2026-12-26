@@ -9,12 +9,13 @@ import { RpcEndpoint } from "../rpc.js"
 import { serveBroadcast } from "./broadcast.js"
 import { childPort, killProcessTree, type ParentDeps, type ExtHostHandle } from "./child-port.js"
 import {
-  CHILD_INVOKE, CHILD_READY,
+  CHILD_INVOKE, CHILD_READY, CHILD_RESTART,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
   type ExtHostSeed, type HostFsOp, type HostSessionOp,
   HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
+import { stopChild } from "./stop.js"
 
 export type { ParentDeps, ExtHostHandle } from "./child-port.js"
 
@@ -32,6 +33,13 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   let endpoint: RpcEndpoint | null = null
   let child: ChildProcess | null = null
   let disposed = false
+  let stopping: Promise<void> | undefined
+  const stop = (): Promise<void> => {
+    ready = false
+    if (!child || !endpoint) return Promise.resolve()
+    stopping ??= stopChild(child, endpoint)
+    return stopping
+  }
   let respawnAttempts = 0
   // Monotonic for the lifetime of the supervising host. Unlike a timestamp
   // created inside the child, this survives extension-host crashes and cannot
@@ -40,20 +48,9 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   // True once the child has signalled CHILD_READY at least once; a later ready is
   // a respawn-after-crash, which needs the renderer to re-seed its mirror.
   let everReady = false
-  // Per-GENERATION readiness. `endpoint` exists the instant the port connects,
-  // but the child registers its CHILD_INVOKE dispatch table only after its async
-  // loadAll — so an invoke fired in that gap (a renderer restore right after an
-  // OOM reload) reaches the child endpoint with no handler and rejects with the
-  // raw "unknown method: exthost:invoke". Gate every invoke on the child's own
-  // CHILD_READY signal instead of on endpoint-existence. Waiters resolve on the
-  // next ready (covering a respawn in flight) or reject after READY_WAIT_MS.
+  // Do not invoke a new generation before its dispatch table is live.
   let ready = false
   let readyWaiters: ((err: Error | null) => void)[] = []
-  // A pure BACKSTOP, not a per-call timeout — the transport is timeout-free by
-  // policy (see rpc.ts). Give-up and dispose reject waiters promptly; this only
-  // catches a child that spawned but never signals CHILD_READY (stuck module
-  // load), so it's generous enough that a cold fork + module load + HOST_SEED on
-  // a slow/AV-scanned disk can't false-fire.
   const READY_WAIT_MS = 30_000
   const signalReady = (): void => {
     ready = true
@@ -132,7 +129,9 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       if (channel === HOST_BROADCAST) {
         const b = payload as { channel: string; payload: unknown }
         if (deps.broadcast(b.channel, b.payload) === false && b.channel === "kamin:webview:post") ep.emit(HOST_WEBVIEW_REJECTED, b.payload)
-      } else if (channel === CHILD_READY) {
+      } else if (channel === CHILD_RESTART && endpoint === ep) {
+        void stop()
+      } else if (channel === CHILD_READY && !stopping) {
         respawnAttempts = 0 // a clean activation clears the crash-loop backoff
         // A RE-ready (after a crash) means the child's mirror/registry restarted
         // empty — tell the renderer to re-seed open docs + rebuild its views.
@@ -157,6 +156,8 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   // держит ВСЕ invoke до CHILD_READY, поэтому это время = задержка панелей.
   let tFork = 0
   const spawn = (): void => {
+    if (disposed) return
+    stopping = undefined
     ready = false // fresh generation is not invocable until it signals CHILD_READY
     childGeneration += 1
     tFork = Date.now()
@@ -201,6 +202,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       // crash-loops don't stack generations of gopls/rust-analyzer.
       killProcessTree(proc)
       if (disposed) return
+      if (stopping) { spawn(); return }
       respawnAttempts += 1
       if (respawnAttempts > RESPAWN_GIVE_UP) {
         failReadyWaiters("extension host disabled") // no child is coming — fail waiters now
@@ -240,9 +242,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     dispose: () => {
       disposed = true
       failReadyWaiters("exthost disposed")
-      killProcessTree(child)
-      child?.kill()
-      logs.close()
+      return stop().finally(() => { logs.close() })
     },
   }
 }
