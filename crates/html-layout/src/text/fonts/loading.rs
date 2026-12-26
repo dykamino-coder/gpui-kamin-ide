@@ -4,8 +4,10 @@
 //! и базовую линию `romn`. Полная загрузка сбрасывает таблицы документа, дозагрузка
 //! (`<iframe>`) — нет.
 
+use super::sfnt_axes::or_axis;
 use super::{declaration, faces, is_quote, read_font, sfnt_romn_baseline, source, stretch_desc};
 use crate::budget::admission::{Admission, Error};
+use crate::values::FontFile;
 use crate::values::ValueCx;
 
 /// Покрытие U+0020 объединёнными unicode-range семейства, без проверки глифа.
@@ -107,12 +109,13 @@ pub(super) fn load_faces_into(
             None => {
                 let loaded = read_font(&src, vcx.doc).and_then(|bytes| {
                     super::math::remember(&src, &bytes, fonts);
-                    let romn = sfnt_romn_baseline(&bytes);
-                    vcx.doc
-                        .font_faces
-                        .romn_by_src
-                        .borrow_mut()
-                        .insert(src.clone(), romn);
+                    let file = FontFile {
+                        romn: sfnt_romn_baseline(&bytes),
+                        axes: super::sfnt_axes::read(&bytes),
+                    };
+                    let mut files = vcx.doc.font_faces.files.borrow_mut();
+                    files.insert(src.clone(), file);
+                    drop(files);
                     crate::text::metrics::load_font(bytes, fonts)
                 });
                 vcx.doc
@@ -126,7 +129,9 @@ pub(super) fn load_faces_into(
         if let Some(real) = real {
             super::math::register(&src, &real, fonts);
             let name = family.trim_matches(is_quote).to_ascii_lowercase();
-            if let Some(Some(v)) = vcx.doc.font_faces.romn_by_src.borrow().get(&src).copied() {
+            let file = vcx.doc.font_faces.files.borrow().get(&src).cloned();
+            let FontFile { romn, axes } = file.unwrap_or_default();
+            if let Some(v) = romn {
                 vcx.doc.font_faces.romn.borrow_mut().insert(name.clone(), v);
             }
             // Правил на одно семейство бывает много: пробел у семейства есть,
@@ -160,11 +165,16 @@ pub(super) fn load_faces_into(
                 .or_default()
                 .push((slope, adjust));
             super::metric_overrides::register(&name, slope, &block, vcx);
-            let width = stretch_desc(declaration(&block, "font-stretch").as_deref());
-            let weight =
-                super::matching::range(declaration(&block, "font-weight").as_deref(), 400.0);
-            let (slope, angle) =
-                super::matching::slope(declaration(&block, "font-style").as_deref());
+            let declared = declaration(&block, "font-stretch");
+            let width = stretch_desc(declared.as_deref());
+            let width = or_axis(declared.as_deref(), width, &axes, b"wdth");
+            let declared = declaration(&block, "font-weight");
+            let weight = super::matching::range(declared.as_deref(), 400.0);
+            let weight = or_axis(declared.as_deref(), weight, &axes, b"wght");
+            let declared = declaration(&block, "font-style");
+            let (slope, angle) = super::matching::slope(declared.as_deref());
+            let slants =
+                crate::font_facts::axes::axis(&axes, *b"slnt").is_some_and(|a| a.min < 0.0);
             let features = declaration(&block, "font-feature-settings")
                 .and_then(|v| crate::style::computed::feature_list(&v))
                 .unwrap_or_default();
@@ -183,6 +193,8 @@ pub(super) fn load_faces_into(
                     adjust,
                     features,
                     ranges,
+                    auto_slant: slants && declared.is_none(),
+                    axes,
                 });
             if let Some(list) = declaration(&block, "font-feature-settings")
                 .and_then(|v| crate::style::computed::feature_list(&v))

@@ -4,6 +4,7 @@ mod blank_runs;
 mod css_weight;
 mod fallbacks;
 mod size_adjust;
+mod variations;
 
 use std::{
     borrow::Cow,
@@ -532,6 +533,7 @@ impl DirectWriteState {
             // широкое начертание — это ОТДЕЛЬНЫЙ шрифт семейства, поэтому
             // выбирается здесь, при подборе, а не включается возможностью.
             stretch,
+            variations: ref axes,
         }: &Font,
         collection: &IDWriteFontCollection1,
         components: &DirectWriteComponents,
@@ -645,6 +647,9 @@ impl DirectWriteState {
                     },
                     _ => unsafe { font_face_ref.CreateFontFace().log_err()? },
                 };
+                // KaminIDE patch: the instance of a variable face (`variations`).
+                let instance = variations::instance(factory, &font_face, &font_family_h, axes);
+                let font_face = instance.as_ref().map_or(font_face, |i| i.face.clone());
                 let sims = unsafe { font_face.GetSimulations() };
                 if (no_bold && sims.0 & DWRITE_FONT_SIMULATIONS_BOLD.0 != 0)
                     || (no_oblique && sims.0 & DWRITE_FONT_SIMULATIONS_OBLIQUE.0 != 0)
@@ -688,13 +693,18 @@ impl DirectWriteState {
                     features_key: format!("{:?}", features.tag_value_list()),
                     pixel_exact: family_name.eq_ignore_ascii_case("ahem")
                         || postscript_name.eq_ignore_ascii_case("ahem"),
-                    face_key: postscript_name,
-                    font_collection: match (slot, css_pick.as_ref()) {
-                        (None, Some(pick)) => pick.collection.clone(),
+                    face_key: match &instance {
+                        Some(own) => postscript_name + &variations::key(&own.face),
+                        None => postscript_name,
+                    },
+                    font_collection: match (&instance, slot, css_pick.as_ref()) {
+                        (Some(own), ..) => own.collection.clone(),
+                        (None, None, Some(pick)) => pick.collection.clone(),
                         _ => collection.clone(),
                     },
-                    layout_weight: match (slot, css_pick.as_ref()) {
-                        (None, Some(pick)) => Some(pick.layout_weight),
+                    layout_weight: match (&instance, slot, css_pick.as_ref()) {
+                        (Some(own), ..) => Some(own.weight),
+                        (None, None, Some(pick)) => Some(pick.layout_weight),
                         _ => None,
                     },
                 };
@@ -1038,6 +1048,7 @@ impl DirectWriteState {
             // алиасинга: оптимизатор вправе счесть width нулём).
             let mut renderer_context = RendererContext {
                 text_system: self,
+                font_runs,
                 components,
                 index_converter: StringIndexConverter::new(text),
                 runs: &mut *out,
@@ -1919,6 +1930,8 @@ impl TextRenderer {
 
 struct RendererContext<'t, 'a, 'b> {
     text_system: &'t mut DirectWriteState,
+    /// KaminIDE patch: the runs of the line, for the faces it was given.
+    font_runs: &'a [FontRun],
     components: &'a DirectWriteComponents,
     index_converter: StringIndexConverter<'a>,
     runs: &'b mut Vec<ShapedRun>,
@@ -2076,8 +2089,12 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                 let Some(font) = font_face_to_font(font_face, &self.locale) else {
                     return Ok(());
                 };
-                let font_id = match context.text_system.font_to_font_id.get(&font) {
-                    Some(&font_id) => font_id,
+                let known = context
+                    .text_system
+                    .instance_of(context.font_runs, font_face)
+                    .or_else(|| context.text_system.font_to_font_id.get(&font).copied());
+                let font_id = match known {
+                    Some(font_id) => font_id,
                     None => {
                         let Some(font_id) = context
                             .text_system
@@ -2500,6 +2517,7 @@ fn font_face_to_font(font_face: &IDWriteFontFace3, locale: &HSTRING) -> Option<F
         weight: font_weight_from_dwrite(weight),
         style: font_style_from_dwrite(style),
         stretch: FontStretch::default(),
+        variations: FontVariations::default(),
         fallbacks: None,
     })
 }

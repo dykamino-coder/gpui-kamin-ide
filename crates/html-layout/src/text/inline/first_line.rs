@@ -66,6 +66,7 @@ pub fn style_first_line(
                         .font_settings
                         .clone()
                         .or_else(|| base.inh.font.font_settings.clone());
+                    crate::style::computed::font_family::inherit_axes(&mut c, style, base);
                     // Коробочная часть первой строки: интерлиньяж и подложка
                     // (css-pseudo-4 §4.1; first-line-line-height-001/002).
                     c.reset_background.background = style

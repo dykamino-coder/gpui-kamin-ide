@@ -907,6 +907,7 @@ mod tests {
                     weight: FontWeight::default(),
                     style: FontStyle::Normal,
                     stretch: Default::default(),
+                    variations: Default::default(),
                 },
                 ..Default::default()
             })

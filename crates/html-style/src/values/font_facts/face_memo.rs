@@ -15,6 +15,7 @@
 use super::DocumentValues;
 use crate::style::computed::{Computed, InheritedFont, StyleGroup};
 use kamin_font_facts::font_facts::FontOrientation;
+use kamin_font_facts::font_facts::axes::AxisValue;
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -29,6 +30,8 @@ pub struct UsedFace {
     pub family: Option<Arc<str>>,
     /// The resolved OpenType features, in the order of css-fonts-4 §7.2.
     pub features: Arc<Vec<(String, u32)>>,
+    /// The place on the axes of a variable face; none for a static one.
+    pub axes: Option<Arc<[AxisValue]>>,
 }
 
 struct Entry {
@@ -89,6 +92,7 @@ impl DocumentValues {
                 .iter()
                 .find(|e| *e.value.features == features)
                 .map_or_else(|| Arc::new(features), |e| e.value.features.clone()),
+            axes: self.derive_axes(style),
         };
         let lang = lang.map(|lang| {
             entries
@@ -112,6 +116,13 @@ impl DocumentValues {
         });
         memo.entries.set(entries);
         value
+    }
+
+    fn derive_axes(&self, style: &Computed) -> Option<Arc<[AxisValue]>> {
+        let family = style.inh.font.font_family.as_deref().unwrap_or("");
+        let request = style.font_request(family, style.optical_px());
+        let axes = self.font_snapshot().face_axes(family, request);
+        (!axes.is_empty()).then(|| axes.into())
     }
 
     /// The family under its system name and the feature list of `style`, not yet shared.

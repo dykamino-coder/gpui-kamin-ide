@@ -24,6 +24,7 @@ pub fn tnum(weight: FontWeight) -> Font {
         style: FontStyle::Normal,
         // Ширина начертания у шрифтов оболочки обычная.
         stretch: gpui::FontStretch::Normal,
+        variations: Default::default(),
     }
 }
 
@@ -37,5 +38,6 @@ pub fn ss01(weight: FontWeight) -> Font {
         style: FontStyle::Normal,
         // Ширина начертания у шрифтов оболочки обычная.
         stretch: gpui::FontStretch::Normal,
+        variations: Default::default(),
     }
 }

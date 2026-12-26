@@ -179,6 +179,8 @@ with_inherited_rows! {
     FontKerning = "font-kerning", "auto", true, Font, N;
     FontSizeAdjust = "font-size-adjust", "none", true, Font, N;
     FontFeatureSettings = "font-feature-settings", "normal", true, Font, N;
+    FontVariationSettings = "font-variation-settings", "normal", true, Font, N;
+    FontOpticalSizing = "font-optical-sizing", "auto", true, Font, N;
     FontSynthesisWeight = "font-synthesis-weight", "auto", true, Font, N;
     FontSynthesisStyle = "font-synthesis-style", "auto", true, Font, N;
     FontSynthesisSmallCaps = "font-synthesis-small-caps", "auto", true, Font, N;

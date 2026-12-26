@@ -133,7 +133,7 @@ impl DocumentValues {
 }
 
 mod faces;
-pub use faces::FontFaces;
+pub use faces::{FontFaces, FontFile};
 
 mod used_memo;
 pub use used_memo::UsedFontKey;

@@ -116,6 +116,14 @@ fn family_name(raw: &str) -> String {
     un.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The variable axes the style names, `own` over `parent`.
+pub fn inherit_axes(target: &mut Computed, own: &Computed, parent: &Computed) {
+    let (own, up) = (&own.inh.font, &parent.inh.font);
+    let variations = own.font_variations.as_ref();
+    target.inh.font.font_variations = variations.or(up.font_variations.as_ref()).cloned();
+    target.inh.font.font_optical_sizing = own.font_optical_sizing.or(up.font_optical_sizing);
+}
+
 pub fn inherit(target: &mut Computed, own: &Computed, parent: &Computed) {
     target.inh.font.font_family = own
         .inh

@@ -50,6 +50,10 @@ pub struct InheritedFont {
     /// значением, а не пропадает, стоит ребёнку задать `font-variant`
     /// (`font-variant-04`).
     pub font_settings: Option<Vec<(String, u32)>>,
+    /// `font-variation-settings` in the author's order; `normal` is empty.
+    pub font_variations: Option<std::sync::Arc<[kamin_font_facts::font_facts::axes::AxisValue]>>,
+    /// `font-optical-sizing`: false is `none`.
+    pub font_optical_sizing: Option<bool>,
     /// Font-specific names stay unresolved until the used family is known
     /// (CSS Fonts 4 §font-variant-alternates-prop).
     pub font_alternates: Option<crate::style::computed::font_alternates::Alternates>,

@@ -2,6 +2,7 @@
 //! §line-height): ОДИН разбор на свойство — им реестр проверяет объявление, им
 //! же обработчик пишет поля стиля.
 
+pub use super::variations::{optical_sizing, variation_list};
 use crate::style::computed::{SIZE_ADJUST_FROM_FONT, family_name_ok, split_outside_parens};
 use crate::style::css::LonghandId;
 use crate::style::values::value::Len;
@@ -27,6 +28,8 @@ pub fn accepts(id: LonghandId, value: &str, vcx: ValueCx<'_>) -> bool {
         FontKerning => kerning(v).is_some(),
         FontSizeAdjust => size_adjust(v, vcx).is_some(),
         FontFeatureSettings => crate::style::computed::feature_list(v).is_some(),
+        FontVariationSettings => variation_list(v, vcx).is_some(),
+        FontOpticalSizing => optical_sizing(v).is_some(),
         FontSynthesisWeight
         | FontSynthesisStyle
         | FontSynthesisSmallCaps

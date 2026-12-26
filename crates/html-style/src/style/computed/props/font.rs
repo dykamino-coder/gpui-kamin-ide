@@ -12,6 +12,7 @@ mod size;
 mod tests;
 pub mod values;
 mod variants;
+mod variations;
 
 impl Computed {
     pub fn apply_font(&mut self, key: &str, v: &str, hit: &mut bool, vcx: ValueCx<'_>) {

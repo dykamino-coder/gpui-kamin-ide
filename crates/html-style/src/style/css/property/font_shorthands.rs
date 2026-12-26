@@ -27,6 +27,8 @@ pub(super) const FONT: &[LonghandId] = &[
     FontKerning,
     FontSizeAdjust,
     FontFeatureSettings,
+    FontVariationSettings,
+    FontOpticalSizing,
 ];
 
 /// Слова значения верхнего уровня с их местом в тексте: пробелы и `/` вне

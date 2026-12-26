@@ -241,7 +241,7 @@ pub struct Paragraph {
     /// Шрифт и кегль струта (шрифт самого блока) — для `box_spans`.
     pub(super) strut_run: Option<(gpui::Font, Pixels)>,
     pub(super) strut_box: (f32, f32), // Strut ascent and descent (`request_layout`).
-    pub(super) first_strut: Option<super::first_line::Strut>,
+    pub(super) first_strut: Option<Box<super::first_line::Strut>>,
     pub(super) lines: Vec<Line>, // Line byte ranges, measured and painted.
     pub(super) fragment: Option<crate::text::paragraph::fragment::LineFlow>,
     pub(super) kept: super::kept::Kept,

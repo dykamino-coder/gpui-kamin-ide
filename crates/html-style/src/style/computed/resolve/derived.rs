@@ -93,6 +93,8 @@ impl Computed {
             with_inherited.inh.font.font_features = self.inh.font.font_features.clone();
             with_inherited.inh.font.font_kerning = self.inh.font.font_kerning;
             with_inherited.inh.font.font_settings = self.inh.font.font_settings.clone();
+            with_inherited.inh.font.font_variations = self.inh.font.font_variations.clone();
+            with_inherited.inh.font.font_optical_sizing = self.inh.font.font_optical_sizing;
             with_inherited.inh.font.font_alternates = self.inh.font.font_alternates.clone();
             with_inherited.inh.text_flow.ruby_merge = self.inh.text_flow.ruby_merge;
             with_inherited.inh.text_flow.text_transform = self.inh.text_flow.text_transform;

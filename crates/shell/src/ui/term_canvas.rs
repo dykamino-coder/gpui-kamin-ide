@@ -154,6 +154,7 @@ fn run(span: &Span) -> TextRun {
                 FontStyle::Normal
             },
             stretch: gpui::FontStretch::Normal,
+            variations: Default::default(),
         },
         color: gpui::rgba(style.fg).into(),
         background_color: None,
