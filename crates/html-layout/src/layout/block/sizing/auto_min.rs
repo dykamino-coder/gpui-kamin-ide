@@ -36,6 +36,12 @@ pub fn ratio_as_auto_min(c: &Computed, sizes: &BoxDimensions) -> bool {
                 set_len(c.reset_positioned.inset.left) && set_len(c.reset_positioned.inset.right)
             }))
         && (px_w != px_h)
+        // The minimum below is made of points, so it cannot follow a limit of the
+        // definite axis that only the layout knows (`width: 400px; max-width: 50%`):
+        // the ratio applies to the size after its limits (css-sizing-4 §5.1).
+        && [sizes.minimum, sizes.maximum]
+            .iter()
+            .all(|limit| matches!(limit[usize::from(px_h)], None | Some(Len::Auto | Len::Px(_))))
         && (if px_w {
             !matches!(sizes.minimum[1], Some(Len::Px(_)))
         } else {
