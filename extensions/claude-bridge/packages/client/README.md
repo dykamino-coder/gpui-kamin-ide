@@ -509,7 +509,10 @@ The `transcript` entry provides `lineEngine` and `historyModel` for model labels
 to restore unanswered cards when a tab reconnects. `LeftQuestions` of the `host`
 entry keeps, in a store of yours, the questions and plans of chats whose tab closed: `leave` them
 with the tab, show those of `of(chat)` in its next tab, and pass every page event
-to `observe`, which drops the answered ones.
+to `observe`, which drops the answered ones. A card shown without its call goes on
+`tab.leftCards.hold(requestId, asked(kind, input), withdraw)` (`asked` is of this entry): when the
+person writes something else to the chat, here or in the history that arrives, `withdraw` ends it.
+A `SessionTab` does this for its plans, and sends their approval or refusal as a message.
 
 A transcript reader can pass the stored records and its own `PendingSubmission[]`
 to `pendingSubmissionRows(records, sends)` from the same entry. It returns
