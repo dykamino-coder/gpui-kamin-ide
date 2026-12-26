@@ -196,8 +196,8 @@ test('attachments no draft names are removed after a day, and never while a dama
 test('session and aggregate limits reject without changing accepted drafts', t => {
   const { store, disk } = fixture(t)
   const host = store()
-  for (let i = 0; i < 128; i++) host.update(`tab-${i}`, 0, empty)
-  assert.throws(() => host.update('overflow', 0, empty), /Too many/)
+  for (let i = 0; i < 128; i++) host.update(`tab-${i}`, 0, draft)
+  assert.throws(() => host.update('overflow', 0, draft), /Too many/)
   assertState(store().get('overflow'), { revision: 0, value: empty })
   host.prune(['tab-0'])
   const large = { text: '', attachments: [{ path: '/proof', name: 'proof', ext: '',

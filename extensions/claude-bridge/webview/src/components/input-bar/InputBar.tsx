@@ -29,7 +29,8 @@ import { RESUME_NOT_FOUND } from '@kamin/bridge-client/transcript'
 import { SESSION_LIMIT_NOTICE, waitingForSessionSlot } from '../../lib/session-admission'
 import { UsageLimitsRow } from './UsageLimitsRow'
 import { useTabSend } from './useTabSend'
-import { HELD_SEND_EXPIRED, HELD_SEND_LIMIT_MS, HELD_SEND_NOTICE, NOT_CONNECTED_WARNING, sendGate } from './send-gate'
+import { useHeldSend, type HeldSend } from './use-held-send'
+import { HELD_SEND_NOTICE, NOT_CONNECTED_WARNING, sendGate } from './send-gate'
 import { showToast } from '../../signals/toasts'
 import { sendSizeRefusal } from '../../lib/send-size'
 import { useAutoFocusOnTabSwitch } from './useAutoFocusOnTabSwitch'
@@ -43,8 +44,6 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   const bridge = useBridge()
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [, setHasText] = useState(false) // re-renders the send controls as text comes and goes
-  // Send pressed before the chat could take it (see send-gate).
-  const [held, setHeld] = useState<{ tabId: string; steer: boolean; since: number } | null>(null)
 
   const [slashState, slashHandlers] = useSlashAutocomplete()
   useEscapeLayer(slashState.visible, escapePriority.completion, slashHandlers.hide, () => textareaRef.current)
@@ -119,7 +118,10 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         transcribing: 'Transcribing…',
       }[preparationType]
 
-  function handleButtonClick(steer = false): void {
+  const { held, hold, cancel, changed, matches } = useHeldSend(
+    tabId, sendGate(connStatus, isNotReady, waking), sendMode === 'stop', textareaRef, handleButtonClick,
+  )
+  function handleButtonClick(steer = false, original?: HeldSend): void {
     if (!tabId) return
     // Stop must work even while the transcript is still downloading — a resumed
     // session can be mid-generation during that 15-20s window, which is exactly
@@ -139,7 +141,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
     // Re-read at the event boundary: a picker can start before the next render.
     if (draftOperations.peek().some((op) => op.owner === owner)) return
     try {
-      const message = send.buildMessage(textareaRef.current)
+      const message = original?.message ?? send.buildMessage(textareaRef.current)
       if (!message) return
       // Too large: said now, and the text stays in the box (nor goes to history).
       const tooLarge = sendSizeRefusal(tabId, message)
@@ -152,7 +154,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         // Not silently: the send is held and goes once the chat has loaded.
         // A restored chat is woken by it too (text set without typing).
         wakeDormant()
-        setHeld((h) => (h?.tabId === tabId ? h : { tabId, steer, since: Date.now() }))
+        hold(tabId, message, steer)
         return
       }
       if (gate === 'not-connected') {
@@ -162,7 +164,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
       history.push(tabId, message)
       history.reset(tabId)
       send.sendToTerminal(tabId, message, steer)
-      clearDraft()
+      if (!original || matches(original)) clearDraft()
       slashHandlers.hide()
     } catch (error) {
       showToast({
@@ -173,36 +175,14 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
     }
   }
 
-  // A held send goes as soon as the gate opens, on the same tab only; a tab
-  // switch or a turn that wants Stop drops it (the text stays in the draft).
-  const gateNow = sendGate(connStatus, isNotReady, waking)
-  useEffect(() => {
-    if (!held) return
-    if (held.tabId !== tabId || sendMode === 'stop') {
-      setHeld(null)
-      return
-    }
-    if (gateNow === 'wait') {
-      // Never held forever: past the limit the text is back in the user's hands.
-      const left = HELD_SEND_LIMIT_MS - (Date.now() - held.since)
-      const timer = setTimeout(() => {
-        setHeld(null)
-        showToast({ type: 'info', title: 'Message delivery', message: HELD_SEND_EXPIRED })
-      }, Math.max(0, left))
-      return () => clearTimeout(timer)
-    }
-    setHeld(null)
-    handleButtonClick(held.steer)
-  }, [held, tabId, gateNow, sendMode])
-
   function handleKeyDown(e: KeyboardEvent): void {
+    if (e.isComposing || e.keyCode === 229) return
     if (
       canSteer &&
       e.altKey &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.shiftKey &&
-      !e.isComposing &&
       e.key.toLowerCase() === 'm'
     ) {
       e.preventDefault()
@@ -276,6 +256,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   }
 
   function handleInput(value: string, restored: boolean): void {
+    changed()
     slashHandlers.onInput(value)
     const typed = !!value.trim()
     setHasText(typed)
@@ -337,7 +318,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
         {held && held.tabId === tabId && (
           <div role="status" class="draft-operations held-send">
             <span>{HELD_SEND_NOTICE}</span>
-            <button type="button" onClick={() => setHeld(null)}>
+            <button type="button" onClick={() => cancel()}>
               Cancel
             </button>
           </div>

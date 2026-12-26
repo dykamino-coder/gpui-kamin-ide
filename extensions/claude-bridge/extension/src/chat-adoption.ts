@@ -11,7 +11,7 @@ export class ChatAdoption {
   private disposed = false
   /** The chat whose session is being created: KaminIDE may activate that
    *  session before createSession returns it. */
-  private creating: string | null = null
+  private pending?: { selected?: () => void }
 
   constructor(
     private readonly host: BridgeHost,
@@ -20,10 +20,12 @@ export class ChatAdoption {
     private readonly forget: (tabId: string) => void,
   ) {}
 
-  /** The chat a session unknown here belongs to while it is being created. */
-  creatingFor(sessionId: string): string | null {
-    const tabId = this.creating
-    return tabId && !this.pairs.tabs.has(sessionId) && this.host.getTabManager().getTab(tabId) ? tabId : null
+  /** Activation and the create reply travel independently. Only the reply
+   * identifies the owner. Replay the latest selection after pairing. */
+  deferSelection(show: () => void): boolean {
+    if (!this.pending) return false
+    this.pending.selected = show
+    return true
   }
 
   /** Whoever opened the tab may still bind it in the same turn. */
@@ -61,7 +63,17 @@ export class ChatAdoption {
       this.forget(previous)
     }
     if (!owner) {
-      owner = await this.createSession(tabId, tab.config.cwd)
+      const pending: { selected?: () => void } = {}
+      this.pending = pending
+      try {
+        const cwd = tab.config.cwd
+        const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : undefined
+        owner = await kaminide.sessions.createSession(project ? { projectId: project.id } : {})
+        if (!this.disposed && tm.getTab(tabId) && !this.pairs.sessions.has(tabId)) this.bind(owner.id, tabId)
+      } finally {
+        this.pending = undefined
+        if (!this.disposed) pending.selected?.()
+      }
       if (this.disposed || !tm.getTab(tabId)) return
       await kaminide.sessions.updateSession(owner.id, {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
@@ -74,15 +86,5 @@ export class ChatAdoption {
     // The chat on screen is the highlighted session.
     if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner.id)
       kaminide.sessions.setActiveSession(owner.id)
-  }
-
-  private async createSession(tabId: string, cwd: string | undefined): Promise<kaminide.KaminSession> {
-    const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : undefined
-    this.creating = tabId
-    try {
-      return await kaminide.sessions.createSession(project ? { projectId: project.id } : {})
-    } finally {
-      this.creating = null
-    }
   }
 }
