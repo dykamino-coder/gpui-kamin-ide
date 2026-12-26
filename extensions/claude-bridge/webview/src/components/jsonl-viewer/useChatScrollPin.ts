@@ -96,7 +96,8 @@ export function useChatScrollPin(
         const atBottom = distFromBottom(el) < AT_BOTTOM_PX
         pin(atBottom, el)
         prevTopRef.current = el.scrollTop
-        requestAnimationFrame(() => { if (!cancelled) restoringRef.current = false })
+        // What the rows grew by until now was not followed.
+        requestAnimationFrame(() => { if (!cancelled) { restoringRef.current = false; motion.follow(true) } })
       })
     })
     return () => { cancelled = true }
@@ -169,8 +170,9 @@ export function useChatScrollPin(
       const atBottom = gap < AT_BOTTOM_PX
       // Chromium can shift the anchor by a whole row when a streaming turn
       // replaces an offscreen row. Let the pending snap settle that layout.
+      // So can the first rows of an opened chat, as they get their real heights.
       // Reader input always wins, even inside the band or during a snap.
-      if (movedUp && (intendsUp() || (!atBottom && !motion.pending))) {
+      if (movedUp && (intendsUp() || (!atBottom && !motion.pending && !restoringRef.current))) {
         motion.cancel()
         stickRef.current = false
       } else if (atBottom && (stickRef.current || movedDown || gap <= 1)) {

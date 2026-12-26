@@ -38,7 +38,7 @@ afterEach(() => {
 })
 
 /** A chat of 500 px in view. `render` draws it with these rows, `on` holds its listeners. */
-function openChat(saved: { scrollTop: number }, height: number) {
+function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: number) {
   const frames: Array<() => void> = []
   const flush = () => {
     for (let n = 0; n < 20 && frames.length; n++) frames.shift()!()
@@ -59,7 +59,7 @@ function openChat(saved: { scrollTop: number }, height: number) {
       disconnect() {}
     },
   )
-  harness.memory.set('tab', { ...saved, atBottom: false, anchor: null })
+  harness.memory.set('tab', { atBottom: false, anchor: null, ...saved })
   const on: Record<string, (event?: unknown) => void> = {}
   let top = 0
   const host = {
@@ -106,6 +106,27 @@ it('a fresh document restores the reading place once the chat rows arrive', () =
   render([1, 2, 3])
   expect(host.scrollTop).toBe(900)
   expect(chatAtBottom.value).toBe(false)
+})
+
+// The rows of an opened chat stand at guessed heights until they are laid out.
+// A list that shrinks for a frame moves the view up; nothing followed it then,
+// so it was taken for the reader: the chat stayed in the middle of its last answer.
+it('a chat opened at its end stays there while its rows take their real heights', () => {
+  const { host, on, render } = openChat({ scrollTop: 0, atBottom: true }, 500)
+  const frames: Array<() => void> = []
+  render([])
+  vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback))
+  host.scrollHeight = 1250
+  render([1, 2, 3])
+  while (host.scrollTop !== 750) frames.shift()!()
+  // The list is 1060 px for a moment, then 1630.
+  host.scrollHeight = 1060
+  host.scrollTop = host.scrollTop
+  host.scrollHeight = 1630
+  on.scroll!()
+  expect(chatAtBottom.value).toBe(true)
+  for (let n = 0; n < 9 && frames.length; n++) frames.shift()!()
+  expect(host.scrollTop).toBe(1130)
 })
 
 // Live 1.1.0 and before: the browser keeps the reader's row in place when an
