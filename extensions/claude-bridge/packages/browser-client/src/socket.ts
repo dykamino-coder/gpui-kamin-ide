@@ -213,7 +213,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null
       let outgoing = frame
       if (f?.kind === 'send' && f.channel === 'workspace:sync') outgoing = { ...f, args: waiting.sync(f.args, options.fileViewIdentity?.get()) }
-      else if (f?.kind === 'send' && /^(workspace:file-panel|file-(viewer|tree):(watch|unwatch))$/.test(f.channel ?? ''))
+      else if (f?.kind === 'send' && (f.channel === 'workspace:file-panel' || /^file-(viewer|tree):(watch|unwatch)$/.test(f.channel ?? '')))
         outgoing = { ...f, fileViewId: options.fileViewIdentity?.get() || undefined }
       // The first command of a connection names the page's workspace wire.
       const opening = !announced && (f?.kind === 'invoke' || f?.kind === 'send')
