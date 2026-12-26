@@ -8,6 +8,7 @@ import { isPromptRow, projectTaskRows } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../types/jsonl'
 import { tasksListedTo } from './all-segments'
 import { heldConversation } from './archived-view'
+import { trimGaps } from './history-gaps'
 import { heldRows, jsonlEntriesByTab, replaceRows } from './jsonl-store'
 import { STORE_WINDOW } from './jsonl-window'
 import { tabScrollMemory } from './scroll-memory'
@@ -84,7 +85,9 @@ export function restTab(tabId: string, cover?: number): boolean {
   if (!start || (start < wanted && start < MARGIN_ROWS)) return false
   // The render models and tool results of the released records would keep them.
   dropRenderModelCache(tabId)
-  replaceRows(tabId, rows.slice(start))
+  const kept = rows.slice(start)
+  trimGaps(tabId, kept)
+  replaceRows(tabId, kept)
   return true
 }
 

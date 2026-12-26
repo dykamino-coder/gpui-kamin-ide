@@ -19,6 +19,20 @@ export interface MessagePart {
   data: string
 }
 
+/** Several small messages in one post, in their order; the page's transport
+ *  hands them on one by one. Only for a page that says it reads them. */
+export interface MessagePack {
+  kind: 'pack'
+  frames: unknown[]
+}
+/** Characters of the messages in one pack, about: it stays a small message. */
+export const PACK_CHARS = 64 * 1024
+
+export const packOf = (frames: unknown[]): MessagePack => ({ kind: 'pack', frames })
+
+const isPack = (value: unknown): value is MessagePack =>
+  (value as MessagePack | null)?.kind === 'pack' && Array.isArray((value as MessagePack).frames)
+
 let serial = 0
 
 /** The posts that carry `msg`: itself when it fits in one, else its parts. */
@@ -52,9 +66,13 @@ const isPart = (value: unknown): value is MessagePart => {
     Number.isSafeInteger(part.index) && part.index >= 0 && part.index < part.count && typeof part.data === 'string' && part.data.length <= PART_CHARS
 }
 
-/** Returns a receiver that consumes parts and hands every joined message (and
- *  every other frame) to `deliver`. */
-export function joinParts(deliver: (frame: unknown) => void, invalid?: () => void, source: 'port' | 'socket' = 'port'): (frame: unknown) => void {
+/** Returns a receiver that consumes parts and packs, and hands every message of
+ *  them (and every other frame) to `receive`. */
+export function joinParts(receive: (frame: unknown) => void, invalid?: () => void, source: 'port' | 'socket' = 'port'): (frame: unknown) => void {
+  const deliver = (frame: unknown) => {
+    if (isPack(frame)) for (const each of frame.frames) receive(each)
+    else receive(frame)
+  }
   const open = new Map<string, { count: number; data: string[]; chars: number }>()
   const reject = () => { open.clear(); invalid?.() }
   return (frame) => {
