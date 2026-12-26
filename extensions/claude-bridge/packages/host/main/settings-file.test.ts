@@ -139,3 +139,32 @@ it('yields between chunks without changing escaped text, astral characters or JS
     expect(result).toBe(JSON.stringify(data, null, pretty ? 2 : 0))
   }
 })
+
+it('a config already streaming keeps its nested values across a later edit', async () => {
+  const store = new ConfigStore(dir)
+  const entry = { label: 'Before', cwd: '/work', folderName: 'work', conversationId: 'one', model: '', lastActivity: '' }
+  const open = fs.promises.open
+  let changed = false
+  vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+    const handle = await open(...args)
+    if (args[1] === 'wx') {
+      const write = handle.writeFile.bind(handle)
+      handle.writeFile = async data => {
+        const stream = data as AsyncIterable<string>
+        await write((async function* () {
+          for await (const chunk of stream) {
+            yield chunk
+            entry.label = 'After'
+            changed = true
+          }
+        })())
+      }
+    }
+    return handle
+  })
+  store.addSavedSession(entry)
+  store.addSavedSession({ ...entry, conversationId: 'two', label: 'x'.repeat(200000) })
+  await flushStateWrites()
+  expect(changed).toBe(true)
+  expect(new ConfigStore(dir).getSavedSessions()[1]?.label).toBe('Before')
+})

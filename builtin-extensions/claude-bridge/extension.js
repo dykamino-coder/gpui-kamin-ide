@@ -164,19 +164,16 @@ function* pieces(value2, indent, prefix = "") {
     yield array ? "]" : "}";
   }
 }
-async function* jsonChunks(value2, pretty = false, limit = Infinity) {
-  let chunk = "", count = 0, bytes = 0;
+async function* jsonChunks(value2, pretty = false) {
+  let chunk = "", count = 0;
   for (const piece of pieces(value2, pretty ? "  " : "")) {
     chunk += piece;
     if (chunk.length < 65536 && ++count < 4096) continue;
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > limit) throw new Error("Workspace submission state limit reached");
     yield chunk;
     chunk = "";
     count = 0;
     await (0, import_promises2.setImmediate)();
   }
-  if (bytes + Buffer.byteLength(chunk) > limit) throw new Error("Workspace submission state limit reached");
   if (chunk) yield chunk;
 }
 var import_promises, import_node_path, import_node_crypto, import_promises2, queues, active;
@@ -1562,8 +1559,12 @@ function readJsonFile(file) {
     throw new UnreadableStateError(file, new Error("it is not valid JSON"), true);
   }
 }
-function keepUnreadable(file) {
+function keepUnreadable(file, asyncMove = false) {
   const target = `${file}.unreadable-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}`;
+  if (asyncMove) return import_fs2.default.promises.rename(file, target).catch((error) => {
+    if (error.code !== "ENOENT")
+      throw new Error("the unreadable file could not be moved aside");
+  });
   try {
     import_fs2.default.renameSync(file, target);
     return target;
@@ -1645,6 +1646,11 @@ var init_human_window = __esm({
 });
 
 // ../packages/host/main/settings-file.ts
+function copyJson(value2) {
+  if (Array.isArray(value2)) return value2.map(copyJson);
+  if (!value2 || typeof value2 !== "object") return value2;
+  return Object.fromEntries(Object.entries(value2).map(([key2, item2]) => [key2, copyJson(item2)]));
+}
 async function tell(text8) {
   const { humanWindow: humanWindow2 } = await Promise.resolve().then(() => (init_human_window(), human_window_exports));
   await humanWindow2.showWarningMessage(text8);
@@ -1719,16 +1725,10 @@ var init_settings_file = __esm({
       commit(snapshot2, publish2, group, delayMs = 0) {
         return enqueueState(this.file, async () => {
           if (this.inTheWay) {
-            const aside = this.file + ".unreadable-" + (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
-            try {
-              await import_fs3.default.promises.rename(this.file, aside);
-            } catch (error) {
-              if (error.code !== "ENOENT")
-                throw new Error("the unreadable file could not be moved aside");
-            }
+            await keepUnreadable(this.file, true);
             this.inTheWay = false;
           }
-          await replaceFile(this.file, jsonChunks(snapshot2(), true));
+          await replaceFile(this.file, jsonChunks(copyJson(snapshot2()), true));
           publish2?.();
         }, group, delayMs);
       }
@@ -80641,10 +80641,15 @@ function activate(context3) {
   ipcMain.handle(menuChannel, (_event, tabId, action) => sessionsBridge.runSessionMenu(tabId, action));
   const clipboardChannel = "read-clipboard-files";
   ipcMain.handle(clipboardChannel, async () => await kWindow?.readClipboardFiles?.() ?? []);
-  context3.subscriptions.push({ dispose: () => {
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
     sessionsBridge.dispose();
     host.dispose();
-  } });
+  };
+  stopHost = dispose;
+  context3.subscriptions.push({ dispose });
   context3.subscriptions.push(installEditorContext(host));
   context3.subscriptions.push(installMcpStatusBar(host.getMcpManager()));
   const viewLifetimes = new ViewLifetimes();
@@ -80731,9 +80736,12 @@ function activate(context3) {
     vscode9.commands.registerCommand("claude-bridge.setPermissionMode", (mode, expectedTabId) => typeof mode === "string" && host.cmdSetPermissionMode(mode, expectedTabId))
   );
 }
+var stopHost;
 async function deactivate() {
+  stopHost?.();
+  stopHost = void 0;
   disposeShellTools();
-  await flushStateWrites();
+  await flushStateWrites(1200);
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {

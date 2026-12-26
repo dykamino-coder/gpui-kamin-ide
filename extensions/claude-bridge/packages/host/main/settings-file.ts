@@ -8,6 +8,14 @@ import fs from 'fs'
 import path from 'path'
 import { keepUnreadable, readJsonFile, UnreadableStateError, writeFileDurably } from './durable-file'
 
+// Own every mutable record across serializer yields. Large strings are
+// immutable and can be shared without a structured clone of their bytes.
+function copyJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyJson)
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyJson(item)]))
+}
+
 async function tell(text: string): Promise<void> {
   const { humanWindow } = await import('../human-window')
   await humanWindow.showWarningMessage(text)
@@ -74,15 +82,10 @@ export class SettingsFile {
   commit(snapshot: () => unknown, publish?: () => void, group?: unknown, delayMs = 0): Promise<void> {
     return enqueueState(this.file, async () => {
       if (this.inTheWay) {
-        const aside = this.file + '.unreadable-' + new Date().toISOString().replace(/[:.]/g, '-')
-        try { await fs.promises.rename(this.file, aside) }
-        catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-            throw new Error('the unreadable file could not be moved aside')
-        }
+        await keepUnreadable(this.file, true)
         this.inTheWay = false
       }
-      await replaceFile(this.file, jsonChunks(snapshot(), true))
+      await replaceFile(this.file, jsonChunks(copyJson(snapshot()), true))
       publish?.()
     }, group, delayMs)
   }

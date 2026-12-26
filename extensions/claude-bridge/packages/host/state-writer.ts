@@ -129,18 +129,15 @@ function* pieces(value: unknown, indent: string, prefix = ''): Generator<string>
   }
 }
 
-export async function* jsonChunks(value: unknown, pretty = false, limit = Infinity): AsyncGenerator<string> {
-  let chunk = '', count = 0, bytes = 0
+export async function* jsonChunks(value: unknown, pretty = false): AsyncGenerator<string> {
+  let chunk = '', count = 0
   for (const piece of pieces(value, pretty ? '  ' : '')) {
     chunk += piece
     if (chunk.length < 65536 && ++count < 4096) continue
-    bytes += Buffer.byteLength(chunk)
-    if (bytes > limit) throw new Error('Workspace submission state limit reached')
     yield chunk
     chunk = ''
     count = 0
     await yieldTurn()
   }
-  if (bytes + Buffer.byteLength(chunk) > limit) throw new Error('Workspace submission state limit reached')
   if (chunk) yield chunk
 }
