@@ -139,7 +139,7 @@ fn paint_server_tokens() {
     }
 }
 
-fn pixels(svg: &str) -> Vec<u8> {
+pub(super) fn pixels(svg: &str) -> Vec<u8> {
     let tree = resvg::usvg::Tree::from_str(svg, &Default::default()).unwrap();
     let mut pix = resvg::tiny_skia::Pixmap::new(20, 20).unwrap();
     resvg::render(&tree, Default::default(), &mut pix.as_mut());

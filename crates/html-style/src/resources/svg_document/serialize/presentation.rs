@@ -27,6 +27,12 @@ pub(in crate::resources::svg_document) fn export_presented(
         .iter()
         .filter_map(|p| {
             let value = (p.computed)(e, cx.color).or_else(|| {
+                // Native inheritance already carries the resolved paint until
+                // a color declaration changes its used value.
+                let own = e.style.cascaded();
+                if own.inh.ui.color.is_none() && own.reset_cascade.color_function.is_none() {
+                    return None;
+                }
                 let paint = match p.name {
                     "fill" => cx.fill?,
                     "stroke" => cx.stroke?,

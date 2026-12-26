@@ -22,6 +22,7 @@ mod explicit;
 mod fonts;
 mod longhands;
 mod sizes;
+pub(crate) use sizes::inherited_color;
 mod text;
 mod zoom;
 pub(in crate::style::cascade) use text::{decor_family, resolve_decor_len};

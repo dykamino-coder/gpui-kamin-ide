@@ -33,8 +33,8 @@ use crate::resources::svg_document::size::size_of;
 pub(super) struct SerializeCx<'a> {
     fill: Option<&'a SvgPaint>,
     stroke: Option<&'a SvgPaint>,
-    new_id: Option<&'a str>,
-    depth: u8,
+    new_id: Option<usize>,
+    copy: bool,
     pub(super) view_box: (f32, f32),
     pub(super) in_clip: bool,
     /// `currentcolor` of the element written.
@@ -47,7 +47,7 @@ impl Default for SerializeCx<'_> {
             fill: None,
             stroke: None,
             new_id: None,
-            depth: 0,
+            copy: false,
             view_box: DEFAULT_REPLACED_SIZE_PX,
             in_clip: false,
             color: Color::BLACK,
@@ -84,22 +84,31 @@ pub fn write_element(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
 pub fn write_in(e: &Element, out: &mut String, ids: &super::ClipIds, vcx: ValueCx<'_>) {
     let mut doc = Instances::new(e);
     write_with(e, out, ids, SerializeCx::default(), &mut doc, vcx);
+    doc.finish(out, ids, vcx);
 }
 
-fn write_with(
-    e: &Element,
+pub(super) fn write_children(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
+    let ids = super::ClipIds::for_document(e);
+    let mut doc = Instances::new(e);
+    let cx = SerializeCx::default().descend(e);
+    for child in &e.children {
+        if let Node::Element(el) = child {
+            write_with(el, out, &ids, cx, &mut doc, vcx);
+        }
+    }
+    doc.finish(out, &ids, vcx);
+}
+
+fn write_with<'a>(
+    e: &'a Element,
     out: &mut String,
     ids: &super::ClipIds,
-    cx: SerializeCx,
-    doc: &mut Instances,
+    cx: SerializeCx<'a>,
+    doc: &mut Instances<'a>,
     vcx: ValueCx<'_>,
 ) {
-    if !cx.admit(doc) {
-        return;
-    }
-    let style = e.style.used();
-    let mut child_cx = cx.descend(&style);
-    let href = child_cx.instance(e, out, ids, doc, vcx);
+    let mut child_cx = cx.descend(e);
+    let href = doc.reference(e, child_cx, ids);
     crate::work::add!(SvgSerializeNodes, 1);
     // Синтезированный `<clipPath>` пишется ПЕРЕД элементом (см. `synth_clip`).
     let clip_id = synth_clip(e, out, ids, cx, vcx);
@@ -118,7 +127,8 @@ fn write_with(
         &clip_id,
         attr_bad,
         exported.as_deref(),
-        cx,
+        cx.copy,
+        cx.new_id.map(|n| ids.instance(n)),
         href.as_deref(),
     );
     geometry::write_geometry(e, out);
@@ -154,6 +164,9 @@ fn write_with(
             Node::Text(t) => escape_text(t, out),
             Node::Element(el) => write_with(el, out, ids, child_cx, doc, vcx),
         }
+    }
+    if e.tag == "svg" && std::ptr::eq(doc.root, e) {
+        doc.finish(out, ids, vcx);
     }
     out.push_str("</");
     out.push_str(&e.tag);
@@ -225,5 +238,7 @@ pub(super) fn svg_box_style(c: &crate::style::computed::Computed) -> (Option<u8>
 mod color_tests;
 #[cfg(test)]
 mod context_tests;
+#[cfg(test)]
+mod instance_tests;
 #[cfg(test)]
 mod presentation_tests;

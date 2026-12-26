@@ -92,7 +92,12 @@ fn server_url(v: &str) -> Option<(String, &str)> {
     let (target, tail) = if let Some(quote @ ('\'' | '"')) = body.chars().next() {
         let raw = &body[1..];
         let end = scan_string(raw, quote).ok()?;
-        (raw[..end].strip_suffix(quote)?, &raw[end..])
+        let target = crate::css_syntax::decode_string(raw[..end].strip_suffix(quote)?);
+        let mut tail = raw[end..].trim_start();
+        while let Some(comment) = tail.strip_prefix("/*") {
+            tail = comment.split_once("*/")?.1.trim_start();
+        }
+        return Some((target, tail.strip_prefix(')')?));
     } else {
         let mut i = 0;
         while i < body.len() {
@@ -120,10 +125,25 @@ fn server_url(v: &str) -> Option<(String, &str)> {
 }
 
 fn serialize_url(target: &str) -> String {
-    if target
-        .contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '"' | '\'' | '\\' | ';'))
-    {
-        let escaped = target.replace('\\', "\\\\").replace('"', "\\\"");
+    if target.contains(|c: char| {
+        c.is_control()
+            || matches!(c, '\u{fffe}' | '\u{ffff}')
+            || c.is_whitespace()
+            || matches!(c, '(' | ')' | '"' | '\'' | '\\' | ';')
+    }) {
+        let mut escaped = String::new();
+        for c in target.chars() {
+            match c {
+                '"' | '\\' => {
+                    escaped.push('\\');
+                    escaped.push(c);
+                }
+                c if c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}') => {
+                    escaped.push_str(&format!("\\{:x} ", c as u32))
+                }
+                _ => escaped.push(c),
+            }
+        }
         format!("url(\"{escaped}\")")
     } else {
         format!("url({target})")

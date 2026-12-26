@@ -85,7 +85,7 @@ pub fn serialize_viewport(
         color: style.current_color(),
         ..Default::default()
     }
-    .descend(&style);
+    .descend(e);
     let exported = super::export_presented(e, cx);
     for (k, v) in &e.attrs {
         if k == "width" || k == "height" || super::is_presented(k) {
@@ -135,6 +135,7 @@ pub fn serialize_viewport(
             Node::Element(el) => write_with(el, &mut out, &ids, cx, &mut doc, vcx),
         }
     }
+    doc.finish(&mut out, &ids, vcx);
     out.push_str("</svg>");
     out
 }

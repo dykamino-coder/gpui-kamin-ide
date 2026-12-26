@@ -53,41 +53,7 @@ pub(in crate::style::computed) fn collapse_segment_breaks(text: &str) -> String 
     out
 }
 
-pub(in crate::style::computed) fn unescape_content(text: &str) -> String {
-    if !text.contains('\\') {
-        return text.to_string();
-    }
-    // Экранированный перевод строки внутри строки CSS — ПРОДОЛЖЕНИЕ, а не
-    // знак: CSS 2.1 §4.1.3 «the newline itself has to be escaped with a
-    // backslash (\). The newline is subsequently removed from the string»
-    // (css-syntax-3 §4.3.5: newline после `\` потребляется). `css::unescape`
-    // общий с именами и оставлял `\n`; в `white-space: pre` он становился
-    // жёстким разрывом, и кошка `content-173` рвалась лишними строками.
-    // Остальные экранирования уходят в `unescape` как есть; `\` в конце
-    // строки (EOF) пропадает.
-    let mut joined = String::with_capacity(text.len());
-    let mut it = text.chars().peekable();
-    while let Some(ch) = it.next() {
-        if ch != '\\' {
-            joined.push(ch);
-            continue;
-        }
-        match it.next() {
-            Some('\n') | Some('\u{c}') => {}
-            Some('\r') => {
-                if it.peek() == Some(&'\n') {
-                    it.next();
-                }
-            }
-            Some(c) => {
-                joined.push('\\');
-                joined.push(c);
-            }
-            None => {}
-        }
-    }
-    crate::style::css::unescape(&joined)
-}
+pub(in crate::style::computed) use crate::css_syntax::decode_string as unescape_content;
 
 /// Кавычка вокруг имени шрифта: `font-family: "Segoe UI", sans-serif`.
 pub(in crate::style::computed) fn is_quote(c: char) -> bool {

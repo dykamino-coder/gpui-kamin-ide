@@ -43,7 +43,11 @@ pub(crate) struct Presented {
 pub(crate) const PRESENTED: [Presented; 4] = [
     Presented {
         name: "color",
-        computed: |e, _| e.style.used().inh.ui.color.map(rgba),
+        computed: |e, current| {
+            let own = e.style.cascaded();
+            (own.inh.ui.color.is_some() || own.reset_cascade.color_function.is_some())
+                .then(|| rgba(current))
+        },
     },
     Presented {
         name: "fill",
