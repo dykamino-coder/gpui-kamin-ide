@@ -96,7 +96,7 @@ fn a_new_width_names_the_viewport_and_counts_the_layout(cx: &mut TestAppContext)
 fn a_draw_laid_out_again_names_the_input_gpui_saw_change(cx: &mut TestAppContext) {
     let (_one, _reader) = crate::why::test_reader();
     let page = "<!doctype html><style>.c{container-type:inline-size;width:50%}\
-        @container (min-width:150px){p{font-size:30px}}</style><div class=c><p>text</p></div>";
+        p{font-size:10cqw}</style><div class=c><p>text</p></div>";
     take_rebuilds();
     let (_view, cx) = open_document(cx, Document::builder(page, "").build().unwrap());
     frame(cx);
