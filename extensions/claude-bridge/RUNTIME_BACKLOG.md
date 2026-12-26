@@ -7,6 +7,7 @@ Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dy
 - Closed by this release: the rest of [INC-2026-0229](runtime-issues/INC-2026-0229.md).
 - New: [INC-2026-0230](runtime-issues/INC-2026-0230.md), a short loss of the connection loses the reader's place. The fix is in [#2325](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2325), together with "No messages yet" at the first opening of a disconnected chat.
 - New: [INC-2026-0231](runtime-issues/INC-2026-0231.md), after `/branch` the original chat opens as its branch.
+- New: [INC-2026-0232](runtime-issues/INC-2026-0232.md), Transcript repair and recovery can lose confirmed messages.
 - New: [INC-2026-0234](runtime-issues/INC-2026-0234.md), Draft recovery, ownership and unintended sends.
 - Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
 - Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
