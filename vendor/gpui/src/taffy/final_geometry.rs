@@ -157,8 +157,9 @@ impl TaffyLayoutEngine {
         loop {
             self.taffy.computed_layout_output(node.into()).ok()??;
             let layout = self.taffy.unrounded_layout(node.into());
-            normal.x += Pixels(layout.location.x - layout.relative_offset.x);
-            normal.y += Pixels(layout.location.y - layout.relative_offset.y);
+            let [x, y] = self.place_in_parent(node, layout);
+            normal.x += Pixels(x - layout.relative_offset.x);
+            normal.y += Pixels(y - layout.relative_offset.y);
             relative.x += Pixels(layout.relative_offset.x);
             relative.y += Pixels(layout.relative_offset.y);
             match self.taffy.parent(node.into()) {
