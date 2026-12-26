@@ -7,7 +7,7 @@ import { HookEventSupport } from './HookEventSupport'
 import { eventDescription, matchDescription } from './hook-display'
 import { EventChip, TypeChip, HostChip, SourceChip, resolveDisplayHost } from './HookChips'
 
-export interface FlatHookHandler {
+export interface FlatHookHandler extends Record<string, unknown> {
   type: string
   command?: string
   args?: string[]
