@@ -80152,12 +80152,11 @@ var SessionsBridge = class {
   /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
    *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
-    const tm = this.host.getTabManager();
-    const activeTab2 = tm.getActiveTabId();
-    if (!activeTab2) return;
-    const kid = this.pairs.sessions.get(activeTab2);
-    if (!kid) return;
-    this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
+    const unset = !this.host.getConfigStore().get().token && kaminide8.sessions.active;
+    if (unset) return this.displayGap.changed(unset.id, true);
+    const activeTab2 = this.host.getTabManager().getActiveTabId();
+    const kid = activeTab2 && this.pairs.sessions.get(activeTab2);
+    if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
   displayGap = new DisplayGap((kid, showing) => {
     void kaminide8.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });
