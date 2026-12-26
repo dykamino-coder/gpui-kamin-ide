@@ -1,4 +1,4 @@
-// Временная работа принадлежит конкретному PTY и снимается при его замене/выходе.
+// Temporary work belongs to one PTY and ends when that is replaced or exits.
 import type { IPty } from 'node-pty'
 import type { PtySession } from '../types/pty'
 
@@ -26,7 +26,7 @@ export function disposePtyWork(pty: IPty): void {
   owned.kinds.clear()
 }
 
-/** Возвращает снятие регистрации; замена того же вида сначала завершает прежнюю работу. */
+/** Returns what ends the registration; new work of the same kind first ends the one before. */
 export function registerPtyWork(session: PtySession, kind: string, stop: () => void): () => void {
   const pty = session.pty
   work.get(pty)?.kinds.get(kind)?.()
@@ -34,7 +34,7 @@ export function registerPtyWork(session: PtySession, kind: string, stop: () => v
   if (!owned) {
     owned = { kinds: new Map() }
     work.set(pty, owned)
-    // Одна подписка на выход обслуживает всю временную работу этого PTY.
+    // One subscription to the exit serves all temporary work of this PTY.
     owned.exit = pty.onExit?.(() => disposePtyWork(pty))
   }
   const bucket = owned
