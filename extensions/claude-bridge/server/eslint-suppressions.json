@@ -779,16 +779,6 @@
       "count": 1
     }
   },
-  "src/core/sync/configuration-delta.test.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/core/sync/configuration-verdicts.test.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/sync/skills-reload-telemetry.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
