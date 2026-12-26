@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
+import { setStoreReporter } from "../store-recovery.js"
 import { initAppPrefs, getAppPrefs, setAppPrefs } from "./app-prefs.js"
 import * as fileIndex from "./file-index.js"
 import * as iconTheme from "./icon-theme.js"
@@ -90,7 +91,8 @@ function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknow
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
-  initAppPrefs(opts.dataDir)
+  setStoreReporter(broadcast)
+  initAppPrefs(opts.dataDir, broadcast)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
   watcher.addEventSink((_events, index) => {
     // One rebuild per batch — a `rm -rf`-sized flood of unlink events used to
@@ -131,14 +133,29 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // Sessions/Projects (Phase 2). Switching the active session re-roots the tree
   // to its project folder via the chokepoint above.
   sessions.initSessions(opts.dataDir, broadcast)
-  sessions.onActiveSessionChange(() => { applyWorkspaceFolder(sessions.getActiveProjectFolder()) })
+  workspace.onWorkspaceRecovery(() => {
+    const active = sessions.sessionsAvailable() ? sessions.getActiveProjectFolder() : null
+    if (opts.openFolderPath || active) applyWorkspaceFolder(opts.openFolderPath ?? active)
+    else {
+      const { path } = workspace.restoreWorkspace(opts.legacyWorkspacePath)
+      broadcast("kamin:workspace:changed", path)
+      void onWorkspaceChanged(path)
+    }
+  })
+  let awaitingInitial = !sessions.sessionsAvailable()
+  sessions.onActiveSessionChange(() => {
+    const folder = sessions.getActiveProjectFolder()
+    const restore = !awaitingInitial || (!opts.openFolderPath && folder)
+    awaitingInitial = false
+    if (restore && workspace.workspaceAvailable()) applyWorkspaceFolder(folder)
+  })
   // Boot: if a session was active last run, follow its project folder — UNLESS
   // this launch carried an explicit folder (Explorer "Open with KaminIDE").
   // That explicit intent, already applied by initWorkspace above, must win over
   // the restored session, otherwise right-clicking a folder would still open
   // whatever was open last time.
   const explicitOpen = !!(opts.openFolderPath && initial.path)
-  const activeFolder = sessions.getActiveProjectFolder()
+  const activeFolder = sessions.sessionsAvailable() && workspace.workspaceAvailable() && sessions.getActiveProjectFolder()
   if (activeFolder && !explicitOpen) applyWorkspaceFolder(activeFolder)
 
   const methods = new Map<string, Handler>()
