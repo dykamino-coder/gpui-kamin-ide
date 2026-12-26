@@ -1,5 +1,5 @@
-// HTTP-only OAuth 2.0 (PKCE) field group extracted from AddServerForm.tsx
-// (Sprint 5 / Stage E1). When enabled the form save handler triggers
+// OAuth 2.0 (PKCE) fields of the connector form, for HTTP connectors only.
+// When enabled the form save handler triggers
 // `oauthConnectMcpServer` immediately after persisting the config.
 
 import type { JSX } from 'preact'

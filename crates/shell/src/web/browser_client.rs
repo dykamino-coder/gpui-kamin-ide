@@ -159,18 +159,16 @@ cef::wrap_request_handler! {
         /// пока её не перезагрузить — иначе панель просто застывает.
         fn on_render_process_terminated(
             &self,
-            browser: Option<&mut Browser>,
+            _browser: Option<&mut Browser>,
             status: TerminationStatus,
             error_code: ::std::os::raw::c_int,
-            error_string: Option<&CefString>,
+            _error_string: Option<&CefString>,
         ) {
-            // Не пишем error_string: Chromium может вернуть URL/путь. Для
+            // Не пишем _error_string: Chromium может вернуть URL/путь. Для
             // incident trail достаточно allowlisted status + opaque view ref.
-            let _ = error_string;
             let status = format!("{:?}", *status.as_ref());
             kamin_crash::note_renderer_termination(&self.id, &status, error_code);
             super::diag::renderer_died();
-            let _ = browser;
             super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::RendererExit);
             super::repaint_requested();
         }

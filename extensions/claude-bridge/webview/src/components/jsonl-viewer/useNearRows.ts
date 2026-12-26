@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
+import { NEAR_ATTR } from './scroll-anchor'
 
 /** How far from the view a row gets its real layout, on each side. */
 export const NEAR_MARGIN = '200% 0px'
@@ -19,7 +20,7 @@ export function useNearRows(container: { current: HTMLElement | null }, rowClass
       for (const { isIntersecting, target } of events) {
         if (!isIntersecting) continue
         observer.unobserve(target)
-        ;(target as HTMLElement).dataset.near = ''
+        target.setAttribute(NEAR_ATTR, '')
       }
     }, { root: host, rootMargin: NEAR_MARGIN }))
     for (const row of container.current!.getElementsByClassName(rowClass)) {

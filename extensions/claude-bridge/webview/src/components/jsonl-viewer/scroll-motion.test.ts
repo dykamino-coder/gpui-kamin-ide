@@ -104,6 +104,34 @@ it('goes on following when the input scrolled something else', () => {
   expect(el.scrollTop).toBe(end())
 })
 
+it('reaches the end in the frame that moved it, asked before the paint', () => {
+  el.scrollHeight += 600
+  motion.follow(false) // the observer of the DOM asked for the next frame first
+  motion.land(false)
+  expect(el.scrollTop).toBe(end())
+  expect(frames).toHaveLength(0)
+  // Text that goes on: no easing, and no frame behind.
+  el.scrollHeight += 25
+  motion.land(false)
+  expect(el.scrollTop).toBe(end())
+})
+
+it('still eases one line of a chat at rest, and leaves the panel to the reader, asked before the paint', () => {
+  el.scrollHeight += 25
+  motion.land(false)
+  expect(el.scrollTop).toBe(1500)
+  runFrame()
+  motion.land(false)
+  expect(el.scrollTop).toBeLessThan(end())
+  run(80)
+  expect(el.scrollTop).toBe(end())
+  tops.length = 0
+  motion.yieldToReader()
+  el.scrollHeight += 600
+  motion.land(false)
+  expect(tops).toEqual([])
+})
+
 it('switches the browser anchoring off only while pinned', () => {
   ownScroll(el, true)
   expect(el.style.overflowAnchor).toBe('none')

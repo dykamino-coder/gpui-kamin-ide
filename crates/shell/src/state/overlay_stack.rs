@@ -64,11 +64,10 @@ impl RootView {
         // Каждый оверлей слоя закрывает страницу под собой (`ui::overlay_cover`).
         let mut layer = crate::ui::overlay_cover::OverlayLayer::new(root);
 
-        layer = crate::overlay::layers::passive::add_passive(layer, self, p, &tx, vw, vh, window);
-        layer = crate::overlay::layers::search::add_search(layer, self, p, &tx, vw, vh, window, cx);
-        layer = crate::overlay::layers::menus_session::add_menus_session(
-            layer, self, p, &tx, vw, vh, window,
-        );
+        layer = crate::overlay::layers::passive::add_passive(layer, self, p, &tx, vw, vh);
+        layer = crate::overlay::layers::search::add_search(layer, self, p, &tx, vw, vh, cx);
+        layer =
+            crate::overlay::layers::menus_session::add_menus_session(layer, self, p, &tx, vw, vh);
         layer = crate::overlay::layers::menus_context::add_menus_context(
             layer, self, p, &tx, vw, vh, window,
         );

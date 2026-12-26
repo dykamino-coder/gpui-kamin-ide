@@ -7,7 +7,7 @@
 .ws-shell .ws-icon.selected { background:color-mix(in srgb,var(--accent-blue) 16%,transparent); color:var(--accent-blue); }
 .ws-topbar { height:42px; display:flex; align-items:center; gap:8px; padding-right:8px; flex-shrink:0; }
 .ws-logo { width:42px; flex-shrink:0; display:flex; align-items:center; justify-content:center; }
-.ws-command-search { display:flex; align-items:center; justify-content:center; gap:8px; height:26px; min-width:150px; width:240px; flex-shrink:1; border-radius:8px; background:color-mix(in srgb,var(--bg-surface) 60%,transparent) !important; border:1px solid color-mix(in srgb,var(--bg-overlay) 30%,transparent) !important; color:var(--text-muted) !important; font-size:var(--fs-sm) !important; }
+.ws-command-search { display:flex; align-items:center; justify-content:center; gap:8px; padding:0 0 0 8px !important; white-space:nowrap; height:26px; min-width:150px; width:240px; flex-shrink:1; border-radius:8px; background:color-mix(in srgb,var(--bg-surface) 60%,transparent) !important; border:1px solid var(--control-border) !important; color:var(--text-muted) !important; font-size:var(--fs-sm) !important; }
 .ws-command-search kbd { font:inherit; opacity:.6; margin-left:auto; margin-right:8px; }
 .ws-body { display:flex; flex:1; min-height:0; overflow:hidden; }
 .ws-rail { width:48px; flex-shrink:0; display:flex; align-items:center; flex-direction:column; gap:8px; padding:12px 0; position:relative; }

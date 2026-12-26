@@ -1,5 +1,4 @@
-// Copy-on-click monospace path chip extracted from SyncedDataPanel.tsx
-// (Sprint 5 / Stage E1). Used for the "Sync base" + "Token dir" rows.
+// Copy-on-click monospace path chip. Used for the "Sync base" + "Token dir" rows.
 
 import type { JSX } from 'preact'
 import { copyWithFeedback } from '../../../lib/clipboard'
@@ -16,7 +15,7 @@ export function SyncPathRow({ label, value }: { label: string; value: string }):
         type="button"
         onClick={copy}
         data-tooltip="Copy"
-        style="background:var(--bg-surface);border:1px solid var(--bg-overlay);color:var(--text-primary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer"
+        style="background:var(--bg-surface);border:1px solid var(--control-border);color:var(--text-primary);padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer"
       >
         <i class="fas fa-copy" />
       </button>

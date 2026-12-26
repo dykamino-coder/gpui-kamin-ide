@@ -4,7 +4,7 @@ interface AskUserOptionsProps {
   options: string[]
   requestId: string
   selectedIndex: number | null
-  /** multiSelect: чекбокс-семантика — onChange тогглит индекс. */
+  /** multiSelect: checkboxes, and onChange toggles the index. */
   multiSelect?: boolean
   pickedIndexes?: number[]
   onChange: (index: number) => void
@@ -17,8 +17,8 @@ export function AskUserOptions({ options, requestId, selectedIndex, multiSelect,
         <AskUserOption
           key={idx}
           label={opt}
-          // Радио-группировка браузера снимала бы прочие отметки — в
-          // multiSelect у каждой опции своё имя.
+          // The browser clears the other radio buttons of a group, so with
+          // multiSelect each option has a name of its own.
           name={multiSelect ? `ask-${requestId}-${idx}` : `ask-${requestId}`}
           value={idx}
           kind={multiSelect ? 'checkbox' : 'radio'}

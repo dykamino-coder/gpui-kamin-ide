@@ -1,6 +1,7 @@
 // Canonical tools/list schemas of the Bridge MCP catalog, in catalog order.
 // Pure data for CLI, server and client consumers; each domain is its own file.
 import { toolsForRoute } from './client-tools.js'
+import { EXTENSION_TOOLS } from './mcp-tools-extensions.js'
 import { FILE_TOOLS, NOTEBOOK_EDIT_TOOL } from './mcp-tools-files.js'
 import { LSP_TOOLS } from './mcp-tools-lsp.js'
 import { CHAT_TOOLS, PREVIEW_TOOLS, WEB_WORKTREE_TOOLS } from './mcp-tools-session.js'
@@ -18,6 +19,7 @@ export const MCP_TOOLS = [
   ...WEB_WORKTREE_TOOLS,
   ...CHAT_TOOLS,
   ...LSP_TOOLS,
+  ...EXTENSION_TOOLS,
 ]
 
 /** Names of every tool we advertise via tools/list. Derived from MCP_TOOLS so

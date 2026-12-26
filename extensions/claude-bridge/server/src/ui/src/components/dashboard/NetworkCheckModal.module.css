@@ -36,7 +36,7 @@
 .check,
 .requestError button {
   cursor: pointer;
-  border: 1px solid var(--border-secondary);
+  border: 1px solid var(--control-border);
   background: transparent;
   color: var(--text-primary);
   border-radius: var(--radius-md);
@@ -241,7 +241,7 @@
   min-width: 0;
   box-sizing: border-box;
   padding: 7px 10px;
-  border: 1px solid var(--border-secondary);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
   color: var(--text-primary);

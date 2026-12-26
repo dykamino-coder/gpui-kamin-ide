@@ -9,7 +9,7 @@ import { mcpProgress } from './mcp-progress'
 import type { JsonRpcRequest, ToolsCallRequest } from './mcp-request'
 import { sseResponse } from './mcp-sse-response'
 import { deliveredByteStream, type DeliveryFrame } from './mcp-tool-notify'
-import { McpCallInterrupted } from './session-mcp-call'
+import { McpCallInterrupted } from './mcp-call-interrupted'
 
 export interface McpRequestContext {
   c: Context

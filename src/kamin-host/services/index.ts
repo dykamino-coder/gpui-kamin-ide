@@ -1,25 +1,16 @@
-// Service registration for kamin-host — fills the shared method table
-// (served to BOTH the native shell's stdio RPC link and runtime WebSocket
-// clients) and orchestrates the workspace lifecycle (watch + index
+// Service registration for kamin-host — fills the method table of the shell's
+// WebSocket link and orchestrates the workspace lifecycle (watch + index
 // follow the open folder). Split from `kamin-host.ts` so the entry
 // stays a thin boot file.
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { discoverShells } from "../../../extensions/claude-bridge/packages/host/shells.js"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { initAppPrefs, getAppPrefs, setAppPrefs } from "./app-prefs.js"
-import * as config from "./config.js"
-import * as documents from "./documents.js"
-import * as editors from "./editors.js"
-import * as fsClipboard from "./file-clipboard.js"
 import * as fileIndex from "./file-index.js"
-import * as fsIo from "./file-io.js"
 import * as iconTheme from "./icon-theme.js"
-import * as ptySvc from "./pty.js"
 import * as search from "./search.js"
 import * as sessions from "./sessions.js"
-import * as storage from "./storage.js"
 import * as watcher from "./watcher.js"
 import * as workspace from "./workspace.js"
 
@@ -66,13 +57,6 @@ export interface ServiceBootOptions {
   openFolderPath?: string | null
   /** Fire-and-forget event toward the renderer (WS broadcast). */
   broadcast: (channel: string, payload: unknown) => void
-  /** Default true. When false (ext-host runs in a forked CHILD for crash
-   *  isolation) the parent does NOT init the services that only back extensions
-   *  — config, storage, documents, editors — nor register their renderer
-   *  methods; the child owns them and the renderer's doc/editor sync is
-   *  forwarded to it. Everything the renderer also needs (fs/index/pty/sessions/
-   *  workspace) stays here. */
-  ownExtHostServices?: boolean
 }
 
 // Delay the recursive scan, but stop watching the previous project immediately.
@@ -90,32 +74,14 @@ async function onWorkspaceChanged(path: string | null): Promise<void> {
 
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
-  const ownExtHostServices = opts.ownExtHostServices ?? true
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
   initAppPrefs(opts.dataDir)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
-  // Config (B2) + extension persistence (B9) only back the extension host, so
-  // they live with it: in-process by default, or in the forked child (which
-  // inits them itself) under crash isolation.
-  if (ownExtHostServices) {
-    config.initConfig(opts.dataDir)
-    storage.initStorage(opts.dataDir)
-  }
-
-  // Watcher feeds the index in-process (same tick, no RPC) and the
-  // renderer over the WS broadcast.
-  watcher.setIndexSink((batch) => {
+  watcher.addEventSink((batch) => {
     // One rebuild per batch — a `rm -rf`-sized flood of unlink events used to
     // trigger a full O(n) key rebuild PER event (O(n²)) and freeze the host.
     void fileIndex.applyFsEventBatch(batch)
   })
-  watcher.setRendererSink((batch) => { broadcast("kamin:fs:event", batch) })
-
-  ptySvc.initPtyEvents({
-    onData: (ptyId, data) => { broadcast("kamin:pty:data", { ptyId, data }) },
-    onExit: (ptyId, code, signal) => { broadcast("kamin:pty:exit", { ptyId, code, signal }) },
-  })
-
   // Prime watcher+index for a folder restored from disk, before the
   // renderer's first Ctrl+P.
   if (initial.path) void onWorkspaceChanged(initial.path)
@@ -123,7 +89,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // Single chokepoint for changing the open folder: persist + broadcast +
   // watch/index, no matter who triggered it (user picker, folder close, OR a
   // session switch below). The broadcast goes FIRST so the renderer's tree
-  // re-roots instantly — it lists each folder lazily via kamin:fs:listDir and
+  // re-roots instantly — the shell lists each folder itself and
   // never needs the file index. Building the index (which backs only Ctrl+P /
   // search / findFiles) is deferred to the background, so opening a session in
   // a huge folder doesn't freeze the UI behind a full tree walk.
@@ -167,23 +133,13 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // Bridge server URL to build the update endpoint; only the host knows the
   // data dir where the extension stored it.
   methods.set("kamin:bridge:serverUrl", () => readBridgeServerUrl(opts.dataDir))
-  // Native app preferences (background toasts, ConPTY, delete confirmation)
-  // — see app-prefs.ts.
+  // Native app preferences (background toasts, delete confirmation), see app-prefs.ts.
   methods.set("kamin:prefs:get", () => getAppPrefs())
-  methods.set("kamin:prefs:set", (patch) => {
-    const next = setAppPrefs(patch as Partial<ReturnType<typeof getAppPrefs>>)
-    broadcast("kamin:prefs:changed", next) // renderer re-reads (toast gate) live
-    return next
-  })
+  methods.set("kamin:prefs:set", (patch) => setAppPrefs(patch as Partial<ReturnType<typeof getAppPrefs>>))
   methods.set(HOST_WORKSPACE_SET, (path) => {
     applyWorkspaceFolder(path as string | null)
     return workspace.getWorkspaceFolder()
   })
-  methods.set("kamin:workspace:close", () => {
-    applyWorkspaceFolder(null)
-    return workspace.getWorkspaceFolder()
-  })
-
   // Sessions/Projects RPC.
   methods.set("kamin:sessions:list", () => sessions.listSessions())
   methods.set("kamin:sessions:newSessionInFolder", (folderPath) => sessions.newSessionInFolder(folderPath as string))
@@ -201,61 +157,20 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // Синхронный сброс JsonStore на диск: шелл зовёт на выходе — Job Object
   // убивает node раньше 200мс-дебаунса, и последний лейаут сессии терялся.
   methods.set("kamin:sessions:flush", () => JsonStore.flushAllSync())
-  methods.set("kamin:sessions:update", (id, patch) => sessions.updateSession(id as string, patch as { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }))
   // Legacy Electron Bridge cleanup: re-import saved sessions before the shell
   // deletes the old app's config (guarantees nothing is lost).
   methods.set("kamin:bridge:reimportSessions", () => sessions.reimportBridgeSessions())
 
-  methods.set("kamin:fs:listDir", (abs) => fsIo.listDir(abs as string))
-  methods.set("kamin:fs:readText", (abs) => fsIo.readText(abs as string))
-  methods.set("kamin:fs:writeText", (abs, content) => fsIo.writeText(abs as string, content as string))
-  methods.set("kamin:fs:mkdir", (abs) => fsIo.makeDir(abs as string))
-  methods.set("kamin:fs:delete", (abs) => fsIo.deletePath(abs as string))
-  methods.set("kamin:fs:trash", (abs) => fsIo.trashPath(abs as string))
-  methods.set("kamin:fs:restoreTrash", (abs) => fsIo.restoreFromTrash(abs as string))
-  methods.set("kamin:fs:openExternal", (abs) => fsIo.openExternal(abs as string))
-  methods.set("kamin:fs:openTerminal", (abs) => fsIo.openTerminalAt(abs as string))
-  methods.set("kamin:fs:move", (src, dst) => fsIo.movePath(src as string, dst as string))
-  methods.set("kamin:fs:copy", (src, dst) => fsIo.copyPath(src as string, dst as string, false))
-  methods.set("kamin:fs:exists", (abs) => fsIo.pathExists(abs as string))
-  methods.set("kamin:fs:clipboardWrite", (paths, cut) => fsClipboard.clipboardWriteFiles(paths as string[], cut as boolean))
-  methods.set("kamin:fs:clipboardRead", () => fsClipboard.clipboardReadFiles())
   methods.set("kamin:iconTheme:load", (jsonPath) => iconTheme.loadIconThemeDoc(jsonPath as string))
-  methods.set("kamin:iconTheme:icon", (abs) => iconTheme.readIconSvg(abs as string))
-
-  // Document + active-editor mirror sync (B5/B5b) — renderer's Monaco reports
-  // open editors. In-process only; under crash isolation these channels are
-  // forwarded to the child (which owns documents/editors) by host-main.
-  if (ownExtHostServices) {
-    methods.set("kamin:doc:open", (doc) => { documents.syncDocOpen(doc as documents.DocState) })
-    methods.set("kamin:doc:change", (uri, changes, version) => { documents.syncDocChange(uri as string, changes as documents.DocChange[], version as number) })
-    methods.set("kamin:doc:setLanguage", (uri, lang) => { documents.syncDocSetLanguage(uri as string, lang as string) })
-    methods.set("kamin:doc:close", (uri) => { documents.syncDocClose(uri as string); editors.dropEditor(uri as string) })
-    methods.set("kamin:doc:save", (uri) => { documents.syncDocSave(uri as string) })
-    methods.set("kamin:editor:active", (uri) => { editors.setActiveEditor(uri as string | null) })
-    methods.set("kamin:editor:selections", (uri, sels) => { editors.setEditorSelections(uri as string, sels as editors.HostSelection[]) })
-  }
 
   methods.set("kamin:index:findFile", (q) => search.findFile(q as string))
   methods.set("kamin:index:findInFiles", async (q) => await search.findInFiles(q as string))
 
-  methods.set("kamin:shells:list", () => discoverShells())
-
-  methods.set("kamin:pty:create", (opts2) => {
-    const o = opts2 as ptySvc.PtyCreateOpts
-    return ptySvc.createSession({ ...o, cwd: o.cwd ?? workspace.getWorkspaceFolder().path })
-  })
-  methods.set("kamin:pty:write", (ptyId, data) => { ptySvc.writeToSession(ptyId as string, data as string) })
-  methods.set("kamin:pty:resize", (ptyId, cols, rows) => { ptySvc.resizeSession(ptyId as string, cols as number, rows as number) })
-  methods.set("kamin:pty:dispose", (ptyId) => { ptySvc.disposeSession(ptyId as string) })
-
   return methods
 }
 
-/** App-quit path — graceful teardown of every live PTY. */
+/** App-quit path. */
 export function disposeServices(): void {
-  // The shell may close the job before the PTY grace timer reaches process.exit.
   JsonStore.flushAllSync()
-  ptySvc.disposeAllSessions()
   watcher.stopWorkspaceWatch()
 }

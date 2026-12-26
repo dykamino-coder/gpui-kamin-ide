@@ -58,7 +58,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
   useEffect(() => {
     bridge
       .getConfig()
-      .then((cfg: any) => {
+      .then((cfg) => {
         if (cfg.whisperUrl) voiceHandlers.setVisible(true)
       })
       .catch(() => {})

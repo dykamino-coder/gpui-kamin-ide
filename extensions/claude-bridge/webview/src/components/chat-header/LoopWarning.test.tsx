@@ -3,6 +3,7 @@ import type { VNode } from 'preact'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { activeWidgets, showQuestion } from '../../signals/widgets'
 import { LiveLoopWarning, LoopWarning } from './LoopWarning'
+import { askCard } from '../../signals/question-cards.test-support'
 
 const fixture = vi.hoisted(() => ({
   states: [] as unknown[],
@@ -161,12 +162,12 @@ it.each(['replay', 'archived', 'segment', 'waiting', 'widget', 'disconnected', '
     if (state === 'archived') fixture.archived = true
     if (state === 'segment') fixture.segments.set('tab', 'old')
     if (state === 'waiting') fixture.waiting.set('tab', true)
-    if (state === 'widget') showQuestion('tab', 'askUser', 'choice', { tabId: 'tab' })
+    if (state === 'widget') showQuestion('tab', 'askUser', 'choice', askCard('tab', 'choice'))
     expect(render({ connected: state !== 'disconnected', working: state !== 'idle' })).toBeNull()
     expect(interrupt).not.toHaveBeenCalled()
   },
 )
 it('keeps other tabs permission prompts from hiding the current tab signal', () => {
-  showQuestion('other', 'askUser', 'choice', { tabId: 'other' })
+  showQuestion('other', 'askUser', 'choice', askCard('other', 'choice'))
   expect(render()).not.toBeNull()
 })

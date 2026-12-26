@@ -17,7 +17,7 @@
 
 .input {
   background: var(--bg-surface);
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--control-border);
   color: var(--text-primary);
   padding: 6px 10px;
   border-radius: var(--radius-xs);
@@ -33,7 +33,7 @@
 
 .textarea {
   background: var(--bg-surface);
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--control-border);
   color: var(--text-primary);
   padding: 6px 10px;
   border-radius: var(--radius-xs);
@@ -42,7 +42,6 @@
   font-size: var(--fs-sm);
   outline: none;
   resize: vertical;
-  font-family: inherit;
 }
 
 .textarea:focus {

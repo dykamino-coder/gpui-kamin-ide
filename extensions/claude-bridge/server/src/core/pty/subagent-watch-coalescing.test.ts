@@ -8,7 +8,7 @@ it('coalesces changes received during a read and does not restart after stop', a
   let release!: (value: Stats) => void
   const stat = vi.spyOn(fsp, 'stat').mockResolvedValue(empty)
   stat.mockImplementationOnce(() => new Promise<Stats>((resolve) => (release = resolve)))
-  const watcher = new SubagentJsonlWatcher('agent', '/unused/transcript.jsonl', () => true)
+  const watcher = new SubagentJsonlWatcher('/unused/transcript.jsonl', () => true)
   const reader = watcher as unknown as { checkForNew(): Promise<void> }
   try {
     const reading = reader.checkForNew()

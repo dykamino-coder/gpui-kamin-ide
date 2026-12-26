@@ -6,8 +6,9 @@ import { pluginSource, presentPluginDir, resolvePluginSource } from './source'
 
 export interface PluginFiles { source: string; revision?: string }
 
-export async function declaredFiles(name: string, marketplace: string, { download = true } = {}): Promise<PluginFiles> {
-  const catalog = new PluginCatalog()
+export async function declaredFiles(
+  name: string, marketplace: string, { download = true, catalog = new PluginCatalog() }: { download?: boolean; catalog?: PluginCatalog } = {},
+): Promise<PluginFiles> {
   const root = catalog.root(marketplace)
   if (!root) throw new Error('Marketplace not found')
   const entry = catalog.listed(name, marketplace)

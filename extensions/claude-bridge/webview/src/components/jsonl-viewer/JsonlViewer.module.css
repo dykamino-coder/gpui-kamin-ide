@@ -9,8 +9,8 @@
   min-height: 0;
 }
 
-/* Записи и хвост занимают естественную высоту; пустая заглушка получает
-   остаток вместо height:100% поверх padding и хвостового отступа. */
+/* Records and the tail take their natural height; the empty placeholder gets
+   the rest, not height:100% on top of the padding and the space at the end. */
 .container > * {
   flex-shrink: 0;
 }

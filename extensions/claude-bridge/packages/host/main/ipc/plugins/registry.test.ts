@@ -2,7 +2,8 @@ import { beforeEach, afterEach, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { installPluginCache } from '../../plugins/operations'
+import { installPluginCache, updatePlugin } from '../../plugins/operations'
+import { refreshMarketplaceOnce } from '../../marketplace/refresh'
 import { registerInstallHandlers } from './handlers-install'
 import { registerSourceHandlers } from './handlers-source'
 import { pluginManifestObject } from '../../plugins/manifest-file'
@@ -59,8 +60,8 @@ afterEach(() => {
 })
 
 it('repairs once on an unchanged pull and keeps the last good revision when dependencies fail', async () => {
-  const reload = vi.fn(async () => {})
-  registerSourceHandlers(reload)
+  const published = vi.fn(async () => {})
+  registerSourceHandlers()
   const market = path.join(home, 'market')
   const dir = path.join(home, '.kbridge/plugins/sources/local/sample')
   const manifest = path.join(dir, '.claude-plugin/plugin.json')
@@ -73,14 +74,15 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   })
   fs.mkdirSync(path.join(dir, '.git'))
   let revision = 'a'.repeat(40)
-  git.mockImplementation(async () => ({ stdout: revision }))
+  git.mockImplementation(async ([command]: string[]) => ({ stdout: command === 'pull' ? 'Already up to date.' : revision }))
   await call('install', 'sample', 'local', dir)
   revision = 'c'.repeat(40)
-  const update = () => call('refresh-plugin-source', 'sample', 'local')
+  put(path.join(dir, 'notes.json'), { from: revision })
+  const update = () => refreshMarketplaceOnce('local', published)
   expect(await update()).toMatchObject({ ok: true, changed: true })
   const repaired = read(installed)
   expect(await update()).toMatchObject({ ok: true, changed: false })
-  expect(reload).toHaveBeenCalledOnce()
+  expect(published).toHaveBeenCalledOnce()
   revision = 'b'.repeat(40)
   put(manifest, {
     name: 'sample',
@@ -89,7 +91,7 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   })
   expect(await update()).toMatchObject({ ok: false })
   expect(read(installed)).toEqual(repaired)
-  expect(reload).toHaveBeenCalledOnce()
+  expect(published).toHaveBeenCalledOnce()
   expect(await call('retry-plugin-source', 'sample', 'local')).toEqual({
     ok: true,
   })
@@ -279,11 +281,10 @@ it('rejects marketplace folders and reads BOM-prefixed local metadata consistent
 })
 
 it('keeps the existing cache when a declared source goes missing despite a same-name sibling', async () => {
-  const reload = vi.fn(async () => {})
-  registerSourceHandlers(reload)
+  registerSourceHandlers()
   const market = path.join(home, 'market')
   put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
-    test: { installLocation: market },
+    test: { source: { source: 'directory', path: market }, installLocation: market },
   })
   put(path.join(market, '.claude-plugin/marketplace.json'), {
     plugins: [{ name: 'sample', source: './sample' }],
@@ -295,7 +296,6 @@ it('keeps the existing cache when a declared source goes missing despite a same-
   const before = read(installed)
   expect(await call('get-source-path', 'sample', 'test')).toBe(before.plugins['sample@test'][0].installPath)
   await expect(call('get-source-path', 'absent', 'nowhere')).rejects.toThrow('Marketplace not found')
-  await expect(call('sync-cache', 'sample', 'test')).rejects.toThrow('not found')
+  await expect(updatePlugin('sample@test')).rejects.toThrow('not found')
   expect(read(installed)).toEqual(before)
-  expect(reload).not.toHaveBeenCalled()
 })

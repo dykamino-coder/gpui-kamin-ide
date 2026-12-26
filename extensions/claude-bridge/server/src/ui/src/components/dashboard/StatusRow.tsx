@@ -94,8 +94,8 @@ export function StatusRow({ status: statusPoll, sessions: sessionsPoll }: Props)
         title="Server"
         status={connected ? 'ok' : 'error'}
         items={(() => {
-          const status = serverStatus.value as any
-          const dbInfo = status?.db as { type?: string; version?: string | null; sizeBytes?: number } | undefined
+          const status = serverStatus.value
+          const dbInfo = status?.db
           const dbValue = dbInfo
             ? `${dbInfo.type || 'duckdb'}${dbInfo.version ? ` ${dbInfo.version}` : ''}${dbInfo.sizeBytes ? ` · ${formatDiskSize(dbInfo.sizeBytes)}` : ''}`
             : '—'
@@ -113,7 +113,7 @@ export function StatusRow({ status: statusPoll, sessions: sessionsPoll }: Props)
             {
               label: 'OS',
               value: (() => {
-                const sys = status?.system as { cpuPercent?: number; memPercent?: number } | undefined
+                const sys = status?.system
                 const base = status?.os || '—'
                 return sys ? `${base}, CPU ${sys.cpuPercent ?? 0}%, RAM ${sys.memPercent ?? 0}%` : base
               })(),

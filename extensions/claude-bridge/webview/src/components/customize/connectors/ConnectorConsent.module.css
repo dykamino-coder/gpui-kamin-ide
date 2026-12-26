@@ -43,7 +43,6 @@
   border-radius: var(--radius-xs);
   background: var(--accent-action);
   color: var(--accent-action-fg);
-  font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;

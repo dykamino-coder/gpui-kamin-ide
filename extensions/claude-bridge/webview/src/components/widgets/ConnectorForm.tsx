@@ -7,6 +7,7 @@ import { schemaAnswer, schemaProperties } from './schema-answer'
 import { WidgetSchemaForm } from './WidgetSchemaForm'
 import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
+import { useQuestionLeave } from '../../lib/question-leave'
 import styles from './ElicitationWidget.module.css'
 
 export const connectorTitle = (name?: string): string => name ? `MCP: ${name}` : 'MCP server request'
@@ -36,8 +37,10 @@ export function ConnectorForm({ card, name, message, schema, note, answered, onS
     onSubmit(content)
   }
 
+  const leaving = useQuestionLeave(() => { if (!answered) onCancel() }, card)
+
   return (
-    <div class={styles.card}>
+    <div class={styles.card} {...leaving}>
       <WidgetHeader icon="fas fa-plug" title={connectorTitle(name)} typeBadge="Input" />
       <WidgetBody>
         {note && <p class={styles.asker}>{note}</p>}

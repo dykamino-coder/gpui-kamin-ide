@@ -1,11 +1,11 @@
 // INC-2026-0177: a chat left open for a week kept 4000 records whatever their
 // size, 80 MB and more. At the end of a chat only the current turn and a margin
 // stay, bounded by the number of records and by their size.
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { JsonlEntryData } from '../types/jsonl'
 import { dropSegmentIndex, segmentIndexByTab, setSegmentIndex } from './all-segments'
 import { appendJsonlEntries, clearJsonlEntries, forgetJsonlTab, jsonlEntriesByTab, setArchivedView, STORE_WINDOW } from './jsonl'
-import { MARGIN_CHARS, MARGIN_ROWS, recordChars, restingStart, restTab, TURN_CHARS } from './resting-tail'
+import { MARGIN_CHARS, MARGIN_ROWS, recordChars, restingStart, restLeftTabs, restTab, TURN_CHARS } from './resting-tail'
 import { tabScrollMemory } from './scroll-memory'
 import { activeTabId } from './tabs'
 
@@ -29,6 +29,29 @@ beforeEach(() => {
   tabScrollMemory.clear()
   activeTabId.value = TAB
   pos = 0
+})
+
+it('lets go of the history of the chats that were left, and of no other', () => {
+  vi.useFakeTimers()
+  const [left, middle] = ['left', 'middle']
+  for (const tab of [left, middle, TAB]) {
+    activeTabId.value = tab // shown while its replay came
+    appendJsonlEntries(tab, turns(100, 9))
+  }
+  tabScrollMemory.set(middle, { scrollTop: 900, atBottom: false })
+  const sizes = () => [left, middle, TAB].map((tab) => jsonlEntriesByTab.value.get(tab)?.length)
+  restLeftTabs()
+  expect(sizes()).toEqual([1000, 1000, 1000])
+  vi.runAllTimers()
+  expect(sizes()).toEqual([MARGIN_ROWS + 10, 1000, 1000])
+  // The next switch looks again.
+  activeTabId.value = left
+  restLeftTabs()
+  vi.runAllTimers()
+  expect(sizes()).toEqual([MARGIN_ROWS + 10, 1000, MARGIN_ROWS + 10])
+  vi.useRealTimers()
+  forgetJsonlTab(left)
+  forgetJsonlTab(middle)
 })
 
 describe('the first record to keep', () => {

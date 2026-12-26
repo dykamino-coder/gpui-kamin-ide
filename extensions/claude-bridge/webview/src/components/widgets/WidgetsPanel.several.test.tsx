@@ -17,7 +17,7 @@ afterEach(() => {
 
 const cards = () => [...document.querySelectorAll<HTMLElement>('[role=group]')]
 const allow = (card: HTMLElement) => card.querySelector<HTMLButtonElement>('button.accept')!
-const ask = (requestId: string, toolName: string, input: object) =>
+const ask = (requestId: string, toolName: string, input: Record<string, unknown>) =>
   showQuestion('tab', 'permission', requestId, { tabId: 'tab', request: { requestId, toolName, input, category: 'shell' } })
 
 it('shows which call each open permission card belongs to, and Allow answers only its own', () => {

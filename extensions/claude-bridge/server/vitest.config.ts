@@ -74,7 +74,7 @@ export default defineConfig({
       '../packages/submission-contract/test/*.test.ts',
     ],
     exclude: ['**/node_modules/**', 'src/cli-mod/tests/**'],
-    // Coverage configuration. CI gate (Sprint 1 D7) enforces:
+    // Coverage configuration. The CI gate enforces:
     //   - ≥40% global lines/branches/functions
     //   - ≥70% on critical-path modules (PTY, MCP routing, JSONL parsing)
     // Run locally with `npm test -- --coverage`.

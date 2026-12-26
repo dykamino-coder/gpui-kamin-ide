@@ -24,7 +24,7 @@
 .primary:not(:disabled):hover { background: var(--accent-action-hover, var(--accent-action)); }
 
 /* Secondary — a neutral, bordered surface for the non-committal action. */
-.secondary { background: var(--bg-overlay); color: var(--text-primary); border-color: var(--divider-soft, transparent); }
+.secondary { background: var(--bg-overlay); color: var(--text-primary); border-color: var(--control-border); }
 .secondary:not(:disabled):hover { background: var(--bg-overlay-hover, var(--bg-surface)); }
 
 /* Danger — destructive, but subtle (tinted, not a shouty solid red). */

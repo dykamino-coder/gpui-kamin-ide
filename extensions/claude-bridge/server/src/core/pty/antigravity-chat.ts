@@ -53,8 +53,8 @@ export class AntigravityChat {
     this.life.abort()
   }
 
-  // Только категория (и текст вопроса самого CLI), без текста пользователя,
-  // аргументов инструментов и URL входа.
+  // Only the category (and the text of the CLI's own question): not the person's
+  // text, the tools' arguments or the sign-in URL.
   diagnostic(reason: string, detail: Record<string, string> = {}): void {
     appendAntigravityDiagnostic(this.launch.settingsDir, reason, detail)
   }

@@ -27,6 +27,11 @@
 //      line. Idempotent: if pristine, no-op; if popQueue rehydrated, clears.
 //   4. Items already typed into the CLI's own queue (terminal fallback) come
 //      back through the draft owner under their submission operation.
+//   5. In the card of a question or a plan the key also leaves the question,
+//      as in the console; what was typed there comes back to the draft.
+//   6. A connector's form is the one card the console leaves without a stop:
+//      the connector gets `cancel` and the turn goes on. So here, from the
+//      form and from the chat's input; the next Escape stops the turn.
 
 import { useEffect } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
@@ -39,6 +44,7 @@ import { returnToDraft } from '../lib/draft-owner'
 import { inputDraftPort } from '../lib/input-draft-port'
 import { wholeDraft } from '@kamin/bridge-client/composer'
 import { abortStreamingForTab } from '../signals/jsonl'
+import { formInFront, questionLeave } from '../lib/question-leave'
 import { showToast } from '../signals/toasts'
 import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
 import { errorText, ownErrors } from '../lib/own-errors'
@@ -54,9 +60,18 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       if (!tabId) return false
       const active = document.activeElement as HTMLElement | null
       const tag = active?.tagName
+      const held = tag === 'SELECT' ? undefined : questionLeave(active)
       const isPromptInput = active?.id === 'prompt-input'
-      if (!isPromptInput && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return false
-
+      if (!isPromptInput && !held && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return false
+      const card = held ?? formInFront(tabId)
+      const stopped = !card?.goesOn && stop(tabId)
+      if (!card) return stopped
+      // After the stop: the answer to a call that is over starts no more work.
+      card.leave()
+      document.getElementById('prompt-input')?.focus()
+      return true
+    }
+    function stop(tabId: string): boolean {
       const queued = localQueue.value.get(tabId) ?? []
       const sent = submissions.peek().get(tabId) ?? []
       const held = sent.some(item => item.state === 'queued')

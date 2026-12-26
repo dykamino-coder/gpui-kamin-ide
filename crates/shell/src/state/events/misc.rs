@@ -14,7 +14,6 @@ use crate::root::{RootView, TabDrag, ToolDrag};
 impl RootView {
     /// События, не попавшие в остальные домены.
     pub(crate) fn apply_misc(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::Workspace(path) => {
                 // Корень приводим к АБСОЛЮТНОМУ пути: хост может отдать

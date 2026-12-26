@@ -189,9 +189,9 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
   if (entry.subtype === 'permissions_reset') return <PermissionsResetLine entry={entry} />
   // turn_duration / other meta subtypes are CLI timing bookkeeping — hide.
   if (entry.subtype === 'turn_duration') return null
-  // CLI ≥2.1.219: init-событие несёт mcp_server_errors — MCP из конфига,
-  // которые НЕ поднялись. Раньше это глоталось молча («сервер просто не
-  // отвечает»); теперь ошибки видны прямо в чате.
+  // CLI ≥2.1.219: the init event carries mcp_server_errors, the configured MCP
+  // servers that did NOT start. The chat shows these errors: without them the
+  // server just seems not to answer.
   if (entry.subtype === 'init') {
     const errs = (entry as { mcp_server_errors?: { name?: string; error?: string }[] }).mcp_server_errors
     if (!errs || errs.length === 0) return null

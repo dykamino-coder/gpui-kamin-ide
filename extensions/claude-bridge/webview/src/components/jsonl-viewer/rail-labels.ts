@@ -1,11 +1,13 @@
 import type { DisplaySegment } from '../../signals/compact-segments'
 
-const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+// Made for the first label: the first formatter of a page loads the locale data.
+let dates: Intl.DateTimeFormat | undefined
+const written = (date: Date): string => (dates ??= new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })).format(date)
 
 /** `from …`, or `until …` for a part whose start is not known. */
 function when(separator: string, start: string | undefined, end: string | undefined): string {
   const date = new Date(start || end || NaN)
-  return Number.isFinite(date.getTime()) ? separator + (start ? 'from ' : 'until ') + dates.format(date) : ''
+  return Number.isFinite(date.getTime()) ? separator + (start ? 'from ' : 'until ') + written(date) : ''
 }
 
 const startOf = (seg: DisplaySegment, before: DisplaySegment | undefined) => (seg.resident ? before?.ts : seg.fromTs)

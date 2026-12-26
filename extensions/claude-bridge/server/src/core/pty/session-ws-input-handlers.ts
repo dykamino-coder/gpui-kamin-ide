@@ -98,9 +98,8 @@ function chatSelector(ctx: SocketContext, session: PtySession): Selector {
     )
   }
 }
-export async function handleSessionWarm(ctx: SocketContext, msg: SocketMessage<'session:warm'>): Promise<void> {
-  return
-}
+/** Clients of older builds still send it; a chat wakes when a message comes. */
+export async function handleSessionWarm(): Promise<void> {}
 export async function handleSessionConversationIdAck(
   ctx: SocketContext,
   msg: SocketMessage<'session:conversation-id-ack'>,

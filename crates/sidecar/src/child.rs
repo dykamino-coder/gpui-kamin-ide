@@ -16,9 +16,9 @@ use crate::ready::{HostEndpoint, parse_ready};
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(windows)]
 const CREATE_SUSPENDED: u32 = 0x0000_0004;
-/// How often the wait looks at the process while no line arrives.
+/// How often the wait for READY looks at the process.
 const POLL: Duration = Duration::from_millis(200);
-/// After the host exits, READY lines still in its pipe get this long.
+/// After the host exits, a READY still in its pipe gets this long.
 const EXIT_DRAIN: Duration = Duration::from_secs(1);
 
 /// How a run ended.
@@ -92,51 +92,50 @@ pub fn supervise(
         });
     }
     let started = Instant::now();
-    let mut ready_at: Option<Instant> = None;
-    let take = |endpoint: HostEndpoint, ready_at: &mut Option<Instant>| {
-        ready_at.get_or_insert_with(Instant::now);
-        on_ready(endpoint);
-    };
-    loop {
+    let ready = loop {
         match ready_rx.recv_timeout(POLL) {
-            Ok(endpoint) => take(endpoint, &mut ready_at),
+            Ok(endpoint) => break endpoint,
             // The pipe closed: keep waiting on the process itself.
             Err(RecvTimeoutError::Disconnected) => std::thread::sleep(POLL),
             Err(RecvTimeoutError::Timeout) => {}
         }
         match child.try_wait() {
-            Ok(Some(status)) => {
-                // Output still in the pipe gets a short grace; a descendant
-                // holding the pipe open cannot extend it.
-                let drain_until = Instant::now() + EXIT_DRAIN;
-                while let Some(left) = drain_until.checked_duration_since(Instant::now())
-                    && let Ok(endpoint) = ready_rx.recv_timeout(left)
-                {
-                    take(endpoint, &mut ready_at);
-                }
-                return Outcome {
-                    ready_for: ready_at.map(|at| at.elapsed()),
-                    reason: format!("kamin-host exited: {status}"),
-                };
-            }
+            // READY may still be in the pipe of a host that is already gone.
+            Ok(Some(status)) => match ready_rx.recv_timeout(EXIT_DRAIN) {
+                Ok(endpoint) => break endpoint,
+                Err(_) => return ended(None, format!("kamin-host exited: {status}")),
+            },
             Ok(None) => {}
             Err(err) => {
                 let _ = child.kill();
-                return Outcome {
-                    ready_for: ready_at.map(|at| at.elapsed()),
-                    reason: format!("kamin-host wait failed: {err}"),
-                };
+                return ended(None, format!("kamin-host wait failed: {err}"));
             }
         }
-        if ready_at.is_none() && started.elapsed() >= handshake {
+        if started.elapsed() >= handshake {
             let _ = child.kill();
             let _ = child.wait();
-            return Outcome {
-                ready_for: None,
-                reason: format!("kamin-host did not report READY within {handshake:?}; stopped it"),
-            };
+            return ended(
+                None,
+                format!("kamin-host did not report READY within {handshake:?}; stopped it"),
+            );
         }
-    }
+    };
+    let ready_at = Instant::now();
+    on_ready(ready);
+    // The host reports READY once. From here only its end matters, and the
+    // system tells of that: a window at rest has nothing to wake up for.
+    let reason = match child.wait() {
+        Ok(status) => format!("kamin-host exited: {status}"),
+        Err(err) => {
+            let _ = child.kill();
+            format!("kamin-host wait failed: {err}")
+        }
+    };
+    ended(Some(ready_at.elapsed()), reason)
+}
+
+fn ended(ready_for: Option<Duration>, reason: String) -> Outcome {
+    Outcome { ready_for, reason }
 }
 
 #[cfg(test)]

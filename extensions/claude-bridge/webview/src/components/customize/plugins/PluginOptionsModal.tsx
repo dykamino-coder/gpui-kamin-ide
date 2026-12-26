@@ -53,7 +53,7 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       // empty submit means "don't touch the existing secret".
       const merged: Record<string, unknown> = {}
       for (const [k, s] of Object.entries(schema ?? {})) {
-        if (k in (values ?? {})) merged[k] = (values as any)[k]
+        if (k in (values ?? {})) merged[k] = values[k]
         else if ((s as OptionSchema)?.default !== undefined) merged[k] = (s as OptionSchema).default
       }
       setValues(merged)
@@ -101,8 +101,8 @@ export function PluginOptionsModal({ pluginId, pluginName, onClose, onSaved }: P
       confirm(`${pluginName} · Options saved${result.restartRequired ? '. Reopen existing chats to apply.' : ''}`)
       onSaved?.()
       onClose()
-    } catch (err: any) {
-      showToast({ type: 'error', title: pluginName, message: err?.message || String(err) })
+    } catch (err) {
+      showToast({ type: 'error', title: pluginName, message: errorText(err) })
     } finally {
       setSaving(false)
     }

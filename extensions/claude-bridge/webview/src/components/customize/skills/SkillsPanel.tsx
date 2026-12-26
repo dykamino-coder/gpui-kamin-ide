@@ -10,7 +10,7 @@ import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { SkillsList } from './SkillsList'
 import { SkillDetail } from './SkillDetail'
-import { SkillDetailEmpty } from './SkillDetailEmpty'
+import { DetailEmpty } from '../shared/DetailEmpty'
 import { AddSkillForm } from './AddSkillForm'
 import { errorText, ownErrors } from '../../../lib/own-errors'
 
@@ -81,7 +81,7 @@ export function SkillsPanel(): JSX.Element {
       </ThreeColumnList>
 
       <ThreeColumnDetail>
-        {!view && <SkillDetailEmpty />}
+        {!view && <DetailEmpty text="Select a skill to view details" />}
         {view?.kind === 'detail' && selectedSkill && (
           <SkillDetail key={selectedSkill.path} skill={selectedSkill} onDeleted={finishMutation} />
         )}

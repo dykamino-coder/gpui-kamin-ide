@@ -60,7 +60,7 @@ export function prepareJsonlRow({ entry, toolResults, transcriptScope }: JsonlEn
   if (entry.type === 'user') {
     if (isToolResultEntry(entry)) {
       const content = entry.message?.content
-      if (toolResults?.size && Array.isArray(content) && content.every((b: any) =>
+      if (toolResults?.size && Array.isArray(content) && content.every((b) =>
         b.type !== 'tool_result' || (b.tool_use_id && toolResults.has(b.tool_use_id)))) return null
       return () => <ToolResultUserEntry entry={entry} />
     }
