@@ -75,7 +75,7 @@ impl RootView {
                         }
                     })
                     .w_full()
-                    .child(crate::ui::right_column::card_with_rail(p, card, rail)),
+                    .child(crate::ui::right_column::card_with_rail(card, rail)),
             );
         }
         if both {
@@ -113,7 +113,7 @@ impl RootView {
                     .flex_1()
                     .min_h(px(0.))
                     .min_w(px(0.))
-                    .child(crate::ui::right_column::card_with_rail(p, card, rail)),
+                    .child(crate::ui::right_column::card_with_rail(card, rail)),
             );
         }
         right_col.into_any_element()

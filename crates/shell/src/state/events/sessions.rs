@@ -14,7 +14,6 @@ use crate::root::{ChipDrag, RootView};
 impl RootView {
     /// Сессии: пины, переименование, активация, создание, порядок чипов.
     pub(crate) fn apply_sessions(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::LocalSessionPinned(id, pinned) => {
                 if let Some(snap) = self.sessions.as_mut()

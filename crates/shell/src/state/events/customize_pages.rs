@@ -7,14 +7,12 @@
 use crate::events::CzEvent;
 use crate::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
-use gpui::Context;
 
 use crate::root::RootView;
 
 impl RootView {
     /// Customize: страницы настроек — темы, иконочные темы, горячие клавиши.
-    pub(crate) fn apply_customize_pages(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
+    pub(crate) fn apply_customize_pages(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::Cz(CzEvent::ExtensionIcon(id, url)) => {
                 self.cz.ext_icons.insert(id, url);

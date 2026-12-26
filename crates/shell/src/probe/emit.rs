@@ -27,7 +27,7 @@ pub(crate) fn emit(req: &Value) -> Value {
     // Ветки сессий/оверлеев и файлов/вида живут по соседству; здесь —
     // остальное.
     if let Some(ev) = crate::probe::emit_ui::emit_session(kind, req, sid.clone(), name.clone())
-        .or_else(|| crate::probe::emit_view::emit_view(kind, req, sid.clone(), name.clone()))
+        .or_else(|| crate::probe::emit_view::emit_view(kind, req, name.clone()))
         .or_else(|| crate::probe::emit_tools::emit_tools(kind, req, sid.clone(), name.clone()))
     {
         return match tx.try_send(ev) {

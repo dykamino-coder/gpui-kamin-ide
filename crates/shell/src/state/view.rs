@@ -46,7 +46,7 @@ impl Render for RootView {
         let welcome_el: AnyElement = if has_active {
             gpui::Empty.into_any_element()
         } else {
-            self.welcome(window, cx, p)
+            self.welcome(p)
         };
         let chat_content: AnyElement = self.chat_content(window, cx, p, has_active, welcome_el);
 
@@ -68,8 +68,6 @@ impl Render for RootView {
             file_wrap,
             file_right_handle,
             right_wrap,
-            main_column_present,
-            file_fills,
             right_fills,
         } = self.column_wraps(
             cx,
@@ -77,10 +75,8 @@ impl Render for RootView {
             main_column,
             file_column,
             right_column_el,
-            sidebar_w,
             file_w,
             right_w,
-            no_sessions,
         );
         let root = div()
             .relative()
@@ -196,7 +192,7 @@ impl Render for RootView {
                 }
             }))
             .map(|root| self.bind_actions(root, cx))
-            .map(|root| self.bind_mouse(root, window, cx))
+            .map(|root| self.bind_mouse(root, cx))
             .flex()
             .flex_col()
             .size_full()
@@ -208,7 +204,7 @@ impl Render for RootView {
             // на ~5px выше оригинала (нав Customize: 39 вместо 31.2).
             .line_height(gpui::relative(1.169))
             .map(|root| self.with_canvas_layers(root, p, cx))
-            .map(|root| self.with_chrome(root, p, window, cx, viewport_w))
+            .map(|root| self.with_chrome(root, p, window, viewport_w))
             .child(self.body_row(
                 window,
                 cx,
@@ -218,8 +214,6 @@ impl Render for RootView {
                 file_wrap,
                 file_right_handle,
                 right_wrap,
-                main_column_present,
-                file_fills,
                 right_fills,
                 sidebar_w,
                 log_filter_focused,

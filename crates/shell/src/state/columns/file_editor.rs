@@ -104,8 +104,8 @@ impl RootView {
                                 .hover(|s| s.opacity(0.9))
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
-                                    cx.listener(|this, _, window, cx| {
-                                        this.save_editor(window, cx);
+                                    cx.listener(|this, _, _, cx| {
+                                        this.save_editor(cx);
                                     }),
                                 )
                                 .child("Save  Ctrl+S"),

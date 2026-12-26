@@ -28,8 +28,6 @@ impl RootView {
         file_wrap: AnyElement,
         file_right_handle: AnyElement,
         right_wrap: AnyElement,
-        _main_column_present: bool,
-        _file_fills: bool,
         right_fills: bool,
         sidebar_w: f32,
         log_filter_focused: bool,

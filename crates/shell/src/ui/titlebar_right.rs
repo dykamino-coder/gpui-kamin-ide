@@ -17,16 +17,13 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 /// Кнопка поиска команд (палитра).
-#[allow(clippy::too_many_arguments)]
 /// Поиск команд и быстрые действия (раскладка, оформление) —
 /// три соседних ребёнка титлбара в прежнем порядке.
 pub(crate) fn search_and_actions(
     p: &Palette,
     state: &TitlebarState,
-    window: &Window,
     open_palette: Box<dyn Fn()>,
 ) -> Vec<AnyElement> {
-    let _ = window;
     let search_bg = tint(rgba(p.bg_surface), 0.6);
     let search_border = tint(rgba(p.bg_overlay), 0.3);
     vec![
@@ -96,7 +93,6 @@ pub(crate) fn search_and_actions(
     ]
 }
 /// Контролы окна: DevTools и min/max/close.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn window_controls(p: &Palette, state: &TitlebarState, window: &Window) -> AnyElement {
     let maximize_glyph = if window.is_maximized() {
         CHROME_RESTORE

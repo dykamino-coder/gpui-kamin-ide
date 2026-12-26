@@ -16,7 +16,7 @@ fn host_audit_hidden_html_keeps_latest_revision(cx: &mut TestAppContext) {
     let (tx, _rx) = smol::channel::unbounded();
     let (fixture, visual) =
         cx.add_window_view(|_, cx| Fixture(cx.new(|cx| RootView::initial_state(tx, cx))));
-    visual.update(|window, cx| {
+    visual.update(|_, cx| {
         let root = fixture.read(cx).0.clone();
         root.update(cx, |root, cx| {
             for id in ["host-audit-hidden", "host-audit-unselected"] {
@@ -24,7 +24,7 @@ fn host_audit_hidden_html_keeps_latest_revision(cx: &mut TestAppContext) {
                 let old = html_rev(id).unwrap();
                 root.pending_html
                     .insert(id.into(), "latest revision".into());
-                root.frame_webviews(window, cx);
+                root.frame_webviews();
                 assert!(
                     stored_html(id).unwrap().ends_with("latest revision"),
                     "{id}"
@@ -32,7 +32,7 @@ fn host_audit_hidden_html_keeps_latest_revision(cx: &mut TestAppContext) {
                 assert_eq!(html_rev(id), Some(old + 1));
                 root.pending_html
                     .insert(id.into(), "latest revision".into());
-                root.frame_webviews(window, cx);
+                root.frame_webviews();
                 assert_eq!(
                     html_rev(id),
                     Some(old + 1),
@@ -48,7 +48,7 @@ fn host_audit_hidden_html_keeps_latest_revision(cx: &mut TestAppContext) {
                     )),
                     cx,
                 );
-                root.frame_webviews(window, cx);
+                root.frame_webviews();
                 assert!(stored_html(id).is_none());
                 assert!(!root.webviews_alive.contains(id));
                 assert!(!root.view_resolve_tries.contains_key(id));

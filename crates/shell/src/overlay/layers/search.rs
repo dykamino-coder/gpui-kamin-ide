@@ -6,7 +6,6 @@ use crate::root::RootView;
 use crate::ui::overlay_cover::OverlayLayer;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn add_search(
     mut layer: OverlayLayer,
     r: &RootView,
@@ -14,7 +13,6 @@ pub(crate) fn add_search(
     tx: &smol::channel::Sender<ShellEvent>,
     vw: f32,
     vh: f32,
-    _window: &mut gpui::Window,
     cx: &gpui::App,
 ) -> OverlayLayer {
     if r.palette_open
