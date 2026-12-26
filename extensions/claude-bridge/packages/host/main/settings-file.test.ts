@@ -1,3 +1,4 @@
+import { enqueueState, flushStateWrites, jsonChunks } from '../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,7 +17,8 @@ beforeEach(() => {
   notices.showWarningMessage.mockClear()
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
-afterEach(() => {
+afterEach(async () => {
+  await flushStateWrites()
   bindHomeSyncStore(null)
   vi.restoreAllMocks()
   fs.rmSync(dir, { recursive: true, force: true })
@@ -28,7 +30,9 @@ it('keeps a damaged connection file instead of saving defaults over it, and says
   fs.writeFileSync(file, damaged)
   const store = new ConfigStore(dir)
   store.setLayout({ sidebarWidth: 300 })
+  await flushStateWrites()
   store.setBasePrompt('again')
+  await flushStateWrites()
   expect(asideOf(name)).toHaveLength(1)
   expect(fs.readFileSync(path.join(dir, asideOf(name)[0]!), 'utf8')).toBe(damaged)
   expect(new ConfigStore(dir).getLayout()).toEqual({ sidebarWidth: 300 })
@@ -36,15 +40,17 @@ it('keeps a damaged connection file instead of saving defaults over it, and says
   expect(notices.showWarningMessage.mock.calls[0]![0]).toContain('Enter the server address and the token again')
 })
 
-it('saves nothing over an unreadable file that cannot be moved', () => {
+it('saves nothing over an unreadable file that cannot be moved', async () => {
   const file = path.join(dir, 'open-claude-bridge-config.json')
   fs.writeFileSync(file, '{')
-  const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('locked') })
+  const rename = vi.spyOn(fs.promises, 'rename').mockImplementation(() => { throw new Error('locked') })
   const store = new ConfigStore(dir)
   store.setLayout({ sidebarWidth: 300 })
+  await flushStateWrites()
   expect(fs.readFileSync(file, 'utf8')).toBe('{')
   rename.mockRestore()
   store.setLayout({ sidebarWidth: 310 })
+  await flushStateWrites()
   expect(new ConfigStore(dir).getLayout()).toEqual({ sidebarWidth: 310 })
   expect(asideOf('open-claude-bridge-config.json')).toHaveLength(1)
 })
@@ -55,16 +61,19 @@ it('says nothing about a file that is not there yet', async () => {
   expect(notices.showWarningMessage).not.toHaveBeenCalled()
 })
 
-it('uploads nothing when the choice about the upload cannot be read, until the user chooses again', () => {
+it('uploads nothing when the choice about the upload cannot be read, until the user chooses again', async () => {
   bindHomeSyncStore(fileHomeSyncStore(dir))
   expect(homeSyncSettings().enabled).toBe(true)
   saveHomeSyncSettings({ enabled: false, off: ['plugins'], noticeShown: true })
+  await flushStateWrites()
   expect(homeSyncSettings()).toMatchObject({ enabled: false, off: ['plugins'] })
   fs.writeFileSync(path.join(dir, 'home-sync.json'), '{"homeSync": {"enabl')
   expect(homeSyncSettings().enabled).toBe(false)
   expect(homeSyncSettings().enabled).toBe(false)
+  await flushStateWrites()
   expect(asideOf('home-sync.json')).toHaveLength(1)
   saveHomeSyncSettings({ enabled: true, off: [], noticeShown: true })
+  await flushStateWrites()
   expect(homeSyncSettings().enabled).toBe(true)
 })
 
@@ -80,7 +89,7 @@ it('leaves a damaged file in its place for every reader and the next start, unti
   expect(fs.readFileSync(path.join(dir, asideOf('own.json')[0]!), 'utf8')).toBe('{"half')
 })
 
-it('takes a file repaired by hand, with a byte order mark, as it is', () => {
+it('takes a file repaired by hand, with a byte order mark, as it is', async () => {
   const file = path.join(dir, 'own.json')
   fs.writeFileSync(file, '{"half')
   const own = new SettingsFile(file, 'Add it again.')
@@ -89,4 +98,73 @@ it('takes a file repaired by hand, with a byte order mark, as it is', () => {
   expect(own.read()).toEqual({ a: 1 })
   own.save({ a: 2 })
   expect(asideOf('own.json')).toEqual([])
+})
+
+it('shares pending commits, preserves barriers, and drains new work after a failed write', async () => {
+  const log: number[] = []
+  const file = 'synthetic-file'
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const first = enqueueState(file, async () => { log.push(1); await wait }, 'same')
+  await Promise.resolve()
+  const add = (n: number, group?: string) => enqueueState(file, async () => { log.push(n) }, group)
+  const second = add(2, 'same')
+  const third = add(3, 'same')
+  expect(second).toBe(third)
+  const failed = enqueueState(file, async () => { throw new Error('fixture') })
+  const last = add(4, 'same')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    expect(await flushStateWrites(5)).toBe(false)
+    expect(log).toEqual([1])
+  } finally {
+    release()
+    warn.mockRestore()
+  }
+  await expect(failed).rejects.toThrow('fixture')
+  await Promise.all([first, second, third, last])
+  expect(await flushStateWrites()).toBe(true)
+  expect(log).toEqual([1, 3, 4])
+})
+
+it('yields between chunks without changing escaped text, astral characters or JSON shape', async () => {
+  const data = { records: [{ text: 'x'.repeat(16383) + '🚀' + '\n'.repeat(200000), dropped: undefined }],
+    array: [undefined, true, 1, null, {}, []] }
+  for (const pretty of [false, true]) {
+    let yielded = false
+    setImmediate(() => { yielded = true })
+    let result = ''
+    for await (const chunk of jsonChunks(data, pretty)) result += chunk
+    expect(yielded).toBe(true)
+    expect(result).toBe(JSON.stringify(data, null, pretty ? 2 : 0))
+  }
+})
+
+it('a config already streaming keeps its nested values across a later edit', async () => {
+  const store = new ConfigStore(dir)
+  const entry = { label: 'Before', cwd: '/work', folderName: 'work', conversationId: 'one', model: '', lastActivity: '' }
+  const open = fs.promises.open
+  let changed = false
+  vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+    const handle = await open(...args)
+    if (args[1] === 'wx') {
+      const write = handle.writeFile.bind(handle)
+      handle.writeFile = async data => {
+        const stream = data as AsyncIterable<string>
+        await write((async function* () {
+          for await (const chunk of stream) {
+            yield chunk
+            entry.label = 'After'
+            changed = true
+          }
+        })())
+      }
+    }
+    return handle
+  })
+  store.addSavedSession(entry)
+  store.addSavedSession({ ...entry, conversationId: 'two', label: 'x'.repeat(200000) })
+  await flushStateWrites()
+  expect(changed).toBe(true)
+  expect(new ConfigStore(dir).getSavedSessions()[1]?.label).toBe('Before')
 })

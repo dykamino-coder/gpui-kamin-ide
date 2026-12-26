@@ -1,3 +1,4 @@
+import { flushStateWrites } from '../../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,7 +20,8 @@ import { TabHooks } from '@kamin/bridge-client/host/tab-hooks'
 
 const roots: string[] = []
 const managers: ConnectionManager[] = []
-afterEach(() => {
+afterEach(async () => {
+  await flushStateWrites()
   for (const m of managers.splice(0)) m.dispose()
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
 })

@@ -72,10 +72,14 @@ test('headless host starts with an external auth policy, guards /preview/state a
   const rebuilt = (await preview(value => value.available && value.build !== mounted.build)).args[0]
   assert.equal(rebuilt.descriptor.revision, mounted.descriptor.revision)
 
+  socket.send(JSON.stringify({ kind: 'send', channel: 'layout:set', args: [{ sidebarWidth: 387 }] }))
+  socket.send(JSON.stringify({ kind: 'invoke', id: 2, generation: 'headless-test', channel: 'layout:get', args: [] }))
+  assert.equal((await next(frame => frame.kind === 'invoke-reply' && frame.id === 2)).result.sidebarWidth, 387)
   socket.terminate()
   child.send('shutdown')
-  await once(child, 'message', { signal: AbortSignal.timeout(10_000) })
   assert.deepEqual(await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve('timeout'), 10_000))]), [0, null])
+  const config = path.join(box.root, 'storage', 'open-claude-bridge-config.json')
+  assert.equal(JSON.parse(fs.readFileSync(config, 'utf8')).layout.sidebarWidth, 387)
 })
 
 test('a file in the place of the workspace folder is named', async t => {

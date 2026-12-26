@@ -62,8 +62,9 @@ export async function setHomeSync(patch: { enabled?: unknown; off?: unknown }): 
     ? [...new Set(patch.off.filter((id): id is HomeSyncCategory => ids.has(id as string)))]
     : before.off
   const enabled = typeof patch.enabled === 'boolean' ? patch.enabled : before.enabled
-  saveHomeSyncSettings({ ...before, enabled, off, noticeShown: true })
+  const saved = saveHomeSyncSettings({ ...before, enabled, off, noticeShown: true })
   resetSyncTimers()
+  if (await saved === false) return homeSyncView('Could not save sync settings')
   if (!context) return homeSyncView()
   const config = context.configStore.get()
   let error: string | undefined
