@@ -11,6 +11,24 @@ pub(crate) use ruby_extents::ruby_layer;
 
 use gpui::{AnyElement, LayoutId};
 
+/// What the used inline size of a line atom depends on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AtomInline {
+    /// Its own style alone: it is never measured for another width.
+    Style,
+    /// Its content and the available width: shrink-to-fit (CSS 2 section 10.3.9).
+    Content,
+    /// The width of the containing block: a size, margin or padding of the
+    /// atom is a percentage (CSS 2 sections 8.3, 8.4, 10.2, 10.4).
+    Block {
+        /// The `width` is automatic: shrink-to-fit after the percentages.
+        shrink: bool,
+        /// The min-content contribution of a compressible replaced box
+        /// (css-sizing-3 section 5.2.2); `None`: that of its content.
+        min: Option<f32>,
+    },
+}
+
 /// Как атом встаёт в строке по вертикали (`vertical-align`, CSS 2.1 §10.8.1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AtomAlign {
@@ -41,9 +59,7 @@ pub(super) struct AtomSlot {
     /// Атом за последней строкой (оборван `line-clamp`): не ставится и не
     /// рисуется.
     pub(crate) hidden: bool,
-    /// Ширина атома задана его стилем (`atom_inline_size_fixed`): от
-    /// доступной ширины не зависит, подбор по shrink-to-fit не нужен.
-    pub(crate) fixed_inline: bool,
+    pub(crate) inline: AtomInline,
 }
 
 /// Получает ли знак `c` метку акцента (css-text-decor-3 §5.3): нет у

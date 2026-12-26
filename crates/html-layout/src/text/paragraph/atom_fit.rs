@@ -21,9 +21,10 @@ test_pub_mod! {
     #[cfg(any(test, feature = "engine-test-support"))]
     mod check;
 }
+mod block_share;
 mod memo;
 mod refit;
-use memo::AtomMemo;
+use memo::{AtWidth, AtomMemo};
 
 pub(super) struct FitAtom {
     /// Index into `atoms` / `atom_boxes`.
@@ -36,6 +37,7 @@ pub(super) struct FitAtom {
     drop: f32,
     /// Measurements of the atom's subtree, shared with later frames.
     memo: Rc<AtomMemo>,
+    inline: AtomInline,
     /// Copy of the atom tree for unseen widths, while the paragraph is measured:
     /// its prepaint drops it (`AtomFit::release`).
     snap: Option<gpui::LayoutMeasurement>,
@@ -49,7 +51,7 @@ pub(super) type Fitted = Vec<(usize, f32, f32, f32, f32)>;
 #[derive(Default)]
 pub(super) struct AtomFit {
     atoms: Vec<FitAtom>,
-    cache: Vec<(f32, Fitted)>,
+    cache: Vec<(gpui::AvailableSpace, Fitted)>,
 }
 
 /// The wrapper (`Paragraph::atoms`) is a baseline row whose only child is the
@@ -61,18 +63,34 @@ impl AtomFit {
         self.atoms.is_empty()
     }
 
-    /// Atom geometry when the containing block is `avail` wide (`f32::INFINITY`
-    /// for max-content, 0 for min-content).
-    pub(super) fn fit(&mut self, avail: f32, window: &mut Window, cx: &mut App) -> Fitted {
-        if let Some((_, f)) = self
-            .cache
-            .iter()
-            .find(|(a, _)| (a - avail).abs() < crate::tolerance::TEXT_COORD_EPS)
-        {
+    /// Atom geometry in a containing block of the width `space`.
+    pub(super) fn fit(
+        &mut self,
+        space: gpui::AvailableSpace,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Fitted {
+        use gpui::AvailableSpace::{Definite, MaxContent, MinContent};
+        let same = |kept: &gpui::AvailableSpace| match (*kept, space) {
+            (Definite(a), Definite(b)) => {
+                f32::from(a - b).abs() < crate::tolerance::TEXT_COORD_EPS
+            }
+            (a, b) => a == b,
+        };
+        if let Some((_, f)) = self.cache.iter().find(|(kept, _)| same(kept)) {
             return f.clone();
         }
+        let avail = match space {
+            Definite(w) => f32::from(w),
+            MinContent => 0.0,
+            MaxContent => f32::INFINITY,
+        };
         let mut out = Vec::new();
         for a in self.atoms.iter_mut() {
+            if let AtomInline::Block { shrink, min } = a.inline {
+                out.extend(a.share(space, shrink, min, window, cx));
+                continue;
+            }
             let memo = &*a.memo;
             // `avail` at max-content or wider also gives `w` there.
             let w = avail.max(memo.min);
@@ -83,8 +101,8 @@ impl AtomFit {
                 continue;
             };
             let mut seen = memo.at_width.take();
-            let (h, b) = match seen.iter().find(|m| m.0 == w) {
-                Some(&(_, h, b)) => (h, b),
+            let (h, b) = match seen.iter().find(|m| m.space == w) {
+                Some(m) => (m.height, m.base),
                 None => {
                     // Prepaint follows the last measure of its paragraph.
                     let Some(snap) = a.snap.as_mut() else {
@@ -102,7 +120,13 @@ impl AtomFit {
                         cx,
                     );
                     let (h, b) = (f32::from(s.height), b.map(f32::from));
-                    AtomMemo::remember(&mut seen, (w, h, b));
+                    let at = AtWidth {
+                        space: w,
+                        width: w,
+                        height: h,
+                        base: b,
+                    };
+                    AtomMemo::remember(&mut seen, at);
                     (h, b)
                 }
             };
@@ -113,16 +137,20 @@ impl AtomFit {
             };
             out.push((a.k, w, h, base, a.drop));
         }
-        self.cache.push((avail, out.clone()));
+        self.cache.push((space, out.clone()));
         out
     }
 
-    /// Atoms narrower than max-content when the containing block is `avail` wide,
-    /// with that width: what `fit` measures, without measuring.
-    fn widths(&self, avail: f32) -> Vec<(usize, f32)> {
+    /// Atoms not at their max-content size when the containing block is `avail`
+    /// wide: the shrink-to-fit ones with their width, the ones with percentages
+    /// with `avail`. What `fit` measures, without measuring.
+    fn widths(&self, avail: f32) -> Vec<(usize, f32, AtomInline)> {
         let narrowed = |a: &FitAtom| {
+            if matches!(a.inline, AtomInline::Block { .. }) {
+                return Some((a.k, avail, a.inline));
+            }
             let w = avail.max(a.memo.min);
-            (a.memo.snap.is_some() && w < a.memo.max - COORD_EPS).then_some((a.k, w))
+            (a.memo.snap.is_some() && w < a.memo.max - COORD_EPS).then_some((a.k, w, a.inline))
         };
         self.atoms.iter().filter_map(narrowed).collect()
     }
@@ -149,7 +177,7 @@ impl Paragraph {
                 // A width fixed by style never shrinks to fit (§10.3.9): no
                 // copy and no intrinsic measurement. Debug builds still
                 // measure to check that min-content equals max-content.
-                if slot.fixed_inline && !cfg!(debug_assertions) {
+                if slot.inline == AtomInline::Style && !cfg!(debug_assertions) {
                     continue;
                 }
                 let max = f32::from(window.layout_exact(root).1.width);
@@ -157,12 +185,13 @@ impl Paragraph {
                     .layout_memo(root)
                     .and_then(|m| m.downcast::<AtomMemo>().ok())
                     .filter(|m| m.max == max);
+                let share = matches!(slot.inline, AtomInline::Block { .. });
                 if kept.as_ref().is_some_and(|m| m.snap.is_none()) {
                     continue;
                 }
                 let mut snap = window.snapshot_layout_measurement(root);
                 let memo = kept.unwrap_or_else(|| {
-                    let memo = Rc::new(AtomMemo::measure(&mut snap, max, window, cx));
+                    let memo = Rc::new(AtomMemo::measure(&mut snap, max, share, window, cx));
                     window.set_layout_memo(root, memo.clone());
                     memo
                 });
@@ -170,7 +199,7 @@ impl Paragraph {
                     continue;
                 }
                 debug_assert!(
-                    !slot.fixed_inline,
+                    slot.inline != AtomInline::Style,
                     "style-fixed atom width must not depend on the containing block: min {}, max {}",
                     memo.min, memo.max
                 );
@@ -180,6 +209,7 @@ impl Paragraph {
                     base: b.base,
                     drop: b.drop,
                     memo,
+                    inline: slot.inline,
                     snap: Some(snap),
                 });
             }

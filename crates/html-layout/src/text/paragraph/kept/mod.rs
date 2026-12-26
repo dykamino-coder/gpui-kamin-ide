@@ -167,7 +167,7 @@ impl Paragraph {
 
     /// Every atom has a fixed inline size (`atom_inline_size_fixed`).
     pub(crate) fn atoms_fixed(&self) -> bool {
-        self.atoms.iter().all(|a| a.fixed_inline)
+        self.atoms.iter().all(|a| a.inline == AtomInline::Style)
     }
 
     /// The atoms of a kept paragraph by node keys.

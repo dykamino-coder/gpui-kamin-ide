@@ -5,6 +5,9 @@ use super::{AvailableSpace, EXPECT_MESSAGE, LayoutId, NodeContext, TaffyLayoutEn
 use crate::{App, Pixels, Size, Window, size};
 use taffy::{LayoutInput, LayoutOutput, NodeId, Style, TaffyTree};
 
+#[path = "child_percentages.rs"]
+mod child_percentages;
+
 #[path = "visible_baselines.rs"]
 mod visible_baselines;
 
@@ -23,6 +26,8 @@ pub struct LayoutMeasurement {
     /// KaminIDE patch: the copy of a served stub (`crate::solved`), described:
     /// it holds nothing, and measuring it is a miss.
     served: Option<String>,
+    /// KaminIDE patch: the child whose percentages this copy computed, as copied.
+    requested: Option<(NodeId, taffy::SharedStyle)>,
 }
 
 impl TaffyLayoutEngine {
@@ -33,6 +38,7 @@ impl TaffyLayoutEngine {
             root,
             scale_factor,
             served: None,
+            requested: None,
         }
     }
 }
@@ -44,7 +50,7 @@ impl LayoutMeasurement {
         let mut tree = TaffyTree::with_capacity(1);
         tree.disable_rounding();
         let root = tree.new_leaf(Style::default()).expect(EXPECT_MESSAGE);
-        LayoutMeasurement { tree, root, scale_factor, served: Some(what) }
+        LayoutMeasurement { tree, root, scale_factor, served: Some(what), requested: None }
     }
 }
 
@@ -94,16 +100,6 @@ fn copy_subtree(
 }
 
 impl LayoutMeasurement {
-    /// Cap the margin-box inline size of the root's `index`-th child in this
-    /// copy only (see [`TaffyLayoutEngine::cap_child_outer_width`]).
-    pub fn cap_child_outer_width(&mut self, index: usize, width: Pixels) -> bool {
-        super::cap_child_outer_width(
-            &mut self.tree,
-            self.root,
-            index,
-            width.0 * self.scale_factor,
-        )
-    }
 
     /// Measure logical CSS size and content baseline sets without paint rounding.
     /// Callbacks have the same restrictions as ordinary native layout callbacks.

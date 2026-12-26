@@ -1,8 +1,9 @@
 //! Prepaint of a paragraph with shrink-to-fit atoms (`Paragraph::refit_atoms`):
 //! the copies of the atom trees go, the real atoms take their fitted widths.
 
+use super::block_share::ShareTree;
 use super::{ATOM_CHILD, Fitted};
-use crate::text::paragraph::{Paragraph, atoms};
+use crate::text::paragraph::{AtomInline, Paragraph, atoms};
 use gpui::{App, Window, px, size};
 
 impl Paragraph {
@@ -21,29 +22,33 @@ impl Paragraph {
         // Only a test that installed the record measures the copies again.
         #[cfg(any(test, feature = "engine-test-support"))]
         let copied =
-            super::check::observed(cx).then(|| self.atom_fit.borrow_mut().fit(avail, window, cx));
+            super::check::observed(cx).then(|| self.atom_fit.borrow_mut().fit(gpui::AvailableSpace::Definite(px(avail)), window, cx));
         let widths = {
             let mut fit = self.atom_fit.borrow_mut();
             fit.release();
             fit.widths(avail)
         };
         let mut fitted = Fitted::new();
-        for (k, w) in widths {
+        for (k, mut w, inline) in widths {
             let Some(slot) = self.atoms.get_mut(k) else {
                 continue;
             };
             let Some(root) = slot.root.get() else {
                 continue;
             };
-            window.cap_layout_child_outer_width(root, ATOM_CHILD, px(w));
-            slot.el.layout_as_root(
-                size(
-                    gpui::AvailableSpace::Definite(px(w)),
-                    gpui::AvailableSpace::MaxContent,
-                ),
-                window,
-                cx,
-            );
+            if let AtomInline::Block { shrink, .. } = inline {
+                w = ShareTree::Frame(&mut slot.el, root).lay_share(w, shrink, window, cx);
+            } else {
+                window.cap_layout_child_outer_width(root, ATOM_CHILD, px(w));
+                slot.el.layout_as_root(
+                    size(
+                        gpui::AvailableSpace::Definite(px(w)),
+                        gpui::AvailableSpace::MaxContent,
+                    ),
+                    window,
+                    cx,
+                );
+            }
             let row_h = f32::from(window.layout_exact(root).1.height);
             let (h, base, drop) = atoms::row_geometry::row_geometry(Some(root), row_h, window);
             let base = if base <= 0.0 && h > 0.0 { h } else { base };

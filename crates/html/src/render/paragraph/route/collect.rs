@@ -7,7 +7,8 @@ use super::styling::style_pieces;
 use super::{LineAtoms, NativeRequest};
 use crate::dom::{Element, Node};
 use crate::layout::options::RenderOpts;
-use crate::render::paragraph::alignment::{atom_inline_size_fixed, atom_line_align};
+use crate::render::paragraph::alignment::atom_line_align;
+use crate::render::paragraph::alignment::shares::atom_inline;
 use crate::render::paragraph::atom_piece::{AtomRuby, atom_piece};
 use crate::render::paragraph::edges::has_flow_text;
 use crate::render::paragraph::metrics::atoms_fit_line;
@@ -82,7 +83,7 @@ pub(crate) fn paragraph_pieces_routed(
         Option<(
             crate::text::paragraph::AtomAlign,
             crate::text::paragraph::RubyExtents,
-            bool,
+            crate::text::paragraph::AtomInline,
         )>,
     > = Vec::new();
     let mut atom_noted =
@@ -112,7 +113,7 @@ pub(crate) fn paragraph_pieces_routed(
                     (!lone_abs)
                         .then(|| atom_line_align(e, inherited, opts))
                         .flatten()
-                        .map(|a| (a, extents, atom_inline_size_fixed(e))),
+                        .map(|a| (a, extents, atom_inline(e))),
                 );
             }
             piece
@@ -210,12 +211,12 @@ pub(crate) fn paragraph_pieces_routed(
         for p in pieces {
             match p {
                 inline::Piece::Atom(el) => {
-                    let (align, extents, fixed) = aligns.next().unwrap_or((
+                    let (align, extents, inline_size) = aligns.next().unwrap_or((
                         crate::text::paragraph::AtomAlign::Shift(0.0),
                         crate::text::paragraph::RubyExtents::default(),
-                        false,
+                        crate::text::paragraph::AtomInline::Content,
                     ));
-                    line_atoms.push((at, el, align, extents, fixed));
+                    line_atoms.push((at, el, align, extents, inline_size));
                     out.push(inline::Piece::Text {
                         text: inline::SPACER.to_string(),
                         style: mark.clone(),
