@@ -1,7 +1,6 @@
 // Transcript frames of a tab: entries, status, pages, agents, downloads and live streams.
 import { historyPage, historyStatus } from '../session/history.js'
 import type { SentRecord } from '../session/sent-record.js'
-import { lastTurnStopped } from '../session/stopped-turn.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
@@ -61,7 +60,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       ctx.pushJsonlCache(entries, msg.replay === true)
       ctx.streams?.reconcile(entries)
       ctx.batcher.queueMain(entries)
-      if (msg.replay !== true && lastTurnStopped(entries)) ctx.noteTurnStopped?.()
+      if (msg.replay !== true) ctx.noteLiveRows?.(entries)
       break
     }
 
@@ -87,7 +86,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead)
       // C17: settle-окно idle-трекера держится до конца реплея — фикс. 4с не
       // хватало крупным сессиям, и stale-блип тостил «finished».
-      if (statusData.replayComplete) ctx.noteReplayCompleteForIdle()
+      if (statusData.replayComplete) ctx.noteReplayComplete()
       // On compaction, clear cached entries (new JSONL file). Also drop any
       // in-flight batch — those entries belong to the pre-compact file. The
       // mirror goes too: a compacted file is a DIFFERENT file, and extending

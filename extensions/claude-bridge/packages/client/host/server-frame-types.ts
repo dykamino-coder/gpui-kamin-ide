@@ -104,10 +104,10 @@ export interface HandlerCtx {
   /** The server's registry of engines (agent:preferences `engines`). */
   noteEngines?: (engines: readonly AgentEngineInfo[]) => void
   trackActivityForIdle: (rawTitle: string | undefined, isWorking: boolean, hookDriven: boolean) => void
-  /** The replay closed: end the idle tracker's settle window (C17). */
-  noteReplayCompleteForIdle: () => void
-  /** The live transcript says that the person stopped the running turn. */
-  noteTurnStopped?: () => void
+  /** The replay closed: end the idle tracker's settle window (C17), and settle the left cards. */
+  noteReplayComplete: () => void
+  /** Rows the chat has just written: the ends of its turns, the messages past its left cards. */
+  noteLiveRows?: (rows: readonly SentRecord[]) => void
   notifyActivity: (working: boolean, hookDriven: boolean) => void
 
   handleMcpCall: (msg: FrameOf<'mcp:call'>) => void

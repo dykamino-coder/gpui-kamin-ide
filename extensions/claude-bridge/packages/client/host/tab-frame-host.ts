@@ -4,6 +4,7 @@ import { isAgentEngine } from '@kamin/bridge-contracts/agent-preferences'
 import { isCollaborationState } from '@kamin/bridge-contracts/collaboration'
 import { switchTimingFields, type EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
 import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
+import { turnBounds } from '../session/stopped-turn.js'
 import type { CoreCtx, HandlerCtxHost, HandlerEvents } from './handler-ctx.js'
 import type { FrameRules, HandlerCtx, ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { handleServerMessage } from './server-frames.js'
@@ -92,8 +93,12 @@ function events<S extends TabSocket>(tab: TabSession<S>): HandlerEvents {
       if (engines.length) tabHooks.engines = engines
     },
     trackActivityForIdle: (rawTitle, isWorking, hookDriven) => idle.track(rawTitle, isWorking, hookDriven),
-    noteReplayCompleteForIdle: () => idle.noteReplayComplete(),
-    noteTurnStopped: () => idle.stopped(),
+    noteReplayComplete: () => {
+      idle.noteReplayComplete()
+    },
+    noteLiveRows: (rows) => {
+      idle.read(turnBounds(rows))
+    },
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven)
     },

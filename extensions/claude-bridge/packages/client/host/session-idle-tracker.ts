@@ -6,6 +6,8 @@
 // that we saw a real working spell within the last minute — otherwise the
 // initial idle on connection would spam toasts.
 
+import type { TurnBounds } from '../session/stopped-turn.js'
+
 const DEBOUNCE_MS = 500
 /** Сколько простой обязан продержаться, чтобы ЭВРИСТИЧЕСКИЙ простой закрыл
  *  виток на сервере, который умеет хуки.
@@ -44,15 +46,25 @@ export class SessionIdleTracker {
    *  нельзя — в поле это неверно. */
   private hookSeen = false
   /** The person stopped the running turn. Work the console still shows after
-   *  that is the end of the same turn; only a new one, opened by the CLI's own
-   *  event or after this one has settled, is told of again. */
-  private stop: 'asked' | 'idle' | null = null
+   *  that is the end of the same turn; only a new one is told of again: the one
+   *  the transcript begins after the stop, the one the CLI's own event opens
+   *  once this one was idle, or the one after this one has settled. */
+  private stop: { idle: boolean; written: boolean } | null = null
 
   constructor(private onIdle: (rawTitle: string, status: 'completed' | 'interrupted') => void) {}
 
   /** The person stopped the turn: its end is no news to them. */
   stopped(): void {
-    if (this.wasWorking) this.stop ??= 'asked'
+    if (this.wasWorking) this.stop ??= { idle: false, written: false }
+  }
+
+  /** What the transcript says of the turns. A message that waited for the stop
+   *  begins its turn with no idle between; the message of the stopped turn can
+   *  come later than the person's Stop, but not later than the written one. */
+  read({ stopped, started }: TurnBounds): void {
+    if (stopped) this.stopped()
+    if (stopped && this.stop) this.stop.written = true
+    if (started && (this.stop?.written || this.stop?.idle)) this.stop = null
   }
 
   /** Call on every socket (re)open — starts a window during which an idle
@@ -90,14 +102,14 @@ export class SessionIdleTracker {
   track(rawTitle: string | undefined, isWorking: boolean, hookDriven = false): void {
     if (hookDriven) this.hookSeen = true
     if (isWorking) {
-      if (hookDriven && this.stop === 'idle') this.stop = null
+      if (hookDriven && this.stop?.idle) this.stop = null
       this.lastWorkingAt = Date.now()
       this.wasWorking = true
       if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null }
       return
     }
     if (!this.wasWorking) return
-    if (this.stop) this.stop = 'idle'
+    if (this.stop) this.stop.idle = true
     // Хук завершения авторитетен — ждём обычный debounce. Эвристический простой
     // на сервере с хуками обязан ПОДТВЕРДИТЬСЯ: любое возвращение в работу
     // сбрасывает таймер выше, поэтому мигание внутри витка тоста не даёт.

@@ -20,6 +20,20 @@ function chat() {
   return { m, say, turn, finished }
 }
 
+const row = (text: string, uuid: string) => ({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })
+const STOPPED = row('[Request interrupted by user]', 'stop')
+const NEXT = row('And now this', 'next')
+
+it.each([['one batch', [[STOPPED, NEXT]]], ['two batches', [[STOPPED], [NEXT]]]])(
+  'the turn of a message that waited for the stop is finished, its rows in %s', (_what, batches) => {
+    const { m, say, turn, finished } = chat()
+    turn(() => {
+      m.interruptSession()
+      for (const entries of batches) say({ type: 'jsonl:entries', sessionId: 's', entries })
+    })
+    expect(finished).toHaveBeenCalledOnce()
+  })
+
 it('a turn that ended by itself is finished', () => {
   const { turn, finished } = chat()
   turn()

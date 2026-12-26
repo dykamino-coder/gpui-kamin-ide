@@ -13,7 +13,7 @@ beforeEach(() => {
     tabId: 'parent-a', window: { webContents: { send } },
     batcher: { flushMain: vi.fn(), flushSubagent: vi.fn(), clear: vi.fn(), replaceMain: (wipe: () => void) => wipe() },
     setCachedJsonlStatus: (value: unknown) => { cached = value },
-    setSegmentIndex: vi.fn(), noteReplayCompleteForIdle: vi.fn(),
+    setSegmentIndex: vi.fn(), noteReplayComplete: vi.fn(),
     clearJsonlCache: vi.fn(), resetTranscriptMirror: vi.fn(),
   } as unknown as HandlerCtx
 })
