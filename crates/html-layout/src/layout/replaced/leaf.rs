@@ -14,21 +14,20 @@ pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyEle
     // In grid, auto inherits items. An explicit normal on a replaced item
     // has start alignment regardless of the parent's items alignment.
     let grid = css.context.parent_grid;
-    if grid != 0 {
-        let mut normal = [
-            css.reset_flex.align_self_normal,
-            css.reset_flex.justify_self_normal,
-        ];
-        if grid >= 2 {
-            normal.swap(0, 1);
-        }
-        if normal[0] {
-            native.align_self = Some(gpui::AlignSelf::Start);
-        }
-        if normal[1] {
-            native.justify_self = Some(gpui::AlignSelf::Start);
-        }
+    let mut normal = [
+        css.reset_flex.align_self_normal,
+        css.reset_flex.justify_self_normal,
+    ];
+    if grid >= 2 {
+        normal.swap(0, 1);
     }
+    let alignment = |normal, inherited| {
+        if grid != 0 && normal {
+            Some(gpui::AlignSelf::Start)
+        } else {
+            inherited
+        }
+    };
     if css.contains_width() || css.contains_height() {
         let (w, h) = css.reset_context.contain_intrinsic;
         if css.contains_width() {
@@ -59,6 +58,8 @@ pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyEle
     let native = Style {
         item_is_replaced: true,
         fit_content_inline: true,
+        align_self: alignment(normal[0], native.align_self),
+        justify_self: alignment(normal[1], native.justify_self),
         aspect_ratio: ratio,
         replaced_ratio_uses_content_box: content,
         flex_shrink: if flex_item { native.flex_shrink } else { 0. },
