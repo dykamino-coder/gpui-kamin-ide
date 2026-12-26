@@ -10,7 +10,7 @@ use gpui::prelude::*;
 use gpui::{Bounds, Context, MouseButton, Rgba, SharedString, div, px};
 use kamin_theme::Palette;
 
-fn ink(p: &Palette) -> Ink {
+pub(super) fn ink(p: &Palette) -> Ink {
     let pack = |c| {
         let c: Rgba = rgba(c);
         u32::from(c) | 0xff
@@ -26,16 +26,10 @@ fn ink(p: &Palette) -> Ink {
 pub(crate) fn term_grid(
     root: &RootView,
     t: &crate::term::TermSession,
-    found: Vec<crate::term::search::Found>,
+    screen: std::rc::Rc<crate::term::screen::Screen>,
     p: &Palette,
     cx: &mut Context<RootView>,
 ) -> gpui::Stateful<gpui::Div> {
-    let mut screen = t.screen(&ink(p));
-    for (row, from, to) in found {
-        if let Some(row) = std::rc::Rc::make_mut(&mut screen).rows.get_mut(row) {
-            row.found.push((from, to));
-        }
-    }
     let cursor = screen.cursor.clone().filter(|_| t.exit.is_none());
     let place = cursor.as_ref().map(|c| (c.col, c.row));
     let (view, focus) = (cx.entity(), root.terminal_focus.clone());

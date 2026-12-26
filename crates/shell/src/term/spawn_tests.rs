@@ -45,26 +45,120 @@ fn pending_tab_keeps_input_and_a_busy_grid_reuses_the_last_frame() {
         cursor: 0xffffffff,
     };
     session.show(true);
-    let first = session.screen(&ink);
-    assert!(std::rc::Rc::ptr_eq(&first, &session.screen(&ink)));
+    let first = session.screen(&ink, None);
+    assert!(std::rc::Rc::ptr_eq(&first, &session.screen(&ink, None)));
     let held = job.term.lock().unwrap();
     session.input(b"early");
-    assert!(std::rc::Rc::ptr_eq(&first, &session.screen(&ink)));
+    assert!(std::rc::Rc::ptr_eq(&first, &session.screen(&ink, None)));
     assert!(
         matches!(rx.try_recv(),Ok(ShellEvent::Term(TermEvent::TermWakeup{id,..})) if id==session.id)
     );
     drop(held);
-    let next = session.screen(&ink);
+    let next = session.screen(&ink, None);
     assert!(!std::rc::Rc::ptr_eq(&first, &next));
     let light = Ink {
         bg: 0xffffffff,
         ..ink
     };
-    assert!(!std::rc::Rc::ptr_eq(&next, &session.screen(&light)));
+    assert!(!std::rc::Rc::ptr_eq(&next, &session.screen(&light, None)));
     drop(session);
     assert!(matches!(job.commands.recv(), Ok(Control::Stop)));
     drop(job.term);
     let mut bytes = Vec::new();
-    io::pump(&mut bytes, job.input, job.events);
+    io::pump(&mut bytes, job.input, job.events, &job.shared);
     assert_eq!(bytes, b"early");
+}
+
+#[cfg(windows)]
+#[test]
+fn review_termination_of_a_live_conpty_child_is_successful() {
+    let pty = native_pty_system().openpty(PtySize::default()).unwrap();
+    let mut cmd = CommandBuilder::new("cmd.exe");
+    cmd.arg("/d");
+    cmd.arg("/q");
+    cmd.arg("/k");
+    let mut child = pty.slave.spawn_command(cmd).unwrap();
+    drop(pty.slave);
+    let mut stop = super::super::process::killer(child.as_ref()).unwrap();
+    assert!(child.try_wait().unwrap().is_none());
+    let result = stop.kill();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    child.wait().unwrap();
+    result.unwrap();
+    stop.kill().unwrap();
+}
+
+pub(crate) fn fixture() -> (TermSession, Job) {
+    let (tx, _) = smol::channel::unbounded();
+    let profile = ShellProfile {
+        id: "test".into(),
+        label: "test".into(),
+        program: String::new(),
+        args: vec![],
+        icon: "test",
+    };
+    TermSession::reserve(&profile, None, tx)
+}
+
+#[test]
+fn review_resize_collapses_before_stop_and_exit() {
+    let (mut session, job) = fixture();
+    for cols in 101..=1000 {
+        session.resize(cols, 30);
+    }
+    session.control.send(Control::Stop).unwrap();
+    job.status
+        .send(Control::Exited(1, std::time::Duration::ZERO))
+        .unwrap();
+    assert!(matches!(job.commands.recv(), Ok(Control::Resize)));
+    assert_eq!(job.shared.take_resize(), (1000, 30));
+    assert!(matches!(job.commands.recv(), Ok(Control::Stop)));
+    assert!(matches!(job.commands.recv(), Ok(Control::Exited(1, _))));
+}
+
+#[test]
+fn review_busy_grid_preserves_search_matches() {
+    use crate::term::{colors::Ink, search::Find};
+    let (session, job) = fixture();
+    let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
+    parser.advance(&mut *job.term.lock().unwrap(), b"needle");
+    let ink = Ink {
+        fg: 0xffffffff,
+        bg: 0xff,
+        cursor: 0xffffffff,
+    };
+    let mut find = Find::default();
+    find.set("needle", true);
+    let visible = |find: &mut Find| session.screen(&ink, Some(find));
+    let first = visible(&mut find);
+    assert_eq!(first.rows[0].found, [(0, 6)]);
+    let _busy = job.term.lock().unwrap();
+    session.invalidate();
+    assert_eq!(first.rows[0].found, visible(&mut find).rows[0].found);
+}
+
+#[test]
+fn review_closed_pipe_after_exit_is_not_a_writer_error() {
+    use std::io::{self, Write};
+    struct Closed;
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let (mut session, job) = fixture();
+    let (tx, rx) = smol::channel::unbounded();
+    let events = Events { id: session.id, tx };
+    session.write(b"queued");
+    session.shared.exited.store(true, Ordering::Release);
+    session.write(b"late");
+    drop(session);
+    drop(job.term);
+    super::super::io::pump(Closed, job.input, events, &job.shared);
+    assert!(rx.is_empty());
 }

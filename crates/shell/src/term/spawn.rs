@@ -14,12 +14,12 @@ use std::sync::{Arc, Mutex, mpsc};
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(super) enum Control {
-    Resize(u16, u16),
+    Resize,
     Stop,
     Exited(u32, std::time::Duration),
 }
 
-struct Job {
+pub(crate) struct Job {
     profile: ShellProfile,
     cwd: Option<String>,
     events: Events,
@@ -129,19 +129,27 @@ impl Job {
         let mut child = pty.slave.spawn_command(cmd)?;
         let started = std::time::Instant::now();
         drop(pty.slave);
-        let mut killer = child.clone_killer();
+        let mut killer = match super::process::killer(child.as_ref()) {
+            Ok(killer) => killer,
+            Err(error) => {
+                let _ = child.kill();
+                return Err(error.into());
+            }
+        };
+        let mut master = Some(pty.master);
         let events = self.events.clone();
         let result = (|| -> anyhow::Result<()> {
-            let writer = pty.master.take_writer()?;
-            let reader = pty.master.try_clone_reader()?;
+            let writer = master.as_ref().unwrap().take_writer()?;
+            let reader = master.as_ref().unwrap().try_clone_reader()?;
             let (grid, shared, read) = (self.term.clone(), self.shared.clone(), events.clone());
             let drain = std::thread::Builder::new()
                 .name("kamin-term-read".into())
                 .spawn(move || super::reader::run(reader, grid, shared, read))?;
             let write = events.clone();
+            let lifecycle = self.shared.clone();
             std::thread::Builder::new()
                 .name("kamin-term-write".into())
-                .spawn(move || io::pump(writer, self.input, write))?;
+                .spawn(move || io::pump(writer, self.input, write, &lifecycle))?;
             let wait = events.clone();
             let status_flag = self.shared.clone();
             std::thread::Builder::new()
@@ -153,10 +161,10 @@ impl Job {
                 })?;
             loop {
                 let (cols, rows) = match self.commands.recv() {
-                    Ok(Control::Resize(cols, rows)) => (cols, rows),
+                    Ok(Control::Resize) => self.shared.take_resize(),
                     Ok(Control::Exited(code, elapsed)) => {
                         // Closing ConPTY produces EOF. Drain the final bytes before allowing restart.
-                        drop(pty.master);
+                        drop(master.take());
                         if drain.join().is_err() {
                             events.error("read", "reader panicked");
                         }
@@ -169,7 +177,7 @@ impl Job {
                     }
                     _ => break,
                 };
-                match io::resize(pty.master.as_ref(), &self.term, cols, rows) {
+                match io::resize(master.as_deref().unwrap(), &self.term, cols, rows) {
                     Ok(()) => {
                         self.shared.set_size(cols, rows);
                         self.shared.changed(&events);
@@ -204,4 +212,4 @@ fn report_wait(
 
 #[cfg(test)]
 #[path = "spawn_tests.rs"]
-mod tests;
+pub(crate) mod tests;

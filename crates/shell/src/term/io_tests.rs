@@ -110,7 +110,8 @@ fn slow_pty_does_not_block_producers_and_preserves_fifo() {
     let (input, rx) = Input::channel(events.clone());
     let (sent, bytes) = mpsc::channel();
     let (release, gate) = mpsc::channel();
-    let worker = std::thread::spawn(move || pump(Slow(sent, gate), rx, events));
+    let worker =
+        std::thread::spawn(move || pump(Slow(sent, gate), rx, events, &Default::default()));
     let data = vec![42; 1048576];
     let start = std::time::Instant::now();
     input.send(&data);
@@ -134,4 +135,33 @@ fn slow_pty_does_not_block_producers_and_preserves_fifo() {
     release.send(()).unwrap();
     drop(input);
     worker.join().unwrap();
+}
+
+#[test]
+fn in_flight_broken_pipe_is_suppressed_only_after_confirmed_exit() {
+    use std::sync::atomic::Ordering;
+    struct Race<'a>(&'a super::super::Shared, bool, io::ErrorKind);
+    impl Write for Race<'_> {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            self.0.exited.store(self.1, Ordering::Release);
+            Err(self.2.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    for (exit, kind, report) in [
+        (true, io::ErrorKind::BrokenPipe, false),
+        (false, io::ErrorKind::BrokenPipe, true),
+        (true, io::ErrorKind::PermissionDenied, true),
+    ] {
+        let shared = Default::default();
+        let (tx, errors) = smol::channel::unbounded();
+        let events = Events { id: 7, tx };
+        let (writer, packets) = Input::channel(events.clone());
+        writer.send(b"pending");
+        drop(writer);
+        pump(Race(&shared, exit, kind), packets, events, &shared);
+        assert_eq!(errors.len(), usize::from(report));
+    }
 }

@@ -27,7 +27,6 @@ impl RootView {
             let rows = (h / TERM_CELL_H).floor() as u16;
             term.resize(cols, rows);
         }
-        let found = self.term_find_visible();
         let height = crate::probe::registry::bounds_of("terminal").map_or(0.0, |[.., h]| h);
         // Локальный PTY-терминал (создаётся лениво при первом показе)
         let Some(t) = self.term.terminals.get(self.term.term_active) else {
@@ -83,7 +82,11 @@ impl RootView {
                     .into_any_element(),
             );
         };
-        let grid_el = crate::state::term_grid::term_grid(self, t, found, p, cx);
+        let screen = t.screen(
+            &crate::state::term_grid::ink(p),
+            self.term.find.as_mut().map(|f| &mut f.find),
+        );
+        let grid_el = crate::state::term_grid::term_grid(self, t, screen.clone(), p, cx);
         let find = self
             .term
             .find
@@ -205,7 +208,7 @@ impl RootView {
                                         .flex_col()
                                         .child(grid_el)
                                         .child(crate::ui::term_scrollbar::term_scrollbar(
-                                            t, height,
+                                            t, height, &screen,
                                         )),
                                 )
                                 .when_some(t.error.clone(), |el, message| {

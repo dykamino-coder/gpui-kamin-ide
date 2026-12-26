@@ -79,9 +79,23 @@ impl Input {
     }
 }
 
-pub(super) fn pump(mut writer: impl Write, rx: Receiver<Packet>, events: Events) {
+pub(super) fn pump(
+    mut writer: impl Write,
+    rx: Receiver<Packet>,
+    events: Events,
+    shared: &super::Shared,
+) {
     for packet in rx {
+        if shared.exited.load(std::sync::atomic::Ordering::Acquire) {
+            break;
+        }
         if let Err(error) = write(&mut writer, &packet.0) {
+            if (error.kind() == io::ErrorKind::BrokenPipe
+                || cfg!(windows) && matches!(error.raw_os_error(), Some(109 | 232 | 233)))
+                && shared.exited.load(std::sync::atomic::Ordering::Acquire)
+            {
+                break;
+            }
             events.error("write", error);
         }
     }

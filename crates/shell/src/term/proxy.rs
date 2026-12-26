@@ -26,12 +26,24 @@ pub(crate) struct Shared {
     title: Mutex<Option<String>>,
     /// cols << 16 | rows.
     size: AtomicU32,
+    resize: AtomicU32,
     fg: AtomicU32,
     bg: AtomicU32,
     cursor: AtomicU32,
 }
 
 impl Shared {
+    // A single marker occupies the FIFO until the worker takes the latest dimensions.
+    pub(super) fn request_resize(&self, cols: u16, rows: u16) -> bool {
+        self.resize
+            .swap(u32::from(cols) << 16 | u32::from(rows), SeqCst)
+            == 0
+    }
+    pub(super) fn take_resize(&self) -> (u16, u16) {
+        let size = self.resize.swap(0, SeqCst);
+        ((size >> 16) as u16, size as u16)
+    }
+
     pub(super) fn publish(&self, term: &alacritty_terminal::Term<Proxy>) {
         self.mode.store(term.mode().bits(), SeqCst);
     }
@@ -80,7 +92,9 @@ pub struct Proxy {
 
 impl Proxy {
     fn reply(&self, text: &str) {
-        self.writer.send(text.as_bytes());
+        if !self.shared.exited.load(SeqCst) {
+            self.writer.send(text.as_bytes());
+        }
     }
 
     fn set_title(&self, title: Option<String>) {

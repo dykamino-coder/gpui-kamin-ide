@@ -9,6 +9,7 @@ pub mod keys;
 pub mod link;
 pub mod mouse;
 mod paste;
+mod process;
 pub mod profiles;
 mod proxy;
 mod reader;
@@ -106,7 +107,7 @@ impl TermSession {
 
     /// Ячейка под точкой, заданной в ячейках от угла сетки.
     pub fn cell_at(&self, x: f32, y: f32) -> (usize, usize, Side) {
-        screen::cell_at(x, y, self.cols.into(), self.rows.into())
+        cell_at(x, y, self.cols.into(), self.rows.into())
     }
 
     /// Начало выделения мышью: click_count 2 = слово, 3 = строка.
@@ -157,7 +158,7 @@ impl TermSession {
 
     /// Байты в PTY без побочных действий (отчёты мыши и фокуса).
     pub fn write(&mut self, bytes: &[u8]) {
-        if self.exit.is_none() {
+        if self.exit.is_none() && !self.shared.exited.load(SeqCst) {
             self.writer.send(bytes);
         }
     }
@@ -191,13 +192,25 @@ impl TermSession {
         if cols == self.cols && rows == self.rows || cols < 4 || rows < 2 {
             return;
         }
-        if self
-            .control
-            .send(spawn::Control::Resize(cols, rows))
-            .is_ok()
+        if !self.shared.request_resize(cols, rows)
+            || self.control.send(spawn::Control::Resize).is_ok()
         {
             self.cols = cols;
             self.rows = rows;
         }
     }
+}
+
+pub(crate) fn cell_at(x: f32, y: f32, cols: usize, rows: usize) -> (usize, usize, Side) {
+    let col = x.max(0.0);
+    let side = if col.fract() < 0.5 && (col as usize) < cols {
+        Side::Left
+    } else {
+        Side::Right
+    };
+    (
+        (col as usize).min(cols.saturating_sub(1)),
+        (y.max(0.0) as usize).min(rows.saturating_sub(1)),
+        side,
+    )
 }

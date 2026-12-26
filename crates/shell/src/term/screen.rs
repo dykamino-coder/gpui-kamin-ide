@@ -1,13 +1,17 @@
 //! Снимок экрана терминала для отрисовки: строки, курсор, выделение.
 
 use alacritty_terminal::event::EventListener;
-use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::Term;
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 
+#[cfg(test)]
+use super::cell_at;
 use super::colors::{Ink, mix, readable};
+#[cfg(test)]
+use alacritty_terminal::index::Side;
 
 /// Линия под текстом (SGR 4:1…4:5). Точки и штрихи рисуются сплошной.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,8 +64,10 @@ pub struct Cursor {
     pub text: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Screen {
+    pub history: usize,
+    pub offset: usize,
     pub rows: Vec<Row>,
     pub cursor: Option<Cursor>,
 }
@@ -102,7 +108,12 @@ pub fn capture<T: EventListener>(term: &Term<T>, ink: &Ink) -> Screen {
             text: glyph(cell).collect(),
         }
     });
-    Screen { rows, cursor }
+    Screen {
+        rows,
+        cursor,
+        history: grid.history_size(),
+        offset: grid.display_offset(),
+    }
 }
 
 fn spans(cells: &[Cell], ink: &Ink, set: &Colors) -> Vec<Span> {
@@ -228,21 +239,6 @@ fn style(cell: &Cell, ink: &Ink, set: &Colors) -> Style {
             )
         }),
     }
-}
-
-/// Ячейка и её половина под точкой, заданной в долях ячейки.
-pub(crate) fn cell_at(x: f32, y: f32, cols: usize, rows: usize) -> (usize, usize, Side) {
-    let col = x.max(0.0);
-    let side = if col.fract() < 0.5 && (col as usize) < cols {
-        Side::Left
-    } else {
-        Side::Right
-    };
-    (
-        (col as usize).min(cols.saturating_sub(1)),
-        (y.max(0.0) as usize).min(rows.saturating_sub(1)),
-        side,
-    )
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use gpui::{Context, Entity, Focusable as _, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState, SelectAll};
 
 use crate::root::RootView;
-use crate::term::search::{Find, Found};
+use crate::term::search::Find;
 
 /// Вывод идёт потоком: счётчик догоняет его не чаще.
 const RECOUNT: std::time::Duration = std::time::Duration::from_millis(250);
@@ -70,22 +70,6 @@ impl RootView {
     pub(crate) fn term_find_step(&mut self, up: bool, cx: &mut Context<Self>) {
         self.with_find(|find, term| find.step(term, up));
         cx.notify();
-    }
-
-    /// Совпадения на экране активного терминала.
-    pub(crate) fn term_find_visible(&mut self) -> Vec<Found> {
-        let state = &mut self.term;
-        let Some(open) = state.find.as_mut() else {
-            return Vec::new();
-        };
-        let Some(session) = state.terminals.get(state.term_active) else {
-            return Vec::new();
-        };
-        session
-            .term
-            .try_lock()
-            .map(|grid| open.find.visible(&grid))
-            .unwrap_or_default()
     }
 
     /// Пришёл вывод или сменился таб: счётчик пересчитывается.
