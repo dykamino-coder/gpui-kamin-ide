@@ -173,12 +173,34 @@ async function firstAncestryRows(file: string, count: number): Promise<Array<{ r
   return rows
 }
 
+/** The chat a transcript was branched from: `/branch` copies the rows under their
+ *  own ids and marks each copy with `forkedFrom`. */
+function branchOrigin(first: { text: string } | undefined): string | null {
+  const origin: unknown = first && JSON.parse(first.text).forkedFrom?.sessionId
+  return typeof origin === 'string' ? origin : null
+}
+
+/** Whether `next` is a branch made of `previous`: it repeats the history, yet both
+ *  chats go on. A successor of a branch keeps the marks of the branch itself. */
+export async function branchedOff(previous: string, next: string): Promise<boolean> {
+  const origin = branchOrigin((await firstAncestryRows(next, 1))[0])
+  return origin !== null && origin !== branchOrigin((await firstAncestryRows(previous, 1))[0])
+}
+
+/** Whether `next` holds the chat of `previous`, whose last row is `tip`, and what
+ *  came after. A branch does too, but the chat it was made of stays its own. */
+export async function succeeds(previous: string, tip: string, next: string): Promise<boolean> {
+  return (await descendsFrom(next, tip)) && !(await branchedOff(previous, next))
+}
+
 /** Whether `next` continues the conversation of `previous`: it repeats the
  *  history, or its first row links to it. A chat the CLI starts by `/clear`
- *  begins with a row of its own. Null: `next` has no chat row yet. */
+ *  begins with a row of its own, and a branch is a chat of its own. Null: `next`
+ *  has no chat row yet. */
 export async function continuesTranscript(previous: string, next: string): Promise<boolean | null> {
   const first = (await firstAncestryRows(next, 1))[0]?.row
   if (!first) return null
+  if (await branchedOff(previous, next)) return false
   if ((await firstAncestryRows(previous, 1))[0]?.row.uuid === first.uuid) return true
   return (await mentions(previous, first.uuid)) || (first.parent !== null && (await mentions(previous, first.parent)))
 }

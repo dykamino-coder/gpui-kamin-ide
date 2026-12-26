@@ -269,6 +269,21 @@ describe('resume by id stays within the caller token', () => {
     expect(await chain({ base: [root, tip], continued })).toBe('continued')
   })
 
+  it('does not take a chat made by /branch for the continuation of the chat it copies', async () => {
+    const root = { type: 'user', uuid: CONV, parentUuid: null }
+    const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
+    const marked = (row: { uuid: string }, sessionId: string) => ({
+      ...row,
+      forkedFrom: { sessionId, messageUuid: row.uuid },
+    })
+    const branch = [root, tip].map((row) => marked(row, 'base'))
+    const said = { type: 'user', uuid: id(3), parentUuid: SESSION }
+    expect(await chain({ base: [root, tip], branch: [...branch, said] })).toBeNull()
+    // What continues a branch repeats the marks of the branch itself.
+    const base = [root, tip].map((row) => marked(row, 'older'))
+    expect(await chain({ base, continued: [...base, said] })).toBe('continued')
+  })
+
   it('does not take a branch rewound past the requested tip for its continuation', async () => {
     const root = { type: 'user', uuid: CONV, parentUuid: null }
     const tip = { type: 'assistant', uuid: SESSION, parentUuid: CONV }
