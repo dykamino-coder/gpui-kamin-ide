@@ -22,6 +22,7 @@ import { getRenderModel } from '../../signals/render-models'
 import { displayRows, type DisplayRows } from '@kamin/bridge-client/chat-view'
 import { turnBoundaryContext } from './turn-boundary-context'
 import { shortAbove } from './fill-viewport'
+import { useFirstRows } from './first-rows'
 import { historyLoad } from './history-load'
 import { HistoryLoadState } from './HistoryLoadState'
 import { useHistoryProjection } from './history-projection'
@@ -40,6 +41,7 @@ import styles from './JsonlViewer.module.css'
 
 // Rows are let go only after a sustained return to the bottom, where their removal is not seen.
 const CAP_SHRINK_DELAY_MS = 3000
+const NO_ROWS: ReturnType<typeof getJsonlEntries> = []
 
 /** The chat: a sliding window of rows around the reading position. */
 export function JsonlViewer(): JSX.Element {
@@ -58,6 +60,9 @@ export function JsonlViewer(): JSX.Element {
   // reader once scrolled through (INC-2026-0177).
   const currentEntries = currentTabId ? getJsonlEntries(currentTabId) : []
   const held = currentEntries.length
+  // While the first rows are prepared behind the cover, the screen has none.
+  const first = useFirstRows(currentTabId, held)
+  const onScreen = first.preparing ? NO_ROWS : currentEntries
   const segment = currentTabId ? archivedRange(currentTabId) : null
   const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
   const older = useOlderPages({ bridge, tab: currentTabId, segment, generation, window: rows })
@@ -79,7 +84,7 @@ export function JsonlViewer(): JSX.Element {
     (shownRange == null ? 'live' : 'archived:' + shownRange.fromTs + ':' + shownRange.toTs) +
     '|' +
     ((currentTabId && activeSegmentTsByTab.value.get(currentTabId)) || '')
-  const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, currentEntries, onNearTop, shownSegment)
+  const { containerRef, reader } = useChatScrollPin(currentTabId ?? undefined, onScreen, onNearTop, shownSegment)
   useRestingTail({
     tab: currentTabId, atBottom, held, drawn: rows.cap, delay: CAP_SHRINK_DELAY_MS, container: containerRef,
     busy: () => older.loading() || rows.growing.current,
@@ -101,7 +106,7 @@ export function JsonlViewer(): JSX.Element {
   }, [rows.cap])
   useWindowOfTab(rows, currentTabId)
   useEffect(() => rowCacheRef.current.clear(), [currentTabId])
-  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, held, !!missing)
+  const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing)
 
   // Keep live receipts and chain filtering scoped to their own segment.
   const segs = compactSegments.value
@@ -127,11 +132,12 @@ export function JsonlViewer(): JSX.Element {
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
   const load = historyLoad(bridge, currentTabId, setReplayingTab)
   const loadingUnderway = replayPct !== undefined || replayingTab === currentTabId
-  const empty = held === 0 && !hasPending
+  const empty = onScreen.length === 0 && !hasPending
   // ONE loading rule: the cover shows only when there is NOTHING to paint. Rows
   // held here or in the disk mirror always win, and the network replay tops them
   // up silently: a painted conversation is never hidden behind a loader again.
-  const showCover = empty && !missing && loadingUnderway
+  const showCover = empty && !missing && (loadingUnderway || first.preparing)
+  first.note(showCover, timeline.rows, viewport)
   const silentTopUpPct = held > 0 ? replayPct : undefined
   // A stuck cover is read from outside through the shell's wvjs probe.
   window.__coverDiag = {
@@ -144,7 +150,7 @@ export function JsonlViewer(): JSX.Element {
     // component again on every write to `tabs` (a reconnect, a new title).
     tabs: tabs.peek().map((t) => t.id.slice(0, 8)),
   }
-  useFilledViewport(containerRef, !!currentTabId && !loadingUnderway && held > 0, onNearTop,
+  useFilledViewport(containerRef, !!currentTabId && !loadingUnderway && onScreen.length > 0, onNearTop,
     [currentTabId, segment, currentEntries, rows.cap, older.retries])
 
   // Return the same keyed list while a send creates the first row.
