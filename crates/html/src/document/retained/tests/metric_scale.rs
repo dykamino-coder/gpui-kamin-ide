@@ -1,6 +1,6 @@
 //! A window scale transition must invalidate font-dependent retained records.
 
-use super::tests::{frame, open, open_without_step};
+use super::{frame, open, open_without_step};
 use gpui::TestAppContext;
 
 #[gpui::test]
