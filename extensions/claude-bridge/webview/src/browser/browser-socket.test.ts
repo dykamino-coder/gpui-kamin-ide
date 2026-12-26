@@ -178,7 +178,7 @@ it('retains only an opaque host file-view identity and adds it to read-only sync
   expect(sockets[1].sent).toEqual([])
   api.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
   expect(sockets[1].sent.map(text => JSON.parse(text))).toEqual([
-    { kind: 'send', channel: 'workspace:sync', args: [{ fileViewId: 'host-opaque-id' }], wire: WIRE.workspace },
+    { kind: 'send', channel: 'workspace:sync', args: [{ fileViewId: 'host-opaque-id', waiting: [] }], wire: WIRE.workspace },
   ])
   expect(sockets[0].sent.filter(text => text.includes('file-viewer:write'))).toHaveLength(1)
   api.dispose()

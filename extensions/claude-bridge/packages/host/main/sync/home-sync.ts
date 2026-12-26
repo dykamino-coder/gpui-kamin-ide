@@ -31,7 +31,7 @@ export interface HomeSyncSettings {
 /** Where the choice is kept. */
 export interface HomeSyncStore {
   section(key: string): unknown
-  setSection(key: string, value: unknown): void
+  setSection(key: string, value: unknown): void | Promise<boolean>
 }
 
 /** The client's own file beside its config (`home-sync.json` in its storage). */
@@ -49,7 +49,7 @@ export function fileHomeSyncStore(storageDir: string): HomeSyncStore {
   }
   return {
     section: key => read()[key],
-    setSection: (key, value) => { file.write({ ...read(), [key]: value }) },
+    setSection: (key, value) => file.write({ ...read(), [key]: value }),
   }
 }
 
@@ -68,8 +68,8 @@ export function homeSyncSettings(): HomeSyncSettings {
   return { enabled: raw.enabled !== false, off: [...new Set(off)], noticeShown: raw.noticeShown === true }
 }
 
-export function saveHomeSyncSettings(next: HomeSyncSettings): void {
-  store?.setSection(KEY, next)
+export function saveHomeSyncSettings(next: HomeSyncSettings): void | Promise<boolean> {
+  return store?.setSection(KEY, next)
 }
 
 /** The upload without the categories that are off. */

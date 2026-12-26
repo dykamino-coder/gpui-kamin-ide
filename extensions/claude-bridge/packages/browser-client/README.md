@@ -124,6 +124,10 @@ Connection semantics are those of the KaminIDE browser UI:
   may already have executed it. Nothing is replayed. After a reconnect the
   client sends `workspace:sync` (option `syncOnReconnect`, default on) and the
   snapshot arrives through the same subscriptions.
+- A snapshot repeats the receipt of every message that is still on its way or
+  shows something of its own (a local answer, a caption). A message that is over
+  and adds nothing to its row comes only to the client that has not heard its
+  outcome: the sync names those messages itself. Older clients get every receipt.
 - Concurrent sync calls share one request until the snapshot starts. A call
   during replay waits for the next full snapshot. Each caller receives a copy.
   New hosts echo the positive integer `syncId` on each replay event, so a

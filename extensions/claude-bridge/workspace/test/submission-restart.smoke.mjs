@@ -3,6 +3,7 @@ import { firstConversation } from './fixtures/host-read.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { framesOf } from './fixtures/socket-frames.mjs'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
@@ -17,8 +18,7 @@ test('crashed host restores uncertain and committed receipts to fresh pages with
     page.setDefaultTimeout(15000)
     const receipts = []
     page.on('websocket', socket => socket.on('framereceived', event => {
-      const frame = JSON.parse(event.payload.toString())
-      if (frame.channel === 'session:submission') receipts.push(frame.args[1])
+      for (const frame of framesOf(event.payload)) if (frame.channel === 'session:submission') receipts.push(frame.args[1])
     }))
     await fixture.openPage(page)
     return { page, receipts }

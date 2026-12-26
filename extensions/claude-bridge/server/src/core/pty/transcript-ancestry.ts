@@ -180,11 +180,13 @@ function branchOrigin(first: { text: string } | undefined): string | null {
   return typeof origin === 'string' ? origin : null
 }
 
-/** Whether `next` is a branch made of `previous`: it repeats the history, yet both
- *  chats go on. A successor of a branch keeps the marks of the branch itself. */
+/** Whether one of the two is a branch made of the other: it repeats the history,
+ *  yet both chats go on. A successor of a branch keeps the marks of the branch itself. */
 export async function branchedOff(previous: string, next: string): Promise<boolean> {
+  const own = branchOrigin((await firstAncestryRows(previous, 1))[0])
+  if (own !== null && own === path.basename(next, '.jsonl')) return true
   const origin = branchOrigin((await firstAncestryRows(next, 1))[0])
-  return origin !== null && origin !== branchOrigin((await firstAncestryRows(previous, 1))[0])
+  return origin !== null && origin !== own
 }
 
 /** Whether `next` holds the chat of `previous`, whose last row is `tip`, and what
