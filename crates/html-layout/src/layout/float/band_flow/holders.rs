@@ -1,9 +1,9 @@
 //! Держатели потомков хоста на их запланированных местах в порядке CSS 2.1
 //! Appendix E. Группа paint держит свой бокс и потомков.
 
-use super::kid::{Kid, Kind};
+use super::kid::{Kid, Kind, Level};
 use super::{Layer, Slot, flatten, frame};
-use crate::layout::build_contracts::ChildBuild;
+use crate::layout::build_contracts::{ChildBuild, Effect};
 use crate::layout::cx::deferred::Deferred;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, point, px};
 use std::cell::Cell;
@@ -57,10 +57,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         drop(s.prepared.take(None));
         return None;
     }
-    let group = kid
-        .nest
-        .as_ref()
-        .and_then(|n| n.group.as_ref().map(|g| (n, g)));
+    let group = kid.group.as_ref();
     let offset = point(px(left - origin.0), px(top - origin.1));
     if group.is_none()
         && let Some(el) = s.prepared.take(Some(offset))
@@ -80,17 +77,19 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         )
     });
     let el = match group {
-        // A nested block is horizontal (`band_nest_block`): the group's
-        // container is its border box, and its descendants are placed from
-        // that box's corner.
-        Some((nest, (group, _))) => {
-            let container = div()
+        // The group's container is the border box of the kid. The
+        // descendants of a nested block are placed from that box's corner.
+        Some(group) => {
+            let (w, h) = extent(s, at.vert);
+            let mut container = div()
                 .relative()
-                .w(px(s.i))
-                .h(px(s.b))
-                .child(div().absolute().left(px(0.0)).top(px(0.0)).child(el))
-                .children(holders(&nest.kids, &s.kids, at, (left, top)));
-            group(container)
+                .w(px(w))
+                .h(px(h))
+                .child(div().absolute().left(px(0.0)).top(px(0.0)).child(el));
+            if let Some(nest) = &kid.nest {
+                container = container.children(holders(&nest.kids, &s.kids, at, (left, top)));
+            }
+            (group.wrap)(container)
         }
         None => el,
     };
@@ -102,19 +101,26 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         .into_any_element();
     // A paint group is painted on the level of positioned boxes, after the
     // inline foreground of its stacking context (CSS Color 4 §opacity,
-    // CSS Transforms 1 §transform-rendering).
-    Some(match group {
-        Some((_, (_, key))) => crate::hooks::paint_last(held, *key),
-        None => held,
+    // CSS Transforms 1 §transform-rendering), or under it with a negative
+    // `z-index` (CSS 2.1 Appendix E step 3).
+    Some(match group.map(|g| g.level) {
+        Some(Level::Below) => at.build.effects(held, Effect::Underlay),
+        Some(Level::Last(key)) => crate::hooks::paint_last(held, key),
+        Some(Level::First) | None => held,
     })
+}
+
+/// Physical size of the kid's border box.
+fn extent(s: &Slot, vert: Option<bool>) -> (f32, f32) {
+    match vert {
+        None => (s.i, s.b),
+        Some(_) => (s.b, s.i),
+    }
 }
 
 /// Host-local rect of a kid's boxes and layout overflow at (`left`, `top`).
 fn reach(s: &Slot, left: f32, top: f32, vert: Option<bool>) -> gpui::Bounds<gpui::Pixels> {
-    let (w, h) = match vert {
-        None => (s.i, s.b),
-        Some(_) => (s.b, s.i),
-    };
+    let (w, h) = extent(s, vert);
     let at = point(px(left), px(top));
     let boxes = gpui::Bounds {
         origin: at,

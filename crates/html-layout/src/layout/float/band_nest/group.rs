@@ -1,8 +1,9 @@
-//! Группы paint среди вложенных блоков потока общего плана band: эффекты блока
+//! Группы paint среди блоков потока общего плана band: эффекты блока
 //! охватывают его со всеми потомками, а float-ы потомков остаются в exclusions
 //! хоста.
 
 use crate::dom::{Element, Node};
+use crate::layout::float::band_flow::{Group, Level};
 use crate::style::computed::{BoxStyle, Computed};
 
 /// The block is a paint group: a stacking context (CSS 2.1 Appendix E;
@@ -37,23 +38,46 @@ pub(super) fn positioned_inside(nodes: &[Node]) -> bool {
     })
 }
 
-/// The effects of paint group `c` around a container of its border box:
-/// the same chain as a block in the flow (`position_element`) — the folded
-/// shift and opacity on the box, then its transform, then the grouped
-/// effects. The shell of the box carries none of them (`group_shell`).
-pub(super) fn group_wrap(
+/// The paint group of in-flow block `c`, if it is one: its effects around a
+/// container of its border box, the same chain as a block in the flow
+/// (`position_element`) — the folded shift and opacity on the box, then its
+/// transform, then the grouped effects. The shell of the box carries none of
+/// them (`group_shell`). Asked before the descendants of `c` are built: its
+/// step-8 key comes before theirs.
+pub(crate) fn group_of(
     c: &Element,
     inherited: &BoxStyle,
     cx: &crate::layout::cx::LayoutCx,
-) -> crate::layout::float::band_flow::GroupWrap {
+) -> Option<Group> {
+    let style = c.style.used();
+    if !paint_group(&style) {
+        return None;
+    }
+    // A band kid is no flex or grid item: z-index applies to it only when
+    // it is positioned (CSS 2.1 §9.9.1).
+    let negative = style.reset_positioned.z_index.is_some_and(|z| z < 0)
+        && !matches!(
+            style.reset_positioned.position,
+            None | Some(crate::style::computed::Position::Static)
+        );
+    let level = if !negative {
+        Level::Last(cx.next_paint_key())
+    } else if crate::style::computed::stacking::nested_context(inherited) {
+        Level::First
+    } else {
+        Level::Below
+    };
     let (c, inherited, values, build) = (
         c.clone(),
         inherited.clone(),
         cx.frame().keep(),
         cx.contracts.build,
     );
-    std::rc::Rc::new(move |container: gpui::Div| {
-        build.paint_group(container, &c, &inherited, values.frame())
+    Some(Group {
+        wrap: std::rc::Rc::new(move |container: gpui::Div| {
+            build.paint_group(container, &c, &inherited, values.frame())
+        }),
+        level,
     })
 }
 

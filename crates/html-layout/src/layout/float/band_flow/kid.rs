@@ -64,17 +64,33 @@ pub(crate) struct Nest {
     /// для флоатов (`letter-spacing-206`: `.squash {width: 0}` с дюжиной
     /// плавающих абзацев внутри).
     pub width: Option<Edge>,
-    /// The box is a paint group (a stacking context, a mask or a clip):
-    /// its effects wrap the box together with every descendant, floats
-    /// included, while the descendants still take part in the host's
-    /// exclusions (CSS 2.2 §9.4.1; CSS Color 4 §opacity). The key orders it
-    /// among the positioned layer of its stacking context (Appendix E step 8).
-    pub group: Option<(GroupWrap, u64)>,
 }
 
 /// Applies a paint group's effects (opacity, transform, filter, mask, clip)
 /// to the container holding its border box and all its descendants.
 pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div) -> gpui::AnyElement>;
+
+/// An in-flow kid that is a paint group (a stacking context, a mask or a
+/// clip): its effects wrap the box together with every descendant, the floats
+/// of a `Nest` included, while those still take part in the host's exclusions
+/// (CSS 2.2 §9.4.1; CSS Color 4 §opacity).
+#[derive(Clone)]
+pub(crate) struct Group {
+    pub(crate) wrap: GroupWrap,
+    pub(crate) level: Level,
+}
+
+/// Where a paint group is painted in its stacking context (CSS 2.1 Appendix E).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Level {
+    /// Step 3 of the root context: a negative `z-index`, under the flow.
+    Below,
+    /// A negative `z-index` inside another stacking context: with the blocks
+    /// of the host, over the background of that context.
+    First,
+    /// Step 8: among the positioned boxes, in the order of the keys.
+    Last(u64),
+}
 
 #[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]
 pub(crate) struct Kid {
@@ -101,6 +117,7 @@ pub(crate) struct Kid {
     pub build: Build,
     /// Дети `Kind::Nest`.
     pub(crate) nest: Option<Nest>,
+    pub(crate) group: Option<Group>,
     /// Анонимный строчный прогон (CSS 2.1 §9.2.1.1): своей коробки у него
     /// нет, и сдвинуть его целиком — то же, что сдвинуть его строки.
     pub anon: bool,
