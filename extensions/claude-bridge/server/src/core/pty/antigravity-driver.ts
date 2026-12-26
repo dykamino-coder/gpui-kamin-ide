@@ -4,6 +4,7 @@ import { observedCapacity } from '../engine/native-capacity'
 import { invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
 import { antigravityResumeSettings } from './antigravity-command-line'
 import { antigravityContinuation } from './antigravity-journal'
+import { antigravityInputSchema } from './antigravity-eager-tools'
 import { launchAntigravity } from './antigravity-launch'
 import { changeAntigravityMode } from './antigravity-mode-control'
 import { changeAntigravitySettings, listAntigravityModels } from './antigravity-model-settings'
@@ -30,6 +31,7 @@ export const antigravityDriver: EngineDriver = {
   modelSwitch: antigravityModelSwitch,
   permissionModes: launchPermissionModes,
   inputGrammar: antigravityInputGrammar,
+  toolInputSchema: antigravityInputSchema,
   planModeGateway: changeAntigravityMode,
   terminalCommands: ANTIGRAVITY_TERMINAL_COMMANDS,
   informationCommands: { help: { opensPanel: true, source: 'session-menu' } },

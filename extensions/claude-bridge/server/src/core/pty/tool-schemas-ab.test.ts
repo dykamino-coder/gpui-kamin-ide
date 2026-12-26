@@ -107,14 +107,15 @@ describe('tool schema A/B on a fake engine', () => {
       const instructions = sessionInstructions({ cwd: '/project', host, transcriptMirrorDir: '/mirror' }, engine)
       const naming = engineDescriptor(engine).mcpTool
       const named = new Set<string>()
-      for (const [reference] of instructions.matchAll(/\bmcp__[\w-]+|\bmcp_bridge_\w+/g)) {
+      for (const [reference] of instructions.matchAll(/\bmcp__[\w-]+\*?|\bmcp_bridge_\w+\*?/g)) {
         const name = naming.tool(reference)
-        if (name && !name.endsWith('_')) named.add(name)
+        if (name && !name.endsWith('*')) named.add(name)
       }
       expect(named).toContain('project_sessions_list')
       expect(named.has('ListWorkspaceSkills')).toBe(engine !== 'claude')
+      expect(tools.some((tool) => tool.name === 'ListWorkspaceSkills')).toBe(engine !== 'claude')
       expect(first.has('ListWorkspaceSkills')).toBe(engine !== 'claude')
-      expect([...named].filter(name => !first.has(name))).toEqual([])
+      expect([...named].filter((name) => !first.has(name))).toEqual([])
     },
   )
 

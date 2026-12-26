@@ -1,3 +1,4 @@
+import { CODEX_CORE_TOOLS } from '../config/tool-schemas'
 import { describe, expect, it } from 'vitest'
 import {
   BRIDGE_INTERACTIVE_TOOL_TIMEOUT_SEC,
@@ -74,7 +75,7 @@ describe('codex lockdown', () => {
 
 describe('bridgeMcpThreadConfig', () => {
   it('points every Bridge server at the session endpoint with its bearer', () => {
-    const core = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell']
+    const core = [...CODEX_CORE_TOOLS]
     expect(bridgeMcpThreadConfig({ url: 'http://127.0.0.1:3456/mcp/abc', token: 'tok' })).toEqual({
       mcp_servers: {
         bridge: {
@@ -114,7 +115,7 @@ describe('bridgeMcpThreadConfig', () => {
     expect(cfg.mcp_servers.bridge).toMatchObject({ tool_timeout_sec: 10 })
     expect(cfg.mcp_servers.bridge_more).toMatchObject({
       tool_timeout_sec: 10,
-      disabled_tools: ['Ask', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell'],
+      disabled_tools: ['Ask', ...CODEX_CORE_TOOLS],
     })
     expect(cfg.mcp_servers.bridge_interactive.enabled_tools).toEqual(['Ask'])
   })

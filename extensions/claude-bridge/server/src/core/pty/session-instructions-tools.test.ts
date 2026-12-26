@@ -33,7 +33,7 @@ describe('sessionInstructions tool naming hygiene across engines', () => {
     expect(text).toContain('tools.mcp__bridge__Grep({pattern, glob, output_mode:"content"})')
     expect(text).not.toMatch(/tools\.mcp__\w+__(Glob|TodoList)\(/)
     const all = sessionInstructions({ cwd: '/project' }, 'codex')
-    expect(all).toMatch(/tools\.mcp__bridge(?:_more)?__TodoList\(\{\}\)/)
+    expect(all).toContain('tools.mcp__bridge__TodoList({})')
     expect(all).not.toContain('mcp__user-tools__')
     expect(sessionInstructions({ cwd: '/project', host }, 'antigravity')).not.toContain('tools.mcp__')
   })

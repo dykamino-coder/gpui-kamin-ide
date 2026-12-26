@@ -11,15 +11,14 @@
 // the ones dropped, and the chat could not touch a file.
 //
 // Lazy mode declares the shared up-front set (config/tool-schemas.ts
-// upFrontTool: the core file and shell tools and the interactive tools), the
+// upFrontTool: file, shell, history and interactive tools), the
 // common client tools reserved since 06.12 (AGY_RESERVED) and Bridge's
 // plan/skills tools. Every other tool uses the discovery external tools use:
 // agy lists each name to the model, which reads its schema from
 // <appDir>/mcp/bridge/<tool>.json and calls it with `call_mcp_tool` (both pass
 // antigravity-tool-gate.ts).
 import { open } from 'node:fs/promises'
-import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
-import { WORKSPACE_SKILLS_TOOL } from './host-declaration'
+import { WORKSPACE_SKILLS_GUIDANCE } from './session-tool-guidance'
 import { sessionToolCatalog, type CatalogSource } from './mcp-session-catalog'
 import { antigravityAllEager, TOOL_SCHEMA_MODE, upFrontTool, type ToolSchemaMode } from '../config/tool-schemas'
 
@@ -28,15 +27,30 @@ import { antigravityAllEager, TOOL_SCHEMA_MODE, upFrontTool, type ToolSchemaMode
 const AGY_RESERVED = new Set(['BashOutput', 'KillShell', 'WebFetch', 'TodoList', 'TodoWrite'])
 
 function agyUpFront(name: string): boolean {
-  return upFrontTool(name) || AGY_RESERVED.has(name)
+  return upFrontTool(name) || AGY_RESERVED.has(name) || WORKSPACE_SKILLS_GUIDANCE.tools.includes(name)
+}
+
+// Keep eager declarations within agy's shared budget. Retain tool descriptions,
+// parameter constraints, numeric units and enum guidance, but omit per-field prose elsewhere.
+// On-demand schemas and external registrations keep their complete descriptions.
+export function antigravityInputSchema(name: string, schema: Record<string, unknown>) {
+  if (!agyUpFront(name) || !schema.properties) return schema
+  const fields = schema.properties as Record<string, Record<string, unknown>>
+  const properties = Object.fromEntries(
+    Object.entries(fields).map(([key, field]) => {
+      if (field.type === 'number' || field.type === 'integer' || field.enum) return [key, field]
+      const compact = { ...field }
+      delete compact.description
+      return [key, compact]
+    }),
+  )
+  return { ...schema, properties }
 }
 
 // Only check for dropped declarations among tools requested at startup.
 export function eagerBuiltin(tool: { name: string }): boolean {
   return antigravityAllEager() || agyUpFront(tool.name)
 }
-
-const ALWAYS_LOADED = new Set([...GATEWAY_PLAN_TOOLS.map((tool) => tool.name), WORKSPACE_SKILLS_TOOL.name])
 
 export interface AntigravityToolLoading {
   /** Loaded up front: declared to the model at the start of the turn. */
@@ -50,15 +64,11 @@ export function antigravityToolLoading(
   source: CatalogSource,
   schemas: ToolSchemaMode = TOOL_SCHEMA_MODE,
 ): AntigravityToolLoading {
-  const { tools, builtinTools } = sessionToolCatalog(source)
+  const { tools } = sessionToolCatalog(source)
   if (antigravityAllEager(schemas)) return { eager: tools.map((tool) => tool.name), onDemand: [] }
-  const always = new Set([
-    ...builtinTools.filter((tool) => agyUpFront(tool.name)).map((tool) => tool.name),
-    ...ALWAYS_LOADED,
-  ])
   const eager: string[] = []
   const onDemand: string[] = []
-  for (const tool of tools) (always.has(tool.name) ? eager : onDemand).push(tool.name)
+  for (const tool of tools) (agyUpFront(tool.name) ? eager : onDemand).push(tool.name)
   return { eager, onDemand }
 }
 

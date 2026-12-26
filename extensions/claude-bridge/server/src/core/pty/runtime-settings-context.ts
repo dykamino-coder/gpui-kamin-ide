@@ -19,22 +19,23 @@ export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = {
   ask: '`mcp__user-tools__AskUserQuestion`',
 }
 
+// sessionInstructions translates these names to each tool's actual server.
+export const CODEX_DIRECT_CALLS = [
+  ['Read', '{file_path}'],
+  ['Glob', '{pattern}'],
+  ['Grep', '{pattern, glob, output_mode:"content"}'],
+  ['TodoList', '{}'],
+] as const
+
 // Every ALL_TOOLS entry a filter matches is printed with its full declaration:
 // a filter on description words returned 19 tools (34 KB) on the stand.
 export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Codex',
   settingsHome: '~/.codex',
   discovery(available) {
-    // sessionInstructions translates these names to each tool's actual server.
-    const calls = [
-      ['Read', '{file_path}'],
-      ['Glob', '{pattern}'],
-      ['Grep', '{pattern, glob, output_mode:"content"}'],
-      ['TodoList', '{}'],
-    ] as const
-    const examples = calls
-      .filter(([name]) => available(name))
-      .map(([name, args]) => `\`tools.mcp__user-tools__${name}(${args})\``)
+    const examples = CODEX_DIRECT_CALLS.filter(([name]) => available(name)).map(
+      ([name, args]) => `\`tools.mcp__user-tools__${name}(${args})\``,
+    )
     const direct = examples.length
       ? `In code mode call known tools directly in the first exec with text(await ...). Examples include ${examples.join(', ')}. `
       : ''

@@ -69,13 +69,13 @@ const ALLOWED = new Set([
   'list_agents',
 ])
 const ALLOWED_NAMESPACES = {
-  // The core tools and the questions, without a search.
-  direct: { mcp__bridge: ['Bash', 'Read'], mcp__bridge_interactive: ['AskUserQuestion'] },
+  direct: { mcp__bridge: ['Bash', 'ListWorkspaceSkills', 'Read'], mcp__bridge_interactive: ['AskUserQuestion'] },
 }
 const NESTED_IN_EXEC = [
   'list_mcp_resource_templates',
   'list_mcp_resources',
   'mcp__bridge__Bash',
+  'mcp__bridge__ListWorkspaceSkills',
   'mcp__bridge__Read',
   'mcp__bridge_interactive__AskUserQuestion',
   'mcp__bridge_more__TaskList',
@@ -106,15 +106,15 @@ describe.runIf(enabled)('Codex terminal CLI compatibility', () => {
   )
 })
 
+const synthetic = (name: string, properties = {}) => ({
+  name,
+  description: 'synthetic',
+  inputSchema: { type: 'object', properties },
+})
 const MCP_TOOLS = [
-  { name: 'Read', description: 'synthetic', inputSchema: { type: 'object', properties: { path: { type: 'string' } } } },
-  {
-    name: 'Bash',
-    description: 'synthetic',
-    inputSchema: { type: 'object', properties: { command: { type: 'string' } } },
-  },
-  { name: 'AskUserQuestion', description: 'synthetic', inputSchema: { type: 'object', properties: {} } },
-  { name: 'TaskList', description: 'synthetic', inputSchema: { type: 'object', properties: {} } },
+  synthetic('Read', { path: { type: 'string' } }),
+  synthetic('Bash', { command: { type: 'string' } }),
+  ...['AskUserQuestion', 'ListWorkspaceSkills', 'TaskList'].map((name) => synthetic(name)),
 ]
 
 /** Tools from both channels: top-level `tools` and code mode's `additional_tools` input item. */
@@ -313,7 +313,7 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
   it('exposes exactly the Bridge tools inside code mode', () => {
     expect(requestsOf('c')[0]!.body.model).toBe(SESSIONS.c.model)
     const output = outputsOf(requestsOf('c').at(-1)!.body).get('c_code') ?? ''
-    expect(output).toContain('mcp__bridge__Bash,mcp__bridge__Read')
+    expect(output).toContain('mcp__bridge__Bash,mcp__bridge__ListWorkspaceSkills,mcp__bridge__Read')
     expect(output).toContain(JSON.stringify(NESTED_IN_EXEC.join(',')))
     expect(output).toMatch(/tools\.exec_command is not a function/)
     expect(events.c.find((e) => e.kind === 'tool.completed')).toMatchObject({

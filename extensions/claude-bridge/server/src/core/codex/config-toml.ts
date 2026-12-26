@@ -21,7 +21,7 @@
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { MCP_TOOL_TIMEOUT_MS } from '../pty/mcp-call-timeout'
 import { AUTO_COMPACT_TARGET_TOKENS } from '@kamin/bridge-contracts/auto-compact'
-import { CORE_TOOLS, codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
+import { CODEX_CORE_TOOLS, codexBridgeDeferral, type ToolSchemaMode } from '../config/tool-schemas'
 import { BRIDGE_INTERACTIVE_MCP_SERVER, BRIDGE_MCP_SERVER, BRIDGE_MORE_MCP_SERVER } from './bridge-servers'
 
 export type TomlScalar = string | number | boolean
@@ -120,7 +120,7 @@ export interface BridgeMcpOptions {
  *  servers of codex/bridge-servers.ts. */
 export function bridgeMcpThreadConfig(options: BridgeMcpOptions): TomlTable {
   const interactive = [...(options.interactiveTools ?? INTERACTIVE_TOOLS)]
-  const core = [...CORE_TOOLS].filter((tool) => !interactive.includes(tool))
+  const core = [...CODEX_CORE_TOOLS].filter((tool) => !interactive.includes(tool))
   // Every server reaches the same endpoint; all but the first name themselves so
   // each keeps its own tools/list_changed stream (mcp-tool-notify.ts).
   const client = (name: string) => `${options.url}${options.url.includes('?') ? '&' : '?'}client=${name}`

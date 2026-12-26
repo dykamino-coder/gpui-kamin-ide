@@ -7,6 +7,7 @@ import { sessionToolCatalog, type CatalogSource } from '../pty/mcp-session-catal
 import {
   claudeToolSchemaEnv,
   codexBridgeDeferral,
+  CODEX_CORE_TOOLS,
   CORE_TOOLS,
   readToolSchemaMode,
   upFrontTool,
@@ -41,8 +42,8 @@ describe('BRIDGE_TOOL_SCHEMAS', () => {
       (schemas) => bridgeMcpThreadConfig({ url: 'http://127.0.0.1:3456/mcp/e', token: 't', schemas }) as any,
     )
     for (const cfg of configs) {
-      expect(cfg.mcp_servers.bridge.enabled_tools).toEqual([...CORE_TOOLS])
-      expect(cfg.mcp_servers.bridge_more.disabled_tools).toEqual([...INTERACTIVE_TOOLS, ...CORE_TOOLS])
+      expect(cfg.mcp_servers.bridge.enabled_tools).toEqual([...CODEX_CORE_TOOLS])
+      expect(cfg.mcp_servers.bridge_more.disabled_tools).toEqual([...INTERACTIVE_TOOLS, ...CODEX_CORE_TOOLS])
       expect(cfg.mcp_servers.bridge_interactive.enabled_tools).toEqual([...INTERACTIVE_TOOLS])
       // The core set, questions and plan transitions are up front in both modes.
       expect(cfg.mcp_servers.bridge.omit_tools_from).toEqual(['deferred'])
@@ -53,8 +54,20 @@ describe('BRIDGE_TOOL_SCHEMAS', () => {
     expect(codexBridgeDeferral('lazy')).toEqual({})
   })
 
-  it('names one up-front set for every engine: the core file and shell tools and the interactive tools', () => {
-    expect([...CORE_TOOLS]).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell'])
+  it('names one up-front set for every engine: the core, history and interactive tools', () => {
+    expect([...CORE_TOOLS]).toEqual([
+      'Read',
+      'Write',
+      'Edit',
+      'Glob',
+      'Grep',
+      'Bash',
+      'PowerShell',
+      'project_sessions_list',
+      'project_session_subagents',
+      'project_session_read',
+    ])
+    expect(CODEX_CORE_TOOLS).toEqual(new Set([...CORE_TOOLS, 'ListWorkspaceSkills', 'TodoList']))
     for (const name of [...CORE_TOOLS, ...INTERACTIVE_TOOLS]) expect(upFrontTool(name)).toBe(true)
     for (const name of ['LspHover', 'NotebookEdit', 'WebFetch', 'TodoWrite', 'ext_0'])
       expect(upFrontTool(name)).toBe(false)

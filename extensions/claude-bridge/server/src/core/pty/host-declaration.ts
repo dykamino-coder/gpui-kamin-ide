@@ -7,6 +7,7 @@ import { readHookOperations } from '@kamin/bridge-contracts/hook-operations'
 import { unavailableClientTool } from '@kamin/bridge-contracts/client-tools'
 import type { HostDeclaration } from '../types/pty'
 import { MCP_TOOLS, POWERSHELL_GUIDANCE, READ_ONLY, readToolDescription } from '@kamin/bridge-contracts/mcp-tools'
+import { WORKSPACE_SKILLS_NAME } from './session-tool-guidance'
 import { engineDescriptor, isAgentEngineId } from '../engine/engines'
 
 export type { HostDeclaration }
@@ -15,7 +16,7 @@ type McpTool = (typeof MCP_TOOLS)[number]
 
 /** Authenticated, synchronized components are served by Bridge, not the host. */
 export const WORKSPACE_SKILLS_TOOL = {
-  name: 'ListWorkspaceSkills',
+  name: WORKSPACE_SKILLS_NAME,
   description:
     'List synchronized user, project and enabled plugin text skills. Use Read on the exact returned bridge-component:// file_path for instructions and resources; these are Bridge-owned copies, not client filesystem paths.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },

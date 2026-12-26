@@ -69,6 +69,8 @@ export interface EngineDriver {
   /** The model context a Bridge tool call came from: its name (one per agent and
    *  compaction), or the ids of the rules it already has. */
   callContext?(params: unknown, session: PtySession): string | Set<string> | undefined
+  /** Adapt Bridge's own input schemas to the engine's declaration budget. */
+  toolInputSchema?(name: string, schema: Record<string, unknown>): Record<string, unknown>
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: string, signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
