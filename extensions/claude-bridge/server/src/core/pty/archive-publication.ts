@@ -10,6 +10,7 @@ import { createZstdCompress } from 'node:zlib'
 import { copyBounded, writeFully } from '../utils/bounded-copy'
 import { readRange } from './jsonl-lines'
 import type { ArchiveMeta } from './transcript-archive'
+import { rememberVerified } from './archive-integrity'
 import { looksResumable } from './transcript-probe'
 
 const MAX_VERSIONS = 3
@@ -45,12 +46,14 @@ async function keepVersion(dir: string, target: string, meta: ArchiveMeta | null
 
 /** Stages the metadata, lets `publish` put its transcript in place, and only
  *  then replaces the old one: a full disk shows before anything has changed. */
-async function withMeta(dir: string, meta: ArchiveMeta, publish: () => Promise<void>): Promise<void> {
-  const file = path.join(dir, 'meta.json')
+async function withMeta(target: string, meta: ArchiveMeta, publish: () => Promise<void>): Promise<void> {
+  const file = path.join(path.dirname(target), 'meta.json')
   try {
     await fsp.writeFile(file + '.tmp', JSON.stringify(meta, null, 2))
     await publish()
+    const stat = await fsp.stat(target)
     await fsp.rename(file + '.tmp', file)
+    rememberVerified(target, meta, stat)
   } catch (err) {
     await fsp.unlink(file + '.tmp').catch(() => {})
     throw err
@@ -83,8 +86,6 @@ export async function appendTranscript(
   meta: ArchiveMeta | null,
 ): Promise<Exclude<ArchiveOutcome, 'replaced'> | 'rewritten'> {
   if (!meta?.sha256 || before.size < meta.bytes) return 'rewritten'
-  // The kept copy itself may be damaged; then the whole live file replaces it.
-  if (!(await sharesEnds(target, meta.bytes, live, before.size))) return 'rewritten'
   const from = await fsp.open(live, 'r')
   try {
     const sum = createHash('sha256')
@@ -110,7 +111,7 @@ export async function appendTranscript(
       const whole = await read(meta.bytes, before.size, (chunk, at) => writeFully(tip, chunk, at))
       if (!whole || (await rewrittenSince(live, before, target))) return 'refused'
       // On disk before the metadata that vouches for it.
-      await withMeta(path.dirname(target), { ...next, sha256: sum.digest('hex') }, () => tip.datasync())
+      await withMeta(target, { ...next, sha256: sum.digest('hex') }, () => tip.datasync())
       confirmed = true
       return 'appended'
     } finally {
@@ -155,7 +156,7 @@ export async function publishTranscript(
       await fsp.unlink(tmp)
       return 'refused'
     }
-    await withMeta(dir, { ...next, sha256: sum.digest('hex') }, async () => {
+    await withMeta(target, { ...next, sha256: sum.digest('hex') }, async () => {
       if (previous !== undefined) await keepVersion(dir, target, previous)
       await fsp.rename(tmp, target)
     })

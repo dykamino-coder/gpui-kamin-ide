@@ -35,7 +35,6 @@ import { getDataDir } from '../stats/database/lifecycle'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { debugLog, warnLog } from '../logging'
 import { fingerprintTranscript } from './jsonl-fingerprint'
-
 import { restoreCopy, verifiedPrefix } from './archive-integrity'
 
 /** Conversation ids come from the CLI and from client messages. The id becomes
@@ -119,7 +118,7 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
     const meta = readArchiveMeta(conversationId)
     const existing = await fsp.stat(target).catch(() => null)
     const fp = await fingerprintTranscript(jsonlPath)
-    const verified = existing && meta?.sha256 && (await verifiedPrefix(target, meta))
+    const verified = existing && meta?.sha256 && (await verifiedPrefix(target, meta, existing))
     if (existing && meta?.sha256 && !verified)
       warnLog('Archive checksum mismatch, rebuilding from live transcript', { conversationId })
     if (verified && meta && meta.bytes === st.size && meta.head === fp?.head && meta.mtimeMs === st.mtimeMs) {

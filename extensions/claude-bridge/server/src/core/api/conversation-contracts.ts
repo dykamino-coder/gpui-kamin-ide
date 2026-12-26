@@ -20,7 +20,7 @@ export const conversationContracts: Contract[] = [
     '/api/conversations/:conversationId',
     'Delete a conversation and all its data',
     z.union([
-      s.ok,
+      s.ok.extend({ skipped: z.number().int().positive().optional() }),
       z.object({ error: s.str, code: z.enum(['unauthorized', 'not-found', 'active', 'engine', 'server']) }),
     ]),
     {

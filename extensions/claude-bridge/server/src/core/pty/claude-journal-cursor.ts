@@ -137,7 +137,7 @@ export async function readJournalCursor(file: string): Promise<JournalCursor> {
   return state
 }
 
-// Отсутствие перевода строки ещё не означает, что потеряна часть записи.
+// A missing newline does not by itself mean the last record is incomplete.
 function finalRecord(bytes: Buffer): JsonlEntry | null {
   if (!isUtf8(bytes)) return null
   try {

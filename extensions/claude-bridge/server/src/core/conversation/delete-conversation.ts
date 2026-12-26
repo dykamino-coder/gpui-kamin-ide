@@ -11,7 +11,7 @@ import { UnifiedLog } from './unified-log'
 type Layout = NonNullable<ReturnType<typeof manifestLayout>>
 type Native = { dir: string; id: string }
 
-/** Переход на новый файл меняет текущий идентификатор, но не владельца старых записей. */
+/** Changing transcript files does not transfer ownership of earlier records. */
 export function conversationFiles(layout: Layout): Native[] {
   const files = new Map<string, Native>()
   const add = (dir: string, id: string) => {
@@ -37,6 +37,7 @@ export function deleteConversationFiles(
   dir: string,
   owned: (settingsDir: string) => boolean,
   files?: readonly Native[],
+  skippedDirs: ReadonlySet<string> = new Set(),
 ): void {
   const manifest = manifestLayout(dir)
   if (!manifest) return
@@ -49,7 +50,12 @@ export function deleteConversationFiles(
     fs.rmSync(path.join(slugDirOf(folder), id), { recursive: true, force: true })
   }
   for (const { settingsDir } of manifest.segments)
-    if (settingsDir !== dir && owned(settingsDir) && !holdsTranscript(settingsDir))
+    if (
+      path.resolve(settingsDir) !== path.resolve(dir) &&
+      !skippedDirs.has(path.resolve(settingsDir)) &&
+      owned(settingsDir) &&
+      !holdsTranscript(settingsDir)
+    )
       fs.rmSync(settingsDir, { recursive: true, force: true })
   fs.rmSync(unifiedLogPath(manifest), { force: true })
   fs.rmSync(skippedLinesPath(unifiedLogPath(manifest)), { force: true })

@@ -9,7 +9,7 @@ import fsp from 'node:fs/promises'
 
 const CHUNK = 1024 * 1024
 
-/** Короткая запись продвигает обе позиции. Без продвижения повтор не завершится. */
+/** A short write advances both offsets. No progress would loop forever. */
 export async function writeFully(to: fsp.FileHandle, bytes: Buffer, at: number): Promise<void> {
   for (let done = 0; done < bytes.length;) {
     const { bytesWritten } = await to.write(bytes, done, bytes.length - done, at + done)

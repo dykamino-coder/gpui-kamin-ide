@@ -1,4 +1,4 @@
-//! Прерванная запись не должна уносить с собой целую запись журнала.
+//! Interrupted writes must preserve complete journal records.
 import 'reflect-metadata'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'

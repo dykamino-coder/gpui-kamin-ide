@@ -39,11 +39,15 @@ export function registerSessionDeleteRoute(api: Hono): void {
     }
 
     const tokenId = String(owner?.token_id ?? '')
-    const { id, ids } = await conversationOf(tokenId, sessionId)
+    const { id } = await conversationOf(tokenId, sessionId)
+    let ids = [sessionId]
+    let skipped = 0
     let fileRemoved = true
     try {
       const { deleteSessionByConversationId } = await import('../../pty/session-core')
-      await deleteSessionByConversationId(id, user ?? '', tokenId)
+      const result = await deleteSessionByConversationId(id, user ?? '', tokenId)
+      ids = result.ids
+      skipped = result.skipped
     } catch (error) {
       try {
         if (!(error instanceof ConversationDeletionError) || error.code !== 'not-found') throw error
@@ -60,6 +64,6 @@ export function registerSessionDeleteRoute(api: Hono): void {
     }
     const softDeleted = (await forgetSessions(ids, true)) > 0
     if (!owner && !softDeleted && !fileRemoved) return unknown()
-    return c.json({ ok: true, softDeleted, fileRemoved, removed: ids })
+    return c.json({ ok: true, softDeleted, fileRemoved, removed: ids, ...(skipped ? { skipped } : {}) })
   })
 }

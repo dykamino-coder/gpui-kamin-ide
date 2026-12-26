@@ -1,4 +1,4 @@
-//! Публикуем только полностью записанный журнал. При отказе диска исходник остаётся пригодным для повтора.
+//! Publish only complete repairs so a failed write leaves the original intact.
 import { randomUUID } from 'node:crypto'
 import type { Stats } from 'node:fs'
 import fs from 'node:fs/promises'

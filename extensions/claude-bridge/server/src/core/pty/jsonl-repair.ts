@@ -17,7 +17,6 @@ import { warnLog } from '../logging'
 import { publishRepair } from './repair-publication'
 import { readRange } from './jsonl-lines'
 import { LongWork } from '../utils/long-work'
-
 import {
   isBrokenAssistant,
   isCompactCheckpoint,
@@ -67,7 +66,7 @@ interface Line {
 const UUID_RE = /"uuid"\s*:\s*"([^"]+)"/
 const PARENT_RE = /"parentUuid"\s*:\s*"([^"]+)"/
 
-/** Анализируем только хвост. При замене переносим начало файла частями. */
+/** Only the tail is analyzed. A repair copies the prefix in bounded chunks. */
 export async function repairJsonlTail(jsonlPath: string, opts: TailRepairOptions = {}): Promise<JsonlRepairStats> {
   let st
   try {
