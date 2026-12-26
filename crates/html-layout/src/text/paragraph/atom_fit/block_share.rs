@@ -87,10 +87,8 @@ impl FitAtom {
         let mut seen = memo.at_width.take();
         let at = seen.iter().find(|m| m.space == basis).copied();
         let at = at.or_else(|| {
-            let Some(snap) = self.snap.as_mut() else {
-                debug_assert!(false, "atom measured at a new width after prepaint");
-                return None;
-            };
+            // No copy: a trial layout (`AtomFit::release`).
+            let snap = self.snap.as_mut()?;
             let mut copy = ShareTree::Copy(snap, Default::default());
             copy.lay_share(basis, shrink, window, cx);
             let ShareTree::Copy(_, (width, height, base)) = copy else {

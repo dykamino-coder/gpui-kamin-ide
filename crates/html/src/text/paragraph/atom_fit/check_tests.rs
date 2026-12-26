@@ -114,14 +114,11 @@ fn percentages_of_an_atom_refer_to_the_width_of_its_block(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_replaced_atom_keeps_its_ratio_under_a_percentage_limit(cx: &mut TestAppContext) {
-    let image = "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 \
-                 width=%22400%22 height=%22200%22/>";
-    let page = format!(
-        "<body style='margin:0'><div style='width:120px'>x \
-         <img src='{image}' style='max-width:50%;height:auto'></div></body>"
-    );
-    let refits = refits(cx, &page);
+fn an_atom_keeps_its_ratio_at_a_percentage_width(cx: &mut TestAppContext) {
+    let page = "<body style='margin:0'><div style='width:120px'>x <span \
+                style='display:inline-block;width:50%;aspect-ratio:2'>\
+                </span></div></body>";
+    let refits = refits(cx, page);
     let (_, real, _) = refits.last().expect("the atom was not measured");
     assert_eq!((real[0].1, real[0].2), (60.0, 30.0));
 }

@@ -104,9 +104,8 @@ impl AtomFit {
             let (h, b) = match seen.iter().find(|m| m.space == w) {
                 Some(m) => (m.height, m.base),
                 None => {
-                    // Prepaint follows the last measure of its paragraph.
                     let Some(snap) = a.snap.as_mut() else {
-                        debug_assert!(false, "atom measured at a new width after prepaint");
+                        // A trial layout (`release`).
                         memo.at_width.set(seen);
                         continue;
                     };
@@ -158,6 +157,11 @@ impl AtomFit {
     /// Drop the copies of the atom trees: the paragraph is measured, and prepaint
     /// lays the real atoms out (Blink lays an atomic inline out once, in the line:
     /// `LayoutAtomicInline`; there is no second tree to keep).
+    ///
+    /// A later frame may measure the paragraph again, in the trial layout of a
+    /// content record (`layout::reuse::content`). A width not seen before gets
+    /// the max-content geometry there: the box of such a record has another
+    /// size, and the frame check refuses it (`FlowReuse::validate_replays`).
     fn release(&mut self) {
         self.atoms.iter_mut().for_each(|a| drop(a.snap.take()));
     }
