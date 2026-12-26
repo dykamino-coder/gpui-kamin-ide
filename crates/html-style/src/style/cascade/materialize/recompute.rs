@@ -4,6 +4,7 @@
 use crate::dom::{Node, SharedStyle};
 use crate::style::computed::{BoxStyle, Computed, ElementStyle};
 use crate::values::ValueCx;
+use std::rc::Rc;
 
 /// Материализовать заново элемент `e`, чей каскадный стиль правлен после материализации
 /// (кадр анимации — источник каскада), и его поддерево под тем же родителем-элементом, что и
@@ -22,6 +23,33 @@ pub fn rematerialize(
         unreachable!("one element in, one element out")
     };
     e
+}
+
+/// Compute the style `new`, whose cascaded stage was rewritten in place, before any walk
+/// of the document: a repaint reads it at once. Its parent is that of the copy `old` it
+/// was rewritten from; `replaced` gives the parent's new style if it was rewritten too.
+/// A style no walk has computed yet stays as it is.
+pub fn recompute_rewritten(
+    old: &SharedStyle,
+    new: &SharedStyle,
+    replaced: impl FnOnce(&Rc<Computed>) -> Option<Rc<Computed>>,
+    vcx: ValueCx<'_>,
+) {
+    let Some((_, parent)) = old.slot().with_parent() else {
+        return;
+    };
+    let parent = replaced(&parent).unwrap_or(parent);
+    let vcx = vcx.persistent();
+    let slot = new.slot();
+    let (computed, reads) = crate::values::viewport_reads::track(vcx.doc, || {
+        slot.compute(&parent, new.cascaded(), vcx)
+    });
+    *slot.0.borrow_mut() = Some(Rc::new(super::Materialized {
+        parent,
+        generation: super::stored(super::inputs(vcx), reads),
+        computed,
+        unwalked: true,
+    }));
 }
 
 /// Вычислить элемент заново с дополнительными объявлениями `edit` (источник каскада
@@ -58,4 +86,39 @@ pub fn recompute_onto(
         parent: context,
     });
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::materialize_changed;
+    use crate::dom::Node;
+    use std::rc::Rc;
+
+    #[test]
+    fn a_style_computed_for_a_repaint_is_still_new_to_the_next_walk() {
+        let mut parsed = crate::dom::parse("<body><p>a</p></body>", "");
+        let root = Rc::new(Default::default());
+        assert!(materialize_changed(&parsed.nodes, &root, parsed.values()));
+        assert!(!materialize_changed(&parsed.nodes, &root, parsed.values()));
+        let first = parsed.nodes.iter_mut().find_map(|node| match node {
+            Node::Element(e) => Some(e),
+            _ => None,
+        });
+        let e = first.expect("an element");
+        let before = e.style.clone();
+        e.style.set_cascaded_paint(before.cascaded());
+        assert!(e.style.published().is_none());
+        let after = e.style.clone();
+        super::recompute_rewritten(&before, &after, |_| None, parsed.values());
+        assert!(after.published().is_some());
+        if let Some(Node::Element(e)) = parsed
+            .nodes
+            .iter_mut()
+            .find(|n| matches!(n, Node::Element(_)))
+        {
+            e.style = after;
+        }
+        assert!(materialize_changed(&parsed.nodes, &root, parsed.values()));
+        assert!(!materialize_changed(&parsed.nodes, &root, parsed.values()));
+    }
 }

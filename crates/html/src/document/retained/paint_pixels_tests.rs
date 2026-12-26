@@ -85,6 +85,10 @@ async fn compare(
         ".lit .box{border-color:#00f;background:#0f0}",
         ".lit .box{border-top-color:#0f0}",
         ".box{border-radius:6px}.lit .box{border-color:#00f;background:#0f0}",
+        // A width the cascade keeps relative: the repaint reads the computed one.
+        ".box{font-size:32px;border-width:.25em}.lit .box{border-color:#00f}",
+        // The parent is rewritten with the box: the new colour comes from it.
+        "body{color:#f00}.lit{color:#00f}.box{font-size:32px;border:.25em solid}",
     ] {
         window
             .update(cx, |view, _, _| {
@@ -211,5 +215,8 @@ fn retained_border_and_background_pixels_match_fresh() {
         .detach();
     });
     let outcome = result.take().expect("the border check did not finish");
-    assert_eq!(outcome.expect("retained/fresh border pixels must match"), 8);
+    assert_eq!(
+        outcome.expect("retained/fresh border pixels must match"),
+        12
+    );
 }
