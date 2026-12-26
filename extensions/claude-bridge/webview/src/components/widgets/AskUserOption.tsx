@@ -15,7 +15,7 @@ interface AskUserOptionProps {
  *  picked answer reads at a glance instead of relying on the tiny radio dot. */
 export function AskUserOption({ label, name, value, checked, kind, onChange }: AskUserOptionProps) {
   const hovered = useSignal(false)
-  const border = checked ? 'var(--accent-primary)' : hovered.value ? 'var(--bg-overlay)' : 'var(--bg-surface)'
+  const border = checked ? 'var(--accent-primary)' : 'var(--control-border)'
   const background = checked
     ? 'color-mix(in srgb, var(--accent-primary) 14%, transparent)'
     : hovered.value ? 'var(--bg-surface)' : 'transparent'
