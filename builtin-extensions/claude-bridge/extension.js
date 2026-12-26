@@ -108,8 +108,8 @@ async function syncParent(file) {
     await directory.close();
   }
 }
-async function replaceFile(file, data, durable2 = true) {
-  await import_promises.default.mkdir(import_node_path.default.dirname(file), { recursive: true });
+async function replaceFile(file, data, durable2 = true, createDirectory = true) {
+  if (createDirectory) await import_promises.default.mkdir(import_node_path.default.dirname(file), { recursive: true });
   const temp = file + "." + (0, import_node_crypto.randomUUID)() + ".tmp";
   const handle = await import_promises.default.open(temp, "wx", 384);
   try {
@@ -73528,24 +73528,65 @@ var SubmissionJournal = class {
     consumeCommitted(held2.receipt);
     this.submissions.update(held2, held2.receipt);
     this.persist();
-    this.publish("session:submission", held2.tabId, held2.receipt);
+    if (!this.writing.has(held2.receipt)) this.publish("session:submission", held2.tabId, held2.receipt);
   }
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false) {
     if (!this.storage || this.timer) return;
     this.timer = setTimeout(() => {
-      if (!this.save() && !retry) this.persist(true);
+      const retryFailure = (ok) => {
+        if (!ok && !retry) this.persist(true);
+      };
+      const saved = this.save();
+      if (typeof saved === "boolean") retryFailure(saved);
+      else void saved.then(retryFailure);
     }, retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS);
     this.timer.unref?.();
   }
+  pending;
+  writing = /* @__PURE__ */ new Set();
+  accept(held2, publish2, refused2) {
+    const { tabId, receipt } = held2;
+    this.writing.add(receipt);
+    const finish = (ok) => {
+      this.writing.delete(receipt);
+      if (this.submissions.get(tabId, receipt.id) !== held2) return false;
+      if (!ok) {
+        this.submissions.remove(held2);
+        refused2();
+        return false;
+      }
+      publish2();
+      return true;
+    };
+    const saved = this.save();
+    return typeof saved === "boolean" ? finish(saved) : saved.then(finish);
+  }
   flush() {
-    if (this.timer || this.storageFailed) this.save();
+    if (this.timer || this.storageFailed) return this.save();
+    return this.pending;
   }
   /** A failed write retains pending returns until the next successful write. */
   save() {
     clearTimeout(this.timer);
     this.timer = void 0;
     if (!this.storage) return true;
+    const markers = new Map(this.returns);
+    const failed2 = () => {
+      if (!this.storageFailed) console.warn("Could not persist workspace submission state; new submissions are refused until it can be saved");
+      this.storageFailed = true;
+      return false;
+    };
+    const saved = () => {
+      if (this.storageFailed) console.warn("Workspace submission state saved again; submissions accepted");
+      for (const [tab, marker] of markers) {
+        if (this.returns.get(tab) !== marker) continue;
+        marker.acknowledge();
+        this.returns.delete(tab);
+      }
+      this.storageFailed = false;
+      return true;
+    };
     try {
       const submissions = [...this.submissions.all()].filter((held2) => held2.digest !== void 0).map((held2) => ({
         tabId: held2.tabId,
@@ -73555,16 +73596,12 @@ var SubmissionJournal = class {
         ...held2.draft ? { draft: held2.draft } : {},
         ...held2.source ? { source: held2.source } : {}
       }));
-      this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
+      const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
+      if (!commit) return saved();
+      return this.pending = commit.then(saved, failed2);
     } catch {
-      if (!this.storageFailed) console.warn("Could not persist workspace submission state; new submissions are refused until it can be saved");
-      this.storageFailed = true;
-      return false;
+      return failed2();
     }
-    if (this.storageFailed) console.warn("Workspace submission state saved again; submissions accepted");
-    this.returns.saved();
-    this.storageFailed = false;
-    return true;
   }
 };
 
@@ -73655,7 +73692,7 @@ var WorkspacePresentation = class {
   /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
   restored;
   flush() {
-    this.journal.flush();
+    return this.journal.flush();
   }
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame, drafts) {
@@ -73734,14 +73771,8 @@ var WorkspacePresentation = class {
     if (typeof args[0] !== "string" || typeof args[1] !== "string" || typeof args[2] !== "string") return;
     this.refuse(args, CHAT_MISSING_WARNING);
   }
-  /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame, draft2) {
-    if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
-      const [tabId, ids] = frame.args;
-      if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
-      this.dismissQueue(tabId, ids);
-      return true;
-    }
+    if (frame.kind === "invoke") return this.acceptInvoke(frame);
     if (frame.kind !== "send") return true;
     const { channel, args } = frame;
     if ((channel === "session:interrupt" || channel === "session:escape") && typeof args[0] === "string" && Array.isArray(args[1])) {
@@ -73778,14 +73809,17 @@ var WorkspacePresentation = class {
         fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now }
       };
       const held2 = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
-      if (!this.journal.save()) {
-        this.submissions.remove(held2);
-        refuse(STORAGE_REFUSED_WARNING);
-        return false;
-      }
-      this.publish("session:submission", args[0], receipt);
+      return this.journal.accept(held2, () => this.publish("session:submission", held2.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING));
     }
     return this.questions.answer(channel, args);
+  }
+  acceptInvoke(frame) {
+    if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
+      const [tabId, ids] = frame.args;
+      if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
+      this.dismissQueue(tabId, ids);
+    }
+    return true;
   }
   dismissQueue(tabId, ids) {
     for (const id of new Set(ids)) {
@@ -73853,7 +73887,7 @@ var WorkspacePresentation = class {
     const frames = only ? [] : [...this.latest.values()].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
     const held2 = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all();
     for (const { tabId, receipt } of held2) {
-      if (!this.restored.hides(tabId, receipt.id))
+      if (!this.journal.writing.has(receipt) && !this.restored.hides(tabId, receipt.id))
         frames.push({ kind: "event", channel: "session:submission", args: [tabId, { ...receipt, snapshot: true }] });
     }
     return only ? frames : frames.concat(this.questions.open());
@@ -73862,12 +73896,21 @@ var WorkspacePresentation = class {
 
 // ../packages/host/submission-state.ts
 var import_node_crypto40 = require("node:crypto");
+init_state_writer();
 var import_node_fs73 = __toESM(require("node:fs"), 1);
 var import_node_path91 = __toESM(require("node:path"), 1);
 init_transcript();
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
 var MAX_FILE = 256 * 1024 * 1024;
+async function* ledgerChunks(snapshot2) {
+  let bytes = 0;
+  for await (const chunk of jsonChunks(snapshot2)) {
+    bytes += Buffer.byteLength(chunk);
+    if (bytes > MAX_FILE) throw new Error("Workspace submission state limit reached");
+    yield chunk;
+  }
+}
 var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
 var text7 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
 var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
@@ -73892,26 +73935,21 @@ var WorkspaceSubmissionState = class {
       throw new Error("Workspace submission state is unreadable; restore storage before starting");
     }
   }
+  failures = 0;
   save(state) {
-    const value2 = JSON.stringify({ version: 1, scope: this.scope, ...this.validate(state) });
-    if (Buffer.byteLength(value2) > MAX_FILE) throw new Error("Workspace submission state limit reached");
-    const temporary = `${this.file}.tmp`;
-    const descriptor = import_node_fs73.default.openSync(temporary, "w", 384);
-    try {
-      import_node_fs73.default.writeFileSync(descriptor, value2);
-      import_node_fs73.default.fsyncSync(descriptor);
-    } finally {
-      import_node_fs73.default.closeSync(descriptor);
-    }
-    import_node_fs73.default.renameSync(temporary, this.file);
-    if (process.platform !== "win32") {
-      const directory = import_node_fs73.default.openSync(import_node_path91.default.dirname(this.file), "r");
+    const snapshot2 = { version: 1, scope: this.scope, ...this.validate(state) };
+    const generation3 = this.failures;
+    return enqueueState(this.file, async () => {
+      if (this.failures !== generation3) throw new Error("Previous submission write failed");
       try {
-        import_node_fs73.default.fsyncSync(directory);
-      } finally {
-        import_node_fs73.default.closeSync(directory);
+        const small = snapshot2.submissions.length <= 64 && !snapshot2.settled?.length && snapshot2.consumedRows.length === 0 && snapshot2.submissions.every((item2) => !item2.source && item2.bytes <= 2048 && !item2.receipt.warning && item2.receipt.id.length <= 128);
+        const data = small ? JSON.stringify(snapshot2) : ledgerChunks(snapshot2);
+        await replaceFile(this.file, data, true, false);
+      } catch (error) {
+        this.failures++;
+        throw error;
       }
-    }
+    }, this);
   }
   validContent({ receipt, bytes, digest: digest2 }) {
     const value2 = receipt.text;
@@ -74055,7 +74093,7 @@ var ChatFiledStorage = class {
     const settled = (state.settled ?? []).map(([tabId, id, digest2]) => [chat(tabId), id, digest2]);
     const held2 = new Set(keys.values());
     const other = (key2) => !held2.has(key2);
-    this.file().save({
+    return this.file().save({
       submissions: [...submissions, ...dormant.submissions.filter((item2) => other(item2.tabId))],
       consumedRows: boundClaims([...dormant.consumedRows.filter(([key2]) => other(key2)), ...consumedRows]),
       settled: [...settled, ...(dormant.settled ?? []).filter(([key2]) => other(key2))]
@@ -74125,11 +74163,7 @@ var NativeSubmissions = class {
   }
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId, ids) {
-    this.presentation.accept({
-      kind: "invoke",
-      channel: "workspace:queue-dismiss",
-      args: [tabId, ids]
-    });
+    this.presentation.acceptInvoke({ kind: "invoke", channel: "workspace:queue-dismiss", args: [tabId, ids] });
   }
   /** A tab now shows its chat: what that chat had on its way comes back,
    *  with the drafts its accepted messages were sent from (presentation.ts). */
@@ -74155,7 +74189,7 @@ var NativeSubmissions = class {
   }
   /** Writes what is pending now (shutdown). */
   flush() {
-    this.presentation.flush();
+    return this.presentation.flush();
   }
 };
 
@@ -74180,21 +74214,28 @@ function acceptSent(submissions, drafts, channel, args) {
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
   const draft2 = source && drafts?.sentFrom(tabId, source);
   const accepted = submissions.accept({ kind: "send", channel, args }, draft2);
-  if (accepted && draft2) drafts?.clearSent(tabId, draft2);
-  else if (accepted && source) drafts?.expectSent?.(tabId, source);
-  if (accepted && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
-  return accepted;
+  const finish = (accepted2) => {
+    if (accepted2 && draft2) drafts?.clearSent(tabId, draft2);
+    else if (accepted2 && source) drafts?.expectSent?.(tabId, source);
+    if (accepted2 && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
+    return accepted2;
+  };
+  return typeof accepted === "boolean" ? finish(accepted) : accepted.then(finish);
 }
 function fileSend(submissions, drafts, hasChat, channel, args) {
   if (channel === "pty-submit-text" && (typeof args[0] !== "string" || !hasChat(args[0]))) {
     submissions.refuseForMissingChat(args);
     return false;
   }
-  try {
-    return acceptSent(submissions, drafts, channel, args);
-  } catch (error) {
+  const failed2 = (error) => {
     console.warn("[bridge] message refused before delivery:", error instanceof Error ? error.message : error);
     return false;
+  };
+  try {
+    const result = acceptSent(submissions, drafts, channel, args);
+    return typeof result === "boolean" ? result : result.catch(failed2);
+  } catch (error) {
+    return failed2(error);
   }
 }
 function bindSentDrafts(submissions, drafts) {
@@ -74202,6 +74243,78 @@ function bindSentDrafts(submissions, drafts) {
     for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent);
   });
 }
+var tabFirst = /* @__PURE__ */ new Set([
+  "pty-submit-text",
+  "pty-input",
+  "pty-resize",
+  "pty-drawn",
+  "pty-attach",
+  "session:interrupt",
+  "session:escape",
+  "session:warm",
+  "session:choose-new",
+  "session:retry-stored",
+  "commands:action",
+  "tab:close",
+  "tab:switch",
+  "tab:disconnect",
+  "tab:reconnect",
+  "chat:bound",
+  "bridge:open-console",
+  "bridge:regenerate-title",
+  "submission-action",
+  "submission:claim-restores",
+  "submission:resolve-kept",
+  "submission:draft",
+  "workspace:queue-dismiss",
+  "workspace:draft:get",
+  "workspace:draft:update",
+  "open-workspace-location",
+  "jsonl:download",
+  "jsonl:request-replay",
+  "jsonl:load-older",
+  "jsonl:boundaries",
+  "jsonl:load-segment",
+  "jsonl:subagent-select",
+  "toolusage:entries",
+  "skills:list",
+  "get-tab-model",
+  "change-effort",
+  "change-model",
+  "change-permission-mode",
+  "claude:change-permission-mode",
+  "codex:change-collaboration",
+  "codex:models",
+  "engine:models",
+  "agent:set-default-engine"
+]);
+function frameTab(channel, args) {
+  if (tabFirst.has(channel)) return args[0];
+  if (channel === "notifications:test") return args[1];
+  if (channel === "permission-response" || channel === "ask-user-response") return args[2];
+  if (channel === "elicitation-response") return args[3];
+  if (channel === "pty:spawn") return args[0]?.tabId;
+}
+var SubmissionOrder = class {
+  pending = /* @__PURE__ */ new Map();
+  before(channel, args) {
+    const tab = frameTab(channel, args);
+    return typeof tab === "string" ? this.pending.get(tab) : void 0;
+  }
+  send(channel, args, dispatch) {
+    const tab = frameTab(channel, args);
+    if (typeof tab !== "string") return dispatch();
+    const previous = this.pending.get(tab);
+    const result = previous ? previous.then(dispatch) : dispatch();
+    if (channel !== "pty-submit-text" || !result) return result;
+    const release = () => {
+      if (this.pending.get(tab) === barrier) this.pending.delete(tab);
+    };
+    const barrier = result.then(release, release);
+    this.pending.set(tab, barrier);
+    return result;
+  }
+};
 
 // ../packages/host/message-ledgers.ts
 var RESTORE_SETTLE_RECORDS = 200;
@@ -75030,7 +75143,7 @@ var PageInvokes = class {
       this.diagnostics.renderer(view, msg);
     }
   }
-  async run(msg, args, view) {
+  async run(msg, args, view, before) {
     const trace = this.diagnostics.begin(view, msg.id, msg.channel, msg.generation);
     const ticket = this.held.reserve(view, msg.generation, msg.id);
     if (!ticket) {
@@ -75043,6 +75156,10 @@ var PageInvokes = class {
       return;
     }
     ticket.channel = msg.channel;
+    if (before) {
+      await before;
+      if (!this.held.isCurrent(view, ticket)) return;
+    }
     const reply = async (outcome) => {
       if (!this.held.isCurrent(view, ticket)) return;
       const frame = invokeReply(msg, outcome);
@@ -75811,6 +75928,7 @@ var PageHost = class {
   views = new AttachedViews();
   transport;
   feed;
+  order = new SubmissionOrder();
   invokes;
   constructor(tabs2, options = {}) {
     const webContents = {
@@ -75894,7 +76012,6 @@ var PageHost = class {
     if (this.submissions?.observe(frame, this.drafts) === false) return;
     this.feed.post(frame);
   }
-  // ─── Catch-up of a page that missed frames (catch-up.ts) ───
   /** What the catch-up of a revealed page with a gap is made of (SessionsBridge
    *  owns what "the active session" means). Set once at wiring time. */
   setResyncHandler(fn) {
@@ -75941,7 +76058,6 @@ var PageHost = class {
   deliverySnapshot(scope) {
     return this.submissions?.snapshot(scope) ?? [];
   }
-  // ─── Frames from the pages ─────────────────────────
   /** What of a page's frame is handled; undefined drops it. An embedder whose
    *  pages give frames again after a restart decides here which go on. */
   inbound(msg) {
@@ -75956,8 +76072,10 @@ var PageHost = class {
       return this.invokes.note(msg, source);
     if (typeof msg.channel !== "string") return;
     const args = Array.isArray(msg.args) ? msg.args : [];
-    if (msg.kind === "send") this.onSend(msg, args, source);
-    else if (msg.kind === "invoke") await this.invokes.run(msg, args, source);
+    if (msg.kind === "invoke") return this.invokes.run(msg, args, source, this.order.before(msg.channel, args));
+    if (msg.kind === "send") return this.order.send(msg.channel, args, () => {
+      if (!this.disposed) return this.onSend(msg, args, source);
+    });
   }
   /** A page's first message: it listens now. What it missed while loading and
    *  does not ask for itself (it asks for its transcripts) is caught up once. */
@@ -75971,8 +76089,17 @@ var PageHost = class {
     if (msg.channel === "pty-drawn" && args[1] !== null && !this.feed.takesOutput(source)) return;
     if (msg.channel === "jsonl:request-replay" && !this.needsTranscript(source)) return;
     const hasChat = (tabId) => !!this.tabManager.getConnection(tabId);
-    if (this.submissions && !fileSend(this.submissions, this.drafts, hasChat, msg.channel, args)) return;
-    ipcMain.emit(msg.channel, this.viewEvent(source), ...args);
+    const emit2 = () => {
+      ipcMain.emit(msg.channel, this.viewEvent(source), ...args);
+    };
+    if (this.submissions) {
+      const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args);
+      if (typeof result !== "boolean") return result.then((ok) => {
+        if (ok && !this.disposed) emit2();
+      });
+      if (!result || this.disposed) return;
+    }
+    emit2();
     if (msg.channel !== "jsonl:request-replay") return;
     if (typeof args[0] !== "string") catchUp(this, [source], { delivery: true });
     else if (this.views.get(source)?.role === "chat") catchUp(this, [source], { receipts: args[0] });

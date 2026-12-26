@@ -126,56 +126,56 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-it('accepting a message clears its draft at once; a stop before any draft frame leaves the input empty', () => {
+it('accepting a message clears its draft at once; a stop before any draft frame leaves the input empty', async () => {
   const first = start()
   type(first.tab, 'send me once')
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'send me once', 'sub-1'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'send me once', 'sub-1'])).toBe(true)
   // No draft frame from the page: the host cleared it with the acceptance.
   expect(draft(first.tab)).toBe('')
   const second = start()
   expect(draft(second.tab)).toBe('')
   expect(filed(second.submissions, 'sub-1')).toBe(1)
   // The page's replayed frame is the same message: filed once, not sent again.
-  expect(acceptSent(second.submissions, second.drafts, 'pty-submit-text', [second.tab, 'send me once', 'sub-1'])).toBe(false)
+  expect(await acceptSent(second.submissions, second.drafts, 'pty-submit-text', [second.tab, 'send me once', 'sub-1'])).toBe(false)
 })
 
-it('a stop between the ledger write and the draft clear: on restore the ledger wins', () => {
+it('a stop between the ledger write and the draft clear: on restore the ledger wins', async () => {
   const first = start()
   type(first.tab, 'written, not cleared')
   // The ledger reaches disk; the process stops before the draft is cleared.
   const stopped: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> = { sentFrom: first.drafts.sentFrom, clearSent: () => {} }
-  expect(acceptSent(first.submissions, stopped, 'pty-submit-text', [first.tab, 'written, not cleared', 'sub-2'])).toBe(true)
+  expect(await acceptSent(first.submissions, stopped, 'pty-submit-text', [first.tab, 'written, not cleared', 'sub-2'])).toBe(true)
   expect(draft(first.tab)).toBe('written, not cleared')
   const second = start()
   expect(draft(second.tab)).toBe('')
   expect(filed(second.submissions, 'sub-2')).toBe(1)
 })
 
-it('the user\'s next text stays: only the very draft the message was sent from is cleared', () => {
+it('the user\'s next text stays: only the very draft the message was sent from is cleared', async () => {
   const first = start()
   type(first.tab, 'same words')
   const stopped: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> = { sentFrom: first.drafts.sentFrom, clearSent: () => {} }
-  expect(acceptSent(first.submissions, stopped, 'pty-submit-text', [first.tab, 'same words', 'sub-3'])).toBe(true)
+  expect(await acceptSent(first.submissions, stopped, 'pty-submit-text', [first.tab, 'same words', 'sub-3'])).toBe(true)
   type(first.tab, 'next thought')
   type(first.tab, 'same words') // typed again on purpose: a newer revision
   expect(draft(start().tab)).toBe('same words')
 })
 
-it('a message composed with editor context or attachments clears the draft it came from', () => {
+it('a message composed with editor context or attachments clears the draft it came from', async () => {
   const first = start()
   const attachments = [{ path: 'C:/synthetic/shot.png', name: 'shot.png', ext: 'png' }]
   const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
   k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'look', attachments })
   const message = 'look\nC:/synthetic/shot.png'
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, message, 'sub-4', { text: 'look', attachments }])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, message, 'sub-4', { text: 'look', attachments }])).toBe(true)
   expect(draft(first.tab)).toBe('')
 })
 
-it('a send before the page saved its text: that save is cleared when it lands, and a stop then leaves the input empty', () => {
+it('a send before the page saved its text: that save is cleared when it lands, and a stop then leaves the input empty', async () => {
   const first = start()
   type(first.tab, 'half typ')
   const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'half typed and sent', 'sub-6'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'half typed and sent', 'sub-6'])).toBe(true)
   expect(draft(first.tab)).toBe('half typ')
   // The page's save of the whole text was on its way: it lands after the send.
   expect(k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'half typed and sent', attachments: [] }))
@@ -183,16 +183,16 @@ it('a send before the page saved its text: that save is cleared when it lands, a
   expect(draft(start().tab)).toBe('')
 })
 
-it('after such a send, the user\'s next text is kept', () => {
+it('after such a send, the user\'s next text is kept', async () => {
   const first = start()
   type(first.tab, 'draft before')
   const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'sent from elsewhere', 'sub-7'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'sent from elsewhere', 'sub-7'])).toBe(true)
   k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'something else', attachments: [] })
   expect(draft(first.tab)).toBe('something else')
 })
 
-it('a queued message given back to the input right after its send stays there (Escape, dismissal, refusal)', () => {
+it('a queued message given back to the input right after its send stays there (Escape, dismissal, refusal)', async () => {
   const back = [
     (s: ReturnType<typeof start>) => acceptSent(s.submissions, s.drafts, 'session:escape', [s.tab]),
     (s: ReturnType<typeof start>) => s.drafts.forgetSent(s.tab),
@@ -202,7 +202,7 @@ it('a queued message given back to the input right after its send stays there (E
   for (const giveBack of back) {
     const first = start()
     const { revision } = k.handlers.get('workspace:draft:get')!({}, first.tab) as { revision: number }
-    expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'queued then taken back', 'sub-8'])).toBe(true)
+    expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, 'queued then taken back', 'sub-8'])).toBe(true)
     giveBack(first)
     // The page puts the text back and saves it on the store it last saw.
     expect(k.handlers.get('workspace:draft:update')!({}, first.tab, revision, { text: 'queued then taken back', attachments: [] }))
@@ -213,19 +213,19 @@ it('a queued message given back to the input right after its send stays there (E
   }
 })
 
-it('a message that is not the draft (typed elsewhere, a different text) leaves the draft alone', () => {
+it('a message that is not the draft (typed elsewhere, a different text) leaves the draft alone', async () => {
   const first = start()
   type(first.tab, 'unrelated draft')
-  expect(acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, '/rename', 'sub-5'])).toBe(true)
+  expect(await acceptSent(first.submissions, first.drafts, 'pty-submit-text', [first.tab, '/rename', 'sub-5'])).toBe(true)
   expect(draft(first.tab)).toBe('unrelated draft')
   expect(draft(start().tab)).toBe('unrelated draft')
 })
-it('Escape saves original drafts before dismissal, once even with two views and a failed first save', () => {
+it('Escape saves original drafts before dismissal, once even with two views and a failed first save', async () => {
   const { tab, drafts, submissions } = start()
   const attachment = { path: 'C:/shots/one.png', name: 'one.png', ext: 'png' }
   for (const id of ['one', 'two']) {
     const source = { text: id, attachments: [attachment] }
-    acceptSent(submissions, drafts, 'pty-submit-text', [tab, id + '\n' + attachment.path, id, source])
+    await acceptSent(submissions, drafts, 'pty-submit-text', [tab, id + '\n' + attachment.path, id, source])
     submissions.observe({ kind: 'event', channel: 'session:submission', args: [tab, { id, state: 'fallback' }] })
     expect(submissions.submissionDraft(tab, id)).toEqual(source)
   }
@@ -240,5 +240,5 @@ it('Escape saves original drafts before dismissal, once even with two views and 
   expect(k.handlers.get('workspace:draft:get')!({}, tab)).toMatchObject({
     value: { text: 'one\ntwo\nnext', attachments: [attachment] },
   })
-  submissions.flush()
+  await submissions.flush()
 })

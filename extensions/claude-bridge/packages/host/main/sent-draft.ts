@@ -13,7 +13,7 @@ export function acceptSent(
   drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
   channel: string,
   args: unknown[],
-): boolean {
+): boolean | Promise<boolean> {
   const tabId = args[0]
   if (channel === 'session:escape' && typeof tabId === 'string') {
     drafts?.forgetSent?.(tabId)
@@ -39,12 +39,15 @@ export function acceptSent(
       : undefined
   const draft = source && drafts?.sentFrom(tabId as string, source)
   const accepted = submissions.accept({ kind: 'send', channel, args }, draft)
-  if (accepted && draft) drafts?.clearSent(tabId as string, draft)
-  // Sent before the page's save of it landed: that save is cleared when it does.
-  else if (accepted && source) drafts?.expectSent?.(tabId as string, source)
-  // After its draft was settled: only what is written from here on is newer than it.
-  if (accepted && source && typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
-  return accepted
+  const finish = (accepted: boolean) => {
+    if (accepted && draft) drafts?.clearSent(tabId as string, draft)
+    // Sent before the page's save of it landed: that save is cleared when it does.
+    else if (accepted && source) drafts?.expectSent?.(tabId as string, source)
+    // After its draft was settled: only what is written from here on is newer than it.
+    if (accepted && source && typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
+    return accepted
+  }
+  return typeof accepted === 'boolean' ? finish(accepted) : accepted.then(finish)
 }
 
 /** Files a page's send before it is handled. False when it must not go on: the
@@ -56,19 +59,21 @@ export function fileSend(
   hasChat: (tabId: string) => boolean,
   channel: string,
   args: unknown[],
-): boolean {
+): boolean | Promise<boolean> {
   // A message for a chat this host does not have can be neither filed nor
   // delivered: it is refused with its text back in the input, never dropped.
   if (channel === 'pty-submit-text' && (typeof args[0] !== 'string' || !hasChat(args[0]))) {
     submissions.refuseForMissingChat(args)
     return false
   }
-  try {
-    return acceptSent(submissions, drafts, channel, args)
-  } catch (error) {
+  const failed = (error: unknown) => {
     console.warn('[bridge] message refused before delivery:', error instanceof Error ? error.message : error)
     return false
   }
+  try {
+    const result = acceptSent(submissions, drafts, channel, args)
+    return typeof result === 'boolean' ? result : result.catch(failed)
+  } catch (error) { return failed(error) }
 }
 
 /** A chat bound to its tab gets back its ledger, and the ledger settles the
@@ -80,4 +85,50 @@ export function bindSentDrafts(
   drafts.onBound((tabId) => {
     for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent)
   })
+}
+
+// Match the page contracts, not arbitrary string arguments. A file name,
+// token or connector id can happen to be the same string as a tab id.
+const tabFirst = new Set([
+  'pty-submit-text', 'pty-input', 'pty-resize', 'pty-drawn', 'pty-attach', 'session:interrupt', 'session:escape',
+  'session:warm', 'session:choose-new', 'session:retry-stored', 'commands:action', 'tab:close', 'tab:switch',
+  'tab:disconnect', 'tab:reconnect', 'chat:bound', 'bridge:open-console', 'bridge:regenerate-title',
+  'submission-action', 'submission:claim-restores', 'submission:resolve-kept', 'submission:draft',
+  'workspace:queue-dismiss', 'workspace:draft:get', 'workspace:draft:update', 'open-workspace-location',
+  'jsonl:download', 'jsonl:request-replay', 'jsonl:load-older', 'jsonl:boundaries', 'jsonl:load-segment',
+  'jsonl:subagent-select', 'toolusage:entries', 'skills:list', 'get-tab-model',
+  'change-effort', 'change-model', 'change-permission-mode', 'claude:change-permission-mode',
+  'codex:change-collaboration', 'codex:models', 'engine:models', 'agent:set-default-engine',
+])
+
+function frameTab(channel: string, args: unknown[]): unknown {
+  if (tabFirst.has(channel)) return args[0]
+  if (channel === 'notifications:test') return args[1]
+  if (channel === 'permission-response' || channel === 'ask-user-response') return args[2]
+  if (channel === 'elicitation-response') return args[3]
+  if (channel === 'pty:spawn') return (args[0] as { tabId?: string } | undefined)?.tabId
+}
+
+/** One ordering point for all pages. Only a submission awaiting storage
+ * blocks the chat. Start ordinary handlers in order without waiting for
+ * their replies (a handler itself may need more input from the page). */
+export class SubmissionOrder {
+  private readonly pending = new Map<string, Promise<void>>()
+
+  before(channel: string, args: unknown[]): Promise<void> | undefined {
+    const tab = frameTab(channel, args)
+    return typeof tab === 'string' ? this.pending.get(tab) : undefined
+  }
+
+  send(channel: string, args: unknown[], dispatch: () => void | Promise<void>): void | Promise<void> {
+    const tab = frameTab(channel, args)
+    if (typeof tab !== 'string') return dispatch()
+    const previous = this.pending.get(tab)
+    const result = previous ? previous.then(dispatch) : dispatch()
+    if (channel !== 'pty-submit-text' || !result) return result
+    const release = () => { if (this.pending.get(tab) === barrier) this.pending.delete(tab) }
+    const barrier = result.then(release, release)
+    this.pending.set(tab, barrier)
+    return result
+  }
 }
