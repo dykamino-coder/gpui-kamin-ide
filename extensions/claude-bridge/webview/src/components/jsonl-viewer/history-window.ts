@@ -71,7 +71,8 @@ export function useHistoryWindow(
   const live = useRef<{ scope: string; key: string | null; fromEnd: number } | null>(null)
   if (atBottom || live.current?.scope !== scope) live.current = null
   let at = index
-  if (at < 0 && live.current && cap > limit) {
+  // Without rows there is no place in them: it waits for the ones that come.
+  if (at < 0 && live.current && cap > limit && total) {
     const { key: last, fromEnd } = live.current
     at = rows.findIndex((e) => rowKey(e) === last)
     if (at < 0) at = Math.max(0, total - fromEnd)
