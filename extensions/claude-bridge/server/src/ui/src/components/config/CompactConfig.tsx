@@ -79,21 +79,19 @@ export function CompactConfig() {
       if (networkChanged(current, result)) restart.value = true
       settingsForm.value = savedSettings.value = result
       saved.value = true
-      const notRefreshed = (failure: unknown) => {
-        error.value = `Saved. The values in use did not load again: ${messageOf(failure)}`
-      }
+      const notRead = (failure: unknown) => (error.value = `Saved, but not read again: ${messageOf(failure)}`)
       api
         .getConfig()
         .then((value) => {
           config.value = value
         })
-        .catch(notRefreshed)
+        .catch(notRead)
       api
         .getStatus()
         .then((value) => {
           serverStatus.value = value
         })
-        .catch(notRefreshed)
+        .catch(notRead)
     } catch {
       error.value = reset
         ? 'Could not confirm the reset. Reload and check the current settings.'
