@@ -25,16 +25,14 @@ interface TestResult {
   error?: string
 }
 
-/** CLI hook payload templates by event+matcher. These mirror the JSON
- *  Claude Code CLI pipes to hook commands on stdin. Plugins like redact
- *  branch on `tool_name` / `tool_input` / `tool_response` shape, so the
- *  template needs to match the actual event family — not a single
- *  one-size-fits-all blob. */
 // Renderer doesn't expose Node's `process` (contextIsolation), so detect
 // Windows via the user-agent string instead — accessing process.platform
 // directly throws ReferenceError and corrupts the React/Preact render cycle.
 const IS_WIN = typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
 
+/** What the Claude Code CLI writes to a hook's stdin for this event. Plugins
+ *  branch on the shape of `tool_name` / `tool_input` / `tool_response`, so each
+ *  family of events has a sample of its own. */
 function samplePayload(event: string, matcher?: string): Record<string, unknown> {
   const base = {
     session_id: 'test-session-' + Math.random().toString(36).slice(2, 8),
