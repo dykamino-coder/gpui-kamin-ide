@@ -11,8 +11,20 @@ pub fn write_attributes(
     clip_id: &Option<String>,
     attr_bad: bool,
     exported: Option<&str>,
+    copy: bool,
+    new_id: Option<String>,
+    href: Option<&str>,
 ) {
+    if let Some(id) = new_id {
+        out.push_str(&format!(" id=\"{id}\""));
+    }
+    if let Some(link) = href {
+        out.push_str(&format!(" href=\"{link}\""));
+    }
     for (k, v) in &e.attrs {
+        if (copy && k == "id") || (href.is_some() && matches!(k.as_str(), "href" | "xlink:href")) {
+            continue;
+        }
         // The cascade resolved the presented properties (`super::export_presented`).
         if super::is_presented(k) {
             continue;

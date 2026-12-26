@@ -12,4 +12,4 @@ pub use tokens::{
     at_url, escape_end, escaped_codepoint_end, scan_string, skip_string, skip_url, skip_url_body,
     try_skip_string, try_skip_url,
 };
-pub use unescape::unescape;
+pub use unescape::{decode_string, unescape};

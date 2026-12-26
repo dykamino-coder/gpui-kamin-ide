@@ -80,15 +80,16 @@ fn visible_current_colour_borders_outlines_and_shadows_read_colour() {
 
 #[test]
 fn paint_resolved_colour_values_read_colour() {
+    use crate::style::values::svg_paint::SvgPaint;
     let mut background = Computed::default();
     background.reset_background.background_color = Some(StyleColor::Current);
     assert!(!unread(&background));
 
     let mut svg = Computed::default();
-    svg.reset_svg_math.svg_fill = Some("currentColor".into());
+    svg.reset_svg_math.svg_fill = Some(SvgPaint::Color(StyleColor::Current));
     assert!(!unread(&svg), "fill: currentColor");
-    svg.reset_svg_math.svg_fill = Some("#00f".into());
-    svg.reset_svg_math.svg_stroke = Some("CURRENTCOLOR".into());
+    svg.reset_svg_math.svg_fill = Some(SvgPaint::None);
+    svg.reset_svg_math.svg_stroke = Some(SvgPaint::Color(StyleColor::Current));
     assert!(!unread(&svg), "stroke: currentColor");
 
     let mut line = Computed::default();

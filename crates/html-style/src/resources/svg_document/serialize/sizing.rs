@@ -78,7 +78,10 @@ pub fn serialize_viewport(
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
     // The root's presented properties come from the cascade (`export_presented`).
-    let exported = super::export_presented(e);
+    let mut cx = SerializeCx::root(e);
+    cx.view_box = view_box_ratio(e).unwrap_or(viewport);
+    let mut doc = super::Instances::new(e, cx.view_box);
+    let exported = super::export_presented(e, cx);
     for (k, v) in &e.attrs {
         if k == "width" || k == "height" || super::is_presented(k) {
             continue;
@@ -121,17 +124,14 @@ pub fn serialize_viewport(
     out.push('>');
     // Опорная коробка `view-box` для CSS-обрезки детей (`synth_clip`): корень
     // пишется здесь, а не в `write_element`.
-    let cx = SerializeCx {
-        view_box: view_box_ratio(e).unwrap_or(viewport),
-        in_clip: false,
-    };
     for child in &e.children {
         match child {
             Node::Text(t) => escape_text(t, &mut out),
-            Node::Element(el) => write_with(el, &mut out, &ids, cx, vcx),
+            Node::Element(el) => write_with(el, &mut out, &ids, cx, &mut doc, vcx),
         }
     }
     vcx.doc.masks.shared().write_missing(e, &mut out);
+    doc.finish(&mut out, &ids, vcx);
     out.push_str("</svg>");
     out
 }

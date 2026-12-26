@@ -77,7 +77,11 @@ fn references(e: &Element, out: &mut Vec<String>) {
     let style = e.style.used();
     let paints = &style.reset_svg_math;
     for paint in [&paints.svg_fill, &paints.svg_stroke].into_iter().flatten() {
-        url_ids(paint, out);
+        if let crate::style::values::svg_paint::SvgPaint::Server(server) = paint
+            && let Some(id) = server.0.strip_prefix('#')
+        {
+            out.push(id.to_owned());
+        }
     }
 }
 

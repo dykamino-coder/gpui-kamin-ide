@@ -53,7 +53,7 @@ fn a_hidden_sprite_is_styled_in_its_place() {
     let page = format!(r##"<style>{css}</style>{sprite}<svg><use href="#a"/></svg>"##);
     let (out, _) = written(&page, 1);
     assert!(
-        out.contains("fill:red") && out.contains("stroke:blue"),
+        out.contains("fill:rgba(255,0,0,1)") && out.contains("stroke:rgba(0,0,255,1)"),
         "{out}"
     );
     assert!(out.contains("M1 1") && !out.contains("M3 3"), "{out}");

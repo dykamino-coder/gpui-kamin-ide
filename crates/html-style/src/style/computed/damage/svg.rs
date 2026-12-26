@@ -45,16 +45,17 @@ pub(super) fn same_layout_svg(a: &ResetSvgMath, b: &ResetSvgMath) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::super::Computed;
+    use crate::style::values::svg_paint::SvgPaint;
     use crate::style::values::value::Len;
 
     #[test]
     fn fill_and_stroke_are_paint_only() {
         let a = Computed::default();
         let mut b = a.clone();
-        b.reset_svg_math.svg_fill = Some("#e00".into());
+        b.reset_svg_math.svg_fill = Some(SvgPaint::None);
         assert!(a != b && a.same_layout(&b), "fill is paint");
         let mut c = a.clone();
-        c.reset_svg_math.svg_stroke = Some("blue".into());
+        c.reset_svg_math.svg_stroke = Some(SvgPaint::ContextFill);
         assert!(a != c && a.same_layout(&c), "stroke is paint");
     }
 
