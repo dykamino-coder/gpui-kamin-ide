@@ -99,6 +99,7 @@ export class BridgeHost extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs, (tabId) => submissions.unsettledQuestions(tabId))
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
+    this.releases.push(config.history.onDidChange(() => this.broadcast('saved-sessions:changed')))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())
 

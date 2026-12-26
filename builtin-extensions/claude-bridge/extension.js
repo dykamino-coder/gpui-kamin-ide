@@ -3115,8 +3115,8 @@ function withReturned(draft2, returned, block) {
     }
   };
 }
-function returnInto(draft2, returned, block, asked, unedited = false) {
-  if (!asked) {
+function returnInto(draft2, returned, block, asked2, unedited = false) {
+  if (!asked2) {
     if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
     const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
     const empty4 = !draft2.text.trim() && !draft2.attachments.length;
@@ -3573,7 +3573,161 @@ var init_compaction_progress = __esm({
   }
 });
 
+// ../packages/client/session/transcript-noise.ts
+var SYNTHETIC_USER_TEXTS;
+var init_transcript_noise = __esm({
+  "../packages/client/session/transcript-noise.ts"() {
+    "use strict";
+    SYNTHETIC_USER_TEXTS = /* @__PURE__ */ new Set([
+      "[Request interrupted by user]",
+      "[Request interrupted by user for tool use]",
+      "[Skipped by user]",
+      "No response requested.",
+      "(no content)",
+      "[Tool result missing due to internal error]"
+    ]);
+  }
+});
+
+// ../packages/client/session/task-notification.ts
+function parseMcpTaskNotification(text7) {
+  const match = MCP_TASK.exec(text7.trim());
+  return match ? { taskId: match[1], tool: match[2].split("/").at(-1), status: match[3] } : null;
+}
+function decode(text7) {
+  return text7.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (entity, name) => {
+    const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+    if (name[0] !== "#") return named[name.toLowerCase()] ?? entity;
+    const hex = name[1].toLowerCase() === "x";
+    const point = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
+    return point > 0 && point <= 1114111 && !(point >= 55296 && point <= 57343) ? String.fromCodePoint(point) : entity;
+  });
+}
+function parseHookWake(text7) {
+  const [, summary, said2] = /^\s*<task-notification>\s*<summary>([^<]*)<\/summary>\s*<\/task-notification>\s*<system-reminder>([\s\S]*)<\/system-reminder>\s*$/.exec(text7) ?? [];
+  return summary !== void 0 && said2 !== void 0 ? { summary: decode(summary).trim(), text: said2.trim() } : null;
+}
+function taskNotificationContent(content) {
+  if (Array.isArray(content) && content.some((b) => b?.type !== "text")) return null;
+  const text7 = typeof content === "string" ? content : Array.isArray(content) ? content.map((b) => b.text || "").join("\n") : "";
+  const clean = text7.replace(/\x1b\[[0-9;]*m/g, "").trim();
+  if (parseMcpTaskNotification(clean) || parseHookWake(clean)) return clean;
+  return clean.startsWith("<task-notification>") && (!clean.includes("</task-notification>") || clean.endsWith("</task-notification>")) ? clean : null;
+}
+var TASK_STATUS_WORD, STATUS, MCP_TASK;
+var init_task_notification = __esm({
+  "../packages/client/session/task-notification.ts"() {
+    "use strict";
+    TASK_STATUS_WORD = "[a-z][a-z_-]{0,31}";
+    STATUS = new RegExp(`^${TASK_STATUS_WORD}$`);
+    MCP_TASK = new RegExp(`^MCP task ([\\w-]+) \\(([^()\\r\\n]+)\\) (${TASK_STATUS_WORD})\\.$`);
+  }
+});
+
+// ../packages/client/session/transcript-roles.ts
+function opensWithTag(text7, at2) {
+  return PEER_TAGS.some((tag) => text7.startsWith(tag, at2) && /[\s>]/.test(text7.charAt(at2 + tag.length)));
+}
+function isPeerEnvelope(text7) {
+  const body2 = text7.trimStart();
+  if (opensWithTag(body2, 0)) return true;
+  if (!body2.startsWith(PEER_PREFIX)) return false;
+  const line = body2.indexOf("\n");
+  return line > 0 && opensWithTag(body2, line + 1);
+}
+function isServiceEnvelope(text7) {
+  const body2 = text7.trim();
+  return MONITOR.test(body2) || SERVICE.test(body2);
+}
+function userText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
+}
+function isPeerMessage(entry) {
+  return entry.type === "user" && isPeerEnvelope(userText(entry.message?.content));
+}
+function isSubagentRecord(row) {
+  return !!(row.isSidechain || row.agentId || row.subagentId);
+}
+function isMainChatUserEntry(entry) {
+  if (entry.type !== "user" || entry.isMeta || entry.isCompactSummary || entry.isVisibleInTranscriptOnly) return false;
+  if (isSubagentRecord(entry)) return false;
+  const origin = entry.origin;
+  if (origin?.kind !== void 0 && origin.kind !== "human" && origin.kind !== "user" && origin.asUser !== true)
+    return false;
+  const content = entry.message?.content;
+  if (taskNotificationContent(content) !== null) return false;
+  if (Array.isArray(content) && content.length > 0 && content.every((b) => b?.type === "tool_result"))
+    return false;
+  return !isPeerMessage(entry) && !isServiceEnvelope(userText(content));
+}
+var PEER_PREFIX, PEER_TAGS, SERVICE, MONITOR;
+var init_transcript_roles = __esm({
+  "../packages/client/session/transcript-roles.ts"() {
+    "use strict";
+    init_task_notification();
+    PEER_PREFIX = "Another Claude session sent a message";
+    PEER_TAGS = ["<teammate-message", "<cross-session-message", "<agent-message"];
+    SERVICE = /^(?:\[[^\]\n]{1,80}\][ \t]*)?<(wake|relay|system-note|channel|thread|tick|mcp-resource-update|mcp-polling-update)(?=[\s>])[^>]*>[\s\S]*<\/\1>$/;
+    MONITOR = /^(?:<pasted_content id="[^"]*">\s*)?<plugin-monitor-notification>/;
+  }
+});
+
+// ../packages/client/session/conversation-records.ts
+function conversationContent(row) {
+  return row.type === "attachment" && row.attachment?.type === "queued_command" ? row.attachment.prompt : row.type === "system" ? row.content ?? row.message?.content : row.message?.content;
+}
+function asUserRecord(row) {
+  if (row.type !== "attachment" || row.attachment?.type !== "queued_command") return row;
+  const { prompt: prompt2, origin, isMeta } = row.attachment;
+  return {
+    ...row,
+    type: "user",
+    message: { content: prompt2 },
+    origin: row.origin ?? origin,
+    isMeta: row.isMeta || isMeta === true
+  };
+}
+function readerText(text7) {
+  if (SYNTHETIC_USER_TEXTS.has(text7) || text7.startsWith("Base directory for this skill:") || text7.startsWith("Unknown command:")) return "";
+  return text7.replace(noise, "").trim();
+}
+function conversationRecordKind(row) {
+  const content = conversationContent(row);
+  const text7 = userText(content).trim();
+  if (taskNotificationContent(content) !== null) return "task";
+  const delivered = asUserRecord(row);
+  const peer = delivered.origin?.kind === "peer";
+  if (peer || isPeerEnvelope(text7) || isSubagentRecord(row)) return "teammate";
+  const blocks2 = Array.isArray(content) ? content : [];
+  if (blocks2.some((b) => b?.type === "tool_result")) return "tool";
+  if (isMainChatUserEntry(delivered) && (readerText(text7) || blocks2.some((b) => b?.type === "image"))) return "human";
+  if (row.type === "assistant" && !row.isMeta && !row.isVisibleInTranscriptOnly) {
+    if (readerText(text7)) return "assistant";
+    if (blocks2.some((b) => b?.type === "tool_use" && /(?:^|__)(AskUserQuestion|ExitPlanMode|ShowWidget)$/.test(String(b.name)))) return "action";
+    if (blocks2.some((b) => b?.type === "tool_use")) return "tool";
+    if (blocks2.some((b) => b?.type === "thinking" || b?.type === "redacted_thinking")) return "thought";
+  }
+  return "system";
+}
+var noiseTags, noise;
+var init_conversation_records = __esm({
+  "../packages/client/session/conversation-records.ts"() {
+    "use strict";
+    init_transcript_noise();
+    init_transcript_roles();
+    init_task_notification();
+    noiseTags = "local-command-caveat|system-reminder|environment[_-]details|claude-mem-context|claude_background_info|fast_mode_info|env|task-notification|command-message|command-args|command-name|local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|bash-exit-code|system-note";
+    noise = new RegExp(`<(${noiseTags})[\\s>][\\s\\S]*?<\\/\\1>`, "g");
+  }
+});
+
 // ../packages/client/session/late-answer.ts
+function lateAnswerKind(message) {
+  if (message.includes(ASKED) && message.includes(ANSWER)) return "question";
+  return message.includes(PLAN) ? "plan" : void 0;
+}
 var ASKED, ANSWER, PLAN, questionAnswerMessage, planAnswerMessage;
 var init_late_answer = __esm({
   "../packages/client/session/late-answer.ts"() {
@@ -3585,6 +3739,58 @@ var init_late_answer = __esm({
     planAnswerMessage = (plan, decision) => `${PLAN}${plan}
 
 ${decision}`;
+  }
+});
+
+// ../packages/client/session/asked-calls.ts
+function askedQuestions(input) {
+  let questions = input?.questions;
+  if (typeof questions === "string") try {
+    questions = JSON.parse(questions);
+  } catch {
+    questions = void 0;
+  }
+  return (Array.isArray(questions) ? questions : [input]).filter(Boolean);
+}
+function asked(kind, input) {
+  const text7 = kind === "plan" ? input?.plan : askedQuestions(input)[0]?.question;
+  return { kind, text: typeof text7 === "string" ? text7.trim().slice(0, QUOTED) : "" };
+}
+function askedBy(block) {
+  const kind = block.type === "tool_use" && typeof block.name === "string" ? KINDS[stripMcpPrefix(block.name)] : void 0;
+  return kind && asked(kind, block.input);
+}
+function movesOn(row) {
+  return conversationRecordKind(row) === "human" && !lateAnswerKind(userText(conversationContent(row)));
+}
+function wentOn(rows2, { kind, text: text7 }) {
+  let moved2 = false;
+  for (let i = rows2.length - 1; i >= 0; i--) {
+    const row = rows2[i];
+    if (row.type !== "assistant") {
+      moved2 ||= movesOn(row);
+      continue;
+    }
+    const content = row.message?.content;
+    if (!Array.isArray(content)) continue;
+    const same = content.some((block) => {
+      const call = askedBy(block);
+      return call?.kind === kind && (call.text === text7 || call.text === "");
+    });
+    if (same) return moved2;
+  }
+  return void 0;
+}
+var KINDS, QUOTED;
+var init_asked_calls = __esm({
+  "../packages/client/session/asked-calls.ts"() {
+    "use strict";
+    init_conversation_records();
+    init_late_answer();
+    init_mcp_tool_name();
+    init_transcript_roles();
+    KINDS = { AskUserQuestion: "question", ExitPlanMode: "plan" };
+    QUOTED = 200;
   }
 });
 
@@ -3981,6 +4187,7 @@ var init_todo_list = __esm({
 var init_transcript = __esm({
   "../packages/client/transcript.ts"() {
     "use strict";
+    init_asked_calls();
     init_late_answer();
     init_question_ledger();
     init_transcript_claims();
@@ -3990,7 +4197,7 @@ var init_transcript = __esm({
 });
 
 // ../packages/contracts/plan-approval.ts
-var PLAN_APPROVED, PLAN_REJECTED, PLAN_TOOL, approvedPlanMessage;
+var PLAN_APPROVED, PLAN_REJECTED, PLAN_TOOL, rejectedPlanMessage, approvedPlanMessage;
 var init_plan_approval = __esm({
   "../packages/contracts/plan-approval.ts"() {
     "use strict";
@@ -3998,6 +4205,7 @@ var init_plan_approval = __esm({
     PLAN_APPROVED = "Approved";
     PLAN_REJECTED = "Rejected";
     PLAN_TOOL = "ExitPlanMode";
+    rejectedPlanMessage = (plan) => planAnswerMessage(plan, "I do not approve the plan. Do not carry it out. Ask me what to change, or propose another one.");
     approvedPlanMessage = (plan, ready) => planAnswerMessage(plan, `I approve the plan. ${ready ? "Carry it out." : "Request the approval again."}`);
   }
 });
@@ -4644,11 +4852,11 @@ var init_http_client = __esm({
 });
 
 // ../packages/client/transport/http.ts
-function bridgeToken(data, asked) {
+function bridgeToken(data, asked2) {
   const token = data;
   if (!token || token.name !== void 0 && !isText(token.name) || !isText(token.token) || !token.token) return null;
   return {
-    name: token.name ?? asked,
+    name: token.name ?? asked2,
     token: token.token,
     ...isText(token.id) ? { id: token.id } : {},
     ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
@@ -4928,10 +5136,17 @@ function askInTab(tabId, card, { signal, message }, left) {
   const requestId = left ?? (0, import_crypto2.randomUUID)();
   let conversation = chats2?.conversation(tabId);
   return new Promise((resolve2, reject) => {
-    let kept2 = !!left;
+    let kept2 = false;
+    let release;
+    const keep = () => {
+      kept2 = true;
+      const what = card.isPlanApproval ? asked("plan", card) : asked("question", card);
+      release = chats2?.hold(tabId, requestId, what, () => close(null));
+    };
     const close = (answer2) => {
       if (answer2 === null) signal?.removeEventListener("abort", ended);
       if (!cards.delete(requestId)) return;
+      release?.();
       resolved(tabId, requestId);
       resolve2(answer2);
     };
@@ -4960,13 +5175,16 @@ function askInTab(tabId, card, { signal, message }, left) {
     const ended = () => {
       if (signal.reason !== CALL_SESSION_ENDED) return close(null);
       if (!sameChat()) return close(null);
-      kept2 = true;
+      keep();
       resolve2(null);
-      if (given !== void 0 && !say(given) && window4) show();
+      if (given === void 0) return;
+      if (say(given)) release?.();
+      else if (window4) show();
     };
     const entry = { tabId, plan: card.isPlanApproval === true, kept: () => kept2, answer, withdraw: () => close(null) };
     signal?.addEventListener("abort", ended, { once: true });
     try {
+      if (left) keep();
       show();
     } catch (error) {
       reject(error);
@@ -4982,6 +5200,7 @@ var init_question_cards = __esm({
     init_host_compat();
     init_page_events();
     init_call_end();
+    init_transcript();
     cards = /* @__PURE__ */ new Map();
     window4 = null;
     resolved = (tabId, requestId) => tell2((page) => emitPageEvent(page, "ask-user-resolved", tabId, { requestId }));
@@ -5273,7 +5492,8 @@ async function enterPlanMode(_input, context3) {
   return textResult("Entered plan mode. Changes will be planned but not executed until approved.");
 }
 function planMessage(tabId, plan, answer) {
-  if (!answer || answer === PLAN_REJECTED) return null;
+  if (!answer) return null;
+  if (answer === PLAN_REJECTED) return rejectedPlanMessage(plan);
   if (answer !== PLAN_APPROVED) return planAnswerMessage(plan, `I do not approve it yet: ${answer}`);
   return approvedPlanMessage(plan, captureApproval?.(tabId)?.() === true);
 }
@@ -5322,13 +5542,13 @@ var init_ui_tools = __esm({
 
 // ../packages/host/sync-namespace.ts
 function tokenHash(token) {
-  return (0, import_node_crypto12.createHash)("sha256").update(token).digest("hex").slice(0, 16);
+  return (0, import_node_crypto13.createHash)("sha256").update(token).digest("hex").slice(0, 16);
 }
-var import_node_crypto12;
+var import_node_crypto13;
 var init_sync_namespace = __esm({
   "../packages/host/sync-namespace.ts"() {
     "use strict";
-    import_node_crypto12 = require("node:crypto");
+    import_node_crypto13 = require("node:crypto");
   }
 });
 
@@ -5386,7 +5606,7 @@ function readJsonObject(file) {
 function writeJsonAtomic(file, value2) {
   import_node_fs21.default.mkdirSync(import_node_path22.default.dirname(file), { recursive: true });
   const target = import_node_fs21.default.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? import_node_fs21.default.realpathSync(file) : file;
-  const tmp = target + "." + (0, import_node_crypto13.randomUUID)() + ".tmp";
+  const tmp = target + "." + (0, import_node_crypto14.randomUUID)() + ".tmp";
   const json = JSON.stringify(value2, null, 2);
   const fd = import_node_fs21.default.openSync(tmp, "wx", 384);
   try {
@@ -5404,13 +5624,13 @@ function writeJsonAtomic(file, value2) {
     throw error;
   }
 }
-var import_node_fs21, import_node_path22, import_node_crypto13;
+var import_node_fs21, import_node_path22, import_node_crypto14;
 var init_json_settings = __esm({
   "../packages/host/main/json-settings.ts"() {
     "use strict";
     import_node_fs21 = __toESM(require("node:fs"), 1);
     import_node_path22 = __toESM(require("node:path"), 1);
-    import_node_crypto13 = require("node:crypto");
+    import_node_crypto14 = require("node:crypto");
   }
 });
 
@@ -6288,17 +6508,17 @@ function fingerprinter(keep) {
   const credentials = readOwn("credentials");
   if (typeof credentials.sourcesSalt === "string") salt = credentials.sourcesSalt;
   else {
-    salt ||= (0, import_node_crypto14.randomBytes)(16).toString("hex");
+    salt ||= (0, import_node_crypto15.randomBytes)(16).toString("hex");
     if (keep) writeOwn("credentials", { ...credentials, sourcesSalt: salt });
   }
   const key2 = salt;
-  return (value2) => (0, import_node_crypto14.createHmac)("sha256", key2).update(Buffer.isBuffer(value2) ? value2 : JSON.stringify(ordered(value2)) ?? "").digest("hex").slice(0, 32);
+  return (value2) => (0, import_node_crypto15.createHmac)("sha256", key2).update(Buffer.isBuffer(value2) ? value2 : JSON.stringify(ordered(value2)) ?? "").digest("hex").slice(0, 32);
 }
-var import_node_crypto14, allFailed, salt;
+var import_node_crypto15, allFailed, salt;
 var init_ledger = __esm({
   "../packages/host/main/sources/ledger.ts"() {
     "use strict";
-    import_node_crypto14 = require("node:crypto");
+    import_node_crypto15 = require("node:crypto");
     init_own_files();
     init_project_hooks();
     init_found();
@@ -9288,11 +9508,11 @@ async function fetchArchive(arch, proxy, mirror) {
     agent.destroy();
   }
 }
-var import_node_crypto17, import_node_http2, import_node_https2, githubVersion, releases, sha256, DownloadError;
+var import_node_crypto18, import_node_http2, import_node_https2, githubVersion, releases, sha256, DownloadError;
 var init_github_release = __esm({
   "../packages/host/main/mcp/transports/github-release.ts"() {
     "use strict";
-    import_node_crypto17 = require("node:crypto");
+    import_node_crypto18 = require("node:crypto");
     import_node_http2 = __toESM(require("node:http"), 1);
     import_node_https2 = __toESM(require("node:https"), 1);
     init_download_mirror();
@@ -9314,7 +9534,7 @@ var init_github_release = __esm({
         digest: "afd67ae06e307298d63335ff9621d2294e50bcdd05acf96f2437686593c87c99"
       }
     };
-    sha256 = (bytes) => (0, import_node_crypto17.createHash)("sha256").update(bytes).digest("hex");
+    sha256 = (bytes) => (0, import_node_crypto18.createHash)("sha256").update(bytes).digest("hex");
     DownloadError = class extends Error {
     };
   }
@@ -9357,7 +9577,7 @@ async function install(proxy, mirror) {
   const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
   await import_promises12.default.mkdir(directory, { recursive: true });
   const target = import_node_path31.default.join(directory, executable);
-  const temp = import_node_path31.default.join(directory, (0, import_node_crypto18.randomUUID)() + ".tmp");
+  const temp = import_node_path31.default.join(directory, (0, import_node_crypto19.randomUUID)() + ".tmp");
   await import_promises12.default.writeFile(temp, image, { flag: "wx" });
   try {
     try {
@@ -9384,11 +9604,11 @@ function installGitHubMcp(env4, mirror = null) {
   pending5 = { proxy, mirror, result };
   return result;
 }
-var import_node_crypto18, import_promises12, import_node_path31, import_node_zlib, executable, pending5;
+var import_node_crypto19, import_promises12, import_node_path31, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
   "../packages/host/main/mcp/github-preset.ts"() {
     "use strict";
-    import_node_crypto18 = require("node:crypto");
+    import_node_crypto19 = require("node:crypto");
     import_promises12 = __toESM(require("node:fs/promises"), 1);
     import_node_path31 = __toESM(require("node:path"), 1);
     import_node_zlib = require("node:zlib");
@@ -18129,8 +18349,8 @@ async function endMonitorProcess(child) {
     const { tree: tree2 } = await endProcessTree(child, { deadlineMs: TREE_KILL_MS });
     return tree2 && waitForExit(child, FORCE_MS);
   }
-  const asked = await endProcessTree(child, { groupSignal: "SIGTERM", deadlineMs: GRACE_MS });
-  const { tree } = asked.tree ? asked : await endProcessTree(child, { deadlineMs: FORCE_MS });
+  const asked2 = await endProcessTree(child, { groupSignal: "SIGTERM", deadlineMs: GRACE_MS });
+  const { tree } = asked2.tree ? asked2 : await endProcessTree(child, { deadlineMs: FORCE_MS });
   return (tree || exited(child)) && waitForExit(child, FORCE_MS);
 }
 var TREE_KILL_MS, GRACE_MS, FORCE_MS, exited;
@@ -18403,12 +18623,12 @@ var init_plugin_monitors = __esm({
 });
 
 // ../packages/host/main/plugin-lsp-documents.ts
-var import_promises14, import_node_crypto23, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
+var import_promises14, import_node_crypto24, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "../packages/host/main/plugin-lsp-documents.ts"() {
     "use strict";
     import_promises14 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto23 = require("node:crypto");
+    import_node_crypto24 = require("node:crypto");
     init_bounded_file();
     LARGE_DOCUMENT = 32 * 1024;
     LSP_MAX_OPEN_DOCUMENTS = 64;
@@ -18480,7 +18700,7 @@ var init_plugin_lsp_documents = __esm({
       sync(uri, content, languageId) {
         const out = [];
         const length = content.length;
-        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto23.createHash)("sha256").update(content).digest("hex") : content;
+        const key2 = length > LARGE_DOCUMENT ? (0, import_node_crypto24.createHash)("sha256").update(content).digest("hex") : content;
         const previous = this.docs.get(uri);
         if (previous) this.docs.delete(uri);
         if (!previous) {
@@ -20387,7 +20607,7 @@ function commandName(word, dialect) {
 }
 function mentions2(word, dialect) {
   const out = /* @__PURE__ */ new Set([word.value]);
-  for (const m of word.raw.matchAll(QUOTED)) out.add(m[1] ?? m[2] ?? "");
+  for (const m of word.raw.matchAll(QUOTED2)) out.add(m[1] ?? m[2] ?? "");
   if (dialect === "powershell") for (const part of word.value.split(/[(),]/)) out.add(part);
   const candidates = /* @__PURE__ */ new Set();
   for (const text7 of out) {
@@ -20455,7 +20675,7 @@ function shellFileUse(command, dialect, depth = 0) {
   }
   return { accesses, directories };
 }
-var READ_ONLY, COPIERS, DIRECTORY_CHANGERS, URL2, QUOTED, MAX_INLINE_DEPTH, PWD_PREFIX, HOME_PREFIX, POWERSHELL_HOME_PREFIX, POWERSHELL_PWD_PREFIX;
+var READ_ONLY, COPIERS, DIRECTORY_CHANGERS, URL2, QUOTED2, MAX_INLINE_DEPTH, PWD_PREFIX, HOME_PREFIX, POWERSHELL_HOME_PREFIX, POWERSHELL_PWD_PREFIX;
 var init_user_deny_shell_files = __esm({
   "../packages/host/main/mcp/user-deny-shell-files.ts"() {
     "use strict";
@@ -20538,7 +20758,7 @@ var init_user_deny_shell_files = __esm({
     COPIERS = /* @__PURE__ */ new Set(["cp", "install", "rsync", "scp", "copy-item"]);
     DIRECTORY_CHANGERS = /* @__PURE__ */ new Set(["cd", "pushd", "set-location", "push-location"]);
     URL2 = /^[a-z][a-z0-9+.-]*:\/\//i;
-    QUOTED = /'([^']*)'|"([^"]*)"/g;
+    QUOTED2 = /'([^']*)'|"([^"]*)"/g;
     MAX_INLINE_DEPTH = 8;
     PWD_PREFIX = /^(?:\$\{PWD\}|\$PWD)(?=[\\/]|$)/;
     HOME_PREFIX = /^(?:\$\{HOME\}|\$HOME)(?=[\\/]|$)/;
@@ -21549,7 +21769,7 @@ async function notebookEdit(input, context3) {
         delete cell.execution_count;
       }
       if (mode === "insert") {
-        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto29.randomUUID)();
+        if (notebook.nbformat === 4 && notebook.nbformat_minor >= 5) cell.id = (0, import_node_crypto30.randomUUID)();
         cells.splice(position3, 0, cell);
         message = "Inserted " + type + " cell at position " + position3 + " in " + file;
       } else message = "Replaced cell " + position3 + " in " + file;
@@ -21557,14 +21777,14 @@ async function notebookEdit(input, context3) {
     return textResult(message);
   })).catch((err) => failure2(err, file));
 }
-var import_promises21, import_node_buffer2, import_node_crypto29;
+var import_promises21, import_node_buffer2, import_node_crypto30;
 var init_notebook = __esm({
   "../packages/host/main/mcp/tools/notebook.ts"() {
     "use strict";
     import_promises21 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
-    import_node_crypto29 = require("node:crypto");
+    import_node_crypto30 = require("node:crypto");
     init_file_read_cache();
     init_file_access2();
     init_bounded_file();
@@ -22301,7 +22521,7 @@ function readRules(file) {
 }
 function dirRules(dir, useGit, names2) {
   const kinds = [];
-  for (const name of KINDS) {
+  for (const name of KINDS2) {
     if (name === ".gitignore" && !useGit || names2 && !names2.includes(name)) {
       kinds.push(null);
       continue;
@@ -22344,7 +22564,7 @@ function ignoreContext(root) {
   }
   const useGit = repoIdx !== -1;
   for (const d of chain.slice(useGit ? repoIdx + 1 : 1)) {
-    if (KINDS.some((k) => exists(import_node_path68.default.join(d, k)))) return null;
+    if (KINDS2.some((k) => exists(import_node_path68.default.join(d, k)))) return null;
   }
   const global2 = useGit ? globalExcludes() : [];
   if (global2 === void 0) return null;
@@ -22374,7 +22594,7 @@ function relTo(dir, abs) {
   return import_node_path68.default.relative(dir, abs).split(import_node_path68.default.sep).join("/");
 }
 function ignoreVerdict(chain, ctx, abs, isDir) {
-  for (let k = 0; k < KINDS.length; k++) {
+  for (let k = 0; k < KINDS2.length; k++) {
     for (let i = chain.length - 1; i >= 0; i--) {
       const rules = chain[i].kinds[k];
       if (!rules || !rules.length) continue;
@@ -22385,7 +22605,7 @@ function ignoreVerdict(chain, ctx, abs, isDir) {
   const exclude = ctx.exclude ? matchRules(ctx.exclude.rules, relTo(ctx.exclude.dir, abs), isDir) : null;
   return exclude ?? (ctx.global.length ? matchRules(ctx.global, cwdRel(abs), isDir) : null);
 }
-var import_node_fs59, import_node_os11, import_node_path68, import_node_buffer3, Overrides, KINDS;
+var import_node_fs59, import_node_os11, import_node_path68, import_node_buffer3, Overrides, KINDS2;
 var init_rg_ignore = __esm({
   "../packages/host/main/mcp/tools/local-search/rg-ignore.ts"() {
     "use strict";
@@ -22422,7 +22642,7 @@ var init_rg_ignore = __esm({
         return v;
       }
     };
-    KINDS = [".rgignore", ".ignore", ".gitignore"];
+    KINDS2 = [".rgignore", ".ignore", ".gitignore"];
   }
 });
 
@@ -29892,11 +30112,11 @@ function decodeTail(tail3) {
   while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
   return tail3.subarray(start).toString("utf8");
 }
-var import_node_crypto30, import_node_fs63, import_node_path78, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS3, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
+var import_node_crypto31, import_node_fs63, import_node_path78, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS3, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "../packages/host/main/mcp/tools/shell-output.ts"() {
     "use strict";
-    import_node_crypto30 = require("node:crypto");
+    import_node_crypto31 = require("node:crypto");
     import_node_fs63 = __toESM(require("node:fs"), 1);
     init_shell_storage();
     import_node_path78 = __toESM(require("node:path"), 1);
@@ -29965,7 +30185,7 @@ var init_shell_output = __esm({
         try {
           ensurePrivateDirectory(this.directory);
           sweepOutputDirectory(this.directory);
-          this.file = import_node_path78.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto30.randomBytes)(6).toString("hex")}.txt`);
+          this.file = import_node_path78.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto31.randomBytes)(6).toString("hex")}.txt`);
           this.fd = import_node_fs63.default.openSync(this.file, "wx", 384);
           activeFiles.add(this.file);
         } catch (err) {
@@ -48155,7 +48375,7 @@ async function exitWorktree(input, context3) {
   }
 }
 async function enterWorktree(input, context3) {
-  const name = input.name === void 0 ? `worktree-${import_node_crypto31.default.randomBytes(4).toString("hex")}` : input.name;
+  const name = input.name === void 0 ? `worktree-${import_node_crypto32.default.randomBytes(4).toString("hex")}` : input.name;
   if (typeof name !== "string" || !validName2.test(name)) {
     return errorResult("Invalid worktree name \u2014 only alphanumeric characters, hyphens, and underscores are allowed");
   }
@@ -48183,7 +48403,7 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util5, import_node_child_process12, import_node_path80, import_promises32, import_node_crypto31, git, validName2;
+var import_node_util5, import_node_child_process12, import_node_path80, import_promises32, import_node_crypto32, git, validName2;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
@@ -48191,7 +48411,7 @@ var init_git = __esm({
     import_node_child_process12 = require("node:child_process");
     import_node_path80 = __toESM(require("node:path"), 1);
     import_promises32 = __toESM(require("node:fs/promises"), 1);
-    import_node_crypto31 = __toESM(require("node:crypto"), 1);
+    import_node_crypto32 = __toESM(require("node:crypto"), 1);
     init_tool_result();
     git = (0, import_node_util5.promisify)(import_node_child_process12.execFile);
     validName2 = /^[a-zA-Z0-9_-]+$/;
@@ -52869,7 +53089,7 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
 }
 
 // src/bridge-host.ts
-var import_node_crypto42 = require("node:crypto");
+var import_node_crypto43 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/bridge-host.ts
@@ -52896,7 +53116,7 @@ function chatNotices(tabs2, pageVisible, open) {
   };
   const known2 = /* @__PURE__ */ new Map();
   let marked = /* @__PURE__ */ new Set();
-  const asked = ({ channel, args }) => {
+  const asked2 = ({ channel, args }) => {
     const words = WORDS[channel];
     const form = channel === "mcp-elicitation-request";
     const card = args[form ? 0 : 1];
@@ -52913,7 +53133,7 @@ function chatNotices(tabs2, pageVisible, open) {
     /** A card came or went, or the person may see another chat now. A card is
      *  announced once: when it comes and nobody sees it. */
     update() {
-      const cards2 = open().map(asked).filter((card) => card !== void 0);
+      const cards2 = open().map(asked2).filter((card) => card !== void 0);
       const keys = new Set(cards2.map(({ key: key2 }) => key2));
       for (const [key2, { tabId, requestId }] of known2) if (!keys.has(key2)) {
         known2.delete(key2);
@@ -52939,6 +53159,9 @@ function chatNotices(tabs2, pageVisible, open) {
     }
   };
 }
+
+// ../packages/host/chat-questions.ts
+var import_node_crypto2 = require("node:crypto");
 
 // ../packages/client/transport/endpoint.ts
 function sessionEndpoint(serverUrl) {
@@ -55033,7 +55256,7 @@ var TabElicitations = class {
     this.port = port;
   }
   port;
-  /** `chat`: where it was asked. `kept`: its session ended, the card stays. */
+  /** `chat`: where it was asked. `kept`: its session ended, the card stays; ends that. */
   pending = /* @__PURE__ */ new Map();
   // Keep answers until the server acknowledges them or lists the question as
   // closed. A successful socket send alone cannot prove server receipt.
@@ -55053,14 +55276,23 @@ var TabElicitations = class {
   /** A plan of this chat that an earlier tab left open. */
   reopen(card) {
     const { requestId, toolName, message } = card;
-    this.pending.set(requestId, { requestId, toolName, message, chat: this.port.plans?.conversation(), kept: true });
-    this.port.plans?.show(card);
+    const { plans } = this.port;
+    if (!plans) return;
+    this.pending.set(requestId, { requestId, toolName, message, chat: plans.conversation(), kept: this.hold(requestId, message) });
+    plans.show(card);
   }
   /** The question ended without an answer from this chat: its card goes. */
   settle(requestId) {
     const answer = this.answers.get(requestId);
     this.answers.delete(requestId);
-    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId);
+    if (this.gone(requestId) && !answer?.sent) this.port.resolved(requestId);
+  }
+  gone(requestId) {
+    this.pending.get(requestId)?.kept?.();
+    return this.pending.delete(requestId);
+  }
+  hold(requestId, plan) {
+    return this.port.plans.hold(requestId, plan, () => this.settle(requestId));
   }
   /** A new server session: the old session's questions can no longer be answered. */
   withdrawAll() {
@@ -55070,27 +55302,26 @@ var TabElicitations = class {
     }
   }
   keep(requestId, question) {
-    question.kept = true;
+    question.kept ??= this.hold(requestId, question.message);
     const answer = this.answers.get(requestId)?.frame;
     this.answers.delete(requestId);
     if (answer) this.late(requestId, answer.action, answer.content);
   }
   late(requestId, action, content) {
-    const { plans } = this.port;
-    if (action === "accept" && plans && !plans.approve(this.pending.get(requestId).message, content?.mode)) {
-      plans.undelivered(requestId);
-      return;
-    }
-    this.pending.delete(requestId);
+    const plans = this.port.plans;
+    const plan = this.pending.get(requestId).message;
+    const told2 = action === "accept" ? plans.approve(plan, content?.mode) : action === "dismiss" || plans.reject(plan);
+    if (!told2) return plans.undelivered(requestId);
+    this.gone(requestId);
     this.port.resolved(requestId);
   }
   /** After a reattach: `open` are the questions the server still asks. Any
    *  other was ended while the socket was away and can no longer be answered. */
   reconcile(open) {
-    const asked = new Set(open);
+    const asked2 = new Set(open);
     for (const [requestId, { kept: kept2 }] of [...this.pending]) {
       if (kept2) continue;
-      if (!asked.has(requestId)) this.close(requestId);
+      if (!asked2.has(requestId)) this.close(requestId);
       else this.deliver(requestId);
     }
   }
@@ -55103,7 +55334,7 @@ var TabElicitations = class {
   close(requestId) {
     const answer = this.answers.get(requestId);
     this.answers.delete(requestId);
-    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST);
+    if (this.gone(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST);
   }
   /** Accept one answer locally, including while offline. Reattach retries only
    *  questions still open in the SAME server session, for every engine. */
@@ -55293,12 +55524,21 @@ var SessionIdleTracker = class {
    *  нельзя — в поле это неверно. */
   hookSeen = false;
   /** The person stopped the running turn. Work the console still shows after
-   *  that is the end of the same turn; only a new one, opened by the CLI's own
-   *  event or after this one has settled, is told of again. */
+   *  that is the end of the same turn; only a new one is told of again: the one
+   *  the transcript begins after the stop, the one the CLI's own event opens
+   *  once this one was idle, or the one after this one has settled. */
   stop = null;
   /** The person stopped the turn: its end is no news to them. */
   stopped() {
-    if (this.wasWorking) this.stop ??= "asked";
+    if (this.wasWorking) this.stop ??= { idle: false, written: false };
+  }
+  /** What the transcript says of the turns. A message that waited for the stop
+   *  begins its turn with no idle between; the message of the stopped turn can
+   *  come later than the person's Stop, but not later than the written one. */
+  read({ stopped, started: started2 }) {
+    if (stopped) this.stopped();
+    if (stopped && this.stop) this.stop.written = true;
+    if (started2 && (this.stop?.written || this.stop?.idle)) this.stop = null;
   }
   /** Call on every socket (re)open — starts a window during which an idle
    *  transition won't fire a toast (covers the attach-replay blip). */
@@ -55329,7 +55569,7 @@ var SessionIdleTracker = class {
   track(rawTitle, isWorking, hookDriven = false) {
     if (hookDriven) this.hookSeen = true;
     if (isWorking) {
-      if (hookDriven && this.stop === "idle") this.stop = null;
+      if (hookDriven && this.stop?.idle) this.stop = null;
       this.lastWorkingAt = Date.now();
       this.wasWorking = true;
       if (this.debounceTimer) {
@@ -55339,7 +55579,7 @@ var SessionIdleTracker = class {
       return;
     }
     if (!this.wasWorking) return;
-    if (this.stop) this.stop = "idle";
+    if (this.stop) this.stop.idle = true;
     const wait2 = this.hookSeen && !hookDriven ? OSC_CONFIRM_MS : DEBOUNCE_MS;
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
@@ -57423,26 +57663,6 @@ function sessionFrame(msg, ctx) {
   return true;
 }
 
-// ../packages/client/session/stopped-turn.ts
-var CLAUDE = /* @__PURE__ */ new Set(["[Request interrupted by user]", "[Request interrupted by user for tool use]"]);
-var NOTE = "Interrupted by user";
-function firstText(message) {
-  const content = message?.content;
-  if (typeof content === "string") return content.trim();
-  const block = Array.isArray(content) ? content.find((one) => one?.type === "text") : void 0;
-  return typeof block?.text === "string" ? block.text.trim() : "";
-}
-function lastTurnStopped(rows2) {
-  for (let i = rows2.length - 1; i >= 0; i--) {
-    const row = rows2[i];
-    if (row.isSidechain) continue;
-    if (row.type === "system" && row.content === NOTE) return true;
-    if (row.type === "user") return CLAUDE.has(firstText(row.message));
-    if (row.type === "assistant") return false;
-  }
-  return false;
-}
-
 // ../packages/client/host/transcript-frames.ts
 init_page_events();
 function transcriptFrame(msg, ctx) {
@@ -57487,7 +57707,7 @@ function transcriptFrame(msg, ctx) {
       ctx.pushJsonlCache(entries3, msg.replay === true);
       ctx.streams?.reconcile(entries3);
       ctx.batcher.queueMain(entries3);
-      if (msg.replay !== true && lastTurnStopped(entries3)) ctx.noteTurnStopped?.();
+      if (msg.replay !== true) ctx.noteLiveRows?.(entries3);
       break;
     }
     case "jsonl:status": {
@@ -57505,7 +57725,7 @@ function transcriptFrame(msg, ctx) {
         replayProgress: msg.replayProgress
       };
       if (history.fileHead) ctx.noteTranscriptFingerprint(history.fileHead);
-      if (statusData.replayComplete) ctx.noteReplayCompleteForIdle();
+      if (statusData.replayComplete) ctx.noteReplayComplete();
       if (statusData.compacted) {
         ctx.clearJsonlCache();
         ctx.resetTranscriptMirror();
@@ -58239,6 +58459,35 @@ var TabHooks = class {
 init_attention();
 init_page_events();
 
+// ../packages/client/host/left-cards.ts
+init_asked_calls();
+var LeftCards = class {
+  /** `rows`: what the tab has of its chat, in the order of the chat. */
+  constructor(rows2) {
+    this.rows = rows2;
+  }
+  rows;
+  cards = /* @__PURE__ */ new Map();
+  /** The card waits without its call; `withdraw` when the person went on. Returns its release. */
+  hold(requestId, asked2, withdraw) {
+    this.cards.set(requestId, { asked: asked2, withdraw });
+    return () => {
+      this.cards.delete(requestId);
+    };
+  }
+  /** The chat's history came, or these rows were just written. */
+  read(live = []) {
+    if (!this.cards.size) return;
+    const rows2 = this.rows();
+    const now = live.some(movesOn);
+    for (const [requestId, { asked: asked2, withdraw }] of [...this.cards]) {
+      if (!(wentOn(rows2, asked2) ?? now)) continue;
+      this.cards.delete(requestId);
+      withdraw();
+    }
+  }
+};
+
 // ../packages/client/host/handler-ctx.ts
 function createHandlerCtx(host) {
   const { port, permissions, engine, history, core, events: events2, frame } = host;
@@ -58560,6 +58809,31 @@ function failTabSession(tab, error, awaitClosed) {
   link.scheduleReconnect();
 }
 
+// ../packages/client/session/stopped-turn.ts
+init_conversation_records();
+var CLAUDE = /* @__PURE__ */ new Set(["[Request interrupted by user]", "[Request interrupted by user for tool use]"]);
+var NOTE = "Interrupted by user";
+function firstText(message) {
+  const content = message?.content;
+  if (typeof content === "string") return content.trim();
+  const block = Array.isArray(content) ? content.find((one) => one?.type === "text") : void 0;
+  return typeof block?.text === "string" ? block.text.trim() : "";
+}
+function saysStopped(row) {
+  return row.type === "system" ? row.content === NOTE : row.type === "user" && CLAUDE.has(firstText(row.message));
+}
+function turnBounds(rows2) {
+  let asked2 = false, answered = false;
+  for (let i = rows2.length - 1; i >= 0; i--) {
+    const row = rows2[i];
+    if (row.isSidechain) continue;
+    if (saysStopped(row)) return { stopped: true, started: asked2 || answered };
+    if (row.type === "assistant") answered = true;
+    else if (conversationRecordKind(row) === "human") asked2 = true;
+  }
+  return { stopped: false, started: asked2 };
+}
+
 // ../packages/client/host/tab-frame-host.ts
 var TAB_FRAME_RULES = {
   isAgentEngine,
@@ -58629,8 +58903,14 @@ function events(tab) {
       if (engines.length) tabHooks.engines = engines;
     },
     trackActivityForIdle: (rawTitle, isWorking, hookDriven) => idle.track(rawTitle, isWorking, hookDriven),
-    noteReplayCompleteForIdle: () => idle.noteReplayComplete(),
-    noteTurnStopped: () => idle.stopped(),
+    noteReplayComplete: () => {
+      idle.noteReplayComplete();
+      tab.left.read();
+    },
+    noteLiveRows: (rows2) => {
+      idle.read(turnBounds(rows2));
+      tab.left.read(rows2);
+    },
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven);
     },
@@ -58737,6 +59017,7 @@ function capabilitiesOf(engine) {
 // ../packages/client/host/tab-parts.ts
 init_page_events();
 init_plan_approval();
+init_asked_calls();
 
 // ../packages/client/session/tab-engine.ts
 init_model_label();
@@ -60027,6 +60308,11 @@ var ChatHistoryStore = class {
     this.cachedJsonlStatus = null;
     this.streams.clearText();
   }
+  /** What the host has of the chat, in the order of the chat. */
+  orderedEntries() {
+    const rows2 = this.cachedJsonlEntries;
+    return cacheReorderIfNeeded(rows2)?.map((at2) => rows2[at2]) ?? rows2;
+  }
   toolUsageEntries(toolName, max = 60) {
     if (this.toolOrder === void 0) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null;
     return recentToolUsage(this.cachedJsonlEntries, toolName, max, this.toolOrder);
@@ -60194,6 +60480,8 @@ function tabElicitations(tab) {
         if (!left) permissions.finishPlanMode();
         return tab.submitText(approvedPlanMessage(plan, left || inPlan), newId());
       },
+      reject: (plan) => tab.submitText(rejectedPlanMessage(plan), newId()),
+      hold: (requestId, plan, withdraw) => tab.left.hold(requestId, asked("plan", { plan }), withdraw),
       show: (card) => emitPageEvent(tab.window.webContents, "elicitation-request", tabId, card),
       undelivered: (requestId) => {
         const reason2 = "The chat is not connected yet. Answer again in a moment.";
@@ -60431,11 +60719,11 @@ var CommandReporter = class {
 };
 
 // ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending6, owner2, shells, asked) {
+function commandSnapshot(pending6, owner2, shells, asked2) {
   const calls3 = [];
   for (const [id, call] of pending6) {
     if (call.taskOwner && call.taskOwner !== owner2) continue;
-    calls3.push({ id, output: call.output?.last() ?? "", ...asked.has(id) ? { waiting: true } : {} });
+    calls3.push({ id, output: call.output?.last() ?? "", ...asked2.has(id) ? { waiting: true } : {} });
     if (calls3.length === 128) break;
   }
   return { calls: calls3, shells, instance: CLIENT_INSTANCE };
@@ -60631,6 +60919,8 @@ var TabSession = class {
   console;
   /** The questions this session asked and the person has not answered yet. */
   elicitations;
+  /** Its open cards whose calls have ended. */
+  left = new LeftCards(() => this.history.orderedEntries());
   deletion;
   todos;
   settingsDir = null;
@@ -60926,6 +61216,9 @@ var SessionTab = class {
   reopenPlan(card) {
     this.session.elicitations.reopen(card);
   }
+  get leftCards() {
+    return this.session.left;
+  }
   /** Answer a question this session asked ('unknown' otherwise); an answer the
    *  socket cannot carry now keeps it open and offers its card again. */
   respondElicitation(requestId, action, content) {
@@ -61116,6 +61409,12 @@ init_question_cards();
 init_ui_tools();
 init_settings_file();
 var chatOf = (tab) => tab.conversationId ?? tab.connection.getConversationId();
+var questionChats = (tabs2) => ({
+  conversation: (tabId) => tabs2.getConnection(tabId)?.getConversationId() ?? void 0,
+  send: (tabId, text7) => tabs2.acts.submitText(tabId, text7, (0, import_node_crypto2.randomUUID)()),
+  hold: (tabId, ...card) => tabs2.getConnection(tabId)?.leftCards.hold(...card) ?? (() => {
+  })
+});
 function keepChatQuestions(tabs2, unsettled) {
   const file = new SettingsFile(bridgeStatePath("open-questions.json"), "Answer in your own words in the chats that waited for you.");
   const left = new LeftQuestions({
@@ -61203,7 +61502,7 @@ var import_fs8 = __toESM(require("fs"), 1);
 // ../packages/host/folder-receiver.ts
 var import_promises3 = __toESM(require("node:fs/promises"), 1);
 var import_node_path13 = __toESM(require("node:path"), 1);
-var import_node_crypto2 = require("node:crypto");
+var import_node_crypto3 = require("node:crypto");
 
 // ../packages/host/base64.ts
 function isBase64(value2, maxLength = Infinity) {
@@ -61241,7 +61540,7 @@ function folderReceiver(storage, { base = import_node_path13.default.join(storag
   return async (request2) => {
     if (request2.op === "begin") {
       const name = segment2(request2.name);
-      const id2 = (0, import_node_crypto2.randomUUID)();
+      const id2 = (0, import_node_crypto3.randomUUID)();
       await import_promises3.default.mkdir(base, { recursive: true, mode: 448 });
       const staging = await import_promises3.default.mkdtemp(import_node_path13.default.join(base, ".pending-"));
       const root = import_node_path13.default.join(staging, name);
@@ -61315,10 +61614,10 @@ function folderReceiver(storage, { base = import_node_path13.default.join(storag
 }
 
 // ../packages/host/core-ipc.ts
-var import_node_crypto6 = require("node:crypto");
+var import_node_crypto7 = require("node:crypto");
 
 // ../packages/host/upload-image.ts
-var import_node_crypto3 = require("node:crypto");
+var import_node_crypto4 = require("node:crypto");
 var import_promises4 = __toESM(require("node:fs/promises"), 1);
 var import_node_os3 = __toESM(require("node:os"), 1);
 var import_node_path14 = __toESM(require("node:path"), 1);
@@ -61351,7 +61650,7 @@ async function readCommittedUpload(file, storage, workspace4) {
     const info = await import_promises4.default.lstat(file);
     if (!info.isFile() || info.size > MAX_REOPEN_IMAGE_BYTES) return null;
     const bytes = await import_promises4.default.readFile(file);
-    if ((0, import_node_crypto3.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
+    if ((0, import_node_crypto4.createHash)("sha256").update(bytes).digest("hex") !== manifest.digest) return null;
     return bytes;
   } catch {
     return null;
@@ -61363,7 +61662,7 @@ var import_promises5 = __toESM(require("node:fs/promises"), 1);
 var import_node_fs15 = require("node:fs");
 var import_node_os4 = __toESM(require("node:os"), 1);
 var import_node_path15 = __toESM(require("node:path"), 1);
-var import_node_crypto4 = require("node:crypto");
+var import_node_crypto5 = require("node:crypto");
 function attachmentName(name) {
   let safe = String(name || "attachment").replace(/[/\\\x00-\x1f<>:"|?*]/g, "_").replace(/[. ]+$/, "").slice(-120);
   if (/^[\uDC00-\uDFFF]/.test(safe)) safe = safe.slice(1);
@@ -61380,7 +61679,7 @@ async function saveAttachment(base64, name, root = import_node_os4.default.tmpdi
 async function saveAttachmentBytes(bytes, name, root = import_node_os4.default.tmpdir(), operationId) {
   const filename = attachmentName(name);
   if (operationId !== void 0 && !/^[\w-]{1,128}$/.test(operationId)) throw new Error("Invalid attachment operation");
-  const digest2 = (0, import_node_crypto4.createHash)("sha256").update(bytes).digest("hex");
+  const digest2 = (0, import_node_crypto5.createHash)("sha256").update(bytes).digest("hex");
   return publish(root, filename, operationId, async (handle) => {
     await handle.writeFile(bytes);
     return digest2;
@@ -61401,7 +61700,7 @@ async function saveAttachmentBytes(bytes, name, root = import_node_os4.default.t
 }
 async function publish(root, filename, operationId, write, existing) {
   await import_promises5.default.mkdir(root, { recursive: true });
-  const committed = operationId === void 0 ? void 0 : import_node_path15.default.join(root, "bridge-upload-" + (0, import_node_crypto4.createHash)("sha256").update(operationId).digest("hex"));
+  const committed = operationId === void 0 ? void 0 : import_node_path15.default.join(root, "bridge-upload-" + (0, import_node_crypto5.createHash)("sha256").update(operationId).digest("hex"));
   if (committed && existing) {
     try {
       return await existing(committed);
@@ -61446,7 +61745,7 @@ async function publish(root, filename, operationId, write, existing) {
 }
 
 // ../packages/host/picked-attachments.ts
-var import_node_crypto5 = require("node:crypto");
+var import_node_crypto6 = require("node:crypto");
 var import_promises6 = __toESM(require("node:fs/promises"), 1);
 var import_node_path16 = __toESM(require("node:path"), 1);
 async function pickedAttachments(files3, storage, workspace4) {
@@ -61457,7 +61756,7 @@ async function pickedAttachments(files3, storage, workspace4) {
     const uploaded = mimeType ? await readCommittedUpload(file, storage, workspace4) : null;
     const image = mimeType ? uploaded ?? await import_promises6.default.readFile(file) : null;
     out.push({
-      path: image && !uploaded ? await saveAttachmentBytes(image, name, imageRoot(storage, file), (0, import_node_crypto5.randomUUID)()) : file,
+      path: image && !uploaded ? await saveAttachmentBytes(image, name, imageRoot(storage, file), (0, import_node_crypto6.randomUUID)()) : file,
       name,
       ext: import_node_path16.default.extname(file).slice(1).toLowerCase(),
       base64: image?.toString("base64") ?? "",
@@ -61625,10 +61924,10 @@ function registerCoreIpc(context3, configStore, tabs2) {
   ipcMain.handle("attachment:image", (_e, file) => uploadImage(file, storage, vscode3.workspace.workspaceFolders?.[0]?.uri.fsPath));
   ipcMain.handle("save-clipboard-image", async (_e, base64Data, mimeType) => {
     const name = clipboardImageName(mimeType);
-    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto6.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), (0, import_node_crypto7.randomUUID)());
   });
   ipcMain.handle("save-dropped-file", async (_e, base64Data, name, operationId) => {
-    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto6.randomUUID)());
+    return saveAttachment(base64Data, name, imageRoot(storage, name), operationId ?? (0, import_node_crypto7.randomUUID)());
   });
   ipcMain.handle("open-folder", async (_e, p) => {
     await vscode3.commands.executeCommand("revealFileInOS", vscode3.Uri.file(p));
@@ -61722,7 +62021,7 @@ function safeScroll(raw) {
 }
 
 // ../packages/host/incident-diagnostics.ts
-var import_node_crypto11 = require("node:crypto");
+var import_node_crypto12 = require("node:crypto");
 var import_node_fs20 = require("node:fs");
 var import_node_path21 = require("node:path");
 
@@ -61884,19 +62183,19 @@ var RollingLogWriter = class {
 };
 
 // ../packages/client/node/transcript-storage.ts
-var import_node_crypto8 = require("node:crypto");
+var import_node_crypto9 = require("node:crypto");
 var import_node_fs18 = __toESM(require("node:fs"), 1);
 var import_promises8 = __toESM(require("node:fs/promises"), 1);
 var import_node_path19 = __toESM(require("node:path"), 1);
 
 // ../packages/client/node/transcript-file.ts
-var import_node_crypto7 = require("node:crypto");
+var import_node_crypto8 = require("node:crypto");
 var import_node_fs17 = require("node:fs");
 var import_node_path18 = __toESM(require("node:path"), 1);
 var TranscriptFile = class {
   constructor(target) {
     this.target = target;
-    this.temp = import_node_path18.default.join(import_node_path18.default.dirname(target), ".bridge-" + (0, import_node_crypto7.randomUUID)() + ".part");
+    this.temp = import_node_path18.default.join(import_node_path18.default.dirname(target), ".bridge-" + (0, import_node_crypto8.randomUUID)() + ".part");
     this.stream = (0, import_node_fs17.createWriteStream)(this.temp, { flags: "wx", mode: 384, highWaterMark: 2 * 1024 * 1024 });
     this.stream.once("open", () => {
       this.opened = true;
@@ -61948,14 +62247,14 @@ var nodeTranscriptStorage = {
   size: async (file) => (await import_promises8.default.stat(file)).size,
   appendSink: (file) => import_node_fs18.default.createWriteStream(file, { flags: "a" }),
   download: (target) => new TranscriptFile(target),
-  randomId: () => (0, import_node_crypto8.randomUUID)(),
+  randomId: () => (0, import_node_crypto9.randomUUID)(),
   byteLength: (text7) => Buffer.byteLength(text7)
 };
 
 // ../packages/client/node/conversation-ref.ts
-var import_node_crypto9 = require("node:crypto");
+var import_node_crypto10 = require("node:crypto");
 function conversationRef(id) {
-  return (0, import_node_crypto9.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
+  return (0, import_node_crypto10.createHash)("sha256").update(`kamin-conversation-ref-v1:${id}`).digest("hex").slice(0, 12);
 }
 
 // ../packages/client/node/mcp-diagnostics.ts
@@ -61967,7 +62266,7 @@ function mcpDiagnostic(phase, metadata) {
 // ../packages/client/node/journal-store.ts
 var import_node_fs19 = require("node:fs");
 var import_node_path20 = __toESM(require("node:path"), 1);
-var import_node_crypto10 = require("node:crypto");
+var import_node_crypto11 = require("node:crypto");
 var missing = (error) => error.code === "ENOENT";
 async function syncDirectory(directory) {
   if (process.platform === "win32") return;
@@ -62021,7 +62320,7 @@ function nodeJournalStore(directory) {
     },
     write: async (name, json, exclusive) => {
       const target = import_node_path20.default.join(directory, name);
-      const temporary = target + "." + process.pid + "." + (0, import_node_crypto10.randomUUID)() + ".tmp";
+      const temporary = target + "." + process.pid + "." + (0, import_node_crypto11.randomUUID)() + ".tmp";
       let renamed = false;
       const file = await import_node_fs19.promises.open(temporary, "wx", 384);
       try {
@@ -62056,8 +62355,8 @@ function nodeJournalStore(directory) {
       });
       await syncDirectory(directory);
     },
-    hash: (text7) => (0, import_node_crypto10.createHash)("sha256").update(text7).digest("hex"),
-    uuid: () => (0, import_node_crypto10.randomUUID)(),
+    hash: (text7) => (0, import_node_crypto11.createHash)("sha256").update(text7).digest("hex"),
+    uuid: () => (0, import_node_crypto11.randomUUID)(),
     byteLength: (text7) => Buffer.byteLength(text7),
     runner: () => process.pid,
     // Only a process known to be absent is gone; a denial (EPERM) or anything unclear counts as alive.
@@ -62139,7 +62438,7 @@ var MAX_TRACKED_RENDERERS = 16;
 var MIN_SAMPLE_INTERVAL_MS = 1e4;
 var INCIDENT_LOG_MAX_BYTES = 1 * 1024 * 1024;
 var INCIDENT_LOG_BACKUPS = 3;
-var TAB_REF_KEY = (0, import_node_crypto11.randomBytes)(32);
+var TAB_REF_KEY = (0, import_node_crypto12.randomBytes)(32);
 var IDENTITY_ACTIONS = /* @__PURE__ */ new Set([
   "bind",
   "send-resume",
@@ -62185,7 +62484,7 @@ function classifyCause(value2, status, closeCode) {
 }
 function tabRef(value2) {
   const id = typeof value2 === "string" ? value2 : "missing";
-  return (0, import_node_crypto11.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
+  return (0, import_node_crypto12.createHmac)("sha256", TAB_REF_KEY).update(id).digest("hex").slice(0, 12);
 }
 function normalizeConnectionTransition(tabId, raw) {
   const state = raw && typeof raw === "object" ? raw : {};
@@ -62322,8 +62621,55 @@ var import_fs9 = __toESM(require("fs"), 1);
 var import_path11 = __toESM(require("path"), 1);
 init_sync_namespace();
 init_settings_file();
-var defaults = { serverUrl: "ws://localhost:3456", token: "" };
+
+// ../packages/host/main/config/saved-session-list.ts
+var LIMIT = 50;
 var withoutCount = ({ messageCount: _, ...entry }) => entry;
+var SavedSessionList = class {
+  constructor(port) {
+    this.port = port;
+  }
+  port;
+  listeners = /* @__PURE__ */ new Set();
+  get() {
+    const { savedSessionsByToken: map, savedSessions: legacy } = this.port.read();
+    const own = map[this.port.token()];
+    if (own?.length) return own.map(withoutCount);
+    if (!legacy.length) return [];
+    this.port.write({ savedSessionsByToken: { ...map, [this.port.token()]: legacy }, savedSessions: [] });
+    return legacy.map(withoutCount);
+  }
+  /** `continues`: the identity of the same chat this entry takes over. */
+  add(session, continues) {
+    const others = this.own().filter(({ conversationId: id }) => id !== session.conversationId && id !== continues);
+    this.save([session, ...others].slice(0, LIMIT));
+  }
+  remove(conversationId) {
+    const own = this.own();
+    const rest = own.filter((entry) => entry.conversationId !== conversationId);
+    if (rest.length !== own.length) this.save(rest);
+  }
+  /** Called after each change: an entry added, renamed or removed, or the list of another token. */
+  onDidChange(listener) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+  changed() {
+    for (const listener of [...this.listeners]) listener();
+  }
+  own() {
+    return this.port.read().savedSessionsByToken[this.port.token()] ?? [];
+  }
+  save(own) {
+    this.port.write({ savedSessionsByToken: { ...this.port.read().savedSessionsByToken, [this.port.token()]: own } });
+    this.changed();
+  }
+};
+
+// ../packages/host/main/config/store.ts
+var defaults = { serverUrl: "ws://localhost:3456", token: "" };
 var notificationsDefaults = { backgroundToasts: true };
 var terminalPrefsDefaults = { useConptyDll: false };
 function tokenKey(token) {
@@ -62348,6 +62694,15 @@ var ConfigStore = class {
   /** Nothing of an earlier use was found at this start: no connection of the person's own and no chat. */
   firstUse;
   listeners = /* @__PURE__ */ new Set();
+  /** The chats the person can open again. */
+  history = new SavedSessionList({
+    read: () => this.data,
+    write: (patch) => {
+      this.data = { ...this.data, ...patch };
+      this.persist();
+    },
+    token: () => this.currentKey()
+  });
   load() {
     const base = {
       config: { ...defaults },
@@ -62398,6 +62753,7 @@ var ConfigStore = class {
     this.file.save(this.stored({ ...this.data, config }));
     this.data.config = config;
     for (const listener of [...this.listeners]) listener(config, previous);
+    if (config.token !== previous.token) this.history.changed();
   }
   /** The connection this process was started with. It comes again with every
    *  start, so a disk that takes no writes does not stop the host. */
@@ -62440,34 +62796,13 @@ var ConfigStore = class {
     this.persist();
   }
   getSavedSessions() {
-    const map = this.data.savedSessionsByToken ?? {};
-    const key2 = this.currentKey();
-    if (map[key2] && map[key2].length > 0) return map[key2].map(withoutCount);
-    const legacy = this.data.savedSessions ?? [];
-    if (legacy.length > 0) {
-      this.data.savedSessionsByToken = { ...map, [key2]: legacy };
-      this.data.savedSessions = [];
-      this.persist();
-      return legacy.map(withoutCount);
-    }
-    return [];
+    return this.history.get();
   }
-  /** `continues`: the identity of the same chat this entry takes over. */
   addSavedSession(session, continues) {
-    const map = this.data.savedSessionsByToken ?? {};
-    const key2 = this.currentKey();
-    const existing = map[key2] ?? [];
-    const filtered = existing.filter((s) => s.conversationId !== session.conversationId && s.conversationId !== continues);
-    filtered.unshift(session);
-    this.data.savedSessionsByToken = { ...map, [key2]: filtered.slice(0, 50) };
-    this.persist();
+    this.history.add(session, continues);
   }
   removeSavedSession(conversationId) {
-    const map = this.data.savedSessionsByToken ?? {};
-    const key2 = this.currentKey();
-    const existing = map[key2] ?? [];
-    this.data.savedSessionsByToken = { ...map, [key2]: existing.filter((s) => s.conversationId !== conversationId) };
-    this.persist();
+    this.history.remove(conversationId);
   }
   /** One-shot migration: pull the Electron Bridge's saved sessions into this
    *  store so a user upgrading from the Electron app keeps their project/session
@@ -62796,7 +63131,7 @@ init_enabled();
 init_user_hooks();
 
 // ../packages/host/main/sync/sync-publication.ts
-var import_node_crypto15 = __toESM(require("node:crypto"), 1);
+var import_node_crypto16 = __toESM(require("node:crypto"), 1);
 init_http2();
 init_publication_budget();
 init_sync_namespace();
@@ -62930,7 +63265,7 @@ function syncCall(target, route, body2) {
 }
 var ASK_FROM_CHARS = 64 * 1024;
 async function alreadyPublished(target, body2, projectPath) {
-  const digest2 = import_node_crypto15.default.createHash("sha256").update(body2).digest("hex");
+  const digest2 = import_node_crypto16.default.createHash("sha256").update(body2).digest("hex");
   try {
     const answer = await syncCall(target, "sync.published", JSON.stringify({ digest: digest2, projectPath }));
     const ok = answer.ok ? answer.data?.ok : void 0;
@@ -63936,7 +64271,7 @@ var import_path21 = __toESM(require("path"), 1);
 // ../packages/host/main/plugins/registry.ts
 var import_fs17 = __toESM(require("fs"), 1);
 var import_path20 = __toESM(require("path"), 1);
-var import_node_crypto16 = require("node:crypto");
+var import_node_crypto17 = require("node:crypto");
 init_component_limits();
 init_move_folder();
 init_bridge_home();
@@ -64076,7 +64411,7 @@ var PluginRegistry = class {
     const staging = await import_fs17.default.promises.mkdtemp(import_path20.default.join(parent, ".staging-"));
     const slot = this.pending.push(staging) - 1;
     await copyTree(from, staging);
-    const dir = import_path20.default.join(parent, "cache-" + (0, import_node_crypto16.randomUUID)());
+    const dir = import_path20.default.join(parent, "cache-" + (0, import_node_crypto17.randomUUID)());
     await moveFolder(staging, dir);
     this.pending[slot] = dir;
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -65829,13 +66164,13 @@ function ruleFrom(source) {
   const paths2 = trigger === "glob" ? (fields4.text("globs") ?? "").split(",").map((glob) => glob.trim()).filter(Boolean) : [];
   const description = fields4.text("description");
   const kept2 = { ...description ? { description } : {}, ...paths2.length ? { paths: paths2 } : {} };
-  const asked = { model_decision: "the model found it useful", manual: "you named it" }[trigger];
+  const asked2 = { model_decision: "the model found it useful", manual: "you named it" }[trigger];
   return {
     description,
     off: trigger === "manual" || void 0,
     text: Object.keys(kept2).length ? declared2(kept2, body(source)) : `${body(source)}
 `,
-    notes: asked ? [`Antigravity gave it when ${asked}, in Bridge every chat gets it`] : []
+    notes: asked2 ? [`Antigravity gave it when ${asked2}, in Bridge every chat gets it`] : []
   };
 }
 var CLAUDE_MANIFEST = ".claude-plugin/plugin.json";
@@ -65905,7 +66240,7 @@ async function intoClaudeForm(copy, from) {
 }
 
 // ../packages/host/main/sources/connectors.ts
-var import_node_crypto19 = require("node:crypto");
+var import_node_crypto20 = require("node:crypto");
 var import_node_path35 = __toESM(require("node:path"), 1);
 
 // ../packages/host/main/mcp/discovery.ts
@@ -66154,7 +66489,7 @@ var inside2 = (parent, name) => {
   return made;
 };
 var address = (url) => typeof url === "string" ? resolveEnvVars(url).replace(/\/$/, "") : "";
-var bridgeKey = (entry) => `${entry.serverName}|${(0, import_node_crypto19.createHash)("sha256").update(String(entry.serverUrl)).digest("hex").slice(0, 16)}`;
+var bridgeKey = (entry) => `${entry.serverName}|${(0, import_node_crypto20.createHash)("sha256").update(String(entry.serverUrl)).digest("hex").slice(0, 16)}`;
 var signInsOf = (credentials) => Object.entries(objectOf(credentials.mcpOAuth)).flatMap(([key2, entry]) => isObject(entry) && entry.serverUrl ? [{ key: key2, entry, mine: key2 === bridgeKey(entry) }] : []);
 var signedIn = ({ entry }) => typeof entry.accessToken === "string" && entry.accessToken !== "";
 function takeRegistration(url, signIns) {
@@ -66266,7 +66601,7 @@ init_component_resources();
 // ../packages/host/main/sources/tree.ts
 var import_node_fs31 = __toESM(require("node:fs"), 1);
 var import_node_path36 = __toESM(require("node:path"), 1);
-var import_node_crypto20 = require("node:crypto");
+var import_node_crypto21 = require("node:crypto");
 init_bridge_home();
 var MADE = /* @__PURE__ */ new Set([".git", "node_modules"]);
 var SPARE_BYTES = 200 * 1024 * 1024;
@@ -66336,7 +66671,7 @@ async function clearIncoming() {
 }
 async function copyTree2(from, to, change2) {
   const files3 = await filesOf2(from, () => true);
-  const part = import_node_path36.default.join(incoming(), (0, import_node_crypto20.randomUUID)());
+  const part = import_node_path36.default.join(incoming(), (0, import_node_crypto21.randomUUID)());
   await import_node_fs31.default.promises.mkdir(incoming(), { recursive: true });
   await requireSpace(incoming(), files3.reduce((sum, { size }) => sum + size, 0));
   try {
@@ -66441,7 +66776,7 @@ async function findFiles(context3, places2, unreadable) {
 init_found();
 
 // ../packages/host/main/sources/plugins.ts
-var import_node_crypto21 = require("node:crypto");
+var import_node_crypto22 = require("node:crypto");
 var import_node_fs33 = __toESM(require("node:fs"), 1);
 var import_node_path38 = __toESM(require("node:path"), 1);
 init_bridge_home();
@@ -66493,7 +66828,7 @@ async function copyFiles(id, from, { root, form }) {
   if (!isInside2(root, from)) return from;
   if (!import_node_fs33.default.existsSync(from)) throw new Error(`Its files are not in ${from}`);
   const base = import_node_path38.default.join(parent, import_node_path38.default.basename(from));
-  const to = import_node_fs33.default.existsSync(base) ? `${base}-${(0, import_node_crypto21.randomUUID)().slice(0, 8)}` : base;
+  const to = import_node_fs33.default.existsSync(base) ? `${base}-${(0, import_node_crypto22.randomUUID)().slice(0, 8)}` : base;
   await copyTree2(from, to, form && ((copy) => form.change(copy, from)));
   return to;
 }
@@ -67046,7 +67381,7 @@ init_ledger();
 // ../packages/host/main/sources/lock.ts
 var import_node_fs37 = __toESM(require("node:fs"), 1);
 var import_node_path42 = __toESM(require("node:path"), 1);
-var import_node_crypto22 = require("node:crypto");
+var import_node_crypto23 = require("node:crypto");
 var import_promises13 = require("node:timers/promises");
 init_bridge_home();
 var BEAT_MS = 2e3;
@@ -67063,7 +67398,7 @@ function removeDead(file) {
   const holder = textOf3(file);
   const stat2 = import_node_fs37.default.statSync(file, { throwIfNoEntry: false });
   if (holder === void 0 || !stat2 || Date.now() - stat2.mtimeMs <= DEAD_MS || textOf3(file) !== holder) return false;
-  const aside = `${file}.${(0, import_node_crypto22.randomUUID)()}`;
+  const aside = `${file}.${(0, import_node_crypto23.randomUUID)()}`;
   try {
     import_node_fs37.default.renameSync(file, aside);
   } catch {
@@ -67079,7 +67414,7 @@ function removeDead(file) {
 }
 async function withSourcesLock(run2) {
   const file = import_node_path42.default.join(bridgeHome().root, "sources.lock");
-  const mine = (0, import_node_crypto22.randomUUID)();
+  const mine = (0, import_node_crypto23.randomUUID)();
   const held = () => textOf3(file) === mine;
   await import_node_fs37.default.promises.mkdir(import_node_path42.default.dirname(file), { recursive: true });
   const since = Date.now();
@@ -67394,14 +67729,14 @@ var import_node_fs47 = __toESM(require("node:fs"), 1);
 init_own_files();
 
 // ../packages/host/main/mcp/state-persistence.ts
-var import_node_crypto25 = require("node:crypto");
+var import_node_crypto26 = require("node:crypto");
 var import_path30 = __toESM(require("path"), 1);
 var import_fs27 = __toESM(require("fs"), 1);
 
 // ../packages/host/atomic-state.ts
 var import_node_fs43 = __toESM(require("node:fs"), 1);
 var import_node_path48 = __toESM(require("node:path"), 1);
-var import_node_crypto24 = require("node:crypto");
+var import_node_crypto25 = require("node:crypto");
 function syncDirectory2(directory) {
   if (process.platform === "win32" || !import_node_fs43.default.existsSync(directory)) return;
   const fd = import_node_fs43.default.openSync(directory, "r");
@@ -67412,7 +67747,7 @@ function syncDirectory2(directory) {
   }
 }
 function replaceState(file, data) {
-  const temp = file + "." + (0, import_node_crypto24.randomUUID)() + ".tmp";
+  const temp = file + "." + (0, import_node_crypto25.randomUUID)() + ".tmp";
   const fd = import_node_fs43.default.openSync(temp, "wx", 384);
   try {
     try {
@@ -67464,7 +67799,7 @@ function getMcpStore() {
   return _store;
 }
 var schemaFile = () => bridgeStatePath("mcp-tool-schemas.json");
-var toolSchemaKey = (fingerprint) => (0, import_node_crypto25.createHash)("sha256").update(fingerprint).digest("hex");
+var toolSchemaKey = (fingerprint) => (0, import_node_crypto26.createHash)("sha256").update(fingerprint).digest("hex");
 var isKey = (key2) => /^[0-9a-f]{64}$/.test(key2);
 var isWhole = (tools) => Array.isArray(tools) && tools.length > 0 && tools.every((t) => t && typeof t.name === "string" && t.name.trim() && typeof t.description === "string" && t.inputSchema && typeof t.inputSchema === "object" && !Array.isArray(t.inputSchema));
 function loadToolSchemaCache() {
@@ -67684,7 +68019,7 @@ init_manifest_file();
 init_component_resources();
 
 // ../packages/host/main/extensions/own-components.ts
-var import_node_crypto26 = require("node:crypto");
+var import_node_crypto27 = require("node:crypto");
 var import_node_fs44 = __toESM(require("node:fs"), 1);
 var import_node_path50 = __toESM(require("node:path"), 1);
 init_move_folder();
@@ -67792,7 +68127,7 @@ async function writeComponent(kind, { name, text: text7 }, replace) {
   import_node_fs44.default.mkdirSync(import_node_path50.default.dirname(target), { recursive: true });
   if (kind !== "skill") replaceState(`${target}.md`, content);
   else {
-    const ready = import_node_path50.default.join(bridgeHome().root, `.new-${(0, import_node_crypto26.randomUUID)()}`);
+    const ready = import_node_path50.default.join(bridgeHome().root, `.new-${(0, import_node_crypto27.randomUUID)()}`);
     try {
       import_node_fs44.default.mkdirSync(ready);
       import_node_fs44.default.writeFileSync(import_node_path50.default.join(ready, "SKILL.md"), content);
@@ -68161,7 +68496,7 @@ function ownPlace(id) {
 }
 
 // ../packages/host/main/extensions/list.ts
-var import_node_crypto27 = require("node:crypto");
+var import_node_crypto28 = require("node:crypto");
 var import_node_path56 = __toESM(require("node:path"), 1);
 var import_promises16 = require("node:timers/promises");
 init_bridge_home();
@@ -68744,7 +69079,7 @@ function extensionList(files3, servers, server) {
     ...agentItems(files3, server),
     ...connectors
   ]);
-  const version2 = (0, import_node_crypto27.createHash)("sha256").update(JSON.stringify([items2, unreadable])).digest("hex").slice(0, 16);
+  const version2 = (0, import_node_crypto28.createHash)("sha256").update(JSON.stringify([items2, unreadable])).digest("hex").slice(0, 16);
   return { version: version2, items: items2, unreadable };
 }
 
@@ -68802,9 +69137,9 @@ var Extensions = class {
     })();
   }
   /** `kept`: files read before will do. */
-  async read(asked, read, kept2 = false) {
+  async read(asked2, read, kept2 = false) {
     const folder = this.sources.folder();
-    const cwd = asked ?? folder;
+    const cwd = asked2 ?? folder;
     const report2 = await this.sources.report({ read, ...cwd ? { cwd } : {} });
     const changes = this.fileChanges;
     const files3 = kept2 && this.files?.cwd === cwd && this.files || await readExtensionFiles(cwd);
@@ -68827,7 +69162,7 @@ init_host_compat();
 init_page_events();
 
 // ../packages/host/main/plugins/compatibility-report.ts
-var import_node_crypto28 = require("node:crypto");
+var import_node_crypto29 = require("node:crypto");
 init_http2();
 
 // ../packages/contracts/server-unreachable.ts
@@ -68864,7 +69199,7 @@ var CompatibilityReports = class {
   }
   answer(read, version2) {
     const state = { ...read, mcp: this.sources.servers().filter((server) => server.pluginName) };
-    const now = (0, import_node_crypto28.createHash)("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 16);
+    const now = (0, import_node_crypto29.createHash)("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 16);
     return now === version2 ? { version: now, unchanged: true } : { version: now, state };
   }
   of(server, cwd) {
@@ -70196,7 +70531,6 @@ var HostToolCatalog = class {
 };
 
 // ../packages/host/bridge-host.ts
-var import_crypto12 = require("crypto");
 init_ui_tools();
 init_toast_window();
 
@@ -70953,8 +71287,8 @@ var TabQuestions = class {
   }
   open;
   /** The one session that waits for this answer; none when two could. */
-  owner(asked) {
-    return uniqueQuestionOwner(this.open.byId.values(), (tab) => asked(tab.connection))?.connection;
+  owner(asked2) {
+    return uniqueQuestionOwner(this.open.byId.values(), (tab) => asked2(tab.connection))?.connection;
   }
   respondPermission(requestId, decision, tabId) {
     if (typeof tabId === "string") {
@@ -71213,12 +71547,12 @@ init_host_compat();
 init_bridge_state();
 
 // ../packages/host/main/ipc/drafts.ts
-var import_node_crypto35 = require("node:crypto");
+var import_node_crypto36 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/draft-recovery.ts
-var import_node_crypto32 = require("node:crypto");
-var digest = (id) => (0, import_node_crypto32.createHash)("sha256").update(id).digest("base64url");
+var import_node_crypto33 = require("node:crypto");
+var digest = (id) => (0, import_node_crypto33.createHash)("sha256").update(id).digest("base64url");
 var ReturnMarker = class _ReturnMarker {
   constructor(hashes) {
     this.hashes = hashes;
@@ -71278,7 +71612,7 @@ var PendingReturns = class extends Map {
 // ../packages/host/draft-state.ts
 var import_node_fs67 = __toESM(require("node:fs"), 1);
 var import_node_path83 = __toESM(require("node:path"), 1);
-var import_node_crypto34 = require("node:crypto");
+var import_node_crypto35 = require("node:crypto");
 
 // ../packages/host/draft-files.ts
 var import_node_fs66 = __toESM(require("node:fs"), 1);
@@ -71310,9 +71644,9 @@ function removeUnusedManifests(manifests, drafts, used, now = Date.now()) {
 }
 
 // ../packages/host/workspace-credentials.ts
-var import_node_crypto33 = require("node:crypto");
+var import_node_crypto34 = require("node:crypto");
 function workspaceScope(root, serverUrl, token) {
-  return (0, import_node_crypto33.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
+  return (0, import_node_crypto34.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
 }
 
 // ../packages/host/draft-state.ts
@@ -71357,7 +71691,7 @@ var WorkspaceDrafts = class {
         const file = import_node_path83.default.join(this.manifests, hash + ".json");
         if (import_node_fs67.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
         const json = import_node_fs67.default.readFileSync(file, "utf8");
-        if ((0, import_node_crypto34.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
+        if ((0, import_node_crypto35.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
         attachments = value({ text: "", attachments: JSON.parse(json) }).attachments;
         loaded.set(hash, attachments);
         this.persisted.add(hash);
@@ -71414,7 +71748,7 @@ var WorkspaceDrafts = class {
     if (this.total("bytes") > MAX_STORE || this.total("physical") > MAX_STORE) throw new Error("Workspace draft store exceeds 32 MiB");
   }
   fileName(id) {
-    return (0, import_node_crypto34.createHash)("sha256").update(id).digest("hex") + ".json";
+    return (0, import_node_crypto35.createHash)("sha256").update(id).digest("hex") + ".json";
   }
   total(kind, except) {
     let sum = 0;
@@ -71456,7 +71790,7 @@ var WorkspaceDrafts = class {
     let encoded = this.encoded.get(attachments);
     if (!encoded) {
       const json = JSON.stringify(attachments);
-      const hash = (0, import_node_crypto34.createHash)("sha256").update(json).digest("hex");
+      const hash = (0, import_node_crypto35.createHash)("sha256").update(json).digest("hex");
       encoded = { hash, json: this.persisted.has(hash) ? void 0 : json, bytes: Buffer.byteLength(json) };
       for (const item2 of attachments) Object.freeze(item2);
       Object.freeze(attachments);
@@ -71531,7 +71865,7 @@ var WorkspaceDrafts = class {
     }
     import_node_fs67.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
     const file = import_node_path83.default.join(this.manifests, manifest.hash + ".json");
-    if (!import_node_fs67.default.existsSync(file) || (0, import_node_crypto34.createHash)("sha256").update(import_node_fs67.default.readFileSync(file)).digest("hex") !== manifest.hash)
+    if (!import_node_fs67.default.existsSync(file) || (0, import_node_crypto35.createHash)("sha256").update(import_node_fs67.default.readFileSync(file)).digest("hex") !== manifest.hash)
       replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
     this.persisted.add(manifest.hash);
     manifest.json = void 0;
@@ -71593,10 +71927,10 @@ var WorkspaceRefusalRestores = class {
   }
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  put(tabId, value2, batch, asked, sentAt) {
+  put(tabId, value2, batch, asked2, sentAt) {
     const owner2 = this.owner(tabId);
     const state = this.drafts.get(tabId);
-    const next = returnInto(state.value, value2, this.blocks.get(owner2), asked, state.revision === sentAt);
+    const next = returnInto(state.value, value2, this.blocks.get(owner2), asked2, state.revision === sentAt);
     if (next.verdict === "held") return "put";
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
@@ -71604,7 +71938,7 @@ var WorkspaceRefusalRestores = class {
     const result = this.drafts.update(tabId, state.revision, update, batch);
     if (!result.accepted) return "conflict";
     this.blocks.set(owner2, next.block);
-    const announced = asked ? result.state : { ...result.state, returned: value2 };
+    const announced = asked2 ? result.state : { ...result.state, returned: value2 };
     try {
       this.announce(tabId, announced);
     } catch (error) {
@@ -71713,7 +72047,7 @@ function sentSource(message, draft2) {
   }
   return { text: message, attachments: [] };
 }
-var draftDigest = (draft2) => (0, import_node_crypto35.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item2) => item2.path)])).digest("hex");
+var draftDigest = (draft2) => (0, import_node_crypto36.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item2) => item2.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
 var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
@@ -71832,7 +72166,7 @@ var import_node_path85 = __toESM(require("node:path"), 1);
 init_transcript();
 
 // ../packages/host/presentation.ts
-var import_node_crypto36 = require("node:crypto");
+var import_node_crypto37 = require("node:crypto");
 init_transcript();
 init_submission_contract();
 
@@ -72405,7 +72739,7 @@ var WorkspacePresentation = class {
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
       if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
-      const digest2 = (0, import_node_crypto36.createHash)("sha256").update(args[1]).digest("hex");
+      const digest2 = (0, import_node_crypto37.createHash)("sha256").update(args[1]).digest("hex");
       const prior = this.submissions.identity(args[0], args[2]);
       if (prior !== void 0) {
         if (prior !== digest2) throw new Error("Submission identity already used for different text");
@@ -72513,7 +72847,7 @@ var WorkspacePresentation = class {
 };
 
 // ../packages/host/submission-state.ts
-var import_node_crypto37 = require("node:crypto");
+var import_node_crypto38 = require("node:crypto");
 var import_node_fs68 = __toESM(require("node:fs"), 1);
 var import_node_path84 = __toESM(require("node:path"), 1);
 init_transcript();
@@ -72570,7 +72904,7 @@ var WorkspaceSubmissionState = class {
     if (typeof value2 !== "string" || value2.length > MAX_TEXT) return false;
     const known2 = this.verified.get(receipt);
     if (known2?.text === value2) return known2.bytes === bytes && known2.digest === digest2;
-    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto37.createHash)("sha256").update(value2).digest("hex")) return false;
+    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto38.createHash)("sha256").update(value2).digest("hex")) return false;
     this.verified.set(receipt, { text: value2, bytes, digest: digest2 });
     return true;
   }
@@ -73376,9 +73710,9 @@ var DeferredReplies = class {
 init_human_interaction();
 
 // ../packages/host/invoke-diagnostics.ts
-var import_node_crypto38 = require("node:crypto");
-var key = (0, import_node_crypto38.randomBytes)(32);
-var boot = (0, import_node_crypto38.randomBytes)(8).toString("hex");
+var import_node_crypto39 = require("node:crypto");
+var key = (0, import_node_crypto39.randomBytes)(32);
+var boot = (0, import_node_crypto39.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -73399,7 +73733,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto38.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto39.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -76519,7 +76853,7 @@ var LazyTools = class {
 // ../packages/host/main/mcp/plugin-bootstrap.ts
 var import_promises36 = __toESM(require("node:fs/promises"), 1);
 var import_node_path89 = __toESM(require("node:path"), 1);
-var import_node_crypto39 = require("node:crypto");
+var import_node_crypto40 = require("node:crypto");
 async function incompleteInstall(state) {
   const c = state.config;
   if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
@@ -76556,7 +76890,7 @@ async function connectPluginStdio(ctx, id, signal) {
     if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
-    const backup = modules + ".incomplete-" + (0, import_node_crypto39.randomUUID)();
+    const backup = modules + ".incomplete-" + (0, import_node_crypto40.randomUUID)();
     await import_promises36.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path89.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
@@ -76849,7 +77183,7 @@ var import_node_path92 = __toESM(require("node:path"), 1);
 init_enabled();
 
 // ../packages/host/main/mcp/project-scope.ts
-var import_node_crypto40 = require("node:crypto");
+var import_node_crypto41 = require("node:crypto");
 var import_node_fs72 = __toESM(require("node:fs"), 1);
 var import_node_path91 = __toESM(require("node:path"), 1);
 init_bridge_home();
@@ -76920,7 +77254,7 @@ async function projectScope(folder, own, user2) {
     const entries3 = isObject3(parsed2.mcpServers) ? parsed2.mcpServers : parsed2;
     for (const config of parseMcpJson(parsed2, file)) {
       if (found.has(config.name) || refused2.has(config.name)) continue;
-      const key2 = (0, import_node_crypto40.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries3[config.name]])).digest("hex");
+      const key2 = (0, import_node_crypto41.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries3[config.name]])).digest("hex");
       found.set(config.name, {
         ...config,
         sourceType: "project",
@@ -76980,7 +77314,7 @@ function newServerState(config) {
 }
 
 // ../packages/host/main/mcp/content-catalog.ts
-var import_node_crypto41 = require("node:crypto");
+var import_node_crypto42 = require("node:crypto");
 function toolScopePart(value2) {
   return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
 }
@@ -76991,7 +77325,7 @@ function exposedToolName(state, raw, shared2) {
   const name = primaryToolName(state, raw);
   if (!shared2?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
   const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
-  const key2 = (0, import_node_crypto41.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
+  const key2 = (0, import_node_crypto42.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
   return `connector_${scope}_${key2}__${name}`;
 }
 function primaryToolName(state, raw) {
@@ -77925,6 +78259,7 @@ var BridgeHost = class extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs2, (tabId) => submissions.unsettledQuestions(tabId));
     this.describeSessions(opts);
     wireConnectionCallbacks(tabs2, config);
+    this.releases.push(config.history.onDidChange(() => this.broadcast("saved-sessions:changed")));
     const notices2 = this.notices = chatNotices(tabs2, () => this.chatVisible(), () => this.openQuestions());
     submissions.onQuestions(() => notices2.update());
     const folders = vscode6.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged());
@@ -77934,10 +78269,7 @@ var BridgeHost = class extends PageHost {
       () => tabs2.getActiveTabId(),
       (tabId) => planApprovalFor(() => tabs2.getConnection(tabId)),
       (tabId) => tabs2.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false,
-      {
-        conversation: (tabId) => tabs2.getConnection(tabId)?.getConversationId() ?? void 0,
-        send: (tabId, text7) => tabs2.acts.submitText(tabId, text7, (0, import_crypto12.randomUUID)())
-      }
+      questionChats(tabs2)
     );
     this.releases.push(() => disposeUiTools(window10));
   }
@@ -78118,7 +78450,7 @@ var BridgeHost2 = class extends BridgeHost {
   cmdSendMessage(text7, expectedTabId) {
     const a = this.activeConn(expectedTabId);
     if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.getTabManager().acts.submitText(a.id, text7, (0, import_node_crypto42.randomUUID)());
+    return this.getTabManager().acts.submitText(a.id, text7, (0, import_node_crypto43.randomUUID)());
   }
   cmdChangeModel(model, engine, expectedTabId) {
     const a = this.activeConn(expectedTabId);
@@ -78443,9 +78775,9 @@ var DisplayGap = class {
 };
 
 // src/native-draft-chats.ts
-var import_crypto13 = require("crypto");
+var import_crypto12 = require("crypto");
 var kaminide3 = __toESM(require("kaminide"), 1);
-var sessionDraftKey = (sessionId) => `session-${(0, import_crypto13.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
+var sessionDraftKey = (sessionId) => `session-${(0, import_crypto12.createHash)("sha256").update(sessionId).digest("hex").slice(0, 40)}`;
 function sessionDraftChats(tabToSession, tm) {
   return {
     key: (tabId) => {
@@ -78463,7 +78795,7 @@ function sessionDraftChats(tabToSession, tm) {
 // src/native-respawn-state.ts
 var import_fs34 = __toESM(require("fs"), 1);
 var import_path37 = __toESM(require("path"), 1);
-var import_crypto14 = require("crypto");
+var import_crypto13 = require("crypto");
 var NativeRespawnState = class {
   constructor(storageDir, tm, config, tabToNative, nativeToTab, nativeActive) {
     this.tm = tm;
@@ -78483,7 +78815,7 @@ var NativeRespawnState = class {
   lastSaved = "";
   scope() {
     const cfg = this.config();
-    return (0, import_crypto14.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
+    return (0, import_crypto13.createHash)("sha256").update(JSON.stringify([cfg.serverUrl, cfg.token])).digest("hex");
   }
   /** The tab ids of the previous run and the native sessions they showed, read
    *  before this run writes its own: a frame a page sent before KaminIDE closed
