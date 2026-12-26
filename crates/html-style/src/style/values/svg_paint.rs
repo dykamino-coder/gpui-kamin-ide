@@ -13,7 +13,7 @@ use crate::values::ValueCx;
 pub enum SvgPaint {
     None,
     Color(StyleColor),
-    /// `url(...)` as written, and what paints when the server is missing.
+    /// `url(...)` target after CSS escapes, and what paints when the server is missing.
     Server(Box<(String, Option<SvgPaint>)>),
     ContextFill,
     ContextStroke,
@@ -28,13 +28,13 @@ impl SvgPaint {
         if v.eq_ignore_ascii_case("context-stroke") {
             return Some(Self::ContextStroke);
         }
-        if v.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("url(")) {
-            let end = v.find(')')? + 1;
-            let fallback = match v[end..].trim() {
+        if crate::css_syntax::at_url(v) {
+            let (target, rest) = server_url(v)?;
+            let fallback = match rest.trim() {
                 "" => None,
                 rest => Some(Self::plain(rest, vcx)?),
             };
-            return Some(Self::Server(Box::new((v[..end].to_string(), fallback))));
+            return Some(Self::Server(Box::new((target, fallback))));
         }
         Self::plain(v, vcx)
     }
@@ -65,10 +65,13 @@ impl SvgPaint {
             Self::None => "none".to_string(),
             Self::Color(StyleColor::Current) => "currentColor".to_string(),
             Self::Color(color) => rgba(color.resolve(current)),
-            Self::Server(server) => match &server.1 {
-                Some(fallback) => format!("{} {}", server.0, fallback.to_svg(current)),
-                None => server.0.clone(),
-            },
+            Self::Server(server) => {
+                let url = serialize_url(&server.0);
+                match &server.1 {
+                    Some(fallback) => format!("{url} {}", fallback.to_svg(current)),
+                    None => url,
+                }
+            }
             Self::ContextFill => "context-fill".to_string(),
             Self::ContextStroke => "context-stroke".to_string(),
         }
@@ -80,4 +83,49 @@ pub fn rgba(c: Color) -> String {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let (r, g, b) = (byte(c.r), byte(c.g), byte(c.b));
     format!("rgba({r},{g},{b},{})", c.a.clamp(0.0, 1.0))
+}
+
+/// Consume a CSS URL token or a function with exactly one string argument.
+fn server_url(v: &str) -> Option<(String, &str)> {
+    use crate::css_syntax::{escape_end, scan_string, unescape};
+    let body = v[4..].trim_start();
+    let (target, tail) = if let Some(quote @ ('\'' | '"')) = body.chars().next() {
+        let raw = &body[1..];
+        let end = scan_string(raw, quote).ok()?;
+        (raw[..end].strip_suffix(quote)?, &raw[end..])
+    } else {
+        let mut i = 0;
+        while i < body.len() {
+            let c = body[i..].chars().next()?;
+            if c == ')' || c.is_ascii_whitespace() {
+                break;
+            }
+            if c == '\\' {
+                if matches!(
+                    body[i + 1..].chars().next(),
+                    None | Some('\n' | '\r' | '\x0c')
+                ) {
+                    return None;
+                }
+                i = escape_end(body, i);
+            } else if c.is_ascii_control() || matches!(c, '(' | '"' | '\'') {
+                return None;
+            } else {
+                i += c.len_utf8();
+            }
+        }
+        (&body[..i], &body[i..])
+    };
+    Some((unescape(target), tail.trim_start().strip_prefix(')')?))
+}
+
+fn serialize_url(target: &str) -> String {
+    if target
+        .contains(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '"' | '\'' | '\\' | ';'))
+    {
+        let escaped = target.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("url(\"{escaped}\")")
+    } else {
+        format!("url({target})")
+    }
 }

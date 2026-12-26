@@ -9,6 +9,9 @@ pub(super) use transform::element_transform;
 mod attributes;
 pub(super) use attributes::write_attributes;
 
+mod instances;
+use crate::style::values::svg_paint::SvgPaint;
+use instances::Instances;
 mod presentation;
 use presentation::export_presented;
 pub(super) use presentation::{is_presented, style_value, write_presented_style};
@@ -27,16 +30,26 @@ use crate::dom::resource_facts::view_box_ratio;
 use crate::resources::svg_document::size::size_of;
 /// Viewport, clip content model and color of this serialization traversal.
 #[derive(Clone, Copy)]
-pub(super) struct SerializeCx {
+pub(super) struct SerializeCx<'a> {
+    instances: Option<&'a Instances<'a>>,
+    fill: Option<&'a SvgPaint>,
+    stroke: Option<&'a SvgPaint>,
+    new_id: Option<&'a str>,
+    depth: u8,
     pub(super) view_box: (f32, f32),
     pub(super) in_clip: bool,
     /// `currentcolor` of the element written.
     pub(super) color: Color,
 }
 
-impl Default for SerializeCx {
+impl Default for SerializeCx<'_> {
     fn default() -> Self {
         Self {
+            instances: None,
+            fill: None,
+            stroke: None,
+            new_id: None,
+            depth: 0,
             view_box: DEFAULT_REPLACED_SIZE_PX,
             in_clip: false,
             color: Color::BLACK,
@@ -71,7 +84,17 @@ pub fn write_element(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
 
 /// Writes `e` inside a document whose synthesized ids come from `ids`.
 pub fn write_in(e: &Element, out: &mut String, ids: &super::ClipIds, vcx: ValueCx<'_>) {
-    write_with(e, out, ids, SerializeCx::default(), vcx);
+    let doc = Instances::new(e);
+    write_with(
+        e,
+        out,
+        ids,
+        SerializeCx {
+            instances: Some(&doc),
+            ..Default::default()
+        },
+        vcx,
+    );
 }
 
 pub(super) fn write_with(
@@ -81,6 +104,12 @@ pub(super) fn write_with(
     cx: SerializeCx,
     vcx: ValueCx<'_>,
 ) {
+    if !cx.admit() {
+        return;
+    }
+    let style = e.style.used();
+    let mut child_cx = cx.descend(&style);
+    let href = child_cx.instance(e, out, ids, vcx);
     crate::work::add!(SvgSerializeNodes, 1);
     // Синтезированный `<clipPath>` пишется ПЕРЕД элементом (см. `synth_clip`).
     let clip_id = synth_clip(e, out, ids, cx, vcx);
@@ -91,9 +120,17 @@ pub(super) fn write_with(
     // второй осью служит середина fill-box (css-transforms §4);
     // доли — от fill-box (атрибуты width/height фигуры).
     let (combined, attr_bad) = element_transform(e, cx.view_box);
-    let color = e.style.used().inh.ui.color.unwrap_or(cx.color);
-    let exported = export_presented(e, color);
-    write_attributes(e, out, &combined, &clip_id, attr_bad, exported.as_deref());
+    let exported = export_presented(e, child_cx);
+    write_attributes(
+        e,
+        out,
+        &combined,
+        &clip_id,
+        attr_bad,
+        exported.as_deref(),
+        cx,
+        href.as_deref(),
+    );
     geometry::write_geometry(e, out);
     if let Some(t) = &combined {
         out.push_str(" transform=\"");
@@ -114,7 +151,7 @@ pub(super) fn write_with(
     out.push('>');
     // Вложенный `<svg>` — свой вьюпорт для `view-box` детей; дети
     // `<clipPath>` — без синтеза своей обрезки.
-    let mut child_cx = SerializeCx { color, ..cx };
+
     if e.tag.eq_ignore_ascii_case("svg") {
         let vb = view_box_ratio(e).unwrap_or_else(|| size_of(e));
         child_cx.view_box = vb;

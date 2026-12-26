@@ -27,7 +27,7 @@ impl ClipIds {
     }
 
     /// Id of a synthesized definition with content hash `hash`.
-    pub(super) fn id(&self, hash: u64) -> String {
+    pub(in crate::resources::svg_document) fn id(&self, hash: u64) -> String {
         format!("{}-{hash:x}", self.prefix)
     }
 }

@@ -3,7 +3,6 @@
 
 use super::escape_attr;
 use crate::dom::Element;
-use crate::style::values::value::Color;
 
 /// The rasterizer runs a cascade of its own over the markup, so the export
 /// contract of every property in `dom::SVG_PRESENTED` (`color`, `fill`,
@@ -22,12 +21,19 @@ use crate::style::values::value::Color;
 /// over the rules of an SVG `<style>` the rasterizer reads again.
 pub(in crate::resources::svg_document) fn export_presented(
     e: &Element,
-    current: Color,
+    cx: super::SerializeCx,
 ) -> Option<String> {
     let decls: Vec<String> = crate::dom::SVG_PRESENTED
         .iter()
         .filter_map(|p| {
-            let value = (p.computed)(e, current)?;
+            let value = (p.computed)(e, cx.color).or_else(|| {
+                let paint = match p.name {
+                    "fill" => cx.fill?,
+                    "stroke" => cx.stroke?,
+                    _ => return None,
+                };
+                Some(paint.to_svg(cx.color))
+            })?;
             let value = if p.name == "stroke-width" {
                 non_scaling_width(e, value)
             } else {

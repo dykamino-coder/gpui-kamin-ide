@@ -117,3 +117,70 @@ fn style_declarations_without_a_document_are_kept_as_written() {
     assert!(out.contains("--f:12px serif"), "{out}");
     assert!(out.contains(RED), "{out}");
 }
+
+#[test]
+fn paint_server_tokens() {
+    use crate::style::values::svg_paint::SvgPaint;
+    let doc = crate::values::DocumentValues::detached(Default::default());
+    for raw in [
+        "url('#x' junk) red",
+        "url(#a b)",
+        "url('#)') none red",
+        "url(#x) url(#y)",
+    ] {
+        assert!(SvgPaint::parse(raw, doc.values()).is_none(), "{raw}");
+    }
+    for raw in ["url('#)') red", r##"URL( "#)" ) red"##, r"url(#\)) red"] {
+        let Some(SvgPaint::Server(server)) = SvgPaint::parse(raw, doc.values()) else {
+            panic!("{raw}")
+        };
+        assert_eq!(server.0, "#)");
+        assert!(server.1.is_some());
+    }
+}
+
+fn pixels(svg: &str) -> Vec<u8> {
+    let tree = resvg::usvg::Tree::from_str(svg, &Default::default()).unwrap();
+    let mut pix = resvg::tiny_skia::Pixmap::new(20, 20).unwrap();
+    resvg::render(&tree, Default::default(), &mut pix.as_mut());
+    pix.take()
+}
+
+#[test]
+fn paint_function_inherits_until_draw() {
+    for prefix in ["", "url(#missing) "] {
+        for prop in ["fill", "stroke"] {
+            let source = format!(
+                r#"<svg color="red" {prop}="{prefix}color-mix(in srgb,currentColor,blue)"><g><rect color="blue" width="10" height="10"/></g></svg>"#
+            );
+            let got = exported(&source, "");
+            let want = exported(
+                &source.replace("color-mix(in srgb,currentColor,blue)", "blue"),
+                "",
+            );
+            assert!(pixels(&got) == pixels(&want), "{got}");
+        }
+    }
+}
+
+#[test]
+fn paint_function_in_use_instances() {
+    let source = r##"<svg color="red"><defs><rect id="a" fill="color-mix(in srgb,currentColor,blue)" width="10" height="10"/></defs><use href="#a" color="blue"/><use href="#a" x="10" color="red"/></svg>"##;
+    let got = exported(source, "");
+    let want = exported(
+        r#"<svg><rect width="10" height="10" fill="blue"/><rect x="10" width="10" height="10" fill="purple"/></svg>"#,
+        "",
+    );
+    assert!(pixels(&got) == pixels(&want), "{got}");
+}
+
+#[test]
+fn paint_function_crosses_nested_use_and_stops_at_override() {
+    let source = r##"<svg fill="color-mix(in srgb,currentColor,blue)" color="red"><defs><g id="b"><rect width="10" height="10" color="blue"/><rect x="10" width="10" height="10" fill="green"/></g><use id="a" href="#b"/></defs><use href="#a"/></svg>"##;
+    let got = exported(source, "");
+    let want = exported(
+        r#"<svg><rect width="10" height="10" fill="blue"/><rect x="10" width="10" height="10" fill="green"/></svg>"#,
+        "",
+    );
+    assert!(pixels(&got) == pixels(&want), "{got}");
+}
