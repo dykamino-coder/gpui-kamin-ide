@@ -50,9 +50,7 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  flush(): void {
-    this.journal.flush()
-  }
+  flush(): void { this.journal.flush() }
 
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): void }): false | void {
@@ -231,10 +229,11 @@ export class WorkspacePresentation {
 
   /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId: string, id: string): WorkspaceDraft | null | undefined {
-    const held = this.submissions.get(tabId, id)
-    const kept = held?.receipt.kept
+    const kept = this.submissions.get(tabId, id)?.receipt.kept
     return kept ? this.submissionDraft(tabId, id) : kept
   }
+  /** The refused messages of a tab that wait for the user. */
+  keptIds(tabId: string): string[] { return this.submissions.of(tabId).filter(({ receipt }) => receipt.kept).map(({ id }) => id) }
 
   openQuestions(): HostFrame[] { return this.questions.open() }
   unsettledQuestions(tabId: string) { return this.questions.unsettled(tabId) }

@@ -4,7 +4,7 @@
 // message meets the draft and that it does so once per draft owner is the
 // library rule (submission-lifecycle): this class reads and writes the store.
 import { NEWER_INPUT, ReturnOnce, returnInto, withoutBridgeContext, type ReturnedBlock } from '@kamin/bridge-submissions'
-import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import { draftOf, formatBytes, MAX_DRAFT_BYTES, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import type { WorkspaceDrafts } from './draft-state.js'
 import type { DraftReturn } from './draft-recovery.js'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
@@ -31,6 +31,8 @@ export class WorkspaceRefusalRestores {
      *  (claimed back through submission:claim-restores) and told to every view. */
     private readonly kept?: {
       saved?: (tabId: string, id: string) => WorkspaceDraft | null | undefined
+      /** The kept messages of a tab that still wait for the user. */
+      waiting?: ((tabId: string) => string[]) | undefined
       keep: (tabId: string, id: string, draft: WorkspaceDraft) => void
       notice: (tabId: string, update: Record<string, unknown>) => void
     },
@@ -115,6 +117,15 @@ export class WorkspaceRefusalRestores {
     return 'done'
   }
 
+  /** The same message was refused again: it is in one place, the input or one
+   *  card with the latest reason. An earlier card of it is over. */
+  private supersede(tabId: string, id: string, value: WorkspaceDraft): void {
+    for (const earlier of this.kept?.waiting?.(tabId) ?? []) {
+      const draft = earlier === id ? undefined : this.kept!.saved?.(tabId, earlier)
+      if (draft && sameDraft({ ...draft, text: withoutBridgeContext(draft.text) }, value)) this.resolve(tabId, earlier, 'discard')
+    }
+  }
+
   observe(frame: HostFrame): void {
     if (frame.kind !== 'event' || !Array.isArray(frame.args)) return
     if (frame.channel === 'tab:closed') {
@@ -151,26 +162,42 @@ export class WorkspaceRefusalRestores {
     if (!value.text && !value.attachments.length) return
     const batch: DraftReturn = { kind: 'refusal', ids: [update.id] }
     let reason: string
+    let size = ''
     try {
       const put = this.put(tabId, value, batch, false, sentAt)
       // No store to keep it in: it joins the draft rather than being dropped.
       if (put === 'put' || (put === 'keep' && !this.kept && this.put(tabId, value, batch, true) === 'put')) {
         if (told && !checked.unrestored.length) this.notice(tabId, told)
+        this.supersede(tabId, update.id, value)
         return
       }
       reason = put === 'keep' ? NEWER_INPUT : 'the input changed meanwhile'
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error)
+      const bytes = Buffer.byteLength(value.text)
+      if (bytes + Buffer.byteLength(this.drafts.get(tabId).value.text) > MAX_DRAFT_BYTES) size = ` The message is ${formatBytes(bytes)}.`
     }
     // The input keeps what it holds (the user wrote on after sending, or
     // together they exceed what a draft holds). The refused message is not
     // dropped: the host keeps it whole and the views offer it back.
     this.kept?.keep(tabId, update.id, checked.draft)
-    const refused = typeof update.warning === 'string' && update.warning ? update.warning.replace(/[^.!?]$/, '$&.') + ' ' : ''
-    const why = reason === NEWER_INPUT ? `: ${reason}. It is kept: press Put back to add it in front, or Discard.`
-      : `, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`
+    this.supersede(tabId, update.id, value)
     this.kept?.notice(tabId, { id: update.id, state: 'cancelled', rejected: true, cancelable: false,
-      kept: { bytes: Buffer.byteLength(value.text) },
-      warning: `${refused}The refused message (${formatBytes(Buffer.byteLength(value.text))}) was not put back into the input${why}` })
+      kept: { bytes: Buffer.byteLength(value.text) }, warning: `${whyRefused(update.warning)}${waits(reason)}${size}` })
   }
+}
+
+const sameDraft = (a: WorkspaceDraft, b: WorkspaceDraft): boolean => a.text === b.text &&
+  JSON.stringify(a.attachments.map(({ path }) => path)) === JSON.stringify(b.attachments.map(({ path }) => path))
+
+/** The server names the reason; only this host knows where the message is now.
+ *  An older server says "Returned to your input" of every Escape. */
+function whyRefused(warning: unknown): string {
+  if (typeof warning !== 'string' || !warning) return ''
+  return `${warning.replace(/^Returned to your input: /, 'Not sent: ').replace(/[^.!?…]$/, '$&.')} `
+}
+
+function waits(reason: string): string {
+  if (reason === NEWER_INPUT) return `It waits here, because ${reason}. Put back adds it in front of that text.`
+  return `It waits here, because the input could not take it: ${reason.replace(/[^.!?…]$/, '$&.')} Clear or shorten the input, then press Put back.`
 }

@@ -31,11 +31,13 @@ function fixture(t: TestContext, held: Record<string, WorkspaceDraft>) {
     delete held[id]
     return draft && { draft, unrestored: [] }
   }, () => {}, () => {}, {
+    saved: (_tab, id) => kept.get(id),
+    waiting: () => [...kept.keys()],
     keep: (_tab, id, draft) => { kept.set(id, draft) },
     notice: (_tab, update) => { notices.push(update) },
   })
-  const refusal = (tab: string, id: string) => ({ kind: 'event', channel: 'session:submission',
-    args: [tab, { id, text: 'wire text', state: 'cancelled', rejected: true }] })
+  const refusal = (tab: string, id: string, warning?: string) => ({ kind: 'event', channel: 'session:submission',
+    args: [tab, { id, text: 'wire text', state: 'cancelled', rejected: true, ...(warning ? { warning } : {}) }] })
   const draft = () => drafts.get('chat').value
   return { drafts, restores, kept, notices, refusal, draft }
 }
@@ -58,6 +60,38 @@ test('a refusal that arrives after newer typing leaves it alone and stays restor
   assert.equal(f.restores.resolve('tab', 'one', 'restore'), 'missing')
   f.restores.observe(f.refusal('tab', 'one'))
   assert.equal(f.draft().text, 'first\ntyped meanwhile')
+})
+
+test('a message refused again keeps one card, with its latest reason; another message has its own', t => {
+  const same = () => ({ text: 'same words', attachments: [file('a.png')] })
+  const f = fixture(t, { one: same(), two: same(), other: { text: 'same words', attachments: [] } })
+  f.drafts.update('chat', 0, { text: 'typed meanwhile', attachments: [] })
+  f.restores.observe(f.refusal('tab', 'one', 'Not sent: a hook blocked it. First.'))
+  f.restores.observe(f.refusal('tab', 'two', 'Not sent: a hook blocked it. Second.'))
+  f.restores.observe(f.refusal('tab', 'other'))
+  assert.deepEqual([...f.kept.keys()], ['two', 'other'])
+  assert.deepEqual(f.notices.map(({ id, kept }) => [id, kept === null]), [['one', false], ['one', true], ['two', false], ['other', false]])
+  assert.match(f.notices[2]!.warning, /Second\. It waits here/)
+  assert.equal(f.draft().text, 'typed meanwhile')
+})
+
+test('a message that is back in the input has no card left', t => {
+  const f = fixture(t, { one: { text: 'words', attachments: [] }, two: { text: 'words', attachments: [] } })
+  f.drafts.update('chat', 0, { text: 'typed meanwhile', attachments: [] })
+  f.restores.observe(f.refusal('tab', 'one'))
+  f.drafts.update('chat', 1, { text: '', attachments: [] })
+  f.restores.observe(f.refusal('tab', 'two'))
+  assert.equal(f.draft().text, 'words')
+  assert.equal(f.kept.size, 0)
+  assert.deepEqual(f.notices.at(-1), { id: 'one', state: 'cancelled', rejected: true, kept: null })
+})
+
+test('a card never says that its message is in the input, whatever server refused it', t => {
+  const f = fixture(t, { one: { text: 'words', attachments: [] } })
+  f.drafts.update('chat', 0, { text: 'typed meanwhile', attachments: [] })
+  f.restores.observe(f.refusal('tab', 'one', 'Returned to your input: Escape stopped the turn before this message was sent.'))
+  assert.match(f.notices[0]!.warning, /^Not sent: Escape stopped the turn before this message was sent\. It waits here/)
+  assert.doesNotMatch(f.notices[0]!.warning, /KB|bytes/)
 })
 
 test('what the draft held when the message was sent is not newer input: the refusal joins it, once', t => {
