@@ -7,8 +7,6 @@ import { tabNeedsRefill } from '../signals/jsonl'
 import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
-  sidebarMode,
-  activeCustomizePanel,
   hasToken,
   filePanelVisible,
   filePanelBottomVisible,

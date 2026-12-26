@@ -70,7 +70,7 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
       <header style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap">
         <EventChip event={fh.event} />
         <TypeChip type={handler.type} />
-        <HostChip host={fh.effectiveHost ?? resolveDisplayHost(fh.event, fh.matcher, handler)} />
+        <HostChip host={fh.effectiveHost ?? resolveDisplayHost(handler)} />
         <SourceChip source={fh.source} />
       </header>
 

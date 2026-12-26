@@ -11,7 +11,7 @@ import { engineContextFactOf, engineCostOf, isEngineUsageLine, isServiceUsage } 
 import { ConversationCost, type ConversationCostTotals, type EngineCost } from '@kamin/bridge-contracts/conversation-cost'
 import { legacyServiceUsage, type LegacyUsageState } from '@kamin/bridge-contracts/legacy-usage'
 import type { PricingTable } from '@kamin/bridge-contracts/engine-pricing'
-import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
+import { KNOWN_ENGINES, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import type { UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
 export type { ConversationCostTotals, EngineCost } from '@kamin/bridge-contracts/conversation-cost'
 export { anthropicRate as tierForModel, costForUsage, type CostTier, type UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'

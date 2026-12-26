@@ -5,10 +5,9 @@ interface AskUserTextInputProps {
   placeholder: string
   value: string
   onChange: (val: string) => void
-  onSubmit?: () => void
 }
 
-export function AskUserTextInput({ placeholder, value, onChange, onSubmit }: AskUserTextInputProps) {
+export function AskUserTextInput({ placeholder, value, onChange }: AskUserTextInputProps) {
   const focused = useSignal(false)
   const ref = useRef<HTMLTextAreaElement>(null)
 

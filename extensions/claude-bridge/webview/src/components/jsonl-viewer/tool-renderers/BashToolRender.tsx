@@ -2,7 +2,6 @@ import type { JSX } from 'preact'
 import { useMemo, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { activeTabId } from '../../../signals/tabs'
-import { showToast } from '../../../signals/toasts'
 import { copyWithFeedback } from '../../../lib/clipboard'
 
 interface BashInput {

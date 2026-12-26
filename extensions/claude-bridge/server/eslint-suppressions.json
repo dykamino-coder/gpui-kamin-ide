@@ -611,11 +611,6 @@
       "count": 11
     }
   },
-  "src/core/pty/session-ws-input-handlers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "src/core/pty/session-ws-opening.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 7
