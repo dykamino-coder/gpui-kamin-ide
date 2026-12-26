@@ -78,11 +78,10 @@ pub fn serialize_viewport(
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
     // The root's presented properties come from the cascade (`export_presented`).
-    let doc = super::Instances::new(e);
+    let mut doc = super::Instances::new(e);
     let style = e.style.used();
     let cx = SerializeCx {
         view_box: view_box_ratio(e).unwrap_or(viewport),
-        instances: Some(&doc),
         color: style.current_color(),
         ..Default::default()
     }
@@ -133,7 +132,7 @@ pub fn serialize_viewport(
     for child in &e.children {
         match child {
             Node::Text(t) => escape_text(t, &mut out),
-            Node::Element(el) => write_with(el, &mut out, &ids, cx, vcx),
+            Node::Element(el) => write_with(el, &mut out, &ids, cx, &mut doc, vcx),
         }
     }
     out.push_str("</svg>");

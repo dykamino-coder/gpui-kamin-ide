@@ -3,10 +3,7 @@
 use super::{Element, Node, SerializeCx, ValueCx, write_with};
 use crate::resources::svg_document::ClipIds;
 use crate::style::values::{color_space::StyleColor, svg_paint::SvgPaint};
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-};
+use std::collections::HashMap;
 
 #[derive(PartialEq, Eq, Hash)]
 struct InstanceKey {
@@ -28,15 +25,15 @@ fn deferred(paint: &SvgPaint) -> bool {
 pub(super) struct Instances<'a> {
     targets: HashMap<&'a str, &'a Element>,
     dynamic: bool,
-    copies: RefCell<HashMap<InstanceKey, String>>,
-    remaining: Cell<usize>,
+    copies: HashMap<InstanceKey, String>,
+    remaining: usize,
 }
 
 impl<'a> Instances<'a> {
     pub(super) fn new(root: &'a Element) -> Self {
         let mut this = Self::default();
         this.index(root);
-        this.remaining.set(100_000);
+        this.remaining = 100_000;
         this
     }
 
@@ -84,47 +81,45 @@ impl<'a> SerializeCx<'a> {
         e: &Element,
         out: &mut String,
         ids: &ClipIds,
+        doc: &mut Instances,
         vcx: ValueCx<'_>,
     ) -> Option<String> {
-        let doc = self.instances?;
-        if !doc.dynamic || e.tag != "use" || self.depth >= 32 || doc.remaining.get() == 0 {
+        if !doc.dynamic || e.tag != "use" || self.depth >= 32 || doc.remaining == 0 {
             return None;
         }
         let link = e.attr("href").or_else(|| e.attr("xlink:href"))?;
-        let target = doc.targets.get(link.trim().strip_prefix('#')?)?;
+        let target = *doc.targets.get(link.trim().strip_prefix('#')?)?;
         let c = self.color;
         let key = InstanceKey {
-            target: std::ptr::from_ref(*target),
+            target: std::ptr::from_ref(target),
             color: [c.r, c.g, c.b, c.a].map(f32::to_bits),
             fill: self.fill.map(std::ptr::from_ref),
             stroke: self.stroke.map(std::ptr::from_ref),
         };
-        if let Some(id) = doc.copies.borrow().get(&key) {
+        if let Some(id) = doc.copies.get(&key) {
             return Some(format!("#{id}"));
         }
-        let serial = doc.copies.borrow().len() + 1;
+        let serial = doc.copies.len() + 1;
         let id = format!("{}-use-{serial}", ids.id(0));
         // Publish the id before walking references so cycles remain cycles.
-        doc.copies.borrow_mut().insert(key, id.clone());
+        doc.copies.insert(key, id.clone());
         let cx = SerializeCx {
             depth: self.depth + 1,
             new_id: Some(&id),
             ..self
         };
         out.push_str("<defs>");
-        write_with(target, out, ids, cx, vcx);
+        write_with(target, out, ids, cx, doc, vcx);
         out.push_str("</defs>");
         Some(format!("#{id}"))
     }
 
-    pub(super) fn admit(self) -> bool {
-        if self.depth > 0
-            && let Some(doc) = self.instances
-        {
-            let Some(left) = doc.remaining.get().checked_sub(1) else {
+    pub(super) fn admit(self, doc: &mut Instances) -> bool {
+        if self.depth > 0 {
+            let Some(left) = doc.remaining.checked_sub(1) else {
                 return false;
             };
-            doc.remaining.set(left);
+            doc.remaining = left;
         }
         true
     }

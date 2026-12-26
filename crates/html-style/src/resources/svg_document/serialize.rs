@@ -31,7 +31,6 @@ use crate::resources::svg_document::size::size_of;
 /// Viewport, clip content model and color of this serialization traversal.
 #[derive(Clone, Copy)]
 pub(super) struct SerializeCx<'a> {
-    instances: Option<&'a Instances<'a>>,
     fill: Option<&'a SvgPaint>,
     stroke: Option<&'a SvgPaint>,
     new_id: Option<&'a str>,
@@ -45,7 +44,6 @@ pub(super) struct SerializeCx<'a> {
 impl Default for SerializeCx<'_> {
     fn default() -> Self {
         Self {
-            instances: None,
             fill: None,
             stroke: None,
             new_id: None,
@@ -84,32 +82,24 @@ pub fn write_element(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
 
 /// Writes `e` inside a document whose synthesized ids come from `ids`.
 pub fn write_in(e: &Element, out: &mut String, ids: &super::ClipIds, vcx: ValueCx<'_>) {
-    let doc = Instances::new(e);
-    write_with(
-        e,
-        out,
-        ids,
-        SerializeCx {
-            instances: Some(&doc),
-            ..Default::default()
-        },
-        vcx,
-    );
+    let mut doc = Instances::new(e);
+    write_with(e, out, ids, SerializeCx::default(), &mut doc, vcx);
 }
 
-pub(super) fn write_with(
+fn write_with(
     e: &Element,
     out: &mut String,
     ids: &super::ClipIds,
     cx: SerializeCx,
+    doc: &mut Instances,
     vcx: ValueCx<'_>,
 ) {
-    if !cx.admit() {
+    if !cx.admit(doc) {
         return;
     }
     let style = e.style.used();
     let mut child_cx = cx.descend(&style);
-    let href = child_cx.instance(e, out, ids, vcx);
+    let href = child_cx.instance(e, out, ids, doc, vcx);
     crate::work::add!(SvgSerializeNodes, 1);
     // Синтезированный `<clipPath>` пишется ПЕРЕД элементом (см. `synth_clip`).
     let clip_id = synth_clip(e, out, ids, cx, vcx);
@@ -162,7 +152,7 @@ pub(super) fn write_with(
     for child in &e.children {
         match child {
             Node::Text(t) => escape_text(t, out),
-            Node::Element(el) => write_with(el, out, ids, child_cx, vcx),
+            Node::Element(el) => write_with(el, out, ids, child_cx, doc, vcx),
         }
     }
     out.push_str("</");
