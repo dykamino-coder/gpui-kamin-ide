@@ -7,6 +7,7 @@
 // files/editor/terminal/themes are all KaminIDE-native.
 // See docs/BRIDGE_VSIX_INTEGRATION.md.
 import * as vscode from "vscode"
+import { flushStateWrites } from "@kamin/bridge-host/state-writer"
 import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
@@ -213,6 +214,7 @@ export function activate(context: vscode.ExtensionContext): void {
   )
 }
 
-export function deactivate(): void {
+export async function deactivate(): Promise<void> {
   disposeShellTools()
+  await flushStateWrites()
 }

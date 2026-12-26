@@ -84,8 +84,8 @@ export class ConfigStore {
     return this.persistToken ? data : { ...data, config: { ...data.config, token: "" } }
   }
 
-  private persist(): void {
-    this.file.write(this.stored(this.data))
+  private persist(): Promise<boolean> {
+    return this.file.write(() => ({ ...this.stored(this.data) }))
   }
 
   getNotifications(): NotificationsConfig {
@@ -112,12 +112,13 @@ export class ConfigStore {
   }
 
   /** Throws when the connection did not reach the disk; the previous one stays in use then. */
-  set(config: ConnectionConfig): void {
-    const previous = this.data.config
-    this.file.save(this.stored({ ...this.data, config }))
-    this.data.config = config
-    for (const listener of [...this.listeners]) listener(config, previous)
-    if (config.token !== previous.token) this.history.changed()
+  set(config: ConnectionConfig): Promise<void> {
+    return this.file.commit(() => this.stored({ ...this.data, config }), () => {
+      const previous = this.data.config
+      this.data.config = config
+      for (const listener of [...this.listeners]) listener(config, previous)
+      if (config.token !== previous.token) this.history.changed()
+    })
   }
 
   /** The connection this process was started with. It comes again with every
@@ -144,13 +145,13 @@ export class ConfigStore {
     return (this.data.basePromptByToken ?? {})[this.currentKey()] ?? ''
   }
 
-  setBasePrompt(text: string): void {
+  setBasePrompt(text: string): Promise<boolean> {
     const map = { ...(this.data.basePromptByToken ?? {}) }
     const trimmed = text.trim()
     if (trimmed) map[this.currentKey()] = trimmed
     else delete map[this.currentKey()] // empty = no prompt, don't keep a blank
     this.data.basePromptByToken = map
-    this.persist()
+    return this.persist()
   }
 
   /** The user's main agent for new chats under the current token. */

@@ -17,15 +17,15 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
   // technical system prompt. Kept out of `config` so a token switch can't carry
   // one workspace's prompt into another.
   ipcMain.handle('base-prompt:get', () => ctx.configStore.getBasePrompt())
-  ipcMain.handle('base-prompt:set', (_e: unknown, text: string) => {
-    ctx.configStore.setBasePrompt(text)
+  ipcMain.handle('base-prompt:set', async (_e: unknown, text: string) => {
+    const saved = await ctx.configStore.setBasePrompt(text)
     const tm = ctx.getTabManager()
     if (tm) {
       for (const info of tm.listTabs()) {
         tm.getConnection(info.id)?.updateBasePrompt()
       }
     }
-    return true
+    return saved
   })
   // Token change: the in-memory tabs belong to the previous token's server-side
   // sessions. Close them so the sidebar reflects the new scope (its own

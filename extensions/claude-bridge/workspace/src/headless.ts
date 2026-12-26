@@ -4,6 +4,7 @@
 // startHeadlessWorkspace(); only the sign-in policy and the optional UI differ.
 // Published as @kaminide/bridge-workspace-host (see HEADLESS.md).
 import fs from 'node:fs'
+import { flushStateWrites } from '@kamin/bridge-host/state-writer'
 import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -133,7 +134,7 @@ export async function startHeadlessWorkspace(options: HeadlessWorkspaceOptions):
     address: server.address,
     preview,
     close() {
-      closed ??= (async () => { dispose(); await server.close() })()
+      closed ??= (async () => { dispose(); await Promise.all([server.close(), flushStateWrites()]) })()
       return closed
     },
   }
