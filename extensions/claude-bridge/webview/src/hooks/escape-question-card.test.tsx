@@ -33,6 +33,7 @@ beforeEach(() => {
     escapeSession: vi.fn(() => { order.push('stop') }), sendInput: vi.fn(),
     respondAskUser: vi.fn((_id: string, answer: string) => { order.push(`answer:${answer}`) }),
     respondElicitation: vi.fn((_id: string, action: string) => { order.push(action) }),
+    respondMcpElicitation: vi.fn((_id: string, payload: { action: string }) => { order.push(payload.action) }),
     onElicitationRequest: on('elicitation-request'), onElicitationResolved: on('elicitation'), onPermissionRequest: on('permission-request'),
     onPermissionResolved: on('permission'), onAskUserQuestion: on('ask-request'), onAskUserResolved: on('askUser'),
   })
@@ -103,9 +104,51 @@ it('a card that goes with a turn stopped elsewhere gives its text back too', () 
   expect(draft()).toBe('half an answer')
 })
 
+const connector = (requestId = 'q') => ({ requestId, toolName: 'elicitation', message: 'Key?', connector: { name: 'zel', message: 'Key?' },
+  requestedSchema: { type: 'object' as const, properties: { key: { type: 'string' } } } })
+const forms = {
+  server: () => showQuestion('a', 'elicitation', 'q', { tabId: 'a', request: connector() }),
+  client: () => showQuestion('a', 'mcpElicitation', 'q', { tabId: 'a', requestId: 'q', serverName: 'zel', message: 'Key?', requestedSchema: connector().requestedSchema }),
+}
+
+// Claude Code 2.1.354 answers its own form this way: {"action":"cancel"}, and the turn goes on.
+// The server hands `dismiss` to the connector as that `cancel` (pty/mcp-elicitation.ts).
+it.each([['server', 'dismiss'], ['client', 'cancel']] as const)("Escape in a connector's form (%s) cancels the form and the turn goes on", (from, left) => {
+  act(() => { forms[from](); render(<Page />, document.body) })
+  type(document.querySelector('input')!, 'value for the connector')
+  act(() => document.querySelector('input')!.focus())
+  escape()
+  expect(order).toEqual([left])
+  expect(draft()).toBe('')
+  expect(document.activeElement!.id).toBe('prompt-input')
+})
+
+it("Escape in the chat's input leaves the waiting form first and stops the turn next", () => {
+  act(() => { forms.client(); render(<Page />, document.body) })
+  act(() => document.getElementById('prompt-input')!.focus())
+  escape()
+  expect(order).toEqual(['cancel'])
+  escape()
+  expect(order).toEqual(['cancel', 'stop'])
+})
+
+it("Escape in the chat's input stops the turn when the form is not of this chat, or not the first to answer", () => {
+  act(() => {
+    showQuestion('', 'mcpElicitation', 'other', { requestId: 'other', serverName: 'zel', message: 'Key?' })
+    render(<Page />, document.body)
+  })
+  act(() => document.getElementById('prompt-input')!.focus())
+  escape()
+  expect(order).toEqual(['stop'])
+  act(() => { cards.askUser(); forms.server() })
+  act(() => document.getElementById('prompt-input')!.focus())
+  escape()
+  expect(order).toEqual(['stop', 'stop'])
+})
+
 it("a connector's form keeps its values to itself", () => {
   act(() => {
-    showQuestion('a', 'elicitation', 'q', { tabId: 'a', request: { requestId: 'q', toolName: 'elicitation', message: 'Key?', connector: { name: 'zel', message: 'Key?' }, requestedSchema: { type: 'object', properties: { key: { type: 'string' } } } } })
+    forms.server()
     render(<Page />, document.body)
   })
   type(document.querySelector('input')!, 'value for the connector')

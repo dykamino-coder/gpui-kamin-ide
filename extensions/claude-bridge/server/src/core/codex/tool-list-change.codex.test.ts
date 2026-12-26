@@ -1,8 +1,8 @@
 // Offline gate on the image-pinned Codex: the Bridge endpoint of a running
 // thread changes its tool list and announces it with
 // `notifications/tools/list_changed` on Bridge's own event streams
-// (mcp-tool-notify.ts). Codex 0.177.3 reaches the endpoint as two MCP clients
-// (`bridge`, `bridge_interactive`), each with its own GET stream, and with
+// (mcp-tool-notify.ts). Codex reaches the endpoint as three MCP clients
+// (bridge-servers.ts), each with its own GET stream, and with
 // `mcp_tool_list_changed` re-reads the list at the next turn: code mode's
 // ALL_TOOLS then shows the new list, as Claude's and Antigravity's catalogs do.
 //
@@ -73,7 +73,7 @@ it.runIf(enabled).each([
       )
       const prepared = prepareCodexHome(home, catalog)
       mock = await startCodexMock({
-        mcpTools: [tool('Read'), tool('Bash'), tool('AskUserQuestion')],
+        mcpTools: [tool('Read'), tool('Bash'), tool('TaskList'), tool('AskUserQuestion')],
         mcpToken: 'fixture-token',
         unavailableOnInitialize: (url) => offline && url.searchParams.get('client') === 'interactive',
         // Bridge's stream registry serves the endpoint's GET, as handleMcpGet does.
@@ -165,24 +165,24 @@ it.runIf(enabled).each([
         expect(mock.mcpRequests.every((r) => r.authorized)).toBe(true)
         return
       }
-      // Each of the two clients listens on a stream of its own.
+      // Each of the three clients listens on a stream of its own.
       const streams = mock.mcpRequests.filter((r) => r.body?.method === 'GET').map((r) => r.query)
-      expect(new Set(streams)).toEqual(new Set(['', '?client=interactive']))
+      expect(new Set(streams)).toEqual(new Set(['', '?client=more', '?client=interactive']))
       const listed = lists()
       // No change: the next turn reads no list.
       await turn('two')
       expect(lists()).toBe(listed)
-      mock.setMcpTools([tool('Read'), tool('Grep')])
+      mock.setMcpTools([tool('Read'), tool('Grep'), tool('TaskGet')])
       expect(notifyToolListChanged(SESSION)).toBe('sent')
       await turn('three')
       expect(lists()).toBeGreaterThan(listed)
       expect(outputOf(mock.responsesRequests, 'first')).toContain('mcp__bridge__Bash,mcp__bridge__Read')
       expect(outputOf(mock.responsesRequests, 'same')).toContain('mcp__bridge__Bash,mcp__bridge__Read')
       const changed = outputOf(mock.responsesRequests, 'changed')
-      expect(changed).toContain('mcp__bridge__Grep,mcp__bridge__Read')
+      expect(changed).toContain('mcp__bridge__Grep,mcp__bridge__Read,mcp__bridge_more__TaskGet')
       expect(changed).not.toContain('mcp__bridge__Bash')
       // Streams that stay open: no client reconnected over another's stream.
-      expect(mock.mcpRequests.filter((r) => r.body?.method === 'GET')).toHaveLength(2)
+      expect(mock.mcpRequests.filter((r) => r.body?.method === 'GET')).toHaveLength(3)
     } finally {
       closeToolNotificationStream(SESSION)
       await session?.stop().catch(() => undefined)
