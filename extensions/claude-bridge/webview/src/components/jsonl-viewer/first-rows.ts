@@ -28,7 +28,7 @@ function inNextTask(next: () => void): void {
 }
 
 /** Makes each text in a task of its own, then calls `done`. Returns what stops it. */
-function prepareMarkdown(texts: readonly string[], done: () => void): () => void {
+export function prepareMarkdown(texts: readonly string[], done: () => void): () => void {
   let left = false
   const waiting = texts.filter((text) => !markdownReady(text, CHAT))
   const step = (): void => {

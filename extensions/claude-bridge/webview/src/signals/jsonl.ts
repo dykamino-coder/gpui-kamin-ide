@@ -5,6 +5,7 @@ import { heldBefore } from '@kamin/bridge-client/transcript'
 import type { JsonlEntryData } from '../types/jsonl'
 import { dropRenderModelCache } from './render-models'
 import { closeArchive, heldConversation, openArchive } from './archived-view'
+import { continuesAfter, forgetHistory, historyOf, nameHistory, renewGaps } from './history-gaps'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { appendJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
 import { clearTaskProjection } from './jsonl-project'
@@ -46,6 +47,7 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
  *  the conversation starts from nothing, so no history of it is waited for. */
 export function clearJsonlEntries(tabId: string, anew = false): void {
   forgetReplacement(tabId)
+  forgetHistory(tabId)
   clearMessageText(tabId)
   transcriptDrops.clear(tabId)
   clearTaskProjection(tabId)
@@ -74,15 +76,30 @@ export function replaceTranscript(tabId: string, show: (rows: JsonlEntryData[]) 
   const answering = new Set(old.flatMap((row) => (isStub(row) ? [row.message?.id] : [])))
   const from = Date.now()
   oweRefill(tabId)
-  startReplacement(tabId, (rows, ended) =>
+  startReplacement(tabId, (rows, ended, id) =>
     batch(() => {
       // An answer that began meanwhile belongs to the new transcript, and in the
       // same conversation one that was written meanwhile.
       const begun = heldRows(tabId).filter((row) => isStub(row) &&
         (!answering.has(row.message?.id) || (again && (row.__streamStartedAt ?? 0) >= from)))
-      const older = again && !heldConversation(tabId) ? heldBefore(heldRows(tabId), rows).filter((row) => !isStub(row)) : []
+      const previous = historyOf(tabId)
+      const same = again && (!id || !previous || id === previous)
+      const held = heldRows(tabId)
+      const archive = heldConversation(tabId)
+      const confirmed = same && id && id === previous
+      renewGaps(tabId)
+      if (confirmed && archive) {
+        // The snapshot belongs behind the archive, just like live arrivals.
+        continuesAfter(tabId, [...archive.window, ...archive.arrivedRows()], rows)
+        show(rows)
+        if (ended) clearRefillDebt(tabId)
+        return
+      }
+      const separated = confirmed && continuesAfter(tabId, held, rows)
+      const older = separated ? held : same && !archive ? heldBefore(held, rows) : []
       if (older.length) keepOlder(tabId, older, ended)
       else clearJsonlEntries(tabId, ended)
+      if (id) nameHistory(tabId, id)
       show(rows)
       for (const answer of begun) showStream(tabId, answer)
       if (ended) clearRefillDebt(tabId)
@@ -91,12 +108,14 @@ export function replaceTranscript(tabId: string, show: (rows: JsonlEntryData[]) 
 }
 
 /** The same history goes on: its paging, its place and what was opened in it stay. */
-function keepOlder(tabId: string, older: JsonlEntryData[], ended: boolean): void {
+function keepOlder(tabId: string, older: readonly JsonlEntryData[], ended: boolean): void {
   if (ended) completedReplays.add(tabId)
+  setReplayProgress(tabId, null)
+  // Keep the verified order, dedup and render indices for a pure append.
+  if (older === heldRows(tabId) && !older.some(isStub)) return
   dropGrownStubs(tabId)
   dropRenderModelCache(tabId)
-  replaceRows(tabId, older)
-  setReplayProgress(tabId, null)
+  replaceRows(tabId, older.filter(row => !isStub(row)))
 }
 
 /** The tab closed: everything held for it goes, including what a wipe keeps

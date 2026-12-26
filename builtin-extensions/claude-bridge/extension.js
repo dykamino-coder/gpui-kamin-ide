@@ -58649,7 +58649,12 @@ function transcriptFrame(msg, ctx) {
       if (statusData.status !== "watching" || replayComplete !== void 0) {
         ctx.setCachedJsonlStatus(cacheableStatus);
       }
-      const announce2 = () => emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, statusData);
+      const announce2 = () => emitPageEvent(
+        ctx.window.webContents,
+        "jsonl-status",
+        ctx.tabId,
+        ctx.historyId && replayComplete ? { ...statusData, historyId: ctx.historyId() } : statusData
+      );
       if (statusData.compacted) ctx.batcher.replaceMain(announce2);
       else announce2();
       break;
@@ -59412,6 +59417,7 @@ function createHandlerCtx(host) {
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head3) => history.noteTranscriptFingerprint(head3),
+    historyId: () => history.historyId,
     resetTranscriptMirror: () => {
       history.mirrorHead = null;
       void history.mirror?.reset();
@@ -60841,7 +60847,7 @@ function getViewSnapshot(maxRecords = 200) {
       entries: slot.entries.slice(-count)
     })),
     boundaries: this.lastSegmentIndex,
-    status: this.cachedJsonlStatus ?? unsaid
+    status: { ...this.cachedJsonlStatus ?? unsaid, historyId: this.historyId }
   };
 }
 function replayJsonlToRenderer(opts = {}) {
@@ -60875,7 +60881,7 @@ function replayJsonlToRenderer(opts = {}) {
       }
     }
     if (this.cachedJsonlStatus) {
-      send("jsonl-status", this.tabId, this.cachedJsonlStatus);
+      send("jsonl-status", this.tabId, { ...this.cachedJsonlStatus, historyId: this.historyId });
     } else if (this.state.status !== "authenticated") {
       send("jsonl-status", this.tabId, {
         status: "watching",
@@ -61077,6 +61083,8 @@ var ChatHistoryStore = class {
   );
   mirror = null;
   mirrorHead = null;
+  // A new file or conversation invalidates every page cursor, even on views that missed the reset.
+  historyId = newId();
   selectedSubagent = null;
   getViewSnapshot(maxRecords = 200) {
     return getViewSnapshot.call(this, maxRecords);
@@ -61117,6 +61125,7 @@ var ChatHistoryStore = class {
     if (!this.rendererMuted && !this.window.isDestroyed()) emitPageEvent(this.window.webContents, "streaming-entry", this.tabId, this.streams.imageProgress);
   }
   clearJsonlCache() {
+    this.historyId = newId();
     if (!this.disposed) this.stopImageProgress();
     this.jsonlKeys.reset();
     this.chatWindow.reset();
@@ -80340,12 +80349,11 @@ var SessionsBridge = class {
   /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
    *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   publishDisplayGap() {
-    const tm = this.host.getTabManager();
-    const activeTab2 = tm.getActiveTabId();
-    if (!activeTab2) return;
-    const kid = this.pairs.sessions.get(activeTab2);
-    if (!kid) return;
-    this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
+    const unset = !this.host.getConfigStore().get().token && kaminide8.sessions.active;
+    if (unset) return this.displayGap.changed(unset.id, true);
+    const activeTab2 = this.host.getTabManager().getActiveTabId();
+    const kid = activeTab2 && this.pairs.sessions.get(activeTab2);
+    if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab2);
   }
   displayGap = new DisplayGap((kid, showing) => {
     void kaminide8.sessions.updateSession(kid, { metadata: { bridgeShowing: showing } });

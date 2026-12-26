@@ -1,4 +1,6 @@
 // How much of a transcript a tab keeps resident, and which tabs owe a refill.
+import { tabScrollMemory } from './scroll-memory'
+import { keepReadingPlace, trimGaps } from './history-gaps'
 import { heldRows, getJsonlEntries, replaceRows } from './jsonl-store'
 import { activeTabId } from './tabs'
 import { awaitsReplacement } from './transcript-replacement'
@@ -34,7 +36,9 @@ export const SCROLL_UP_MAX = 16000
 export function trimTabToWindow(tabId: string, keep: number): boolean {
   const rows = heldRows(tabId)
   if (rows.length <= keep) return false
-  replaceRows(tabId, rows.slice(rows.length - keep))
+  const kept = rows.slice(rows.length - keep)
+  trimGaps(tabId, kept)
+  replaceRows(tabId, kept)
   return true
 }
 
@@ -55,7 +59,13 @@ export function trimTabToWindow(tabId: string, keep: number): boolean {
 export function enforceTabCap(tabId: string): void {
   const { length } = heldRows(tabId)
   if (activeTabId.peek() === tabId) {
-    if (length > SCROLL_UP_MAX + STORE_SLACK) trimTabToWindow(tabId, SCROLL_UP_MAX)
+    if (length > SCROLL_UP_MAX + STORE_SLACK) {
+      const place = tabScrollMemory.get(tabId)
+      const key = !place?.atBottom && place?.anchor?.key
+      const kept = key && keepReadingPlace(tabId, heldRows(tabId), SCROLL_UP_MAX, key)
+      if (kept) replaceRows(tabId, kept)
+      else trimTabToWindow(tabId, SCROLL_UP_MAX)
+    }
   } else if (length > STORE_WINDOW + STORE_SLACK) {
     trimTabToWindow(tabId, STORE_WINDOW)
   }
