@@ -7,7 +7,7 @@ import { archivedRange, getJsonlGeneration, getJsonlEntries, prependJsonlEntries
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
-import { olderPageIsStale, olderPageOutcome } from './fill-viewport'
+import { olderPageIsStale, olderPageOutcome, pageStart } from './fill-viewport'
 import type { RowWindow } from './row-window'
 
 /** Records of one page read from disk. */
@@ -110,7 +110,8 @@ export function useOlderPages(opts: {
       missed.current = before
       timer.current = window.setTimeout(() => setRetries((n) => n + 1), UNAVAILABLE_RETRY_MS)
     }
-    return bridge.onOlderPage((id: string, page: OlderPage) => {
+    return bridge.onOlderPage((id: string, reply: OlderPage) => {
+      const page = { ...reply, nextPos: pageStart(reply, reply.beforePos) }
       const asked = pending.current
       if (id !== activeTabId.value || asked?.tab !== id || asked.segment !== archivedRange(id)) return
       // A late page of the transcript this tab held before its replacement.
