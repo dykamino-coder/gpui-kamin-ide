@@ -5130,8 +5130,9 @@ var init_engine_capabilities = __esm({
       modeSwitchInPlace: { always: ["default", "acceptEdits", "plan"], bypassLaunch: ["bypassPermissions"] },
       ruleFiles: "session-files",
       fileRules: "tool-result",
-      // `/reload-skills` after the turn (claude-driver.ts); plugins are arguments of its launch.
-      extensionPickup: { plugin: "next-start", skill: "after-turn", command: "after-turn", agent: "unverified" },
+      // `/reload-skills` after the turn (claude-driver.ts); plugins are arguments of its launch,
+      // their hooks are in a file it watches (claude-client-hooks.ts).
+      extensionPickup: { plugin: "next-start", skill: "after-turn", command: "after-turn", agent: "unverified", hook: "at-once" },
       network: {
         trust: "node",
         caEnv: ["NODE_EXTRA_CA_CERTS"],
@@ -5158,7 +5159,7 @@ var init_engine_capabilities = __esm({
       ruleFiles: "instructions",
       fileRules: "tool-result",
       // Bridge's own catalog serves skills and commands; agents are in the thread's configuration.
-      extensionPickup: { plugin: "at-once", skill: "at-once", command: "at-once", agent: "next-start" },
+      extensionPickup: { plugin: "at-once", skill: "at-once", command: "at-once", agent: "next-start", hook: "at-once" },
       network: {
         trust: "native",
         caEnv: ["CODEX_CA_CERTIFICATE", "SSL_CERT_FILE"],
@@ -5189,7 +5190,7 @@ var init_engine_capabilities = __esm({
       ruleFiles: "session-files",
       fileRules: "engine-hook",
       // The whole configuration is applied at idle (antigravity-driver.ts, applyAtIdle).
-      extensionPickup: { plugin: "after-turn", skill: "after-turn", command: "after-turn", agent: "after-turn" },
+      extensionPickup: { plugin: "after-turn", skill: "after-turn", command: "after-turn", agent: "after-turn", hook: "after-turn" },
       network: {
         trust: "native",
         caEnv: ["AGY_CA_CERT"],
@@ -49599,8 +49600,13 @@ function pickup(id, item2, engine) {
   if (kind === "connector" || id.includes("/connector/")) return PICKUP["at-once"];
   if (!facts || !kind || !Object.hasOwn(facts, kind)) return "";
   const own = facts[kind];
-  const agents2 = kind === "plugin" && item2?.contents?.agents && facts.agent !== own ? " Its agents come when the chat is started again." : "";
-  return PICKUP[own] + agents2;
+  const contents = kind === "plugin" ? item2?.contents : void 0;
+  if (!contents) return PICKUP[own];
+  const agents2 = contents.agents && facts.agent !== own ? " Its agents come when the chat is started again." : "";
+  if (own !== "next-start" || !(contents.hooks || contents.mcpServers)) return PICKUP[own] + agents2;
+  if (!(contents.skills || contents.commands || contents.agents || contents.lspServers)) return PICKUP[contents.hooks ? facts.hook : "at-once"];
+  const early = [contents.hooks && "hooks", contents.mcpServers && "connectors"].filter(Boolean).join(" and ");
+  return `${PICKUP[own]} Its ${early} do not wait for that.`;
 }
 function answer(action, id, { item: item2, server }, engine) {
   if (action === "update" && server.state === "not-needed") return `${id} is up to date. Nothing was changed, and the user was not asked.`;
@@ -65616,6 +65622,24 @@ async function syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, rev
 
 // ../packages/host/main/marketplace/refresh.ts
 init_git_async();
+
+// ../packages/host/main/marketplace/pull.ts
+init_git_async();
+async function pullCheckout(cwd) {
+  const git2 = async (...args) => (await runGit(args, { cwd, timeoutMs: 6e4 })).stdout.trim();
+  await git2("fetch", "--quiet");
+  const head3 = await git2("rev-parse", "HEAD");
+  try {
+    await git2("merge", "--ff-only", "@{upstream}");
+  } catch (error) {
+    const shared2 = await git2("merge-base", "--fork-point", "@{upstream}", "HEAD").catch(() => "");
+    if (shared2 !== head3) throw error;
+    await git2("reset", "--keep", "@{upstream}");
+  }
+  return head3 !== await git2("rev-parse", "HEAD");
+}
+
+// ../packages/host/main/marketplace/refresh.ts
 init_page_events();
 async function refreshMarketplaceOnce(name, onPublish) {
   assertValidName(name, "marketplace name");
@@ -65636,8 +65660,7 @@ async function refreshMarketplaceOnce(name, onPublish) {
   }
   assertAbsolutePath(loc, "installLocation");
   try {
-    const { stdout: out } = await runGit(["pull", "--ff-only"], { cwd: loc, timeoutMs: 6e4 });
-    let changed2 = !/Already up to date\.?/i.test(out);
+    let changed2 = await pullCheckout(loc);
     const lastUpdated = stamp();
     const sourceErrors = [];
     try {
@@ -65675,7 +65698,7 @@ async function marketplaceAhead(name, place) {
     const origin = (await git2(loc, "remote", "get-url", "origin")).stdout.trim();
     await git2(place, "clone", "--quiet", loc, copy);
     await git2(copy, "remote", "set-url", "origin", origin);
-    await git2(copy, "pull", "--ff-only");
+    await pullCheckout(copy);
   } catch (error) {
     throw new Error(pullFailure(error));
   }
@@ -65685,7 +65708,7 @@ async function pullMarketplace(name) {
   const loc = knownMarketplaces()[name]?.installLocation;
   if (!loc) throw new Error(`Marketplace "${name}" not found`);
   try {
-    await runGit(["pull", "--ff-only"], { cwd: loc, timeoutMs: 6e4 });
+    await pullCheckout(loc);
   } catch (error) {
     throw new Error(pullFailure(error));
   }
@@ -65696,8 +65719,8 @@ function pullFailure(err) {
   let hint = "";
   if (/authentication failed|could not read (Username|Password)|unable to access/i.test(stderrRaw)) {
     hint = "Authentication required. The stored URL probably lost its token \u2014 re-add the marketplace with a Personal Access Token.";
-  } else if (/non-fast-forward|diverged/i.test(stderrRaw)) {
-    hint = "Local marketplace checkout diverged from remote. Remove and re-add the marketplace, or manually reset with git.";
+  } else if (/fast-forward|diverg|unrelated histories|overwritten by|not uptodate/i.test(stderrRaw)) {
+    hint = "The copy of this marketplace on your computer has changes of its own, so it was not updated. To drop them, remove the marketplace and add it again.";
   } else if (/terminal prompts disabled/i.test(stderrRaw)) {
     hint = "Git needs credentials but none are available. Re-add the marketplace with a token.";
   }

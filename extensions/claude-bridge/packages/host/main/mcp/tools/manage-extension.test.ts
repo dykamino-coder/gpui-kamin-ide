@@ -93,8 +93,16 @@ it('shows what a plugin of a marketplace is and runs, and installs it once the p
   }])
   expect(isError).toBe(false)
   expect(text).toContain('Installed plugin/lint@shop.')
-  expect(text).toContain('This chat takes the change when it is started again.')
+  expect(text).toContain('This chat takes the change when it is started again. New chats have it. Its hooks and connectors do not wait for that.')
   expect(rows()['lint@shop']).toHaveLength(1)
+})
+
+it('does not send the person to restart a chat for a plugin of hooks alone', async () => {
+  market({ stop: { files: { 'hooks/hooks.json': hooks('node stop.js') } } })
+  directory()
+  const { text } = await manage({ action: 'install', source: 'stop@shop' })
+  expect(text).toContain('This chat has the change now.')
+  expect(text).not.toContain('started again')
 })
 
 it('changes nothing when the person denies it, and tells the agent why', async () => {

@@ -53,7 +53,7 @@ beforeEach(() => {
   publish('1.0.0')
   checkout = at('.kbridge/plugins/marketplaces/shop')
   fs.mkdirSync(path.dirname(checkout), { recursive: true })
-  git(root, 'clone', '-q', HOST + 'origin', checkout)
+  git(root, 'clone', '-q', '--depth=1', HOST + 'origin', checkout)
   put(at('.kbridge/plugins/known_marketplaces.json'), { shop: { source: { source: 'git', url: HOST + 'origin' }, installLocation: checkout, lastUpdated: 'then' } })
 })
 afterEach(() => {
@@ -75,6 +75,27 @@ it('brings a new version to the installed plugin, by the click of a person and i
   publish('3.0.0')
   expect((await refreshAllMarketplaces()).results).toEqual([{ name: 'shop', ok: true, changed: true }])
   expect(versions()).toEqual(['3.0.0'])
+})
+
+it.each([false, true])('follows an author who replaced the history (after a failed update: %s)', async (failedBefore) => {
+  await install()
+  put(at('origin/tool/.claude-plugin/plugin.json'), { name: 'tool', version: '2.0.0' })
+  git(at('origin'), 'commit', '-qa', '--amend', '-m', 'again')
+  if (failedBefore) expect(() => git(checkout, 'pull', '--ff-only')).toThrow()
+  expect(await refreshMarketplaceOnce('shop')).toMatchObject({ ok: true, changed: true })
+  expect(versions()).toEqual(['2.0.0'])
+  expect(await refreshMarketplaceOnce('shop')).toMatchObject({ ok: true, changed: false })
+})
+
+it('keeps work of the person in a checkout the author replaced', async () => {
+  fs.writeFileSync(path.join(checkout, 'own.txt'), 'own')
+  git(checkout, 'add', '-A')
+  git(checkout, 'commit', '-qm', 'own')
+  const own = git(checkout, 'rev-parse', 'HEAD')
+  put(at('origin/tool/.claude-plugin/plugin.json'), { name: 'tool', version: '2.0.0' })
+  git(at('origin'), 'commit', '-qa', '--amend', '-m', 'again')
+  expect(await refreshMarketplaceOnce('shop')).toMatchObject({ ok: false, error: expect.stringContaining('Hint: ') })
+  expect(git(checkout, 'rev-parse', 'HEAD')).toBe(own)
 })
 
 it('is left alone by the background update once the person says so', async () => {

@@ -27,8 +27,13 @@ function pickup(id: string, item: ExtensionItem | null, engine: string | undefin
   if (kind === 'connector' || id.includes('/connector/')) return PICKUP['at-once']
   if (!facts || !kind || !Object.hasOwn(facts, kind)) return ''
   const own = facts[kind as keyof typeof facts]
-  const agents = kind === 'plugin' && item?.contents?.agents && facts.agent !== own ? ' Its agents come when the chat is started again.' : ''
-  return PICKUP[own] + agents
+  const contents = kind === 'plugin' ? item?.contents : undefined
+  if (!contents) return PICKUP[own]
+  const agents = contents.agents && facts.agent !== own ? ' Its agents come when the chat is started again.' : ''
+  if (own !== 'next-start' || !(contents.hooks || contents.mcpServers)) return PICKUP[own] + agents
+  if (!(contents.skills || contents.commands || contents.agents || contents.lspServers)) return PICKUP[contents.hooks ? facts.hook : 'at-once']
+  const early = [contents.hooks && 'hooks', contents.mcpServers && 'connectors'].filter(Boolean).join(' and ')
+  return `${PICKUP[own]} Its ${early} do not wait for that.`
 }
 
 function answer(action: ExtensionAction, id: string, { item, server }: ExtensionChange, engine: string | undefined): string {
