@@ -74,9 +74,18 @@ impl RootView {
 
     /// Совпадения на экране активного терминала.
     pub(crate) fn term_find_visible(&mut self) -> Vec<Found> {
-        let mut found = Vec::new();
-        self.with_find(|find, term| found = find.visible(term));
-        found
+        let state = &mut self.term;
+        let Some(open) = state.find.as_mut() else {
+            return Vec::new();
+        };
+        let Some(session) = state.terminals.get(state.term_active) else {
+            return Vec::new();
+        };
+        session
+            .term
+            .try_lock()
+            .map(|grid| open.find.visible(&grid))
+            .unwrap_or_default()
     }
 
     /// Пришёл вывод или сменился таб: счётчик пересчитывается.
@@ -106,6 +115,7 @@ impl RootView {
         if let (Some(open), Some(session)) =
             (state.find.as_mut(), state.terminals.get(state.term_active))
         {
+            session.invalidate();
             run(&mut open.find, &mut session.term.lock().unwrap());
         }
     }

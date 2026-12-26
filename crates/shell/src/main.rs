@@ -206,6 +206,12 @@ fn main() {
                         // Имя — до `apply`, который забирает событие: в `[why]`
                         // видно, какое событие хоста заказало кадр окна.
                         let event_name = crate::web::diag_event_name::name(&event);
+                        let output = matches!(
+                            &event,
+                            crate::host_link::ShellEvent::Term(
+                                crate::events::TermEvent::TermWakeup { .. }
+                            )
+                        );
                         let needs_frame = v.apply(event, cx);
                         if needs_frame {
                             crate::web::diag_why::tick(event_name);
@@ -215,7 +221,9 @@ fn main() {
                         // окно грязным и нового кадра не заказывает
                         // (`vendor/gpui/src/window.rs:117-127`), то есть
                         // проверка изменений молча не работала.
-                        v.sync_panels(cx);
+                        if !output {
+                            v.sync_panels(cx);
+                        }
                         // Холостые события (вывод терминала, доставка
                         // страницам) кадра не заказывают; остальные — через
                         // насос, в общем ритме кадров (`frame_rhythm`).

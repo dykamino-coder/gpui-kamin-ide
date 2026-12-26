@@ -6,14 +6,88 @@ use portable_pty::{MasterPty, PtySize};
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
-pub(super) fn report(operation: &str, result: io::Result<()>) {
-    if let Err(error) = result {
-        eprintln!("[term] {operation} failed: {error}");
+use crate::events::TermEvent;
+use crate::host_link::ShellEvent;
+use smol::channel::Sender;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+
+#[derive(Clone)]
+pub(super) struct Events {
+    pub id: u64,
+    pub tx: Sender<ShellEvent>,
+}
+
+impl Events {
+    pub fn send(&self, event: TermEvent) {
+        let _ = self.tx.try_send(ShellEvent::Term(event));
+    }
+
+    pub fn error(&self, op: &'static str, error: impl std::fmt::Display) {
+        self.send(TermEvent::TermError {
+            id: self.id,
+            op,
+            message: error.to_string(),
+        });
     }
 }
 
-pub(super) fn write(writer: &Mutex<Box<dyn Write + Send>>, bytes: &[u8]) -> io::Result<()> {
-    let mut writer = writer.lock().map_err(|e| io::Error::other(e.to_string()))?;
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone)]
+pub(super) struct Input {
+    queue: SyncSender<Packet>,
+    bytes: Arc<AtomicUsize>,
+    pub events: Events,
+}
+
+pub(super) struct Packet(Vec<u8>, Arc<AtomicUsize>);
+
+impl Drop for Packet {
+    fn drop(&mut self) {
+        self.1.fetch_sub(self.0.len(), Relaxed);
+    }
+}
+
+impl Input {
+    pub fn channel(events: Events) -> (Self, Receiver<Packet>) {
+        let (queue, rx) = mpsc::sync_channel(8192);
+        (
+            Self {
+                queue,
+                bytes: Default::default(),
+                events,
+            },
+            rx,
+        )
+    }
+
+    pub fn send(&self, data: &[u8]) {
+        let reserved = self.bytes.try_update(Relaxed, Relaxed, |used| {
+            used.checked_add(data.len()).filter(|n| *n <= MAX_BYTES)
+        });
+        if reserved.is_err() {
+            self.events
+                .error("write", "input rejected: byte limit reached");
+        } else if let Err(error) = self
+            .queue
+            .try_send(Packet(data.to_vec(), self.bytes.clone()))
+        {
+            self.events
+                .error("write", format!("input rejected: {error}"));
+        }
+    }
+}
+
+pub(super) fn pump(mut writer: impl Write, rx: Receiver<Packet>, events: Events) {
+    for packet in rx {
+        if let Err(error) = write(&mut writer, &packet.0) {
+            events.error("write", error);
+        }
+    }
+}
+
+fn write(writer: &mut dyn Write, bytes: &[u8]) -> io::Result<()> {
     writer.write_all(bytes)?;
     writer.flush()
 }
@@ -24,7 +98,6 @@ pub(super) fn resize(
     cols: u16,
     rows: u16,
 ) -> io::Result<()> {
-    let mut term = term.lock().map_err(|e| io::Error::other(e.to_string()))?;
     master
         .resize(PtySize {
             rows,
@@ -33,6 +106,7 @@ pub(super) fn resize(
             pixel_height: 0,
         })
         .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut term = term.lock().map_err(|e| io::Error::other(e.to_string()))?;
     term.resize(Dims {
         cols: cols as usize,
         rows: rows as usize,

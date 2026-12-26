@@ -33,7 +33,6 @@ pub struct Style {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
     pub col: usize,
-    /// Ширина в ячейках.
     pub cells: usize,
     pub text: String,
     pub style: Style,
@@ -58,7 +57,6 @@ pub struct Cursor {
     pub cells: usize,
     pub shape: CursorShape,
     pub blinking: bool,
-    /// Знак под курсором.
     pub text: String,
 }
 
@@ -68,7 +66,6 @@ pub struct Screen {
     pub cursor: Option<Cursor>,
 }
 
-/// Снять видимую часть терминала.
 pub fn capture<T: EventListener>(term: &Term<T>, ink: &Ink) -> Screen {
     use alacritty_terminal::grid::Dimensions;
     let grid = term.grid();
@@ -76,7 +73,6 @@ pub fn capture<T: EventListener>(term: &Term<T>, ink: &Ink) -> Screen {
     let selection = term.selection.as_ref().and_then(|s| s.to_range(term));
     let rows = (0..term.screen_lines() as i32)
         .map(|row| {
-            // Line < 0 — история над экраном.
             let line = Line(row - offset);
             let cells = &grid[line][..];
             let mut marked = (0..cells.len()).filter(|col| {
@@ -103,7 +99,7 @@ pub fn capture<T: EventListener>(term: &Term<T>, ink: &Ink) -> Screen {
             cells: width(cell),
             shape,
             blinking: term.cursor_style().blinking,
-            text: glyph(cell),
+            text: glyph(cell).collect(),
         }
     });
     Screen { rows, cursor }
@@ -111,7 +107,32 @@ pub fn capture<T: EventListener>(term: &Term<T>, ink: &Ink) -> Screen {
 
 fn spans(cells: &[Cell], ink: &Ink, set: &Colors) -> Vec<Span> {
     let mut out: Vec<Span> = Vec::new();
-    for (col, cell) in cells.iter().enumerate() {
+    let default_bg = set[NamedColor::Background].is_none();
+    let end = cells
+        .iter()
+        .rposition(|cell| {
+            if default_bg
+                && cell.c == ' '
+                && cell.bg == Color::Named(NamedColor::Background)
+                && cell.flags.is_empty()
+                && cell.extra.is_none()
+            {
+                return false;
+            }
+            if cell
+                .flags
+                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            {
+                return false;
+            }
+            if width(cell) > 1 || glyph(cell).any(|c| c != ' ') {
+                return true;
+            }
+            let paint = style(cell, ink, set);
+            paint.bg.is_some() || paint.underline.is_some() || paint.strike
+        })
+        .map_or(0, |i| i + 1);
+    for (col, cell) in cells[..end].iter().enumerate() {
         if cell
             .flags
             .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
@@ -119,37 +140,23 @@ fn spans(cells: &[Cell], ink: &Ink, set: &Colors) -> Vec<Span> {
             continue;
         }
         let style = style(cell, ink, set);
-        let text = glyph(cell);
         let cells = width(cell);
-        let alone = cells > 1 || !text.chars().all(in_terminal_font);
+        let alone = cells > 1 || !glyph(cell).all(in_terminal_font);
         match out.last_mut() {
             Some(last)
                 if !alone && !last.alone && last.style == style && last.col + last.cells == col =>
             {
-                last.text.push_str(&text);
+                last.text.extend(glyph(cell));
                 last.cells += cells;
             }
             _ => out.push(Span {
                 col,
                 cells,
-                text,
+                text: glyph(cell).collect(),
                 style,
                 alone,
             }),
         }
-    }
-    // Пустой хвост строки не рисуется вовсе.
-    while let Some(last) = out.last_mut() {
-        let style = &last.style;
-        if style.bg.is_some() || style.underline.is_some() || style.strike || last.alone {
-            break;
-        }
-        last.text.truncate(last.text.trim_end_matches(' ').len());
-        last.cells = last.text.chars().count();
-        if last.cells > 0 {
-            break;
-        }
-        out.pop();
     }
     out
 }
@@ -158,19 +165,15 @@ fn width(cell: &Cell) -> usize {
     1 + usize::from(cell.flags.contains(Flags::WIDE_CHAR))
 }
 
-fn glyph(cell: &Cell) -> String {
+fn glyph(cell: &Cell) -> impl Iterator<Item = char> + '_ {
     let c = if cell.flags.contains(Flags::HIDDEN) || cell.c.is_control() {
         ' '
     } else {
         cell.c
     };
-    let mut text = String::from(c);
-    text.extend(cell.zerowidth().into_iter().flatten());
-    text
+    std::iter::once(c).chain(cell.zerowidth().into_iter().flatten().copied())
 }
 
-/// Знаки, которые точно есть в шрифте терминала: их ширина равна ячейке, и их
-/// можно набирать одной строкой.
 fn in_terminal_font(c: char) -> bool {
     matches!(c, ' '..='\u{2ff}' | '\u{370}'..='\u{482}' | '\u{48a}'..='\u{52f}' | '\u{2500}'..='\u{259f}')
 }

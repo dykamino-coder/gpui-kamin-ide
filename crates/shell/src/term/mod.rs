@@ -11,16 +11,18 @@ pub mod mouse;
 mod paste;
 pub mod profiles;
 mod proxy;
+mod reader;
 pub mod screen;
 pub mod search;
+mod snapshot;
 pub mod spawn;
 
 pub use crate::term::profiles::{ShellProfile, profile_by_id, profiles};
-pub(crate) use proxy::Proxy;
-use std::io::Write;
+pub(crate) use proxy::{Proxy, Shared};
+use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Mutex};
 
-use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::grid::{Dimensions as _, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::{Term, TermMode};
@@ -49,28 +51,42 @@ pub struct TermSession {
     /// Имя для событий процесса: индекс таба к их приходу мог сдвинуться.
     pub id: u64,
     pub term: Arc<Mutex<Term<Proxy>>>,
-    pub(crate) writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    pub(crate) master: Box<dyn portable_pty::MasterPty + Send>,
-    pub(crate) killer: Box<dyn portable_pty::ChildKiller + Send + Sync>,
+    writer: io::Input,
+    control: std::sync::mpsc::Sender<spawn::Control>,
+    cache: snapshot::Cache,
+    pub error: Option<String>,
+    pub failed: bool,
     pub(crate) shared: Arc<proxy::Shared>,
     pub cols: u16,
     pub rows: u16,
     pub profile: ShellProfile,
     pub cwd: Option<String>,
-    pub(crate) started: std::time::Instant,
     /// Код завершения шелла; `None` — работает.
     pub exit: Option<u32>,
 }
 
+impl Drop for TermSession {
+    fn drop(&mut self) {
+        let _ = self.control.send(spawn::Control::Stop);
+    }
+}
+
 impl TermSession {
-    /// Закрытие таба: прибить шелл (drop сам не убивает conhost).
-    pub fn kill(&mut self) {
-        if self.exit.is_none() {
-            io::report("kill", self.killer.kill());
+    pub fn acknowledge_title(&self) {
+        self.shared.title_pending.store(false, SeqCst);
+    }
+
+    pub fn show(&self, visible: bool) {
+        if self.shared.visible.swap(visible, SeqCst) && !visible {
+            self.cache.take();
+            self.shared.pending.store(false, SeqCst);
         }
     }
 
-    /// Имя таба: заголовок от программы, без него — имя шелла.
+    pub fn invalidate(&self) {
+        self.shared.dirty.store(true, SeqCst);
+    }
+
     pub fn title(&self) -> String {
         self.shared
             .title()
@@ -78,20 +94,13 @@ impl TermSession {
     }
 
     pub fn mode(&self) -> TermMode {
-        *self.term.lock().unwrap().mode()
+        TermMode::from_bits_retain(self.shared.mode.load(SeqCst))
     }
 
-    /// Снимок экрана в цветах темы.
-    pub fn screen(&self, ink: &colors::Ink) -> screen::Screen {
-        self.shared.set_ink(*ink);
-        screen::capture(&self.term.lock().unwrap(), ink)
-    }
-
-    /// Ячейка вьюпорта → точка grid (учёт display_offset).
     fn point(t: &Term<Proxy>, col: usize, row: usize) -> Point {
         Point::new(
-            Line(row as i32 - t.grid().display_offset() as i32),
-            Column(col),
+            Line(row.min(t.screen_lines() - 1) as i32 - t.grid().display_offset() as i32),
+            Column(col.min(t.columns() - 1)),
         )
     }
 
@@ -107,6 +116,7 @@ impl TermSession {
             n if n >= 3 => SelectionType::Lines,
             _ => SelectionType::Simple,
         };
+        self.invalidate();
         let mut t = self.term.lock().unwrap();
         let point = Self::point(&t, col, row);
         t.selection = Some(Selection::new(ty, point, side));
@@ -114,6 +124,7 @@ impl TermSession {
 
     /// Расширение выделения при drag.
     pub fn selection_update(&mut self, (col, row, side): (usize, usize, Side)) {
+        self.invalidate();
         let mut t = self.term.lock().unwrap();
         let point = Self::point(&t, col, row);
         if let Some(sel) = t.selection.as_mut() {
@@ -128,6 +139,7 @@ impl TermSession {
     }
 
     pub fn selection_clear(&mut self) {
+        self.invalidate();
         self.term.lock().unwrap().selection = None;
     }
 
@@ -139,20 +151,23 @@ impl TermSession {
 
     /// Скроллбэк: `Delta(n)`, n>0 — вверх, в историю.
     pub fn scroll(&mut self, by: Scroll) {
+        self.invalidate();
         self.term.lock().unwrap().scroll_display(by);
     }
 
     /// Байты в PTY без побочных действий (отчёты мыши и фокуса).
     pub fn write(&mut self, bytes: &[u8]) {
         if self.exit.is_none() {
-            io::report("write", io::write(&self.writer, bytes));
+            self.writer.send(bytes);
         }
     }
 
     /// Ввод пользователя: экран возвращается к концу вывода, выделение гаснет.
     pub fn input(&mut self, bytes: &[u8]) {
-        {
-            let mut t = self.term.lock().unwrap();
+        self.invalidate();
+        self.shared.reset.store(true, SeqCst);
+        if let Ok(mut t) = self.term.try_lock() {
+            self.shared.reset.store(false, SeqCst);
             t.selection = None;
             t.scroll_display(Scroll::Bottom);
         }
@@ -176,13 +191,13 @@ impl TermSession {
         if cols == self.cols && rows == self.rows || cols < 4 || rows < 2 {
             return;
         }
-        match io::resize(self.master.as_ref(), &self.term, cols, rows) {
-            Ok(()) => {
-                self.cols = cols;
-                self.rows = rows;
-                self.shared.set_size(cols, rows);
-            }
-            Err(error) => io::report("resize", Err(error)),
+        if self
+            .control
+            .send(spawn::Control::Resize(cols, rows))
+            .is_ok()
+        {
+            self.cols = cols;
+            self.rows = rows;
         }
     }
 }

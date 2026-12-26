@@ -14,6 +14,7 @@ use crate::term::Proxy;
 #[derive(Clone)]
 struct History {
     term: Arc<Mutex<Term<Proxy>>>,
+    shared: Arc<crate::term::Shared>,
     /// Высота сетки: она бывает больше целого числа строк.
     height: f32,
 }
@@ -30,7 +31,9 @@ impl ScrollbarHandle for History {
     }
 
     fn offset(&self) -> Point<Pixels> {
-        let term = self.term.lock().unwrap();
+        let Ok(term) = self.term.try_lock() else {
+            return Point::default();
+        };
         let above = term.history_size() - term.grid().display_offset();
         point(px(0.0), px(-(above as f32) * TERM_CELL_H))
     }
@@ -44,10 +47,17 @@ impl ScrollbarHandle for History {
             shown,
         );
         term.scroll_display(Scroll::Delta(by));
+        self.shared
+            .dirty
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn content_size(&self) -> Size<Pixels> {
-        let history = self.term.lock().unwrap().history_size();
+        let history = self
+            .term
+            .try_lock()
+            .map(|t| t.history_size())
+            .unwrap_or_default();
         size(px(0.0), px(self.height + history as f32 * TERM_CELL_H))
     }
 }
@@ -59,6 +69,7 @@ pub(crate) fn term_scrollbar(
 ) -> impl IntoElement + use<> {
     let history = History {
         term: term.term.clone(),
+        shared: term.shared.clone(),
         height,
     };
     div()

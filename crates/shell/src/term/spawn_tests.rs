@@ -1,0 +1,70 @@
+//! Headless session lifecycle, including input before the native process starts.
+
+use super::*;
+
+#[test]
+fn wait_error_is_not_exit_one() {
+    let (tx, rx) = smol::channel::unbounded();
+    let events = Events { id: 9, tx };
+    let (status, completion) = mpsc::channel();
+    let elapsed = std::time::Duration::ZERO;
+    report_wait(
+        &events,
+        &status,
+        Err(std::io::Error::other("wait refused")),
+        elapsed,
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ShellEvent::Term(TermEvent::TermError {
+            id: 9,
+            op: "wait",
+            ..
+        }))
+    ));
+    assert!(completion.try_recv().is_err());
+    report_wait(&events, &status, Ok(1), elapsed);
+    assert!(matches!(completion.try_recv(), Ok(Control::Exited(1, _))));
+}
+
+#[test]
+fn pending_tab_keeps_input_and_a_busy_grid_reuses_the_last_frame() {
+    use super::super::{colors::Ink, io};
+    let (tx, rx) = smol::channel::unbounded();
+    let profile = ShellProfile {
+        id: "test".into(),
+        label: "test".into(),
+        program: String::new(),
+        args: vec![],
+        icon: "test",
+    };
+    let (mut session, job) = TermSession::reserve(&profile, None, tx);
+    let ink = Ink {
+        fg: 0xffffffff,
+        bg: 0xff,
+        cursor: 0xffffffff,
+    };
+    session.show(true);
+    let first = session.screen(&ink);
+    assert!(std::rc::Rc::ptr_eq(&first, &session.screen(&ink)));
+    let held = job.term.lock().unwrap();
+    session.input(b"early");
+    assert!(std::rc::Rc::ptr_eq(&first, &session.screen(&ink)));
+    assert!(
+        matches!(rx.try_recv(),Ok(ShellEvent::Term(TermEvent::TermWakeup{id,..})) if id==session.id)
+    );
+    drop(held);
+    let next = session.screen(&ink);
+    assert!(!std::rc::Rc::ptr_eq(&first, &next));
+    let light = Ink {
+        bg: 0xffffffff,
+        ..ink
+    };
+    assert!(!std::rc::Rc::ptr_eq(&next, &session.screen(&light)));
+    drop(session);
+    assert!(matches!(job.commands.recv(), Ok(Control::Stop)));
+    drop(job.term);
+    let mut bytes = Vec::new();
+    io::pump(&mut bytes, job.input, job.events);
+    assert_eq!(bytes, b"early");
+}

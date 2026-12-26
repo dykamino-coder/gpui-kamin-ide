@@ -14,8 +14,27 @@ impl RootView {
     pub(crate) fn apply_terminal(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
             // Кадр заказывает насос (`frame_need`).
-            ShellEvent::Term(TermEvent::TermWakeup) => self.term_find_recount(cx),
-            ShellEvent::Term(TermEvent::TermExited { id, code }) => self.terminal_exited(id, code),
+            ShellEvent::Term(TermEvent::TermWakeup { title: false, .. }) => {
+                if self.terminal_output_visible(&event) {
+                    self.term_find_recount(cx);
+                }
+            }
+            ShellEvent::Term(TermEvent::TermWakeup { id, title: true }) => {
+                if let Some(term) = self.term.terminals.iter().find(|t| t.id == id) {
+                    term.acknowledge_title();
+                }
+            }
+            ShellEvent::Term(TermEvent::TermError { id, op, message }) => {
+                let detail = format!("Terminal {id} {op} failed: {message}");
+                if let Some(term) = self.term.terminals.iter_mut().find(|t| t.id == id) {
+                    term.failed |= op == "spawn";
+                    term.error = Some(detail.clone());
+                }
+                self.push_syslog("error", "terminal", &detail);
+            }
+            ShellEvent::Term(TermEvent::TermExited { id, code, elapsed }) => {
+                self.terminal_exited(id, code, elapsed)
+            }
             ShellEvent::Term(TermEvent::TermRestart) => self.restart_terminal(),
             ShellEvent::Term(TermEvent::TermClipboard(text)) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
@@ -85,7 +104,7 @@ impl RootView {
         if i >= self.term.terminals.len() {
             return;
         }
-        self.term.terminals.remove(i).kill();
+        self.term.terminals.remove(i);
         // Таб левее активного: активным остаётся тот же терминал.
         if i < self.term.term_active || self.term.term_active >= self.term.terminals.len() {
             self.term.term_active = self.term.term_active.saturating_sub(1);
@@ -94,21 +113,26 @@ impl RootView {
 
     /// `exit` закрывает таб. Ошибка и шелл, умерший сразу, остаются на экране:
     /// иначе причина исчезла бы вместе с табом.
-    fn terminal_exited(&mut self, id: u64, code: u32) {
+    fn terminal_exited(&mut self, id: u64, code: u32, elapsed: std::time::Duration) {
         const TOO_SOON: std::time::Duration = std::time::Duration::from_secs(2);
         let Some(i) = self.term.terminals.iter().position(|t| t.id == id) else {
             return;
         };
         let term = &mut self.term.terminals[i];
         term.exit = Some(code);
-        if code == 0 && term.started.elapsed() > TOO_SOON {
+        if code == 0 && elapsed > TOO_SOON && term.error.is_none() {
             self.close_terminal(i);
         }
     }
 
     pub(crate) fn restart_terminal(&mut self) {
         let i = self.term.term_active;
-        let Some(old) = self.term.terminals.get(i).filter(|t| t.exit.is_some()) else {
+        let Some(old) = self
+            .term
+            .terminals
+            .get(i)
+            .filter(|t| t.exit.is_some() || t.failed)
+        else {
             return;
         };
         match crate::term::TermSession::spawn(&old.profile, old.cwd.as_deref(), self.tx.clone()) {
