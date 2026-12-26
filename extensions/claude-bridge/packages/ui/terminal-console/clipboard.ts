@@ -1,4 +1,5 @@
 import type { ConsoleClipboardTerminal } from './types'
+import { copyText } from '../copy-text'
 import { escapePriority, registerEscapeLayer, retainEscapeRouter } from '../escape-router'
 
 export interface ClipboardOptions {
@@ -9,26 +10,9 @@ export interface ClipboardOptions {
 
 const openMenus = new WeakMap<Document, () => void>()
 
-function fallbackCopy(document: Document, text: string): void {
-  const previous = document.activeElement as HTMLElement | null
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.style.cssText = 'position:fixed;left:-9999px;top:-9999px'
-  document.body.appendChild(textarea)
-  try {
-    textarea.select()
-    document.execCommand('copy')
-  } finally {
-    textarea.remove()
-    previous?.focus()
-  }
-}
-
-function writeClipboard(document: Document, options: ClipboardOptions, text: string): void | Promise<void> {
+function writeClipboard(document: Document, options: ClipboardOptions, text: string): Promise<void> {
   if (options.writeText) return Promise.resolve(options.writeText(text)).then(() => {})
-  const clipboard = document.defaultView?.navigator.clipboard
-  if (clipboard?.writeText) return clipboard.writeText(text).catch(() => fallbackCopy(document, text))
-  fallbackCopy(document, text)
+  return copyText(document, text)
 }
 
 /** OSC 52 записывает через тот же clipboard, что и меню. Чтение из PTY не разрешено. */
@@ -52,7 +36,7 @@ export function configureTerminalClipboard(
   const releaseRouter = retainEscapeRouter(document)
   const clipboard = document.defaultView?.navigator.clipboard
   const copy = (text: string): void => {
-    void writeClipboard(document, options, text)
+    writeClipboard(document, options, text).catch((error: unknown) => console.warn('[console] The text was not copied:', error))
   }
   const copySelection = (): boolean => {
     const text = terminal.getSelection()

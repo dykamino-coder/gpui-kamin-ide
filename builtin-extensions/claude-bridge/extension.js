@@ -1738,8 +1738,8 @@ async function moveFolder(from, to) {
     try {
       return await import_node_fs11.default.promises.rename(from, to);
     } catch (error) {
-      const held = ["EPERM", "EBUSY", "EACCES"].includes(error.code ?? "");
-      if (process.platform !== "win32" || !held || wait2 > 2560 || import_node_fs11.default.lstatSync(to, { throwIfNoEntry: false })) throw error;
+      const held2 = ["EPERM", "EBUSY", "EACCES"].includes(error.code ?? "");
+      if (process.platform !== "win32" || !held2 || wait2 > 2560 || import_node_fs11.default.lstatSync(to, { throwIfNoEntry: false })) throw error;
     }
     await (0, import_promises2.setTimeout)(wait2);
   }
@@ -3099,10 +3099,10 @@ function withReturned(draft2, returned, block) {
   const at2 = continues ? block.attachments : 0;
   let attachments = draft2.attachments;
   if (returned.attachments.length) {
-    const held = new Set(attachments.map((item2) => item2.path));
+    const held2 = new Set(attachments.map((item2) => item2.path));
     const fresh = returned.attachments.filter((item2) => {
-      if (held.has(item2.path)) return false;
-      held.add(item2.path);
+      if (held2.has(item2.path)) return false;
+      held2.add(item2.path);
       return true;
     });
     if (fresh.length) attachments = [...attachments.slice(0, at2), ...fresh, ...attachments.slice(at2)];
@@ -3150,7 +3150,7 @@ ${b}` : a || b;
       }
       /** The owner is gone (its tab closed): its ids may be used again. */
       forget(owner2) {
-        for (const [key2, held] of this.taken) if (held === owner2) this.taken.delete(key2);
+        for (const [key2, held2] of this.taken) if (held2 === owner2) this.taken.delete(key2);
       }
     };
   }
@@ -6486,11 +6486,86 @@ var init_project_hooks = __esm({
   }
 });
 
+// ../packages/host/main/sources/failure.ts
+function inTheWay(file) {
+  for (let at2 = file; ; at2 = import_node_path27.default.dirname(at2)) {
+    const there = import_node_fs25.default.statSync(at2, { throwIfNoEntry: false });
+    if (there) return there.isDirectory() ? void 0 : at2;
+    if (at2 === import_node_path27.default.dirname(at2)) return void 0;
+  }
+}
+function explain(error) {
+  const text7 = error instanceof Error ? error.message : String(error);
+  const { code = "", path: file } = Object(error);
+  if (code === "ENOSPC") return { error: "The disk is full.", detail: text7 };
+  if (!file) return { error: text7 };
+  const wall = ["EEXIST", "ENOTDIR", "ENOENT"].includes(code) ? blocking(file) : void 0;
+  if (wall) return { error: `${short(wall)} is a file, a folder is needed.`, detail: text7 };
+  const reason2 = REASONS[code]?.(short(file));
+  return reason2 ? { error: reason2, detail: text7 } : { error: text7 };
+}
+var import_node_fs25, import_node_os5, import_node_path27, short, blocking, REASONS, inWords;
+var init_failure = __esm({
+  "../packages/host/main/sources/failure.ts"() {
+    "use strict";
+    import_node_fs25 = __toESM(require("node:fs"), 1);
+    import_node_os5 = __toESM(require("node:os"), 1);
+    import_node_path27 = __toESM(require("node:path"), 1);
+    short = (file) => {
+      const home = import_node_os5.default.homedir();
+      return file.startsWith(home + import_node_path27.default.sep) ? `~${file.slice(home.length).replaceAll("\\", "/")}` : file;
+    };
+    blocking = (file) => {
+      try {
+        return inTheWay(file);
+      } catch {
+        return import_node_path27.default.dirname(file) === file ? void 0 : blocking(import_node_path27.default.dirname(file));
+      }
+    };
+    REASONS = {
+      ENOENT: (file) => `${file} is no longer there.`,
+      EACCES: (file) => `Bridge has no access to ${file}.`,
+      EPERM: (file) => `Bridge has no access to ${file}.`,
+      EROFS: (file) => `${file} is on a disk that takes no changes.`,
+      EBUSY: (file) => `${file} is in use by another program.`,
+      EISDIR: (file) => `${file} is a folder, a file is needed.`
+    };
+    inWords = (error) => {
+      const { error: reason2, detail } = explain(error);
+      return new Error(detail ? `${reason2} ${detail}` : reason2, { cause: error });
+    };
+  }
+});
+
 // ../packages/host/main/sources/found.ts
-var isObject, objectOf, put, field;
+function failures2() {
+  const unreadable = [];
+  const failed2 = (file, error) => {
+    unreadable.push({ file, error: explain(error).error });
+  };
+  return {
+    unreadable,
+    failed: failed2,
+    read(file, how) {
+      try {
+        return how(file);
+      } catch (error) {
+        failed2(file, error);
+        return {};
+      }
+    }
+  };
+}
+var held, isObject, objectOf, put, field;
 var init_found = __esm({
   "../packages/host/main/sources/found.ts"() {
     "use strict";
+    init_folders();
+    init_failure();
+    held = (read, folder, failed2) => presentOr(read, []).catch((error) => {
+      failed2(folder, error);
+      return [];
+    });
     isObject = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
     objectOf = (value2) => isObject(value2) ? value2 : {};
     put = (target, name, value2) => {
@@ -6686,7 +6761,7 @@ var init_options = __esm({
 // ../packages/host/main/utils/working-directory.ts
 function isDirectory(candidate) {
   try {
-    return import_node_fs25.default.statSync(candidate).isDirectory();
+    return import_node_fs26.default.statSync(candidate).isDirectory();
   } catch {
     return false;
   }
@@ -6695,19 +6770,19 @@ function resolveWorkingDirectory(...candidates) {
   for (const candidate of candidates) {
     if (typeof candidate === "string" && candidate.trim() && isDirectory(candidate)) return candidate;
   }
-  return import_node_os5.default.homedir();
+  return import_node_os6.default.homedir();
 }
 function resolveToolPath(target, workingDirectory) {
-  if (import_node_path28.default.isAbsolute(target)) return target;
-  return import_node_path28.default.resolve(resolveWorkingDirectory(workingDirectory), target);
+  if (import_node_path29.default.isAbsolute(target)) return target;
+  return import_node_path29.default.resolve(resolveWorkingDirectory(workingDirectory), target);
 }
-var import_node_fs25, import_node_os5, import_node_path28;
+var import_node_fs26, import_node_os6, import_node_path29;
 var init_working_directory = __esm({
   "../packages/host/main/utils/working-directory.ts"() {
     "use strict";
-    import_node_fs25 = __toESM(require("node:fs"), 1);
-    import_node_os5 = __toESM(require("node:os"), 1);
-    import_node_path28 = __toESM(require("node:path"), 1);
+    import_node_fs26 = __toESM(require("node:fs"), 1);
+    import_node_os6 = __toESM(require("node:os"), 1);
+    import_node_path29 = __toESM(require("node:path"), 1);
   }
 });
 
@@ -6922,7 +6997,7 @@ function localizeHookPayload(payload, cacheDir = process.env.KAMIN_CACHE_DIR) {
   for (const key2 of ["transcript_path", "agent_transcript_path"]) {
     const remotePath = localized[key2];
     if (typeof remotePath === "string" && remotePath.length > 0) {
-      localized[key2] = import_node_path29.default.join(cacheDir, "transcripts", portableBasename(remotePath));
+      localized[key2] = import_node_path30.default.join(cacheDir, "transcripts", portableBasename(remotePath));
     }
   }
   return localized;
@@ -6976,7 +7051,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
   if (shell2?.kind === "powershell") command = powerShellEnvPlaceholders(command);
   if (req.pluginId) {
     const pluginRoot = execution.verifiedPluginRoot ?? installedPluginPaths().get(req.pluginId);
-    if (!pluginRoot || !import_node_fs26.default.existsSync(pluginRoot)) {
+    if (!pluginRoot || !import_node_fs27.default.existsSync(pluginRoot)) {
       return {
         stdout: "",
         stderr: `Plugin ${req.pluginId} is not installed on the client host`,
@@ -6988,7 +7063,7 @@ async function executeHook(req, fallbackCwd, execution = {}) {
     const options = loadPluginOptions(req.pluginId);
     const dataDir = pluginDataDir(req.pluginId);
     try {
-      import_node_fs26.default.mkdirSync(dataDir, { recursive: true });
+      import_node_fs27.default.mkdirSync(dataDir, { recursive: true });
     } catch {
     }
     if (!execForm && /\$\{user_config\.[^}]+\}/.test(command)) {
@@ -7009,12 +7084,12 @@ async function executeHook(req, fallbackCwd, execution = {}) {
     }
     pluginEnv.CLAUDE_PLUGIN_ROOT = shell2 ? shellPluginEnvValue(pluginRoot, shell2) : pluginRoot;
     pluginEnv.CLAUDE_PLUGIN_DATA = shell2 ? shellPluginEnvValue(dataDir, shell2) : dataDir;
-    if (req.engine === "codex" || !import_node_fs26.default.existsSync(import_node_path29.default.join(pluginRoot, ".claude-plugin", "plugin.json"))) {
+    if (req.engine === "codex" || !import_node_fs27.default.existsSync(import_node_path30.default.join(pluginRoot, ".claude-plugin", "plugin.json"))) {
       pluginEnv.PLUGIN_ROOT = pluginEnv.CLAUDE_PLUGIN_ROOT;
       pluginEnv.PLUGIN_DATA = pluginEnv.CLAUDE_PLUGIN_DATA;
     }
-    const pluginBin = import_node_path29.default.join(pluginRoot, "bin");
-    if (import_node_fs26.default.existsSync(pluginBin)) pluginEnv.PATH = `${pluginBin}${import_node_path29.default.delimiter}${process.env.PATH ?? ""}`;
+    const pluginBin = import_node_path30.default.join(pluginRoot, "bin");
+    if (import_node_fs27.default.existsSync(pluginBin)) pluginEnv.PATH = `${pluginBin}${import_node_path30.default.delimiter}${process.env.PATH ?? ""}`;
   }
   pluginEnv.CLAUDE_PROJECT_DIR = shell2 ? shellPluginEnvValue(cwd, shell2) : cwd;
   const hookEnv = { ...process.env, ...req.env ?? {}, ...pluginEnv, CLAUDE_BRIDGE_HOOK: "1" };
@@ -7067,13 +7142,13 @@ async function executeHook(req, fallbackCwd, execution = {}) {
   }
   return collectHookResult(proc, payload, start, timeoutMs);
 }
-var import_node_child_process5, import_node_fs26, import_node_path29, DEFAULT_TIMEOUT_MS;
+var import_node_child_process5, import_node_fs27, import_node_path30, DEFAULT_TIMEOUT_MS;
 var init_executor = __esm({
   "../packages/host/main/hooks/executor.ts"() {
     "use strict";
     import_node_child_process5 = require("node:child_process");
-    import_node_fs26 = __toESM(require("node:fs"), 1);
-    import_node_path29 = __toESM(require("node:path"), 1);
+    import_node_fs27 = __toESM(require("node:fs"), 1);
+    import_node_path30 = __toESM(require("node:path"), 1);
     init_enabled();
     init_options();
     init_plugin_id();
@@ -9569,7 +9644,7 @@ function githubExecutable(zip) {
     if (zip.readUInt32LE(offset) !== 33639248) break;
     const nameSize = zip.readUInt16LE(offset + 28);
     const name = zip.toString("utf8", offset + 46, offset + 46 + nameSize);
-    if (import_node_path31.default.posix.basename(name) === executable) {
+    if (import_node_path32.default.posix.basename(name) === executable) {
       const local = zip.readUInt32LE(offset + 42);
       const method = zip.readUInt16LE(offset + 10);
       if (zip.readUInt32LE(local) !== 67324752 || method !== 8 && method !== 0) break;
@@ -9590,8 +9665,8 @@ async function install(proxy, mirror) {
   const image = githubExecutable(await downloadGithubArchive(arch, proxy, mirror));
   const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
   await import_promises12.default.mkdir(directory, { recursive: true });
-  const target = import_node_path31.default.join(directory, executable);
-  const temp = import_node_path31.default.join(directory, (0, import_node_crypto19.randomUUID)() + ".tmp");
+  const target = import_node_path32.default.join(directory, executable);
+  const temp = import_node_path32.default.join(directory, (0, import_node_crypto19.randomUUID)() + ".tmp");
   await import_promises12.default.writeFile(temp, image, { flag: "wx" });
   try {
     try {
@@ -9618,13 +9693,13 @@ function installGitHubMcp(env4, mirror = null) {
   pending5 = { proxy, mirror, result };
   return result;
 }
-var import_node_crypto19, import_promises12, import_node_path31, import_node_zlib, executable, pending5;
+var import_node_crypto19, import_promises12, import_node_path32, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
   "../packages/host/main/mcp/github-preset.ts"() {
     "use strict";
     import_node_crypto19 = require("node:crypto");
     import_promises12 = __toESM(require("node:fs/promises"), 1);
-    import_node_path31 = __toESM(require("node:path"), 1);
+    import_node_path32 = __toESM(require("node:path"), 1);
     import_node_zlib = require("node:zlib");
     init_bridge_state();
     init_github_release();
@@ -53925,15 +54000,15 @@ var SubmissionDesk = class {
   }
   /** Return every held message with `warning` (Escape, closed tab). */
   returnHeld(warning) {
-    for (const held of this.outbox.take()) this.refuse(held.id, held.text, warning, held.original);
+    for (const held2 of this.outbox.take()) this.refuse(held2.id, held2.text, warning, held2.original);
   }
   /** The session is back: send what waited, in order, into `conversationId` only. */
   flush(conversationId) {
-    for (const held of this.outbox.take()) {
-      if (conversationId !== null && conversationId === held.conversationId) {
-        this.host.resubmit(held.text, held.id, held.original);
-        if (held.action) this.action(held.id, held.action);
-      } else this.refuse(held.id, held.text, CHANGED_WARNING, held.original);
+    for (const held2 of this.outbox.take()) {
+      if (conversationId !== null && conversationId === held2.conversationId) {
+        this.host.resubmit(held2.text, held2.id, held2.original);
+        if (held2.action) this.action(held2.id, held2.action);
+      } else this.refuse(held2.id, held2.text, CHANGED_WARNING, held2.original);
     }
   }
   /** A socket was confirmed: re-send what an earlier socket may have lost (same
@@ -53947,8 +54022,8 @@ var SubmissionDesk = class {
   action(id, action, connected = this.host.ready(), dialogEpoch) {
     if (this.outbox.has(id)) {
       if (action === "steer") this.outbox.steer(id);
-      const held = action === "cancel" ? this.outbox.cancel(id) : void 0;
-      if (held) this.host.emit({ id, text: held.text, state: "cancelled", cancelable: false });
+      const held2 = action === "cancel" ? this.outbox.cancel(id) : void 0;
+      if (held2) this.host.emit({ id, text: held2.text, state: "cancelled", cancelable: false });
       return;
     }
     if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text7, sid, original) => this.host.resubmit(text7, sid, original)))
@@ -54094,9 +54169,9 @@ var ConversationIdentity = class {
   }
   /** The session did not establish `failures` times in a row. True when the
    *  host should offer the choice now. */
-  establishTimedOut(failures3) {
-    this.log("establish-timeout", { count: failures3 });
-    return !!this.id && failures3 >= MAX_RESUME_FAILURES_BEFORE_FRESH;
+  establishTimedOut(failures4) {
+    this.log("establish-timeout", { count: failures4 });
+    return !!this.id && failures4 >= MAX_RESUME_FAILURES_BEFORE_FRESH;
   }
   /** True the first time in a resume episode: show the choice once. */
   offer(reason2) {
@@ -54110,9 +54185,9 @@ var ConversationIdentity = class {
     const { revision: revision3, sessionId } = stamp;
     if (revision3 !== void 0) {
       if (!sessionId || sessionId !== current2 || !Number.isSafeInteger(revision3) || revision3 < 1) return { kind: "stale" };
-      const held = this.announced?.sessionId === sessionId ? this.announced.revision : 0;
-      if (revision3 < held) return { kind: "stale" };
-      if (revision3 === held) return id === this.id ? { kind: "repeated", id, ack: { sessionId, revision: revision3 } } : { kind: "stale" };
+      const held2 = this.announced?.sessionId === sessionId ? this.announced.revision : 0;
+      if (revision3 < held2) return { kind: "stale" };
+      if (revision3 === held2) return id === this.id ? { kind: "repeated", id, ack: { sessionId, revision: revision3 } } : { kind: "stale" };
     }
     if (this.holding) {
       this.holding.pendingId = id;
@@ -54307,8 +54382,8 @@ var CoreBase = class {
         this.automatic = true;
       },
       // Failures while RESUMING keep the stored id and only offer a fresh conversation.
-      establishTimedOut: (failures3) => {
-        if (this.identity.establishTimedOut(failures3)) this.offer("establish");
+      establishTimedOut: (failures4) => {
+        if (this.identity.establishTimedOut(failures4)) this.offer("establish");
       },
       tick: () => host.tick?.()
     };
@@ -54343,7 +54418,7 @@ var SessionProtocol = class extends CoreBase {
       sessionId: this.host.sessionId(),
       held: !!this.identity.hold,
       ...bound2 ? { bound: bound2 } : {},
-      holdsHistory: (held) => this.holdsHistory(held)
+      holdsHistory: (held2) => this.holdsHistory(held2)
     })) return false;
     this.noteEngine(frame);
     if (frame.type === "session:restarted") {
@@ -54366,9 +54441,9 @@ var SessionProtocol = class extends CoreBase {
     const revision3 = frame.revision;
     if (typeof frame.sessionId !== "string" || !Number.isSafeInteger(revision3) || revision3 < 1) return true;
     const current2 = this.identity.stamp;
-    const held = this.host.sessionId();
-    if (frame.sessionId !== held || !current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
-      this.deferred = this.deferred.filter((f) => f.sessionId === frame.sessionId || f.sessionId === held);
+    const held2 = this.host.sessionId();
+    if (frame.sessionId !== held2 || !current2 || current2.sessionId !== frame.sessionId || revision3 > current2.revision) {
+      this.deferred = this.deferred.filter((f) => f.sessionId === frame.sessionId || f.sessionId === held2);
       this.deferred.push(frame);
       if (this.deferred.length > DEFERRED_LIMIT) this.deferred.shift();
       return true;
@@ -54377,8 +54452,8 @@ var SessionProtocol = class extends CoreBase {
   }
   /** After an identity announcement: the history that waited for it, in order. */
   releaseHistory(dispatch) {
-    const held = this.host.sessionId();
-    const ours = (frame) => frame.sessionId === held;
+    const held2 = this.host.sessionId();
+    const ours = (frame) => frame.sessionId === held2;
     const deferred = this.deferred.filter(ours);
     this.deferred = this.deferred.filter((frame) => !ours(frame));
     for (const frame of deferred) dispatch(frame);
@@ -55171,8 +55246,8 @@ var TabMcpCalls = class {
    *  session. An open question of any other call cannot be answered any more
    *  (the server timed it out or ended it while the socket was away): it closes
    *  with the connection's reason. Task-owned calls reconcile through their journal. */
-  reconcile(held) {
-    const open = new Set(held);
+  reconcile(held2) {
+    const open = new Set(held2);
     for (const [id, resolve2] of [...this.permissions]) {
       const call = this.calls.get(id);
       if (!open.has(id) && !call?.taskOwner) resolve2("disconnected");
@@ -57074,49 +57149,49 @@ var SubagentCache = class {
       this.records -= existing.slot.entries.length;
       this.bytes -= existing.bytes;
     }
-    const held = this.slots.get(key2) ?? { slot: { agentName: agentName2, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
-    const rows2 = held.slot.entries;
+    const held2 = this.slots.get(key2) ?? { slot: { agentName: agentName2, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
+    const rows2 = held2.slot.entries;
     const before = rows2.length;
     const floor = agentReplayFloor(rows2, limit);
     let last = rows2[before - 1];
     let unordered = false;
-    const previous = held.bytes;
+    const previous = held2.bytes;
     const total2 = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
     const budget = Math.min(total2, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
-    const added = held.index.appendNew(rows2, entries3, Infinity, (row) => {
+    const added = held2.index.appendNew(rows2, entries3, Infinity, (row) => {
       if (typeof row?._pos === "number" && row._pos < floor) return false;
       const size = byteLength(JSON.stringify(row) ?? "");
       if (size > budget) return false;
       if (compareAgentRows(last, row) > 0) unordered = true;
       last = row;
-      held.sizes.push(size);
-      held.bytes += size;
+      held2.sizes.push(size);
+      held2.bytes += size;
       return true;
     });
     if (!added.length) return;
     let lastNew = rows2.length - 1;
     if (unordered) {
-      const ordered2 = rows2.map((row, i) => ({ row, size: held.sizes[i], fresh: i >= before }));
+      const ordered2 = rows2.map((row, i) => ({ row, size: held2.sizes[i], fresh: i >= before }));
       ordered2.sort((a, b) => compareAgentRows(a.row, b.row));
       for (let i = 0; i < ordered2.length; i++) {
         if (ordered2[i].fresh) lastNew = i;
         rows2[i] = ordered2[i].row;
-        held.sizes[i] = ordered2[i].size;
+        held2.sizes[i] = ordered2[i].size;
       }
     }
     let drop = 0;
-    while (held.bytes > budget || held.sizes.length - drop > limit) {
-      held.bytes -= held.sizes[drop++];
+    while (held2.bytes > budget || held2.sizes.length - drop > limit) {
+      held2.bytes -= held2.sizes[drop++];
     }
     if (drop) {
-      held.sizes.splice(0, drop);
-      held.index.dropPrefix(held.slot.entries, drop);
+      held2.sizes.splice(0, drop);
+      held2.index.dropPrefix(held2.slot.entries, drop);
     }
     if (lastNew < drop) return;
     this.slots.delete(key2);
-    this.slots.set(key2, held);
-    this.bytes += held.bytes - previous;
-    this.records += held.slot.entries.length - before;
+    this.slots.set(key2, held2);
+    this.bytes += held2.bytes - previous;
+    this.records += held2.slot.entries.length - before;
     for (const [oldest, { slot, bytes }] of this.slots) {
       if (this.slots.size <= this.limits.maxSlots && this.records <= this.limits.maxRecords && this.bytes <= total2) break;
       if (oldest === key2) break;
@@ -57810,8 +57885,8 @@ var TRANSCRIPT_ROWS = 2e4;
 var TRANSCRIPT_ROWS_SLACK = 1e3;
 function trimJsonlCache(cached3, rows2 = cached3.length - TRANSCRIPT_ROWS < TRANSCRIPT_ROWS_SLACK ? Infinity : TRANSCRIPT_ROWS, bytes = Infinity, sizeOf2 = () => 0) {
   const dropped = /* @__PURE__ */ new Set();
-  let held = bytes === Infinity ? 0 : cached3.reduce((sum, row) => sum + sizeOf2(row), 0);
-  const over = () => cached3.length - dropped.size > rows2 || held > bytes;
+  let held2 = bytes === Infinity ? 0 : cached3.reduce((sum, row) => sum + sizeOf2(row), 0);
+  const over = () => cached3.length - dropped.size > rows2 || held2 > bytes;
   if (!over()) return dropped;
   const order = cacheReorderIfNeeded(cached3);
   const at2 = (i) => cached3[order?.[i] ?? i];
@@ -57824,7 +57899,7 @@ function trimJsonlCache(cached3, rows2 = cached3.length - TRANSCRIPT_ROWS < TRAN
       const row = at2(i);
       if (dropped.has(row) || !chatToo && isChatStoredEntry(row)) continue;
       dropped.add(row);
-      held -= sizeOf2(row);
+      held2 -= sizeOf2(row);
     }
   }
   let kept2 = 0;
@@ -63151,7 +63226,7 @@ init_publication_budget();
 init_sync_namespace();
 
 // ../packages/host/main/sync/home-sync.ts
-var import_node_path27 = __toESM(require("node:path"), 1);
+var import_node_path28 = __toESM(require("node:path"), 1);
 init_settings_file();
 var HOME_SYNC_CATEGORIES = [
   { id: "agents", label: "Agents" },
@@ -63164,7 +63239,7 @@ var HOME_SYNC_CATEGORIES = [
 ];
 function fileHomeSyncStore(storageDir) {
   const file = new SettingsFile(
-    import_node_path27.default.join(storageDir, "home-sync.json"),
+    import_node_path28.default.join(storageDir, "home-sync.json"),
     "Nothing is uploaded until you choose again in Customize \u2192 Synced data."
   );
   const read = () => {
@@ -65009,8 +65084,8 @@ init_url_auth();
 init_known_store();
 
 // ../packages/host/main/marketplace/marketplace-name.ts
-var import_node_fs27 = __toESM(require("node:fs"), 1);
-var import_node_path30 = __toESM(require("node:path"), 1);
+var import_node_fs28 = __toESM(require("node:fs"), 1);
+var import_node_path31 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_marketplace_file();
 init_validators();
@@ -65026,8 +65101,8 @@ function refuseMarketplaceName(name) {
   if (Object.hasOwn(knownMarketplaces(), name)) ask("MARKETPLACE_EXISTS", `There is already a marketplace "${name}".`);
 }
 function newMarketplaceFolder(name) {
-  const folder = import_node_path30.default.join(bridgeHome().marketplaces, name);
-  if (import_node_fs27.default.lstatSync(folder, { throwIfNoEntry: false })) ask("MARKETPLACE_EXISTS", `A folder for a marketplace "${name}" already exists.`);
+  const folder = import_node_path31.default.join(bridgeHome().marketplaces, name);
+  if (import_node_fs28.default.lstatSync(folder, { throwIfNoEntry: false })) ask("MARKETPLACE_EXISTS", `A folder for a marketplace "${name}" already exists.`);
   return folder;
 }
 function ownMarketplaceName(files3, address2) {
@@ -65533,51 +65608,7 @@ function registerMcpIPC(ctx) {
 // ../packages/host/main/ipc/sources.ts
 init_host_compat();
 init_page_events();
-
-// ../packages/host/main/sources/failure.ts
-var import_node_fs28 = __toESM(require("node:fs"), 1);
-var import_node_os6 = __toESM(require("node:os"), 1);
-var import_node_path32 = __toESM(require("node:path"), 1);
-var short = (file) => {
-  const home = import_node_os6.default.homedir();
-  return file.startsWith(home + import_node_path32.default.sep) ? `~${file.slice(home.length).replaceAll("\\", "/")}` : file;
-};
-function inTheWay(file) {
-  for (let at2 = file; ; at2 = import_node_path32.default.dirname(at2)) {
-    const there = import_node_fs28.default.statSync(at2, { throwIfNoEntry: false });
-    if (there) return there.isDirectory() ? void 0 : at2;
-    if (at2 === import_node_path32.default.dirname(at2)) return void 0;
-  }
-}
-var blocking = (file) => {
-  try {
-    return inTheWay(file);
-  } catch {
-    return import_node_path32.default.dirname(file) === file ? void 0 : blocking(import_node_path32.default.dirname(file));
-  }
-};
-var REASONS = {
-  ENOENT: (file) => `${file} is no longer there.`,
-  EACCES: (file) => `Bridge has no access to ${file}.`,
-  EPERM: (file) => `Bridge has no access to ${file}.`,
-  EROFS: (file) => `${file} is on a disk that takes no changes.`,
-  EBUSY: (file) => `${file} is in use by another program.`,
-  EISDIR: (file) => `${file} is a folder, a file is needed.`
-};
-var inWords = (error) => {
-  const { error: reason2, detail } = explain(error);
-  return new Error(detail ? `${reason2} ${detail}` : reason2, { cause: error });
-};
-function explain(error) {
-  const text7 = error instanceof Error ? error.message : String(error);
-  const { code = "", path: file } = Object(error);
-  if (code === "ENOSPC") return { error: "The disk is full.", detail: text7 };
-  if (!file) return { error: text7 };
-  const wall = ["EEXIST", "ENOTDIR", "ENOENT"].includes(code) ? blocking(file) : void 0;
-  if (wall) return { error: `${short(wall)} is a file, a folder is needed.`, detail: text7 };
-  const reason2 = REASONS[code]?.(short(file));
-  return reason2 ? { error: reason2, detail: text7 } : { error: text7 };
-}
+init_failure();
 
 // ../packages/host/main/sources/offer.ts
 init_ledger();
@@ -65596,6 +65627,7 @@ init_json_settings();
 var import_node_fs30 = __toESM(require("node:fs"), 1);
 var import_node_path34 = __toESM(require("node:path"), 1);
 var import_yaml3 = __toESM(require_dist(), 1);
+init_folders();
 init_frontmatter();
 init_json_settings();
 
@@ -66108,8 +66140,8 @@ ${(textOf2(role.developer_instructions) ?? description ?? "").trim()}
     notes: lost.length ? [`Comes without ${lost.join(", ")}: these are settings of Codex`] : []
   };
 }
-async function roleFiles(folder) {
-  const entries3 = await import_node_fs29.default.promises.readdir(folder, { withFileTypes: true, recursive: true }).catch(() => []);
+async function roleFiles(folder, failed2) {
+  const entries3 = await held(import_node_fs29.default.promises.readdir(folder, { withFileTypes: true, recursive: true }), folder, failed2);
   return entries3.filter((entry) => entry.isFile() && entry.name.endsWith(".toml")).map((entry) => import_node_path33.default.join(entry.parentPath, entry.name)).sort();
 }
 
@@ -66219,7 +66251,7 @@ function serversOf(folder, home = folder) {
   return { servers, settings: settings3 };
 }
 var asksForSettings = (folder) => Object.keys(serversOf(folder).settings).length > 0;
-var markdownIn = async (folder) => (await import_node_fs30.default.promises.readdir(folder, { withFileTypes: true, recursive: true }).catch(() => [])).filter((entry) => entry.isFile() && /\.md$/i.test(entry.name)).map((entry) => import_node_path34.default.join(entry.parentPath, entry.name)).sort();
+var markdownIn = async (folder) => (await presentOr(import_node_fs30.default.promises.readdir(folder, { withFileTypes: true, recursive: true }), [])).filter((entry) => entry.isFile() && /\.md$/i.test(entry.name)).map((entry) => import_node_path34.default.join(entry.parentPath, entry.name)).sort();
 async function declarations(folder) {
   const read = async (kind, how) => Promise.all((await markdownIn(import_node_path34.default.join(folder, kind))).map(async (file) => [file, how(await import_node_fs30.default.promises.readFile(file, "utf8"), file)]));
   return [...await read("agents", (text7, file) => agentFrom(text7, agentName(file))), ...await read("rules", ruleFrom)];
@@ -66611,6 +66643,7 @@ init_bridge_home();
 init_folders();
 init_frontmatter();
 init_component_resources();
+init_found();
 
 // ../packages/host/main/sources/tree.ts
 var import_node_fs31 = __toESM(require("node:fs"), 1);
@@ -66728,8 +66761,8 @@ async function describe(files3) {
   }
   return void 0;
 }
-async function entries2(kind, folder, own) {
-  const names2 = await presentOr(import_node_fs32.default.promises.readdir(folder), []);
+async function entries2(kind, folder, own, failed2) {
+  const names2 = await held(import_node_fs32.default.promises.readdir(folder), folder, failed2);
   const places2 = await Promise.all(names2.map(async (name) => {
     const from = import_node_path37.default.join(folder, name);
     const stat2 = await import_node_fs32.default.promises.stat(from).catch(() => null);
@@ -66740,7 +66773,7 @@ async function entries2(kind, folder, own) {
   }));
   return places2.flat();
 }
-var pages = async (kind, folder, own) => (await commandFiles(folder)).map(({ path: from }) => {
+var pages = async (kind, folder, own, failed2) => (await held(commandFiles(folder), folder, failed2)).map(({ path: from }) => {
   const id = import_node_path37.default.relative(folder, from).split(import_node_path37.default.sep).join("/");
   return { kind, id, from, to: import_node_path37.default.join(own, id), about: [from] };
 });
@@ -66760,7 +66793,7 @@ function written({ mark, paths: paths2 }, { text: text7, to, ...about }) {
     }
   };
 }
-async function findFiles(context3, places2, unreadable) {
+async function findFiles(context3, places2, failed2) {
   const found = [];
   for (const { kind, id, from, to, about, off } of places2) {
     try {
@@ -66780,7 +66813,7 @@ async function findFiles(context3, places2, unreadable) {
         }
       });
     } catch (error) {
-      unreadable(from, error);
+      failed2(from, error);
     }
   }
   return found;
@@ -66866,11 +66899,10 @@ function bringValues(id, { settings: settings3, credentials }) {
   if (typeof on === "boolean" && field(objectOf(own.enabledPlugins), id) === void 0) add(own, "enabledPlugins", on);
   writeOwn("settings", own);
 }
-async function onePlugin({ mark }, files3, id, rows2) {
+async function onePlugin({ mark }, files3, id, rows2, own) {
   const { name, marketplace } = splitPluginId(id);
-  const own = rowsOf(readOwn("installedPlugins"), id);
   const { installPath: from } = rows2[0];
-  const manifest = files3.form ? files3.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from).catch(() => null));
+  const manifest = files3.form ? files3.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from));
   const wanted = [
     ...isObject(field(files3.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : [],
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files3.installed, one.id).length).map((one) => `plugin/${one.id}`)
@@ -66905,12 +66937,18 @@ async function onePlugin({ mark }, files3, id, rows2) {
     }
   };
 }
-async function findPlugins(context3, files3) {
+async function findPlugins(context3, files3, failed2) {
   const ids = (files3.installed.version ?? 2) === 2 ? Object.keys(objectOf(files3.installed.plugins)) : [];
+  const own = readOwn("installedPlugins");
   const plugins = [];
   for (const id of ids) {
     const rows2 = rowsOf(files3.installed, id);
-    if (rows2.length) plugins.push(await onePlugin(context3, files3, id, rows2));
+    if (!rows2.length) continue;
+    try {
+      plugins.push(await onePlugin(context3, files3, id, rows2, rowsOf(own, id)));
+    } catch (error) {
+      failed2(rows2[0].installPath, error);
+    }
   }
   return [...findMarketplaces(context3, files3), ...plugins];
 }
@@ -66957,14 +66995,14 @@ async function declarations2(context3, failed2) {
       failed2(file, error);
     }
   };
-  for (const { about } of await entries2("agent", theirs.agents, own.agents)) {
+  for (const { about } of await entries2("agent", theirs.agents, own.agents, failed2)) {
     const file = about.find((one) => import_node_fs34.default.existsSync(one));
     if (file) await add(file, (text7) => {
       const { name = "", ...agent } = agentFrom(text7, agentName(file));
       return written(context3, { kind: "agent", id: name, name, to: import_node_path39.default.join(own.agents, `${name.replace(/[^\p{L}\p{N}._-]+/gu, "-")}.md`), ...agent });
     });
   }
-  for (const { id, from, to } of await pages("rule", theirs.rules, own.rules))
+  for (const { id, from, to } of await pages("rule", theirs.rules, own.rules, failed2))
     await add(from, (text7) => written(context3, { kind: "rule", id, name: id.replace(/\.md$/i, ""), to, ...ruleFrom(text7) }));
   return found;
 }
@@ -66973,15 +67011,15 @@ async function pluginLists(choices, failed2) {
   const { plugins: folder } = antigravityHome();
   const plugins = {};
   const enabledPlugins = {};
-  for (const entry of await import_node_fs34.default.promises.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+  for (const entry of await held(import_node_fs34.default.promises.readdir(folder, { withFileTypes: true }), folder, failed2)) {
     const installPath = import_node_path39.default.join(folder, entry.name);
-    if (!import_node_fs34.default.statSync(installPath, { throwIfNoEntry: false })?.isDirectory()) continue;
     try {
+      if (!import_node_fs34.default.statSync(installPath, { throwIfNoEntry: false })?.isDirectory()) continue;
       const { version: version2 } = pluginManifest(installPath);
       const id = `${entry.name}@${MARKETPLACE}`;
-      put(plugins, id, [{ scope: "user", installPath, ...version2 ? { version: version2 } : {} }]);
       const chosen = objectOf(field(choices, entry.name)).enabled;
       put(enabledPlugins, id, typeof chosen === "boolean" ? chosen : !asksForSettings(installPath));
+      put(plugins, id, [{ scope: "user", installPath, ...version2 ? { version: version2 } : {} }]);
     } catch (error) {
       failed2(installPath, error);
     }
@@ -66999,24 +67037,13 @@ function whatStays(settings3) {
 }
 async function findInAntigravity(context3) {
   const home = antigravityHome();
-  const unreadable = [];
-  const failed2 = (file, error) => {
-    unreadable.push({ file, error: error instanceof Error ? error.message : String(error) });
-  };
-  const read = (file) => {
-    try {
-      return readJsonObject(file);
-    } catch (error) {
-      failed2(file, error);
-      return {};
-    }
-  };
-  const stays = whatStays(read(home.settings));
+  const { unreadable, failed: failed2, read } = failures2();
+  const stays = whatStays(read(home.settings, readJsonObject));
   const mcpServers = {};
   const mcpOAuth = {};
   const notes = /* @__PURE__ */ new Map();
   for (const file of [...home.connectors].reverse()) {
-    for (const [name, server] of Object.entries(objectOf(read(file).mcpServers))) {
+    for (const [name, server] of Object.entries(objectOf(read(file, readJsonObject).mcpServers))) {
       if (!isObject(server)) continue;
       const connector = connectorFrom(name, server);
       put(mcpServers, name, connector.entry);
@@ -67024,12 +67051,12 @@ async function findInAntigravity(context3) {
       notes.set(name, connector.notes);
     }
   }
-  const { installed: installed3, enabledPlugins } = await pluginLists(objectOf(read(home.choices).plugins), failed2);
+  const { installed: installed3, enabledPlugins } = await pluginLists(objectOf(read(home.choices, readJsonObject).plugins), failed2);
   if (Object.keys(enabledPlugins).length) stays.push("what the plugins saved for themselves");
   const own = bridgeHome();
   const files3 = [
-    ...await fromFolders(home.skills, (folder) => entries2("skill", folder, own.skills), stays),
-    ...await fromFolders(home.workflows, (folder) => pages("command", folder, own.commands), stays),
+    ...await fromFolders(home.skills, (folder) => entries2("skill", folder, own.skills, failed2), stays),
+    ...await fromFolders(home.workflows, (folder) => pages("command", folder, own.commands, failed2), stays),
     ...instructions()
   ];
   return {
@@ -67041,7 +67068,7 @@ async function findInAntigravity(context3) {
         marketplaces: {},
         installed: installed3,
         form: { manifest: pluginManifest, notes: pluginNotes, change: intoClaudeForm }
-      }),
+      }, failed2),
       ...await findFiles(context3, files3, failed2),
       ...await declarations2(context3, failed2),
       ...findConnectors(context3, { settings: {}, connectors: { mcpServers }, credentials: { mcpOAuth }, notes })
@@ -67192,15 +67219,15 @@ var findSettings = (context3, theirs) => [
 
 // ../packages/host/main/sources/claude.ts
 var claudeFolders = () => [{ root: claudeHome().root, kinds: { skills: "skill", commands: "command", agents: "agent", rules: "rule", plugins: "plugin" } }];
-async function places() {
+async function places(failed2) {
   const theirs = claudeHome();
   const own = bridgeHome();
   const instructions3 = ["CLAUDE.md", "AGENTS.md"].find((name) => import_node_fs35.default.existsSync(import_node_path40.default.join(theirs.root, name)));
   return [
-    ...await entries2("skill", theirs.skills, own.skills),
-    ...await pages("command", theirs.commands, own.commands),
-    ...await entries2("agent", theirs.agents, own.agents),
-    ...await pages("rule", theirs.rules, own.rules),
+    ...await entries2("skill", theirs.skills, own.skills, failed2),
+    ...await pages("command", theirs.commands, own.commands, failed2),
+    ...await entries2("agent", theirs.agents, own.agents, failed2),
+    ...await pages("rule", theirs.rules, own.rules, failed2),
     ...instructions3 ? [instructionsAt(import_node_path40.default.join(theirs.root, instructions3))] : []
   ];
 }
@@ -67217,28 +67244,15 @@ function marketplacesOf(home, installed3, failed2) {
 }
 async function findInClaude(context3) {
   const home = claudeHome();
-  const unreadable = [];
-  const failed2 = (file, error) => {
-    unreadable.push({ file, error: error instanceof Error ? error.message : String(error) });
-  };
-  const read = (file) => {
-    try {
-      return readJsonObject(file);
-    } catch (error) {
-      failed2(file, error);
-      return {};
-    }
-  };
+  const { unreadable, failed: failed2, read: readAs } = failures2();
+  const read = (file) => readAs(file, readJsonObject);
   const settings3 = read(home.settings);
   const [older, connectors, credentials] = [read(import_node_path40.default.join(home.root, ".claude.json")), read(home.connectors), read(home.credentials)];
   const installed3 = read(home.installedPlugins);
   const marketplaces = marketplacesOf(home, installed3, failed2);
   const all2 = { ...connectors, mcpServers: { ...objectOf(connectors.mcpServers), ...objectOf(older.mcpServers) } };
-  const files3 = await places().then((all3) => findFiles(context3, all3, failed2)).catch((error) => {
-    failed2(home.root, error);
-    return [];
-  });
-  const plugins = await findPlugins(context3, { root: home.root, data: home.pluginData, settings: settings3, credentials, marketplaces, installed: installed3 });
+  const files3 = await findFiles(context3, await places(failed2), failed2);
+  const plugins = await findPlugins(context3, { root: home.root, data: home.pluginData, settings: settings3, credentials, marketplaces, installed: installed3 }, failed2);
   return { found: [...plugins, ...files3, ...findSettings(context3, settings3), ...findConnectors(context3, { settings: settings3, connectors: all2, credentials })], unreadable };
 }
 
@@ -67254,13 +67268,13 @@ var codexFolders = () => {
   return [{ root, kinds: { skills: "skill", plugins: "plugin" } }, { root: import_node_path41.default.dirname(skills2[0]), kinds: { skills: "skill" } }];
 };
 var isFolder = (at2) => import_node_fs36.default.statSync(at2, { throwIfNoEntry: false })?.isDirectory() === true;
-var foldersIn = async (folder) => (await import_node_fs36.default.promises.readdir(folder).catch(() => [])).filter((name) => isFolder(import_node_path41.default.join(folder, name)));
-async function skills(config, stays) {
+var foldersIn = async (folder, failed2) => (await held(import_node_fs36.default.promises.readdir(folder), folder, failed2)).filter((name) => isFolder(import_node_path41.default.join(folder, name)));
+async function skills(config, stays, failed2) {
   const choices = objectOf(config.skills).config;
   const off = (Array.isArray(choices) ? choices : []).filter((choice) => isObject(choice) && choice.enabled === false);
   const all2 = /* @__PURE__ */ new Map();
   for (const folder of codexHome().skills) {
-    for (const place of await entries2("skill", folder, bridgeHome().skills)) {
+    for (const place of await entries2("skill", folder, bridgeHome().skills, failed2)) {
       if (place.id.startsWith(".") || !isFolder(place.from)) continue;
       if (all2.has(place.id)) stays.push(`the skill ${place.id} in ${folder}: there is another one with this name`);
       else all2.set(place.id, { ...place, off: off.some((one) => one.name === place.id || typeof one.path === "string" && !import_node_path41.default.relative(place.from, import_node_path41.default.dirname(one.path))) });
@@ -67294,12 +67308,12 @@ async function agents(config, failed2) {
     if (file) declared4.add(file);
     add(name, file, role);
   }
-  for (const file of await roleFiles(home.agents)) if (!declared4.has(file)) add(import_node_path41.default.basename(file, ".toml"), file, {});
+  for (const file of await roleFiles(home.agents, failed2)) if (!declared4.has(file)) add(import_node_path41.default.basename(file, ".toml"), file, {});
   return [...all2.values()];
 }
 var findAgents = (context3, all2) => all2.map((agent) => written(context3, { kind: "agent", id: agent.name, to: import_node_path41.default.join(bridgeHome().agents, `${agent.name.replace(/[^\p{L}\p{N}._-]+/gu, "-")}.md`), ...agent }));
 var byVersion = new Intl.Collator("en", { numeric: true });
-async function pluginLists2(config) {
+async function pluginLists2(config, failed2) {
   const home = codexHome();
   const marketplaces = {};
   for (const [name, entry] of Object.entries(objectOf(config.marketplaces))) {
@@ -67314,10 +67328,10 @@ async function pluginLists2(config) {
   const plugins = {};
   const enabledPlugins = {};
   const { _default: usual, ...choices } = objectOf(config.plugins);
-  for (const marketplace of await foldersIn(home.pluginCache)) {
-    for (const name of await foldersIn(import_node_path41.default.join(home.pluginCache, marketplace))) {
+  for (const marketplace of await foldersIn(home.pluginCache, failed2)) {
+    for (const name of await foldersIn(import_node_path41.default.join(home.pluginCache, marketplace), failed2)) {
       const folder = import_node_path41.default.join(home.pluginCache, marketplace, name);
-      const versions2 = await foldersIn(folder);
+      const versions2 = await foldersIn(folder, failed2);
       const version2 = versions2.includes("local") ? "local" : versions2.sort(byVersion.compare).at(-1);
       if (!version2) continue;
       const installPath = import_node_path41.default.join(folder, version2);
@@ -67343,18 +67357,7 @@ function whatStays2(config) {
 }
 async function findInCodex(context3) {
   const home = codexHome();
-  const unreadable = [];
-  const failed2 = (file, error) => {
-    unreadable.push({ file, error: error instanceof Error ? error.message : String(error) });
-  };
-  const read = (file, how) => {
-    try {
-      return how(file);
-    } catch (error) {
-      failed2(file, error);
-      return {};
-    }
-  };
+  const { unreadable, failed: failed2, read } = failures2();
   const config = read(home.config, readToml);
   const stays = whatStays2(config);
   const { state, ...inConfig } = objectOf(config.hooks);
@@ -67375,11 +67378,11 @@ async function findInCodex(context3) {
     if (connector.registration) put(mcpOAuth, name, connector.registration);
     notes.set(name, connector.notes);
   }
-  const { marketplaces, installed: installed3, enabledPlugins } = await pluginLists2(config);
+  const { marketplaces, installed: installed3, enabledPlugins } = await pluginLists2(config, failed2);
   return {
     found: [
-      ...await findPlugins(context3, { root: home.root, data: home.pluginData, settings: { enabledPlugins }, credentials: {}, marketplaces, installed: installed3 }),
-      ...await findFiles(context3, [...await skills(config, stays), ...instructions2()], failed2),
+      ...await findPlugins(context3, { root: home.root, data: home.pluginData, settings: { enabledPlugins }, credentials: {}, marketplaces, installed: installed3 }, failed2),
+      ...await findFiles(context3, [...await skills(config, stays, failed2), ...instructions2()], failed2),
       ...findAgents(context3, await agents(config, failed2)),
       ...findHooks(context3, { hooks, disableAllHooks }, about),
       ...findConnectors(context3, { settings: {}, connectors: { mcpServers }, credentials: { mcpOAuth }, notes })
@@ -67390,6 +67393,7 @@ async function findInCodex(context3) {
 }
 
 // ../packages/host/main/sources/transfer.ts
+init_failure();
 init_ledger();
 
 // ../packages/host/main/sources/lock.ts
@@ -67429,7 +67433,7 @@ function removeDead(file) {
 async function withSourcesLock(run2) {
   const file = import_node_path42.default.join(bridgeHome().root, "sources.lock");
   const mine = (0, import_node_crypto23.randomUUID)();
-  const held = () => textOf3(file) === mine;
+  const held2 = () => textOf3(file) === mine;
   await import_node_fs37.default.promises.mkdir(import_node_path42.default.dirname(file), { recursive: true });
   const since = Date.now();
   for (; ; ) {
@@ -67444,13 +67448,13 @@ async function withSourcesLock(run2) {
     }
   }
   const beat = setInterval(() => {
-    if (held()) import_node_fs37.default.utimesSync(file, /* @__PURE__ */ new Date(), /* @__PURE__ */ new Date());
+    if (held2()) import_node_fs37.default.utimesSync(file, /* @__PURE__ */ new Date(), /* @__PURE__ */ new Date());
   }, BEAT_MS);
   try {
     return await run2();
   } finally {
     clearInterval(beat);
-    if (held()) import_node_fs37.default.rmSync(file, { force: true });
+    if (held2()) import_node_fs37.default.rmSync(file, { force: true });
   }
 }
 
@@ -72222,14 +72226,14 @@ var RestoredSubmissions = class {
     let refused2 = false;
     this.unsettled.delete(tabId);
     for (const id of ids) {
-      const held = this.journal.submissions.get(tabId, id);
-      if (!held || held.receipt.committed || held.receipt.state !== "uncertain" || known2.has(held.id)) continue;
-      if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
+      const held2 = this.journal.submissions.get(tabId, id);
+      if (!held2 || held2.receipt.committed || held2.receipt.state !== "uncertain" || known2.has(held2.id)) continue;
+      if ((held2.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
       this.journal.publish("session:submission", tabId, endSubmission(
-        { id: held.id, text: held.receipt.text },
-        { end: "returned", warning: NEVER_SENT_WARNING, restore: held.source }
+        { id: held2.id, text: held2.receipt.text },
+        { end: "returned", warning: NEVER_SENT_WARNING, restore: held2.source }
       ));
-      if (!held.receipt.kept) this.journal.submissions.retire(held);
+      if (!held2.receipt.kept) this.journal.submissions.retire(held2);
       refused2 = true;
     }
     if (refused2) this.journal.save();
@@ -72255,8 +72259,8 @@ var RestoredSubmissions = class {
     if (Number.isFinite(earliest)) this.diskFrom.set(tabId, earliest);
     this.receipts.settle(tabId, entries3);
     for (const id of ids) {
-      const held = this.journal.submissions.get(tabId, id);
-      if (held && !held.receipt.committed) this.journal.changed(held);
+      const held2 = this.journal.submissions.get(tabId, id);
+      if (held2 && !held2.receipt.committed) this.journal.changed(held2);
     }
     this.journal.persist();
     this.settleUnconfirmed(tabId);
@@ -72347,14 +72351,14 @@ var SubmissionWindow = class {
   }
   add(tabId, id, receipt, digest2, bytes = 0, draft2, source) {
     const storedBytes = bytes + (source ? Buffer.byteLength(source.text) : 0);
-    const held = { tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft2 ? { draft: draft2 } : {}, ...source ? { source } : {}, open: false };
+    const held2 = { tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft2 ? { draft: draft2 } : {}, ...source ? { source } : {}, open: false };
     let tab = this.tabs.get(tabId);
     if (!tab) this.tabs.set(tabId, tab = /* @__PURE__ */ new Map());
-    tab.set(id, held);
+    tab.set(id, held2);
     this.retainedBytes += storedBytes;
-    this.finishedOrder.add(held);
-    this.update(held, receipt);
-    return held;
+    this.finishedOrder.add(held2);
+    this.update(held2, receipt);
+    return held2;
   }
   needsTranscript(tabId) {
     return this.matching.has(tabId);
@@ -72364,43 +72368,43 @@ var SubmissionWindow = class {
   waitingForRows(tabId) {
     return this.matching.get(tabId);
   }
-  stopMatching(held) {
-    const pending6 = this.matching.get(held.tabId);
-    if (pending6?.delete(held) && !pending6.size) this.matching.delete(held.tabId);
+  stopMatching(held2) {
+    const pending6 = this.matching.get(held2.tabId);
+    if (pending6?.delete(held2) && !pending6.size) this.matching.delete(held2.tabId);
   }
-  update(held, receipt) {
-    held.receipt = receipt;
+  update(held2, receipt) {
+    held2.receipt = receipt;
     if (!receipt.committed && receipt.uuid || unresolvedReceipt(receipt) || receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed) {
-      let pending6 = this.matching.get(held.tabId);
-      if (!pending6) this.matching.set(held.tabId, pending6 = /* @__PURE__ */ new Set());
-      pending6.add(held);
-    } else this.stopMatching(held);
-    const open = !finished2(receipt) || !!(held.digest && receipt.kept);
-    if (open !== held.open) {
-      held.open = open;
+      let pending6 = this.matching.get(held2.tabId);
+      if (!pending6) this.matching.set(held2.tabId, pending6 = /* @__PURE__ */ new Set());
+      pending6.add(held2);
+    } else this.stopMatching(held2);
+    const open = !finished2(receipt) || !!(held2.digest && receipt.kept);
+    if (open !== held2.open) {
+      held2.open = open;
       const sign = open ? 1 : -1;
       this.openCount += sign;
-      this.openBytes += sign * held.storedBytes;
-      this.retainedBytes -= sign * held.storedBytes;
-      if (open) this.finishedOrder.delete(held);
-      else this.finishedOrder.add(held);
+      this.openBytes += sign * held2.storedBytes;
+      this.retainedBytes -= sign * held2.storedBytes;
+      if (open) this.finishedOrder.delete(held2);
+      else this.finishedOrder.add(held2);
     }
     this.evict();
   }
   /** A refused first acceptance leaves nothing behind. */
-  remove(held) {
-    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return;
-    this.detach(held);
+  remove(held2) {
+    if (this.tabs.get(held2.tabId)?.get(held2.id) !== held2) return;
+    this.detach(held2);
   }
   /** A message that is over leaves memory now; its identity stays a
    *  duplicate barrier, as for an evicted one. */
-  retire(held) {
-    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return;
-    this.detach(held);
-    if (held.digest) this.drop(held.tabId, held.id, held.digest);
+  retire(held2) {
+    if (this.tabs.get(held2.tabId)?.get(held2.id) !== held2) return;
+    this.detach(held2);
+    if (held2.digest) this.drop(held2.tabId, held2.id, held2.digest);
   }
   forgetTab(tabId) {
-    for (const held of this.of(tabId)) this.detach(held);
+    for (const held2 of this.of(tabId)) this.detach(held2);
     this.tabs.delete(tabId);
     for (const id of this.dropped.get(tabId)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tabId, id));
     this.dropped.delete(tabId);
@@ -72421,17 +72425,17 @@ var SubmissionWindow = class {
     this.finishedOrder.clear();
     this.openCount = this.openBytes = this.retainedBytes = 0;
   }
-  detach(held) {
-    this.stopMatching(held);
-    const tab = this.tabs.get(held.tabId);
-    tab.delete(held.id);
-    if (!tab.size) this.tabs.delete(held.tabId);
-    if (held.open) {
+  detach(held2) {
+    this.stopMatching(held2);
+    const tab = this.tabs.get(held2.tabId);
+    tab.delete(held2.id);
+    if (!tab.size) this.tabs.delete(held2.tabId);
+    if (held2.open) {
       this.openCount--;
-      this.openBytes -= held.storedBytes;
+      this.openBytes -= held2.storedBytes;
     } else {
-      this.retainedBytes -= held.storedBytes;
-      this.finishedOrder.delete(held);
+      this.retainedBytes -= held2.storedBytes;
+      this.finishedOrder.delete(held2);
     }
   }
   /** Oldest finished receipts leave memory first; their identity stays a
@@ -72494,14 +72498,14 @@ var SubmissionJournal = class {
     return this.storage?.load();
   }
   receipts(tabId) {
-    return this.submissions.of(tabId).map((held) => held.receipt);
+    return this.submissions.of(tabId).map((held2) => held2.receipt);
   }
   /** A receipt changed in place: recount its window place, then tell every view. */
-  changed(held) {
-    consumeCommitted(held.receipt);
-    this.submissions.update(held, held.receipt);
+  changed(held2) {
+    consumeCommitted(held2.receipt);
+    this.submissions.update(held2, held2.receipt);
     this.persist();
-    this.publish("session:submission", held.tabId, held.receipt);
+    this.publish("session:submission", held2.tabId, held2.receipt);
   }
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false) {
@@ -72520,13 +72524,13 @@ var SubmissionJournal = class {
     this.timer = void 0;
     if (!this.storage) return true;
     try {
-      const submissions = [...this.submissions.all()].filter((held) => held.digest !== void 0).map((held) => ({
-        tabId: held.tabId,
-        digest: held.digest,
-        bytes: held.bytes,
-        receipt: held.receipt,
-        ...held.draft ? { draft: held.draft } : {},
-        ...held.source ? { source: held.source } : {}
+      const submissions = [...this.submissions.all()].filter((held2) => held2.digest !== void 0).map((held2) => ({
+        tabId: held2.tabId,
+        digest: held2.digest,
+        bytes: held2.bytes,
+        receipt: held2.receipt,
+        ...held2.draft ? { draft: held2.draft } : {},
+        ...held2.source ? { source: held2.source } : {}
       }));
       this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
     } catch {
@@ -72564,13 +72568,13 @@ var TranscriptReceipts = class {
     if (!submissions.waitingForRows(tabId) || !entries3.length) return;
     const confirmed = confirmedReceiptIds(entries3, this.journal.receipts(tabId), rows2.get(tabId));
     if (!confirmed.size) return;
-    for (const held of submissions.of(tabId)) {
-      const receipt = held.receipt;
+    for (const held2 of submissions.of(tabId)) {
+      const receipt = held2.receipt;
       if (!confirmed.has(receipt.id)) continue;
-      if (submissions.get(tabId, held.id) !== held) continue;
+      if (submissions.get(tabId, held2.id) !== held2) continue;
       rows2.rememberIdentities(tabId, [`uuid:${receipt.uuid}`]);
       receipt.committed = true;
-      this.journal.changed(held);
+      this.journal.changed(held2);
     }
   }
   /** One transcript cursor for lost receipts and terminal sends in submission order. */
@@ -72583,17 +72587,17 @@ var TranscriptReceipts = class {
     if (!matches2.length) return;
     rows2.remember(tabId, matches2);
     for (const { id } of matches2) {
-      const held = submissions.get(tabId, id);
-      if (!held) continue;
-      if (held.receipt.state === "fallback")
-        held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, consumed: true };
-      else held.receipt.committed = true;
-      this.journal.changed(held);
+      const held2 = submissions.get(tabId, id);
+      if (!held2) continue;
+      if (held2.receipt.state === "fallback")
+        held2.receipt.fallbackQueue = { ...held2.receipt.fallbackQueue, consumed: true };
+      else held2.receipt.committed = true;
+      this.journal.changed(held2);
     }
   }
   awaitsText(tabId) {
-    for (const held of this.journal.submissions.waitingForRows(tabId) ?? [])
-      if (needsTextMatch(held.receipt, "host")) return true;
+    for (const held2 of this.journal.submissions.waitingForRows(tabId) ?? [])
+      if (needsTextMatch(held2.receipt, "host")) return true;
     return false;
   }
 };
@@ -72638,16 +72642,16 @@ var WorkspacePresentation = class {
     if (TAB_EVENTS.has(channel)) this.latest.set(`${channel}:${args[0]}`, frame);
     this.questions.observe(channel, args);
     if (channel === "session:submission" && args[1]?.id) {
-      let held = this.submissions.get(args[0], args[1].id);
-      if (held?.receipt === args[1]) return;
-      if (!held && this.submissions.identity(args[0], args[1].id) !== void 0) return false;
-      if (obsoleteSubmission(held?.receipt, args[1])) return false;
+      let held2 = this.submissions.get(args[0], args[1].id);
+      if (held2?.receipt === args[1]) return;
+      if (!held2 && this.submissions.identity(args[0], args[1].id) !== void 0) return false;
+      if (obsoleteSubmission(held2?.receipt, args[1])) return false;
       if (drafts && args[1].rejected) {
         drafts.observe(frame);
-        held = this.submissions.get(args[0], args[1].id);
+        held2 = this.submissions.get(args[0], args[1].id);
       }
       this.restored.answered(args[0], args[1].id);
-      const previous = held?.receipt;
+      const previous = held2?.receipt;
       const engine = this.engines.get(args[0]);
       const receipt = { ...engine ? { engine } : {}, ...previous, ...args[1] };
       if (previous?.kept !== void 0 && args[1].kept === void 0) return false;
@@ -72656,7 +72660,7 @@ var WorkspacePresentation = class {
       retainDeliveryProgress(previous, receipt);
       consumeCommitted(receipt);
       if (receipt.rejected && !receipt.kept) reconcileReturn(receipt, this.journal.returns.track(args[0])?.lookup(receipt.id));
-      if (held) this.submissions.update(held, receipt);
+      if (held2) this.submissions.update(held2, receipt);
       else this.submissions.add(args[0], args[1].id, receipt);
       if (!receipt.committed && this.submissions.needsTranscript(args[0])) {
         this.receipts.settle(args[0], this.receipts.entries(args[0]));
@@ -72751,9 +72755,9 @@ var WorkspacePresentation = class {
         createdAt: now,
         fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now }
       };
-      const held = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
+      const held2 = this.submissions.add(args[0], args[2], receipt, digest2, bytes, draft2, source);
       if (!this.journal.save()) {
-        this.submissions.remove(held);
+        this.submissions.remove(held2);
         refuse(STORAGE_REFUSED_WARNING);
         return false;
       }
@@ -72763,11 +72767,11 @@ var WorkspacePresentation = class {
   }
   dismissQueue(tabId, ids) {
     for (const id of new Set(ids)) {
-      const held = this.submissions.get(tabId, id);
-      const receipt = held?.receipt;
-      if (!held || !receipt?.fallbackQueue || receipt.fallbackQueue.consumed || receipt.fallbackQueue.dismissed) continue;
+      const held2 = this.submissions.get(tabId, id);
+      const receipt = held2?.receipt;
+      if (!held2 || !receipt?.fallbackQueue || receipt.fallbackQueue.consumed || receipt.fallbackQueue.dismissed) continue;
       receipt.fallbackQueue = { ...receipt.fallbackQueue, dismissed: true };
-      this.journal.changed(held);
+      this.journal.changed(held2);
     }
   }
   /** The chat moved to the other agent: the previous CLI is gone with what it
@@ -72776,9 +72780,9 @@ var WorkspacePresentation = class {
   endQueueOnEngineSwitch(tabId) {
     this.journal.rows.delete(tabId);
     const pending6 = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
-    for (const held of pending6) {
-      held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue, dismissed: true };
-      this.journal.changed(held);
+    for (const held2 of pending6) {
+      held2.receipt.fallbackQueue = { ...held2.receipt.fallbackQueue, dismissed: true };
+      this.journal.changed(held2);
     }
   }
   forgetTab(tabId) {
@@ -72803,8 +72807,8 @@ var WorkspacePresentation = class {
   }
   /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId, id) {
-    const held = this.submissions.get(tabId, id);
-    const kept2 = held?.receipt.kept;
+    const held2 = this.submissions.get(tabId, id);
+    const kept2 = held2?.receipt.kept;
     return kept2 ? this.submissionDraft(tabId, id) : kept2;
   }
   openQuestions() {
@@ -72814,19 +72818,19 @@ var WorkspacePresentation = class {
     return this.questions.unsettled(tabId);
   }
   submissionDraft(tabId, id, queuedOnly = false) {
-    const held = this.submissions.get(tabId, id);
-    if (!held) return void 0;
-    const receipt = held.receipt;
+    const held2 = this.submissions.get(tabId, id);
+    if (!held2) return void 0;
+    const receipt = held2.receipt;
     if (queuedOnly && (receipt.state !== "fallback" || !receipt.fallbackQueue || finished2(receipt))) return void 0;
-    const restored = draftOf(held.source ?? receipt.restore);
+    const restored = draftOf(held2.source ?? receipt.restore);
     if (restored && !restored.unrestored.length) return restored.draft;
     return typeof receipt.text === "string" ? { text: withoutBridgeContext(receipt.text), attachments: [] } : void 0;
   }
   snapshot(scope) {
     const only = scope && "receipts" in scope;
     const frames = only ? [] : [...this.latest.values()].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
-    const held = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all();
-    for (const { tabId, receipt } of held) {
+    const held2 = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all();
+    for (const { tabId, receipt } of held2) {
       if (!this.restored.hides(tabId, receipt.id))
         frames.push({ kind: "event", channel: "session:submission", args: [tabId, { ...receipt, snapshot: true }] });
     }
@@ -73027,8 +73031,8 @@ var ChatFiledStorage = class {
     const submissions = state.submissions.map((item2) => ({ ...item2, tabId: chat(item2.tabId) }));
     const consumedRows = state.consumedRows.map(([tabId, rows2]) => [chat(tabId), rows2]);
     const settled = (state.settled ?? []).map(([tabId, id, digest2]) => [chat(tabId), id, digest2]);
-    const held = new Set(keys.values());
-    const other = (key2) => !held.has(key2);
+    const held2 = new Set(keys.values());
+    const other = (key2) => !held2.has(key2);
     this.file().save({
       submissions: [...submissions, ...dormant.submissions.filter((item2) => other(item2.tabId))],
       consumedRows: boundClaims([...dormant.consumedRows.filter(([key2]) => other(key2)), ...consumedRows]),
@@ -74148,18 +74152,18 @@ var ViewFrames = class {
     const chats3 = this.held.get(view);
     if (!kind) {
       if (NEUTRAL.has(channel)) return true;
-      const held2 = chats3?.get(tabId);
-      if (channel === "session:submission" || channel === "session:activity") held2?.delete("activity");
+      const held3 = chats3?.get(tabId);
+      if (channel === "session:submission" || channel === "session:activity") held3?.delete("activity");
       else chats3?.delete(tabId);
       return true;
     }
     let byChat = chats3;
     if (!byChat) this.held.set(view, byChat = /* @__PURE__ */ new Map());
-    let held = byChat.get(tabId);
-    if (!held) byChat.set(tabId, held = /* @__PURE__ */ new Map());
+    let held2 = byChat.get(tabId);
+    if (!held2) byChat.set(tabId, held2 = /* @__PURE__ */ new Map());
     const value2 = JSON.stringify(args.slice(1));
-    if (held.get(kind) === value2) return false;
-    held.set(kind, value2);
+    if (held2.get(kind) === value2) return false;
+    held2.set(kind, value2);
     return true;
   }
   /** The view may hold anything now: its next state frames all go. */
@@ -75518,7 +75522,7 @@ function elicit(ctx, serverId, state, msg, signal, tabId) {
 
 // ../packages/host/main/mcp/catalog-refresh.ts
 var generations = /* @__PURE__ */ new WeakMap();
-var failures2 = /* @__PURE__ */ new WeakMap();
+var failures3 = /* @__PURE__ */ new WeakMap();
 function begin(state, kind) {
   const counts = generations.get(state) ?? { tools: 0, resources: 0, prompts: 0 };
   generations.set(state, counts);
@@ -75528,8 +75532,8 @@ function begin(state, kind) {
 var describe2 = (failed2) => failed2.size ? `Not read: ${[...failed2].map(([kind, error]) => `${kind} (${error})`).join("; ")}` : void 0;
 var messageOf = (error) => error instanceof Error ? error.message : String(error ?? "unknown error");
 function report(ctx, state, kind, error) {
-  const failed2 = failures2.get(state) ?? /* @__PURE__ */ new Map();
-  failures2.set(state, failed2);
+  const failed2 = failures3.get(state) ?? /* @__PURE__ */ new Map();
+  failures3.set(state, failed2);
   if (!error) failed2.delete(kind);
   else {
     const message = messageOf(error.reason);
@@ -75556,7 +75560,7 @@ async function refreshCatalog(ctx, id, state, kind) {
   return main?.status === "fulfilled" || templates?.status === "fulfilled";
 }
 async function loadContent(ctx, id, state) {
-  failures2.delete(state);
+  failures3.delete(state);
   state.warning = void 0;
   await Promise.all(["resources", "prompts"].filter((kind) => state.capabilities && kind in state.capabilities).map((kind) => refreshCatalog(ctx, id, state, kind)));
 }

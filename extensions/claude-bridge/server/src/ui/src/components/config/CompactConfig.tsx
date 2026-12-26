@@ -5,11 +5,11 @@ import { useSignal } from '@preact/signals'
 import { api } from '../../services/api-client'
 import type { ProxySettings } from '../../services/api-client'
 import { Card } from '../shared'
+import { messageOf } from '../../utils/formatters'
 import { serverStatus } from '../../signals/server'
 import type { ServerConfig } from '../../types'
 import styles from './CompactConfig.module.css'
 import { CaCertificateField } from './CaCertificateField'
-import { copiedUrl, copyUrl } from './copy-url'
 import { changedSettings, hasConflict, networkChanged } from './settings-edit'
 
 export function CompactConfig() {
@@ -79,18 +79,21 @@ export function CompactConfig() {
       if (networkChanged(current, result)) restart.value = true
       settingsForm.value = savedSettings.value = result
       saved.value = true
+      const notRefreshed = (failure: unknown) => {
+        error.value = `Saved. The values in use did not load again: ${messageOf(failure)}`
+      }
       api
         .getConfig()
         .then((value) => {
           config.value = value
         })
-        .catch(() => {})
+        .catch(notRefreshed)
       api
         .getStatus()
         .then((value) => {
           serverStatus.value = value
         })
-        .catch(() => {})
+        .catch(notRefreshed)
     } catch {
       error.value = reset
         ? 'Could not confirm the reset. Reload and check the current settings.'

@@ -69,13 +69,13 @@ export function ConnectorsPanel(): JSX.Element {
     // After an edit, jump back to the (updated) detail view for that server;
     // after an add, return to the empty state.
     setView(view === 'edit' && selectedId ? 'detail' : 'empty')
-    bridge.getMcpServers().then((s) => setServers(s ?? [])).catch(() => {})
+    loadServers()
   }
 
   function handleRemoved(): void {
     setSelectedId(null)
     setView('empty')
-    bridge.getMcpServers().then((s) => setServers(s ?? [])).catch(() => {})
+    loadServers()
   }
 
   const selectedServer = selectedId === '__builtin'
