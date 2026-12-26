@@ -7,7 +7,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { createZstdCompress } from 'node:zlib'
-import { copyBounded } from '../utils/bounded-copy'
+import { copyBounded, writeFully } from '../utils/bounded-copy'
 import { readRange } from './jsonl-lines'
 import type { ArchiveMeta } from './transcript-archive'
 import { looksResumable } from './transcript-probe'
@@ -107,10 +107,7 @@ export async function appendTranscript(
     let confirmed = false
     try {
       await tip.truncate(meta.bytes) // What an append cut short left behind.
-      const whole = await read(meta.bytes, before.size, async (chunk, at) => {
-        for (let done = 0; done < chunk.length;)
-          done += (await tip.write(chunk, done, chunk.length - done, at + done)).bytesWritten
-      })
+      const whole = await read(meta.bytes, before.size, (chunk, at) => writeFully(tip, chunk, at))
       if (!whole || (await rewrittenSince(live, before, target))) return 'refused'
       // On disk before the metadata that vouches for it.
       await withMeta(path.dirname(target), { ...next, sha256: sum.digest('hex') }, () => tip.datasync())
@@ -153,8 +150,8 @@ export async function publishTranscript(
   try {
     const sum = createHash('sha256')
     // The live file may shrink under the copy (a resume repair): utils/bounded-copy.md.
-    await copyBounded(live, tmp, { limit: before.size, onChunk: (chunk) => sum.update(chunk) })
-    if ((await rewrittenSince(live, before, tmp)) || !(await looksResumable(tmp))) {
+    const copied = await copyBounded(live, tmp, { limit: before.size, onChunk: (chunk) => sum.update(chunk) })
+    if (copied !== before.size || (await rewrittenSince(live, before, tmp)) || !(await looksResumable(tmp))) {
       await fsp.unlink(tmp)
       return 'refused'
     }

@@ -35,8 +35,8 @@ import { getDataDir } from '../stats/database/lifecycle'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { debugLog, warnLog } from '../logging'
 import { fingerprintTranscript } from './jsonl-fingerprint'
-import { looksResumable } from './transcript-probe'
-import { copyBounded } from '../utils/bounded-copy'
+
+import { restoreCopy, verifiedPrefix } from './archive-integrity'
 
 /** Conversation ids come from the CLI and from client messages. The id becomes
  *  a directory name, so anything that is not a plain token is refused rather
@@ -119,7 +119,10 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
     const meta = readArchiveMeta(conversationId)
     const existing = await fsp.stat(target).catch(() => null)
     const fp = await fingerprintTranscript(jsonlPath)
-    if (existing && meta && meta.bytes === st.size && meta.head === fp?.head && meta.mtimeMs === st.mtimeMs) {
+    const verified = existing && meta?.sha256 && (await verifiedPrefix(target, meta))
+    if (existing && meta?.sha256 && !verified)
+      warnLog('Archive checksum mismatch, rebuilding from live transcript', { conversationId })
+    if (verified && meta && meta.bytes === st.size && meta.head === fp?.head && meta.mtimeMs === st.mtimeMs) {
       return false // this generation is already the tip
     }
     const previousTime = Date.parse(meta?.archivedAt ?? '') || 0
@@ -131,14 +134,17 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
       mtimeMs: st.mtimeMs,
     }
     let outcome: ArchiveOutcome | 'rewritten' = 'rewritten'
-    if (existing) outcome = await appendTranscript(jsonlPath, target, st, next, meta)
+    if (verified) outcome = await appendTranscript(jsonlPath, target, st, next, meta)
     if (outcome === 'rewritten') {
       // An archive from before the sum was kept cannot tell a growth from a
       // rewrite in the middle: its ends decide, once.
       const grew = !meta?.sha256 && !!existing && (await sharesEnds(target, existing.size, jsonlPath, st.size))
       outcome = await publishTranscript(jsonlPath, target, st, next, existing && !grew ? meta : undefined)
     }
-    if (outcome === 'refused') return false
+    if (outcome === 'refused') {
+      warnLog('Archive refused an incomplete or changing transcript', { conversationId })
+      return false
+    }
     debugLog('Transcript archived', { conversationId, bytes: st.size, outcome })
     return true
   } catch (e) {
@@ -175,7 +181,7 @@ export function readArchiveMeta(conversationId: string): ArchiveMeta | null {
       archivedAt: String(raw.archivedAt ?? ''),
       ...(typeof raw.head === 'string' ? { head: raw.head } : {}),
       ...(typeof raw.mtimeMs === 'number' ? { mtimeMs: raw.mtimeMs } : {}),
-      ...(typeof raw.sha256 === 'string' ? { sha256: raw.sha256 } : {}),
+      ...(raw.sha256 === undefined ? {} : { sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '' }),
     }
   } catch {
     return null
@@ -198,22 +204,12 @@ async function restoreGeneration(projectsDir: string, conversationId: string): P
   const meta = readArchiveMeta(conversationId)
   if (source === null || meta === null) return null
   if (!fs.existsSync(source)) return null
-  // An append cut short by a crash may have left half a record behind the
-  // confirmed bytes: those are whole.
-  const whole = await looksResumable(source)
-  if (!whole && !(await looksResumable(source, meta.bytes))) {
-    warnLog('Archived transcript failed its integrity check; not restoring', { conversationId })
-    return null
-  }
-
   const targetDir = path.join(projectsDir, meta.slug)
   const target = path.join(targetDir, `${conversationId}.jsonl`)
   try {
     if (fs.existsSync(target)) return null
     await fsp.mkdir(targetDir, { recursive: true })
-    const tmp = `${target}.restore-tmp`
-    await copyBounded(source, tmp, whole ? {} : { limit: meta.bytes })
-    await fsp.rename(tmp, target)
+    await restoreCopy(source, target, meta)
     debugLog('Transcript restored from the Bridge archive', { conversationId, slug: meta.slug })
     return target
   } catch (e) {

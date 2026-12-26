@@ -13,10 +13,11 @@ import { createHash } from 'node:crypto'
 import fsp from 'fs/promises'
 import { claudeImageContext } from './claude-image-context'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { debugLog, warnLog } from '../logging'
+import { warnLog } from '../logging'
+import { publishRepair } from './repair-publication'
 import { readRange } from './jsonl-lines'
 import { LongWork } from '../utils/long-work'
-import { backUpTail, dropOldTails } from './repair-backups'
+
 import {
   isBrokenAssistant,
   isCompactCheckpoint,
@@ -66,12 +67,13 @@ interface Line {
 const UUID_RE = /"uuid"\s*:\s*"([^"]+)"/
 const PARENT_RE = /"parentUuid"\s*:\s*"([^"]+)"/
 
-/** Repair a transcript tail before `--resume`. Never reads the whole file. */
+/** Анализируем только хвост. При замене переносим начало файла частями. */
 export async function repairJsonlTail(jsonlPath: string, opts: TailRepairOptions = {}): Promise<JsonlRepairStats> {
   let st
   try {
     st = await fsp.stat(jsonlPath)
-  } catch {
+  } catch (error) {
+    warnLog('Cannot inspect transcript for repair', { jsonlPath, error: String(error) })
     return NO_REPAIR
   }
   if (st.size === 0) return NO_REPAIR
@@ -80,6 +82,7 @@ export async function repairJsonlTail(jsonlPath: string, opts: TailRepairOptions
   for (;;) {
     const winStart = st.size - window
     const buf = await readRange(jsonlPath, winStart, st.size)
+    if (buf.length !== window) throw new Error('Transcript changed while reading repair window')
     const canGrow = winStart > 0 && window < maxWindow
     const plan = await analyseWindow(buf, winStart, canGrow)
     if (plan === 'grow') {
@@ -87,7 +90,14 @@ export async function repairJsonlTail(jsonlPath: string, opts: TailRepairOptions
       continue
     }
     if (plan === null) return NO_REPAIR
-    return applyPlan(jsonlPath, st, buf, winStart, plan)
+    const changed = await publishRepair(
+      jsonlPath,
+      st,
+      plan.changeStart,
+      buf.subarray(plan.changeStart - winStart),
+      plan.replacement,
+    )
+    return changed ? plan.stats : NO_REPAIR
   }
 }
 
@@ -254,34 +264,4 @@ export async function analyseWindow(buf: Buffer, winStart: number, canGrow = tru
     relinkedParents,
     droppedUnfinished,
   })
-}
-
-async function applyPlan(
-  jsonlPath: string,
-  st: { size: number; mtimeMs: number },
-  buf: Buffer,
-  winStart: number,
-  plan: Plan,
-): Promise<JsonlRepairStats> {
-  // Back up exactly the bytes being replaced; the prefix is not touched.
-  const backup = await backUpTail(jsonlPath, plan.changeStart, buf.subarray(plan.changeStart - winStart))
-  if (!backup) return NO_REPAIR
-  const fh = await fsp.open(jsonlPath, 'r+')
-  try {
-    // Another writer appended (or rewrote) since the analysis: never clobber it.
-    const now = await fh.stat()
-    if (now.size !== st.size || now.mtimeMs !== st.mtimeMs) {
-      warnLog('repairJsonl skipped: transcript changed during analysis', { jsonlPath })
-      await fsp.rm(backup, { force: true })
-      return NO_REPAIR
-    }
-    if (plan.replacement.length > 0) await fh.write(plan.replacement, 0, plan.replacement.length, plan.changeStart)
-    await fh.truncate(plan.changeStart + plan.replacement.length)
-    await fh.datasync()
-  } finally {
-    await fh.close()
-  }
-  await dropOldTails(jsonlPath)
-  debugLog('repairJsonl: transcript tail repaired', { jsonlPath, ...plan.stats })
-  return plan.stats
 }

@@ -2,6 +2,11 @@
 // CLI is stopped (nativeSerialized). A crash after append is recovered by
 // reading the bytes after the last committed offset, including their UUIDs.
 import fs from 'node:fs'
+import path from 'node:path'
+import { isUtf8 } from 'node:buffer'
+import { writeFully } from '../utils/bounded-copy'
+import { backUpTail, dropOldTails } from './repair-backups'
+import { warnLog } from '../logging'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { asTurnEntry, isTurnEntry } from '../conversation/turn-entries'
 import { estimateTokens } from './claude-tokens'
@@ -94,7 +99,7 @@ export async function readJournalCursor(file: string): Promise<JournalCursor> {
     let carry = Buffer.alloc(0)
     while (pos < stat.size) {
       const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, stat.size - pos), pos)
-      if (!bytesRead) break
+      if (!bytesRead) throw new Error('Transcript ended before its recorded size')
       pos += bytesRead
       const chunk = Buffer.concat([carry, buf.subarray(0, bytesRead)])
       let start = 0
@@ -109,12 +114,59 @@ export async function readJournalCursor(file: string): Promise<JournalCursor> {
       }
       carry = Buffer.from(chunk.subarray(start))
     }
-    // A killed writer may leave only a prefix of its last record. Never mark
-    // that UUID as present or glue another record onto it.
-    if (complete < stat.size) await fh.truncate(complete)
+    if (carry.length) {
+      const now = await fh.stat()
+      if (now.ino !== stat.ino || now.size !== stat.size || now.mtimeMs !== stat.mtimeMs)
+        throw new Error('Transcript changed while checking its last row')
+      const last = finalRecord(carry)
+      if (last) {
+        await writeFully(fh, Buffer.from('\n'), complete + carry.length)
+        accept(state, last)
+      } else {
+        if (!(await backUpTail(file, complete, carry))) throw new Error('Could not preserve incomplete transcript row')
+        warnLog('Removing incomplete transcript row after backup', { file, complete })
+        await fh.truncate(complete)
+        await dropOldTails(file)
+      }
+      await fh.datasync()
+    }
   } finally {
     await fh.close()
   }
   checkpointJournal(file, state)
   return state
+}
+
+// Отсутствие перевода строки ещё не означает, что потеряна часть записи.
+function finalRecord(bytes: Buffer): JsonlEntry | null {
+  if (!isUtf8(bytes)) return null
+  try {
+    const row: unknown = JSON.parse(bytes.toString('utf8'))
+    return row && typeof row === 'object' && !Array.isArray(row) ? (row as JsonlEntry) : null
+  } catch {
+    return null
+  }
+}
+
+export async function appendJournal(file: string, lines: readonly JsonlEntry[], cursor?: JournalCursor) {
+  if (!lines.length) return
+  await fs.promises.mkdir(path.dirname(file), { recursive: true })
+  const out = await fs.promises.open(file, cursor ? 'r+' : 'wx', 0o600)
+  try {
+    const stat = await out.stat()
+    if (
+      cursor &&
+      (cursor.dev !== stat.dev || cursor.ino !== stat.ino || cursor.pos !== stat.size || cursor.mtime !== stat.mtimeMs)
+    )
+      throw new Error('Transcript changed after indexing. Retry synchronization.')
+    let at = stat.size
+    for (const row of lines) {
+      const bytes = Buffer.from(JSON.stringify(row) + '\n')
+      await writeFully(out, bytes, at)
+      at += bytes.length
+    }
+    await out.datasync()
+  } finally {
+    await out.close()
+  }
 }
