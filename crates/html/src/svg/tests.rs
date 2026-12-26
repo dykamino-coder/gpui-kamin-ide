@@ -37,7 +37,7 @@ fn subtree_is_serialised_back_to_markup() {
     assert!(out.starts_with("<svg"), "корень на месте: {out}");
     assert!(out.contains("<rect"), "потомок на месте: {out}");
     assert!(
-        out.contains(r##"width="10""##) && out.contains("fill:#f00"),
+        out.contains(r##"width="10""##) && out.contains("fill:rgba(255,0,0,1)"),
         "атрибуты сохранены: {out}"
     );
 }

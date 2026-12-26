@@ -22,13 +22,21 @@ pub fn translate_only(t: &str) -> Option<(f32, f32)> {
     }
 }
 
+/// A stroke other than `none`. The cascade holds the stroke presentation
+/// attribute too (`dom::SVG_PRESENTED`), below author rules.
+fn has_stroke(e: &Element) -> bool {
+    let style = e.style.used();
+    style
+        .reset_svg_math
+        .svg_stroke
+        .as_ref()
+        .is_some_and(|p| !p.is_none())
+}
+
 /// Половина обводки фигуры — на столько stroke-box шире fill-box
 /// (css-masking-1: «stroke bounding box»). Нет обводки — ноль.
 pub(super) fn stroke_half(e: &Element) -> f32 {
-    // The cascade holds the stroke presentation attribute too
-    // (dom::SVG_PRESENTED), below author rules.
-    let paint = e.style.used().reset_svg_math.svg_stroke.clone();
-    if paint.as_deref().is_none_or(|s| s.trim() == "none") {
+    if !has_stroke(e) {
         return 0.0;
     }
     e.style
@@ -172,9 +180,7 @@ pub fn reference_box(e: &Element, stroke: bool) -> Option<(f32, f32, f32, f32)> 
         || e.attrs
             .iter()
             .any(|(k, v)| k == "vector-effect" && v.trim() == "non-scaling-stroke");
-    let paint = e.style.used().reset_svg_math.svg_stroke.clone();
-
-    if !stroke || non_scaling || paint.as_deref().is_none_or(|p| p.trim() == "none") {
+    if !stroke || non_scaling || !has_stroke(e) {
         return Some(fill);
     }
     let sw = e

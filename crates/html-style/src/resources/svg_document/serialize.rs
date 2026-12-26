@@ -1,6 +1,7 @@
 //! Обратная сериализация поддерева `<svg>` в разметку для растеризатора.
 
 use crate::defaults::DEFAULT_REPLACED_SIZE_PX;
+use crate::style::values::value::Color;
 use crate::values::ValueCx;
 mod transform;
 pub(super) use transform::element_transform;
@@ -24,11 +25,13 @@ use filters::untaint_filters;
 use super::clip::synth_clip;
 use crate::dom::resource_facts::view_box_ratio;
 use crate::resources::svg_document::size::size_of;
-/// Viewport and clip content model of this serialization traversal.
+/// Viewport, clip content model and color of this serialization traversal.
 #[derive(Clone, Copy)]
 pub(super) struct SerializeCx {
     pub(super) view_box: (f32, f32),
     pub(super) in_clip: bool,
+    /// `currentcolor` of the element written.
+    pub(super) color: Color,
 }
 
 impl Default for SerializeCx {
@@ -36,6 +39,7 @@ impl Default for SerializeCx {
         Self {
             view_box: DEFAULT_REPLACED_SIZE_PX,
             in_clip: false,
+            color: Color::BLACK,
         }
     }
 }
@@ -87,7 +91,8 @@ pub(super) fn write_with(
     // второй осью служит середина fill-box (css-transforms §4);
     // доли — от fill-box (атрибуты width/height фигуры).
     let (combined, attr_bad) = element_transform(e, cx.view_box);
-    let exported = export_presented(e);
+    let color = e.style.used().inh.ui.color.unwrap_or(cx.color);
+    let exported = export_presented(e, color);
     write_attributes(e, out, &combined, &clip_id, attr_bad, exported.as_deref());
     geometry::write_geometry(e, out);
     if let Some(t) = &combined {
@@ -109,7 +114,7 @@ pub(super) fn write_with(
     out.push('>');
     // Вложенный `<svg>` — свой вьюпорт для `view-box` детей; дети
     // `<clipPath>` — без синтеза своей обрезки.
-    let mut child_cx = cx;
+    let mut child_cx = SerializeCx { color, ..cx };
     if e.tag.eq_ignore_ascii_case("svg") {
         let vb = view_box_ratio(e).unwrap_or_else(|| size_of(e));
         child_cx.view_box = vb;
