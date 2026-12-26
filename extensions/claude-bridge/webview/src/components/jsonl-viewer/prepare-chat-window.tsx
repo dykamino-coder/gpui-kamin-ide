@@ -1,6 +1,8 @@
 import type { JSX } from 'preact'
 import { type ToolResultMap, isApiErrorEntry } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
+import { gapOf } from '../../signals/history-gaps'
+import { HistoryGapRow } from './HistoryGapRow'
 import { liveContent } from './live-turn'
 import { isSettledProse, PreparedJsonlRow, prepareJsonlRow } from './JsonlEntry'
 import { selectDrawableWindow } from './render-window'
@@ -30,6 +32,8 @@ export function prepareChatWindow(
   const usedCacheKeys = new Set<string>()
 
   const renderRow = (e: JsonlEntryData, i: number): JSX.Element | null => {
+    const gap = gapOf(e)
+    if (gap) return <HistoryGapRow gap={gap} />
     // Collapse consecutive system/api_error retries — only the last is
     // interesting (latest attempt + most recent timestamp). Earlier
     // ones are pure noise during rate-limit back-off storms.

@@ -7,6 +7,7 @@ import { SOCKET_OPEN } from '../transport/socket.js'
 import type { HistoryRange } from '../session/history-range.js'
 import { cacheReorderIfNeeded } from '../session/jsonl-cache-order.js'
 import { recentToolUsage } from '../session/recent-tool-usage.js'
+import { newId } from '../session/util.js'
 export interface HistoryTodos {
   historyChanged(reset?: boolean): void
   restoreMirror(records: SentRecord[]): void
@@ -79,6 +80,8 @@ export class ChatHistoryStore {
   )
   mirror: TranscriptMirror | null = null
   mirrorHead: string | null = null
+  // A new file or conversation invalidates every page cursor, even on views that missed the reset.
+  historyId = newId()
   selectedSubagent: string | null = null
 
   getViewSnapshot(maxRecords = 200): ViewSnapshot { return getViewSnapshot.call(this, maxRecords) }
@@ -119,6 +122,7 @@ export class ChatHistoryStore {
   }
 
   clearJsonlCache(): void {
+    this.historyId = newId()
     if (!this.disposed) this.stopImageProgress()
     this.jsonlKeys.reset()
     this.chatWindow.reset()

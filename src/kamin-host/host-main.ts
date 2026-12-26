@@ -17,10 +17,6 @@ import * as watcher from "./services/watcher.js"
 import * as workspace from "./services/workspace.js"
 import { startWsRpcServer, type WsRpcServer } from "./ws-server.js"
 
-// The end of the extension process tree is a program of its own (taskkill): it has
-// to be started before this process is gone.
-const EXIT_GRACE_MS = 500
-
 function argValue(name: string): string | null {
   const prefix = `--${name}=`
   const hit = process.argv.find((a) => a.startsWith(prefix))
@@ -153,10 +149,11 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const stop = (): void => {
     if (stopping) return
     stopping = true
-    exthost.dispose()
-    disposeServices()
-    ws.close()
-    setTimeout(() => { process.exit(0) }, EXIT_GRACE_MS)
+    void exthost.dispose().then(() => {
+      disposeServices()
+      ws.close()
+      process.exit(0)
+    })
   }
   // The shell closes this process's stdin when its window is gone, and the
   // system closes it if the shell died.

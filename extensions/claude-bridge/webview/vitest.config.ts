@@ -38,7 +38,7 @@ export default {
   test: {
     ...hangGuards,
     ...moduleCache('webview'),
-    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url)), fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url))],
+    setupFiles: [fileURLToPath(new URL('../packages/test-support/setup.mjs', import.meta.url)), fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url)), fileURLToPath(new URL('./src/test-support/late-effects.ts', import.meta.url))],
     include: ['src/**/*.{test,spec}.{ts,tsx}', '../packages/ui/test/*.test.ts'],
     exclude: ['node_modules', 'dist'],
     silent: 'passed-only',

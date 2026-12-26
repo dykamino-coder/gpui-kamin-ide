@@ -58,6 +58,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     noteIdentityConfirmed: () => core.noteIdentityConfirmed(),
     clearJsonlCache: () => history.clearJsonlCache(),
     noteTranscriptFingerprint: (head) => history.noteTranscriptFingerprint(head),
+    historyId: () => history.historyId,
     resetTranscriptMirror: () => {
       history.mirrorHead = null
       void history.mirror?.reset()

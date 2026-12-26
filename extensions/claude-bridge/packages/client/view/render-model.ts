@@ -81,6 +81,7 @@ function computeModel(
   segIdx: number,
   tools: { map: ToolResultMap | undefined; revision: number },
   isLatestSegment = segs.length === 0 || segIdx === segs.length - 1,
+  decorate?: (rows: ChatRow[]) => ChatRow[],
 ): RenderModel {
   const range = segs[segIdx]
   const scopedEntries = range ? currentEntries.slice(range.from, range.to) : currentEntries
@@ -89,7 +90,8 @@ function computeModel(
   const chainUuids = branch?.active ?? null
   // An older part has no tip to follow: what was left there is all known.
   const gone = branch ? (chainUuids && branch.abandoned) : range?.left
-  const shownEntries = gone?.size ? scopedEntries.filter((e) => !e.uuid || !gone.has(e.uuid)) : scopedEntries
+  const timeline = decorate ? decorate(scopedEntries) : scopedEntries
+  const shownEntries = gone?.size ? timeline.filter((e) => !e.uuid || !gone.has(e.uuid)) : timeline
   const merged = groupChatSegment(shownEntries)
   // toolResults stays over the FULL history — a tool_use in the active segment
   // can reference a tool_result outside it (looked up by tool_use_id). Shared
@@ -186,7 +188,7 @@ export class RenderModels {
   readonly results: ToolResults
   private readonly cache = new Map<string, SegmentSlot>()
 
-  constructor(prependedSince?: PrependedSince) {
+  constructor(prependedSince?: PrependedSince, private readonly decorate?: (tab: string, rows: ChatRow[]) => ChatRow[]) {
     this.results = new ToolResults(prependedSince)
   }
 
@@ -214,7 +216,7 @@ export class RenderModels {
         return hit.model
       }
     }
-    const model = computeModel(currentEntries, segs, segIdx, tools)
+    const model = computeModel(currentEntries, segs, segIdx, tools, undefined, rows => this.decorate?.(tabId, rows) ?? rows)
     this.cache.delete(key) // re-insert at the newest (last) Map position for LRU
     const streams = locateStreams(currentEntries, model, segFrom, segTo)
     this.cache.set(key, new WeakMap([[tools, { structureVersion, segFrom, segTo, left: range?.left, model, streams }]]))
