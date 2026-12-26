@@ -22,6 +22,7 @@ pub fn measure(text: &str, size: f32, window: &mut Window) -> f32 {
             style: gpui::FontStyle::Normal,
             // Ширина начертания у шрифтов оболочки обычная.
             stretch: gpui::FontStretch::Normal,
+            variations: Default::default(),
         },
         color: gpui::black(),
         background_color: None,

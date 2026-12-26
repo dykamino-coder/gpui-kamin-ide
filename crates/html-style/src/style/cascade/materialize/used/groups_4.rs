@@ -35,6 +35,8 @@ overlay!(
     zoom_eff,
     font_features,
     font_settings,
+    font_variations,
+    font_optical_sizing,
     font_alternates,
     font_synth,
     font_kerning,

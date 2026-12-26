@@ -18,15 +18,8 @@ impl Backend {
         }
         // Выбор нативного лица сохраняется; неподдерживаемые instance-входы
         // отражены в фактах, а не превращены в новый fallback рендеринга.
-        let instance = if !request.variations.is_empty()
-            || request.optical_size.is_some()
-            || request.script.is_some()
-        {
-            FontInstanceFacts::Unsupported {
-                variations: !request.variations.is_empty(),
-                optical_size: request.optical_size.is_some(),
-                script: request.script.is_some(),
-            }
+        let instance = if request.script.is_some() {
+            FontInstanceFacts::Unsupported { script: true }
         } else {
             FontInstanceFacts::Absent
         };
@@ -77,5 +70,6 @@ pub(super) fn font(request: FontRequest<'_>, snapshot: &FontRegistrySnapshot) ->
         }
     }
     font.features = gpui::FontFeatures(std::sync::Arc::new(features));
+    font.variations = gpui::FontVariations::new(snapshot.face_axes(request.family_list, request));
     font
 }

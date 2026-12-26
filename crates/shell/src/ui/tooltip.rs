@@ -109,6 +109,7 @@ fn half_width(text: &SharedString, window: &mut Window) -> f32 {
             weight: gpui::FontWeight::NORMAL,
             style: gpui::FontStyle::Normal,
             stretch: gpui::FontStretch::Normal,
+            variations: Default::default(),
         },
         color: gpui::black(),
         background_color: None,
@@ -163,6 +164,7 @@ impl Render for KaminTooltip {
                 style: gpui::FontStyle::Normal,
                 // Ширина начертания у шрифтов оболочки обычная.
                 stretch: gpui::FontStretch::Normal,
+                variations: Default::default(),
             },
             color: gpui::black(),
             background_color: None,

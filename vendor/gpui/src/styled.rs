@@ -730,6 +730,8 @@ pub trait Styled: Sized {
             // KaminIDE patch: ширина начертания — до стиля текста, иначе
             // `font-stretch` терялся бы при установке шрифта целиком.
             stretch,
+            // KaminIDE patch: a text style has no axis values; runs carry them.
+            variations: _,
             features,
             fallbacks,
             weight,

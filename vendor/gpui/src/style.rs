@@ -807,6 +807,7 @@ impl TextStyle {
             style: self.font_style,
             // KaminIDE patch: ширина начертания живёт в стиле текста.
             stretch: self.font_stretch,
+            variations: Default::default(),
         }
     }
 
@@ -826,6 +827,7 @@ impl TextStyle {
                 weight: self.font_weight,
                 style: self.font_style,
                 stretch: self.font_stretch,
+                variations: Default::default(),
             },
             color: self.color,
             background_color: self.background_color,

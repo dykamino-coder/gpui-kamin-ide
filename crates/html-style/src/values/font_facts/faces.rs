@@ -11,6 +11,9 @@ pub struct FontFaces {
     pub has_space: RefCell<HashMap<String, bool>>,
     pub size_adjust: RefCell<HashMap<String, Vec<(u8, f32)>>>,
     pub loaded: RefCell<HashMap<String, Option<String>>>,
+    /// The axes of each loaded variable font.
+    pub axes_by_src:
+        RefCell<HashMap<String, std::sync::Arc<[kamin_font_facts::font_facts::axes::Axis]>>>,
     pub romn_by_src: RefCell<HashMap<String, Option<f32>>>,
     pub romn: RefCell<HashMap<String, f32>>,
 }

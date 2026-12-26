@@ -53,6 +53,7 @@ fn derive(style: &Computed, mut font: gpui::Font, base_px: f32, vcx: ValueCx<'_>
     if !face.features.is_empty() {
         font.features = gpui::FontFeatures(face.features);
     }
+    font.variations = crate::text::fonts::variations(face.axes.as_deref());
     // Кегль куска: без него разный размер в строке собрать в один блок было
     // нельзя (см. `single_block`).
     crate::text::fonts::size_adjust::apply(style, &mut font, vcx);

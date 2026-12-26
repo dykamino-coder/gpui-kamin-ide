@@ -109,6 +109,18 @@ impl Computed {
                     self.inh.font.font_settings = accept_parsed!(self, Some(list));
                 }
             }
+            FontVariationSettings if inherit => self.inh.font.font_variations = None,
+            FontVariationSettings => {
+                if let Some(list) = values::variation_list(v, vcx) {
+                    self.inh.font.font_variations = accept_parsed!(self, Some(list.into()));
+                }
+            }
+            FontOpticalSizing if inherit => self.inh.font.font_optical_sizing = None,
+            FontOpticalSizing => {
+                if let Some(auto) = values::optical_sizing(v) {
+                    self.inh.font.font_optical_sizing = accept_parsed!(self, Some(auto));
+                }
+            }
             FontSynthesisWeight
             | FontSynthesisStyle
             | FontSynthesisSmallCaps

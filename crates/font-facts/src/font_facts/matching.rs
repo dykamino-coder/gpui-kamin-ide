@@ -17,6 +17,10 @@ pub struct Face {
     pub features: Vec<(String, u32)>,
     /// The rule's `unicode-range` (`coverage::ranges`); empty is every code point.
     pub ranges: Vec<(u32, u32)>,
+    /// The axes of a variable font; none for a static one.
+    pub axes: std::sync::Arc<[super::axes::Axis]>,
+    /// No `font-style` descriptor limits the `slnt` axis the font has.
+    pub auto_slant: bool,
 }
 
 pub fn range(value: Option<&str>, default: f32) -> (f32, f32) {
@@ -190,6 +194,7 @@ pub fn features(face: Face, request: &FontRequest<'_>) -> Vec<(String, u32)> {
         out.push(("nsyw".into(), 1));
     }
     if face.slope != 0
+        || face.auto_slant
         || (request.oblique_only
             && request.style == FontStyle::Italic
             && !matches!(request.style, FontStyle::Oblique(_)))
