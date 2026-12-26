@@ -240,16 +240,37 @@ describe('JsonlWatcher — explicit resume handoff', () => {
   })
 
   // Live, 1.1.7: opening the chat a branch was made of turned into the branch
-  // 57 ms later, before its CLI reported anything.
-  it('stays on the chat a branch was made of when that chat is opened again', async () => {
+  // 57 ms later, before its CLI reported anything. A reopened branch turned into
+  // the original the same way, and what was said in it went there.
+  it.each(['original', 'branch'])('stays on the %s when both chats are opened again', async (opened) => {
     const { dir, resumed, ids, w } = setup()
-    partsOf(w).at.filePath = resumed
     const branch = join(dir, 'dddddddd-8888-4777-8666-555555555555.jsonl')
     const uuid = '0000001b-0000-4000-8000-000000000001'
     const row = { type: 'user', uuid, message: { role: 'user', content: 'history of the resumed chat' } }
     writeFileSync(branch, rec({ ...row, forkedFrom: { sessionId: RESUMED, messageUuid: uuid } }))
+    const [own, other] = opened === 'branch' ? [branch, resumed] : [resumed, branch]
+    partsOf(w).at.filePath = own
     w.processStartedAt = () => Date.now() + 60_000
-    partsOf(w).succession.discovered(branch)
+    partsOf(w).succession.discovered(other)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(ids).toEqual([])
+    // A restored transcript can be younger than the CLI: the branch mark tells.
+    w.processStartedAt = () => undefined
+    partsOf(w).succession.newer.left.clear()
+    partsOf(w).succession.discovered(other)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(ids.filter(([, reason]) => reason === 'continued')).toEqual([])
+  })
+
+  // Copies of copies carry the mark of the branch between: only the age tells.
+  it('stays on an opened chat whose history an older chat repeats', async () => {
+    const { dir, resumed, ids, w } = setup()
+    const own = join(dir, 'dddddddd-8888-4777-8666-555555555555.jsonl')
+    const uuid = '0000001b-0000-4000-8000-000000000001'
+    writeFileSync(own, user(uuid, 'history of the resumed chat') + user('0000001b-0000-4000-8000-000000000002', 'more'))
+    partsOf(w).at.filePath = own
+    w.processStartedAt = () => Date.now() + 60_000
+    partsOf(w).succession.discovered(resumed)
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(ids).toEqual([])
   })
