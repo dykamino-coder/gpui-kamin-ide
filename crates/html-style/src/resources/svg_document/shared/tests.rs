@@ -65,7 +65,7 @@ fn a_drawing_that_holds_what_it_names_is_written_alone() {
         r##"<svg><g id="a"/><use href="#a"/><use href="#absent"/><a href="#b"><path/></a></svg>"##;
     let alone = written(own, 1);
     assert_eq!(alone.1, 0, "a document of one drawing shares nothing");
-    let (out, generation) = written(&format!("{SPRITE}{own}"), 1);
+    let (out, generation) = written(&format!("{own}{SPRITE}"), 1);
     assert_eq!((out, generation), alone);
 }
 
@@ -73,7 +73,7 @@ fn a_drawing_that_holds_what_it_names_is_written_alone() {
 fn elements_that_refer_to_each_other_are_written_once() {
     let page = r##"<svg><g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g></svg><svg><use href="#a"/></svg>"##;
     let (out, _) = written(page, 2);
-    assert_eq!(out.matches("<g ").count(), 2, "{out}");
+    assert_eq!(out.matches(" id=\"").count(), 2, "{out}");
 }
 
 #[test]
@@ -89,47 +89,88 @@ fn the_generation_follows_what_is_shared() {
 
 fn pixels(svg: &str) -> Vec<u8> {
     let tree = resvg::usvg::Tree::from_str(svg, &Default::default()).unwrap();
-    let mut pix = resvg::tiny_skia::Pixmap::new(20,20).unwrap();
+    let mut pix = resvg::tiny_skia::Pixmap::new(20, 20).unwrap();
     resvg::render(&tree, Default::default(), &mut pix.as_mut());
     pix.take()
 }
 
-fn matches_rect(svg:&str, width:usize, color:&str){
-    let reference=written(&format!(r#"<svg><rect width="{width}" height="{width}" fill="{color}"/></svg>"#),1).0;
-    assert!(pixels(svg)==pixels(&reference),"{svg}");
+fn matches_rect(svg: &str, width: usize, color: &str) {
+    let reference = written(
+        &format!(r#"<svg><rect width="{width}" height="{width}" fill="{color}"/></svg>"#),
+        1,
+    )
+    .0;
+    assert!(pixels(svg) == pixels(&reference), "{svg}");
 }
 
 #[test]
-fn pattern_inherits_from_its_source_and_tracks_repaint(){
-    let page=r##"<svg fill="red"><pattern id="p" width="1" height="1"><rect width="10" height="10"/></pattern></svg><svg fill="blue"><rect width="10" height="10" fill="url(#p)"/></svg>"##;
-    let (out, generation)=written(page,2);
-    matches_rect(&out,10,"red");
-    let (green,next)=written(&page.replace("red","green"),2);
-    assert_ne!(generation,next);
-    matches_rect(&green,10,"green");
+fn pattern_inherits_from_its_source_and_tracks_repaint() {
+    let page = r##"<svg fill="red"><pattern id="p" width="1" height="1"><rect width="10" height="10"/></pattern></svg><svg fill="blue"><rect width="10" height="10" fill="url(#p)"/></svg>"##;
+    let (out, generation) = written(page, 2);
+    matches_rect(&out, 10, "red");
+    let (green, next) = written(&page.replace("red", "green"), 2);
+    assert_ne!(generation, next);
+    matches_rect(&green, 10, "green");
 }
 
 #[test]
-fn decoded_fragment_names_the_same_target_in_markup(){
-    let page=r##"<svg><rect id="a" width="1" height="1"/></svg><svg><use href="#%61"/></svg>"##;
-    let (out,_)=written(page,2);
-    assert!(out.contains("href=\"#a\""),"{out}");
-    matches_rect(&out,1,"black");
+fn decoded_fragment_names_the_same_target_in_markup() {
+    let page = r##"<svg><rect id="a" width="1" height="1"/></svg><svg><use href="#%61"/></svg>"##;
+    let (out, _) = written(page, 2);
+    assert!(out.contains("href=\"#a\""), "{out}");
+    matches_rect(&out, 1, "black");
 }
 
 #[test]
-fn first_target_precedes_a_local_duplicate(){
-    let page=r##"<svg><rect id="x" width="1" height="1"/></svg><svg><g id="x"/><use href="#x"/></svg>"##;
-    let (out,_)=written(page,2);
-    matches_rect(&out,1,"black");
-    assert_eq!(out.matches("id=\"x\"").count(),1,"{out}");
+fn first_target_precedes_a_local_duplicate() {
+    let page =
+        r##"<svg><rect id="x" width="1" height="1"/></svg><svg><g id="x"/><use href="#x"/></svg>"##;
+    let (out, _) = written(page, 2);
+    matches_rect(&out, 1, "black");
+    assert_eq!(out.matches("id=\"x\"").count(), 1, "{out}");
 }
 
 #[test]
-fn imported_ancestor_already_contains_the_descendant(){
-    for (one,two) in [("a","b"),("b","a")] {
-        let page=format!(r##"<svg><g id="a"><g id="b"/></g></svg><svg><use href="#{one}"/><use href="#{two}"/></svg>"##);
-        let (out,_)=written(&page,2);
-        assert_eq!(out.matches("id=\"b\"").count(),1,"{out}");
+fn imported_ancestor_already_contains_the_descendant() {
+    for (one, two) in [("a", "b"), ("b", "a")] {
+        let page = format!(
+            r##"<svg><g id="a"><g id="b"/></g></svg><svg><use href="#{one}"/><use href="#{two}"/></svg>"##
+        );
+        let (out, _) = written(&page, 2);
+        assert_eq!(out.matches("id=\"b\"").count(), 1, "{out}");
+    }
+}
+
+#[test]
+fn hidden_first_target_and_escaped_paint_keep_their_source() {
+    let page = r##"<svg style="display:none" fill="red"><pattern id="p" width="1" height="1"><rect width="10" height="10"/></pattern></svg><svg fill="blue"><g id="p"/><rect width="10" height="10" fill="url('#\25 70') green"/></svg>"##;
+    let (out, _) = written(page, 1);
+    matches_rect(&out, 10, "red");
+    assert_eq!(out.matches("id=\"p\"").count(), 1, "{out}");
+}
+
+#[test]
+fn imported_use_inherits_from_the_caller() {
+    let page = r##"<svg color="red" fill="red"><rect id="a" width="1" height="1" fill="color-mix(in srgb,currentColor,blue)"/></svg><svg color="blue"><use href="#%61"/></svg>"##;
+    matches_rect(&written(page, 2).0, 1, "blue");
+}
+
+#[test]
+fn the_source_ancestor_participates_in_repaint_invalidation() {
+    let doc = DocumentValues::detached(Default::default());
+    let page = r##"<svg fill="red"><pattern id="p" width="1" height="1"><rect width="10" height="10"/></pattern></svg><svg><rect fill="url(#p)"/></svg>"##;
+    let nodes = parse_current(page, "", Default::default(), &doc);
+    doc.masks.collect(&nodes, doc.values());
+    let ancestor = drawing(&nodes, &mut 1).unwrap();
+    assert!(!doc.masks.apart_from(ancestor.node_id));
+}
+
+#[test]
+fn decoded_clip_urls_resolve_like_paint_servers() {
+    for attr in ["clip-path='url(#%61)'", "style='clip-path:url(#%61)'"] {
+        let page = format!(
+            r#"<svg><clipPath id="a"><rect width="1" height="1"/></clipPath></svg><svg><rect width="10" height="10" {attr}/></svg>"#
+        );
+        matches_rect(&written(&page, 2).0, 1, "black");
     }
 }

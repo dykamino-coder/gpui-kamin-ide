@@ -1,6 +1,7 @@
 //! Specialize only targets whose color functions depend on the use tree.
 //! One queue and namespace cover the complete rasterizer input.
 
+use super::super::shared::{SharedElements, Source};
 use super::context::deferred;
 use super::{Element, Node, SerializeCx, ValueCx, write_with};
 use crate::resources::svg_document::ClipIds;
@@ -26,6 +27,7 @@ struct Target<'a> {
 }
 
 pub(super) struct Instances<'a> {
+    shared: Option<&'a SharedElements>,
     pub(super) root: &'a Element,
     targets: HashMap<&'a str, Target<'a>>,
     copies: HashMap<InstanceKey, usize>,
@@ -34,19 +36,28 @@ pub(super) struct Instances<'a> {
     dynamic: bool,
 }
 
-fn link(e: &Element) -> Option<&str> {
+fn link(e: &Element) -> Option<std::borrow::Cow<'_, str>> {
     if e.tag != "use" {
         return None;
     }
-    e.attr("href")
-        .or_else(|| e.attr("xlink:href"))?
-        .trim()
-        .strip_prefix('#')
+    let url = e.attr("href").or_else(|| e.attr("xlink:href"))?;
+    let link = crate::style::values::svg_paint::local_url(url);
+    link.starts_with('#').then_some(link)
 }
 
 impl<'a> Instances<'a> {
     pub(super) fn new(root: &'a Element, viewport: (f32, f32)) -> Self {
+        Self::with_imports(root, viewport, &[], None)
+    }
+
+    pub(super) fn with_imports(
+        root: &'a Element,
+        viewport: (f32, f32),
+        imports: &[&'a Source],
+        shared: Option<&'a SharedElements>,
+    ) -> Self {
         let mut doc = Self {
+            shared,
             root,
             targets: HashMap::new(),
             copies: HashMap::new(),
@@ -54,12 +65,20 @@ impl<'a> Instances<'a> {
             remaining: 100_000,
             dynamic: false,
         };
-        if super::subtree_has(root, "use") {
+        if !imports.is_empty() || super::subtree_has(root, "use") {
             let mut cx = SerializeCx::root(root);
             cx.view_box = viewport;
             doc.dynamic = doc.index(root, cx).dynamic;
+            for s in imports {
+                let target = doc.index(&s.root, SerializeCx::parent(s).descend(&s.root));
+                doc.dynamic |= target.dynamic;
+            }
         }
         doc
+    }
+
+    pub(super) fn canonical(&self, e: &Element) -> bool {
+        self.shared.is_none_or(|s| s.canonical(e))
     }
 
     fn index(&mut self, e: &'a Element, source: SerializeCx<'a>) -> Target<'a> {
@@ -77,7 +96,9 @@ impl<'a> Instances<'a> {
                     .flatten()
                     .any(deferred),
         };
-        let id = e.attr("id").filter(|id| !self.targets.contains_key(*id));
+        let id = e
+            .attr("id")
+            .filter(|id| self.canonical(e) && !self.targets.contains_key(*id));
         if let Some(id) = id {
             self.targets.insert(id, t);
         }
@@ -112,7 +133,7 @@ impl<'a> Instances<'a> {
             if !seen.insert(std::ptr::from_ref(node)) {
                 continue;
             }
-            if let Some(next) = link(node).and_then(|id| self.targets.get(id)) {
+            if let Some(next) = link(node).and_then(|id| self.targets.get(&id[1..])) {
                 stack.push(next.root);
             }
             for child in &node.children {
@@ -133,7 +154,7 @@ impl<'a> Instances<'a> {
         if !self.dynamic {
             return None;
         }
-        let target = *self.targets.get(link(e)?)?;
+        let target = *self.targets.get(&link(e)?[1..])?;
         if target.links && self.reaches(target.root, e) {
             return Some(String::new());
         }

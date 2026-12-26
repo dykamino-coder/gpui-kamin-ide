@@ -1,7 +1,7 @@
 //! SVG-ресурсы принадлежат документу; отложенные группы хранят неизменяемые определения.
 
-use super::shared::SharedElements;
-use crate::dom::{Element, Node};
+use super::shared::{SharedElements, Source};
+use crate::dom::Node;
 use crate::values::ValueCx;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub struct MaskResources {
     collected: RefCell<Collected>,
     /// The elements drawings name in hidden parts of the document.
-    apart: Cell<Vec<Element>>,
+    apart: Cell<Vec<Source>>,
     prepared: Cell<bool>,
 }
 
@@ -45,7 +45,7 @@ impl MaskResources {
 
     /// The build of the document gives what its walk styled apart
     /// (`dom::walk::referred`).
-    pub(crate) fn set_apart(&self, apart: Vec<Element>) {
+    pub(crate) fn set_apart(&self, apart: Vec<Source>) {
         self.apart.set(apart);
     }
 

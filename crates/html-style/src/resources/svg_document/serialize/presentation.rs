@@ -107,7 +107,8 @@ pub(in crate::resources::svg_document) fn style_value(
         .filter(|d| !is_presented(&d.name) && !drop(&d.name))
         .map(|d| {
             let important = if d.important { "!important" } else { "" };
-            format!("{}:{}{important}", d.name, d.value)
+            let value = super::super::shared::references::exported(&d.name, &d.value);
+            format!("{}:{value}{important}", d.name)
         })
         .collect();
     kept.extend(exported.map(str::to_owned));

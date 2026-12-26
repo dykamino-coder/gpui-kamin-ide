@@ -74,3 +74,21 @@ fn icons_follow_a_change_of_a_hidden_symbol(cx: &mut TestAppContext) {
     follow(cx, true, "display:none");
     follow(cx, false, "display:none");
 }
+
+#[gpui::test]
+fn imported_pattern_follows_its_ancestor(cx: &mut TestAppContext) {
+    let page = |color: &str| {
+        format!(
+            r##"<!doctype html><style>{STYLE}</style><svg fill="{color}"><pattern id="p" width="1" height="1"><rect width="10" height="10"/></pattern></svg><svg fill="blue"><rect width="10" height="10" fill="url(#p)"/></svg>"##
+        )
+    };
+    let (view, vcx) = settled(cx, &page("red"), &page("green"));
+    update(&view, vcx, &page("red"));
+    frame(vcx);
+    let before = images(vcx);
+    assert!(!before.is_empty());
+    update(&view, vcx, &page("green"));
+    let after = images(vcx);
+    assert_eq!(after.len(), before.len());
+    assert_ne!(after, before);
+}

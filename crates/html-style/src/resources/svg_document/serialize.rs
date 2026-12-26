@@ -7,6 +7,8 @@ pub(super) use transform::element_transform;
 mod attributes;
 pub(super) use attributes::write_attributes;
 
+mod imports;
+pub(super) use imports::source_markup;
 mod instances;
 use instances::Instances;
 mod presentation;
@@ -113,7 +115,7 @@ fn write_with<'a>(
         &clip_id,
         attr_bad,
         exported.as_deref(),
-        cx.copy,
+        cx.copy || !doc.canonical(e),
         cx.new_id.map(|n| ids.instance(n)),
         href.as_deref(),
     );

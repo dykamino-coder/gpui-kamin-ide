@@ -77,8 +77,12 @@ pub fn write_attributes(
                 },
                 exported,
             ))
+        } else if matches!(k.as_str(), "href" | "xlink:href")
+            && !matches!(e.tag.as_str(), "a" | "image")
+        {
+            crate::style::values::svg_paint::local_url(v)
         } else {
-            std::borrow::Cow::Borrowed(v.as_str())
+            super::super::shared::references::exported(k, v)
         };
         if k == "style" && v.is_empty() {
             continue;

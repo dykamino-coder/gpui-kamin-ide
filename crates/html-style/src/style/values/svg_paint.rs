@@ -66,7 +66,7 @@ impl SvgPaint {
             Self::Color(StyleColor::Current) => "currentColor".to_string(),
             Self::Color(color) => rgba(color.resolve(current)),
             Self::Server(server) => {
-                let url = serialize_url(&server.0);
+                let url = serialize_url(&local_url(&server.0));
                 match &server.1 {
                     Some(fallback) => format!("{url} {}", fallback.to_svg(current)),
                     None => url,
@@ -86,7 +86,7 @@ pub fn rgba(c: Color) -> String {
 }
 
 /// Consume a CSS URL token or a function with exactly one string argument.
-fn server_url(v: &str) -> Option<(String, &str)> {
+pub(crate) fn server_url(v: &str) -> Option<(String, &str)> {
     use crate::css_syntax::{escape_end, scan_string, unescape};
     let body = v[4..].trim_start();
     let (target, tail) = if let Some(quote @ ('\'' | '"')) = body.chars().next() {
@@ -124,7 +124,7 @@ fn server_url(v: &str) -> Option<(String, &str)> {
     Some((unescape(target), tail.trim_start().strip_prefix(')')?))
 }
 
-fn serialize_url(target: &str) -> String {
+pub(crate) fn serialize_url(target: &str) -> String {
     if target.contains(|c: char| {
         c.is_control()
             || matches!(c, '\u{fffe}' | '\u{ffff}')
@@ -148,4 +148,18 @@ fn serialize_url(target: &str) -> String {
     } else {
         format!("url({target})")
     }
+}
+
+/// Decode a same-document fragment once, before comparing or exporting it.
+/// Invalid XML scalar values cannot name an element in the rasterizer.
+pub(crate) fn local_url(url: &str) -> std::borrow::Cow<'_, str> {
+    let url = url.trim();
+    if url.starts_with('#')
+        && url.contains('%')
+        && let Ok(text) = String::from_utf8(crate::resources::loader::data_url::percent_decode(url))
+        && !text.contains(|c: char| c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))
+    {
+        return std::borrow::Cow::Owned(text);
+    }
+    std::borrow::Cow::Borrowed(url)
 }

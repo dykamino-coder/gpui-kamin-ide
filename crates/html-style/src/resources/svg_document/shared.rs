@@ -6,178 +6,210 @@
 //! elements a drawing refers to and does not hold are found here once per
 //! document and written at the end of its markup.
 
-use super::ClipIds;
-use super::serialize::write_in;
+pub(super) mod references;
+mod source;
 use crate::dom::{Element, Node};
 use crate::values::ValueCx;
+use references::references;
+pub(crate) use source::{Inherited, Source};
 use std::collections::{HashMap, HashSet};
 
-/// The elements more than their own drawing refers to, by id.
 #[derive(Default)]
 pub struct SharedElements {
     by_id: HashMap<String, SharedElement>,
     nodes: HashSet<u64>,
+    first: HashMap<String, u64>,
 }
 
 struct SharedElement {
+    source: Source,
     markup: String,
-    /// The ids it refers to and does not hold.
     needs: Vec<String>,
 }
 
-/// The ids of a subtree of SVG content and those it refers to.
 #[derive(Default)]
 struct Names<'a> {
-    held: HashMap<&'a str, &'a Element>,
+    held: HashMap<&'a str, (&'a Element, Inherited)>,
     named: Vec<String>,
 }
 
 impl<'a> Names<'a> {
-    fn of(e: &'a Element) -> Self {
-        let mut names = Self::default();
-        names.read(e);
-        names
-    }
-
-    fn read(&mut self, e: &'a Element) {
+    fn read(&mut self, e: &'a Element, parent: &Inherited) {
         if let Some(id) = e.attr("id") {
-            self.held.entry(id).or_insert(e);
+            self.held.entry(id).or_insert_with(|| (e, parent.clone()));
         }
         references(e, &mut self.named);
+        if e.children.is_empty() {
+            return;
+        }
+        let next = parent.descend(e.style.cascaded());
         for child in &e.children {
-            match child {
-                // The HTML inside is laid out apart; its drawings are their own.
-                Node::Element(c) if !c.tag.eq_ignore_ascii_case("foreignObject") => self.read(c),
-                _ => {}
+            if let Node::Element(c) = child
+                && !c.tag.eq_ignore_ascii_case("foreignObject")
+            {
+                self.read(c, &next);
             }
         }
     }
 
-    fn missing(self) -> Vec<String> {
-        let held = self.held;
-        let missing = self.named.into_iter();
-        missing.filter(|id| !held.contains_key(&**id)).collect()
+    fn id(&self, id: &str) -> Option<u64> {
+        self.held.get(id).map(|(e, _)| e.node_id)
     }
 }
 
-/// The ids `e` itself refers to: `href` of the elements that draw or extend
-/// another one, and `url(#id)` of an attribute or a cascaded paint.
-fn references(e: &Element, out: &mut Vec<String>) {
-    let link = !matches!(e.tag.as_str(), "a" | "image");
-    for (name, value) in &e.attrs {
-        if let Some(id) = value.strip_prefix('#')
-            && link
-            && matches!(name.as_str(), "href" | "xlink:href")
-        {
-            out.push(id.to_string());
-        } else {
-            url_ids(value, out);
-        }
-    }
-    let style = e.style.used();
-    let paints = &style.reset_svg_math;
-    for paint in [&paints.svg_fill, &paints.svg_stroke].into_iter().flatten() {
-        if let crate::style::values::svg_paint::SvgPaint::Server(server) = paint
-            && let Some(id) = server.0.strip_prefix('#')
-        {
-            out.push(id.to_owned());
-        }
-    }
-}
-
-fn url_ids(value: &str, out: &mut Vec<String>) {
-    for rest in value.split("url(").skip(1) {
-        let inner = rest.split(')').next().unwrap_or_default();
-        let inner = inner.trim_matches(|c: char| c.is_whitespace() || c == '"' || c == '\'');
-        if let Some(id) = inner.strip_prefix('#') {
-            out.push(id.to_string());
-        }
-    }
-}
-
-/// The outermost drawings of `nodes`, in document order.
-fn drawings<'a>(nodes: &'a [Node], inside: bool, out: &mut Vec<&'a Element>) {
+fn drawings<'a>(
+    nodes: &'a [Node],
+    inside: bool,
+    path: &mut Vec<&'a Element>,
+    out: &mut Vec<Names<'a>>,
+) {
     for node in nodes {
         let Node::Element(e) = node else { continue };
         let svg = e.tag == "svg";
         if svg && !inside {
-            out.push(e);
+            let mut names = Names::default();
+            let parent = path
+                .iter()
+                .fold(Inherited::default(), |p, e| p.descend(e.style.cascaded()));
+            names.read(e, &parent);
+            out.push(names);
         }
         let inside = (inside || svg) && !e.tag.eq_ignore_ascii_case("foreignObject");
-        drawings(&e.children, inside, out);
+        if !e.children.is_empty() {
+            path.push(e);
+            drawings(&e.children, inside, path, out);
+            path.pop();
+        }
     }
 }
 
-/// The ids the drawings in `nodes` and the elements `apart` name and none of
-/// them holds.
-pub(crate) fn missing(nodes: &[Node], apart: &[Element]) -> Vec<String> {
-    let mut found = Vec::new();
-    drawings(nodes, false, &mut found);
-    found.extend(apart);
-    let mut all = Names::default();
-    for e in found {
-        all.read(e);
+fn inventory<'a>(nodes: &'a [Node], apart: &'a [Source]) -> Vec<Names<'a>> {
+    // Only hidden nodes that won document-order lookup enter apart.
+    let mut result = Vec::new();
+    for source in apart {
+        let mut names = Names::default();
+        names.read(&source.root, &source.parent);
+        source.parent.references(&mut names.named);
+        result.push(names);
     }
-    all.missing()
+    drawings(nodes, false, &mut Vec::new(), &mut result);
+    result
+}
+
+/// Compare even a locally satisfied name with the first source node.
+/// A hidden definition can precede a visible homonym.
+pub(crate) fn candidates(nodes: &[Node], apart: &[Source]) -> HashMap<String, Option<u64>> {
+    let drawings = inventory(nodes, apart);
+    let mut known = HashMap::new();
+    for drawing in &drawings {
+        for (id, (e, _)) in &drawing.held {
+            known.entry(*id).or_insert(e.node_id);
+        }
+    }
+    drawings
+        .iter()
+        .flat_map(|d| &d.named)
+        .map(|id| (id.clone(), known.get(id.as_str()).copied()))
+        .collect()
 }
 
 impl SharedElements {
-    /// `apart`: the elements drawings name that have no box in `nodes`.
-    pub(super) fn of(nodes: &[Node], apart: &[Element], vcx: ValueCx<'_>) -> Self {
-        let mut found = Vec::new();
-        drawings(nodes, false, &mut found);
-        found.extend(apart);
+    pub(super) fn of(nodes: &[Node], apart: &[Source], vcx: ValueCx<'_>) -> Self {
+        let drawings = inventory(nodes, apart);
         let mut shared = Self::default();
-        if found.len() < 2 {
+        if drawings.len() < 2 {
             return shared;
         }
-        let names: Vec<Names> = found.into_iter().map(Names::of).collect();
-        // The first element with an id is the one it names.
-        let mut held: HashMap<&str, &Element> = HashMap::new();
-        for (id, e) in names.iter().flat_map(|n| &n.held) {
-            held.entry(id).or_insert(e);
+        let mut held = HashMap::new();
+        for drawing in &drawings {
+            for (&id, entry) in &drawing.held {
+                held.entry(id).or_insert(entry);
+            }
         }
-        let mut wanted: Vec<String> = names.into_iter().flat_map(Names::missing).collect();
+        let mut wanted = Vec::new();
+        for drawing in &drawings {
+            for id in &drawing.named {
+                if let Some((e, _)) = held.get(id.as_str())
+                    && drawing.id(id) != Some(e.node_id)
+                {
+                    wanted.push(id.clone());
+                }
+            }
+        }
         while let Some(id) = wanted.pop() {
             if shared.by_id.contains_key(&id) {
                 continue;
             }
-            let Some(e) = held.get(id.as_str()) else {
+            let Some(&(e, parent)) = held.get(id.as_str()) else {
                 continue;
             };
-            let mut markup = String::new();
-            write_in(e, &mut markup, &ClipIds::for_document(e), vcx);
-            let needs = Names::of(e).missing();
+            let source = Source {
+                root: (*e).clone(),
+                ancestors: Vec::new(),
+                parent: parent.clone(),
+            };
+            let mut names = Names::default();
+            names.read(e, parent);
+            parent.references(&mut names.named);
+            let needs = names.named;
             wanted.extend(needs.iter().cloned());
             hold(e, &mut shared.nodes);
-            shared.by_id.insert(id, SharedElement { markup, needs });
+            let markup = super::serialize::source_markup(&source, vcx);
+            shared.by_id.insert(
+                id,
+                SharedElement {
+                    source,
+                    markup,
+                    needs,
+                },
+            );
+        }
+        if !shared.by_id.is_empty() {
+            source::dependencies(nodes, apart, &mut shared.nodes);
+            shared.first = held
+                .into_iter()
+                .map(|(id, (e, _))| (id.to_owned(), e.node_id))
+                .collect();
         }
         shared
     }
 
-    /// Writes what the drawing `e` refers to and does not hold.
-    pub(super) fn write_missing(&self, e: &Element, out: &mut String) {
+    pub(super) fn canonical(&self, e: &Element) -> bool {
+        e.attr("id")
+            .and_then(|id| self.first.get(id))
+            .is_none_or(|&first| first == e.node_id)
+    }
+
+    /// Compute the closure first. A requested child already travels with
+    /// its parent, regardless of which reference appeared first.
+    pub(super) fn imports(&self, e: &Element) -> Vec<&Source> {
         if self.by_id.is_empty() {
-            return;
+            return Vec::new();
         }
-        let mut wanted = Names::of(e).missing();
-        let mut written = HashSet::new();
+        let mut local = Names::default();
+        local.read(e, &Inherited::default());
+        let mut wanted = std::mem::take(&mut local.named);
+        let mut seen = HashSet::new();
+        let mut roots = Vec::new();
+        let mut nested = HashSet::new();
         while let Some(id) = wanted.pop() {
-            let Some(shared) = self.by_id.get(&id) else {
+            let Some(target) = self.by_id.get(&id) else {
                 continue;
             };
-            if !written.insert(id) {
+            let root = &target.source.root;
+            if local.id(&id) == Some(root.node_id) || !seen.insert(root.node_id) {
                 continue;
             }
-            if written.len() == 1 {
-                out.push_str("<defs>");
+            roots.push(&target.source);
+            wanted.extend(target.needs.iter().cloned());
+            for child in &root.children {
+                if let Node::Element(c) = child {
+                    hold(c, &mut nested)
+                }
             }
-            out.push_str(&shared.markup);
-            wanted.extend(shared.needs.iter().cloned());
         }
-        if !written.is_empty() {
-            out.push_str("</defs>");
-        }
+        roots.retain(|s| !nested.contains(&s.root.node_id));
+        roots
     }
 
     /// The element `node` is a part of what other drawings show.

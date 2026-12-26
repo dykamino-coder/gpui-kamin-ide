@@ -11,11 +11,11 @@ use super::enter::enter;
 use super::pending::Restore;
 use super::sibling_survey::{Survey, Visit};
 use crate::budget::admission::{Buffer, Error};
+use crate::dom::Node;
 use crate::dom::shadow::Scope;
 use crate::dom::source_walk::{SourceWalk, Templates};
 use crate::dom::tree_index::TreeIndex;
-use crate::dom::{Element, Node};
-use crate::resources::svg_document::shared::missing;
+use crate::resources::svg_document::shared::{Inherited, Source, candidates};
 use crate::style::css::VarMap;
 use crate::style::generated::counters::Counters;
 use crate::values::ValueCx;
@@ -31,16 +31,19 @@ pub(in crate::dom) fn referred(
     scope: &Rc<Scope>,
     nodes: &[Node],
     vcx: ValueCx<'_>,
-) -> Result<Vec<Element>, Error> {
-    let mut found: Vec<Element> = Vec::new();
+) -> Result<Vec<Source>, Error> {
+    let mut found: Vec<Source> = Vec::new();
     let mut asked: HashSet<String> = HashSet::new();
     loop {
-        let mut wanted = missing(nodes, &found);
-        wanted.retain(|id| asked.insert(id.clone()));
+        let mut wanted = candidates(nodes, &found);
+        wanted.retain(|id, _| asked.insert(id.clone()));
         if wanted.is_empty() {
             return Ok(found);
         }
         let targets = named(root, tree, wanted)?;
+        if targets.is_empty() {
+            return Ok(found);
+        }
         // The elements are not boxes of the document (`TraversalState`).
         vcx.doc.traversal.begin_rebuild();
         let built = styled(root, tree, scope, &targets, &mut found, vcx);
@@ -50,8 +53,11 @@ pub(in crate::dom) fn referred(
 }
 
 /// The first element of the document with each of the ids `wanted`.
-fn named(root: &Handle, tree: &TreeIndex, wanted: Vec<String>) -> Result<Vec<Handle>, Error> {
-    let mut wanted: HashSet<String> = wanted.into_iter().collect();
+fn named(
+    root: &Handle,
+    tree: &TreeIndex,
+    mut wanted: std::collections::HashMap<String, Option<u64>>,
+) -> Result<Vec<Handle>, Error> {
     let mut targets = Vec::new();
     let mut walk = SourceWalk::new(root, Templates::None, tree.admission())?;
     while !wanted.is_empty()
@@ -63,7 +69,8 @@ fn named(root: &Handle, tree: &TreeIndex, wanted: Vec<String>) -> Result<Vec<Han
         let attrs = attrs.borrow();
         let id = attrs.iter().find(|a| &*a.name.local == "id");
         if let Some(id) = id
-            && wanted.remove(&*id.value)
+            && let Some(known) = wanted.remove(&*id.value)
+            && known != Some(node.key().packed())
             && &*name.ns == "http://www.w3.org/2000/svg"
         {
             targets.push(node.clone());
@@ -74,7 +81,7 @@ fn named(root: &Handle, tree: &TreeIndex, wanted: Vec<String>) -> Result<Vec<Han
 
 enum Work<'a> {
     Visit(Visit<'a>),
-    Leave(Restore),
+    Leave(Restore, Box<Inherited>),
 }
 
 /// Builds each of `targets` under the records of its ancestors.
@@ -83,7 +90,7 @@ fn styled(
     tree: &TreeIndex,
     scope: &Rc<Scope>,
     targets: &[Handle],
-    found: &mut Vec<Element>,
+    found: &mut Vec<Source>,
     vcx: ValueCx<'_>,
 ) -> Result<(), Error> {
     let address = |h: &Handle| Rc::as_ptr(h) as usize;
@@ -101,6 +108,8 @@ fn styled(
     let admission = tree.admission();
     let sharing = super::element_sharing::ElementSharing::default();
     let mut path = Vec::new();
+    let mut ancestors = Vec::new();
+    let mut parent = Inherited::default();
     let mut work: Buffer<Work<'_>> = Buffer::default();
     let vars = Rc::new(VarMap::new());
     let children = Survey::children(root, tree);
@@ -115,7 +124,9 @@ fn styled(
         };
         admission.work(1)?;
         let visit = match next {
-            Work::Leave(restore) => {
+            Work::Leave(restore, prior) => {
+                ancestors.pop();
+                parent = *prior;
                 restore.apply(&mut path);
                 continue;
             }
@@ -129,7 +140,11 @@ fn styled(
             let mut counters = Counters::isolated();
             run(only, tree, &mut counters, &mut path, &mut nodes, None)?;
             found.extend(nodes.into_iter().filter_map(|n| match n {
-                Node::Element(e) => Some(e),
+                Node::Element(e) => Some(Source {
+                    root: e,
+                    ancestors: ancestors.clone(),
+                    parent: parent.clone(),
+                }),
                 Node::Text(_) => None,
             }));
         } else if chain.contains(&here) {
@@ -138,7 +153,10 @@ fn styled(
             let entered = enter(visit, tree, &sharing, &mut counters, &path, &mut out);
             if let Some(p) = entered {
                 let (children, restore) = descend(&p, tree, &mut path)?;
-                work.push(Work::Leave(restore), &admission)?;
+                let next = parent.descend(&p.style);
+                work.push(Work::Leave(restore, Box::new(parent)), &admission)?;
+                ancestors.push(p.visit.handle().key().packed());
+                parent = next;
                 jobs = children;
             }
         }

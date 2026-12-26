@@ -42,6 +42,16 @@ pub(super) fn deferred(paint: &SvgPaint) -> bool {
 }
 
 impl<'a> SerializeCx<'a> {
+    pub(super) fn parent(source: &'a super::super::shared::Source) -> Self {
+        let parent = &source.parent;
+        Self {
+            color: parent.color.unwrap_or(Color::BLACK),
+            fill: parent.fill.as_ref().filter(|p| deferred(p)),
+            stroke: parent.stroke.as_ref().filter(|p| deferred(p)),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn root(e: &'a Element) -> Self {
         let cx = Self::default().descend(e);
         // The enclosing HTML parent is absent from the rasterizer document.
