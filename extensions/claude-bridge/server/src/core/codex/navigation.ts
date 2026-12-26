@@ -205,8 +205,7 @@ export class CodexNavigation {
       const draft = source![1].draft
       const discardedTurns = await this.hooks.prepare(choice.turnId)
       const ids = Object.entries(this.store.state.sources)
-      // The transcript supplies the actual suffix, independent of insertion or
-      // acknowledgement order of Bridge originals (including steers).
+      // The transcript orders originals and steers independently of their acknowledgements.
       const discarded = ids
         .filter(([, value]) => value.turnId && discardedTurns.includes(value.turnId))
         .map(([id]) => id)
@@ -236,6 +235,7 @@ export class CodexNavigation {
   }
 
   private async reconcile(): Promise<NavigationPanel> {
+    if (this.hooks.busy()) return panel('Wait for the current delivery or turn before reconciling.')
     this.mutating = true
     const intent = this.store.state.intent!
     const release = await this.hooks.hold()

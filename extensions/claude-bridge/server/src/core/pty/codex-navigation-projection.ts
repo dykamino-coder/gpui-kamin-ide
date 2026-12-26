@@ -27,6 +27,7 @@ interface Row {
 }
 /** The shortened files wait beside the transcript as whole files. */
 interface Prepared {
+  discarded?: string[]
   nativeSize: number
   logSize?: number
   /** The first native turn stays, and with it the context delivered there. */
@@ -58,7 +59,7 @@ export class CodexNavigationProjection {
   constructor(
     private session: PtySession,
     private native: string,
-    private reset: (parent: string | null) => void,
+    private reset: (parent: string | null, turns?: string[]) => void,
   ) {
     this.prepared = `${native}.navigation-projection`
     this.nativeNext = `${this.prepared}.native`
@@ -102,7 +103,7 @@ export class CodexNavigationProjection {
       throw new Error('The original turn boundary is absent from the Bridge transcript. History was not changed.')
     await fsp.rm(this.prepared, { force: true })
     const nativeSize = await copyRanges(this.native, this.nativeNext, [{ start: 0, end: cut.at }, ...kept])
-    const prepared: Prepared = { nativeSize, keepsPrompt, affected: [] }
+    const prepared: Prepared = { nativeSize, keepsPrompt, affected: [], discarded: [...discarded] }
     const ref = this.session.conversation
     if (ref) Object.assign(prepared, await this.prepareLog(ref, cut.uuid, uuids))
     atomicWrite(this.prepared, JSON.stringify(prepared))
@@ -192,7 +193,7 @@ export class CodexNavigationProjection {
       saveManifest(manifest)
     }
     forgetGivenRules(this.session)
-    this.reset(lastUuidIn(this.native))
+    this.reset(lastUuidIn(this.native), projection.discarded)
     this.session.jsonlWatcher?.historyRewritten?.()
   }
 
