@@ -156,11 +156,12 @@ mod tests {
 
     #[test]
     fn a_chat_waits_only_while_the_bridge_says_so() {
-        let chat = |metadata: serde_json::Value| {
-            serde_json::from_value(
-                serde_json::json!({"id": "a", "name": "A", "metadata": metadata}),
-            )
-            .unwrap()
+        let chat = |metadata: serde_json::Value| -> kamin_model::Session {
+            let session = serde_json::json!({
+                "id": "a", "name": "A", "projectId": "p", "lastOpened": 0.0, "createdAt": 0.0,
+                "metadata": metadata,
+            });
+            serde_json::from_value(session).expect("a session")
         };
         assert!(waits_for_person(&chat(
             serde_json::json!({"bridgeAsks": true})
