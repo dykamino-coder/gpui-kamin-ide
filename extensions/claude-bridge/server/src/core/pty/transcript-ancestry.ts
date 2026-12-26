@@ -187,6 +187,12 @@ export async function branchedOff(previous: string, next: string): Promise<boole
   return origin !== null && origin !== branchOrigin((await firstAncestryRows(previous, 1))[0])
 }
 
+/** Whether `next` holds the chat of `previous`, whose last row is `tip`, and what
+ *  came after. A branch does too, but the chat it was made of stays its own. */
+export async function succeeds(previous: string, tip: string, next: string): Promise<boolean> {
+  return (await descendsFrom(next, tip)) && !(await branchedOff(previous, next))
+}
+
 /** Whether `next` continues the conversation of `previous`: it repeats the
  *  history, or its first row links to it. A chat the CLI starts by `/clear`
  *  begins with a row of its own, and a branch is a chat of its own. Null: `next`
