@@ -121,7 +121,6 @@ fn host_audit_r6_a4_cold_inventory_document_survives_provider_identity() {
         },
         &root,
         &root,
-        tx.clone(),
     );
     let deadline = Instant::now() + Duration::from_secs(2);
     let provider = provider.to_string_lossy();

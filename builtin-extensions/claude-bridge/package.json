@@ -14,10 +14,10 @@
         { "id": "claudeBridge", "title": "KBridge", "icon": "comment-discussion" }
       ],
       "auxiliarybar": [
-        { "id": "claudeBridgePlan", "title": "Bridge Plan", "icon": "list-tree" },
-        { "id": "claudeBridgeTodos", "title": "Bridge Todos", "icon": "checklist" },
-        { "id": "claudeBridgeAgents", "title": "Bridge Agents", "icon": "organization" },
-        { "id": "claudeBridgeToolsUsage", "title": "Bridge Tools", "icon": "tools" },
+        { "id": "claudeBridgePlan", "title": "KBridge Plan", "icon": "list-tree" },
+        { "id": "claudeBridgeTodos", "title": "KBridge Todos", "icon": "checklist" },
+        { "id": "claudeBridgeAgents", "title": "KBridge Agents", "icon": "organization" },
+        { "id": "claudeBridgeToolsUsage", "title": "KBridge Tools", "icon": "tools" },
         { "id": "claudeBridgeConsole", "title": "KBridge Console", "icon": "terminal" }
       ],
       "customize": [

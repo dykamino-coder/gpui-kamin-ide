@@ -57,7 +57,7 @@ pub struct ActivityItem {
     pub label: &'static str,
 }
 
-/// BUILTIN_ACTIVITIES (activity.ts:44-51) + console (Bridge Console вебвью).
+/// BUILTIN_ACTIVITIES (activity.ts:44-51) + console (KBridge Console вебвью).
 pub const BUILTIN_ACTIVITIES: [ActivityItem; 6] = [
     ActivityItem {
         id: "projects",

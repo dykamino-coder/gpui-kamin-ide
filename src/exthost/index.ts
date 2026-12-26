@@ -195,6 +195,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
       else console.info(`  ⏳ ${d.id}@${d.version} (deferred)`)
     }
     opts.broadcast("kamin:extensions:changed", { activated: true })
+    opts.onStarted?.()
   })()
 
   const langOf = (uri: string): string => opts.workspaceHost.documents.get(uri)?.languageId ?? "plaintext"

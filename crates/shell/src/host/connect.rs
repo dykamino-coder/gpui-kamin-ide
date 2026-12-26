@@ -41,8 +41,7 @@ pub fn start(tx: Sender<ShellEvent>) {
             repo_root: dev_repo(),
         },
     };
-    super::webview_html::claim_legacy(&data_dir, &cache_dir);
-    super::webview_inventory::start(&mode, &data_dir, &cache_dir, tx_endpoint.clone());
+    super::webview_inventory::start(&mode, &data_dir, &cache_dir);
     kamin_sidecar::start(
         HostConfig {
             mode,

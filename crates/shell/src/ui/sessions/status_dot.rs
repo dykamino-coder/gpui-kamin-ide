@@ -9,19 +9,25 @@ use gpui::{AnyElement, Rgba, SharedString, div, px};
 use kamin_model::Session;
 use kamin_theme::Palette;
 
-/// Bridge-статус из metadata (VSIX пишет `bridgeStatus`/`bridgeWorking`):
-/// working=blue 6px, connected=green, connecting=yellow, error=red,
-/// disconnected=muted; нет статуса → активный tab-color / muted.
+fn flag(s: &Session, name: &str) -> bool {
+    let value = s.metadata.as_ref().and_then(|m| m.get(name));
+    value.and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// Bridge-статус из metadata (VSIX пишет `bridgeStatus`/`bridgeWorking`/
+/// `bridgeAsks`): asks=orange 6px, working=blue 6px, connected=green,
+/// connecting=yellow, error=red, disconnected=muted; нет статуса → активный
+/// tab-color / muted. A question holds the turn, so it stands above working.
 pub(crate) fn status_dot(s: &Session, is_active: bool, tab_color: Rgba, p: &Palette) -> AnyElement {
     let meta = s.metadata.as_ref();
-    let working = meta
-        .and_then(|m| m.get("bridgeWorking"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    let asks = flag(s, "bridgeAsks");
+    let working = flag(s, "bridgeWorking");
     let bridge = meta
         .and_then(|m| m.get("bridgeStatus"))
         .and_then(|v| v.as_str());
-    let (dot_color, dot_size, status_tip) = if working {
+    let (dot_color, dot_size, status_tip) = if asks {
+        (rgba(p.accent_orange), 6.0, Some("Waiting for you"))
+    } else if working {
         (rgba(p.accent_blue), 6.0, Some("Working…"))
     } else {
         match bridge {

@@ -55,5 +55,5 @@ fn host_audit_hidden_html_keeps_latest_revision(cx: &mut TestAppContext) {
             }
         });
     });
-    crate::host::webview_html::verify_cache_revisions();
+    crate::host::webview_html::verify_page_revisions();
 }

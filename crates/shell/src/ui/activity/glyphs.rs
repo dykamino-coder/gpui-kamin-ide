@@ -53,10 +53,11 @@ pub fn activity_label(id: &str) -> &'static str {
         "terminal" => "Terminal",
         "extensions" => "Extensions",
         "customize" => "Customize",
-        "claudeBridgePlan" => "Bridge Plan",
-        "claudeBridgeTodos" => "Bridge Todos",
-        "claudeBridgeAgents" => "Bridge Agents",
-        "claudeBridgeToolsUsage" => "Bridge Tools",
+        "claudeBridgePlan" => "KBridge Plan",
+        "claudeBridgeTodos" => "KBridge Todos",
+        "claudeBridgeAgents" => "KBridge Agents",
+        "claudeBridgeToolsUsage" => "KBridge Tools",
+        "claudeBridgeConsole" => "KBridge Console",
         _ => "",
     }
 }

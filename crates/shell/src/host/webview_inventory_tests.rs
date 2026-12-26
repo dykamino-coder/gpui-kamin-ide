@@ -1,36 +1,5 @@
-//! Malformed manifests cannot permanently claim the legacy cache inventory.
+//! Which extension owns a view, from the manifests alone.
 use super::*;
-
-#[test]
-fn host_audit_r8_b2_malformed_view_containers_do_not_freeze_legacy_inventory() {
-    let root = crate::test_temp::dir("kamin-r8-manifest");
-    let extension = root.join("extensions/owner");
-    std::fs::create_dir_all(&extension).unwrap();
-    for views in [
-        serde_json::json!({"tools":{}}),
-        serde_json::json!([]),
-        serde_json::json!({"tools":[{"type":"webview"}]}),
-    ] {
-        std::fs::write(
-            extension.join("package.json"),
-            serde_json::json!({
-                "publisher":"r8","name":"owner","contributes":{"views":views}
-            })
-            .to_string(),
-        )
-        .unwrap();
-        assert!(owners(&[root.join("extensions")], &root).1.is_none());
-    }
-    std::fs::write(extension.join("package.json"), serde_json::json!({
-        "publisher":"r8","name":"owner","contributes":{"views":{"tools":[{"type":"webview","id":"fixed"}]}}
-    }).to_string()).unwrap();
-    assert!(
-        owners(&[root.join("extensions")], &root)
-            .1
-            .unwrap()
-            .contains_key("fixed")
-    );
-}
 
 #[test]
 fn host_audit_cold_inventory_excludes_disabled_and_ambiguous_owners() {
@@ -51,7 +20,7 @@ fn host_audit_cold_inventory_excludes_disabled_and_ambiguous_owners() {
     )
     .unwrap();
     assert_eq!(
-        owners(&[root.join("extensions")], &root).0,
+        owners(&[root.join("extensions")], &root),
         HashMap::from([(
             "form".into(),
             (
@@ -73,33 +42,37 @@ fn host_audit_cold_inventory_excludes_disabled_and_ambiguous_owners() {
     ] {
         std::fs::write(root.join("global-state.json"), invalid).unwrap();
         assert!(
-            owners(&[root.join("extensions")], &root).0.is_empty(),
-            "untrusted disabled inventory enabled cold HTML"
+            owners(&[root.join("extensions")], &root).is_empty(),
+            "an untrusted list of disabled extensions named owners"
         );
     }
 }
 
 #[test]
-fn host_audit_r7_7_b4_a_manifest_of_the_wrong_shape_keeps_the_legacy_inventory_open() {
+fn host_audit_a_manifest_of_the_wrong_shape_names_no_views() {
     let root = crate::test_temp::dir("kamin-r77-manifest");
     let extension = root.join("extensions/owner");
     std::fs::create_dir_all(&extension).unwrap();
-    for manifest in [
+    let manifest =
+        |views| serde_json::json!({"publisher":"r8","name":"owner","contributes":{"views":views}});
+    for broken in [
+        manifest(serde_json::json!({"tools":{}})),
+        manifest(serde_json::json!([])),
+        manifest(serde_json::json!({"tools":[{"type":"webview"}]})),
+        manifest(serde_json::json!({"tools":[{"type":5,"id":"form"}]})),
         serde_json::json!([]),
         serde_json::json!("owner"),
-        serde_json::json!({
-            "publisher":"r77","name":"owner",
-            "contributes":{"views":{"tools":[{"type":5,"id":"form"}]}}
-        }),
         serde_json::json!({"publisher":"r77","name":"owner","contributes":[]}),
     ] {
-        std::fs::write(extension.join("package.json"), manifest.to_string()).unwrap();
+        std::fs::write(extension.join("package.json"), broken.to_string()).unwrap();
         assert!(
-            owners(&[root.join("extensions")], &root).1.is_none(),
-            "a broken manifest pinned an inventory without its views: {manifest}"
+            owners(&[root.join("extensions")], &root).is_empty(),
+            "{broken}"
         );
     }
-    let _ = std::fs::remove_dir_all(&root);
+    let good = manifest(serde_json::json!({"tools":[{"type":"webview","id":"fixed"}]}));
+    std::fs::write(extension.join("package.json"), good.to_string()).unwrap();
+    assert!(owners(&[root.join("extensions")], &root).contains_key("fixed"));
 }
 
 #[test]
@@ -116,7 +89,7 @@ fn window_scope_is_read_from_the_owner_manifest_only_for_declared_views() {
         .to_string(),
     )
     .unwrap();
-    let (active, _) = owners(&[root.join("extensions")], &root);
+    let active = owners(&[root.join("extensions")], &root);
     assert_eq!(window_scoped(&active), HashSet::from(["chat".to_owned()]));
     let _ = std::fs::remove_dir_all(&root);
 }
