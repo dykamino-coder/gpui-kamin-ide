@@ -6,6 +6,9 @@ export class SessionPairs {
   readonly sessions = new Map<string, string>()
 
   bind(sessionId: string, tabId: string): void {
+    const previous = this.tabs.get(sessionId)
+    if (previous !== undefined) this.forget(previous)
+    this.forget(tabId)
     this.tabs.set(sessionId, tabId)
     this.sessions.set(tabId, sessionId)
   }
