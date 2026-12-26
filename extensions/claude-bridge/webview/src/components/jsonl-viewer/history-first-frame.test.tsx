@@ -46,6 +46,15 @@ describe('a chat whose history is still to come', () => {
     expect(root.textContent).toContain(quiet)
   })
 
+  it('is not called empty when only its replay ended in the background', async () => {
+    hostSays({ replayComplete: true })
+    expect(await nextFrame(() => { activeTabId.value = TAB })).toBe('')
+    hostSays({ replayComplete: false })
+    expect(root.textContent).not.toContain(quiet)
+    hostSays({ replayComplete: true })
+    expect(root.textContent).toContain(quiet)
+  })
+
   it('says so when its rows are wiped to come again, and not when it starts anew', async () => {
     const rows = [{ uuid: 'u', type: 'user', message: { role: 'user', content: 'привет' }, _ord: 1 } as never]
     act(() => { activeTabId.value = TAB })

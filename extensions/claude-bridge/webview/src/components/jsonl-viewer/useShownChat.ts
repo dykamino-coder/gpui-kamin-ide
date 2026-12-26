@@ -53,7 +53,8 @@ export function useShownChat(bridge: ReturnType<typeof useBridge>, tab: string |
     const timer = window.setTimeout(() => {
       markOpen(tab, 'watchdog-giveup')
       setReplaying((now) => (now === tab ? null : now))
-      if (!tab) return
+      // Its replay did end once: no answer now is no failure.
+      if (!tab || replayed.has(tab)) return
       // Giving up is a visible failure with a retry, not an empty chat. Not
       // bound: a timeout does not prove that the history is empty.
       failTabLoad(tab, STALLED_REASON)

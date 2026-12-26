@@ -6,6 +6,8 @@ import { restoreAnchor } from './scroll-anchor'
 export const AT_BOTTOM_PX = 80
 /** Frames in which no row took another height: the chat is open. */
 const CALM_FRAMES = 3
+/** What moves the view or is about to: the reader's own way ends the hold of the old place. */
+const INPUT = ['wheel', 'pointerdown', 'touchmove', 'keydown']
 
 /** Puts an opened chat where its reader left it, or at its end, before the first
  *  frame that shows its rows, and again whenever the rows take other heights in
@@ -13,7 +15,9 @@ const CALM_FRAMES = 3
  *  it. Returns that act while it goes on, for the observer of the list, which
  *  runs after the layout of a frame and before its paint. It goes on until the
  *  heights stay, however long the frames take: a height that changes later is
- *  taken for a new line and is eased. */
+ *  taken for a new line and is eased. A reader's row is held the same way: the
+ *  browser holds what is first on the screen, and with an edge of the answer above
+ *  it there, that answer pushed the row down as it took its height. */
 export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, chat: {
   host(): HTMLElement | null
   container: { current: HTMLElement | null }
@@ -33,35 +37,44 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
     if (left && !hasEntries) return
     let frame = 0
     let calm = 0
-    let height = -1
+    let last = -1
     const place = () => {
       const el = chat.host()
       if (!el) return
-      // The browser itself holds a row the reader left: only the end is awaited.
-      if (!left && el.scrollHeight !== height) calm = 0
-      height = el.scrollHeight
       if (left) returnTo(left, el, chat.container.current)
       else chat.toEnd()
       chat.placed(el.scrollTop)
+      // Rows that come below the reader's one change nothing for him.
+      const now = left ? el.scrollTop : el.scrollHeight
+      if (now !== last) calm = 0
+      last = now
     }
+    const release = () => {
+      if (frame) cancelAnimationFrame(frame)
+      for (const name of INPUT) chat.host()?.removeEventListener(name, end)
+      restoring.current = null
+    }
+    const end = () => {
+      release()
+      const el = chat.host()
+      if (left && el) chat.pin(el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX)
+      chat.settled()
+    }
+    // Heard before the panel's own handlers: the scroll that follows is the reader's.
+    if (left) for (const name of INPUT) chat.host()?.addEventListener(name, end, { passive: true })
     chat.pin(!left)
     restoring.current = place
     place()
     const wait = (): void => {
       frame = requestAnimationFrame(() => {
+        frame = 0
         // A reader who scrolls away ends it at once.
         if (++calm < CALM_FRAMES && (left || chat.pinned())) return wait()
-        const el = chat.host()
-        if (left && el) chat.pin(el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX)
-        restoring.current = null
-        chat.settled()
+        end()
       })
     }
     wait()
-    return () => {
-      cancelAnimationFrame(frame)
-      restoring.current = null
-    }
+    return release
   }, [tab, hasEntries])
   return restoring
 }

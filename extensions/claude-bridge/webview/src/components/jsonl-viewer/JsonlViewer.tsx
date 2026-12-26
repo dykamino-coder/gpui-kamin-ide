@@ -8,6 +8,7 @@ import { compactingTabs } from '../../signals/compaction'
 import { generatingImages } from '../../signals/image-generation'
 import { archivedRange, getJsonlGeneration, getJsonlStructureVersion, getJsonlEntries } from '../../signals/jsonl'
 import { replayProgressByTab } from '../../signals/replay-progress'
+import { completedReplays } from '../../signals/tab-load'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { submissions } from '../../signals/submissions'
 import { activeResumeMissing, activeTabId, tabs } from '../../signals/tabs'
@@ -166,7 +167,7 @@ export function JsonlViewer(): JSX.Element {
     rows.drawn.current = drawn.drawn
   } else {
     if (!missing && (showCover || (currentTabId && load.reason))) {
-      list.push(<HistoryLoadState key={currentTabId ?? ''} tabId={currentTabId} pct={replayPct}
+      list.push(<HistoryLoadState key={currentTabId ?? ''} tabId={currentTabId} pct={replayPct} calm={!!currentTabId && completedReplays.has(currentTabId)}
         reason={showCover ? undefined : load.reason} kind={load.kind} onAction={load.retry} />)
     } else if (!missing) list.push(<EmptyState key="empty" title="No messages yet." />)
     if (showActivity) list.push(liveActivity(currentTabId, model, timeline.endOf))

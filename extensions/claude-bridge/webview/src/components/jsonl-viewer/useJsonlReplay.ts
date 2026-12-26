@@ -76,9 +76,10 @@ export function useJsonlReplay(
     if (!currentTabId) return
     const empty = !getJsonlEntries(currentTabId).length
     if (empty || tabNeedsRefill(currentTabId)) clearTabLoad(currentTabId)
-    // A background completion already bound this empty chat during layout.
-    // Refresh it without putting a loading cover back over a usable composer.
-    setReplayingTab(empty && !completedReplays.has(currentTabId) ? currentTabId : null)
+    // A completion in the background says only that the replay ended: its rows need
+    // not have come to this page. They are asked for below, and until the answer
+    // the chat is not called empty.
+    setReplayingTab(empty ? currentTabId : null)
   }, [currentTabId])
 
   // The rows of an open chat were wiped and come again, as after a reconnection.
