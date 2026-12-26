@@ -4,10 +4,12 @@ import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
 import { hostAddresses } from '@kamin/bridge-browser-client/address'
 import { watchReturn, type ReturnWatch } from '@kamin/bridge-browser-client/return-watch'
 import './browser.css'
+import { showSavedTheme } from './page-theme'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
 import { BridgeServerSilent, workspaceHttp, type WorkspaceLogin } from '@kamin/bridge-browser-client/workspace-http'
 
+showSavedTheme()
 const workspace = workspaceHttp()
 const RETRY_MS = 5000
 const NOT_SIGNED_IN: Record<Exclude<WorkspaceLogin, 'signed-in'>, string> = {

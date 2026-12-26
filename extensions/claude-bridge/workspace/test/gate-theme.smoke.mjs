@@ -1,0 +1,37 @@
+import './linux-browser-only.mjs'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { chromium } from 'playwright'
+import { previewFixture } from './fixtures/preview-fixture.mjs'
+
+// The page to sign in and the one of a lost connection have the colors of the
+// workspace: those of the system, or those the person chose here before.
+test('the page without its host keeps the theme of the workspace', { timeout: 60000 }, async t => {
+  const fixture = await previewFixture(t, { persistentAuth: true })
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' })
+  const page = await context.newPage()
+  page.setDefaultTimeout(15000)
+  const back = selector => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor)
+  const LIGHT = 'rgb(251, 247, 244)', DARK = 'rgb(38, 37, 51)'
+
+  await page.goto(fixture.origin)
+  await page.locator('#workspace-login:not([hidden])').waitFor()
+  assert.equal(await back('#workspace-gate'), LIGHT)
+  await page.locator('#workspace-token').fill('synthetic-preview-token')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  const theme = page.getByRole('button', { name: 'Toggle theme', exact: true })
+  await theme.waitFor()
+  assert.equal(await page.evaluate(() => localStorage.length), 0, 'a page that follows the system keeps nothing')
+  await theme.click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+
+  await page.reload()
+  await theme.waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark')
+  await fixture.shutdown()
+  await page.locator('#workspace-gate:not([hidden])').waitFor()
+  assert.equal(await back('#workspace-gate'), DARK)
+  if (process.env.BRIDGE_BROWSER_SCREENSHOT) await page.screenshot({ path: process.env.BRIDGE_BROWSER_SCREENSHOT })
+})
