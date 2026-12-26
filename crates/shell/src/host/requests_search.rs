@@ -80,16 +80,19 @@ pub fn request_workspace_symbols(tx: Sender<ShellEvent>, query: String, generati
 }
 
 /// Фоновое чтение файла → ShellEvent::Ed(EdEvent::FileOpened). Крупные файлы усечём.
-pub fn request_read_file(tx: Sender<ShellEvent>, path: String, target: Option<(u32, u32)>) {
+pub fn request_read_file(tx: Sender<ShellEvent>, path: String, ticket: u64) {
     std::thread::spawn(move || {
         // Напрямую с диска (как listDir): мгновенно, не зависит от готовности
         // WS/хоста и не голодает под индексером.
         match crate::editor_file::read(&path) {
             Ok(text) => {
-                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(path, text, target)));
+                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(ticket, text)));
             }
             Err(e) => {
-                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpenFailed(path, e.to_string())));
+                let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpenFailed(
+                    ticket,
+                    e.to_string(),
+                )));
             }
         }
     });

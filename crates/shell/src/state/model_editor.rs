@@ -16,9 +16,9 @@ pub struct EditorState {
     /// Пути на reload в render (внешние изменения из watcher) +
     /// подавление dirty от программного set_value.
     pub pending_reload: Vec<String>,
-    pub reload_suppress: std::collections::HashSet<String>,
+    pub reload_suppress: std::collections::HashSet<gpui::EntityId>,
     /// Переход к строке после открытия файла (scroll-to-line из поиска).
-    pub pending_goto: Option<(String, u32, u32)>,
+    pub pending_goto: Vec<(String, u32, u32)>,
     /// Путь → текст ошибки чтения: вкладка рисует карточку `.error`.
     pub editor_errors: std::collections::HashMap<String, String>,
     /// Открытый файл-просмотрщик (path + строки + целевая строка).
@@ -31,8 +31,7 @@ pub struct EditorState {
     pub(crate) editor_tabs_session: Option<String>,
     /// Отложенные наборы табов других сессий: id → (tabs, active).
     pub(crate) editor_tabs_stash: std::collections::HashMap<String, (Vec<EditorTab>, usize)>,
-    /// Файл, ждущий создания редактора (нужен window): (path, text).
-    pub pending_editor: Option<(String, crate::editor_file::Document)>,
+    pub(super) owners: super::editor_owners::Owners,
     /// Скролл стрипа файл-табов (стрип прокручивается, а не
     /// только режется overflow'ом).
     pub tabs_scroll: gpui::ScrollHandle,
