@@ -23,7 +23,7 @@ pub enum FamilyEntry<'a> {
 /// What a family list resolves to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResolvedFamily<'a> {
-    /// A named entry was the first available.
+    /// A named entry was the first available, or its system alternate.
     Named(&'a str),
     /// A generic entry was; this is its platform face.
     Generic(&'static str),
@@ -55,7 +55,11 @@ impl FontRegistrySnapshot {
                 FamilyEntry::Named(name) if self.family_available(name) => {
                     return ResolvedFamily::Named(name);
                 }
-                FamilyEntry::Named(_) => {}
+                FamilyEntry::Named(name) => {
+                    if let Some(alternate) = self.system_alternate(name) {
+                        return ResolvedFamily::Named(alternate);
+                    }
+                }
                 FamilyEntry::Generic("monospace") => return ResolvedFamily::Monospace,
                 FamilyEntry::Generic(generic) => {
                     if let Some(face) = generic_family(generic)
