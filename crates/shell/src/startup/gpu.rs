@@ -5,7 +5,7 @@
     clippy::disallowed_methods,
     reason = "shell launch reads GPU configuration"
 )]
-fn preference() -> anyhow::Result<gpui_windows::GpuAdapterPreference> {
+pub(super) fn preference() -> anyhow::Result<gpui_windows::GpuAdapterPreference> {
     policy(std::env::var("KAMIN_GPU_ADAPTER").ok().as_deref())
 }
 
@@ -29,7 +29,8 @@ pub fn window_adapter_luid() -> Option<String> {
     Some(format!("{},{}", first.luid_high_part, first.luid_low_part))
 }
 
-pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn run(ahead: super::ahead::Ahead, on_launch: impl FnOnce(&mut gpui::App) + 'static) {
     #[cfg(windows)]
     let (app, platform, requested) = {
         let requested = preference().unwrap_or_else(|error| fail(error));
@@ -37,6 +38,9 @@ pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
             gpui_windows::WindowsPlatform::with_gpu_adapter(false, requested.clone())
                 .unwrap_or_else(|error| fail(error)),
         );
+        if let Some(device) = ahead.device {
+            platform.use_device(device);
+        }
         (
             gpui::Application::with_platform(platform.clone()),
             platform,

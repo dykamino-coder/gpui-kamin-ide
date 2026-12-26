@@ -1,7 +1,10 @@
 //! KaminIDE patch: D3D устройства и их generation для recovery и readback.
 
 mod adapter;
+mod ahead;
 use adapter::get_adapter;
+pub use ahead::DeviceAhead;
+pub(crate) use ahead::NewDevice;
 use anyhow::{Context, Result};
 use gpui_util::ResultExt;
 use itertools::Itertools;
@@ -58,25 +61,12 @@ impl DirectXDevices {
     }
 
     pub(crate) fn with_instrumentation(adapter_preference: crate::GpuAdapterPreference, instrumentation: gpui::Instrumentation) -> Result<Self> {
-        let debug_layer_available = check_debug_layer_available();
-        crate::gpu_context::validate_mode(&adapter_preference, instrumentation.config().debug_device)?;
-        let dxgi_factory =
-            get_dxgi_factory(debug_layer_available).context("Creating DXGI factory")?;
-        let (adapter, device, device_context, feature_level) =
-            get_adapter(&dxgi_factory, debug_layer_available, &adapter_preference, instrumentation.config().debug_device).context("Getting DXGI adapter")?;
-        match feature_level {
-            D3D_FEATURE_LEVEL_11_1 => {
-                log::info!("Created device with Direct3D 11.1 feature level.")
-            }
-            D3D_FEATURE_LEVEL_11_0 => {
-                log::info!("Created device with Direct3D 11.0 feature level.")
-            }
-            D3D_FEATURE_LEVEL_10_1 => {
-                log::info!("Created device with Direct3D 10.1 feature level.")
-            }
-            _ => unreachable!(),
-        }
+        let made = NewDevice::create(&adapter_preference, instrumentation.config().debug_device)?;
+        Self::adopt(made, adapter_preference, instrumentation)
+    }
 
+    pub(crate) fn adopt(made: NewDevice, adapter_preference: crate::GpuAdapterPreference, instrumentation: gpui::Instrumentation) -> Result<Self> {
+        let NewDevice { debug_layer_available, dxgi_factory, adapter, device, device_context } = made;
         let mode = if cfg!(debug_assertions) { instrumentation.config().debug_device } else { gpui::DebugDevice::Default };
         let context = crate::gpu_context::read(&device, 1, debug_layer_available, mode)?;
         let adapter_preference = crate::gpu_context::pin(&adapter_preference, &context)?;
