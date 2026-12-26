@@ -40,7 +40,7 @@ pub(crate) fn atom_inline(e: &Element) -> AtomInline {
         return if fixed(e, st) {
             AtomInline::Style
         } else {
-            AtomInline::Content
+            AtomInline::ByContent
         };
     }
     let b = &st.reset_box_layout;

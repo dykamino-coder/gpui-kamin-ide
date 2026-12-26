@@ -17,7 +17,7 @@ pub enum AtomInline {
     /// Its own style alone: it is never measured for another width.
     Style,
     /// Its content and the available width: shrink-to-fit (CSS 2 section 10.3.9).
-    Content,
+    ByContent,
     /// The width of the containing block: a size, margin or padding of the
     /// atom is a percentage (CSS 2 sections 8.3, 8.4, 10.2, 10.4).
     Block {

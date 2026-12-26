@@ -26,7 +26,7 @@ fn paragraph(text: &str, atoms: &[AtomAt]) -> Paragraph {
                         base_edges,
                         ..Default::default()
                     },
-                    AtomInline::Content,
+                    AtomInline::ByContent,
                 )
             })
             .collect(),

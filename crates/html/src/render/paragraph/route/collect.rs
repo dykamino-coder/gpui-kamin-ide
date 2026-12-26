@@ -213,7 +213,7 @@ pub(crate) fn paragraph_pieces_routed(
                     let (align, extents, inline_size) = aligns.next().unwrap_or((
                         crate::text::paragraph::AtomAlign::Shift(0.0),
                         crate::text::paragraph::RubyExtents::default(),
-                        crate::text::paragraph::AtomInline::Content,
+                        crate::text::paragraph::AtomInline::ByContent,
                     ));
                     line_atoms.push((at, el, align, extents, inline_size));
                     out.push(inline::Piece::Text {
