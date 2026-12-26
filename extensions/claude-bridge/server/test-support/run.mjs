@@ -40,7 +40,7 @@ const out = fs.openSync(path.join(root, 'server-output.log'), 'a')
 const child = spawn(
   process.execPath,
   process.argv[3] === '--built'
-    ? ['--enable-source-maps', path.join(server, 'dist/server/claude-bridge.mjs')]
+    ? [path.join(server, 'dist/server/claude-bridge.mjs')]
     : [
         path.join(server, 'node_modules/tsx/dist/cli.mjs'),
         // tsx looks for it (the @kamin/* paths) in the working directory, which is the capture.
