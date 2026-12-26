@@ -54,7 +54,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `onStreamingDelta` | event `streaming-delta` (only when the Bridge server streams for this credential) |
 | `onActivity` (busy/idle), `onUsage` (model, effort, context, limits) | events `session:activity`, `session:usage` |
 | `savedSessions()` | invoke `session:get-saved`; pass `conversationId` to `resumeSession` |
-| `onPermissionRequest`, `respondPermission(id, 'allow_once' \| 'allow_session' \| 'always' \| 'deny', tab?)` | event `permission-request`, send `permission-response` |
+| `onPermissionRequest` (with `review`, an agent asks to change an extension: show what it says, without "always"), `respondPermission(id, 'allow_once' \| 'allow_session' \| 'always' \| 'deny', tab?)` | event `permission-request`, send `permission-response` |
 | `onQuestion`, `answerQuestion(id, text, tab?)` | event `ask-user-question`, send `ask-user-response` |
 | `onElicitation`, `respondElicitation(id, action, content?, tab?)` | event `elicitation-request`, send `elicitation-response` |
 | `requestEngineModels(tab, engine)`, `onEngineModels(listener)` | subscribe first, then request a catalog per engine. Check `signedOut`, `unavailable` and `error` before offering a model |

@@ -1,10 +1,21 @@
 import { readJsonObject } from '../json-settings'
 import path from 'path'
 import type { GitPlace } from '@kamin/bridge-contracts/extension-item'
-import { changePlugins } from './registry'
+import type { PluginCatalog } from './catalog'
+import { changePlugins, type PluginRegistry } from './registry'
 import { ownedCache } from './cache-paths'
 import { findPluginManifest, marketplaceFiles } from './manifest-file'
 import { assertCanEnablePlugins, ensureDependencyClosure, pluginDefaultEnabled } from './dependencies'
+
+/** A change of a plugin when everything is ready and nothing is made yet. */
+export interface PluginChange {
+  data: PluginRegistry
+  key: string
+  /** The plugins that it needs. */
+  dependencies: readonly string[]
+}
+/** Looks at the change. One that throws stops it, and nothing is left of it. */
+export type PluginCheck = (change: PluginChange) => Promise<void>
 
 export interface PluginInstall {
   source: string
@@ -19,6 +30,9 @@ export interface PluginInstall {
   /** Where to look for a newer one, for a plugin of no marketplace. */
   repository?: GitPlace
   update?: { revision: string; manifest: Record<string, unknown> }
+  check?: PluginCheck
+  /** The marketplaces as this change sees them; none: as they are. */
+  catalog?: PluginCatalog
 }
 
 /** Resolve metadata once inside the registry transaction. Only a manual
@@ -49,9 +63,10 @@ export function publishPlugin(input: PluginInstall) {
       ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest)
     if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
     const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision: update?.revision ?? input.revision, repository: input.repository })
+    await input.check?.({ data, key, dependencies })
     data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
     return { data, dependencies, cacheDir, key, pluginName, version }
-  })
+  }, input.catalog)
 }
 
 export type PluginPublication = NonNullable<Awaited<ReturnType<typeof publishPlugin>>>

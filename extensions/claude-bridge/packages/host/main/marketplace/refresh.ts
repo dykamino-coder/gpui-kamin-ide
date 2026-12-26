@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { assertValidName, assertAbsolutePath } from '../validators'
 import { redactUrlsInText } from './url-auth'
@@ -94,29 +95,62 @@ export async function refreshMarketplaceOnce(
     }
     if (sourceErrors.length) return { ok: false, changed, lastUpdated, error: redactUrlsInText(sourceErrors.join('\n')).slice(0, 2000) }
     return { ok: true, lastUpdated, changed }
-  } catch (err: any) {
-    const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : err?.stderr?.toString() || ''
-    const stderr = redactUrlsInText(stderrRaw).slice(0, 2000)
-    let hint = ''
-    if (/authentication failed|could not read (Username|Password)|unable to access/i.test(stderrRaw)) {
-      hint = 'Authentication required. The stored URL probably lost its token — re-add the marketplace with a Personal Access Token.'
-    } else if (/non-fast-forward|diverged/i.test(stderrRaw)) {
-      hint = 'Local marketplace checkout diverged from remote. Remove and re-add the marketplace, or manually reset with git.'
-    } else if (/terminal prompts disabled/i.test(stderrRaw)) {
-      hint = 'Git needs credentials but none are available. Re-add the marketplace with a token.'
-    }
-    // `runGit` собирает message из аргументов команды и куска stderr, а в URL
-    // маркетплейса вшит токен: редактировать только отдельное поле stderr
-    // недостаточно — итоговый текст уходит и в журнал, и в тост. Чистить надо
-    // ТЕКСТОВЫМ редактором: `new URL` читает «fatal: … https://u:t@host» как
-    // адрес со схемой `fatal:` без пароля и вернул бы токен нетронутым.
-    const message = [
-      `git pull failed: ${redactUrlsInText(String(err?.message ?? err ?? 'unknown error'))}`,
-      hint && `Hint: ${hint}`,
-      stderr && `--- git stderr ---\n${stderr}`,
-    ].filter(Boolean).join('\n')
-    return { ok: false, error: message }
+  } catch (err) {
+    return { ok: false, error: pullFailure(err) }
   }
+}
+
+/** The marketplace as its remote has it now, as a copy in `place`; nothing here
+ *  is brought to it. None for a folder of the person, which is always current. */
+export async function marketplaceAhead(name: string, place: string): Promise<string | undefined> {
+  const { source, installLocation: loc } = knownMarketplaces()[name] ?? {}
+  if (!loc) throw new Error(`Marketplace "${name}" not found`)
+  if (source?.source === 'directory') return undefined
+  const copy = path.join(place, 'marketplace')
+  const git = (cwd: string, ...args: string[]) => runGit(args, { cwd, timeoutMs: 60_000 })
+  try {
+    const origin = (await git(loc, 'remote', 'get-url', 'origin')).stdout.trim()
+    await git(place, 'clone', '--quiet', loc, copy)
+    await git(copy, 'remote', 'set-url', 'origin', origin)
+    await git(copy, 'pull', '--ff-only')
+  } catch (error) {
+    throw new Error(pullFailure(error))
+  }
+  return copy
+}
+
+/** Brings the checkout of a marketplace up to date and none of its installed plugins. */
+export async function pullMarketplace(name: string): Promise<void> {
+  const loc = knownMarketplaces()[name]?.installLocation
+  if (!loc) throw new Error(`Marketplace "${name}" not found`)
+  try {
+    await runGit(['pull', '--ff-only'], { cwd: loc, timeoutMs: 60_000 })
+  } catch (error) {
+    throw new Error(pullFailure(error))
+  }
+}
+
+function pullFailure(err: any): string {
+  const stderrRaw = typeof err?.stderr === 'string' ? err.stderr : err?.stderr?.toString() || ''
+  const stderr = redactUrlsInText(stderrRaw).slice(0, 2000)
+  let hint = ''
+  if (/authentication failed|could not read (Username|Password)|unable to access/i.test(stderrRaw)) {
+    hint = 'Authentication required. The stored URL probably lost its token — re-add the marketplace with a Personal Access Token.'
+  } else if (/non-fast-forward|diverged/i.test(stderrRaw)) {
+    hint = 'Local marketplace checkout diverged from remote. Remove and re-add the marketplace, or manually reset with git.'
+  } else if (/terminal prompts disabled/i.test(stderrRaw)) {
+    hint = 'Git needs credentials but none are available. Re-add the marketplace with a token.'
+  }
+  // `runGit` собирает message из аргументов команды и куска stderr, а в URL
+  // маркетплейса вшит токен: редактировать только отдельное поле stderr
+  // недостаточно — итоговый текст уходит и в журнал, и в тост. Чистить надо
+  // ТЕКСТОВЫМ редактором: `new URL` читает «fatal: … https://u:t@host» как
+  // адрес со схемой `fatal:` без пароля и вернул бы токен нетронутым.
+  return [
+    `git pull failed: ${redactUrlsInText(String(err?.message ?? err ?? 'unknown error'))}`,
+    hint && `Hint: ${hint}`,
+    stderr && `--- git stderr ---\n${stderr}`,
+  ].filter(Boolean).join('\n')
 }
 
 // Refresh every marketplace whose `autoUpdate` flag is not explicitly
