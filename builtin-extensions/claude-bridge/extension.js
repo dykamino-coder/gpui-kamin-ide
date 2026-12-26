@@ -71244,12 +71244,16 @@ function registerSessionsIPC(ctx) {
     const engine = isAgentEngine(config.engine) ? config.engine : ctx.configStore.getDefaultEngine();
     return { ...config, ...cwd ? { cwd } : {}, engine };
   };
+  function saved(value2, id) {
+    return ctx.savedTabs ? ctx.savedTabs(id).then(() => value2) : value2;
+  }
   ipcMain.handle("tab:create", (_event, config) => {
     const problem = tabConfigProblem(config);
     if (problem) throw new Error(`tab:create: ${problem}`);
     const { tabId: requested, ...tabConfig } = config;
     const id = requestedTabId(requested);
-    return requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {});
+    const created = requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {});
+    return saved(created, created);
   });
   ipcMain.on("tab:close", (_event, tabId) => {
     forgetDisplayedTab(tabId);
@@ -71263,13 +71267,13 @@ function registerSessionsIPC(ctx) {
     if (typeof tabId === "string" && tabId) reportDisplayedTab(tabId);
   });
   ipcMain.handle("tab:list", () => {
-    return tm()?.listTabs() ?? [];
+    return saved(tm()?.listTabs() ?? []);
   });
   ipcMain.handle("tab:list-snapshot", () => {
-    return tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] };
+    return saved(tm()?.tabListSnapshot() ?? { revision: 0, tabs: [] });
   });
   ipcMain.handle("tab:get-active", () => {
-    return tm()?.getActiveTabId() ?? null;
+    return saved(tm()?.getActiveTabId() ?? null);
   });
   ipcMain.handle("view:start", () => {
     const config = ctx.configStore.get();
@@ -71335,7 +71339,8 @@ function registerSessionsIPC(ctx) {
       const cwd = config.cwd || ctx.getUserCwd();
       if (cwd) resumeConfig.cwd = cwd;
       const { label: label2, permission } = savedOpening(ctx.configStore, config.conversationId);
-      return manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label2 }, { ...id ? { id } : {}, toRead: true, ...permission });
+      const resumed = manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label2 }, { ...id ? { id } : {}, toRead: true, ...permission });
+      return saved(resumed, resumed);
     }
   );
   ipcMain.handle("session:get-saved", () => {
@@ -79471,7 +79476,7 @@ var BridgeHost = class extends PageHost {
     this.notices?.update();
   }
   /** The handlers behind the pages' calls. */
-  registerPages(window10, context3, { ownMachine }) {
+  registerPages(window10, context3, { ownMachine, savedTabs }) {
     const { configStore, tabManager: tabs2, mcpManager: connectors } = this;
     const config = () => configStore.get();
     const getTabManager = () => tabs2;
@@ -79491,7 +79496,7 @@ var BridgeHost = class extends PageHost {
           this.broadcast("session:submission", tabId, { id, state: "cancelled", rejected: true, kept: null });
       }
     };
-    registerSessionsIPC(shared2);
+    registerSessionsIPC({ ...shared2, savedTabs });
     registerConfigIPC(shared2);
     registerTabsIPC({ configStore });
     registerSkillsAgentsIPC({ getTabManager, getUserCwd });

@@ -59,6 +59,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     extension: { packageJSON: { version: options.version } },
   } as ExtensionContext, { persistConnectionToken: false,
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
+    savedTabs,
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
     // The host keeps drafts and the delivery state of messages, as in KaminIDE;
     // here they are filed under this workspace and by tab (tab ids outlive a
@@ -72,8 +73,6 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   config.useStarted({ ...config.get(), serverUrl, token, cwd: root })
   let disposed = false
   let restoring = true
-  // The workspace reaches, switches and creates its chats as the library's
-  // sessions (SessionTabs of SessionTab), restored ones included.
   const sessions: SessionTabs<TabInfo, WebSocket> = host.getTabManager()
   const sessionState = new WorkspaceSessionState(storage, root, serverUrl, token)
   const saved = sessionState.load()
@@ -85,7 +84,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     if (!sessionState.canPersist) throw new Error('Unknown saved membership, preserving all drafts')
     return [...committed, ...sessions.listTabs().map(tab => tab.id)]
   } })
-  function persistSessions(): boolean {
+  async function persistSessions(): Promise<boolean> {
     if (disposed || restoring) return false
     try {
       const tabs = skipped.reconcile(sessions.listTabs(), (from, to) => {
@@ -93,36 +92,32 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         if (!drafts?.refile) throw new Error('Cannot restore draft ownership')
         drafts.refile(from, to)
       })
-      sessionState.save(tabs, sessions.getActiveTabId())
-      committed = tabs.map(tab => tab.id)
+      await sessionState.save(tabs, sessions.getActiveTabId())
+      committed = [...sessionState.committed]
       return true
     }
     catch (error) { console.warn('Could not persist workspace session state:', error instanceof Error ? error.message : String(error)) }
     return false
   }
-  // A permission choice, including one a restored chat migrates to, is saved
-  // when it is made, as the desktop saves it into its session metadata.
   const priorPermissionHook = sessions.hooks.onWorkspacePermission
   sessions.hooks.onWorkspacePermission = (tabId, mode) => {
     priorPermissionHook?.(tabId, mode)
-    persistSessions()
+    changed()
   }
   const attachments = new Set<HostAttachment>()
-  // This observer belongs to the process, not to a browser socket: the open
-  // set is saved while no browser exists. A tab's draft lives as long as the
-  // tab is in the list (the host prunes the rest).
-  const observer = {
-    postMessage(frame: HostFrame) {
-      if (frame.channel === 'tab:list-changed' && !restoring) {
-        if (persistSessions()) host.getDrafts()?.prune()
-      } else if (frame.channel === 'tab:switched') persistSessions()
-      return Promise.resolve(true)
-    },
-    onDidReceiveMessage() { return { dispose() {} } },
-  } as unknown as Webview
-  // No page: it shows no chat, and follows only what every page is told.
-  const observation = host.attach(observer, 'customize')
-  host.setWebviewVisible(observer, true)
+  // Subscribe at the source. A view's transport can still be draining an
+  // earlier snapshot when the create handler returns its new id.
+  let latest: Promise<boolean> | undefined
+  function changed() {
+    if (restoring || disposed) return
+    latest = persistSessions()
+    void latest.then(saved => { if (saved && !disposed) host.getDrafts()?.prune() })
+  }
+  async function savedTabs(id?: string) {
+    if (!latest) return
+    if (!await latest || (id && !committed.includes(id))) throw new Error('Could not save workspace sessions')
+  }
+  const unsubscribe = host.getTabManager().onDidChangeTabs(changed)
   for (const tab of saved.tabs) {
     try {
       const engine = tab.engine
@@ -149,7 +144,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   // once, not at every start.
   const savedSelection = new Map(saved.tabs.map(tab => [tab.id, JSON.stringify(tab.permissionSelection ?? null)]))
   if (sessions.listTabs().some(tab => savedSelection.has(tab.id) &&
-      savedSelection.get(tab.id) !== JSON.stringify(tab.permissionSelection ?? null))) persistSessions()
+      savedSelection.get(tab.id) !== JSON.stringify(tab.permissionSelection ?? null))) changed()
 
   // The shared core exposes desktop server administration helpers with arbitrary
   // HTTP destinations. Only withBrowserServer may serve these through its pinned origin.
@@ -163,11 +158,16 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     if (disposed) throw new Error('Workspace runtime is closed')
     let listener: ((frame: ClientFrame) => unknown) | undefined
     let detached = false
-    // The socket is this view's transport. The host's queue for the view keeps
-    // its frames in order and builds a snapshot as the socket takes it, so a
-    // large or slow view does not overflow the transport buffer.
     const webview = {
-      postMessage: (frame: HostFrame) => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame),
+      async postMessage(frame: HostFrame) {
+        // A live switch is emitted just before the tab observer runs.
+        // Bracketed catch-up reads a snapshot and retains its own order.
+        if (frame.kind === 'event' && !('syncId' in frame)) {
+          if (frame.channel === 'tab:switched') { await Promise.resolve(); await latest }
+          else if (frame.channel === 'tab:list-changed') await latest
+        }
+        return !detached && view.postMessage(redact(frame) as HostFrame)
+      },
       onDidReceiveMessage(callback: (frame: ClientFrame) => unknown) {
         listener = callback
         return { dispose() { listener = undefined } }
@@ -208,7 +208,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           if (frame.kind === 'send' && ipcMain.listenerCount(frame.channel) === 0) throw new Error(`Unsupported workspace send: ${frame.channel}`)
           const args = [...frame.args]
           if (frame.kind === 'send' && frame.channel === 'tab:close' && typeof args[0] === 'string' && skipped.close(args[0])) {
-            if (persistSessions()) host.getDrafts()?.prune()
+            changed()
             return
           }
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
@@ -238,7 +238,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       disposed = true
       sessions.hooks.onWorkspacePermission = priorPermissionHook
       for (const attachment of [...attachments]) attachment.dispose()
-      observation.dispose()
+      unsubscribe()
       configureToastGate(null)
       configureTransientNotice(null)
       configureOwnedNotices(null)

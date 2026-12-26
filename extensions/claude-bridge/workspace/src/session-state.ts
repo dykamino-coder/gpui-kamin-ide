@@ -1,3 +1,4 @@
+import { enqueueState, jsonChunks, replaceFile } from '@kamin/bridge-host/state-writer'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -150,40 +151,52 @@ export class WorkspaceSessionState {
     return empty
   }
 
-  private stamp(bytes: number): string | undefined {
-    const main = fs.statSync(this.file, { throwIfNoEntry: false })
-    const backup = fs.statSync(this.file + '.bak', { throwIfNoEntry: false })
+  private async stamp(bytes: number): Promise<string | undefined> {
+    const stat = async (file: string) => {
+      try { return await fs.promises.stat(file) }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    }
+    const [main, backup] = await Promise.all([stat(this.file), stat(this.file + '.bak')])
     if (main?.size !== bytes || backup?.size !== bytes) return
     return [main, backup].map(s => [s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':')).join('/')
   }
 
-  save(tabs: OpenSession[], active: string | null): void {
+  save(tabs: OpenSession[], active: string | null): Promise<void> {
     if (tabs.length > 500 || tabs.some(tab => !validTab(tab)) || new Set(tabs.map(tab => tab.id)).size !== tabs.length ||
         (active !== null && !tabs.some(tab => tab.id === active))) throw new Error('Invalid session snapshot; existing data preserved')
     const state: SessionState = { version: 1, scope: this.scope, active, tabs: tabs.map(project) }
-    const serialized = JSON.stringify(state)
-    const bytes = Buffer.byteLength(serialized)
-    if (bytes > MAX_BYTES) throw new Error('Session snapshot exceeds 1 MiB; existing data preserved')
     if (!this.checked) this.load()
     if (!this.writable) throw new Error('Unreadable session snapshot; refusing to overwrite recovery data')
+    return enqueueState(this.file, async () => {
+      await this.commit(state)
+      this.committed = state.tabs.map(tab => tab.id)
+    }, this)
+  }
+
+  committed: readonly string[] = []
+
+  private async commit(state: SessionState) {
+    let serialized = '', bytes = 0
+    for await (const part of jsonChunks(state)) {
+      bytes += Buffer.byteLength(part)
+      if (bytes > MAX_BYTES) throw new Error('Session snapshot exceeds 1 MiB; existing data preserved')
+      serialized += part
+    }
     // List and selection events often project to the same durable state.
     // Verify on the first repeat, so actual tab switches need no extra I/O.
     const key = bytes <= 32768 ? serialized : createHash('sha256').update(serialized).digest('base64url')
     if (this.last?.key === key) {
-      const stamp = this.stamp(bytes)
+      const stamp = await this.stamp(bytes)
       if (stamp && this.last.stamp === stamp) return
-      if (stamp && fs.readFileSync(this.file, 'utf8') === serialized && fs.readFileSync(this.file + '.bak', 'utf8') === serialized) {
+      if (stamp && await fs.promises.readFile(this.file, 'utf8') === serialized && await fs.promises.readFile(this.file + '.bak', 'utf8') === serialized) {
         this.last.stamp = stamp
         return
       }
     }
     this.last = undefined
-    const temporary = `${this.file}.tmp`
-    // Keep a readable recovery point even if a later write/file edit is corrupt.
-    fs.writeFileSync(`${this.file}.bak.tmp`, serialized, { mode: 0o600 })
-    fs.renameSync(`${this.file}.bak.tmp`, `${this.file}.bak`)
-    fs.writeFileSync(temporary, serialized, { mode: 0o600 })
-    fs.renameSync(temporary, this.file)
+    // An interrupted second replacement leaves a complete backup.
+    await replaceFile(this.file + '.bak', serialized)
+    await replaceFile(this.file, serialized)
     this.last = { key }
   }
 }
