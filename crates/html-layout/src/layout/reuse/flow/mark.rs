@@ -30,7 +30,7 @@ pub struct Mark {
     pub(super) skip_origin: Option<super::super::plain::CounterOrigin>,
     /// The paint key of the child's step-8 wrapper, which the flow puts on
     /// outside its records (`FlowCx::record`).
-    pub(super) paint_last: Option<u64>,
+    pub(super) paint_last: Option<crate::paint::coordinator::PaintKey>,
 }
 
 impl super::FlowCx {

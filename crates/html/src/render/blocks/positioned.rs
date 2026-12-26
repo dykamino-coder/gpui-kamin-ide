@@ -7,7 +7,8 @@ pub(crate) use holder::inset_holder_box;
 use crate::dom::Element;
 use crate::layout::block::struts::margin_px;
 use crate::layout::positioned::static_position::{static_line_align, static_self_align};
-use crate::paint::stacking::layered;
+use crate::paint::coordinator::PaintKey;
+use crate::paint::stacking::{layered, queue_level};
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px};
 
 #[allow(clippy::too_many_arguments)]
@@ -147,13 +148,17 @@ pub(crate) fn static_position_layer(
     // the probe only when painting, so the source box and the flow it
     // continues would start at different places. Laid out in place, the box
     // is at its static position in layout itself (CSS 2.1 §10.3.7, §10.6.4).
+    let level = queue_level(&e.style.used(), inherited, layer_ok);
     let taken = if in_place {
         Some(built)
-    } else if paint_last_ok(e, nodes.after(idx), cx) {
+    } else if level > 0 || paint_last_ok(e, nodes.after(idx), cx) {
         cx.position.state.late_push(
             spot,
             crate::paint::coordinator::PaintLast::new(built)
-                .key(paint_key)
+                .key(PaintKey {
+                    level,
+                    order: paint_key,
+                })
                 .into_any_element(),
         )
     } else {

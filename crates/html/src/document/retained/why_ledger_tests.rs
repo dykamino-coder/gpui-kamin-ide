@@ -89,7 +89,9 @@ fn a_new_width_names_the_viewport_and_counts_the_layout(cx: &mut TestAppContext)
         .find(|e| e.work == kamin_style::journal::Work::Layout);
     let layout = layout.unwrap_or_else(|| panic!("a layout record: {r:#?}"));
     assert_eq!((layout.source, layout.reason), ("viewport", "host_input"));
-    assert!(layout.nodes > 1 && layout.detail.contains("381"), "{r:#?}");
+    let nodes = view.read_with(cx, |v, _| v.doc.node_count()) as u64;
+    assert_eq!(layout.nodes, nodes, "{r:#?}");
+    assert!(layout.detail.contains("381"), "{r:#?}");
 }
 
 #[gpui::test]

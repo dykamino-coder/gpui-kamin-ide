@@ -11,7 +11,8 @@ use static_probe::static_source_probe;
 use super::finish_element;
 use crate::hooks::IntoHooked;
 use crate::layout::block::struts::margin_px;
-use crate::paint::stacking::layered;
+use crate::paint::coordinator::PaintKey;
+use crate::paint::stacking::{layered, paint_last, queue_level};
 use crate::render::blocks::flow::BelowRun;
 use gpui::{AnyElement, IntoElement};
 
@@ -135,10 +136,11 @@ pub(crate) fn place_element(
             } else {
                 built
             };
-            let built = if paint_last_ok(e, nodes.after(idx), &opts.cx) {
-                crate::paint::coordinator::PaintLast::new(built)
-                    .key(paint_key)
-                    .into_any_element()
+            // The layer of the window may lie outside the context of the box.
+            let level = queue_level(&style, inherited, layer_ok || !to_cb);
+            let built = if level > 0 || paint_last_ok(e, nodes.after(idx), &opts.cx) {
+                let order = paint_key;
+                paint_last(built, PaintKey { level, order })
             } else {
                 built
             };

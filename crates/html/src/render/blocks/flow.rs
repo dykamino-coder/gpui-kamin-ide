@@ -174,6 +174,7 @@ pub(super) async fn blocks_flow(
                         nodes.after(idx),
                         inherited,
                         under_tf,
+                        !opts.cx.deferred.depth.inside(),
                         &opts.cx,
                     )
                 })

@@ -8,6 +8,7 @@ use crate::layout::positioned::containing_block::{
 };
 use crate::layout::positioned::predicates::edge_set;
 use crate::layout::positioned::viewport_anchor::{anchor_of, anchored};
+use crate::paint::{coordinator::PaintKey, stacking::queue_level};
 use crate::style::cascade::materialize::box_style;
 use crate::style::computed::{BoxStyle, Position};
 use gpui::{AnyElement, IntoElement};
@@ -89,8 +90,9 @@ pub(super) fn defer(
     build_opts.cx.position.oof_identities = Some(identities);
     crate::layout::positioned::viewport_anchor::unscroll(&mut build_opts.cx, anchor.is_some());
     let frame = frame.clone();
-    let paint_last = crate::layout::order::paint_last_ok(e, rest, &opts.cx);
-    let source_paint = (!paint_last || rest.stays_positioned())
+    let level = queue_level(&e.style.used(), &inherited, layer_ok || to_icb);
+    let paint_last = level > 0 || crate::layout::order::paint_last_ok(e, rest, &opts.cx);
+    let source_paint = (!paint_last || level == 0 && rest.stays_positioned())
         .then(crate::layout::positioned::containing_block::DeferredPaint::default);
     let base_opts = build_opts.clone();
     let base_source = source.clone();
@@ -158,9 +160,8 @@ pub(super) fn defer(
             child
         };
         let child = if paint_last {
-            crate::paint::coordinator::PaintLast::new(child)
-                .key(paint_key)
-                .into_any_element()
+            let order = paint_key;
+            crate::paint::stacking::paint_last(child, PaintKey { level, order })
         } else {
             child
         };

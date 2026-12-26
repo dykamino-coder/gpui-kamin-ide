@@ -6,7 +6,7 @@ use gpui::{AnyElement, App, PaintCtx, PaintScopeId, RasterPaintCtx, RetainedPain
 use std::collections::{BTreeMap, VecDeque};
 
 pub(super) struct Positioned {
-    pub key: u64,
+    pub key: PaintKey,
     pub paint: PositionedPaint,
     pub context: PaintCtx,
     /// Записи блоков, из вывода которых ушло это задание, и его запись у
@@ -23,7 +23,7 @@ pub(super) enum PositionedPaint {
 
 impl Positioned {
     /// Задание собранного элемента вне записей блоков.
-    pub fn element(key: u64, child: AnyElement, context: PaintCtx) -> Self {
+    pub fn element(key: PaintKey, child: AnyElement, context: PaintCtx) -> Self {
         Self {
             key,
             paint: PositionedPaint::Element(child),
@@ -60,7 +60,7 @@ pub(super) struct Frame {
     // Упорядоченный индекс вместо повторного квадратичного поиска minimum.
     // Новые задания во время replay входят в ту же CSS-фазу; одинаковые
     // ключи сохраняют приход. Каждый AnyElement изымается ровно один раз.
-    pub positioned: BTreeMap<u64, VecDeque<Positioned>>,
+    pub positioned: BTreeMap<PaintKey, VecDeque<Positioned>>,
     /// Заданий, принятых кадром: запись блока под ним видит, ушли ли её
     /// задания за её вывод (`capture`).
     pub admitted: u64,

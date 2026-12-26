@@ -2,20 +2,26 @@
 
 use crate::layout::cx::LayoutCx;
 use crate::layout::order::paint_last_ok;
-use crate::paint::stacking::z_index_applies;
+use crate::paint::stacking::{queue_level, z_index_applies};
 use crate::style::computed::BoxStyle;
 
 /// Block child `e` paints at step 8, after the blocks and lines of its flow.
 /// `rest` are the nodes after `e` in its container: the answer depends on
 /// them (`paint_last_ok`), so a replay of the block asks it again
-/// (`reuse::FlowCx::replay`).
+/// (`reuse::FlowCx::replay`). `lifted`: see `queue_level`; a box with a
+/// positive level of its own in the queue paints there at step 9, over every
+/// box of level zero, whatever comes after it.
 pub(crate) fn paints_at_step8(
     e: &crate::dom::Element,
     rest: crate::layout::positioned::predicates::Later<'_>,
     inherited: &BoxStyle,
     under_tf: bool,
+    lifted: bool,
     cx: &LayoutCx,
 ) -> bool {
+    if queue_level(&e.style.used(), inherited, lifted) > 0 {
+        return !matches!(e.tag.as_str(), "html" | "body");
+    }
     // Позиционированный блок с `z-index: auto | 0` рисуется на шаге 8
     // приложения E CSS 2.1 — ПОСЛЕ блоков и строк потока, — а у нас
     // порядок краски был порядком детей: следующий блок закрашивал

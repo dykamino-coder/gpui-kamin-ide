@@ -19,7 +19,7 @@ const MAX_LEVEL: u8 = 16;
 
 /// Краска одного позиционированного задания в одном кадре.
 pub(crate) struct JobCapture {
-    key: u64,
+    key: PaintKey,
     /// Вывод задания; `None`, пока оно не нарисовано.
     paint: RefCell<Option<RetainedPaint>>,
     /// Отложенное заданием за свой вывод; `None` — ничего.
@@ -53,7 +53,7 @@ impl JobCapture {
 pub(in crate::paint::coordinator) fn claim(
     window: &Window,
     pass: &CssPaintPass,
-    key: u64,
+    key: PaintKey,
 ) -> (Box<[Rc<LineCapture>]>, Option<Rc<JobCapture>>) {
     let owners = super::claim(window, pass);
     if owners.is_empty() {

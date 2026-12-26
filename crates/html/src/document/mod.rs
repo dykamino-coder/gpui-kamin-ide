@@ -190,15 +190,7 @@ impl Document {
     /// GPUI считается заново каждый кадр, поэтому длинный документ обязан
     /// рисоваться по видимым блокам, а не целиком.
     pub fn node_count(&self) -> usize {
-        let mut pending: Vec<&Node> = self.nodes.iter().collect();
-        let mut count = 0;
-        while let Some(node) = pending.pop() {
-            count += 1;
-            if let Node::Element(element) = node {
-                pending.extend(&element.children);
-            }
-        }
-        count
+        count_nodes(&self.nodes)
     }
 
     /// Блоки верхнего уровня — единица виртуализации: их можно раздать в
@@ -216,4 +208,17 @@ pub mod dom;
 /// Elements painted with UA control defaults (`revision::paint_damage`).
 pub(crate) fn paint_controls() -> &'static [&'static str] {
     revision::paint_damage_controls()
+}
+
+/// Every node of the trees under `nodes`, the roots included.
+fn count_nodes(nodes: &[Node]) -> usize {
+    let mut pending: Vec<&Node> = nodes.iter().collect();
+    let mut count = 0;
+    while let Some(node) = pending.pop() {
+        count += 1;
+        if let Node::Element(element) = node {
+            pending.extend(&element.children);
+        }
+    }
+    count
 }

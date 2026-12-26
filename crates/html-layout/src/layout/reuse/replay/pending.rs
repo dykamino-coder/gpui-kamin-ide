@@ -35,7 +35,7 @@ pub(in crate::layout::reuse) struct Captured {
     inert: bool,
     /// The block fills its flow's width (`plain::fills_width`).
     fills: bool,
-    paint_last: Option<u64>,
+    paint_last: Option<crate::paint::coordinator::PaintKey>,
     pub(in crate::layout::reuse) env: Option<(f32, u64)>,
     /// The output moves with the block (`Ranges::movable`) but for its ink.
     pub(in crate::layout::reuse) movable: bool,
@@ -75,7 +75,7 @@ impl PendingReplay {
         widths: Rc<Cell<bool>>,
         fills: bool,
         ink: &Rc<InkSinkList>,
-        paint_last: Option<u64>,
+        paint_last: Option<crate::paint::coordinator::PaintKey>,
     ) -> Self {
         Self {
             widths,

@@ -3,7 +3,8 @@
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::static_position::at_static_position;
 use crate::paint::box_tree::content_wrapper;
-use crate::paint::stacking::{layered, stacking_context};
+use crate::paint::coordinator::PaintKey;
+use crate::paint::stacking::{layered, queue_level, stacking_context};
 use crate::render::blocks::flow::BelowRun;
 use crate::render::blocks::positioned::static_position_layer;
 use crate::style::computed::BoxStyle;
@@ -180,17 +181,22 @@ pub(crate) fn finish_element(
         done =
             crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(done));
     }
-    if super::step8::paints_at_step8(e, nodes.after(idx), inherited, under_tf, &opts.cx) {
+    let rest = nodes.after(idx);
+    if super::step8::paints_at_step8(e, rest, inherited, under_tf, layer_ok, &opts.cx) {
+        let key = PaintKey {
+            level: queue_level(&e.style.used(), inherited, layer_ok),
+            order: paint_key,
+        };
         // A root-flow child the flow records for replay takes its step-8
         // wrapper outside the recorder (`reuse::FlowCx::record`).
         if !crate::layout::cx::deferred::hold_paint_last(
             &opts.cx.deferred.paint,
             e.node_id,
-            paint_key,
+            key,
             out.len(),
         ) {
             done = crate::paint::coordinator::PaintLast::new(done)
-                .key(paint_key)
+                .key(key)
                 .into_any_element();
         }
     }

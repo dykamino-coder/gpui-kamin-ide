@@ -45,11 +45,12 @@ fn paint(
     cx: &mut App,
 ) {
     super::segments::remember_clips(window);
-    let pass = current(window);
-    let open = pass.as_ref().is_some_and(|pass| pass.is_open(window));
-    if open {
-        let pass = pass.expect("open pass");
-        let stacking = policy.stacking || style.opacity.is_some_and(|opacity| opacity < 1.0);
+    let stacking = policy.stacking || style.opacity.is_some_and(|opacity| opacity < 1.0);
+    // A stacking context collects its own positioned boxes also where the
+    // queue of the context around it cannot be reached (inside a group with
+    // a scene of its own): nothing leaves it.
+    let pass = current(window).filter(|pass| stacking || pass.is_open(window));
+    if let Some(pass) = pass {
         let guard = (stacking || policy.atomic).then(|| pass.open(window));
         for child in children {
             child.paint(window, cx);

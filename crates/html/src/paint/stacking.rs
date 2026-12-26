@@ -13,7 +13,10 @@ use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 /// CSS 2.1 Appendix E step 8: `el` goes to the collector of its stacking
 /// context (`crate::paint::coordinator::PaintCollect`) under the paint key `key`, and is painted
 /// after the inline content of step 7 in the order of the keys.
-pub(crate) fn paint_last(el: AnyElement, key: u64) -> AnyElement {
+pub(crate) fn paint_last(
+    el: AnyElement,
+    key: impl Into<crate::paint::coordinator::PaintKey>,
+) -> AnyElement {
     crate::paint::coordinator::PaintLast::new(el)
         .key(key)
         .into_any_element()
@@ -72,6 +75,16 @@ pub(crate) fn z_index_applies(c: &Computed, parent: &Computed) -> bool {
             | Some(Display::Grid)
             | Some(Display::InlineGrid)
     )
+}
+
+/// The stack level (CSS 2.1 §9.9.1) of a child of `parent` in the queue of its
+/// stacking context. `lifted`: a positive level is drawn after the whole
+/// document instead (`layered`), which only a box of the root context may be.
+pub(crate) fn queue_level(c: &Computed, parent: &Computed, lifted: bool) -> i32 {
+    match c.reset_positioned.z_index {
+        Some(z) if z > 0 && !lifted && z_index_applies(c, parent) => z,
+        _ => 0,
+    }
 }
 
 /// Будет ли элемент с таким стилем отложен.

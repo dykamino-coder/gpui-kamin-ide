@@ -1,5 +1,6 @@
 //! Отложенная отрисовка: общие владельцы Deferred и paint-order текущего дерева.
 
+use crate::paint::coordinator::PaintKey;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -55,13 +56,13 @@ pub(crate) enum HeldPaintLast {
     Asked(u64),
     /// The node's build left the wrapper with this paint key, for its element
     /// at this index of the flow's output.
-    Held(u64, u64, usize),
+    Held(u64, PaintKey, usize),
 }
 
 /// The build of node `node` would wrap its element, pushed at `at`, in
 /// `PaintLast` with `key`: true if the flow asked for the wrapper, which
 /// then holds the key.
-pub fn hold_paint_last(paint: &Deferred, node: u64, key: u64, at: usize) -> bool {
+pub fn hold_paint_last(paint: &Deferred, node: u64, key: PaintKey, at: usize) -> bool {
     let asked = paint.held_paint_last.get() == HeldPaintLast::Asked(node);
     if asked {
         paint
