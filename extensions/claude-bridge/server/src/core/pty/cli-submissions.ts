@@ -7,7 +7,7 @@ import { SubmissionHolds } from './cli-submission-holds'
 import { dropped } from './cli-submission-outcomes'
 import { SubmissionQueue } from './cli-submission-queue'
 import { requestAction, returnQueued, RETURNED_BY_ESCAPE, type TurnControl } from './cli-submission-requests'
-import { matchStoredRows } from './cli-submission-rows'
+import { matchStoredRows, turnedAway } from './cli-submission-rows'
 import {
   final,
   releasePrepared,
@@ -162,8 +162,10 @@ export class CliSubmissions {
     })
   }
 
-  uncertain(submissionId?: string): void {
-    unconfirmHandedOver(this.queue, submissionId)
+  /** `rejected`: the CLI answered that this message starts no turn; its transcript says why. */
+  uncertain(submissionId?: string, rejected = false): void {
+    if (rejected && submissionId !== undefined) turnedAway(this.queue, submissionId)
+    else unconfirmHandedOver(this.queue, submissionId)
     this.alarm.set()
   }
 

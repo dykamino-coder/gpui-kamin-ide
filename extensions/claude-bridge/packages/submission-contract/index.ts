@@ -11,6 +11,13 @@ export {
   type TranscriptScope,
 } from './prompt-text.js'
 export {
+  promptEnding,
+  promptEndingText,
+  promptRefusal,
+  type EndedPrompt,
+  type PromptEnding,
+} from './prompt-ending.js'
+export {
   matchSubmissionQueue,
   queueRowIdentity,
   queueWatermark,

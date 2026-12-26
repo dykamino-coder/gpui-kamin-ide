@@ -1,5 +1,5 @@
 import { TranscriptClaims } from '@kamin/bridge-client/transcript'
-import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import { endSubmission, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { PendingReturns, type Returned } from './draft-recovery.js'
 import type { SubmissionStorage } from './submission-state.js'
 import { SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
@@ -49,6 +49,14 @@ export class SubmissionJournal {
     this.submissions.update(held, held.receipt)
     this.persist()
     this.publish('session:submission', held.tabId, held.receipt)
+  }
+
+  /** No model read it: its draft goes back to its owner, once, and the message
+   *  leaves the journal. The caller saves: a restart must not return it again. */
+  giveBack(held: Held, warning: string): void {
+    this.publish('session:submission', held.tabId, endSubmission({ id: held.id, text: held.receipt.text },
+      { end: 'returned', warning, restore: held.source }))
+    if (!held.receipt.kept) this.submissions.retire(held)
   }
 
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
