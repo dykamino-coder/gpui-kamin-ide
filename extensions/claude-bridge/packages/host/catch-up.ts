@@ -3,6 +3,7 @@
 // sends it when a hidden webview is shown again or a panel reloads. The parts
 // differ by trigger, their order and their frames do not. Everything goes
 // through the host's per-view queue, so live frames wait behind it.
+import { rowOwnersNeeded, spentReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { entryFrames } from './view-outbox'
 import type { DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { pageEventFrame, type PageEventFrame } from '@kamin/bridge-contracts/page-events'
@@ -18,6 +19,9 @@ export interface CatchUpHost<View = never> {
   takeMissedConsoles?(views: readonly View[]): string[]
   catchUpFrames?(scope?: DeliveryScope): Array<{ channel: string; args: unknown[] }>
   openQuestions?(): Array<{ channel: string; args: unknown[] }>
+  /** Which messages that are over the pages still wait for; undefined: an older
+   *  page is told of every one. */
+  waitedFor?(views: readonly View[]): ((tabId: string, id: string) => boolean) | undefined
 }
 
 export interface CatchUpParts {
@@ -40,10 +44,33 @@ export interface CatchUpParts {
   receipts?: string
 }
 
+type Frame = { channel: string; args: unknown[] }
+
 /** A message's receipt and the chat it belongs to; undefined for any other frame. */
-function receiptChat(frame: { channel: string; args: unknown[] }): unknown {
+function receiptChat(frame: Frame): unknown {
   const receipt = frame.args[1] as { id?: unknown } | null | undefined
   return frame.channel === 'session:submission' && typeof receipt?.id === 'string' ? frame.args[0] : undefined
+}
+
+/** The receipts of `frames` a page has a use for: a message that is over and
+ *  adds nothing to its row goes only to a page that still waits for it, or
+ *  with one the page settles by its text (the rows of the others are taken). */
+function* usedReceipts(frames: readonly Frame[], waitedFor: (tabId: string, id: string) => boolean): Generator<Frame> {
+  const chats = new Map<unknown, SubmissionUpdate[]>()
+  for (const frame of frames) {
+    const chat = receiptChat(frame)
+    if (chat === undefined) continue
+    const receipts = chats.get(chat)
+    if (receipts) receipts.push(frame.args[1] as SubmissionUpdate)
+    else chats.set(chat, [frame.args[1] as SubmissionUpdate])
+  }
+  const claimed = new Set([...chats].filter(([, receipts]) => rowOwnersNeeded(receipts)).map(([chat]) => chat))
+  for (const frame of frames) {
+    const chat = receiptChat(frame)
+    const receipt = frame.args[1] as SubmissionUpdate
+    if (chat === undefined || !spentReceipt(receipt) || (receipt.uuid && claimed.has(chat)) ||
+        waitedFor(chat as string, receipt.id)) yield frame
+  }
 }
 
 /** A KaminIDE view that missed frames: the tab list, the last switch, the
@@ -81,12 +108,12 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
     const shown = typeof parts.delivery === 'object' ? parts.delivery.shown : undefined
     const scope = typeof parts.delivery === 'object' ? parts.delivery
       : !parts.delivery && parts.receipts ? { receipts: parts.receipts } : undefined
-    const frames = host.catchUpFrames?.(scope) ?? host.openQuestions?.() ?? []
-    for (const frame of frames) {
+    const frames = (host.catchUpFrames?.(scope) ?? host.openQuestions?.() ?? []).filter(frame => {
       const chat = receiptChat(frame)
-      if (parts.delivery ? chat === undefined || shown === undefined || chat === shown : chat === parts.receipts)
-        send(frame.channel, ...frame.args)
-    }
+      return parts.delivery ? chat === undefined || shown === undefined || chat === shown : chat === parts.receipts
+    })
+    const waitedFor = host.waitedFor?.(views)
+    for (const frame of waitedFor ? usedReceipts(frames, waitedFor) : frames) send(frame.channel, ...frame.args)
   }
   if (parts.bracket) send('workspace:snapshot-end')
 }

@@ -16,6 +16,8 @@
 // hidden or caught-up view all start the view's record over, so the next state
 // frame goes to it again. A catch-up carries the latest state of every chat.
 
+import { spentReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
+
 /** Console output: the frames only a view drawing a console needs. */
 export const CONSOLE_OUTPUT = 'pty-output'
 /** Tells a view of the chats whose console output it was not given. */
@@ -58,9 +60,38 @@ export class ViewFrames<V extends object> {
   /** Per view, the chats whose console output it was not given. */
   private missed = new WeakMap<V, Set<string>>()
 
+  /** Per view and chat, the messages it may still show as on their way. */
+  private waiting = new WeakMap<V, Map<string, Set<string>>>()
+
+  /** `view` shows this message as on its way: a catch-up says how it ended. */
+  waitsFor(view: V, tabId: string, id: string): void {
+    let chats = this.waiting.get(view)
+    if (!chats) this.waiting.set(view, chats = new Map())
+    const ids = chats.get(tabId)
+    if (ids) ids.add(id)
+    else chats.set(tabId, new Set([id]))
+  }
+
+  /** Whether `view` waits for this message's end, once. */
+  takeWaiting(view: V, tabId: string, id: string): boolean {
+    const chats = this.waiting.get(view)
+    const ids = chats?.get(tabId)
+    if (!ids?.delete(id)) return false
+    if (!ids.size) chats!.delete(tabId)
+    return true
+  }
+
+  forgetChat(view: V, tabId: unknown): void {
+    this.waiting.get(view)?.delete(tabId as string)
+  }
+
   /** `view` did not get this frame. Lost console output cannot be sent again
    *  from here: the view is told, and asks for the consoles it draws. */
   miss(view: V, { channel, args }: { channel?: unknown; args?: unknown }): void {
+    if (channel === 'session:submission' && Array.isArray(args) && typeof args[0] === 'string') {
+      const receipt = args[1] as SubmissionUpdate | undefined
+      if (receipt?.id && spentReceipt(receipt)) this.waitsFor(view, args[0], receipt.id)
+    }
     if (!Array.isArray(args) || (channel !== CONSOLE_OUTPUT && channel !== CONSOLE_MISSED)) return
     const tabs: unknown[] = channel === CONSOLE_OUTPUT ? args.slice(0, 1) : args[0]
     let missed = this.missed.get(view)

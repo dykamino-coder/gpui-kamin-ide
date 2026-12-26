@@ -332,6 +332,9 @@ test('virtual scroll beyond the live store releases and reloads cold pages', { t
   await key(0).waitFor()
   await page.evaluate(()=>window.__scrollChatToBottom())
   await key(0).waitFor({state:'detached'})
+  // Dropping the old window and mounting the tail are separate renders.
+  // Start the return gesture from the same visible tail as the first one.
+  await key(159).waitFor()
   await up()
   await up()
   await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 4000 &&

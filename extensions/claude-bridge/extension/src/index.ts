@@ -7,6 +7,7 @@
 // files/editor/terminal/themes are all KaminIDE-native.
 // See docs/BRIDGE_VSIX_INTEGRATION.md.
 import * as vscode from "vscode"
+import { flushStateWrites } from "@kamin/bridge-host/state-writer"
 import { disposeShellTools } from "@kamin/bridge-host/main/mcp/tools/shell-prewarm"
 import { PermissionConsoleFocus } from "./permission-console-focus"
 import * as kaminide from "kaminide"
@@ -91,7 +92,15 @@ export function activate(context: vscode.ExtensionContext): void {
   // A page sees only the names of pasted files; the composer links their paths.
   const clipboardChannel: typeof INVOKE.readClipboardFiles = 'read-clipboard-files'
   ipcMain.handle(clipboardChannel, async () => await kWindow?.readClipboardFiles?.() ?? [])
-  context.subscriptions.push({ dispose: () => { sessionsBridge.dispose(); host.dispose() } })
+  let disposed = false
+  const dispose = () => {
+    if (disposed) return
+    disposed = true
+    sessionsBridge.dispose()
+    host.dispose()
+  }
+  stopHost = dispose
+  context.subscriptions.push({ dispose })
   // Push the host Monaco editor's active file + selection to the composer's
   // "attach file" toggle (editor-context on send).
   context.subscriptions.push(installEditorContext(host))
@@ -213,6 +222,11 @@ export function activate(context: vscode.ExtensionContext): void {
   )
 }
 
-export function deactivate(): void {
+let stopHost: (() => void) | undefined
+
+export async function deactivate(): Promise<void> {
+  stopHost?.()
+  stopHost = undefined
   disposeShellTools()
+  await flushStateWrites(5000)
 }
