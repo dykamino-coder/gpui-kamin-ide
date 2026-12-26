@@ -1,6 +1,7 @@
 // The session of one chat tab, put together from its parts. A host never sees
 // it: SessionTab is what a host holds, the parts are what this hands frames
 // and calls to.
+import { attentionFor } from '@kamin/bridge-contracts/attention'
 import type { ClientMessage, ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
 import { emitPageEvent, tabEventPublisher } from '@kamin/bridge-contracts/page-events'
 import { KNOWN_ENGINES, LEGACY_ENGINE, undescribedEngine, type ConnectionConfig } from '@kamin/bridge-contracts/types'
@@ -96,9 +97,9 @@ export class TabSession<S extends TabSocket = TabSocket> {
     this.history = tabHistory(this)
     this.commands = ports.commands(tabId, tabEventPublisher(views, tabId), () => this.tools.reporter.changed())
     this.core = new SessionCore(tabCoreHost(this), ports.socket, conversationId ?? null, (entry) => ports.recordIdentity?.(tabId, entry))
-    this.idle = new SessionIdleTracker((rawTitle) => {
+    this.idle = new SessionIdleTracker((rawTitle, status) => {
       this.permissions.retryPermissionChoice()
-      tabHooks.onSessionIdle?.(tabId, rawTitle)
+      if (attentionFor({ kind: 'turn-end', status })) tabHooks.onSessionIdle?.(tabId, rawTitle)
     })
   }
 

@@ -43,8 +43,17 @@ export class SessionIdleTracker {
    *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
    *  нельзя — в поле это неверно. */
   private hookSeen = false
+  /** The person stopped the running turn. Work the console still shows after
+   *  that is the end of the same turn; only a new one, opened by the CLI's own
+   *  event or after this one has settled, is told of again. */
+  private stop: 'asked' | 'idle' | null = null
 
-  constructor(private onIdle: (rawTitle: string) => void) {}
+  constructor(private onIdle: (rawTitle: string, status: 'completed' | 'interrupted') => void) {}
+
+  /** The person stopped the turn: its end is no news to them. */
+  stopped(): void {
+    if (this.wasWorking) this.stop ??= 'asked'
+  }
 
   /** Call on every socket (re)open — starts a window during which an idle
    *  transition won't fire a toast (covers the attach-replay blip). */
@@ -81,12 +90,14 @@ export class SessionIdleTracker {
   track(rawTitle: string | undefined, isWorking: boolean, hookDriven = false): void {
     if (hookDriven) this.hookSeen = true
     if (isWorking) {
+      if (hookDriven && this.stop === 'idle') this.stop = null
       this.lastWorkingAt = Date.now()
       this.wasWorking = true
       if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null }
       return
     }
     if (!this.wasWorking) return
+    if (this.stop) this.stop = 'idle'
     // Хук завершения авторитетен — ждём обычный debounce. Эвристический простой
     // на сервере с хуками обязан ПОДТВЕРДИТЬСЯ: любое возвращение в работу
     // сбрасывает таймер выше, поэтому мигание внутри витка тоста не даёт.
@@ -96,9 +107,11 @@ export class SessionIdleTracker {
       this.debounceTimer = null
       if (!this.wasWorking) return
       this.wasWorking = false // consume the working spell either way
+      const status = this.stop ? 'interrupted' : 'completed'
+      this.stop = null
       if (this.settleActive()) return // attach-replay blip — not a real turn
       if (Date.now() - this.lastWorkingAt > RECENT_WORK_WINDOW_MS) return
-      this.onIdle(rawTitle ?? '')
+      this.onIdle(rawTitle ?? '', status)
     }, wait)
   }
 
@@ -107,5 +120,6 @@ export class SessionIdleTracker {
   dispose(): void {
     if (this.debounceTimer) { clearTimeout(this.debounceTimer); this.debounceTimer = null }
     this.wasWorking = false
+    this.stop = null
   }
 }

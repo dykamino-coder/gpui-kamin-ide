@@ -26,7 +26,7 @@ export type HandlerEvents = Pick<HandlerCtx,
   | 'notifyElicitationRequest' | 'settleElicitation' | 'reconcileOpenRequests' | 'notifySessionTitle'
   | 'notifyConversationId' | 'settleDeletion' | 'notifyAgentPreferences'
   | 'noteEngines' | 'trackActivityForIdle'
-  | 'noteReplayCompleteForIdle' | 'notifyActivity' | 'handleMcpCall' | 'handleHookExecute'
+  | 'noteReplayCompleteForIdle' | 'noteTurnStopped' | 'notifyActivity' | 'handleMcpCall' | 'handleHookExecute'
 >
 
 export interface HandlerCtxHost {

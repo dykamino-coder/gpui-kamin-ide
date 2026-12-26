@@ -1,6 +1,7 @@
 // Transcript frames of a tab: entries, status, pages, agents, downloads and live streams.
 import { historyPage, historyStatus } from '../session/history.js'
 import type { SentRecord } from '../session/sent-record.js'
+import { lastTurnStopped } from '../session/stopped-turn.js'
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 
@@ -60,6 +61,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       ctx.pushJsonlCache(entries, msg.replay === true)
       ctx.streams?.reconcile(entries)
       ctx.batcher.queueMain(entries)
+      if (msg.replay !== true && lastTurnStopped(entries)) ctx.noteTurnStopped?.()
       break
     }
 
