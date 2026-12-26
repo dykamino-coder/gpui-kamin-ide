@@ -1,3 +1,5 @@
+//! Tracks whose length waits for the font or the viewport.
+
 use super::*;
 use crate::values::DocumentValues;
 
