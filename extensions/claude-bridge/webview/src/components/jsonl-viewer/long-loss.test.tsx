@@ -28,6 +28,7 @@ import { forgetJsonlTab, getJsonlEntries, getJsonlGeneration, setArchivedView, r
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import { setSegmentIndex, dropSegmentIndex } from '../../signals/all-segments'
 import { chatAtBottom } from '../../signals/ui'
+import buttonStyles from '../ui/Button.module.css'
 import { JsonlViewer } from './JsonlViewer'
 
 const tab = 'reading'
@@ -135,20 +136,49 @@ function reply(before: number, next: number, records = rows(next, before - next)
   act(() => { vi.advanceTimersByTime(50) })
 }
 
+const unavailable = (before: number) => act(() => send('jsonl:older-page', tab, { beforePos: before * 100, records: [], unavailable: true }))
+const gapRow = () => root.querySelector('[data-row-key="gap:19900"]')
+it('recovers an unavailable gap without input, then stops retrying after two refusals', () => {
+  open()
+  snapshot(600, 200)
+  approach()
+  const status = gapRow()?.querySelector('[role="status"]')
+  unavailable(600)
+  act(() => { vi.advanceTimersByTime(1499) })
+  expect(host.load).toHaveBeenCalledTimes(1)
+  expect(gapRow()?.querySelector('button')).toBeNull()
+  act(() => { vi.advanceTimersByTime(1) })
+  expect(host.load).toHaveBeenCalledTimes(2)
+  expect(status?.querySelector('.kamin-loader-logo')).toBeTruthy()
+  expect(host.load.mock.calls[1]).toEqual(host.load.mock.calls[0])
+  reply(600, 400)
+  expect(host.load.mock.lastCall?.[1]).toBe(40000)
+  unavailable(400)
+  act(() => { vi.advanceTimersByTime(1500) })
+  expect(host.load).toHaveBeenCalledTimes(4)
+  unavailable(400)
+  act(() => { vi.advanceTimersByTime(30_000) })
+  expect(host.load).toHaveBeenCalledTimes(4)
+  const retry = gapRow()?.querySelector<HTMLButtonElement>('[role="alert"] button')
+  expect(retry?.classList.contains(buttonStyles.secondary)).toBe(true)
+  expect(gapRow()?.querySelector('[role="alert"]')).toBe(status)
+  expect(retry?.textContent).toContain('Retry')
+  act(() => retry!.click())
+  act(() => { vi.advanceTimersByTime(50) })
+  reply(400, 200)
+  expect(gapRow()).toBeNull()
+  expect(getJsonlEntries(tab).map(row => row.uuid)).toEqual(rows(100, 700).map(row => row.uuid))
+})
+
 it('retries a lost reply, follows an empty advancing page and rejects stale answers', () => {
   open()
   snapshot(600, 200)
   approach()
   act(() => { vi.advanceTimersByTime(16_000) })
-  expect(root.textContent).toContain('Retry loading missing messages')
-  const retry = () => {
-    act(() => root.querySelector<HTMLButtonElement>('[data-row-key="gap:19900"] button')!.click())
-    act(() => { vi.advanceTimersByTime(50) })
-  }
-  retry()
+  expect(gapRow()?.textContent).toContain('Retry')
+  act(() => gapRow()!.querySelector('button')!.click())
+  act(() => { vi.advanceTimersByTime(50) })
   expect(host.load).toHaveBeenCalledTimes(2)
-  act(() => send('jsonl:older-page', tab, { beforePos: 60000, records: [], unavailable: true }))
-  retry()
   reply(600, 500, [])
   expect(host.load.mock.lastCall?.[1]).toBe(50000)
   reply(600, 400)
@@ -164,12 +194,15 @@ it('keeps an earlier gap through another snapshot and drops both on compaction',
   snapshot(600, 25)
   expect(getJsonlEntries(tab)).toHaveLength(150)
   approach()
+  unavailable(400)
   act(() => {
     send('jsonl-status', tab, { status: 'watching', compacted: true })
     send('jsonl-entries', tab, rows(0, 5))
     send('jsonl-status', tab, { status: 'watching', replayComplete: true, historyId: 'new' })
   })
   reply(400, 200)
+  act(() => { vi.advanceTimersByTime(2000) })
+  expect(host.load.mock.calls.filter(([, cursor]) => cursor === 40000)).toHaveLength(1)
   expect(getJsonlEntries(tab)).toHaveLength(5)
   expect(root.textContent).not.toContain('missing messages')
 })
