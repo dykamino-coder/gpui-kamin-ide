@@ -2,10 +2,11 @@
 //!
 //! A node is blank by CSS when it holds only collapsible characters (space, tab,
 //! CR, LF; an ideographic U+3000 is not one). Under `white-space: pre*` every node
-//! is kept. Otherwise a blank node is one space (css-text-3 §4.1.1), however it
-//! is written, and only a line that is certain to start there drops it.
-//! Adjacent text nodes are joined, so that a comment between them does not leave
-//! two spaces.
+//! is kept. Otherwise a blank node goes on as it is written: whether a line break
+//! becomes a space or nothing depends on the characters around it (css-text-3
+//! §4.1.3), which the paragraph knows. Only a line that is certain to start there
+//! drops it. Adjacent text nodes are joined, so that a comment between them does
+//! not leave two spaces.
 
 use crate::dom::whitespace::blank_text;
 use crate::dom::*;
@@ -13,13 +14,10 @@ use crate::style::computed::Display;
 use markup5ever_rcdom::{Handle, NodeData};
 
 pub(super) fn walk_text(text: Text, preserve: bool, out: &mut super::kids::Kids) {
-    let text = if preserve || !blank_text(&text) || text.contains(' ') {
-        text
-    } else if out.last().is_some_and(ends_line) {
+    let markup_only = !preserve && blank_text(&text) && !text.contains(' ');
+    if markup_only && out.last().is_some_and(ends_line) {
         return;
-    } else {
-        Text::from_source(" ".to_string(), text.source())
-    };
+    }
     match out.last_mut() {
         Some(Node::Text(prev)) if !preserve => prev.append(&text),
         _ => out.push(Node::Text(text)),
@@ -121,5 +119,18 @@ mod tests {
         ] {
             assert_eq!(kept(html), format!("htmlbody{boxes}"), "{html}");
         }
+    }
+
+    /// A line break is not a space yet: beside a zero width space it vanishes.
+    #[test]
+    fn a_comment_does_not_turn_a_line_break_into_a_space() {
+        let plain = kept("a&#8203;\nb");
+        assert_eq!(plain, "htmlbodya\u{200b}\nb");
+        assert_eq!(kept("a&#8203;<!---->\n<!---->b"), plain);
+        assert_eq!(
+            kept("a&#8203;<!----> <!---->b"),
+            "htmlbodya\u{200b} b",
+            "a space stays one"
+        );
     }
 }
