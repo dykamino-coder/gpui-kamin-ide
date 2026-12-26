@@ -64732,11 +64732,6 @@ init_manifest_file();
 init_marketplace_file();
 init_installed();
 init_source();
-async function updatePluginSource(baseDir, marketplace, pluginName) {
-  const entry = requireMarketplace(baseDir).plugins.find((row) => row.name === pluginName);
-  if (!entry) return { pluginName, ok: true, skipped: "not-listed" };
-  return updateEntry(baseDir, marketplace, entry);
-}
 async function folderRevision(baseDir, dir) {
   if (!import_fs19.default.existsSync(import_path22.default.join(baseDir, ".git"))) return void 0;
   const folder = import_path22.default.relative(baseDir, dir).replaceAll("\\", "/");
@@ -69860,20 +69855,13 @@ function registerInstallHandlers(reloadMcp) {
 var import_fs32 = __toESM(require("fs"), 1);
 init_host_compat();
 init_installed();
-init_known_store();
 init_source();
-function registerSourceHandlers(reloadMcp) {
+function registerSourceHandlers() {
   ipcMain.handle("plugins:get-source-path", async (_event, name, marketplace) => declaredFiles(name, marketplace, { download: false }).then((files3) => files3.source, (error) => {
     const copy = installedPluginDir(`${name}@${marketplace}`);
     if (copy && import_fs32.default.existsSync(copy)) return copy;
     throw error;
   }));
-  ipcMain.handle("plugins:sync-cache", async (_event, name, marketplace) => {
-    const files3 = await declaredFiles(name, marketplace);
-    const { version: version2, cacheDir } = await installPluginCache({ name, marketplace, ...files3, preserveEnabled: true });
-    await reloadMcp();
-    return { version: version2, cacheDir };
-  });
   ipcMain.handle("plugins:retry-plugin-source", async (_event, pluginName, marketplace) => {
     try {
       const catalog = new PluginCatalog();
@@ -69886,22 +69874,6 @@ function registerSourceHandlers(reloadMcp) {
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
-  });
-  ipcMain.handle("plugins:refresh-plugin-source", async (_event, pluginName, marketplace) => {
-    const baseDir = knownMarketplaces()[marketplace]?.installLocation;
-    if (!baseDir) return { ok: false, error: "Marketplace not found" };
-    const update = await updatePluginSource(baseDir, marketplace, pluginName);
-    if (!update.ok) return { ok: false, error: update.error || "Download failed" };
-    if (update.skipped) {
-      return { ok: true, changed: false, skipped: update.skipped, note: "The plugin does not come from a Git repository of its own" };
-    }
-    const sync = await syncPluginCacheFromSubClone(pluginName, marketplace, baseDir, update.revision, update.dir);
-    if (!sync.ok) return { ok: false, changed: false, error: "Cache sync failed: " + sync.error };
-    if (sync.publication) {
-      await reviewPublication(sync.publication);
-      await reloadMcp();
-    }
-    return { ok: true, changed: sync.changed, version: sync.version };
   });
 }
 
@@ -69919,7 +69891,7 @@ function registerPluginsIPC(ctx = {}) {
   registerOptionsHandlers(reloadRuntime);
   registerBrowseHandlers();
   registerInstallHandlers(reloadRuntime);
-  registerSourceHandlers(reloadRuntime);
+  registerSourceHandlers();
   if (ctx.compatibility) registerCompatibilityIPC(ctx.compatibility);
   return reloadRuntime;
 }

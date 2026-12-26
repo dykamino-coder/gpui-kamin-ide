@@ -20,15 +20,9 @@ export interface SourceUpdate {
   dir?: string
   revision?: string
   error?: string
-  skipped?: 'no-git' | 'not-listed' | 'current'
+  skipped?: 'no-git' | 'current'
 }
 
-/** Brings one plugin's files to what the marketplace declares now. */
-export async function updatePluginSource(baseDir: string, marketplace: string, pluginName: string): Promise<SourceUpdate> {
-  const entry = requireMarketplace(baseDir).plugins.find(row => row.name === pluginName)
-  if (!entry) return { pluginName, ok: true, skipped: 'not-listed' }
-  return updateEntry(baseDir, marketplace, entry)
-}
 
 /** Changes exactly when Git has another version of the folder. */
 async function folderRevision(baseDir: string, dir: string): Promise<string | undefined> {
@@ -38,6 +32,7 @@ async function folderRevision(baseDir: string, dir: string): Promise<string | un
     .then(result => result.stdout.trim(), () => undefined)
 }
 
+/** Brings one plugin's files to what the marketplace declares now. */
 async function updateEntry(baseDir: string, marketplace: string, entry: any): Promise<SourceUpdate> {
   const pluginName: string = entry.name
   const source = pluginSource(entry, baseDir)

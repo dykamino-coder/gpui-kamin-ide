@@ -2343,17 +2343,6 @@
     }
   },
   {
-    "id": "api:refreshPluginSource",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "invoke:plugins:refresh-plugin-source"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
-    }
-  },
-  {
     "id": "api:regenerateTitle",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2876,17 +2865,6 @@
     ],
     "sources": {
       "packages/contracts/api-tabs.ts": 1
-    }
-  },
-  {
-    "id": "api:syncPluginCache",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "invoke:plugins:sync-cache"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
     }
   },
   {
