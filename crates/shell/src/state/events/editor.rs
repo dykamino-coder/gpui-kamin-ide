@@ -94,6 +94,7 @@ impl RootView {
             ShellEvent::Ed(EdEvent::SelectEditorTab(i)) => {
                 if i < self.ed.editor_tabs.len() {
                     self.ed.editor_active = i;
+                    self.ed.owners.changed = true;
                     self.ed.tabs_reveal_active = true;
                 }
             }
@@ -120,6 +121,7 @@ impl RootView {
                 if let Some(tab) = self.ed.editor_tabs.get_mut(i) {
                     tab.pinned = !tab.pinned;
                     self.sort_tabs_pinned_first();
+                    self.ed.owners.changed = true;
                 }
             }
             ShellEvent::Ed(EdEvent::CloseEditorTabMenu) => self.ed.editor_tab_menu = None,

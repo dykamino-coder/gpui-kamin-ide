@@ -86,6 +86,7 @@ pub enum CzEvent {
     /// Счётчики статус-бара (расширения/команды).
     StatusCounts(crate::ui::status_bar::StatusCounts),
     StartUpdateInstall,
+    UpdateReady(std::path::PathBuf),
     /// Прогресс скачивания апдейта: (скачано, всего). `total = None` —
     /// сервер не отдал `Content-Length` (у оригинала это «Updating N.N MB»).
     UpdateProgress(u64, Option<u64>),

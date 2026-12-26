@@ -98,3 +98,113 @@ fn editor_close_tracks_exact_buffers_across_reorder_and_new_edits(cx: &mut TestA
     tabs[0] = tab("b.rs", "two", cx);
     assert!(!closing.contains(&tabs[0].revision()));
 }
+
+#[gpui::test]
+fn session_batch_opens_survive_a_single_frame(cx: &mut TestAppContext) {
+    use crate::{events::EdEvent, host_link::ShellEvent, state::model::RootView};
+    let cx = window(cx);
+    let (tx, rx) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let dir = crate::test_temp::dir("session-batch");
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths = ["a.rs", "b.rs"].map(|name| {
+        let path = dir.join(name);
+        std::fs::write(&path, name).unwrap();
+        path.to_string_lossy().into_owned()
+    });
+    cx.update(|window, cx| {
+        root.update(cx, |root, cx| {
+            root.ed.editor_tabs_session = Some("A".into());
+            for path in &paths {
+                root.apply(ShellEvent::Ed(EdEvent::OpenFile(path.clone())), cx);
+            }
+            let mut replies = Vec::new();
+            while replies.len() < 2 {
+                let event = rx.recv_blocking().unwrap();
+                if matches!(event, ShellEvent::Ed(EdEvent::FileOpened(..))) {
+                    replies.push(event);
+                }
+            }
+            for event in replies {
+                root.apply(event, cx);
+            }
+            root.frame_editor_open(window, cx);
+            assert_eq!(root.ed.editor_tabs.len(), 2);
+            assert_eq!(root.ed.editor_tabs[0].path, paths[0]);
+        })
+    });
+}
+
+#[gpui::test]
+fn session_batch_opens_follow_host_fallback(cx: &mut TestAppContext) {
+    use crate::{host_link::ShellEvent, state::model::RootView};
+    use serde_json::json;
+    let cx = window(cx);
+    let (tx, _rx) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let snapshot = |id: &str| {
+        ShellEvent::Sessions(json!({
+            "projects":[],
+            "sessions":(["a","b"].map(|name|json!({
+               "id":name,"name":name,"projectId":name,"lastOpened":1,"createdAt":1,"open":true
+            }))),
+            "activeSessionId":id
+        }))
+    };
+    cx.update(|_, cx| {
+        root.update(cx, |root, cx| {
+            root.apply(snapshot("a"), cx);
+            root.layout.sidebar_width_px = 321.;
+            root.apply(snapshot("b"), cx);
+            root.layout.sidebar_width_px = 456.;
+            root.apply(snapshot("a"), cx);
+            assert_eq!(root.layout.sidebar_width_px, 321.);
+            assert_eq!(root.ed.editor_tabs_session.as_deref(), Some("a"));
+        })
+    });
+}
+
+#[gpui::test]
+fn session_batch_opens_stashed_drafts_block_removal_and_update(cx: &mut TestAppContext) {
+    use crate::{events::CzEvent, host_link::ShellEvent, state::model::RootView};
+    use serde_json::json;
+    let cx = window(cx);
+    let (tx, _rx) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let dir = crate::test_temp::dir("guard-draft");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("draft.rs");
+    std::fs::write(&path, "disk").unwrap();
+    let mut editor = tab(path.to_str().unwrap(), "draft", cx);
+    editor.base = crate::editor_file::read(&path).unwrap().base;
+    editor.dirty = true;
+    cx.update(|_, cx| {
+        root.update(cx, |root, cx| {
+            root.sessions = Some(
+                serde_json::from_value(json!({
+                "projects":[],
+                "sessions":[{"id":"a","name":"a","projectId":"x","lastOpened":1,"createdAt":1}],
+                "activeSessionId":null
+                }))
+                .unwrap(),
+            );
+            root.ed
+                .editor_tabs_stash
+                .insert("a".into(), (vec![editor], 0));
+            assert!(!root.guard_removal("x", true, cx));
+            assert!(!root.guard_removal("a", false, cx));
+            assert!(root.guard_removal("y", true, cx));
+            let old = root.dirty_revisions();
+            root.ed.editor_tabs_stash.get_mut("a").unwrap().0[0].edit_revision += 1;
+            root.discard_and_quit(&old, cx);
+            assert!(root.saving_for_quit.is_none());
+            root.apply(ShellEvent::Cz(CzEvent::UpdateReady(dir.join("fake"))), cx);
+            assert!(root.ed.owners.installer.is_none());
+            assert!(!root.ed.owners.launching);
+            root.pending_quit = true;
+            assert!(!root.allow_removal(cx));
+            assert_eq!(root.unsaved_files().len(), 1);
+            assert_eq!(std::fs::read(&path).unwrap(), b"disk");
+        })
+    });
+}

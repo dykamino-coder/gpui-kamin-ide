@@ -171,7 +171,9 @@ impl RootView {
                                 // семейство и прежнюю строку `Input`
                                 // (1.25rem) задаём ему самому.
                                 gpui_component::input::Editor::new(input)
-                                    .readonly(readonly)
+                                    .readonly(
+                                        readonly || self.ed.owners.launching || self.pending_quit,
+                                    )
                                     .h_full()
                                     .appearance(false)
                                     .font_family("JetBrains Mono")

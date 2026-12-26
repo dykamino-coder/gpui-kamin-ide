@@ -8,7 +8,7 @@ use std::path::Path;
 const LIMIT: usize = 2_000_000;
 const MARKER: &str = "\n\n… (truncated)";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Revision {
     size: usize,
     digest: [u8; 32],
