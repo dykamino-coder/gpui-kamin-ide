@@ -105,16 +105,18 @@ it('reconciles interrupted replays without dropping focus, draft text or new arr
   const replay = (tabId: string) => showQuestion(tabId, 'askUser', 'same', {
     tabId, data: { requestId: 'same', question: tabId + '?' },
   })
+  const leaving = vi.fn()
   act(() => {
     beginQuestionSnapshot()
     replay('b')
     beginQuestionSnapshot()
     replay('a')
     showQuestion('c', 'askUser', 'same', { tabId: 'c', data: { requestId: 'same', question: 'new' } })
-    endQuestionSnapshot()
-    endQuestionSnapshot()
+    endQuestionSnapshot(leaving)
+    endQuestionSnapshot(leaving)
   })
   expect(activeWidgets.value.map(cardTab)).toEqual(['a', 'c'])
+  expect(leaving.mock.calls.map(([card]) => cardTab(card))).toEqual(['b'])
   expect(document.activeElement).toBe(field)
   expect(field.value).toBe('unfinished')
 })

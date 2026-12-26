@@ -20,6 +20,7 @@ import { COMPONENT_URI, listComponentSkills, readComponent } from './user-compon
 import { onSocketWritable } from '../utils/socket-writes'
 import { commandsChanged } from './commands-change'
 import { InvokeDeadline } from '@kamin/bridge-contracts/invoke-policy'
+import { STOPPED_CALL } from '@kamin/bridge-contracts/stopped-call'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { ToolDeniedError } from './person-waits'
 import { questionLeftOpen } from './questions-left-open'
@@ -275,7 +276,7 @@ export function handleMcpDenied(requestId: string, reason: string): void {
  *  `notifications/cancelled`). Distinguishes an interrupt from a dropped request. */
 export class McpCallInterrupted extends Error {
   constructor() {
-    super('Interrupted by user; the client host was told to stop this tool call')
+    super(STOPPED_CALL)
     this.name = 'McpCallInterrupted'
   }
 }

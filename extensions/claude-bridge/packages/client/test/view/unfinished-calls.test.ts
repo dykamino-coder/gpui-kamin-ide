@@ -2,6 +2,7 @@
 // question or a plan that was answered after its call ended shows no failure.
 import { expect, it } from 'vitest'
 import { buildToolResultMap, RenderModels, type ChatRow } from '../../chat-view.js'
+import { STOPPED_CALL } from '@kamin/bridge-contracts/stopped-call'
 import { planAnswerMessage, questionAnswerMessage } from '../../transcript.js'
 
 const INTERRUPTED = "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]"
@@ -25,6 +26,12 @@ it('says in plain words why a call has no result', () => {
   expect(results.get('a')).toMatchObject({ content: 'Interrupted: the chat stopped before the result came. It may have run.', isError: true })
   expect(results.get('b')?.content).toBe(results.get('a')?.content)
   expect(results.get('c')?.content).toBe('Not run: the turn ended first.')
+})
+
+it.each([['a line', `Error: ${STOPPED_CALL}`], ['blocks', [{ type: 'text', text: `Error: ${STOPPED_CALL}` }]]])('a call the person stopped, answered by the bridge itself in %s, says so in plain words', (_, text) => {
+  const results = buildToolResultMap([call('b', 'mcp__bridge__Bash'), result('b', text), call('q', 'mcp__bridge__AskUserQuestion', question), result('q', text)])
+  expect(results.get('b')).toMatchObject({ content: 'Stopped while it ran. It may have run in part.', isError: true })
+  expect(results.get('q')).toMatchObject({ content: 'Not answered before the chat stopped.', isError: true })
 })
 
 it('leaves what a tool printed alone', () => {

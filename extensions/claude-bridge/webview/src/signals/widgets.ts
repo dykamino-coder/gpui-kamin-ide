@@ -45,12 +45,14 @@ export function beginQuestionSnapshot(): void {
   unseen = new WeakSet(activeWidgets.peek().filter(widget => !widget.closed).map(widget => widget.data))
 }
 
-export function endQuestionSnapshot(): void {
+/** `leaving` gets each card the host no longer has, while it is still here. */
+export function endQuestionSnapshot(leaving: (card: ActiveWidget) => void): void {
   const stale = unseen
   unseen = undefined
   if (!stale) return
   const list = activeWidgets.peek()
   const kept = list.filter(widget => !stale.has(widget.data))
+  for (const widget of list) if (stale.has(widget.data)) leaving(widget)
   if (kept.length !== list.length) activeWidgets.value = kept
 }
 
