@@ -59,6 +59,17 @@ pub(crate) fn hoists_inline_abs(e: &Element, cx: &LayoutCx) -> bool {
     e.style.used().reset_positioned.z_index.unwrap_or(0) == 0 && known == Some(true)
 }
 
+/// The stack level of an inline absolute box in the queue of its context.
+/// Outside a deferred subtree a positive one is drawn after the document.
+pub(crate) fn inline_abs_level(e: &Element, cx: &LayoutCx) -> i32 {
+    let z = e.style.used().reset_positioned.z_index.unwrap_or(0);
+    if cx.deferred.depth.inside() {
+        z.max(0)
+    } else {
+        0
+    }
+}
+
 pub fn paint_last_ok(e: &Element, rest: Later<'_>, cx: &LayoutCx) -> bool {
     let u = &*cx.deferred.unkeyed;
     let known =

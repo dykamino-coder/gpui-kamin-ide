@@ -53,10 +53,10 @@ pub enum Effect<'a> {
     /// A negative `z-index` (CSS 2.1 §9.9, step 3): the box stays in its
     /// slot, its paint goes under the content painted before it.
     Underlay,
-    /// CSS 2.1 Appendix E step 8: the box is painted in the stacking
-    /// context's collector under the paint key `key`, after the inline
-    /// content of step 7.
-    PaintLast(u64),
+    /// CSS 2.1 Appendix E steps 8 and 9: the box is painted in the stacking
+    /// context's collector under this key, after the inline content of
+    /// step 7.
+    PaintLast(crate::paint::coordinator::PaintKey),
 }
 
 impl<'a> Effect<'a> {

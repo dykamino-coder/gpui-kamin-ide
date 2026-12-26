@@ -5,6 +5,7 @@
 use crate::dom::Element;
 use crate::layout::build_contracts::Effect;
 use crate::layout::cx::LayoutCx;
+use crate::paint::coordinator::PaintKey;
 use gpui::AnyElement;
 
 /// Строчный абсолют с `z-index: auto | 0` в позднем слое (`late_push`): шаг 8
@@ -16,10 +17,12 @@ use gpui::AnyElement;
 /// ключу в порядке разметки. Узел вне обхода (порождённый сборщиком) остаётся
 /// на прежнем пути.
 pub(crate) fn inline_abs_paint_last(e: &Element, el: AnyElement, cx: &LayoutCx) -> AnyElement {
-    if crate::layout::order::hoists_inline_abs(e, cx) {
+    let level = crate::layout::order::inline_abs_level(e, cx);
+    if level > 0 || crate::layout::order::hoists_inline_abs(e, cx) {
+        let order = cx.paint_key_for(e);
         cx.contracts
             .build
-            .effects(el, Effect::PaintLast(cx.paint_key_for(e)))
+            .effects(el, Effect::PaintLast(PaintKey { level, order }))
     } else {
         el
     }

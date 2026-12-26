@@ -89,8 +89,14 @@ pub(super) fn defer(
     build_opts.cx.position.oof_identities = Some(identities);
     crate::layout::positioned::viewport_anchor::unscroll(&mut build_opts.cx, anchor.is_some());
     let frame = frame.clone();
-    let paint_last = crate::layout::order::paint_last_ok(e, rest, &opts.cx);
-    let source_paint = (!paint_last || rest.stays_positioned())
+    // The layer of the window may lie outside the context of the box.
+    let level = if to_icb {
+        0
+    } else {
+        crate::paint::stacking::queue_level(&e.style.used(), &inherited, layer_ok)
+    };
+    let paint_last = level > 0 || crate::layout::order::paint_last_ok(e, rest, &opts.cx);
+    let source_paint = (!paint_last || level == 0 && rest.stays_positioned())
         .then(crate::layout::positioned::containing_block::DeferredPaint::default);
     let base_opts = build_opts.clone();
     let base_source = source.clone();
@@ -159,7 +165,10 @@ pub(super) fn defer(
         };
         let child = if paint_last {
             crate::paint::coordinator::PaintLast::new(child)
-                .key(paint_key)
+                .key(crate::paint::coordinator::PaintKey {
+                    level,
+                    order: paint_key,
+                })
                 .into_any_element()
         } else {
             child

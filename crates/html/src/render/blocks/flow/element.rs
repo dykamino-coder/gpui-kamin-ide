@@ -19,7 +19,7 @@ use super::BelowRun;
 use crate::interactive::scroll_box::{resizable, scrollable};
 use crate::layout::atom::pct_resolved_for_wrapper;
 use crate::layout::replaced::limits::content_limit_swapped;
-use crate::paint::stacking::{defers, layered, stacking_context};
+use crate::paint::stacking::{defers, layered, paint_last, queue_level, stacking_context};
 use crate::style::cascade::materialize::box_style;
 use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
@@ -63,14 +63,14 @@ pub(crate) async fn paint_element(
             inherited,
             opts.cx.frame(),
         );
-        out.push(layered(
-            el,
-            &e.style.used(),
-            inherited,
-            layer_ok,
-            under_tf,
-            &opts.cx,
-        ));
+        let el = layered(el, &e.style.used(), inherited, layer_ok, under_tf, &opts.cx);
+        let level = queue_level(&e.style.used(), inherited, layer_ok);
+        out.push(if level > 0 {
+            let order = paint_key;
+            paint_last(el, crate::paint::coordinator::PaintKey { level, order })
+        } else {
+            el
+        });
         return;
     }
     if let Some(el) = resizable(e, inherited, opts) {
