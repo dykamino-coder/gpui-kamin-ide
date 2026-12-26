@@ -653,7 +653,7 @@
   }
  },
  "client": {
-  "packed": 192512,
+  "packed": 193536,
   "jsGzip": 87040,
   "modules": {
    "dist/chat-view.js": 77621,
@@ -668,7 +668,7 @@
    "dist/http.js": 17582,
    "dist/index.js": 59939,
    "dist/protocol.js": 8044,
-   "dist/transcript.js": 24342,
+   "dist/transcript.js": 24485,
    "node_modules/@kamin/bridge-elicitation/dist/index.js": 3716,
    "node_modules/@kamin/bridge-submissions/dist/index.js": 23456
   }
