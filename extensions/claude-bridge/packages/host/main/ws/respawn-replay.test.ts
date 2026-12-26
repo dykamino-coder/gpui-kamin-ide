@@ -139,6 +139,20 @@ describe('BR-04 replay from a replacement child', () => {
     manager.dispose()
   })
 
+  // The browser's page asks for this window. It was told "complete" with no row
+  // while the chat still connected, and showed an empty conversation until the rows came.
+  it.each([
+    { status: 'connecting', said: { status: 'watching', replayComplete: false } },
+    { status: 'connected', said: { status: 'watching', replayComplete: false } },
+    { status: 'authenticated', said: { status: 'watching', replayComplete: false } },
+    { status: 'disconnected', said: { status: 'offline', historyOffline: true } },
+  ])('the window of a chat whose history is on the server does not end it while $status', ({ status, said }) => {
+    const { manager, internal } = child()
+    internal.session.connection.state = { status }
+    expect(manager.getViewSnapshot()).toMatchObject({ entries: [], status: said })
+    manager.dispose()
+  })
+
   it('does not contradict a chat the local mirror has already painted', () => {
     const { manager, internal, send } = child()
     internal.session.connection.state = { status: 'disconnected' }
