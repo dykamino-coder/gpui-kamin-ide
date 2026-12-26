@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { fork, spawn, spawnSync } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -75,6 +76,14 @@ test('headless host starts with an external auth policy, guards /preview/state a
   child.send('shutdown')
   await once(child, 'message', { signal: AbortSignal.timeout(10_000) })
   assert.deepEqual(await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve('timeout'), 10_000))]), [0, null])
+})
+
+test('a file in the place of the workspace folder is named', async t => {
+  const box = await sandbox(t)
+  const root = path.join(box.root, 'notes.txt')
+  fs.writeFileSync(root, '')
+  const { startHeadlessWorkspace } = createRequire(import.meta.url)(path.join(dist, 'headless.cjs'))
+  await assert.rejects(startHeadlessWorkspace({ root, storage: box.tmp, serverUrl: box.upstreamUrl, origin: 'http://127.0.0.1:3460' }), /notes\.txt: this is a file/)
 })
 
 test('cli runs the same dist/headless.cjs composition with Bridge-token sign-in and the bundled UI', async t => {

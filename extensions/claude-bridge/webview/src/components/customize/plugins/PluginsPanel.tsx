@@ -304,7 +304,6 @@ export function PluginsPanel(): JSX.Element {
               installPath={p.installPath}
               pluginPath={p.pluginPath}
               counts={p.counts}
-              isRemoteSource={p.isRemoteSource}
               isDownloaded={p.isDownloaded}
               cloneFailed={p.cloneFailed}
               cloneError={p.cloneError}

@@ -1,6 +1,7 @@
 // IPC handlers: install / uninstall / install-from-local-folder.
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
-import { installListed, installPluginCache, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin } from '../../plugins/operations'
+import { recognize } from '../../extensions/received-folder'
+import { installFolder, installListed, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin } from '../../plugins/operations'
 
 export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
   ipcMain.handle('plugins:install', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string, pluginPath: string) => {
@@ -18,11 +19,12 @@ export function registerInstallHandlers(reloadMcp: () => Promise<void>): void {
     })
     if (result.canceled || result.filePaths.length === 0) return null
 
-    const marketplace = 'local'
-    const { pluginName, version, cacheDir } = await installPluginCache({ marketplace, source: result.filePaths[0] })
+    const { kind, root } = await recognize(result.filePaths[0]!)
+    if (kind !== 'plugin') throw new Error('This folder is a skill, not a plugin.')
+    const { pluginName, version, cacheDir } = await installFolder({ source: root })
     await reloadMcp()
 
-    return { name: pluginName, marketplace, version, installPath: cacheDir }
+    return { name: pluginName, marketplace: 'local', version, installPath: cacheDir }
   })
 
   ipcMain.handle('plugins:uninstall', async (_event: IpcMainInvokeEvent, pluginName: string, marketplace: string) => {

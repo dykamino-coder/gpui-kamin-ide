@@ -4,18 +4,18 @@ import { useBridge } from '../../../hooks/useBridge'
 import { PluginOptionsModal } from './PluginOptionsModal'
 import { showToast } from '../../../signals/toasts'
 import styles from './PluginCardActions.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import type { ExtensionChange } from '@kamin/bridge-contracts/extension-item'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   name: string
   marketplace: string
   isCached: boolean
-  isRemoteSource?: boolean
   enabled: boolean
   onRefresh: () => void
 }
 
-export function PluginCardActions({ name, marketplace, isCached, isRemoteSource = false, enabled, onRefresh }: Props): JSX.Element {
+export function PluginCardActions({ name, marketplace, isCached, enabled, onRefresh }: Props): JSX.Element {
   const bridge = useBridge()
   const [updating, setUpdating] = useState(false)
   const [hasUserConfig, setHasUserConfig] = useState(false)
@@ -24,6 +24,14 @@ export function PluginCardActions({ name, marketplace, isCached, isRemoteSource 
   const [restartNotice, setRestartNotice] = useState(false)
 
   const pluginId = `${name}@${marketplace}`
+  const extension = `plugin/${pluginId}`
+
+  /** The change is made here either way; the next chat to start sends it once more. */
+  function tellUnsent({ server }: ExtensionChange): boolean {
+    if (server.state !== 'failed') return false
+    showToast({ type: 'error', title: `${name}: the server did not take the change`, message: server.reason ?? 'It is sent once more when a chat starts.' })
+    return true
+  }
 
   // Peek at the manifest once per card — if it declares userConfig, show a
   // Configure button. The heavy work (reading schema, showing modal) happens
@@ -41,17 +49,10 @@ export function PluginCardActions({ name, marketplace, isCached, isRemoteSource 
   async function handleCache(): Promise<void> {
     setUpdating(true)
     try {
-      if (isRemoteSource) {
-        // Remote git plugin — pull sub-clone first, then refresh cache in
-        // a single backend roundtrip.
-        const res = await ownErrors(bridge).refreshPluginSource?.(name, marketplace)
-        if (!res?.ok) throw new Error(res?.error || 'refresh failed')
-      } else {
-        await ownErrors(bridge).syncPluginCache(name, marketplace)
-      }
+      tellUnsent(await ownErrors(bridge).updateExtension(extension))
       onRefresh()
     } catch (err) {
-      showToast({ type: 'error', title: `${name} was not updated`, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: `${name} was not updated`, message: errorText(err) })
     } finally {
       setUpdating(false)
     }
@@ -60,20 +61,17 @@ export function PluginCardActions({ name, marketplace, isCached, isRemoteSource 
   async function handleToggle(): Promise<void> {
     setToggling(true)
     try {
-      const result = await ownErrors(bridge).setPluginEnabled(pluginId, !enabled)
-      if (!result?.ok) throw new Error(result?.error || 'toggle failed')
-      if (result.restartRequired) {
-        setRestartNotice(true)
-        showToast({
-          type: 'info',
-          title: `${name}: restart required`,
-          message: 'Existing chats can still use the previous plugin commands and hooks. Close and reopen those chats to apply the change.',
-          duration: 12_000,
-        })
-      }
+      const change = await (enabled ? ownErrors(bridge).disableExtension(extension) : ownErrors(bridge).enableExtension(extension))
+      setRestartNotice(true)
+      if (!tellUnsent(change)) showToast({
+        type: 'info',
+        title: `${name}: restart required`,
+        message: 'Existing chats can still use the previous plugin commands and hooks. Close and reopen those chats to apply the change.',
+        duration: 12_000,
+      })
       onRefresh()
     } catch (err) {
-      showToast({ type: 'error', title: name, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: name, message: errorText(err) })
     } finally {
       setToggling(false)
     }

@@ -3,7 +3,6 @@ import type { JSX } from 'preact'
 import { useState, useMemo } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { errorText } from '../../../lib/own-errors'
-
 interface Props {
   event: string
   matcher?: string
@@ -135,8 +134,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
     setRunning(true)
     setResult(null)
     try {
-      const draft = { event, matcher: matcher || undefined, handler, mockPayload: parsed }
-      const r = await bridge.hooksTest(draft)
+      const r = await bridge.hooksTest({ event, matcher: matcher || undefined, handler, mockPayload: parsed })
       if (r?.ok) {
         const res = r.result ?? { stdout: '', stderr: '', exitCode: 0, outcome: 'unknown', durationMs: 0 }
         setResult({

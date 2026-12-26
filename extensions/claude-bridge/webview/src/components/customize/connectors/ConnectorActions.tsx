@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './ConnectorActions.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   serverId: string
@@ -41,13 +41,11 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
         onStatusChange('connected', 'authorized — reconnecting', serverId)
       } else {
         const msg = result?.error || 'External MCP management is not available yet'
-        showToast({ type: 'error', title: serverName, message: msg })
         setAuthLabel('Retry OAuth')
         onStatusChange('error', `oauth error — ${msg}`, serverId)
       }
     } catch (err) {
-      onStatusChange('error', 'authorization failed', serverId)
-      showToast({ type: 'error', title: serverName, message: err instanceof Error ? err.message : String(err) })
+      onStatusChange('error', `authorization failed — ${errorText(err)}`, serverId)
       setAuthLabel('Retry OAuth')
     } finally {
       setAuthDisabled(false)
@@ -61,12 +59,10 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
     try {
       const result = await ownErrors(bridge).testMcpServer(serverId)
       const ok = !!result?.ok
-      if (!ok) showToast({ type: 'error', title: serverName, message: result?.error || 'External MCP management is not available yet' })
       onStatusChange(ok ? 'connected' : 'error', ok ? `connected — ${result.tools.length} tool${result.tools.length === 1 ? "" : "s"}` : `error — ${result?.error || 'failed'}`, serverId)
       setTestLabel(ok ? 'OK' : 'Fail')
     } catch (err) {
-      showToast({ type: 'error', title: serverName, message: err instanceof Error ? err.message : String(err) })
-      onStatusChange('error', 'test failed', serverId)
+      onStatusChange('error', `test failed — ${errorText(err)}`, serverId)
       setTestLabel('Fail')
     } finally {
       setTestDisabled(false)
@@ -79,7 +75,7 @@ export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered
       await ownErrors(bridge).removeMcpServer(serverId)
       onRemoved()
     } catch (err) {
-      showToast({ type: 'error', title: serverName, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: serverName, message: errorText(err) })
     }
   }
 

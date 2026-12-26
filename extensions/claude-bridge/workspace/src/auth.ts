@@ -6,11 +6,16 @@ import { privateRead, privateWrite } from './credentials.js'
 
 export const SESSION_COOKIE = 'kamin_workspace'
 
+/** Sign-in cannot be checked now: nobody is signed in or out by it. The boundary
+ * answers 503, and a page that is open connects again by itself. */
+export class AuthUnavailable extends Error { override readonly name = 'AuthUnavailable' }
+
 /** The sign-in contract of the workspace HTTP/WebSocket boundary. The server
  * calls only these members. Cookie values are opaque to the server but must
  * satisfy readSessionCookie(); createSessionCookie() mints one. `validate` is
  * called for every API request, every upgrade and periodically for open sockets,
- * so revocation closes existing connections. */
+ * so revocation closes existing connections. All but `logout` and `cookieHeader`
+ * may throw AuthUnavailable. */
 export interface WorkspaceAuthPolicy {
   /** `candidate` is the `token` field of the POST /auth/login JSON body. Returns a new cookie value or null. */
   login(candidate: unknown): Promise<string | null>
@@ -80,9 +85,8 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
     return this.persistent ? createHmac('sha256', this.persistent.secret).update(cookie).digest('hex') : cookie
   }
   private save(): void { if (this.persistent) privateWrite(this.persistent.file, [...this.sessions]) }
-  /** 'unavailable': the server could not answer; never treated as a revocation. */
-  private async resolveIdentity(): Promise<TokenIdentity | null | 'unavailable'> {
-    try { return await this.resolve(this.token) } catch { return 'unavailable' }
+  private async resolveIdentity(): Promise<TokenIdentity | null> {
+    try { return await this.resolve(this.token) } catch { throw new AuthUnavailable('The KBridge server does not answer') }
   }
   private prune(): void {
     for (const [key, value] of this.sessions) {
@@ -94,7 +98,7 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
     if (typeof candidate !== 'string' || candidate.length > 4096 ||
       !timingSafeEqual(this.hash(candidate), this.digest)) return null
     const identity = await this.resolveIdentity()
-    if (!identity || identity === 'unavailable' || (this.identity && this.identity !== identity.id)) return null
+    if (!identity || (this.identity && this.identity !== identity.id)) return null
     this.identity = identity.id
     this.prune()
     if (this.sessions.size >= 128) return null
@@ -113,10 +117,8 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
     const key = cookie ? this.key(cookie) : ''
     const session = this.sessions.get(key)
     if (!session) return false
+    // An outage throws and keeps the session; only a refusal ends it.
     const identity = await this.resolveIdentity()
-    // The server could not answer: fail closed for now, but keep the session —
-    // an outage is not a sign-out. Only a refusal below ends it.
-    if (identity === 'unavailable') return false
     // Logout/expiry can occur while the upstream request is outstanding.
     if (!identity || identity.id !== session.identity || session.expiresAt <= this.now() ||
       this.sessions.get(key) !== session) {
