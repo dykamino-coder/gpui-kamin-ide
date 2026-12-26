@@ -52,6 +52,7 @@ TEST_FILTERS = {
         "direct_write::blank_runs::",
         "direct_write::size_adjust::",
         "direct_write::tests::zero_size_runs_shape_blank",
+        "direct_write::variations::",
         "directx_atlas::",
         "directx_renderer::cover_shape::",
         "directx_renderer::cull::",

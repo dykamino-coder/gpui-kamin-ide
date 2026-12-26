@@ -215,10 +215,7 @@ pub(in crate::style::cascade::compute) fn inherit_text(
         .font_settings
         .clone()
         .or_else(|| parent.inh.font.font_settings.clone());
-    let (own_font, up) = (&own.inh.font, &parent.inh.font);
-    let variations = own_font.font_variations.as_ref();
-    c.inh.font.font_variations = variations.or(up.font_variations.as_ref()).cloned();
-    c.inh.font.font_optical_sizing = own_font.font_optical_sizing.or(up.font_optical_sizing);
+    crate::style::computed::font_family::inherit_axes(c, own, parent);
     c.inh.text_ink.text_shadow = if own.reset_text_box.text_shadow_none {
         None
     } else {

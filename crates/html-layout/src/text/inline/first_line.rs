@@ -66,12 +66,7 @@ pub fn style_first_line(
                         .font_settings
                         .clone()
                         .or_else(|| base.inh.font.font_settings.clone());
-                    let (own, up) = (&style.inh.font, &base.inh.font);
-                    let variations = own.font_variations.as_ref();
-                    c.inh.font.font_variations =
-                        variations.or(up.font_variations.as_ref()).cloned();
-                    c.inh.font.font_optical_sizing =
-                        own.font_optical_sizing.or(up.font_optical_sizing);
+                    crate::style::computed::font_family::inherit_axes(&mut c, style, base);
                     // Коробочная часть первой строки: интерлиньяж и подложка
                     // (css-pseudo-4 §4.1; first-line-line-height-001/002).
                     c.reset_background.background = style

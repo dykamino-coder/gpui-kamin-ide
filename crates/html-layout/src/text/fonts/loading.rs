@@ -7,6 +7,7 @@
 use super::sfnt_axes::or_axis;
 use super::{declaration, faces, is_quote, read_font, sfnt_romn_baseline, source, stretch_desc};
 use crate::budget::admission::{Admission, Error};
+use crate::values::FontFile;
 use crate::values::ValueCx;
 
 /// Покрытие U+0020 объединёнными unicode-range семейства, без проверки глифа.
@@ -108,17 +109,13 @@ pub(super) fn load_faces_into(
             None => {
                 let loaded = read_font(&src, vcx.doc).and_then(|bytes| {
                     super::math::remember(&src, &bytes, fonts);
-                    let axes = super::sfnt_axes::read(&bytes);
-                    if !axes.is_empty() {
-                        let mut by_src = vcx.doc.font_faces.axes_by_src.borrow_mut();
-                        by_src.insert(src.clone(), axes);
-                    }
-                    let romn = sfnt_romn_baseline(&bytes);
-                    vcx.doc
-                        .font_faces
-                        .romn_by_src
-                        .borrow_mut()
-                        .insert(src.clone(), romn);
+                    let file = FontFile {
+                        romn: sfnt_romn_baseline(&bytes),
+                        axes: super::sfnt_axes::read(&bytes),
+                    };
+                    let mut files = vcx.doc.font_faces.files.borrow_mut();
+                    files.insert(src.clone(), file);
+                    drop(files);
                     crate::text::metrics::load_font(bytes, fonts)
                 });
                 vcx.doc
@@ -132,7 +129,9 @@ pub(super) fn load_faces_into(
         if let Some(real) = real {
             super::math::register(&src, &real, fonts);
             let name = family.trim_matches(is_quote).to_ascii_lowercase();
-            if let Some(Some(v)) = vcx.doc.font_faces.romn_by_src.borrow().get(&src).copied() {
+            let file = vcx.doc.font_faces.files.borrow().get(&src).cloned();
+            let FontFile { romn, axes } = file.unwrap_or_default();
+            if let Some(v) = romn {
                 vcx.doc.font_faces.romn.borrow_mut().insert(name.clone(), v);
             }
             // Правил на одно семейство бывает много: пробел у семейства есть,
@@ -166,9 +165,6 @@ pub(super) fn load_faces_into(
                 .or_default()
                 .push((slope, adjust));
             super::metric_overrides::register(&name, slope, &block, vcx);
-            let by_src = vcx.doc.font_faces.axes_by_src.borrow();
-            let axes = by_src.get(&src).cloned().unwrap_or_default();
-            drop(by_src);
             let declared = declaration(&block, "font-stretch");
             let width = stretch_desc(declared.as_deref());
             let width = or_axis(declared.as_deref(), width, &axes, b"wdth");

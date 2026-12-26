@@ -1,7 +1,16 @@
 //! Реестр `@font-face` одного документа: CSS-имена, дескрипторы и загруженные источники.
 //! Читают его загрузчик и подбор лиц text; неизменяемый снимок — `font_facts::Registry`.
 
-use std::{cell::RefCell, collections::HashMap};
+use kamin_font_facts::font_facts::axes::Axis;
+use std::{cell::RefCell, collections::HashMap, sync::Arc};
+
+/// What the tables of a loaded font file say, by its `src`.
+#[derive(Clone, Default)]
+pub struct FontFile {
+    pub romn: Option<f32>,
+    /// The axes of a variable font.
+    pub axes: Arc<[Axis]>,
+}
 
 #[derive(Default)]
 pub struct FontFaces {
@@ -11,10 +20,7 @@ pub struct FontFaces {
     pub has_space: RefCell<HashMap<String, bool>>,
     pub size_adjust: RefCell<HashMap<String, Vec<(u8, f32)>>>,
     pub loaded: RefCell<HashMap<String, Option<String>>>,
-    /// The axes of each loaded variable font.
-    pub axes_by_src:
-        RefCell<HashMap<String, std::sync::Arc<[kamin_font_facts::font_facts::axes::Axis]>>>,
-    pub romn_by_src: RefCell<HashMap<String, Option<f32>>>,
+    pub files: RefCell<HashMap<String, FontFile>>,
     pub romn: RefCell<HashMap<String, f32>>,
 }
 
