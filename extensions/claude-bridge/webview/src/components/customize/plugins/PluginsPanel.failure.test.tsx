@@ -43,6 +43,25 @@ it('lists every installed plugin, those turned off after the rest and marked', a
   expect(names()).toEqual(['Gamma alpha', 'Alpha', 'Alpha two'])
 })
 
+it('says why the installed plugins could not be read, and keeps those it has', async () => {
+  const plugin = { name: 'beta', enabled: true, marketplace: 'gone', version: '1.0.0' }
+  const alert = () => root.querySelector('[role=alert]')?.textContent
+  localStorage.clear()
+  bridge.listInstalledPlugins.mockRejectedValueOnce(new Error('installed_plugins.json could not be read')).mockResolvedValueOnce([plugin])
+  await act(async () => render(<PluginsPanel />, root))
+  await vi.waitFor(() => expect(alert()).toContain('installed_plugins.json could not be read'))
+  expect(root.textContent).not.toContain('No plugins installed')
+  await act(async () => button('Retry').click())
+  await vi.waitFor(() => expect(root.textContent).toContain('Beta'))
+  expect(alert()).toBeUndefined()
+
+  act(() => render(null, root))
+  bridge.listInstalledPlugins.mockRejectedValueOnce(new Error('busy'))
+  await act(async () => render(<PluginsPanel />, root))
+  await vi.waitFor(() => expect(alert()).toContain('busy'))
+  expect(root.textContent).toContain('Beta')
+})
+
 it('says that no plugin is installed', async () => {
   bridge.listInstalledPlugins.mockResolvedValue([])
   await act(async () => render(<PluginsPanel />, root))

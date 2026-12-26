@@ -20,7 +20,6 @@ import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Tab = 'installed' | 'anthropic' | 'personal'
 
-
 export function PluginsPanel(): JSX.Element {
   const bridge = useBridge()
   const [tab, setTab] = useState<Tab>('installed')
@@ -126,11 +125,12 @@ export function PluginsPanel(): JSX.Element {
     try {
       const result = await ownErrors(bridge).listInstalledPlugins()
       if (!isCurrent(generation) || currentTab.current !== 'installed') return
+      setLoadError(null)
       setInstalledPlugins(result ?? [])
       writePluginsCache('installed', result ?? [])
     } catch (error) {
       if (!isCurrent(generation)) return
-      showToast({ type: 'error', title: 'Plugin list unavailable', message: errorText(error) })
+      setLoadError(errorText(error))
     }
     if (!isCurrent(generation)) return
     setLoading(false); setBgRefreshing(false); setLoadProgress(null)
@@ -195,27 +195,23 @@ export function PluginsPanel(): JSX.Element {
 
   async function handleOpenAsMarketplace(mktName: string): Promise<void> {
     try {
-      const all = await bridge.listMarketplaces()
+      const all = await ownErrors(bridge).listMarketplaces()
       const target = all.find((m) => m.name === mktName)
-      if (!target) return
+      if (!target) throw new Error('This marketplace is no longer added.')
       const nextTab: Tab = target.isAnthropicOfficial ? 'anthropic' : 'personal'
       setSelectedMarketplace(mktName)
-      if (nextTab !== tab) {
-        setTab(nextTab)
-      } else {
-        await handleMarketplaceSelect(mktName)
-      }
-    } catch {}
+      if (nextTab !== tab) setTab(nextTab)
+      else await handleMarketplaceSelect(mktName)
+    } catch (error) { showToast({ type: 'error', title: `${mktName} was not opened`, message: errorText(error) }) }
   }
 
   async function handleLocalPlugin(): Promise<void> {
     try {
       const result = await ownErrors(bridge).installLocalPlugin()
       if (result) {
-        if (isBrowserHost()) {
-          setSearch('')
-          handleTabChange('installed')
-        } else await handleRefresh()
+        if (!isBrowserHost()) return await handleRefresh()
+        setSearch('')
+        handleTabChange('installed')
       }
     } catch (err) {
       showToast({ type: 'error', title: 'Plugin install failed', message: errorText(err), duration: 5000 })
@@ -243,7 +239,9 @@ export function PluginsPanel(): JSX.Element {
     )
   } else if (isInstalledTab) {
     const filtered = installedInOrder(installedPlugins, search)
-    if (filtered.length === 0) {
+    const failure = loadError && <PanelError message={loadError} onRetry={() => void handleRefresh()} kept={installedPlugins.length > 0} />
+    if (failure && !installedPlugins.length) content = failure
+    else if (filtered.length === 0) {
       content = <div class={styles.placeholder}>
         {search ? 'No installed plugins match your search.' : 'No plugins installed.'}
         {!search && isBrowserHost() && <>
@@ -254,6 +252,7 @@ export function PluginsPanel(): JSX.Element {
     } else {
       content = (
         <>
+          {failure && <div style="grid-column:1/-1">{failure}</div>}
           {filtered.map((p) => (
             <PluginCard
               key={`${p.marketplace}/${p.name}`}
