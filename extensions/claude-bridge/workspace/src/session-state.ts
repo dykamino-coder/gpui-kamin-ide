@@ -24,6 +24,7 @@ export interface OpenSession {
  * from history takes over both the saved membership and the previous draft. */
 export class SkippedProjects {
   private readonly records = new Map<string, OpenSession>()
+  private readonly warned = new Set<string>()
 
   remember(tab: OpenSession): void { this.records.set(tab.id, tab) }
   close(id: string): boolean { return this.records.delete(id) }
@@ -33,7 +34,14 @@ export class SkippedProjects {
     for (const [id, tab] of this.records) {
       const replacement = tab.conversationId && byConversation.get(tab.conversationId)
       if (!replacement) continue
-      if (replacement !== id) transfer(id, replacement)
+      try {
+        if (replacement !== id) transfer(id, replacement)
+      } catch (error) {
+        // Retain the source for another attempt without blocking other chats.
+        if (!this.warned.has(id)) console.warn('Could not transfer a saved draft. Keeping the original chat.', error)
+        this.warned.add(id)
+        continue
+      }
       this.records.delete(id)
     }
     return [...live, ...this.records.values()]
