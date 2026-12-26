@@ -207,11 +207,7 @@ export class NativeSubmissions {
 
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId: string, ids: unknown): void {
-    this.presentation.accept({
-      kind: 'invoke',
-      channel: 'workspace:queue-dismiss',
-      args: [tabId, ids],
-    } as ClientFrame)
+    this.presentation.dismiss(tabId, ids)
   }
 
   /** A tab now shows its chat: what that chat had on its way comes back,

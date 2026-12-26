@@ -1,4 +1,3 @@
-import { enqueueState, jsonChunks, replaceFile } from '@kamin/bridge-host/state-writer'
 import fs from 'fs'
 import path from 'path'
 import { createHash } from 'crypto'
@@ -126,7 +125,7 @@ export class NativeRespawnState {
     return true
   }
 
-  async save(): Promise<void> {
+  save(): void {
     if (this.generation === 0) return // not the supervised native runtime
     const snapshot: Snapshot = {
       parent: process.ppid,
@@ -158,7 +157,7 @@ export class NativeRespawnState {
             sessionTitle,
             engine,
             workspacePermission,
-            permissionSelection: permissionSelection && { ...permissionSelection },
+            permissionSelection,
             dormant,
             model: model ?? this.tm.getTab(id)?.config.model,
             nativeId: this.tabToNative.get(id),
@@ -167,19 +166,13 @@ export class NativeRespawnState {
       activeTabId: this.tm.getActiveTabId(),
       activeNativeId: this.nativeActive()?.id,
     }
+    const data = JSON.stringify(snapshot)
+    if (data === this.lastSaved) return
     try {
-      await enqueueState(this.file, async () => {
-        const hash = createHash('sha256')
-        const parts: string[] = []
-        for await (const part of jsonChunks(snapshot)) {
-          parts.push(part)
-          hash.update(part)
-        }
-        const digest = hash.digest('hex')
-        if (digest === this.lastSaved) return
-        await replaceFile(this.file, (async function* () { yield* parts })(), false)
-        this.lastSaved = digest
-      }, this)
+      fs.mkdirSync(path.dirname(this.file), { recursive: true })
+      fs.writeFileSync(`${this.file}.tmp`, data, 'utf8')
+      fs.renameSync(`${this.file}.tmp`, this.file)
+      this.lastSaved = data
     } catch {
       /* an unavailable journal must not interrupt session interaction */
     }

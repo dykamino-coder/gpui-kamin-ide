@@ -73754,12 +73754,7 @@ var WorkspacePresentation = class {
   }
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame, draft2) {
-    if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
-      const [tabId, ids] = frame.args;
-      if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
-      this.dismissQueue(tabId, ids);
-      return true;
-    }
+    if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") this.dismiss(frame.args[0], frame.args[1]);
     if (frame.kind !== "send") return true;
     const { channel, args } = frame;
     if ((channel === "session:interrupt" || channel === "session:escape") && typeof args[0] === "string" && Array.isArray(args[1])) {
@@ -73799,6 +73794,10 @@ var WorkspacePresentation = class {
       return this.journal.accept(held2, () => this.publish("session:submission", held2.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING));
     }
     return this.questions.answer(channel, args);
+  }
+  dismiss(tabId, ids) {
+    if (typeof tabId !== "string" || !Array.isArray(ids) || ids.length > 256 || ids.some((id) => typeof id !== "string" || !id || id.length > 1024)) throw new Error("Expected queue item IDs");
+    this.dismissQueue(tabId, ids);
   }
   dismissQueue(tabId, ids) {
     for (const id of new Set(ids)) {
@@ -74142,11 +74141,7 @@ var NativeSubmissions = class {
   }
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId, ids) {
-    this.presentation.accept({
-      kind: "invoke",
-      channel: "workspace:queue-dismiss",
-      args: [tabId, ids]
-    });
+    this.presentation.dismiss(tabId, ids);
   }
   /** A tab now shows its chat: what that chat had on its way comes back,
    *  with the drafts its accepted messages were sent from (presentation.ts). */
@@ -74226,6 +74221,78 @@ function bindSentDrafts(submissions, drafts) {
     for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent);
   });
 }
+var tabFirst = /* @__PURE__ */ new Set([
+  "pty-submit-text",
+  "pty-input",
+  "pty-resize",
+  "pty-drawn",
+  "pty-attach",
+  "session:interrupt",
+  "session:escape",
+  "session:warm",
+  "session:choose-new",
+  "session:retry-stored",
+  "commands:action",
+  "tab:close",
+  "tab:switch",
+  "tab:disconnect",
+  "tab:reconnect",
+  "chat:bound",
+  "bridge:open-console",
+  "bridge:regenerate-title",
+  "submission-action",
+  "submission:claim-restores",
+  "submission:resolve-kept",
+  "submission:draft",
+  "workspace:queue-dismiss",
+  "workspace:draft:get",
+  "workspace:draft:update",
+  "open-workspace-location",
+  "jsonl:download",
+  "jsonl:request-replay",
+  "jsonl:load-older",
+  "jsonl:boundaries",
+  "jsonl:load-segment",
+  "jsonl:subagent-select",
+  "toolusage:entries",
+  "skills:list",
+  "get-tab-model",
+  "change-effort",
+  "change-model",
+  "change-permission-mode",
+  "claude:change-permission-mode",
+  "codex:change-collaboration",
+  "codex:models",
+  "engine:models",
+  "agent:set-default-engine"
+]);
+function frameTab(channel, args) {
+  if (tabFirst.has(channel)) return args[0];
+  if (channel === "notifications:test") return args[1];
+  if (channel === "permission-response" || channel === "ask-user-response") return args[2];
+  if (channel === "elicitation-response") return args[3];
+  if (channel === "pty:spawn") return args[0]?.tabId;
+}
+var SubmissionOrder = class {
+  pending = /* @__PURE__ */ new Map();
+  before(channel, args) {
+    const tab = frameTab(channel, args);
+    return typeof tab === "string" ? this.pending.get(tab) : void 0;
+  }
+  send(channel, args, dispatch) {
+    const tab = frameTab(channel, args);
+    if (typeof tab !== "string") return dispatch();
+    const previous = this.pending.get(tab);
+    const result = previous ? previous.then(dispatch) : dispatch();
+    if (channel !== "pty-submit-text" || !result) return result;
+    const release = () => {
+      if (this.pending.get(tab) === barrier) this.pending.delete(tab);
+    };
+    const barrier = result.then(release, release);
+    this.pending.set(tab, barrier);
+    return result;
+  }
+};
 
 // ../packages/host/message-ledgers.ts
 var RESTORE_SETTLE_RECORDS = 200;
@@ -74906,7 +74973,7 @@ var PageInvokes = class {
       this.diagnostics.renderer(view, msg);
     }
   }
-  async run(msg, args, view) {
+  async run(msg, args, view, before) {
     const trace = this.diagnostics.begin(view, msg.id, msg.channel, msg.generation);
     const ticket = this.held.reserve(view, msg.generation, msg.id);
     if (!ticket) {
@@ -74919,6 +74986,10 @@ var PageInvokes = class {
       return;
     }
     ticket.channel = msg.channel;
+    if (before) {
+      await before;
+      if (!this.held.isCurrent(view, ticket)) return;
+    }
     const reply = async (outcome) => {
       if (!this.held.isCurrent(view, ticket)) return;
       const frame = invokeReply(msg, outcome);
@@ -75668,6 +75739,7 @@ var PageHost = class {
   views = new AttachedViews();
   transport;
   feed;
+  order = new SubmissionOrder();
   invokes;
   constructor(tabs2, options = {}) {
     const webContents = {
@@ -75751,7 +75823,6 @@ var PageHost = class {
     if (this.submissions?.observe(frame, this.drafts) === false) return;
     this.feed.post(frame);
   }
-  // ─── Catch-up of a page that missed frames (catch-up.ts) ───
   /** What the catch-up of a revealed page with a gap is made of (SessionsBridge
    *  owns what "the active session" means). Set once at wiring time. */
   setResyncHandler(fn) {
@@ -75796,7 +75867,6 @@ var PageHost = class {
   deliverySnapshot(scope) {
     return this.submissions?.snapshot(scope) ?? [];
   }
-  // ─── Frames from the pages ─────────────────────────
   /** What of a page's frame is handled; undefined drops it. An embedder whose
    *  pages give frames again after a restart decides here which go on. */
   inbound(msg) {
@@ -75811,8 +75881,10 @@ var PageHost = class {
       return this.invokes.note(msg, source);
     if (typeof msg.channel !== "string") return;
     const args = Array.isArray(msg.args) ? msg.args : [];
-    if (msg.kind === "send") return this.onSend(msg, args, source);
-    else if (msg.kind === "invoke") await this.invokes.run(msg, args, source);
+    if (msg.kind === "invoke") return this.invokes.run(msg, args, source, this.order.before(msg.channel, args));
+    if (msg.kind === "send") return this.order.send(msg.channel, args, () => {
+      if (!this.disposed) return this.onSend(msg, args, source);
+    });
   }
   /** A page's first message: it listens now. What it missed while loading and
    *  does not ask for itself (it asks for its transcripts) is caught up once. */
@@ -75822,15 +75894,21 @@ var PageHost = class {
     this.feed.tellFolderChange(view);
     if (loading.missed) catchUp(this, [view], { list: true, switched: true, delivery: true });
   }
-  async onSend(msg, args, source) {
+  onSend(msg, args, source) {
     if (msg.channel === "pty-drawn" && args[1] !== null && !this.feed.takesOutput(source)) return;
     if (msg.channel === "jsonl:request-replay" && !this.needsTranscript(source)) return;
     const hasChat = (tabId) => !!this.tabManager.getConnection(tabId);
+    const emit2 = () => {
+      ipcMain.emit(msg.channel, this.viewEvent(source), ...args);
+    };
     if (this.submissions) {
       const result = fileSend(this.submissions, this.drafts, hasChat, msg.channel, args);
-      if (!(typeof result === "boolean" ? result : await result) || this.disposed) return;
+      if (typeof result !== "boolean") return result.then((ok) => {
+        if (ok && !this.disposed) emit2();
+      });
+      if (!result || this.disposed) return;
     }
-    ipcMain.emit(msg.channel, this.viewEvent(source), ...args);
+    emit2();
     if (msg.channel !== "jsonl:request-replay") return;
     if (typeof args[0] !== "string") catchUp(this, [source], { delivery: true });
     else if (this.views.get(source)?.role === "chat") catchUp(this, [source], { receipts: args[0] });
@@ -79835,7 +79913,6 @@ function sessionDraftChats(tabToSession, tm) {
 }
 
 // src/native-respawn-state.ts
-init_state_writer();
 var import_fs34 = __toESM(require("fs"), 1);
 var import_path37 = __toESM(require("path"), 1);
 var import_crypto13 = require("crypto");
@@ -79912,7 +79989,7 @@ var NativeRespawnState = class {
     }
     return true;
   }
-  async save() {
+  save() {
     if (this.generation === 0) return;
     const snapshot2 = {
       parent: process.ppid,
@@ -79942,7 +80019,7 @@ var NativeRespawnState = class {
           sessionTitle,
           engine,
           workspacePermission: workspacePermission2,
-          permissionSelection: permissionSelection2 && { ...permissionSelection2 },
+          permissionSelection: permissionSelection2,
           dormant,
           model: model ?? this.tm.getTab(id)?.config.model,
           nativeId: this.tabToNative.get(id)
@@ -79951,21 +80028,13 @@ var NativeRespawnState = class {
       activeTabId: this.tm.getActiveTabId(),
       activeNativeId: this.nativeActive()?.id
     };
+    const data = JSON.stringify(snapshot2);
+    if (data === this.lastSaved) return;
     try {
-      await enqueueState(this.file, async () => {
-        const hash = (0, import_crypto13.createHash)("sha256");
-        const parts = [];
-        for await (const part of jsonChunks(snapshot2)) {
-          parts.push(part);
-          hash.update(part);
-        }
-        const digest2 = hash.digest("hex");
-        if (digest2 === this.lastSaved) return;
-        await replaceFile(this.file, (async function* () {
-          yield* parts;
-        })(), false);
-        this.lastSaved = digest2;
-      }, this);
+      import_fs34.default.mkdirSync(import_path37.default.dirname(this.file), { recursive: true });
+      import_fs34.default.writeFileSync(`${this.file}.tmp`, data, "utf8");
+      import_fs34.default.renameSync(`${this.file}.tmp`, this.file);
+      this.lastSaved = data;
     } catch {
     }
   }

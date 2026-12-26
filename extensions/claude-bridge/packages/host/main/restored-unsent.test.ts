@@ -12,9 +12,14 @@ import type { QueueEntry } from '@kamin/bridge-submissions'
 // not reached yet -> "Unconfirmed" until it is. No state keeps the text only
 // in a row the user can merely dismiss.
 
+import { pageHostOf } from '../bridge-host.test-support'
+const events = vi.hoisted(() => [] as string[])
+vi.mock('vscode', () => ({}))
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 vi.mock('@kaminide/host-compat', () => ({
-  ipcMain: { on: vi.fn(), handle: (channel: string, fn: (...args: unknown[]) => unknown) => handlers.set(channel, fn) },
+  ipcMain: { on: vi.fn(), hasHandler: () => true,
+    emit: (channel: string, _: unknown, tab: string, text: string) => events.push(channel + ':' + tab + ':' + text),
+    invokeHandler: (channel: string) => { events.push(channel) }, handle: (channel: string, fn: (...args: unknown[]) => unknown) => handlers.set(channel, fn) },
 }))
 import { registerDraftsIPC, type NativeDrafts } from './ipc/drafts'
 import { NativeSubmissions } from './native-submissions'
@@ -27,6 +32,7 @@ let dir: string
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'restored-unsent-'))
   handlers.clear()
+  events.length = 0
 })
 afterEach(async () => { await flushStateWrites(); fs.rmSync(dir, { recursive: true, force: true }) })
 
@@ -175,4 +181,69 @@ it('an unsent message composed with attachments comes back with them', async () 
   const state = handlers.get('workspace:draft:get')!({}, TAB) as { value: { text: string; attachments: Array<{ path: string }> } }
   expect(state.value.text).toBe('look')
   expect(state.value.attachments.map((a) => a.path)).toEqual(['C:/synthetic/shot.png'])
+})
+
+async function heldSend(fail = false) {
+  const run = start()
+  const host = pageHostOf({ tabs: { getConnection: () => ({}) } })
+  host.file({ submissions: run.submissions, drafts: run.drafts })
+  const a = host.attach(), b = host.attach()
+  const open = fs.promises.open
+  let enter!: () => void, release!: () => void
+  const entered = new Promise<void>(r => { enter = r })
+  const held = new Promise<void>(r => { release = r })
+  const spy = vi.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
+    const handle = await open(...args)
+    const sync = handle.sync.bind(handle)
+    handle.sync = async () => {
+      enter()
+      await held
+      if (fail) throw new Error('disk full')
+      await sync()
+    }
+    return handle
+  })
+  const first = a.say({ kind: 'send', channel: 'pty-submit-text', args: [TAB, 'first', 'm1'] })
+  await entered
+  spy.mockRestore()
+  return { ...host, b, first, release }
+}
+
+it.each([false, true])('orders both pages behind the send until fsync settles, failure=%s', async fail => {
+  const { b, first, release } = await heldSend(fail)
+  const send = (channel: string, tab: string, text: string) => b.say({ kind: 'send', channel, args: [tab, text, 'm2'] })
+  const invoke = (channel: string, id: number) => b.say({ kind: 'invoke', channel, args: [TAB], id, generation: 'doc' })
+  const tail = [send('session:escape', TAB, ''), send('pty-input', TAB, 'command'), invoke('get-tab-model', 1),
+    send('pty-submit-text', TAB, 'second'), send('change-model', TAB, 'model')]
+  await send('pty-input', 'other', 'live')
+  await invoke('get-config', 2)
+  const during = [...events]
+  release()
+  await Promise.all([first, ...tail])
+  expect(during).toEqual(['pty-input:other:live', 'get-config'])
+  expect(events.slice(2)).toEqual([...(fail ? [] : ['pty-submit-text:chat-a:first']), 'session:escape:chat-a:',
+    'pty-input:chat-a:command', 'get-tab-model', 'pty-submit-text:chat-a:second', 'change-model:chat-a:model'])
+})
+
+it('returns an accepted send to the composer after disposal during fsync', async () => {
+  const { host, first, release } = await heldSend()
+  host.dispose()
+  release()
+  await first
+  await flushStateWrites()
+  expect(events).toEqual([])
+  const next = start()
+  await bind(next)
+  attach(next, [])
+  expect(draft()).toBe('first')
+  expect(rows(next, 'm1')).toEqual([])
+  await next.submissions.flush()
+})
+
+it('dispatches consecutive sends in order', async () => {
+  const { b, first, release } = await heldSend()
+  const second = b.say({ kind: 'send', channel: 'pty-submit-text', args: [TAB, 'second', 'm2'] })
+  release()
+  await Promise.all([first, second])
+  expect(events).toEqual(['pty-submit-text:chat-a:first', 'pty-submit-text:chat-a:second'])
 })
