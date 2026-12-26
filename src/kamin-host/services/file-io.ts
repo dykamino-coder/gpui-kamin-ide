@@ -108,8 +108,16 @@ async function replaceDirectory(src: string, dst: string): Promise<void> {
     await rmdir(stage).catch(() => undefined)
     throw err
   }
-  await rm(saved, { recursive: true })
-  await rmdir(stage)
+  // The move has committed. A scanner holding the backup cannot undo it.
+  for (const ms of [0, ...RETRY_DELAYS_MS]) {
+    if (ms) await delay(ms)
+    try {
+      await rm(saved, { recursive: true, force: true })
+      await rmdir(stage)
+      return
+    } catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return }
+  }
+  console.warn(`Move completed. Could not remove backup directory ${stage}`)
 }
 
 async function targetsDestination(src: string, dst: string): Promise<boolean> {
@@ -178,9 +186,9 @@ export async function readBytes(absPath: string): Promise<Uint8Array> {
 const FIRST_DELAY_MS = 10
 const SECOND_DELAY_MS = 30
 const LAST_DELAY_MS = 90
-const PUBLISH_DELAYS_MS = [FIRST_DELAY_MS, SECOND_DELAY_MS, LAST_DELAY_MS]
+const RETRY_DELAYS_MS = [FIRST_DELAY_MS, SECOND_DELAY_MS, LAST_DELAY_MS]
 async function publishFile(tmp: string, path: string): Promise<void> {
-  for (const ms of PUBLISH_DELAYS_MS) {
+  for (const ms of RETRY_DELAYS_MS) {
     try { await rename(tmp, path); return }
     catch (err) {
       if (process.platform !== "win32" || (err as NodeJS.ErrnoException).code !== "EPERM") throw err

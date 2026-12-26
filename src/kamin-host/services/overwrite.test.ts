@@ -1,6 +1,6 @@
 //! Inject native failures at publication and rollback, preserving unrelated files.
 import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"
-import { link, rename } from "node:fs/promises"
+import { link, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
 import { testDirectories } from "../test-directories.js"
@@ -9,7 +9,7 @@ import { movePath, writeBytes } from "./file-io.js"
 vi.mock("node:fs/promises", { spy: true })
 const native = await vi.importActual<{ rename: typeof rename }>("node:fs/promises")
 const tmp = testDirectories()
-afterEach(() => { vi.mocked(link).mockReset(); vi.mocked(rename).mockReset() })
+afterEach(() => { vi.mocked(link).mockReset(); vi.mocked(rename).mockReset(); vi.mocked(rm).mockReset() })
 
 it.each(["ENOTSUP", "EOPNOTSUPP", "ENOSYS"])("creates exclusively without hard links on %s", async code => {
   const dir = tmp()
@@ -63,4 +63,19 @@ it("allows an unrelated junction but refuses to replace its own target", async (
   expect(readFileSync(join(src, "keep"), "utf8")).toBe(src)
   await movePath(alias, dst, true)
   expect(readFileSync(join(dst, "keep"), "utf8")).toBe(src)
+})
+
+it("reports a retained backup but succeeds when cleanup stays busy after publication", async () => {
+  const { dir, src, dst } = folders()
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+  vi.mocked(rm).mockRejectedValue(Object.assign(new Error("busy"), { code: "EBUSY" }))
+  try {
+    await expect(movePath(src, dst, true)).resolves.toBeUndefined()
+    expect(readFileSync(join(dst, "keep"), "utf8")).toBe(src)
+    expect(vi.mocked(rm).mock.calls.length).toBeGreaterThan(1)
+    const stage = readdirSync(dir).find(name => name.startsWith(".kamin-replace-"))
+    expect(stage).toBeDefined()
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(join(dir, stage ?? "")))
+  } finally { warn.mockRestore() }
 })
