@@ -13,6 +13,8 @@ import { antigravityToolLoading } from './antigravity-eager-tools'
 import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { INTERACTIVE_TOOLS } from './interactive-tools'
 import type { ToolSchemaMode } from '../config/tool-schemas'
+import { engineDescriptor } from '../engine/engines'
+import { sessionInstructions } from './session-instructions'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: vi.fn() }))
@@ -96,6 +98,26 @@ beforeEach(() => {
 })
 
 describe('tool schema A/B on a fake engine', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s declares every concrete tool named in its session instructions before discovery',
+    async (engine) => {
+      session.engine = engine
+      const { tools } = await listTools()
+      const first = upFront(engine, 'lazy', tools, false)
+      const instructions = sessionInstructions({ cwd: '/project', host, transcriptMirrorDir: '/mirror' }, engine)
+      const naming = engineDescriptor(engine).mcpTool
+      const named = new Set<string>()
+      for (const [reference] of instructions.matchAll(/\bmcp__[\w-]+|\bmcp_bridge_\w+/g)) {
+        const name = naming.tool(reference)
+        if (name && !name.endsWith('_')) named.add(name)
+      }
+      expect(named).toContain('project_sessions_list')
+      expect(named.has('ListWorkspaceSkills')).toBe(engine !== 'claude')
+      expect(first.has('ListWorkspaceSkills')).toBe(engine !== 'claude')
+      expect([...named].filter(name => !first.has(name))).toEqual([])
+    },
+  )
+
   it('eager declares every schema; lazy declares the interactive ones and names the rest', async () => {
     const rows: string[] = []
     for (const [engine, codeModeOnly] of [
