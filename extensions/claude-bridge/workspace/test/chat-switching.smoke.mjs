@@ -78,6 +78,41 @@ test('a chat whose connection came back keeps its rows, and the reader keeps the
   assert.deepEqual(reading.filter(frame => frame.mark === null || Math.abs(frame.mark - place) > 1), [], `away from the place at ${place}`)
 })
 
+test('a chat that ends with rows that draw nothing is never called empty, and keeps the place', { timeout: 90_000 }, async t => {
+  const { page } = await openChats(t, { browser: true, notes: 7 }, watchFrames)
+  await page.waitForTimeout(1500)
+  const frames = async (what, act, ms) => {
+    await page.evaluate(() => { window.__frames.splice(0) })
+    await act()
+    await page.waitForTimeout(ms)
+    const drawn = await page.evaluate(() => window.__frames.splice(0))
+    assert.ok(drawn.length, `${what}: frames were drawn`)
+    assert.deepEqual(drawn.filter(frame => frame.text.includes('No messages yet')), [], `${what}: an empty conversation`)
+    return drawn
+  }
+  const open = id => page.evaluate(id => { void window.bridgeCmd.switchTab(id) }, id)
+  // Its older rows come one page after its end.
+  assert.ok((await frames('first opening', () => open(CHATS[1]), 1500)).some(frame => frame.chat === CHATS[1]), 'the chat was drawn')
+  await frames('return', () => open(CHATS[0]), 900)
+  await page.locator('.chat-panel').hover()
+  for (let step = 0; step < 10; step++) { await page.mouse.wheel(0, -300); await page.waitForTimeout(60) }
+  await page.waitForTimeout(700)
+  const place = await page.evaluate(() => {
+    const host = document.querySelector('.chat-panel'), { top } = host.getBoundingClientRect()
+    const row = [...host.querySelectorAll('[data-row-key]')].find(row => row.getBoundingClientRect().bottom > top + 1)
+    window.__mark = row.dataset.rowKey
+    return Math.round(row.getBoundingClientRect().top)
+  })
+  const away = drawn => drawn.filter(frame => frame.chat === CHATS[0] && (frame.mark === null || Math.abs(frame.mark - place) > 1))
+  const kept = await frames('reconnection', () => page.evaluate(() => window.__reconnected()), 1500)
+  assert.deepEqual(away(kept), [], `away from the place at ${place}`)
+  assert.ok(await page.evaluate(id => window.__jsonlEntries[id].length > 100, CHATS[0]), 'the older rows are held')
+  await frames('another chat', () => open(CHATS[1]), 900)
+  const back = await frames('return after a reconnection', () => open(CHATS[0]), 1500)
+  assert.ok(back.some(frame => frame.chat === CHATS[0]), 'the chat was drawn')
+  assert.deepEqual(away(back), [], `away from the place at ${place}`)
+})
+
 test('every chat opens at its end, and the ones left behind let their history go', { timeout: 90_000 }, async t => {
   const { page, last } = await openChats(t)
   const gaps = {}
