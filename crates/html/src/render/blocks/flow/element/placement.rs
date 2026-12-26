@@ -47,6 +47,7 @@ pub(crate) fn place_element(
     let built = if to_icb || to_cb {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
+            lifted_margin: e.marks.lifted_margin,
             fixed_axes: (x_set, y_set),
             preserve_cb_geometry: to_cb,
             viewport_static: to_icb,

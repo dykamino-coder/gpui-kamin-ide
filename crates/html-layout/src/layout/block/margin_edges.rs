@@ -77,12 +77,13 @@ pub(super) fn collapse_bottom(e: &mut Element, vcx: crate::layout::block::margin
     pin_inherited_margins(e, false, true, vcx);
     e.style.used_mut().reset_box_layout.margin.bottom =
         Some(Len::Px(solve(adjoin(strut_of(own), chain))));
+    eat.retain_source_positions(&mut e.children);
     zero_paths(&mut e.children, &eat, false, vcx);
 }
 
 /// CSS 2.1 section 8.3.1: adjoining empty siblings extend the end strut,
 /// but a fixed height, minimum height or closed bottom edge stops descent.
-fn bottom_chain(
+pub(super) fn bottom_chain(
     children: &[Node],
     eat: &mut ZeroPaths,
     vcx: crate::layout::block::margins::MarginCx<'_>,
@@ -104,10 +105,7 @@ fn bottom_chain(
                 Node::Text(_) => return Some(strut),
                 Node::Element(child) => child,
             };
-            if !in_flow(&child.style.used()) {
-                return Some(strut);
-            }
-            if inline_level_box(child) {
+            if !in_flow(&child.style.used()) || inline_level_box(child) {
                 if phantom_inline(node) {
                     continue;
                 }
@@ -127,14 +125,12 @@ fn bottom_chain(
                 return Some(strut);
             }
 
-            strut = adjoin(
-                strut,
-                strut_of(margin_or_bail(
-                    child.style.used().reset_box_layout.margin.bottom,
-                    &child.style.used(),
-                    vcx,
-                )?),
-            );
+            let end = strut_of(margin_or_bail(
+                child.style.used().reset_box_layout.margin.bottom,
+                &child.style.used(),
+                vcx,
+            )?);
+            strut = adjoin(strut, end);
             // A self-collapsing box that anchors floats keeps its top margin: its
             // floats sit at the position its top border edge would have with a
             // non-zero bottom border (CSS 2.1 section 8.3.1), after its top margin
@@ -146,11 +142,11 @@ fn bottom_chain(
                 .filter(|_| !anchors_floats(&child.children))
             {
                 strut = adjoin(strut, through);
-                eat.add(parent, i, true);
+                eat.add_end(parent, i, true, adjoin(end, through));
 
                 continue;
             }
-            let next = eat.add(parent, i, false);
+            let next = eat.add_end(parent, i, false, end);
             if !own_context(child)
                 && zero_len(child.style.used().reset_box_layout.padding.bottom)
                 && zero_len(child.style.used().borders().bottom)

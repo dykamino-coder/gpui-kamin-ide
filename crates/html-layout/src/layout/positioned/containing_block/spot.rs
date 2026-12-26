@@ -77,6 +77,8 @@ pub struct Spot {
     /// быть нулём), а сторону — отдельным `InsetBias::kEnd`
     /// (`absolute_utils.cc:34`).
     pub block_strut: bool,
+    /// Offset in the source flow before the end margin was lifted.
+    pub lifted_margin: f32,
     /// Выравнивание в ПРЯМОУГОЛЬНИКЕ СТАТИЧЕСКОЙ ПОЗИЦИИ (css-position-3
     /// §static-position-rectangle; css-align-3 §justify-abspos,
     /// §align-abspos): физические доли `(x, y)`. По строчной оси прямоугольник

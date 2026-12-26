@@ -42,3 +42,66 @@ fn absolute_static_sibling_does_not_hold_the_last_margin_inside() {
         }
     }
 }
+
+fn green_height_and_red_top(content: &str) -> (f32, f32) {
+    let html = format!("<style>body{{margin:0}}</style>{content}");
+    let found = quads(&html, 200., 100.);
+    let bounds = |rgb| found.iter().find(|(_, c)| is(Some(*c), rgb)).unwrap().0;
+    (
+        bounds(0x00ff00).size.height.into(),
+        bounds(0xff0000).origin.y.into(),
+    )
+}
+
+#[test]
+fn inline_oof_pending_margin_sets_the_source_position_without_increasing_height() {
+    source_position("position:absolute");
+}
+
+#[test]
+fn inline_oof_floats_keep_the_source_position_after_collapse() {
+    for side in ["float:left", "float:right"] {
+        source_position(side);
+    }
+}
+
+fn source_position(style: &str) {
+    let html = format!(
+        "<div style='position:relative;background:lime'>\
+            <div style='height:1px;margin-bottom:20px'></div>\
+            <div style='{style};width:5px;height:5px;background:red'></div></div>"
+    );
+    assert_eq!(green_height_and_red_top(&html), (1., 21.), "{style}");
+}
+
+#[test]
+fn inline_oof_pending_margin_trim_respects_the_bottom_edge() {
+    for edge in ["padding-bottom:1px", "border-bottom:1px solid blue"] {
+        let html = format!(
+            "<div style='margin-trim:block-end;background:lime'><div style='{edge}'>\
+            <div style='height:1px;margin-bottom:20px'></div></div>\
+            <span style='position:absolute'>x</span></div><div style='height:5px;background:red'></div>"
+        );
+        assert_eq!(green_height_and_red_top(&html), (22., 22.), "{edge}");
+    }
+}
+
+#[test]
+fn inline_oof_pending_margin_crosses_positioned_inlines() {
+    for position in ["absolute", "fixed"] {
+        let html = format!(
+            "<div style='background:lime;height:1px;margin-bottom:20px'></div>\
+            <span style='position:{position}'>x</span>\
+            <div style='height:1px;margin-top:10px;background:red'></div>"
+        );
+        assert_eq!(green_height_and_red_top(&html), (1., 21.), "{position}");
+    }
+}
+
+#[test]
+fn inline_oof_pending_margin_crosses_a_phantom_wrapper() {
+    let html = "<div style='background:lime;margin-trim:block-end'>\
+        <div style='height:1px;margin-bottom:20px'></div>\
+        <span><i style='position:absolute'>x</i></span></div><div style='height:5px;background:red'></div>";
+    assert_eq!(green_height_and_red_top(html), (1., 1.));
+}

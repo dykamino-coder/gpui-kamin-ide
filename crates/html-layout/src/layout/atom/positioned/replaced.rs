@@ -91,7 +91,9 @@ fn place_holder(
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
         || edge_set(e.style.used().reset_positioned.inset.bottom);
-    if x_set != y_set && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 {
+    // A line probe supplies each auto axis. Even with both axes auto,
+    // percentage sizes still need the actual containing block.
+    if !(x_set && y_set) && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
             hole: None,
@@ -168,18 +170,13 @@ fn place_holder(
         });
         // Слоя нет — элемент возвращается назад, и рисуем его на
         // месте прежним путём.
-        let pushed = if positioned_cb {
-            opts.cx.position.state.cb_push(
-                spot,
-                holder.into_any_element(),
-                crate::layout::positioned::containing_block::nearest_cb_index(inherited),
-            )
-        } else {
-            opts.cx
-                .position
-                .state
-                .icb_push(spot, holder.into_any_element())
-        };
+        let pushed = inline_replaced_position::push(
+            spot,
+            holder,
+            &e.style.used(),
+            inherited,
+            &opts.cx.position.state,
+        );
         match pushed {
             None => {
                 return Some(div().w_0().h_0().flex_shrink_0().into_any_element());
