@@ -20,7 +20,7 @@ import { COMPONENT_URI, listComponentSkills, readComponent } from './user-compon
 import { onSocketWritable } from '../utils/socket-writes'
 import { commandsChanged } from './commands-change'
 import { InvokeDeadline } from '@kamin/bridge-contracts/invoke-policy'
-import { STOPPED_CALL } from '@kamin/bridge-contracts/stopped-call'
+import { McpCallInterrupted } from './mcp-call-interrupted'
 import { runtimeCounter } from '../utils/runtime-counters'
 import { ToolDeniedError } from './person-waits'
 import { questionLeftOpen } from './questions-left-open'
@@ -270,15 +270,6 @@ export function handleMcpDenied(requestId: string, reason: string): void {
   pendingMcpCalls.delete(requestId)
   debugLog('MCP call denied', { requestId, toolName: pending.toolName, reason })
   pending.reject(new ToolDeniedError(reason, pending))
-}
-
-/** Abort reason of a tool call the user stopped (Stop button or the CLI's
- *  `notifications/cancelled`). Distinguishes an interrupt from a dropped request. */
-export class McpCallInterrupted extends Error {
-  constructor() {
-    super(STOPPED_CALL)
-    this.name = 'McpCallInterrupted'
-  }
 }
 
 function interruptPendingCall(session: PtySession, requestId: string, reason: string, acknowledge = true): boolean {

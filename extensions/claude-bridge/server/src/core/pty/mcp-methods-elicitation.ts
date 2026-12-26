@@ -3,7 +3,7 @@ import { gatewayElicitation } from './mcp-elicitation'
 import { trackForegroundCall } from './mcp-foreground-calls'
 import { logMcpRequest } from './mcp-request'
 import type { McpRequestContext } from './mcp-request-context'
-import { McpCallInterrupted } from './session-mcp-call'
+import { McpCallInterrupted } from './mcp-call-interrupted'
 import { getSessionWs } from './session-ws-sockets'
 export async function handleElicitationCreate(context: McpRequestContext): Promise<Response> {
   const { c, body, sessionId, session, reqStart, disconnected, jsonResponse, jsonRpcResponse, sseStreamResponse } =

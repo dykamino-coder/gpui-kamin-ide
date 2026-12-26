@@ -2,7 +2,7 @@
 // the bridge a call the person stopped with a line of its own: whichever comes
 // first is in the journal. Both are written for the model ("check whether it took
 // effect before relying on it"). The person gets what happened, in a few words.
-import { STOPPED_CALL } from '@kamin/bridge-contracts/stopped-call'
+import { STOPPED_CALL } from '../session/stopped-call.js'
 
 const STOPPED = 'Stopped while it ran. It may have run in part.'
 const LINES: readonly (readonly [start: string, line: string])[] = [

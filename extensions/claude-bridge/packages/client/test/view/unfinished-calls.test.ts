@@ -2,8 +2,7 @@
 // question or a plan that was answered after its call ended shows no failure.
 import { expect, it } from 'vitest'
 import { buildToolResultMap, RenderModels, type ChatRow } from '../../chat-view.js'
-import { STOPPED_CALL } from '@kamin/bridge-contracts/stopped-call'
-import { planAnswerMessage, questionAnswerMessage } from '../../transcript.js'
+import { planAnswerMessage, questionAnswerMessage, STOPPED_CALL } from '../../transcript.js'
 
 const INTERRUPTED = "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]"
 const row = (type: 'assistant' | 'user', content: unknown) => ({ type, message: { role: type, content } }) as unknown as ChatRow

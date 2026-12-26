@@ -655,19 +655,19 @@
   "packed": 192512,
   "jsGzip": 86016,
   "modules": {
-   "dist/chat-view.js": 77580,
+   "dist/chat-view.js": 77621,
    "dist/chunk-3HDBNTCH.js": 1641,
    "dist/chunk-IHIT3N75.js": 2368,
    "dist/chunk-JBLZU4WC.js": 148,
    "dist/chunk-P2N4I3PV.js": 1851,
+   "dist/chunk-QU5LXFFL.js": 17062,
    "dist/chunk-WGAHQBF5.js": 12559,
    "dist/chunk-WIKJ2NVD.js": 248,
-   "dist/chunk-XFDHERGP.js": 16961,
    "dist/composer.js": 19551,
    "dist/http.js": 17582,
    "dist/index.js": 59939,
    "dist/protocol.js": 8044,
-   "dist/transcript.js": 24062,
+   "dist/transcript.js": 24088,
    "node_modules/@kamin/bridge-elicitation/dist/index.js": 3716,
    "node_modules/@kamin/bridge-submissions/dist/index.js": 23456
   }

@@ -178,6 +178,7 @@ const TRANSCRIPT = [
   'PartBlocks',
   'PendingHistory',
   'RESUME_NOT_FOUND',
+  'STOPPED_CALL',
   'RangeTransition',
   'RangeTransitions',
   'SYNTHETIC_USER_TEXTS',

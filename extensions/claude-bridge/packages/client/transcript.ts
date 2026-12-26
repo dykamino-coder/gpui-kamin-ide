@@ -47,6 +47,7 @@ export { TranscriptDiagnostics, diagnosticPreview, diagnosticRow } from './sessi
 export { NON_RENDERING_ENTRY_TYPES, SYNTHETIC_USER_TEXTS } from './session/transcript-noise.js'
 export { projectAgentReplayRow, projectForTools } from './session/tools-projection.js'
 export { RESUME_NOT_FOUND, resumeNotFoundError } from './session/resume-not-found.js'
+export { STOPPED_CALL } from './session/stopped-call.js'
 export { recentToolUsage } from './session/recent-tool-usage.js'
 export { activeBranchIds, branchView, type BranchRow, type BranchView } from './session/active-branch.js'
 export { BranchSegments } from './session/branch-segments.js'
