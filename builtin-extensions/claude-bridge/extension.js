@@ -55531,10 +55531,9 @@ var SessionIdleTracker = class {
   wasWorking = false;
   settleUntil = 0;
   awaitingReplaySince = 0;
-  /** Сервер шлёт состояния жизненного цикла (`UserPromptSubmit`/`Stop`).
-   *  Влияет ТОЛЬКО на то, сколько ждать подтверждения эвристического простоя:
-   *  считать, что раз пришёл хоть один хук, то придёт и хук завершения витка,
-   *  нельзя — в поле это неверно. */
+  /** The server reports the CLI's own events (`UserPromptSubmit`/`Stop`). It
+   *  decides ONLY how long a guessed idle state must last: one event that came
+   *  does not mean that the event of the turn's end will come too. */
   hookSeen = false;
   /** The person stopped the running turn. Work the console still shows after
    *  that is the end of the same turn; only a new one is told of again: the one
@@ -55559,7 +55558,7 @@ var SessionIdleTracker = class {
     this.settleUntil = Date.now() + SETTLE_MS;
     this.awaitingReplaySince = Date.now();
   }
-  /** Реплей закрыт сервером — снять «ждём реплей» и дать грацию на хвост. */
+  /** The server has ended the replay: wait only for the statuses right after it. */
   noteReplayComplete() {
     this.awaitingReplaySince = 0;
     this.settleUntil = Math.max(this.settleUntil, Date.now() + POST_REPLAY_GRACE_MS);
@@ -55569,15 +55568,13 @@ var SessionIdleTracker = class {
     return this.awaitingReplaySince > 0 && Date.now() - this.awaitingReplaySince < SETTLE_HARD_CAP_MS;
   }
   /**
-   *  `hookDriven` — состояние пришло из хука жизненного цикла CLI, а не из
-   *  эвристики заголовка OSC.
-   *
-   *  BR-23: оба вида состояний шли сюда неразличимо, а трекер не знает границ
-   *  витка. Простой OSC-мигание «работает → простаивает» посреди оркестрации
-   *  Agent Teams снова разрешало тост, и до ЕДИНСТВЕННОГО `Stop` главного витка
-   *  успевало накопиться несколько «Session finished». Поэтому как только
-   *  сервер показал, что умеет хуки, виток закрывает ТОЛЬКО хук: эвристический
-   *  простой по-прежнему отслеживается, но тоста не даёт.
+    *  `hookDriven`: the state comes from the CLI's own event, not from a guess by
+    *  the console title.
+    *
+    *  BR-23: a title that flickers from working to idle while Agent Teams run is
+    *  not the end of the turn, and it gave several "Session finished" before the
+    *  ONE `Stop` of the main turn. On a server that reports the CLI's events a
+    *  guessed idle state therefore has to last longer.
    */
   track(rawTitle, isWorking, hookDriven = false) {
     if (hookDriven) this.hookSeen = true;
@@ -55606,8 +55603,8 @@ var SessionIdleTracker = class {
       this.onIdle(rawTitle ?? "", status);
     }, wait2);
   }
-  /** Снять висящий debounce при закрытии таба/сессии: иначе таймер стрелял
-   *  тостом «Session finished» для уже закрытого таба (клик вёл в никуда). */
+  /** Stops the timer when the tab or the session closes. It would tell of the end
+   *  of a session whose tab is gone, and a click on that toast leads nowhere. */
   dispose() {
     if (this.debounceTimer) {
       clearTimeout(this.debounceTimer);
@@ -57633,9 +57630,9 @@ function sessionFrame(msg, ctx) {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
-        // PTY не перезапускался — консоль чистить нечего. Признак несёт
-        // сервер; его отсутствие (сервер старого образца) читается как
-        // настоящий перезапуск, то есть прежнее поведение (INC-2026-0053).
+        // The PTY was not restarted, so the console is not cleared. The server
+        // says so; an older server does not, and that reads as a real restart
+        // (INC-2026-0053).
         inPlace: msg.inPlace === true
       });
       ctx.notifySessionInfo(msg.effort, msg.model);
@@ -59746,7 +59743,7 @@ var TranscriptMirrorIO = class {
     });
   }
   sidecarTimer = null;
-  /** Дебаунс-запись sidecar (~1с): курсор двигается часто, диск — редко. */
+  /** Writes the sidecar about once a second: the cursor moves often, the disk should not. */
   scheduleSidecar() {
     if (this.sidecarTimer) return;
     this.sidecarTimer = setTimeout(() => {
@@ -76614,7 +76611,7 @@ async function connectStdio(ctx, id) {
           const log = failure3 ? console.error : console.info;
           log(`[MCP ${state.config.name}] stderr:`, line);
         } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
-          console.info(`[MCP ${state.config.name}] stderr: \u2026\u0434\u0430\u043B\u044C\u0448\u0435 \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u043F\u0430\u043D\u0435\u043B\u044C \u043B\u043E\u0433\u043E\u0432`);
+          console.info(`[MCP ${state.config.name}] stderr: \u2026the rest is only in the log panel`);
         }
         ctx.appendLog(id, "stderr", line);
         if (missingProfile(line)) missingConfig = true;
@@ -79762,18 +79759,18 @@ function activate(context3) {
     vscode9.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId) => {
       if (typeof kaminId === "string") sessionsBridge.regenerateTitleByKamin(kaminId);
     }),
-    // Системные команды (правило тестируемости: ВСЁ системное доступно через
-    // executeCommand — e2e зовут их вместо эмуляции кликов).
+    // Everything the extension does itself is also a command: end-to-end
+    // tests call these and do not imitate clicks.
     // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
     vscode9.commands.registerCommand("claude-bridge.sendMessage", (text7, expectedTabId) => typeof text7 === "string" && host.cmdSendMessage(text7, expectedTabId)),
     vscode9.commands.registerCommand("claude-bridge.changeModel", (model, engine, expectedTabId) => typeof model === "string" && host.cmdChangeModel(model, engine, expectedTabId)),
     vscode9.commands.registerCommand("claude-bridge.changeEffort", (effort, expectedTabId) => typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
     vscode9.commands.registerCommand("claude-bridge.interrupt", (expectedTabId) => host.cmdInterrupt(expectedTabId)),
     vscode9.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
-    // Панель Tools/e2e: раскрыть применения тула фуллскрином в чате.
+    // Tools panel and end-to-end tests: show the uses of a tool in the chat.
     vscode9.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
-    // Жизненный цикл сессий (правило тестируемости): создание/активация идут
-    // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
+    // The life of a session. The host's own sessions API creates and activates
+    // it, and sessionsBridge then opens the tab.
     vscode9.commands.registerCommand("claude-bridge.newSession", async (projectId, name) => await kaminide10.sessions.createSession({
       ...typeof projectId === "string" ? { projectId } : {},
       ...typeof name === "string" ? { name } : {}

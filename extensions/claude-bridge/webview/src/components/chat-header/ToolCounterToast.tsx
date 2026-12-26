@@ -40,9 +40,9 @@ function computeStats(entries: JsonlEntryData[]): { pending: number; done: numbe
   return { pending: total - done, done, total }
 }
 
-// Мемо по структуре: tool_use/tool_result появляются только со структурным
-// аппендом; текстовые rAF-дельты стрима счётчики не меняют, а computed
-// дёргался на каждый кадр и гнал скан хода (аудит #70 D4).
+// Counted anew only when the structure changes: tool_use/tool_result come with a
+// new record. Streamed text does not change the counters, but the computed runs
+// in every frame and would scan the turn each time.
 const toastCache = { key: '', value: { pending: 0, done: 0, total: 0 } }
 
 export function ToolCounterToast(): JSX.Element | null {

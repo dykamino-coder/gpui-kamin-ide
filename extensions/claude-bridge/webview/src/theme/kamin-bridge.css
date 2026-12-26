@@ -1,6 +1,6 @@
 /* KaminIDE theme bridge. The Bridge content must sit FLUSH on the KaminIDE panel
-   surface — transparent, no nested cards/borders (user: "прозрачный и без
-   бордера") — and follow the IDE theme via the injected `--vscode-*` vars (see
+   surface — transparent, no nested cards or borders —
+   and follow the IDE theme via the injected `--vscode-*` vars (see
    kamin-ide src/renderer/components/file-viewer/webview-theme.ts). Imported LAST
    so it wins over dark/light-theme.css at equal specificity.
 
@@ -45,7 +45,7 @@
   /* No borders/dividers carving up the panel. */
   --divider-soft: transparent;
 
-  /* Консоль и её отступы используют поверхность панели IDE. */
+  /* The console and its margins use the surface of the IDE's panel. */
   --term-bg: var(--bg-primary);
   --term-fg: var(--editor-fg, #dcdce4);
   --term-cursor: var(--editor-cursor, #a0a0d0);

@@ -65,7 +65,7 @@ export function QueueWidget(): JSX.Element | null {
     const list = localQueue.value.get(tabId)
     if (!list) return
     if (list.find(item => item.id === id)?.hostOwned) {
-      // Host обновляет receipt всех страниц, без interrupt и повторной отправки CLI.
+      // The host updates the receipt on every page, without an interrupt or a second send to the CLI.
       void ownErrors(bridge).dismissQueued(tabId, [id]).catch((error) => {
         showToast({ type: 'error', title: 'Queue removal failed', message: errorText(error) })
       })

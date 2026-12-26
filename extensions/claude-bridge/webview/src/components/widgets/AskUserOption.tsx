@@ -5,7 +5,7 @@ interface AskUserOptionProps {
   name: string
   value: number
   checked: boolean
-  /** checkbox — для multiSelect (радио нельзя снять повторным кликом). */
+  /** checkbox: for multiSelect (a second click does not clear a radio button). */
   kind?: 'radio' | 'checkbox'
   onChange: () => void
 }

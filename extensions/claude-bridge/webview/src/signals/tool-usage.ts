@@ -1,6 +1,6 @@
-// Счётчики использования тулов за сессию (панель Tools) + fullscreen-фильтр
-// применений в чате. Агрегатор НЕ хранит записи — только имя→счётчик с
-// дедупом по uuid (реплей и реконнект-повторы не задваивают счёт).
+// How often a session used each tool (the Tools panel), and the filter that shows
+// the uses in the chat. It keeps NO records, only name → counter without repeats
+// by uuid, so a replay or a reconnect does not count twice.
 import { signal } from '@preact/signals'
 import { stripMcpPrefix } from '../lib/mcp-tool-name'
 
@@ -31,15 +31,15 @@ export function toolUsageSeenCount(tabId: string): number {
   return seenByTab.get(tabId)?.ids.size ?? 0
 }
 
-/** Бамп версии — панель перерисовывается по нему, не по глубоким структурам. */
+/** A new version: the panel renders by it and not by the nested structures. */
 export const toolUsageVersion = signal(0)
 
 export function toolUsageForTab(tabId: string | null): ToolUsage[] {
   if (!tabId) return []
   const m = countsByTab.get(tabId)
   if (!m) return []
-  // Свежие сверху: сортировка по времени последнего вызова (запрос юзера),
-  // тай-брейк — счётчик и имя.
+  // Newest first: sorted by the time of the last call, then by the counter
+  // and the name.
   return [...m.values()].sort((a, b) =>
     b.lastTs.localeCompare(a.lastTs) || b.count - a.count || a.name.localeCompare(b.name))
 }
@@ -86,7 +86,7 @@ export function recordToolUsage(tabId: string, entries: unknown[]): void {
     if (e.type !== 'assistant') continue
     for (const b of content as Array<{ type?: string; id?: string; name?: unknown }>) {
       if (b?.type !== 'tool_use' || typeof b.name !== 'string') continue
-      // Дедуп по id tool_use-блока (уникален), фолбэк на uuid записи.
+      // Repeats are found by the id of the tool_use block (unique), else by the record's uuid.
       const key = b.id || e.uuid
       if (!key) continue
       const s = remember(key)
@@ -95,9 +95,9 @@ export function recordToolUsage(tabId: string, entries: unknown[]): void {
       const name = stripMcpPrefix(b.name)
       s.name = name
       const cur = counts.get(name)
-      // lastTs — монотонный максимум: батчи приходят НЕ хронологично (реплей
-      // сабагент-файлов и ренжей идёт после живого хвоста), перезапись «последним
-      // пришедшим» откатывала дату к старой и панель казалась замороженной.
+      // lastTs only grows. Batches do NOT come in order of time: the replay of
+      // subagent files and ranges follows the live tail, and taking the latest
+      // arrival would move the date back, so the panel would look frozen.
       const ts = e.timestamp ?? ''
       if (cur) { cur.count += 1; if (ts > cur.lastTs) cur.lastTs = ts }
       else counts.set(name, { name, count: 1, failed: 0, lastTs: ts })
@@ -108,7 +108,7 @@ export function recordToolUsage(tabId: string, entries: unknown[]): void {
   if (changed) toolUsageVersion.value += 1
 }
 
-/** Полный сброс таба: перед реплеем с нуля и при закрытии вкладки. */
+/** Clears a tab completely: before a replay from the start and when the tab closes. */
 export function resetToolUsage(tabId: string): void {
   const had = countsByTab.delete(tabId)
   seenByTab.delete(tabId)

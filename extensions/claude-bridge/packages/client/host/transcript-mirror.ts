@@ -61,8 +61,8 @@ export class TranscriptMirror extends TranscriptMirrorIO {
       await new Promise<void>((resolve, reject) => {
         stream.write(payload, (err) => { err ? reject(err) : resolve() })
       })
-      // Последняя ЗАПИСАННАЯ (fresh отсортирован по _pos) — не последняя в
-      // батче: отфильтрованный «старый» хвост батча не должен решать курсор.
+      // The last one WRITTEN (`fresh` is sorted by _pos), not the last of the
+      // batch: an old tail that was filtered out must not set the cursor.
       const written = fresh.map(({ r }) => r)
       const last = written[written.length - 1]!
       // The cursor is the boundary just PAST the last record (`_posEnd`), never
@@ -80,9 +80,9 @@ export class TranscriptMirror extends TranscriptMirrorIO {
         pos: last._posEnd ?? this.cursor?.pos ?? 0,
         ...uuidProof(written, this.cursor),
       }
-      // Дебаунс: writeFile+rename на КАЖДЫЙ батч — сотни пар fs-операций за
-      // реплей (аудит #70 B8). Курсор в памяти всегда актуален; отставший на
-      // секунду sidecar значит лишь чуть больший дозапрос при рестарте.
+      // Not for EVERY batch: a replay would do hundreds of writeFile+rename
+      // pairs. The cursor in memory is always current; a sidecar one second
+      // behind only asks for a little more after a restart.
       this.scheduleSidecar()
   }
 

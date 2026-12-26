@@ -31,7 +31,7 @@ function writeClipboard(document: Document, options: ClipboardOptions, text: str
   fallbackCopy(document, text)
 }
 
-/** OSC 52 записывает через тот же clipboard, что и меню. Чтение из PTY не разрешено. */
+/** OSC 52 writes through the same clipboard as the menu. The PTY may not read it. */
 export function createOsc52ClipboardProvider(document: Document, options: ClipboardOptions = {}) {
   return {
     readText: () => '',

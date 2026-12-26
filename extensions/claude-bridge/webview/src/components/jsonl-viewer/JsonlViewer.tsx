@@ -140,8 +140,8 @@ export function JsonlViewer(): JSX.Element {
     currentTabId,
     replayPct,
     entries: held,
-    // peek(): диагностике подписка не нужна — .value ререндерил самый
-    // тяжёлый компонент на каждую запись tabs (реконнект-флап, смена title).
+    // peek(): diagnostics need no subscription. `.value` rendered the heaviest
+    // component again on every write to `tabs` (a reconnect, a new title).
     tabs: tabs.peek().map((t) => t.id.slice(0, 8)),
   }
   useFilledViewport(containerRef, !!currentTabId && !loadingUnderway && held > 0, onNearTop,
