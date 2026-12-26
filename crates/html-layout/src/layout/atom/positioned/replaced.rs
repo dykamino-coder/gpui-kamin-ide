@@ -2,6 +2,7 @@
 
 use super::inline_abs_paint_last;
 use crate::dom::Element;
+use crate::layout::atom::control::control_atom;
 use crate::layout::build_contracts::{Effect, SvgContent};
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::predicates::edge_set;
@@ -19,6 +20,14 @@ pub(super) fn replaced_abs_atom(
     inline_cb: bool,
     stretched: bool,
 ) -> Option<AnyElement> {
+    // A form control is its own holder: it takes the position and insets of the
+    // merged style and paints its own border, which a `styled_box` would repeat.
+    let holder = control_atom(e, merged, inherited, opts)
+        .unwrap_or_else(|| replaced_holder(e, opts, merged));
+    place_holder(inherited, e, opts, merged, inline_cb, stretched, holder)
+}
+
+fn replaced_holder(e: &Element, opts: &RenderOpts, merged: &BoxStyle) -> AnyElement {
     let frame = opts.cx.frame();
     let mut copy = e.clone();
     copy.style.used_mut().inh.ui.image_orient_none = merged.inh.ui.image_orient_none;
@@ -50,7 +59,7 @@ pub(super) fn replaced_abs_atom(
         .child(built)
         .into_any_element();
     // Shape the CSS box before moving it into a deferred positioned layer.
-    let holder = if merged.corner_shaped() {
+    if merged.corner_shaped() {
         opts.cx.contracts.build.effects(
             holder,
             Effect::GroupReplaced {
@@ -60,7 +69,18 @@ pub(super) fn replaced_abs_atom(
         )
     } else {
         holder
-    };
+    }
+}
+
+fn place_holder(
+    inherited: &BoxStyle,
+    e: &Element,
+    opts: &RenderOpts,
+    merged: &BoxStyle,
+    inline_cb: bool,
+    stretched: bool,
+    holder: AnyElement,
+) -> Option<AnyElement> {
     let holder = crate::layout::positioned::anchor::place::place_in_context(
         holder, merged, inherited, &opts.cx,
     );
