@@ -95,9 +95,11 @@ function events<S extends TabSocket>(tab: TabSession<S>): HandlerEvents {
     trackActivityForIdle: (rawTitle, isWorking, hookDriven) => idle.track(rawTitle, isWorking, hookDriven),
     noteReplayComplete: () => {
       idle.noteReplayComplete()
+      tab.left.read()
     },
     noteLiveRows: (rows) => {
       idle.read(turnBounds(rows))
+      tab.left.read(rows)
     },
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven)

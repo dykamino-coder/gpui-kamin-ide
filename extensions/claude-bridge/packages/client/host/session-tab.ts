@@ -20,6 +20,7 @@ import type { TabEngine } from '../session/tab-engine.js'
 import type { PermissionSelection, TabPermissions } from '../session/tab-permissions.js'
 import type { ViewSnapshot } from './chat-history-replay.js'
 import type { HistoryRange } from './chat-history-store.js'
+import type { LeftCards } from './left-cards.js'
 import { DELETION_TIMEOUT_MS, type DeletionResult } from './deletion.js'
 import type { RefusalRestore } from './refusal-restores.js'
 import type { SessionTabPorts, TabSocket, TabView } from './session-tab-ports.js'
@@ -177,6 +178,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   /** Shows again the card of a plan that was open when the chat's last tab closed. */
   reopenPlan(card: ElicitationRequest): void { this.session.elicitations.reopen(card) }
+  get leftCards(): LeftCards { return this.session.left }
   /** Answer a question this session asked ('unknown' otherwise); an answer the
    *  socket cannot carry now keeps it open and offers its card again. */
   respondElicitation(

@@ -1,7 +1,7 @@
 // The questions (elicitations) a session asked its user. Only the session that
 // asked a question takes its answer: a new session withdraws the old cards, a
 // reattach keeps them (the server offers its open ones again). A plan is about
-// the chat, not about the session: its card stays, and the approval goes to the
+// the chat, not about the session: its card stays, and the decision goes to the
 // chat as a message.
 import { PLAN_TOOL } from '@kamin/bridge-contracts/plan-approval'
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
@@ -36,15 +36,19 @@ export interface PlanPort {
   /** Leaves Plan (for `mode`, when the person picked one) and tells the chat that
    *  its plan is approved; false: the chat could not take the message now. */
   approve(plan: string, mode: unknown): boolean
+  /** Tells the chat, which stays in Plan, that its plan is not approved; false as above. */
+  reject(plan: string): boolean
+  /** The card waits without its session: `withdraw` when the chat goes on without it. */
+  hold(requestId: string, plan: string, withdraw: () => void): () => void
   /** Draws the card of a plan that an earlier tab left open. */
   show(card: ElicitationRequest): void
-  /** The approval did not reach the chat: the card opens again. */
+  /** The decision did not reach the chat: the card opens again. */
   undelivered(requestId: string): void
 }
 
 export class TabElicitations {
-  /** `chat`: where it was asked. `kept`: its session ended, the card stays. */
-  private readonly pending = new Map<string, Question & { chat: string | null | undefined; kept?: true }>()
+  /** `chat`: where it was asked. `kept`: its session ended, the card stays; ends that. */
+  private readonly pending = new Map<string, Question & { chat: string | null | undefined; kept?: () => void }>()
   // Keep answers until the server acknowledges them or lists the question as
   // closed. A successful socket send alone cannot prove server receipt.
   private readonly answers = new Map<string, { frame: Parameters<ElicitationPort['send']>[0]; sent: boolean }>()
@@ -67,15 +71,26 @@ export class TabElicitations {
   /** A plan of this chat that an earlier tab left open. */
   reopen(card: ElicitationRequest): void {
     const { requestId, toolName, message } = card
-    this.pending.set(requestId, { requestId, toolName, message, chat: this.port.plans?.conversation(), kept: true })
-    this.port.plans?.show(card)
+    const { plans } = this.port
+    if (!plans) return
+    this.pending.set(requestId, { requestId, toolName, message, chat: plans.conversation(), kept: this.hold(requestId, message) })
+    plans.show(card)
   }
 
   /** The question ended without an answer from this chat: its card goes. */
   settle(requestId: string): void {
     const answer = this.answers.get(requestId)
     this.answers.delete(requestId)
-    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId)
+    if (this.gone(requestId) && !answer?.sent) this.port.resolved(requestId)
+  }
+
+  private gone(requestId: string): boolean {
+    this.pending.get(requestId)?.kept?.()
+    return this.pending.delete(requestId)
+  }
+
+  private hold(requestId: string, plan: string): () => void {
+    return this.port.plans!.hold(requestId, plan, () => this.settle(requestId))
   }
 
   /** A new server session: the old session's questions can no longer be answered. */
@@ -86,20 +101,20 @@ export class TabElicitations {
     }
   }
 
-  private keep(requestId: string, question: { kept?: true }): void {
-    question.kept = true
+  private keep(requestId: string, question: Question & { kept?: () => void }): void {
+    question.kept ??= this.hold(requestId, question.message)
     const answer = this.answers.get(requestId)?.frame
     this.answers.delete(requestId)
     if (answer) this.late(requestId, answer.action, answer.content)
   }
 
   private late(requestId: string, action: ElicitationAction, content?: Record<string, unknown>): void {
-    const { plans } = this.port
-    if (action === 'accept' && plans && !plans.approve(this.pending.get(requestId)!.message, content?.mode)) {
-      plans.undelivered(requestId)
-      return
-    }
-    this.pending.delete(requestId)
+    const plans = this.port.plans!
+    const plan = this.pending.get(requestId)!.message
+    // Dismiss takes the card away and tells the chat nothing.
+    const told = action === 'accept' ? plans.approve(plan, content?.mode) : action === 'dismiss' || plans.reject(plan)
+    if (!told) return plans.undelivered(requestId)
+    this.gone(requestId)
     this.port.resolved(requestId)
   }
 
@@ -124,7 +139,7 @@ export class TabElicitations {
   private close(requestId: string): void {
     const answer = this.answers.get(requestId)
     this.answers.delete(requestId)
-    if (this.pending.delete(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST)
+    if (this.gone(requestId) && !answer?.sent) this.port.resolved(requestId, CONNECTION_LOST)
   }
 
   /** Accept one answer locally, including while offline. Reattach retries only

@@ -2,35 +2,17 @@
 // Their answer came later as a message, so the row of the call shows no failure.
 import type { ChatBlock, ChatRow } from './chat-row.js'
 import type { ToolResult, ToolResultMap } from './tool-results.js'
+import { askedBy, type Asked } from '../session/asked-calls.js'
 import { lateAnswerKind } from '../session/late-answer.js'
-import { stripMcpPrefix } from '../session/mcp-tool-name.js'
 
-export interface AskedQuestion { question?: unknown; [field: string]: unknown }
+export { askedQuestions, type AskedQuestion } from '../session/asked-calls.js'
 
-/** The questions of an AskUserQuestion call. */
-export function askedQuestions(input: unknown): AskedQuestion[] {
-  let questions = (input as { questions?: unknown } | undefined)?.questions
-  // Some CLI calls encode the entire list as JSON.
-  if (typeof questions === 'string') try { questions = JSON.parse(questions) } catch { questions = undefined }
-  return (Array.isArray(questions) ? questions as AskedQuestion[] : [input as AskedQuestion]).filter(Boolean)
-}
-
-const KINDS: Readonly<Record<string, 'question' | 'plan'>> = { AskUserQuestion: 'question', ExitPlanMode: 'plan' }
-/** Enough of a text to know it again in the message that quotes it. */
-const QUOTED = 200
 const UNANSWERED = 'Not answered before the chat stopped.'
 
-function quoted(kind: 'question' | 'plan', input: unknown): string {
-  const text = kind === 'plan' ? (input as { plan?: unknown } | undefined)?.plan : askedQuestions(input)[0]?.question
-  return typeof text === 'string' ? text.trim().slice(0, QUOTED) : ''
-}
-
-interface Step {
-  kind: 'question' | 'plan'
+/** `text`: what the call asks, or the whole message of the answer. */
+interface Step extends Asked {
   /** Of a call; an answer has none. */
   id?: string
-  /** What the call asks, or the whole message of the answer. */
-  text: string
 }
 
 export class AskedQuestions {
@@ -101,9 +83,8 @@ export class AskedQuestions {
   }
 
   private readCall(block: ChatBlock): void {
-    if (block.type !== 'tool_use' || !block.id) return
-    const kind = KINDS[stripMcpPrefix(block.name ?? '')]
-    if (kind) this.steps.push({ kind, id: block.id, text: quoted(kind, block.input) })
+    const call = block.id ? askedBy(block) : undefined
+    if (call) this.steps.push({ ...call, id: block.id! })
   }
 
   private readMessage(text: string): void {

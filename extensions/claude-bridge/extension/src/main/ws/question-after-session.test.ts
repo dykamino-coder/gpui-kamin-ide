@@ -34,12 +34,18 @@ async function asked(toolName = 'AskUserQuestion', input: Record<string, unknown
     says({ type: 'session:conversation-id', sessionId, conversationId })
   }
   setupUiTools({ isDestroyed: () => false, webContents: { send: (...args: any) => page.push(args) } } as any,
-    () => 'tab', () => approve, undefined, { conversation: () => m.getConversationId() ?? undefined, send: taken })
+    () => 'tab', () => approve, undefined, {
+      conversation: () => m.getConversationId() ?? undefined, send: taken,
+      hold: (_tab, ...card) => m.leftCards.hold(...card),
+    })
   session('s1')
   says({ type: 'mcp:call', requestId: 'call', toolName, input })
   await vi.waitFor(() => expect(channel('ask-user-question')).toHaveLength(1))
   return { session, says }
 }
+let written = 0
+const rows = (...entries: object[]) => ({ type: 'jsonl:entries', entries: entries.map((entry) => ({ uuid: `row-${written++}`, ...entry })) })
+const typed = (content: string) => ({ type: 'user', message: { role: 'user', content } })
 
 beforeEach(() => {
   page.length = 0
@@ -90,13 +96,28 @@ it('takes the card away when the server withdraws the question or another chat o
   expect(taken).not.toHaveBeenCalled()
 })
 
-it.each([[PLAN_APPROVED, 1, /approve the plan\. Carry it out/], [PLAN_REJECTED, 0, null], ['Add tests', 0, /do not approve it yet: Add tests/]] as const)(
+it.each([
+  ['AskUserQuestion', { question: 'Which color?' }],
+  ['ExitPlanMode', { plan: 'Step one' }],
+])('takes the card of %s away when the person writes something else instead', async (toolName, input) => {
+  const { session, says } = await asked(toolName, input)
+  says(rows({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'c', name: `mcp__bridge__${toolName}`, input }] } }))
+  session('s2')
+  // The CLI records the end of the call: the card waits on.
+  says(rows({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c', is_error: true, content: '[Tool call interrupted: x]' }] } }))
+  expect(channel('ask-user-resolved')).toEqual([])
+  says(rows(typed('Never mind')))
+  expect(channel('ask-user-resolved')).toEqual([{ requestId: cardId() }])
+  answer('Blue')
+  expect(taken).not.toHaveBeenCalled()
+})
+
+it.each([[PLAN_APPROVED, 1, /approve the plan\. Carry it out/], [PLAN_REJECTED, 0, /Step one\n\nI do not approve the plan\./], ['Add tests', 0, /do not approve it yet: Add tests/]] as const)(
   'tells the chat the decision about a plan: %s', async (decision, approvals, says) => {
     const { session } = await asked('ExitPlanMode', { plan: 'Step one' })
     session('s2')
     approve.mockClear()
     answer(decision)
     expect(approve).toHaveBeenCalledTimes(approvals)
-    if (says) expect(taken.mock.calls[0]![1]).toMatch(says)
-    else expect(taken).not.toHaveBeenCalled()
+    expect(taken.mock.calls[0]![1]).toMatch(says)
   })
