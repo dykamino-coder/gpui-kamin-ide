@@ -65265,8 +65265,19 @@ var PluginRegistry = class {
     this.staged.add(key2);
     return dir;
   }
-  commit({ dependencies = [], key: key2, enabled, activate: activate2 = true }) {
+  /** The installed copy is what `sourceRevision` holds: only the record of it changes. */
+  noteRevision(key2, sourceRevision) {
+    this.assertCurrent();
+    const [row, ...rest] = this.plugins[key2] ?? [];
+    if (!row) return;
+    this.plugins[key2] = [{ ...row, sourceRevision }, ...rest];
+    writeOwn("installedPlugins", { ...this.initial, version: 2, plugins: this.plugins });
+  }
+  assertCurrent() {
     if (revision2(this.installed) !== this.revision) throw new Error("Installed plugins changed. Retry the operation.");
+  }
+  commit({ dependencies = [], key: key2, enabled, activate: activate2 = true }) {
+    this.assertCurrent();
     const data = settings2();
     const own = data.enabledPlugins;
     const flags = pluginSwitches();
@@ -65534,19 +65545,21 @@ function publishPlugin(input) {
     const version2 = String(input.version || manifest.version || marketplace !== "local" && data.catalog.entry(pluginName, marketplace)?.version || "1.0.0");
     const key2 = pluginName + "@" + marketplace;
     if (data.plugins[key2]) refuse?.(key2);
-    if (update) {
-      const previous = data.plugins[key2]?.[0];
-      if (!previous) return null;
-      if (previous.sourceRevision === update.revision && previous.version === version2 && ownedCache(pluginName, marketplace, previous.installPath)) return null;
-    }
-    if (unlessSame) {
-      const { installPath, sourceRevision, version: installed3 } = data.plugins[key2]?.[0] ?? {};
-      if (installPath && installed3 === version2 && sourceRevision === input.revision && await sameTree(source, installPath)) return null;
+    const previous = data.plugins[key2]?.[0];
+    if (update && !previous) return null;
+    const revision3 = update?.revision ?? input.revision;
+    const kept2 = update ? ownedCache(pluginName, marketplace, previous?.installPath) : unlessSame;
+    if (kept2 && previous?.installPath && previous.version === version2) {
+      if (update && previous.sourceRevision === revision3) return null;
+      if (await sameTree(source, previous.installPath)) {
+        if (revision3 && revision3 !== previous.sourceRevision) data.noteRevision(key2, revision3);
+        return null;
+      }
     }
     const dependencies = await ensureDependencyClosure(data, key2, manifest);
     const activate2 = (preserveEnabled ? data.enabled[key2] : void 0) ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest);
     if (activate2) await assertCanEnablePlugins(data, [...dependencies, key2]);
-    const cacheDir = await data.stage(pluginName, marketplace, version2, source, { revision: update?.revision ?? input.revision, repository: input.repository });
+    const cacheDir = await data.stage(pluginName, marketplace, version2, source, { revision: revision3, repository: input.repository });
     await input.check?.({ data, key: key2, dependencies });
     data.commit({ dependencies, key: key2, enabled: preserveEnabled ? void 0 : activate2, activate: activate2 });
     return { data, dependencies, cacheDir, key: key2, pluginName, version: version2 };
