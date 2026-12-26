@@ -14,8 +14,8 @@ import {
   readWireRefusal,
   type WireRefusal,
 } from '@kamin/bridge-client/protocol'
-import { readWorkspaceSync, withFileView } from '@kamin/bridge-contracts/workspace-protocol'
 import type { HostPort } from './host-port'
+import { WaitingReceipts } from './waiting-receipts'
 export type { HostPort } from './host-port'
 
 // Cookie-authenticated /bridge WebSocket of a workspace host. Shared by the
@@ -86,7 +86,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
   // Whether this connection's first frame carried the page's workspace wire.
   let announced = false
   let state: unknown
-
+  const waiting = new WaitingReceipts()
   function clearDeadline(): void { clearTimeout(deadline); deadline = undefined }
   function release() {
     const current = socket
@@ -101,6 +101,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     }
   }
   function dispatch(frame: { kind: string; channel?: string; args?: unknown[] }) {
+    if (frame.kind === 'event') waiting.heard(frame.channel, frame.args)
     for (const receive of messages) {
       try { receive(frame) } catch (error) { console.error('[bridge] host frame listener failed', frame.kind, frame.channel, error) }
     }
@@ -147,6 +148,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       options.onWireRefused?.(refusal)
     }
     const accept = joinParts(frame => {
+      if (!active()) return
       if (!hostFrame(frame)) return invalid()
       const f = frame as { kind: string; channel?: string; args?: { id?: unknown }[] }
       if (f.kind === 'event' && f.channel === 'workspace:wire') {
@@ -210,13 +212,9 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       }
       const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null
       let outgoing = frame
-      if (f?.kind === 'send' && options.fileViewIdentity) {
-        const sync = f.channel === 'workspace:sync'
-        if (sync || f.channel === 'workspace:file-panel' || /^(file-viewer|file-tree):(watch|unwatch)$/.test(f.channel ?? '')) {
-          const fileViewId = options.fileViewIdentity.get()
-          if (fileViewId) outgoing = sync ? { ...f, args: withFileView(readWorkspaceSync(f.args ?? []), fileViewId) } : { ...f, fileViewId }
-        }
-      }
+      if (f?.kind === 'send' && f.channel === 'workspace:sync') outgoing = { ...f, args: waiting.sync(f.args, options.fileViewIdentity?.get()) }
+      else if (f?.kind === 'send' && /^(workspace:file-panel|file-(viewer|tree):(watch|unwatch))$/.test(f.channel ?? ''))
+        outgoing = { ...f, fileViewId: options.fileViewIdentity?.get() || undefined }
       // The first command of a connection names the page's workspace wire.
       const opening = !announced && (f?.kind === 'invoke' || f?.kind === 'send')
       if (opening) outgoing = { ...(outgoing as object), wire: WIRE.workspace }
@@ -224,6 +222,7 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
       if (typeof text !== 'string') throw new Error('Invalid workspace frame')
       if (!fits(text, Math.min(MAX_FRAME, MAX_BUFFER - (socket.bufferedAmount ?? 0)))) throw new Error('Workspace output limit')
       socket.send(text)
+      if (f?.kind === 'send') waiting.sent(f.channel, f.args)
       if (opening) announced = true
     },
     // UI state lives only in this document; credentials never enter this API.
