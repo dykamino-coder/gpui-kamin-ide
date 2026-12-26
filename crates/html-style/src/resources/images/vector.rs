@@ -23,16 +23,6 @@ fn document(markup: &str) -> Option<roxmltree::Document<'_>> {
     (xml.root_element().tag_name().name() == "svg").then_some(xml)
 }
 
-/// Opening tag used by the background style scanner.
-pub fn root_tag(markup: &str) -> Option<&str> {
-    let at = markup.find("<svg")?;
-    let end = markup[at..]
-        .find('>')
-        .map(|e| at + e)
-        .unwrap_or(markup.len());
-    Some(&markup[at..end])
-}
-
 /// Intrinsic dimensions: root width/height, with viewBox as the ratio fallback.
 pub fn svg_size(markup: &str) -> Intrinsic {
     let Some(xml) = document(markup) else {
