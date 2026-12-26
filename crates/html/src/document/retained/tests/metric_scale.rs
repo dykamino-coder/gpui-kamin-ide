@@ -17,7 +17,7 @@ fn scale_changes_font_inputs_with_and_without_the_document_step(cx: &mut TestApp
         frame(cx);
         let changed = cx.update(|_, app| {
             let doc = &view.read(app).doc;
-            assert_eq!(doc.state.text.device_scale(), 1.25);
+            assert_eq!(doc.state.values().doc.device_scale(), 1.25);
             doc.state.values.font_generation()
         });
         assert!(changed > before);
@@ -30,7 +30,7 @@ fn scale_changes_font_inputs_with_and_without_the_document_step(cx: &mut TestApp
         frame(cx);
         cx.update(|_, app| {
             let doc = &view.read(app).doc;
-            assert_eq!(doc.state.text.device_scale(), 1.0);
+            assert_eq!(doc.state.values().doc.device_scale(), 1.0);
             assert!(doc.state.values.font_generation() > changed);
         });
     }

@@ -17,7 +17,7 @@ pub struct TextFonts {
 
 impl TextFonts {
     /// Documents use scale 1 until bound to a window.
-    pub fn device_scale(&self) -> f32 {
+    pub(crate) fn device_scale(&self) -> f32 {
         match self.metrics.scale.get() {
             0.0 => 1.0,
             scale => scale,
