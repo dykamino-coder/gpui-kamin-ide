@@ -55,21 +55,26 @@ export function publishPlugin(input: PluginInstall) {
       (marketplace !== 'local' && data.catalog.entry(pluginName, marketplace)?.version) || '1.0.0')
     const key = pluginName + '@' + marketplace
     if (data.plugins[key]) refuse?.(key)
-    if (update) {
-      const previous = data.plugins[key]?.[0]
-      if (!previous) return null
-      if (previous.sourceRevision === update.revision && previous.version === version &&
-          ownedCache(pluginName, marketplace, previous.installPath)) return null
-    }
-    if (unlessSame) {
-      const { installPath, sourceRevision, version: installed } = data.plugins[key]?.[0] ?? {}
-      if (installPath && installed === version && sourceRevision === input.revision && await sameTree(source, installPath)) return null
+    const previous = data.plugins[key]?.[0]
+    if (update && !previous) return null
+    const revision = update?.revision ?? input.revision
+    // Whether the installed copy is current is decided by its files; a known
+    // revision only saves comparing them. The callers know different ones (a
+    // refresh the revision of the folder, a click none), so a copy judged by
+    // its revision alone was made again by each of them.
+    const kept = update ? ownedCache(pluginName, marketplace, previous?.installPath) : unlessSame
+    if (kept && previous?.installPath && previous.version === version) {
+      if (update && previous.sourceRevision === revision) return null
+      if (await sameTree(source, previous.installPath)) {
+        if (revision && revision !== previous.sourceRevision) data.noteRevision(key, revision)
+        return null
+      }
     }
     const dependencies = await ensureDependencyClosure(data, key, manifest)
     const activate = (preserveEnabled ? data.enabled[key] : undefined)
       ?? pluginDefaultEnabled(data, pluginName, marketplace, manifest)
     if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
-    const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision: update?.revision ?? input.revision, repository: input.repository })
+    const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision, repository: input.repository })
     await input.check?.({ data, key, dependencies })
     data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
     return { data, dependencies, cacheDir, key, pluginName, version }

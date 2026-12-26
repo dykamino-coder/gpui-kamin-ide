@@ -85,13 +85,26 @@ export class PluginRegistry {
     return dir
   }
 
+  /** The installed copy is what `sourceRevision` holds: only the record of it changes. */
+  noteRevision(key: string, sourceRevision: string): void {
+    this.assertCurrent()
+    const [row, ...rest] = this.plugins[key] ?? []
+    if (!row) return
+    this.plugins[key] = [{ ...row, sourceRevision }, ...rest]
+    writeOwn('installedPlugins', { ...this.initial, version: 2, plugins: this.plugins })
+  }
+
+  private assertCurrent(): void {
+    if (revision(this.installed) !== this.revision) throw new Error('Installed plugins changed. Retry the operation.')
+  }
+
   commit({ dependencies = [], key, enabled, activate = true }: {
     key: string
     dependencies?: readonly string[]
     enabled?: boolean | null // null removes the plugin and its setting
     activate?: boolean
   }): void {
-    if (revision(this.installed) !== this.revision) throw new Error('Installed plugins changed. Retry the operation.')
+    this.assertCurrent()
     // Re-read after asynchronous discovery so unrelated settings changes survive.
     const data = settings()
     const own = data.enabledPlugins
