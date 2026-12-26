@@ -51,8 +51,7 @@ it('uses one timer for mounted labels and stops it after the last unmount', () =
   }
 })
 
-it('preserves local dates and tooltips across the one-week boundary, in English', () => {
-  const stamp = '2026-10-31T23:30:00Z'
+it.each(['2026-10-31T23:30:00Z', '2026-01-04T00:05:09Z', '2025-05-07T12:00:00Z', '2025-09-05T11:59:59Z'])('preserves local dates and tooltips across the one-week boundary, in English: %s', (stamp) => {
   const d = new Date(stamp)
   const week = 7 * 86400_000
   const full = d.toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'medium' })
@@ -60,4 +59,14 @@ it('preserves local dates and tooltips across the one-week boundary, in English'
   expect(formatRelativeStamp(stamp, +d + week)).toEqual({
     short: d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }), full,
   })
+})
+
+it('labels a message without a formatter of the locale', () => {
+  const made = vi.spyOn(Intl, 'DateTimeFormat')
+  try {
+    expect(formatRelativeStamp('2026-10-31T23:30:00Z', Date.parse('2026-12-01T00:00:00Z')).full).toMatch(/^\w+day, \w+ \d+, 2026 at /)
+    expect(made).not.toHaveBeenCalled()
+  } finally {
+    made.mockRestore()
+  }
 })
