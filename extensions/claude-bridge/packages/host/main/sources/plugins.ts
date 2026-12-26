@@ -14,7 +14,7 @@ import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { pluginDataDir, splitPluginId } from '../plugins/plugin-id'
 import { collectPluginHooks } from '../plugins/hook-declarations'
 import { assertValidName } from '../validators'
-import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
+import { field, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
 import { copyTree } from './tree'
 
 export interface PluginFiles {
@@ -106,11 +106,10 @@ function bringValues(id: string, { settings, credentials }: PluginFiles): void {
   writeOwn('settings', own)
 }
 
-async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows: Row[]): Promise<Found> {
+async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows: Row[], own: Row[]): Promise<Found> {
   const { name, marketplace } = splitPluginId(id)
-  const own = rowsOf(readOwn('installedPlugins'), id)
   const { installPath: from } = rows[0]!
-  const manifest = files.form ? files.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from).catch(() => null))
+  const manifest = files.form ? files.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from))
   const wanted = [
     ...(isObject(field(files.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : []),
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files.installed, one.id).length).map((one) => `plugin/${one.id}`),
@@ -140,13 +139,15 @@ async function onePlugin({ mark }: Context, files: PluginFiles, id: string, rows
   }
 }
 
-export async function findPlugins(context: Context, files: PluginFiles): Promise<Found[]> {
+export async function findPlugins(context: Context, files: PluginFiles, failed: Failed): Promise<Found[]> {
   // Lists of an older form name no folders of the plugins.
   const ids = (files.installed.version ?? 2) === 2 ? Object.keys(objectOf(files.installed.plugins)) : []
+  const own = readOwn('installedPlugins')
   const plugins: Found[] = []
   for (const id of ids) {
     const rows = rowsOf(files.installed, id)
-    if (rows.length) plugins.push(await onePlugin(context, files, id, rows))
+    if (!rows.length) continue
+    try { plugins.push(await onePlugin(context, files, id, rows, rowsOf(own, id))) } catch (error) { failed(rows[0]!.installPath, error) }
   }
   return [...findMarketplaces(context, files), ...plugins]
 }

@@ -9,12 +9,10 @@ import { pluginManifestObjectAsync } from '../plugins/manifest-file'
 import { agentOf, connectorOf, hooksOf, readToml, roleFiles, type CodexAgent } from './codex-form'
 import { findConnectors } from './connectors'
 import { entries, findFiles, instructionsAt, written, type Place } from './files'
-import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
+import { failures, field, held, isObject, objectOf, put, type Context, type Failed, type Found, type Json } from './found'
 import type { SourceFolder } from './moved-paths'
 import { findPlugins } from './plugins'
 import { findHooks } from './settings'
-
-type Failed = (file: string, error: unknown) => void
 
 export const codexFolders = (): SourceFolder[] => {
   const { root, skills } = codexHome()
@@ -22,15 +20,15 @@ export const codexFolders = (): SourceFolder[] => {
 }
 
 const isFolder = (at: string): boolean => fs.statSync(at, { throwIfNoEntry: false })?.isDirectory() === true
-const foldersIn = async (folder: string): Promise<string[]> =>
-  (await fs.promises.readdir(folder).catch(() => [])).filter((name) => isFolder(path.join(folder, name)))
+const foldersIn = async (folder: string, failed: Failed): Promise<string[]> =>
+  (await held(fs.promises.readdir(folder), folder, failed)).filter((name) => isFolder(path.join(folder, name)))
 
-async function skills(config: Json, stays: string[]): Promise<Place[]> {
+async function skills(config: Json, stays: string[], failed: Failed): Promise<Place[]> {
   const choices = objectOf(config.skills).config
   const off = (Array.isArray(choices) ? choices : []).filter((choice) => isObject(choice) && choice.enabled === false)
   const all = new Map<string, Place>()
   for (const folder of codexHome().skills) {
-    for (const place of await entries('skill', folder, bridgeHome().skills)) {
+    for (const place of await entries('skill', folder, bridgeHome().skills, failed)) {
       // `.system` has the skills that come with Codex itself.
       if (place.id.startsWith('.') || !isFolder(place.from)) continue
       if (all.has(place.id)) stays.push(`the skill ${place.id} in ${folder}: there is another one with this name`)
@@ -65,7 +63,7 @@ async function agents(config: Json, failed: Failed): Promise<CodexAgent[]> {
     if (file) declared.add(file)
     add(name, file, role)
   }
-  for (const file of await roleFiles(home.agents)) if (!declared.has(file)) add(path.basename(file, '.toml'), file, {})
+  for (const file of await roleFiles(home.agents, failed)) if (!declared.has(file)) add(path.basename(file, '.toml'), file, {})
   return [...all.values()]
 }
 
@@ -75,7 +73,7 @@ const findAgents = (context: Context, all: CodexAgent[]): Found[] => all.map((ag
 const byVersion = new Intl.Collator('en', { numeric: true })
 
 /** The plugins and marketplaces of Codex as Claude Code would list its own. */
-async function pluginLists(config: Json): Promise<{ marketplaces: Json; installed: Json; enabledPlugins: Json }> {
+async function pluginLists(config: Json, failed: Failed): Promise<{ marketplaces: Json; installed: Json; enabledPlugins: Json }> {
   const home = codexHome()
   const marketplaces: Json = {}
   for (const [name, entry] of Object.entries(objectOf(config.marketplaces))) {
@@ -90,13 +88,14 @@ async function pluginLists(config: Json): Promise<{ marketplaces: Json; installe
   const plugins: Json = {}
   const enabledPlugins: Json = {}
   const { _default: usual, ...choices } = objectOf(config.plugins)
-  for (const marketplace of await foldersIn(home.pluginCache)) {
-    for (const name of await foldersIn(path.join(home.pluginCache, marketplace))) {
+  for (const marketplace of await foldersIn(home.pluginCache, failed)) {
+    for (const name of await foldersIn(path.join(home.pluginCache, marketplace), failed)) {
       const folder = path.join(home.pluginCache, marketplace, name)
-      const versions = await foldersIn(folder)
+      const versions = await foldersIn(folder, failed)
       const version = versions.includes('local') ? 'local' : versions.sort(byVersion.compare).at(-1)
       if (!version) continue
       const installPath = path.join(folder, version)
+      // A manifest that cannot be read is told of when the plugin is (findPlugins).
       const manifest = objectOf(await pluginManifestObjectAsync(installPath).catch(() => null))
       const id = `${name}@${marketplace}`
       put(plugins, id, [{ scope: 'user', installPath, version: version === 'local' ? manifest.version ?? version : version }])
@@ -121,11 +120,7 @@ function whatStays(config: Json): string[] {
 
 export async function findInCodex(context: Context): Promise<{ found: Found[]; unreadable: SourceList['unreadable']; stays: string[] }> {
   const home = codexHome()
-  const unreadable: SourceList['unreadable'] = []
-  const failed: Failed = (file, error) => { unreadable.push({ file, error: error instanceof Error ? error.message : String(error) }) }
-  const read = (file: string, how: (file: string) => Json): Json => {
-    try { return how(file) } catch (error) { failed(file, error); return {} }
-  }
+  const { unreadable, failed, read } = failures()
   const config = read(home.config, readToml)
   const stays = whatStays(config)
 
@@ -147,11 +142,11 @@ export async function findInCodex(context: Context): Promise<{ found: Found[]; u
     notes.set(name, connector.notes)
   }
 
-  const { marketplaces, installed, enabledPlugins } = await pluginLists(config)
+  const { marketplaces, installed, enabledPlugins } = await pluginLists(config, failed)
   return {
     found: [
-      ...await findPlugins(context, { root: home.root, data: home.pluginData, settings: { enabledPlugins }, credentials: {}, marketplaces, installed }),
-      ...await findFiles(context, [...await skills(config, stays), ...instructions()], failed),
+      ...await findPlugins(context, { root: home.root, data: home.pluginData, settings: { enabledPlugins }, credentials: {}, marketplaces, installed }, failed),
+      ...await findFiles(context, [...await skills(config, stays, failed), ...instructions()], failed),
       ...findAgents(context, await agents(config, failed)),
       ...findHooks(context, { hooks, disableAllHooks }, about),
       ...findConnectors(context, { settings: {}, connectors: { mcpServers }, credentials: { mcpOAuth }, notes }),
