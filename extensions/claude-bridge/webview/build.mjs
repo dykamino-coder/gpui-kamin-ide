@@ -59,7 +59,10 @@ for (const entry of browserOnly ? ['browser'] : ["chat", "tools", "customize", '
     const from = html.indexOf(style)
     const to = html.indexOf('</style>', from)
     if (from < 0 || to < 0 || html.indexOf(style, to) >= 0) throw new Error(`${entry}.html: expected one inline stylesheet`)
-    fs.writeFileSync(path.join(dest, PAGES, `${entry}.css`), html.slice(from + style.length, to), "utf8")
+    const css = html.slice(from + style.length, to)
+    // A page waits for its styles before it paints: they may ask nothing of the network.
+    if (/@import|url\(["']?(?:https?:)?\/\//.test(css)) throw new Error(`${entry}.css: styles must not load from the network`)
+    fs.writeFileSync(path.join(dest, PAGES, `${entry}.css`), css, "utf8")
     html = `${html.slice(0, from)}<link rel="stylesheet" crossorigin href="${ASSET_BASE}/${entry}.css">${html.slice(to + '</style>'.length)}`
     fs.writeFileSync(path.join(dest, `${entry}.html`), html, "utf8")
   }

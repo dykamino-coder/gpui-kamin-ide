@@ -119,20 +119,23 @@ fn main() {
     #[cfg(feature = "probe")]
     probe::host::start();
 
+    // Подтяжка данных прод-KaminIDE (host-сессии + bridge-конфиг/чаты) — ДО
+    // старта host: он читает сторы один раз при подъёме.
+    host::migrate_prod::run();
+
+    // Сайдкар kamin-host + WS: события в GPUI через smol-канал.
+    // Процесс поднимается, пока главный поток занят CEF.
+    let _ = host_link::t0();
+    let (tx, rx) = smol::channel::unbounded::<host_link::ShellEvent>();
+    host_link::start(tx.clone());
+
+    startup::begin_ahead();
     // CEF поднимаем в браузерном процессе; кадры и элементы — следующие фазы.
     // ⚠ Отложить init за первый кадр НЕЛЬЗЯ: пробовано (#76, холодный старт) —
     // окно рисуется ЧЁРНЫМ (init участвует в постановке D3D/подложки до окна);
     // откатано сразу по скрину.
     web::init();
 
-    // Подтяжка данных прод-KaminIDE (host-сессии + bridge-конфиг/чаты) — ДО
-    // старта host: он читает сторы один раз при подъёме.
-    host::migrate_prod::run();
-
-    // Сайдкар kamin-host + WS: события в GPUI через smol-канал
-    let _ = host_link::t0();
-    let (tx, rx) = smol::channel::unbounded::<host_link::ShellEvent>();
-    host_link::start(tx.clone());
     #[cfg(debug_assertions)]
     native_acceptance::startup();
     // Восстановить открытые файлы прошлой сессии (персист layout.json)
@@ -170,6 +173,10 @@ fn main() {
                 probe::keyboard::start(window.window_handle(), cx);
                 #[cfg(feature = "probe")]
                 probe::file_drop::start(window.window_handle(), cx);
+                // Отдельного overlay-окна нет — весь стек оверлеев рисует слой
+                // главного окна (`state/overlay_stack.rs`). Его HWND ждут
+                // подложка web и тосты.
+                overlay::set_main_hwnd(toast::raw_hwnd(window));
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
                 RootView::guard_window_close(&view, window, cx);
                 view.update(cx, |_, cx| {
@@ -191,18 +198,6 @@ fn main() {
                     gpui::Styled::bg(Root::new(view, window, cx), gpui::transparent_black())
                 })
             })?;
-
-            // Отдельного overlay-окна нет — весь стек оверлеев
-            // рисует слой главного окна (`state/overlay_stack.rs`). HWND
-            // главного всё же публикуем: его ждут подложка web и тосты.
-            if view_slot.is_some() {
-                smol::Timer::after(std::time::Duration::from_millis(300)).await;
-                #[cfg(windows)]
-                {
-                    let main_hwnd = cx.update(|_cx| overlay::main_hwnd_isize());
-                    overlay::set_main_hwnd(main_hwnd);
-                }
-            }
 
             // Насос событий host_link → RootView (foreground)
             if let Some(view) = view_slot {

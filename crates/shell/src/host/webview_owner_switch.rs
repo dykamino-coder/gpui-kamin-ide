@@ -42,7 +42,7 @@ pub(in crate::host) fn workspace(root: Option<String>, tx: &Sender<ShellEvent>) 
         first
     };
     // Publish all owners for routing, but only reconnect requested providers.
-    refresh(tx, first);
+    refresh(first);
     request_active(first);
 }
 
@@ -71,7 +71,7 @@ pub(super) fn request_active(with_window: bool) {
     });
 }
 
-pub(super) fn refresh(tx: &Sender<ShellEvent>, with_window: bool) {
+pub(super) fn refresh(with_window: bool) {
     let keys: Vec<_> = {
         let owner = OWNERS.lock().unwrap();
         owner
@@ -88,7 +88,7 @@ pub(super) fn refresh(tx: &Sender<ShellEvent>, with_window: bool) {
         super::super::connect::register_dynamic_webview(&key.2);
         let storage = key.storage();
         super::super::webview_state::bind_project(&storage, &key.1, serde_json::json!(key.3));
-        super::super::webview_html::bootstrap(&storage, &key.1, tx);
+        super::super::webview_html::expect(&storage, &key.1);
     }
 }
 

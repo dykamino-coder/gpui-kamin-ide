@@ -1,11 +1,11 @@
 //! Один работник сохраняет порядок барьеров и повторяет неудачные записи.
-use super::{Arc, HtmlCache, Job, Mutex, mpsc};
+use super::{Arc, Job, Mutex, Pages, mpsc};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 fn key(job: &Job) -> Option<&str> {
     match job {
-        Job::Load(id, ..) | Job::Save(id) | Job::Forget(id, _) => Some(id),
+        Job::Restore(id) | Job::Forget(id) => Some(id),
         Job::ForgetOwner(_) | Job::FlushStates => None,
         #[cfg(test)]
         Job::Pause(..) => None,
@@ -14,7 +14,7 @@ fn key(job: &Job) -> Option<&str> {
 
 fn cancels(new: &Job, old: &Job) -> bool {
     match new {
-        Job::Forget(id, _) => key(old) == Some(id.as_str()),
+        Job::Forget(id) => key(old) == Some(id.as_str()),
         Job::ForgetOwner(owner) => match old {
             Job::ForgetOwner(other) => owner.same_owner(other),
             _ => key(old)
@@ -28,12 +28,7 @@ fn cancels(new: &Job, old: &Job) -> bool {
 fn enqueue(pending: &mut Vec<Job>, job: Job) {
     pending.retain(|old| {
         !cancels(&job, old)
-            && match (&job, old) {
-                (Job::Load(id, ..), Job::Load(key, ..)) | (Job::Save(id), Job::Save(key)) => {
-                    id != key
-                }
-                _ => true,
-            }
+            && !matches!((&job, old), (Job::Restore(id), Job::Restore(key)) if id == key)
     });
     pending.push(job);
 }
@@ -60,8 +55,8 @@ pub(super) struct Queue {
 }
 
 impl Queue {
-    pub(super) fn forget(&self, id: &str, provider: &str) {
-        if let Err(error) = self.send(Job::Forget(id.into(), provider.into())) {
+    pub(super) fn forget(&self, id: &str) {
+        if let Err(error) = self.send(Job::Forget(id.into())) {
             crate::web::startup_log(error);
         }
     }
@@ -69,14 +64,14 @@ impl Queue {
     pub(super) fn send(&self, job: Job) -> Result<(), String> {
         let mut pending = self.pending.lock().unwrap();
         if self.stopping.load(Ordering::Acquire) {
-            return Err("[wv:html-worker-stopped] HTML queue is closing".into());
+            return Err("[wv:html-worker-stopped] form state queue is closing".into());
         }
         enqueue(&mut pending, job);
         drop(pending);
         match self.wake.try_send(()) {
             Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
             Err(mpsc::TrySendError::Disconnected(())) => {
-                Err("[wv:html-worker-stopped] latest HTML retained in memory".into())
+                Err("[wv:html-worker-stopped] form state is not saved".into())
             }
         }
     }
@@ -98,13 +93,14 @@ impl Queue {
                 == Err(mpsc::RecvTimeoutError::Timeout)
             {
                 crate::web::startup_log(
-                    "[wv:html-flush-timeout] worker detached; pending HTML may not be saved".into(),
+                    "[wv:html-flush-timeout] worker detached; pending form state may not be saved"
+                        .into(),
                 );
                 return;
             }
             if thread.join().is_err() {
                 crate::web::startup_log(
-                    "[wv:html-worker-panicked] pending HTML not flushed".to_owned(),
+                    "[wv:html-worker-panicked] pending form state not flushed".to_owned(),
                 );
             }
         }
@@ -117,16 +113,13 @@ impl Drop for Queue {
     }
 }
 
-fn execute(worker: &HtmlCache, job: &Job) -> Result<(), String> {
+fn execute(worker: &Pages, job: &Job) -> Result<(), String> {
     match job {
-        Job::Load(id, stamp, tx) => worker.load(id, stamp, tx),
-        Job::Save(id) => {
-            let saved = worker.latest.lock().unwrap().get(id).cloned();
-            saved.map_or(Ok(()), |(provider, html)| {
-                worker.save_latest(id, &provider.provider, &html)
-            })
+        Job::Restore(id) => {
+            super::super::webview_state::storage::restore(&worker.root, id);
+            Ok(())
         }
-        Job::Forget(id, provider) => worker.delete_snapshot(id, provider),
+        Job::Forget(id) => worker.delete_state(id),
         Job::ForgetOwner(owner) => worker.delete_owner(owner),
         Job::FlushStates => {
             let local = super::super::webview_state::storage::flush(&worker.root);
@@ -148,7 +141,7 @@ fn execute(worker: &HtmlCache, job: &Job) -> Result<(), String> {
     }
 }
 
-pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
+pub(super) fn start_worker(worker: Arc<Pages>) -> Queue {
     let pending = Arc::new(Mutex::new(Vec::<Job>::new()));
     let work = pending.clone();
     let stopping = Arc::new(AtomicBool::new(false));
@@ -177,10 +170,8 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
                 deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
             }
             let jobs = std::mem::take(&mut *work.lock().unwrap());
-            // История меняется публикациями и заданиями: обрезка до пачки (её
-            // задания уже принесли страницы) и после неё (загрузки добавляют).
-            let worked = !jobs.is_empty();
-            if worked {
+            // Every new page of the history brings a job, so a batch bounds it.
+            if !jobs.is_empty() {
                 worker.trim();
             }
             let mut retries = Vec::new();
@@ -190,14 +181,9 @@ pub(super) fn start_worker(worker: Arc<HtmlCache>) -> Queue {
                     continue;
                 }
                 if let Err(error) = execute(&worker, &job) {
-                    crate::web::startup_log(format!("[wv:html-cache] {error}"));
-                    if !matches!(job, Job::Load(..)) {
-                        retries.push(job);
-                    }
+                    crate::web::startup_log(format!("[wv:form-state] {error}"));
+                    retries.push(job);
                 }
-            }
-            if worked {
-                worker.trim();
             }
             let mut pending = work.lock().unwrap();
             // Новый Forget отменяет и ещё не выполненный retry того же полного key.

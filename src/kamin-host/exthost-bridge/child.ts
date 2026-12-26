@@ -16,6 +16,7 @@ import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
 import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import {
   CHILD_INVOKE, CHILD_READY,
@@ -27,6 +28,7 @@ import {
 const MAX_EARLY_REJECTIONS = 512
 
 export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
+  keepCompiledCode(process.env.KAMIN_CACHE_DIR)
   const call = <T,>(method: string, ...params: unknown[]): Promise<T> => endpoint.call<T>(method, ...params)
   const requestRenderer = <T,>(method: string, ...params: unknown[]): Promise<T> =>
     call<T>(HOST_REQUEST_RENDERER, method, params)
@@ -79,6 +81,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const tStart = Date.now()
   const host = await startExtHost({
     onHostReady: markBooted, // contain extension async errors during activation
+    onStarted: flushCompiledCode,
     builtinDir: seed.builtinDir,
     userExtDir: seed.userExtDir,
     broadcast,

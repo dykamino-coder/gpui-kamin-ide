@@ -1,226 +1,139 @@
-//! Дисковая часть того же инварианта, что проверяется скрытыми панелями.
+//! Who may publish a page, and the order of the work on the forms of the views.
 use super::*;
-use serde_json::Value;
+use crate::host::webview_owner::ViewOwnerKey;
+use std::time::Duration;
 
-pub(crate) fn verify_cache_revisions() {
-    let root = crate::test_temp::dir("kamin-host-audit");
-    let cache = Arc::new(HtmlCache {
-        current: Mutex::default(),
-        latest: Mutex::default(),
-        recent: Mutex::default(),
-        root,
-    });
-    let id = "hidden/view";
-    let first = cache.begin(id, "extension/a", "first").unwrap();
-    let mut latest = first;
-    latest.revision = 1;
-    assert!(cache.accept(id, &latest, "old", || {}));
-    cache.save(id, &latest, "old").unwrap();
-    let older = latest.clone();
-    latest.revision = 2;
-    assert!(cache.accept(id, &latest, "latest", || {}));
-    cache.save(id, &latest, "latest").unwrap();
-    cache.save(id, &older, "stale completion").unwrap();
-    assert!(cache.begin(id, "extension/a", "first").is_none());
-    assert!(!cache.accept(id, &older, "stale", || panic!("stale revision")));
-    let next = cache.begin(id, "extension/a", "next").unwrap();
-    assert!(!cache.accept(id, &latest, "stale", || panic!("old generation")));
-    let (tx, rx) = smol::channel::unbounded();
-    cache.load(id, &next, &tx).unwrap();
-    assert!(
-        matches!(rx.try_recv().unwrap(), ShellEvent::Term(TermEvent::WebviewHtml(_, html)) if html.ends_with("latest"))
-    );
-    let live = Stamp {
-        revision: 1,
-        ..next.clone()
-    };
-    assert!(cache.accept(id, &live, "live", || {}));
-    cache.load(id, &next, &tx).unwrap();
-    assert!(rx.try_recv().is_err(), "late disk read overwrote live HTML");
-    let path = cache.path(id, "extension/a");
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::create_dir_all(&tmp).unwrap();
-    assert!(cache.save(id, &live, "live").is_err());
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(
-        saved["html"], "latest",
-        "write failure destroyed last readable HTML"
-    );
-    // A directory cannot be read as a snapshot. An obsolete load must not
-    // touch it when the current HTML revision is already in memory.
-    std::fs::rename(&path, path.with_extension("previous")).unwrap();
-    std::fs::create_dir(&path).unwrap();
-    cache
-        .load(id, &next, &tx)
-        .expect("obsolete load attempted disk I/O");
-    for _ in 0..10 {
-        assert!(
-            cache.begin(id, "extension/a", "next").is_none(),
-            "switch queued an unnecessary disk load"
-        );
-    }
-    let jobs = start_worker(cache.clone());
-    let (entered, waiting) = mpsc::channel();
-    let (_resume, paused) = mpsc::channel();
-    jobs.send(Job::Pause(entered, paused)).unwrap();
-    waiting
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap();
-    let (published, publication) = mpsc::channel();
-    let publishing_cache = cache.clone();
-    let publishing_id = id.to_string();
-    let publishing_tx = tx.clone();
-    let publishing_stamp = Stamp {
-        revision: 2,
-        ..live
-    };
-    std::thread::spawn(move || {
-        let accepted = publishing_cache.accept(
-            &publishing_id,
-            &publishing_stamp,
-            "visible while disk is blocked",
-            || {
-                jobs.send(Job::Save(publishing_id.clone())).unwrap();
-                publish(
-                    &publishing_tx,
-                    &publishing_id,
-                    "visible while disk is blocked".into(),
-                );
-            },
-        );
-        published.send(accepted).unwrap();
-    });
-    assert!(
-        publication
-            .recv_timeout(std::time::Duration::from_millis(100))
-            .expect("disk worker blocked UI publication")
-    );
-    assert!(
-        matches!(rx.try_recv().unwrap(), ShellEvent::Term(TermEvent::WebviewHtml(_, html)) if html.ends_with("visible while disk is blocked"))
-    );
-    let other = cache.begin(id, "extension/b", "next").unwrap();
-    cache.load(id, &other, &tx).unwrap();
-    assert!(
-        rx.try_recv().is_err(),
-        "another provider reused the snapshot"
-    );
-    assert_ne!(cache.path("a/b", "c"), cache.path("a", "b/c"));
+pub(super) fn pages(label: &str) -> Arc<Pages> {
+    Arc::new(Pages::new(crate::test_temp::dir(&format!("kamin-{label}"))))
 }
-
-#[test]
-fn host_audit_generation_change_preserves_accepted_html_before_disk_catches_up() {
-    let cache = Arc::new(HtmlCache {
-        current: Mutex::default(),
-        latest: Mutex::default(),
-        recent: Mutex::default(),
-        root: crate::test_temp::dir("kamin-host-generation"),
-    });
-    let id = "generation/view";
-    let mut a = cache.begin(id, "owner", "first").unwrap();
-    a.revision = 1;
-    assert!(cache.accept(id, &a, "A", || {}));
-    cache.save(id, &a, "A").unwrap();
-    let jobs = start_worker(cache.clone());
-    let (entered, waiting) = mpsc::channel();
+fn key(extension: &str) -> String {
+    ViewOwnerKey(
+        extension.into(),
+        format!("/{extension}"),
+        "form".into(),
+        Some("A".into()),
+    )
+    .storage()
+}
+pub(super) fn pause(jobs: &Queue) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (entered, wait) = mpsc::channel();
     let (resume, paused) = mpsc::channel();
     jobs.send(Job::Pause(entered, paused)).unwrap();
-    waiting
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap();
-    let b = Stamp { revision: 2, ..a };
-    assert!(cache.accept(id, &b, "B", || {
-        jobs.send(Job::Save(id.into())).unwrap();
-    }));
-    let next = cache.begin(id, "owner", "second").unwrap();
-    let (tx, rx) = smol::channel::unbounded();
-    cache.load(id, &next, &tx).unwrap();
-    assert!(
-        matches!(rx.try_recv().unwrap(), ShellEvent::Term(TermEvent::WebviewHtml(_, html)) if html.ends_with('B'))
-    );
-    resume.send(()).unwrap();
-    // Saving the accepted B is independent of the new provider generation.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    let path = cache.path(id, "owner");
-    loop {
-        // A failed read says what the directory held at that moment: the
-        // snapshot is written before the worker starts and only replaced by
-        // rename, so a missing file is a fact to explain, not a wait.
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-            let listing: Vec<_> = std::fs::read_dir(path.parent().unwrap())
-                .map(|dir| dir.flatten().map(|entry| entry.file_name()).collect())
-                .unwrap_or_default();
-            panic!(
-                "read {}: {error} ({:?}); directory holds {listing:?}",
-                path.display(),
-                error.kind()
-            )
-        });
-        let saved: Value = serde_json::from_str(&text).unwrap();
-        if saved["html"] == "B" {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "worker discarded accepted B after respawn"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+    (wait, resume)
+}
+fn saved_form(pages: &Pages, id: &str) -> std::path::PathBuf {
+    let path = state_path(&pages.root, id);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{}").unwrap();
+    path
+}
+
+pub(crate) fn verify_page_revisions() {
+    let pages = pages("page-revisions");
+    let id = "hidden/view";
+    let first = pages.begin(id, "extension/a", "first").unwrap();
+    let at = |revision, stamp: &Stamp| Stamp {
+        revision,
+        ..stamp.clone()
+    };
+    assert!(pages.accept(id, &at(1, &first), || {}));
+    assert!(pages.accept(id, &at(2, &first), || {}));
+    assert!(pages.begin(id, "extension/a", "first").is_none());
+    assert!(!pages.accept(id, &at(1, &first), || panic!("stale revision")));
+    let next = pages.begin(id, "extension/a", "next").unwrap();
+    assert!(!pages.accept(id, &at(3, &first), || panic!("old generation")));
+    assert!(pages.accept(id, &at(1, &next), || {}));
+    assert!(pages.begin(id, "extension/b", "next").is_some());
+    assert!(!pages.accept(id, &at(2, &next), || panic!("another provider")));
 }
 
 #[test]
-fn host_audit_cold_html_precedes_registration_and_forget_is_owner_scoped() {
-    let root = crate::test_temp::dir("kamin-host-cold");
-    let cache = HtmlCache {
-        current: Mutex::default(),
-        latest: Mutex::default(),
-        recent: Mutex::default(),
-        root: root.clone(),
-    };
+fn host_audit_forget_is_owner_scoped() {
+    let pages = pages("forget");
     let id = "cold/view";
-    let installation = root.join("extension");
-    std::fs::create_dir_all(&installation).unwrap();
-    std::fs::write(installation.join("package.json"), "{}").unwrap();
-    let provider = installation.to_str().unwrap();
-    let mut stamp = cache.begin(id, provider, "first").unwrap();
-    stamp.revision = 1;
-    assert!(cache.accept(id, &stamp, "saved document", || {}));
-    cache.save(id, &stamp, "saved document").unwrap();
-    let cold = HtmlCache {
-        current: Mutex::default(),
-        latest: Mutex::default(),
-        recent: Mutex::default(),
-        root,
-    };
-    let stamp = cold.cold(id, provider).unwrap();
-    let (tx, rx) = smol::channel::unbounded();
-    cold.load(id, &stamp, &tx).unwrap();
-    assert!(
-        matches!(rx.try_recv().unwrap(), ShellEvent::Term(TermEvent::WebviewHtml(_, html)) if html.ends_with("saved document"))
-    );
-    assert!(!cold.forget(id, "foreign/owner", || panic!("foreign owner")));
-    assert_eq!(cold.current.lock().unwrap().get(id), Some(&stamp));
-    let live = cold.begin(id, provider, "live").unwrap();
-    assert!(cold.publish_resident(id, &live, &tx));
-    assert!(
-        matches!(rx.try_recv().unwrap(), ShellEvent::Term(TermEvent::WebviewHtml(_, html)) if html.ends_with("saved document")),
-        "registration lost the disk-loaded page already shown in this session"
-    );
-    assert!(cold.cold(id, "outdated/inventory").is_none());
-    assert_eq!(cold.current.lock().unwrap().get(id), Some(&live));
+    assert!(pages.expect(id, "installed/owner"));
+    assert!(!pages.forget(id, "foreign/owner", || panic!("foreign owner")));
+    let live = pages.begin(id, "installed/owner", "live").unwrap();
+    assert!(!pages.expect(id, "outdated/inventory"));
+    assert_eq!(pages.current.lock().unwrap().get(id), Some(&live));
     let mut resolution = super::super::view_resolution::ViewResolution::default();
-    resolution.accept_html(id, "saved");
-    assert!(cold.forget(id, provider, || resolution.forget(id)));
+    resolution.accept_html(id, "page");
+    assert!(pages.forget(id, "installed/owner", || resolution.forget(id)));
     assert!(!resolution.is_requested(id));
-    assert!(
-        resolution.accept_html(id, "saved"),
-        "forgotten HTML was retained"
-    );
-    assert!(cold.current.lock().unwrap().is_empty());
-    assert!(cold.latest.lock().unwrap().is_empty());
+    assert!(resolution.accept_html(id, "page"), "a forgotten page stays");
+    assert!(pages.current.lock().unwrap().is_empty());
     assert!(super::super::webview_state::bootstrap(id).is_empty());
-    cold.load(id, &live, &tx).unwrap();
-    assert!(
-        rx.try_recv().is_err(),
-        "forgotten load published a document"
-    );
+}
+
+#[test]
+fn stored_pages_of_earlier_versions_are_removed_and_forms_stay() {
+    let pages = pages("stored-pages");
+    let data = pages.root.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let form = saved_form(&pages, "view");
+    let stored = ["webview-html/form.html", "webview-html-v4/61/snapshot.json"]
+        .map(|file| pages.root.join(file));
+    for path in &stored {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "page").unwrap();
+    }
+    let claim = data.join("webview-html-legacy-views.json");
+    std::fs::write(&claim, "{}").unwrap();
+    for _ in 0..2 {
+        drop_stored_pages(&data, &pages.root);
+    }
+    assert!(stored.iter().chain([&claim]).all(|path| !path.exists()));
+    assert!(form.is_file());
+}
+
+#[test]
+fn host_audit_failed_removal_does_not_block_another_owner() {
+    let pages = pages("independent");
+    let (x, y) = (key("X"), key("Y"));
+    // A directory in the place of the file cannot be removed as a file.
+    let blocked = state_path(&pages.root, &x);
+    std::fs::create_dir_all(&blocked).unwrap();
+    let other = saved_form(&pages, &y);
+    let jobs = start_worker(pages);
+    let (_, resume) = pause(&jobs);
+    jobs.forget(&x);
+    jobs.forget(&y);
+    let (done, finish) = pause(&jobs);
+    resume.send(()).unwrap();
+    done.recv_timeout(Duration::from_secs(3)).unwrap();
+    let removed = !other.exists();
+    std::fs::remove_dir(blocked).unwrap();
+    finish.send(()).unwrap();
+    jobs.shutdown();
+    assert!(removed, "a failure of X held the independent Y");
+}
+
+#[test]
+fn host_audit_uninstall_same_id_keeps_the_form_of_another_owner() {
+    let pages = pages("owner-barrier");
+    let (x, y) = (saved_form(&pages, &key("X")), saved_form(&pages, &key("Y")));
+    let jobs = start_worker(pages);
+    jobs.send(Job::ForgetOwner(ViewOwnerKey::parse(&key("Y")).unwrap()))
+        .unwrap();
+    jobs.shutdown();
+    assert!(x.is_file());
+    assert!(!y.exists(), "uninstall left the form of its own view");
+}
+
+#[test]
+fn host_audit_shutdown_retries_a_failed_removal() {
+    let pages = pages("shutdown-retry");
+    let path = state_path(&pages.root, "flush");
+    std::fs::create_dir_all(&path).unwrap();
+    let jobs = start_worker(pages);
+    jobs.forget("flush");
+    let blocked = path.clone();
+    let repair = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(450));
+        std::fs::remove_dir(&blocked).unwrap();
+        std::fs::write(&blocked, "{}").unwrap();
+    });
+    jobs.shutdown();
+    repair.join().unwrap();
+    assert!(!path.exists(), "shutdown gave up on the removal");
 }

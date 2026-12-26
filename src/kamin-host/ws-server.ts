@@ -5,11 +5,14 @@
 // receives {port, token} from the sidecar-ready stdio event, so nothing is
 // discoverable from outside the machine.
 import { randomBytes } from "node:crypto"
-import { createServer, type Server } from "node:http"
+import type { Server } from "node:http"
 import type { WebSocket } from "ws"
 import type { MessagePortLike } from "./port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "./protocol.js"
 import { RpcEndpoint } from "./rpc.js"
+
+// An `import` of this module reads each of its fields, and `http.WebSocket` loads all of undici.
+const { createServer } = process.getBuiltinModule("node:http")
 
 export type MethodTable = ReadonlyMap<string, (...params: unknown[]) => unknown>
 
