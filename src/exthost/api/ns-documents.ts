@@ -6,6 +6,7 @@ import { URI } from "vscode-uri"
 import type { HostDocument } from "../host-services.js"
 import { Range } from "./classes-core.js"
 import type { NsHooks } from "./ns-builders.js"
+import { mirroredPath, saveOwned } from "./owner-requests.js"
 import { EventEmitter } from "./shared.js"
 import { TextDocument } from "./text-document.js"
 
@@ -26,27 +27,19 @@ export function buildDocuments(h: NsHooks) {
   const docHost = h.workspaceHost.documents
   const fsHost = h.workspaceHost.fs
   let untitledSeq = 0
-  // One TextDocument identity per uri — extensions compare documents by ===.
-  const cache = new Map<string, TextDocument>()
-  // Persist a document's CURRENT mirror content to disk (backs TextDocument.save
-  // + workspace.saveAll). The mirror is fed by the renderer's Monaco doc-sync, so
-  // this writes exactly what the extension sees via getText(). Fires onDidSave
-  // like a real save (the renderer's own Ctrl+S path fires it via docHost). Note:
-  // this does NOT clear the editor's dirty dot (a renderer-routed save would) —
-  // the bytes on disk are correct, which is what matters for the no-op fix.
-  const saveDoc = async (uri: string): Promise<boolean> => {
-    const cur = docHost.get(uri)
-    if (!cur) return false
-    try {
-      await fsHost.writeFile(URI.file(uri).fsPath, new TextEncoder().encode(cur.content))
-      onSave.fire(docFor(uri))
-      return true
-    } catch { return false }
-  }
+  // Keep identity through edits, but retire handles on close or owner switch.
+  const cache = new Map<string, { owner: string | undefined; doc: TextDocument }>()
   const docFor = (uri: string): TextDocument => {
-    let d = cache.get(uri)
-    if (!d) { d = new TextDocument(URI.file(uri), () => docHost.get(uri), () => saveDoc(uri)); cache.set(uri, d) }
-    return d
+    const owner = docHost.get(uri)?.owner
+    const prior = cache.get(uri)
+    if (prior && prior.owner === owner) return prior.doc
+    const read = (): HostDocument | undefined => {
+      const current = docHost.get(uri)
+      return cache.get(uri)?.doc === doc && current?.owner === owner ? current : undefined
+    }
+    const doc = new TextDocument(URI.file(uri), read, () => saveOwned(docHost, read()))
+    cache.set(uri, { owner, doc })
+    return doc
   }
 
   const onOpen = new EventEmitter<TextDocument>()
@@ -67,7 +60,7 @@ export function buildDocuments(h: NsHooks) {
       reason: undefined,
     })
   })
-  docHost.onDidClose((d) => { const doc = docFor(d.uri); cache.delete(d.uri); onClose.fire(doc) })
+  docHost.onDidClose((d) => { const doc = cache.get(d.uri)?.doc ?? docFor(d.uri); cache.delete(d.uri); onClose.fire(doc) })
 
   // `_options` (e.g. { encoding }) is accepted for d.ts arity; encoding
   // negotiation isn't wired yet (always UTF-8).
@@ -79,7 +72,7 @@ export function buildDocuments(h: NsHooks) {
         const snap: HostDocument = { uri: uri.toString(), languageId: "plaintext", version: 1, content: "" }
         return new TextDocument(uri, () => snap)
       }
-      const path = uri.fsPath
+      const path = mirroredPath(docHost, uri.fsPath)
       if (docHost.get(path)) return docFor(path)
       // Not open in an editor — load from disk and register it in the mirror
       // so it appears in textDocuments and gets change/close events.

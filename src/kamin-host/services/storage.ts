@@ -17,7 +17,7 @@
 // fallback plaintext (sealed before this landed, or DPAPI unavailable).
 import { createHash } from "node:crypto"
 import { mkdirSync } from "node:fs"
-import { join } from "node:path"
+import { isAbsolute, join, relative, sep } from "node:path"
 import { JsonStore } from "../json-store.js"
 import { isDefaultDataDir } from "./default-profile.js"
 import * as viewStates from "./webview-state-store.js"
@@ -166,4 +166,13 @@ export function logDir(extId: string): string {
 export function storageDir(extId: string): string | null {
   const fk = folderKey()
   return fk ? ensureDir(join(dataRoot, "workspaceStorage", fk, safeId(extId))) : null
+}
+
+// A retained URI can outlive its workspace. Never mutate another folder's
+// workspaceStorage through the extension filesystem bridge.
+export function checkStoragePath(path: string): void {
+  if (!dataRoot) return
+  const rel = relative(join(dataRoot, "workspaceStorage"), path)
+  if (isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) return
+  if (rel.split(sep)[0] !== folderKey()) throw new Error("Workspace changed. Read storageUri again before writing.")
 }

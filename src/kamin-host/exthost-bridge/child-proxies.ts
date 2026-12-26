@@ -32,18 +32,23 @@ export interface ChildDeps {
 
 export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
   const { call, requestRenderer } = deps
+  const mutate = async (action: string, path: string, ...args: unknown[]) => {
+    if (action !== "copy") storage.checkStoragePath(path)
+    if (action === "rename" || action === "copy") storage.checkStoragePath(args[0] as string)
+    await call(HOST_FS, action, path, ...args)
+  }
   return {
     getFolderPath: () => getWorkspaceFolder().path,
     onDidChangeFolder: (fn) => onWorkspaceChange(fn),
     fs: {
       stat: (p) => call(HOST_FS, "stat", p),
       readFile: (p) => call(HOST_FS, "readFile", p),
-      writeFile: (p, data) => call(HOST_FS, "writeFile", p, data),
+      writeFile: (p, data) => mutate("writeFile", p, data),
       readDirectory: (p) => call(HOST_FS, "readDirectory", p),
-      createDirectory: (p) => call(HOST_FS, "createDirectory", p),
-      delete: (p, recursive, useTrash) => call(HOST_FS, "delete", p, recursive, useTrash),
-      rename: (src, dst, overwrite) => call(HOST_FS, "rename", src, dst, overwrite),
-      copy: (src, dst, overwrite) => call(HOST_FS, "copy", src, dst, overwrite),
+      createDirectory: (p) => mutate("createDirectory", p),
+      delete: (p, recursive, useTrash) => mutate("delete", p, recursive, useTrash),
+      rename: (src, dst, overwrite) => mutate("rename", src, dst, overwrite),
+      copy: (src, dst, overwrite) => mutate("copy", src, dst, overwrite),
     },
     listFiles: () => call(HOST_LIST_FILES),
     watchFiles: (fn) => deps.watchFiles(fn),
@@ -55,6 +60,7 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       onDidChange: (fn) => config.onConfigChange(fn),
     },
     documents: {
+      requestEditor: (method, payload) => requestRenderer(method, payload),
       list: () => documents.listDocs(),
       get: (uri) => documents.getDoc(uri),
       open: (doc) => { documents.openFromDisk(doc) },

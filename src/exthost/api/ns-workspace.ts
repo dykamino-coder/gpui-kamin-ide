@@ -10,6 +10,7 @@ import { FileType } from "./enums.js"
 import type { NsHooks } from "./ns-builders.js"
 import { buildConfiguration } from "./ns-config.js"
 import type { DocumentsApi } from "./ns-documents.js"
+import { applyOwned, editorFailure, requestEditor } from "./owner-requests.js"
 import { Disposable, EventEmitter, noopEvent } from "./shared.js"
 
 /** Map the host's string file type to VS Code's `FileType` value (number;
@@ -137,12 +138,9 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
       }
       return out
     },
-    saveAll: () => Promise.resolve(true),
-    // vscode.workspace.applyEdit(WorkspaceEdit) — really apply each bucket's text
-    // edits (was a silent `true` no-op that dropped every refactor/quick-fix).
-    // File create/delete/rename run first, then per-uri text edits go through the
-    // renderer's Monaco (opening the model if needed — applyEdits no-ops on an
-    // unopened doc). Resolves false if any sub-edit failed, like vscode.
+    saveAll: (includeUntitled = false) =>
+      requestEditor(h.workspaceHost.documents, "kamin:editor:saveAll", { includeUntitled }),
+    // There is no shared transaction between editor and filesystem operations.
     applyEdit: async (edit: unknown) => {
       const we = edit as {
         entries?: () => [unknown, { range: unknown; newText: string }[]][]
@@ -150,14 +148,11 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
         fileOps?: WorkspaceFileOp[]
       }
       if (!we || typeof we.entries !== "function") return false
-      const ed = h.workspaceHost.editors
+      try {
+        const entries = we.entries()
+        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries)
+      } catch (err) { return editorFailure("WorkspaceEdit preflight", err) }
       const fsp = (u: unknown): string => (u instanceof URI ? u.fsPath : URI.parse(String(u)).fsPath)
-      const toRange = (r: unknown) => {
-        const g = r as { start?: { line: number; character: number }; end?: { line: number; character: number }; line?: number; character?: number }
-        const s = g?.start ?? g
-        const e = g?.end ?? s
-        return { startLine: s?.line ?? 0, startChar: s?.character ?? 0, endLine: e?.line ?? 0, endChar: e?.character ?? 0 }
-      }
       let ok = true
       // Опции vscode-семантики (раньше терялись: create обнулял существующий
       // файл, delete был всегда recursive, rename никогда не overwrite).
@@ -193,12 +188,6 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
             await h.workspaceHost.fs.rename(fsp(op.from), to, opts.overwrite ?? false)
           }
         } catch { ok = false }
-      }
-      for (const [uri, edits] of we.entries()) {
-        const p = fsp(uri)
-        await ed.showDocument(p).catch(() => { /* best-effort open */ })
-        const ops = (edits ?? []).map((e) => ({ range: toRange(e.range), text: e.newText }))
-        if (ops.length > 0 && !(await ed.applyEdits(p, ops))) ok = false
       }
       return ok
     },
