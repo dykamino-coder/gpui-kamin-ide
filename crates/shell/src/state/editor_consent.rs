@@ -84,7 +84,7 @@ impl RootView {
             prompt: None,
             placeholder: None,
             validate: None,
-            action: ModalAction::RecoverOwner(id.clone()),
+            action: ModalAction::RecoverOwner(id),
         }));
     }
     pub(super) fn ask_discard_orphan(&self, id: String) {
@@ -160,5 +160,26 @@ impl RootView {
             self.offer_orphan();
         }
         cx.notify();
+    }
+
+    pub(super) fn offer_recovery(&self, editors: Vec<(gpui::EntityId, u64)>) {
+        if editors.is_empty() || self.modal.is_some() {
+            return;
+        }
+        let count = editors.len();
+        let body = format!(
+            "Opened {count} recovered file(s) for review. The files on disk are unchanged."
+        );
+        let _ = self.tx.try_send(ShellEvent::OpenModal(Modal {
+            title: "Recovered unsaved edits".into(),
+            body: body.into(),
+            confirm_label: "Discard recovered edits".into(),
+            cancel_label: Some("Keep editing".into()),
+            danger: true,
+            prompt: None,
+            placeholder: None,
+            validate: None,
+            action: ModalAction::DiscardEditorTabs(editors.into()),
+        }));
     }
 }

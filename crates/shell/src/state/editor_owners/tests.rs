@@ -15,12 +15,12 @@ fn reversed_replies_stay_in_owner_order() {
         });
     }
     owners.complete(2, Ok(Document::default()));
-    assert!(owners.take("a").is_none());
+    assert_eq!(owners.take("a").unwrap().target, Some((2, 1)));
     owners.complete(1, Err("fixture".into()));
     assert_eq!(owners.take("b").unwrap().ticket, 1);
     owners.complete(0, Ok(Document::default()));
     assert_eq!(owners.take("a").unwrap().ticket, 0);
-    assert_eq!(owners.take("a").unwrap().target, Some((2, 1)));
+    assert!(owners.take("a").is_none());
 }
 
 #[gpui::test]
@@ -81,4 +81,15 @@ fn import_legacy_paths_only_into_first_owner(cx: &mut gpui::TestAppContext) {
         assert!(pending[0].entry.path.ends_with("first"));
         assert!(pending[1].select);
     });
+}
+
+#[test]
+fn review_checkpoint_delay_tracks_cost() {
+    use std::time::Duration;
+    for (cost, expected) in [(0, 250), (25, 250), (100, 1000), (600, 5000)] {
+        assert_eq!(
+            checkpoint_delay(Duration::from_millis(cost)),
+            Duration::from_millis(expected)
+        );
+    }
 }

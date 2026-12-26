@@ -4,10 +4,7 @@ use super::{
     editor_tab::EditorTab,
     model::RootView,
 };
-use crate::{
-    editor_file::Document,
-    host_link::{self, ShellEvent},
-};
+use crate::{editor_file::Document, host_link};
 use gpui::Context;
 use kamin_model::LayoutSnapshot;
 use std::{
@@ -41,6 +38,18 @@ pub(super) struct Owners {
     pub launching: bool,
 }
 
+fn checkpoint_delay(last: std::time::Duration) -> std::time::Duration {
+    use std::time::Duration;
+    last.saturating_mul(10)
+        .clamp(Duration::from_millis(250), Duration::from_secs(5))
+}
+impl Open {
+    pub fn index(&self, tabs: &[EditorTab]) -> usize {
+        tabs.iter()
+            .position(|t| t.ticket > self.ticket)
+            .unwrap_or(tabs.len())
+    }
+}
 impl Owners {
     pub fn complete(&mut self, id: u64, result: Result<Document, String>) {
         if let Some(req) = self.pending.iter_mut().find(|r| r.ticket == id) {
@@ -48,8 +57,12 @@ impl Owners {
         }
     }
     pub fn take(&mut self, owner: &str) -> Option<Open> {
-        let i = self.pending.iter().position(|r| r.owner == owner)?;
-        self.pending[i].reply.as_ref()?;
+        let (i, _) = self
+            .pending
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.owner == owner && r.reply.is_some())
+            .min_by_key(|(_, r)| !r.select)?;
         Some(self.pending.remove(i))
     }
     fn capture(&mut self, id: &str, tabs: &[EditorTab], index: usize, cx: &gpui::App) {
@@ -67,12 +80,12 @@ impl Owners {
                 })
                 .collect(),
         };
-        for req in self.pending.iter().filter(|r| r.owner == id) {
+        for req in self.pending.iter().rev().filter(|r| r.owner == id) {
             if req.select {
                 sheet.active = Some(req.entry.path.clone());
             }
             if !sheet.tabs.iter().any(|t| t.path == req.entry.path) {
-                sheet.tabs.push(req.entry.clone());
+                sheet.tabs.insert(req.index(tabs), req.entry.clone());
             }
         }
         self.journal.books.insert(id.into(), Arc::new(sheet));
@@ -99,8 +112,9 @@ impl RootView {
             return;
         }
         self.ed.owners.timer = true;
+        let delay = checkpoint_delay(self.ed.owners.journal.last_write());
         cx.spawn(async move |this, cx| {
-            smol::Timer::after(std::time::Duration::from_millis(250)).await;
+            smol::Timer::after(delay).await;
             let _ = this.update(cx, |this, cx| {
                 this.ed.owners.timer = false;
                 if this.ed.owners.dirty_since_checkpoint {
@@ -205,27 +219,6 @@ impl RootView {
             let select = Some(&entry.path) == active.as_ref();
             self.enqueue_open(id.into(), entry, None, true, select);
         }
-    }
-    pub(super) fn offer_recovery(&self, editors: Vec<(gpui::EntityId, u64)>) {
-        use crate::ui::modal::{Modal, ModalAction};
-        if editors.is_empty() || self.modal.is_some() {
-            return;
-        }
-        let count = editors.len();
-        let body = format!(
-            "Opened {count} recovered file(s) for review. The files on disk are unchanged."
-        );
-        let _ = self.tx.try_send(ShellEvent::OpenModal(Modal {
-            title: "Recovered unsaved edits".into(),
-            body: body.into(),
-            confirm_label: "Discard recovered edits".into(),
-            cancel_label: Some("Keep editing".into()),
-            danger: true,
-            prompt: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::DiscardEditorTabs(editors.into()),
-        }));
     }
 }
 

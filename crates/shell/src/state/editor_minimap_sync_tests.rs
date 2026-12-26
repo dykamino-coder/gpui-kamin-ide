@@ -18,6 +18,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
     });
     EditorTab {
         path: path.into(),
+        ticket: 0,
         input,
         minimap,
         minimap_stale: false,
@@ -100,42 +101,6 @@ fn editor_close_tracks_exact_buffers_across_reorder_and_new_edits(cx: &mut TestA
 }
 
 #[gpui::test]
-fn session_batch_opens_survive_a_single_frame(cx: &mut TestAppContext) {
-    use crate::{events::EdEvent, host_link::ShellEvent, state::model::RootView};
-    let cx = window(cx);
-    let (tx, rx) = smol::channel::unbounded();
-    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
-    let dir = crate::test_temp::dir("session-batch");
-    std::fs::create_dir_all(&dir).unwrap();
-    let paths = ["a.rs", "b.rs"].map(|name| {
-        let path = dir.join(name);
-        std::fs::write(&path, name).unwrap();
-        path.to_string_lossy().into_owned()
-    });
-    cx.update(|window, cx| {
-        root.update(cx, |root, cx| {
-            root.ed.editor_tabs_session = Some("A".into());
-            for path in &paths {
-                root.apply(ShellEvent::Ed(EdEvent::OpenFile(path.clone())), cx);
-            }
-            let mut replies = Vec::new();
-            while replies.len() < 2 {
-                let event = rx.recv_blocking().unwrap();
-                if matches!(event, ShellEvent::Ed(EdEvent::FileOpened(..))) {
-                    replies.push(event);
-                }
-            }
-            for event in replies {
-                root.apply(event, cx);
-            }
-            root.frame_editor_open(window, cx);
-            assert_eq!(root.ed.editor_tabs.len(), 2);
-            assert_eq!(root.ed.editor_tabs[0].path, paths[0]);
-        })
-    });
-}
-
-#[gpui::test]
 fn session_batch_opens_follow_host_fallback(cx: &mut TestAppContext) {
     use crate::{host_link::ShellEvent, state::model::RootView};
     use serde_json::json;
@@ -208,3 +173,6 @@ fn session_batch_opens_stashed_drafts_block_removal_and_update(cx: &mut TestAppC
         })
     });
 }
+
+#[path = "editor_batch_tests.rs"]
+mod batches;

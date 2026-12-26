@@ -61,8 +61,10 @@ impl RootView {
             return;
         };
         let mut recovered = vec![];
-        while let Some(mut request) = self.ed.owners.take(&owner) {
-            self.ed.owners.changed = true;
+        if let Some(mut request) = self.ed.owners.take(&owner) {
+            cx.notify();
+            let ticket = request.ticket;
+            self.ed.owners.changed |= !request.restore;
             let path = request.entry.path;
             if let Some((line, column)) = request.target {
                 self.ed.pending_goto.push((path.clone(), line, column));
@@ -72,8 +74,10 @@ impl RootView {
                     self.ed.editor_active = index;
                     self.ed.tabs_reveal_active = true;
                 }
-                cx.notify();
-                continue;
+                if self.ed.owners.changed {
+                    self.checkpoint(cx);
+                }
+                return;
             }
             let dirty = request.entry.draft.is_some();
             let crate::editor_file::Document { text, base } = match request.reply.take().unwrap() {
@@ -135,11 +139,12 @@ impl RootView {
                     }
                 }
             });
-            if !request.restore {
+            if !request.restore && request.select {
                 window.focus(&input.read(cx).focus_handle(cx), cx);
             }
             // LRU-лимит: 13-й таб вытесняет самый давний ЧИСТЫЙ (dirty не трогаем)
             if !request.restore
+                && request.select
                 && self.ed.editor_tabs.len() >= MAX_EDITOR_TABS
                 && let Some(evict) = self
                     .ed
@@ -156,28 +161,37 @@ impl RootView {
                     self.ed.editor_active -= 1;
                 }
             }
-            self.ed.editor_tabs.push(EditorTab {
-                path,
-                input,
-                minimap,
-                minimap_stale: false,
-                dirty,
-                base,
-                edit_revision: 0,
-                eol,
-                last_used: std::time::Instant::now(),
-                pinned: request.entry.pinned,
-                _sub: sub,
-            });
+            let tabs = &mut self.ed.editor_tabs;
+            let index = tabs
+                .iter()
+                .position(|tab| tab.ticket > ticket)
+                .unwrap_or(tabs.len());
+            if !tabs.is_empty() && index <= self.ed.editor_active {
+                self.ed.editor_active += 1;
+            }
+            tabs.insert(
+                index,
+                EditorTab {
+                    ticket,
+                    path,
+                    input,
+                    minimap,
+                    minimap_stale: false,
+                    dirty,
+                    base,
+                    edit_revision: 0,
+                    eol,
+                    last_used: std::time::Instant::now(),
+                    pinned: request.entry.pinned,
+                    _sub: sub,
+                },
+            );
             if dirty {
-                recovered.push(self.ed.editor_tabs.last().unwrap().revision());
+                recovered.push(tabs[index].revision());
             }
             if request.select {
-                self.ed.editor_active = self.ed.editor_tabs.len() - 1;
+                self.ed.editor_active = index;
                 self.ed.tabs_reveal_active = true;
-            }
-            if !self.ed.pending_goto.is_empty() {
-                cx.notify();
             }
         }
         if self.ed.owners.changed {

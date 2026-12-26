@@ -10,6 +10,14 @@ use std::{
 };
 
 mod private_file;
+mod startup;
+mod storage;
+mod writer;
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, Instant},
+};
+use storage::{acquire, read};
 const LIMIT: usize = 32 * 1024 * 1024;
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub(super) struct Entry {
@@ -47,35 +55,7 @@ pub(super) struct Journal {
     pub legacy: Vec<String>,
     writer: Option<mpsc::Sender<Command>>,
     failed: bool,
-}
-
-fn acquire(path: &Path) -> io::Result<fs::File> {
-    fs::create_dir_all(path.parent().unwrap())?;
-    let lock = fs::File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .read(true)
-        .open(path.with_extension("lock"))?;
-    lock.try_lock()?;
-    match fs::remove_file(path.with_extension("staging")) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    Ok(lock)
-}
-fn read(path: &Path) -> io::Result<Option<Books>> {
-    let file = match fs::File::open(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        result => result?,
-    };
-    if file.metadata()?.len() > LIMIT as u64 {
-        return Err(io::Error::other("Recovery journal exceeds 32 MiB"));
-    }
-    let entries: HashMap<String, Sheet> = serde_json::from_reader(io::BufReader::new(file))?;
-    Ok(Some(
-        entries.into_iter().map(|(k, v)| (k, Arc::new(v))).collect(),
-    ))
+    elapsed: Arc<AtomicU64>,
 }
 
 fn publish(path: &Path, books: &Books, limit: usize) -> io::Result<usize> {
@@ -105,7 +85,7 @@ fn publish(path: &Path, books: &Books, limit: usize) -> io::Result<usize> {
 // When a new draft is too large, still remove saved or discarded versions
 // from the last good image. Never shorten a surviving draft to make room.
 fn retire(path: &Path, current: &Books) -> io::Result<()> {
-    let Some(mut saved) = read(path)? else {
+    let Some(mut saved) = storage::decode(path)? else {
         return Ok(());
     };
     for (id, s) in &mut saved {
@@ -136,7 +116,14 @@ fn warn(tx: &smol::channel::Sender<ShellEvent>, e: io::Error) {
     let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
         id: "editor-recovery".into(),
         severity: "error".into(),
-        title: Some("Editor recovery unavailable".into()),
+        title: Some(
+            if e.kind() == io::ErrorKind::InvalidData {
+                "Editor recovery restarted"
+            } else {
+                "Editor recovery unavailable"
+            }
+            .into(),
+        ),
         message: e.to_string(),
         actions: vec![],
         duration_ms: None,
@@ -145,87 +132,15 @@ fn warn(tx: &smol::channel::Sender<ShellEvent>, e: io::Error) {
 }
 
 impl Journal {
-    pub fn start(tx: smol::channel::Sender<ShellEvent>) -> Self {
-        let path = crate::host_link::data_dirs().0.join("editors-v1.json");
-        let mut result = Self::default();
-        let lock = match acquire(&path) {
-            Ok(lock) => lock,
-            Err(e) => {
-                warn(&tx, e);
-                result.failed = true;
-                return result;
-            }
-        };
-        match read(&path) {
-            Ok(Some(books)) => result.books = books,
-            Ok(None) => result.legacy = crate::layout_store::load_string_list("openFiles"),
-            Err(e) => {
-                warn(&tx, e);
-                result.failed = true;
-                return result;
-            }
-        }
-        let mut migrated = !result.legacy.is_empty();
-        let (writer, rx) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _lock = lock;
-            let mut pending = None;
-            let mut near = false;
-            let mut warned = false;
-            while let Ok(command) = rx.recv() {
-                let mut flush = Vec::new();
-                for item in std::iter::once(command).chain(rx.try_iter()) {
-                    match item {
-                        Command::Write(snapshot) => pending = Some(snapshot),
-                        Command::Flush(reply) => flush.push(reply),
-                    }
-                }
-                if let Some(books) = &pending {
-                    match publish(&path, books, LIMIT) {
-                        Ok(size) => {
-                            pending = None;
-                            warned = false;
-                            if migrated {
-                                crate::layout_store::save_patch(
-                                    serde_json::json!({"openFiles":[]}),
-                                );
-                                migrated = false;
-                            }
-                            let high = size >= LIMIT * 3 / 4;
-                            if high && !near {
-                                let message = "Recovery data is nearing 32 MiB. Save files or discard unwanted drafts to make space.";
-                                let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                                    id: "journal-near-limit".into(),
-                                    severity: "warning".into(),
-                                    title: None,
-                                    message: message.into(),
-                                    actions: vec![],
-                                    duration_ms: None,
-                                    sticky: true,
-                                }));
-                            }
-                            near = high;
-                        }
-                        Err(e) => {
-                            if !warned {
-                                warn(&tx, e);
-                                warned = true;
-                            }
-                            if let Err(e) = retire(&path, books) {
-                                warn(&tx, e);
-                            }
-                        }
-                    }
-                }
-                for reply in flush {
-                    let _ = reply.try_send(pending.is_none());
-                }
-            }
-        });
-        result.writer = Some(writer);
-        result
+    #[cfg(test)]
+    pub(super) fn fixture(path: std::path::PathBuf) -> Self {
+        let (tx, _) = smol::channel::unbounded();
+        let lock = acquire(&path);
+        Self::connect(tx, path, lock)
     }
-
+    pub fn last_write(&self) -> Duration {
+        Duration::from_nanos(self.elapsed.load(Ordering::Relaxed))
+    }
     pub fn write(&self) {
         if !self.legacy.is_empty() {
             return;
@@ -240,10 +155,24 @@ impl Journal {
         if let Some(writer) = &self.writer {
             let _ = writer.send(Command::Flush(tx));
         } else {
-            let _ = tx.try_send(!self.failed);
+            let _ = tx.try_send(!self.failed || clean_exit(&self.books));
         }
         rx
     }
+}
+
+fn clean_exit(books: &Books) -> bool {
+    if books
+        .values()
+        .flat_map(|book| &book.tabs)
+        .any(|e| e.draft.is_some())
+    {
+        return false;
+    }
+    crate::web::startup_log(
+        "[quit] Editor recovery unavailable, no unsaved text to flush".to_owned(),
+    );
+    true
 }
 
 #[cfg(test)]
