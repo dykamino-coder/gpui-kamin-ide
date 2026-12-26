@@ -45,6 +45,13 @@ fn subtree_is_serialised_back_to_markup() {
 #[test]
 fn size_comes_from_attributes_then_viewbox() {
     let nodes = parse(r#"<svg width="40" height="20"></svg>"#, "");
+    let doc = crate::document::state::DocState::new(Default::default());
+    let size_of = |e| {
+        crate::layout::replaced::natural::default_size(
+            crate::dom::resource_facts::SvgFacts::intrinsic(e, doc.values()),
+            (300., 150.),
+        )
+    };
     assert_eq!(size_of(find_svg(&nodes).unwrap()), (40.0, 20.0));
 
     // `viewBox` даёт СООТНОШЕНИЕ, а не собственный размер: без своих

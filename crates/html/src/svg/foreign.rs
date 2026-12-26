@@ -15,12 +15,15 @@ pub(super) fn contains(e: &Element) -> bool {
             .any(|node| matches!(node, Node::Element(child) if contains(child)))
 }
 
-pub(super) fn element(input: super::SvgContent<'_>, opts: &RenderOpts) -> Option<AnyElement> {
+pub(super) fn element(
+    input: super::SvgContent<'_>,
+    opts: &RenderOpts,
+    (w, h): (f32, f32),
+) -> Option<AnyElement> {
     let e = input.element;
     let root_paint = input.root_paint;
     let frame = opts.cx.frame();
     let values = frame.values.keep();
-    let (w, h) = crate::layout::replaced::svg_size::size_of(e);
     if w <= 0.0 || h <= 0.0 {
         return None;
     }

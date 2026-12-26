@@ -23,7 +23,6 @@ use filters::untaint_filters;
 
 use super::clip::synth_clip;
 use crate::dom::resource_facts::view_box_ratio;
-use crate::resources::svg_document::size::size_of;
 /// Viewport and clip content model of this serialization traversal.
 #[derive(Clone, Copy)]
 pub(super) struct SerializeCx {
@@ -111,7 +110,7 @@ pub(super) fn write_with(
     // `<clipPath>` — без синтеза своей обрезки.
     let mut child_cx = cx;
     if e.tag.eq_ignore_ascii_case("svg") {
-        let vb = view_box_ratio(e).unwrap_or_else(|| size_of(e));
+        let vb = view_box_ratio(e).unwrap_or_else(|| sizing::nested_viewport(e, cx.view_box));
         child_cx.view_box = vb;
     }
     if e.tag.eq_ignore_ascii_case("clippath") {

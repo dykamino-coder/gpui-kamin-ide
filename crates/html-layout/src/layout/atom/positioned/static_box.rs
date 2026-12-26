@@ -34,7 +34,8 @@ pub(in crate::layout::atom) fn static_position_atom(
     // `abs-pos-vlr-border-001`). Позиция снимается копией — та же
     // причина, что и у merged ниже.
     let replaced: Option<AnyElement> = match e.tag.as_str() {
-        "img" | "svg" => {
+        "svg" => Some(svg_replaced(e, &merged, opts)),
+        "img" => {
             let mut copy = e.clone();
             copy.style.used_mut().reset_positioned.position = None;
             // `image-orientation` НАСЛЕДУЕТСЯ (css-images-3 §5.4), а
@@ -42,17 +43,7 @@ pub(in crate::layout::atom) fn static_position_atom(
             // строки `image-orientation: none`, заданный на `body`, до
             // картинки не доезжает и EXIF-разворот применяется всё равно.
             copy.style.used_mut().inh.ui.image_orient_none = merged.inh.ui.image_orient_none;
-            Some(match copy.tag.as_str() {
-                // CSS-коробка `<svg>` (рамка, отбивка) — `svg_replaced`;
-                // позиция снята и со слитого стиля, как с копии выше.
-                "svg" => {
-                    let mut unpositioned = merged.clone();
-                    unpositioned.reset_positioned.position = None;
-                    svg_replaced(&copy, &copy, &unpositioned, opts)
-                        .unwrap_or_else(|| opts.cx.contracts.build.replaced(&copy, None, &opts.cx))
-                }
-                _ => opts.cx.contracts.build.replaced(&copy, None, &opts.cx),
-            })
+            Some(opts.cx.contracts.build.replaced(&copy, None, &opts.cx))
         }
         _ => None,
     };

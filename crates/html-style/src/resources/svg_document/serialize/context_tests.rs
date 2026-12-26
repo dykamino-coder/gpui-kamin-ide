@@ -64,10 +64,10 @@ fn used_viewport_preserves_the_natural_size_and_expands_viewbox_from_css_size() 
         "svg",
     )
     .expect("svg");
-    let natural = super::size_of(&root);
+    let natural = crate::dom::resource_facts::SvgFacts::of(&root);
     let out = super::serialize_viewport(&root, (90.0, 45.0), 100.0, 50.0, 0.0, 0.0, doc.values());
     assert!(out.contains(r#"viewBox="0 0 180 90""#), "{out}");
-    assert_eq!(super::size_of(&root), natural);
+    assert_eq!(crate::dom::resource_facts::SvgFacts::of(&root), natural);
 }
 
 #[test]
@@ -81,7 +81,8 @@ fn used_viewport_supplies_the_child_percentage_reference_without_a_viewbox() {
     translate_rects(&mut root);
     let out = super::serialize_viewport(&root, (90.0, 45.0), 90.0, 45.0, 0.0, 0.0, doc.values());
     assert!(out.contains("translate(45 22.5)"), "{out}");
-    assert_eq!(super::size_of(&root), (162.0, 81.0));
+    let facts = crate::dom::resource_facts::SvgFacts::of(&root);
+    assert_eq!(facts.width.zip(facts.height), Some((162., 81.)));
 }
 
 #[test]

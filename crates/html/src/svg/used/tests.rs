@@ -1,6 +1,20 @@
 //! Used SVG sizes follow CSS dimensions and their containing block.
 
 use super::*;
+use crate::layout::replaced::leaf::replaced;
+use crate::style::computed::BoxStyle;
+
+fn measured(e: &Element, doc: &crate::document::state::DocState) -> AnyElement {
+    let mut style = BoxStyle::shared(e.style.used());
+    style.cb_height_def = true;
+    let holder = crate::paint::apply::apply(gpui::div(), &style, doc.values());
+    replaced(
+        holder,
+        &style,
+        crate::dom::resource_facts::SvgFacts::intrinsic(e, doc.values()),
+    )
+}
+
 use crate::document::parsed::parse;
 use crate::style::values::value::Len;
 
@@ -9,20 +23,20 @@ fn svg() -> Element {
         r#"<svg width="162" height="81" viewBox="0 0 162 81"></svg>"#,
         "",
     );
-    fn find_svg(nodes: &[crate::dom::Node]) -> Option<&Element> {
-        for node in nodes {
-            if let crate::dom::Node::Element(e) = node {
-                if e.tag == "svg" {
-                    return Some(e);
-                }
-                if let Some(svg) = find_svg(&e.children) {
-                    return Some(svg);
-                }
+    find_svg(&nodes).expect("parsed SVG").clone()
+}
+fn find_svg(nodes: &[crate::dom::Node]) -> Option<&Element> {
+    for node in nodes {
+        if let crate::dom::Node::Element(e) = node {
+            if e.tag == "svg" {
+                return Some(e);
+            }
+            if let Some(svg) = find_svg(&e.children) {
+                return Some(svg);
             }
         }
-        None
     }
-    find_svg(&nodes).expect("parsed SVG").clone()
+    None
 }
 
 #[gpui::test]
@@ -43,7 +57,7 @@ fn percentage_viewport_uses_css_box_and_auto_ratio(cx: &mut gpui::TestAppContext
                 let mut e = svg();
                 e.style.used_mut().reset_box_layout.width = Some(width);
                 e.style.used_mut().reset_box_layout.height = Some(height);
-                let mut image = super::super::element(&e, FrameCx::new(&doc)).unwrap();
+                let mut image = measured(&e, &doc);
                 let leaf = image.request_layout(window, app);
                 let root = window.request_layout(
                     Style {
@@ -76,10 +90,13 @@ fn percentage_viewport_uses_css_box_and_auto_ratio(cx: &mut gpui::TestAppContext
 fn presentation_height_is_used_unless_css_auto_overrides_it() {
     let mut e = svg();
     e.style.used_mut().reset_box_layout.width = Some(Len::Pct(0.2));
-    assert_eq!(layout_style(&e).0.size.height, px(81.0).into());
+    assert_eq!(e.style.used().reset_box_layout.height, Some(Len::Px(81.)));
     e.style.used_mut().reset_box_layout.height = Some(Len::Auto);
-    assert_eq!(layout_style(&e).0.size.height, gpui::Length::Auto);
-    assert_eq!(layout_style(&e).0.aspect_ratio, Some(2.0));
+    assert_eq!(e.style.used().reset_box_layout.height, Some(Len::Auto));
+    assert_eq!(
+        crate::dom::resource_facts::SvgFacts::of(&e).ratio(),
+        Some(2.0)
+    );
 }
 
 #[test]
@@ -92,18 +109,29 @@ fn natural_dimensions_precede_viewbox_ratio_as_in_chrome() {
         .1 = "0 0 100 100".into();
     e.style.used_mut().reset_box_layout.width = Some(Len::Pct(0.2));
     e.style.used_mut().reset_box_layout.height = Some(Len::Auto);
-    assert_eq!(layout_style(&e).0.aspect_ratio, Some(2.0));
+    assert_eq!(
+        crate::dom::resource_facts::SvgFacts::of(&e).ratio(),
+        Some(2.0)
+    );
     e.attrs.retain(|(k, _)| k != "width" && k != "height");
-    assert_eq!(layout_style(&e).0.aspect_ratio, Some(1.0));
+    assert_eq!(
+        crate::dom::resource_facts::SvgFacts::of(&e).ratio(),
+        Some(1.0)
+    );
 }
 
 #[test]
 fn missing_presentation_height_is_auto() {
-    let mut e = svg();
-    e.attrs.retain(|(k, _)| k != "height");
-    e.style.used_mut().reset_box_layout.width = Some(Len::Pct(0.2));
-    assert_eq!(layout_style(&e).0.size.height, gpui::Length::Auto);
-    assert_eq!(layout_style(&e).0.aspect_ratio, Some(2.0));
+    let nodes = parse("<svg width='162' viewBox='0 0 162 81'></svg>", "");
+    let e = find_svg(&nodes).unwrap();
+    assert!(matches!(
+        e.style.used().reset_box_layout.height,
+        None | Some(Len::Auto)
+    ));
+    assert_eq!(
+        crate::dom::resource_facts::SvgFacts::of(e).ratio(),
+        Some(2.)
+    );
 }
 
 #[gpui::test]
@@ -117,7 +145,7 @@ fn percentage_viewport_follows_the_current_containing_block(cx: &mut gpui::TestA
             let mut e = svg();
             e.style.used_mut().reset_box_layout.width = Some(Len::Pct(0.2));
             e.style.used_mut().reset_box_layout.height = Some(Len::Auto);
-            let mut image = super::super::element(&e, FrameCx::new(&doc)).unwrap();
+            let mut image = measured(&e, &doc);
             let leaf = image.request_layout(window, app);
             for width in [450.0, 300.0, 450.0] {
                 let root = window.request_layout(

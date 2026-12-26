@@ -230,6 +230,10 @@ pub trait CoreStyle {
     fn aspect_ratio(&self) -> Option<f32> {
         Style::<Self::CustomIdent>::DEFAULT.aspect_ratio
     }
+    /// KaminIDE patch: content-box ratio independent of box-sizing.
+    fn replaced_content_ratio(&self) -> Option<f32> {
+        None
+    }
 
     // Spacing Properties
     /// How large should the margin be on each side?
@@ -952,6 +956,9 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
     /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
     pub item_is_replaced: bool,
+    /// KaminIDE patch: a natural ratio transfers between content sizes even
+    /// when preferred lengths and limits use the border box (CSS Sizing 4).
+    pub replaced_content_ratio: Option<f32>,
     /// KaminIDE patch: `max-width`/`max-height` given as `min-content` /
     /// `max-content` (css-sizing-3 §3.2). `max_size` cannot hold these
     /// keywords; a flex container measures them for its items.
@@ -1227,6 +1234,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_is_table: false,
         item_fit_content_inline: false,
         item_is_replaced: false,
+        replaced_content_ratio: None,
         item_max_size_keywords: Size {
             width: None,
             height: None,
@@ -1440,6 +1448,10 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     fn aspect_ratio(&self) -> Option<f32> {
         self.aspect_ratio
     }
+    /// KaminIDE patch: content-box ratio independent of box-sizing.
+    fn replaced_content_ratio(&self) -> Option<f32> {
+        self.replaced_content_ratio
+    }
     #[inline(always)]
     fn margin(&self) -> Rect<LengthPercentageAuto> {
         self.margin
@@ -1606,6 +1618,10 @@ impl<T: CoreStyle> CoreStyle for &'_ T {
     #[inline(always)]
     fn aspect_ratio(&self) -> Option<f32> {
         (*self).aspect_ratio()
+    }
+    /// KaminIDE patch: content-box ratio independent of box-sizing.
+    fn replaced_content_ratio(&self) -> Option<f32> {
+        (*self).replaced_content_ratio()
     }
     #[inline(always)]
     fn margin(&self) -> Rect<LengthPercentageAuto> {
@@ -2297,6 +2313,7 @@ mod tests {
             item_is_table: false,
             item_fit_content_inline: false,
             item_is_replaced: false,
+            replaced_content_ratio: None,
             item_max_size_keywords: Size {
                 width: None,
                 height: None,

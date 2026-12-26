@@ -5,13 +5,12 @@ use crate::dom::resource_facts::view_box_ratio;
 use crate::dom::{Element, Node};
 use crate::resources::svg_document::serialize::filters::subtree_has;
 use crate::resources::svg_document::serialize::filters::untaint_filters;
-use crate::resources::svg_document::size::size_of;
 use crate::values::ValueCx;
 
 /// Разметка с корневой канвой ЗАДАННОГО размера: собственные width/height
 /// корня заменяются, иначе растеризатор вписал бы рисунок по ним.
 pub fn serialize_sized(e: &Element, w: f32, h: f32, nx: f32, ny: f32, vcx: ValueCx<'_>) -> String {
-    serialize_viewport(e, size_of(e), w, h, nx, ny, vcx)
+    serialize_viewport(e, (w, h), w, h, nx, ny, vcx)
 }
 
 /// Serialize a used CSS viewport without changing the computed style or natural size.
@@ -133,4 +132,28 @@ pub fn serialize_viewport(
     }
     out.push_str("</svg>");
     out
+}
+
+pub(super) fn nested_viewport(e: &Element, parent: (f32, f32)) -> (f32, f32) {
+    use crate::style::values::value::Len;
+    let axis = |name: &str, length: Option<Len>, base: f32| match length {
+        Some(Len::Px(v)) => v,
+        Some(Len::Pct(k)) => k * base,
+        _ => e
+            .attr(name)
+            .and_then(|v| {
+                let v = v.trim();
+                if let Some(p) = v.strip_suffix('%') {
+                    Some(p.parse::<f32>().ok()? * base / 100.)
+                } else {
+                    v.trim_end_matches("px").parse().ok()
+                }
+            })
+            .unwrap_or(base),
+    };
+    let b = &e.style.used().reset_box_layout;
+    (
+        axis("width", b.width, parent.0),
+        axis("height", b.height, parent.1),
+    )
 }

@@ -1,8 +1,9 @@
 //! Природные размеры встроенного SVG-ресурса из разметки, без CSS sizing и отрисовки.
 
 use super::Element;
+use crate::resources::images::natural::Intrinsic;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SvgFacts {
     pub width: Option<f32>,
     pub height: Option<f32>,
@@ -10,10 +11,42 @@ pub struct SvgFacts {
 }
 
 impl SvgFacts {
+    /// Natural lengths never use the layout percentage basis.
+    pub fn intrinsic(e: &Element, vcx: crate::values::ValueCx<'_>) -> Intrinsic {
+        let mut facts = Self::of(e);
+        let length = |name: &str| {
+            let raw = e.attr(name)?;
+            let len = crate::style::values::value::Len::parse_mixed(raw, vcx)?;
+            len.to_px(None, e.style.used().font_cx(vcx), vcx)
+                .filter(|v| v.is_finite() && *v >= 0.)
+        };
+        facts.width = facts.width.or_else(|| length("width"));
+        facts.height = facts.height.or_else(|| length("height"));
+        let zoom = e.style.used().inh.font.zoom_eff.unwrap_or(1.0);
+        Intrinsic {
+            w: facts.width.map(|n| n * zoom),
+            h: facts.height.map(|n| n * zoom),
+            ratio: facts.ratio(),
+        }
+    }
+    pub fn ratio(self) -> Option<f32> {
+        self.width
+            .zip(self.height)
+            .filter(|&(w, h)| w > 0.0 && h > 0.0)
+            .or(self.view_box)
+            .map(|(w, h)| w / h)
+            .filter(|r| r.is_finite() && *r > 0.0)
+    }
+
     pub fn of(e: &Element) -> Self {
         let number = |name| {
-            e.attr(name)
-                .and_then(|v| v.trim().trim_end_matches("px").parse().ok())
+            e.attr(name).and_then(|v| {
+                v.trim()
+                    .trim_end_matches("px")
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+            })
         };
         Self {
             width: number("width"),

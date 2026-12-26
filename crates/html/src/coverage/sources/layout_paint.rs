@@ -53,7 +53,7 @@ pub(super) const SOURCES: &[&str] = &[
     include_str!("../../../../html-style/src/resources/svg_document/serialize/transform.rs"),
     include_str!("../../../../html-style/src/resources/svg_document/clip.rs"),
     include_str!("../../../../html-style/src/resources/svg_document/clip/reference.rs"),
-    include_str!("../../../../html-layout/src/layout/replaced/svg_size.rs"),
+    include_str!("../../../../html-layout/src/layout/replaced/leaf.rs"),
     include_str!("../../svg/raster.rs"),
     include_str!("../../svg/masks.rs"),
     include_str!("../../svg/masks/units.rs"),

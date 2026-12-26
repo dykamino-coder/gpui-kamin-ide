@@ -9,7 +9,7 @@ use crate::layout::replaced::replaced_content::svg_replaced;
 use crate::layout::replaced::replaced_used_style;
 use crate::layout::table::table;
 use crate::style::cascade::materialize::box_style;
-use crate::style::computed::{BoxStyle, Computed, Display};
+use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 
@@ -97,37 +97,21 @@ pub(super) fn img_atom(inherited: &BoxStyle, opts: &RenderOpts, e: &Element) -> 
     )
 }
 
-pub(super) fn svg_atom(inherited: &Computed, opts: &RenderOpts, e: &Element) -> Option<AnyElement> {
+pub(super) fn svg_atom(inherited: &BoxStyle, opts: &RenderOpts, e: &Element) -> Option<AnyElement> {
     let vcx = opts.cx.vcx();
-    // Рисунок без собственного размера — stretch-fit от содержащего
-    // блока (`svg::stretch_fit`): ширина родителя, когда она в
-    // точках, иначе ближайшая известная (`BoxConstraints::cb_width` — та же, что у
-    // картинки с одним соотношением в `image_with`).
-    let cb_w = match inherited.reset_box_layout.width {
-        Some(Len::Px(v)) if v > 0.0 => Some(v),
-        _ => opts.cx.constraints.cb_width().filter(|v| *v > 0.0),
-    };
-    // Размер в единицах шрифта (`svg { width: 10ch }`) решается тем же
-    // шагом, что у картинки (`image_with` → `resolve_em`): сырой стиль
-    // узла несёт `Len::Ch`, а `svg_size::size_of` понимает только точки —
-    // рисунок молча падал в размер по `viewBox` (`ch-unit-001-ref`:
-    // 150×150 вместо 10ch).
-    let mut sized = with_inherited_font(e, inherited);
-    sized
-        .style
-        .used_mut()
-        .resolve_em(atom_base_font(inherited, opts), vcx);
-    // CSS-коробка `<svg>` (рамка, отбивка) — `svg_replaced`; стиль
-    // коробки — свой, с решёнными шрифтовыми единицами.
-    let fitted = crate::layout::replaced::svg_size::stretch_fit(&sized, cb_w);
-    let shell = sized.style.clone();
-    svg_replaced(&sized, &fitted, &BoxStyle::shared(shell.used()), opts).or_else(|| {
-        Some(opts.cx.contracts.build.replaced(
-            &with_inherited_font(e, inherited),
-            Some(atom_base_font(inherited, opts)),
-            &opts.cx,
-        ))
-    })
+    let mut merged = box_style(inherited, &e.style, vcx);
+    merged.resolve_em(atom_base_font(inherited, opts), vcx);
+    if merged.has_viewport_lengths(vcx) {
+        merged.resolve_viewport(opts.viewport, vcx);
+    }
+    // A float band builds its paragraph during layout, once its containing
+    // block is definite. Only the line breaks use the narrower free interval.
+    if inherited.reset_shapes.flow_shapes.is_some()
+        && let Some(cb) = opts.cx.constraints.cb_width()
+    {
+        merged.resolve_inline_percentages(cb, false, vcx);
+    }
+    Some(svg_replaced(e, &merged, opts))
 }
 
 pub(super) fn canvas_atom(

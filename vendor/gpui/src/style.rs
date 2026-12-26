@@ -399,6 +399,10 @@ pub struct Style {
     /// min-content его содержимого (css-tables-3 §3.9: GRIDMIN сильнее
     /// `min-width`/`max-width`/`flex-shrink`).
     pub item_is_table: bool,
+    /// KaminIDE patch: preserve replaced sizing through the native layout adapter.
+    pub item_is_replaced: bool,
+    /// Intrinsic content ratio when the preferred size uses the border box.
+    pub replaced_content_ratio: Option<f32>,
     /// KaminIDE patch: a block-level box whose kind or orthogonal flow keeps its automatic
     /// inline size in a block container (taffy `Style::item_fit_content_inline`).
     pub fit_content_inline: bool,
@@ -1343,6 +1347,8 @@ impl Default for Style {
             flex_grow: 0.0,
             flex_shrink: 1.0,
             item_is_table: false,
+            item_is_replaced: false,
+            replaced_content_ratio: None,
             fit_content_inline: false,
             flex_basis: Length::Auto,
             background: None,

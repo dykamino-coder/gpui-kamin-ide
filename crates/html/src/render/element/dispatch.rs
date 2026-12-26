@@ -12,14 +12,14 @@ use crate::layout::replaced::iframe::object_is_document;
 use crate::layout::replaced::image::{inherit_item_metadata, pct_height_to_px};
 use crate::layout::replaced::limits::{atom_base_font, with_inherited_font};
 use crate::layout::replaced::replaced_content::svg_replaced;
-use crate::layout::replaced::{replaced_used_style, svg_size};
+use crate::layout::replaced::replaced_used_style;
 use crate::layout::table::{anon::anon_element, table_stack};
 use crate::paint::box_tree::styled::{styled_div, styled_div_with};
 use crate::paint::replaced::image::{image, image_with};
 use crate::render::generic_box::generic_box_stack;
 use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
-use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled};
+use gpui::{AnyElement, IntoElement, Styled};
 use std::rc::Rc;
 
 #[allow(clippy::too_many_arguments)]
@@ -157,22 +157,7 @@ pub(crate) async fn dispatch_element(
         _ if crate::layout::replaced::media::empty(e) => {
             crate::layout::replaced::media::render(e, opts)
         }
-        // Рисунок не разобрался — показываем запасной текст, а не пустоту.
-        "svg" => {
-            // Тот же stretch-fit, что у строчного атома (`atom_element`).
-            // Содержащий блок — `inherited` (родитель), а не `merged`: это
-            // уже собственный стиль рисунка.
-            let cb_w = match cb.width {
-                Some(Len::Px(v)) if v > 0.0 => Some(v),
-                _ => opts.cx.constraints.cb_width().filter(|v| *v > 0.0),
-            };
-            // CSS-коробка `<svg>` (рамка, отбивка) — `svg_replaced`.
-            svg_replaced(e, &svg_size::stretch_fit(e, cb_w), &merged, opts).unwrap_or_else(|| {
-                styled_div_with(e, &merged, &opts.cx)
-                    .child(SharedString::from("[рисунок]"))
-                    .into_any_element()
-            })
-        }
+        "svg" => svg_replaced(e, &merged, opts),
         // `w_full` — растяжка по СТРОЧНОЙ оси горизонтального родителя. В
         // вертикальном родителе ширина — блочный размер (css-writing-modes-4
         // §7.1): полная ширина раздувала линию `width: 10px` на всё тело

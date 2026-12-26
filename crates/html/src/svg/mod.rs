@@ -15,7 +15,6 @@
 use crate::dom::{Element, Node};
 use crate::layout::build_contracts::SvgContent;
 use crate::layout::cx::FrameCx;
-use crate::layout::replaced::svg_size::size_of;
 use crate::resources::images::svg_raster::RootPaint;
 use clip::{shape_box, translate_only};
 use gpui::{AnyElement, IntoElement};
@@ -41,35 +40,12 @@ pub(crate) fn element_with_html(
     input: SvgContent<'_>,
     opts: &crate::layout::options::RenderOpts,
 ) -> Option<AnyElement> {
-    let frame = opts.cx.frame();
-    if foreign::contains(input.element) {
-        foreign::element(input, opts)
-    } else {
-        element_content(input, frame)
-    }
+    Some(used::element(input, opts))
 }
 
 /// Опорная коробка фигуры (`fill-box`/`stroke-box`) для motion path.
 pub(crate) fn shape_reference_box(e: &Element, stroke: bool) -> Option<(f32, f32, f32, f32)> {
     clip::reference_box(e, stroke)
-}
-
-#[cfg(test)]
-pub(crate) fn element(e: &Element, frame: FrameCx<'_>) -> Option<AnyElement> {
-    element_content(
-        SvgContent {
-            element: e,
-            root_paint: RootPaint::Svg,
-        },
-        frame,
-    )
-}
-
-fn element_content(input: SvgContent<'_>, frame: FrameCx<'_>) -> Option<AnyElement> {
-    if used::needs_used_size(input.element) {
-        return Some(used::element(input, frame));
-    }
-    element_sized(input, frame, size_of(input.element))
 }
 
 fn element_sized(

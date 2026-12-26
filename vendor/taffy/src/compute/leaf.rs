@@ -18,6 +18,8 @@ mod measured_baselines;
 mod ratio_constraints;
 #[path = "leaf_ratio_size.rs"]
 mod ratio_size;
+#[path = "leaf_replaced.rs"]
+mod replaced;
 
 /// Compute the size of a leaf node (node with no children)
 ///
@@ -50,7 +52,18 @@ where
             let node_size = known_dimensions;
             let node_min_size = Size::NONE;
             let node_max_size = Size::NONE;
-            (node_size, node_min_size, node_max_size, None)
+            let ratio = if style.is_replaced() { replaced::ratio(style) } else { None };
+            (node_size, node_min_size, node_max_size, ratio)
+        }
+        // KaminIDE patch: the determining axis must be clamped before transfer.
+        SizingMode::InherentSize if style.is_replaced() => {
+            use crate::MaybeResolve;
+            (
+                known_dimensions.or(style.size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment)),
+                style.min_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
+                style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
+                replaced::ratio(style),
+            )
         }
         SizingMode::InherentSize => ratio_constraints::resolve(
             style,
@@ -149,14 +162,26 @@ where
         .or(node_size)
         .unwrap_or(measured_size + content_box_inset.sum_axes())
         .maybe_clamp(node_min_size, node_max_size);
-    let size = ratio_size::size(
-        clamped_size,
-        node_size.height,
-        aspect_ratio,
-        box_sizing_adjustment,
-        node_min_size,
-        node_max_size,
-    );
+    let size = if let (true, Some(ratio)) = (style.is_replaced(), aspect_ratio) {
+        let inset = if style.replaced_content_ratio().is_some() { pb_sum } else { box_sizing_adjustment };
+        replaced::size(
+            node_size,
+            measured_size + pb_sum,
+            ratio,
+            inset,
+            node_min_size,
+            node_max_size,
+        )
+    } else {
+        ratio_size::size(
+            clamped_size,
+            node_size.height,
+            aspect_ratio,
+            box_sizing_adjustment,
+            node_min_size,
+            node_max_size,
+        )
+    };
     let size = size.maybe_max(padding_border.sum_axes().map(Some));
 
     // A scroll container's own padding at the end of the content is part of its scrollable

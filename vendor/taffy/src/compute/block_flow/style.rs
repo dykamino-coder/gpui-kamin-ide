@@ -65,6 +65,10 @@ impl<S: CoreStyle> CoreStyle for Logical<S> {
     fn aspect_ratio_preferred_size(&self) -> Size<Option<f32>> {
         self.flow.size(self.style.aspect_ratio_preferred_size())
     }
+    // KaminIDE patch: keep the natural ratio in the same axes as the box.
+    fn replaced_content_ratio(&self) -> Option<f32> {
+        self.style.replaced_content_ratio().map(|r| if self.flow.vertical { r.recip() } else { r })
+    }
     fn aspect_ratio(&self) -> Option<f32> {
         self.style.aspect_ratio().map(|ratio| {
             if self.flow.vertical {

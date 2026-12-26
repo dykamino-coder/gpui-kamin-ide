@@ -214,4 +214,5 @@ mod floats;
 use collect::collect;
 
 mod positioned_float;
+mod replaced_size;
 mod self_align;

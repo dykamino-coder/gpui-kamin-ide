@@ -128,22 +128,38 @@ pub(crate) fn atom_line_align(
         }
         return None;
     }
+    // A ratio-only viewport needs the containing block even without a
+    // percentage token. The row supplies it after line layout is definite.
+    if e.tag == "svg"
+        && [st.reset_box_layout.width, st.reset_box_layout.height]
+            .into_iter()
+            .all(|v| matches!(v, None | Some(Len::Auto)))
+        && e.attr("viewBox").is_some()
+        && e.attr("width").is_none()
+        && e.attr("height").is_none()
+    {
+        return None;
+    }
+    let band = replaced
+        && inherited.reset_shapes.flow_shapes.is_some()
+        && opts.cx.constraints.cb_width().is_some();
     let fixed = |l: Option<Len>| !l.is_some_and(Len::needs_basis);
     let sides = |s: &crate::style::computed::Sides| {
         fixed(s.top) && fixed(s.right) && fixed(s.bottom) && fixed(s.left)
     };
-    if ![
-        st.reset_box_layout.width,
-        st.reset_box_layout.height,
-        st.reset_box_layout.min_width,
-        st.reset_box_layout.min_height,
-        st.reset_box_layout.max_width,
-        st.reset_box_layout.max_height,
-    ]
-    .into_iter()
-    .all(fixed)
-        || !sides(&st.reset_box_layout.margin)
-        || !sides(&st.reset_box_layout.padding)
+    if !band
+        && (![
+            st.reset_box_layout.width,
+            st.reset_box_layout.height,
+            st.reset_box_layout.min_width,
+            st.reset_box_layout.min_height,
+            st.reset_box_layout.max_width,
+            st.reset_box_layout.max_height,
+        ]
+        .into_iter()
+        .all(fixed)
+            || !sides(&st.reset_box_layout.margin)
+            || !sides(&st.reset_box_layout.padding))
     {
         return None;
     }

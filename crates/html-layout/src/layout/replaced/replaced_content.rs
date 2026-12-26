@@ -6,9 +6,9 @@
 use crate::defaults::{DEFAULT_REPLACED_HEIGHT_PX, DEFAULT_REPLACED_WIDTH_PX};
 use crate::dom::Element;
 use crate::style::computed::BoxStyle;
-use crate::style::values::value::{Len, px_lossy_zero};
+use crate::style::values::value::Len;
 use crate::values::ValueCx;
-use gpui::{AnyElement, IntoElement, ParentElement, Styled, px};
+use gpui::{AnyElement, IntoElement, ParentElement, Styled};
 
 /// CSS 2.1 sections 10.3.2 and 10.6.2: an empty browsing context is still
 /// replaced content; its auto dimensions use the default object size.
@@ -140,39 +140,18 @@ pub fn default_iframe(e: &Element) -> bool {
 /// rebuilding the replaced content or its layout.
 pub fn svg_replaced(
     e: &Element,
-    sized: &Element,
     merged: &BoxStyle,
     opts: &crate::layout::options::RenderOpts,
-) -> Option<AnyElement> {
-    let content = crate::layout::build_contracts::SvgContent::replaced(sized);
-    let raster = opts.cx.contracts.build.svg(content, opts);
-    let px_of = px_lossy_zero;
-    let (w, h) = crate::layout::replaced::svg_size::size_of(sized);
-    // Empty replaced content still has its CSS padding, border and background.
-    if raster.is_none() && w > 0.0 && h > 0.0 {
-        return None;
-    }
-    let b = merged.borders();
-    let bw = w
-        + px_of(b.left)
-        + px_of(b.right)
-        + px_of(merged.reset_box_layout.padding.left)
-        + px_of(merged.reset_box_layout.padding.right);
-    let bh = h
-        + px_of(b.top)
-        + px_of(b.bottom)
-        + px_of(merged.reset_box_layout.padding.top)
-        + px_of(merged.reset_box_layout.padding.bottom);
-    Some(
-        opts.cx
-            .contracts
-            .build
-            .styled_box(e, merged, &opts.cx)
-            .w(px(bw))
-            .h(px(bh))
-            .flex_shrink_0()
-            .children(raster)
-            .into_any_element(),
+) -> AnyElement {
+    let build = &opts.cx.contracts.build;
+    let content = crate::layout::build_contracts::SvgContent::replaced(e);
+    let holder = build
+        .styled_box(e, merged, &opts.cx)
+        .children(build.svg(content, opts));
+    super::leaf::replaced(
+        holder,
+        merged,
+        crate::dom::resource_facts::SvgFacts::intrinsic(e, opts.cx.vcx()),
     )
 }
 

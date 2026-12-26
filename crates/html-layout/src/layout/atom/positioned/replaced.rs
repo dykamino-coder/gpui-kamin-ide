@@ -2,7 +2,7 @@
 
 use super::inline_abs_paint_last;
 use crate::dom::Element;
-use crate::layout::build_contracts::{Effect, SvgContent};
+use crate::layout::build_contracts::Effect;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::predicates::edge_set;
 use crate::layout::replaced::{inline_replaced_position, replaced_content};
@@ -20,35 +20,32 @@ pub(super) fn replaced_abs_atom(
     stretched: bool,
 ) -> Option<AnyElement> {
     let frame = opts.cx.frame();
-    let mut copy = e.clone();
-    copy.style.used_mut().inh.ui.image_orient_none = merged.inh.ui.image_orient_none;
-    copy.style.used_mut().reset_positioned.position = None;
-    copy.style.used_mut().reset_box_layout.margin = Default::default();
-    if matches!(copy.style.used().reset_box_layout.width, Some(Len::Pct(_))) {
-        copy.style.used_mut().reset_box_layout.width = Some(Len::Pct(1.0));
-    }
-    if matches!(copy.style.used().reset_box_layout.height, Some(Len::Pct(_))) {
-        copy.style.used_mut().reset_box_layout.height = Some(Len::Pct(1.0));
-    }
-    let built = if e.tag == "svg" {
+    let holder = if e.tag == "svg" {
+        replaced_content::svg_replaced(e, merged, opts)
+    } else {
+        let mut copy = e.clone();
+        copy.style.used_mut().inh.ui.image_orient_none = merged.inh.ui.image_orient_none;
+        copy.style.used_mut().reset_positioned.position = None;
+        copy.style.used_mut().reset_box_layout.margin = Default::default();
+        if matches!(copy.style.used().reset_box_layout.width, Some(Len::Pct(_))) {
+            copy.style.used_mut().reset_box_layout.width = Some(Len::Pct(1.0));
+        }
+        if matches!(copy.style.used().reset_box_layout.height, Some(Len::Pct(_))) {
+            copy.style.used_mut().reset_box_layout.height = Some(Len::Pct(1.0));
+        }
+        let built = if replaced_content::default_iframe(e) {
+            // The holder owns the CSS box; empty content paints no second border.
+            div().w_0().h_0().flex_shrink_0().into_any_element()
+        } else {
+            opts.cx.contracts.build.replaced(&copy, None, &opts.cx)
+        };
         opts.cx
             .contracts
             .build
-            .svg(SvgContent::replaced(&copy), opts)
-            .unwrap_or_else(|| opts.cx.contracts.build.replaced(&copy, None, &opts.cx))
-    } else if replaced_content::default_iframe(e) {
-        // The holder owns the CSS box; empty content paints no second border.
-        div().w_0().h_0().flex_shrink_0().into_any_element()
-    } else {
-        opts.cx.contracts.build.replaced(&copy, None, &opts.cx)
+            .styled_box(e, merged, &opts.cx)
+            .child(built)
+            .into_any_element()
     };
-    let holder = opts
-        .cx
-        .contracts
-        .build
-        .styled_box(e, merged, &opts.cx)
-        .child(built)
-        .into_any_element();
     // Shape the CSS box before moving it into a deferred positioned layer.
     let holder = if merged.corner_shaped() {
         opts.cx.contracts.build.effects(

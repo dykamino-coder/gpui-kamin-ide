@@ -49,17 +49,7 @@ pub(crate) fn static_overlay(
     // краёв не рисовалась ВООБЩЕ (`clip-rect-v*`, проба
     // `probe/absimg2.html`).
     let inner = if e.tag == "svg" {
-        let mut copy = e.clone();
-        copy.style.used_mut().inh.ui.image_orient_none = merged.inh.ui.image_orient_none;
-        copy.style.used_mut().reset_positioned.position = None;
-        crate::svg::element_with_html(
-            crate::layout::build_contracts::SvgContent {
-                element: &copy,
-                root_paint: crate::resources::images::svg_raster::RootPaint::Svg,
-            },
-            opts,
-        )
-        .unwrap_or_else(|| image(&copy, &opts.cx))
+        crate::layout::replaced::replaced_content::svg_replaced(e, &merged, opts)
     } else if e.tag == "img" {
         let mut copy = e.clone();
         copy.style.used_mut().inh.ui.image_orient_none = merged.inh.ui.image_orient_none;

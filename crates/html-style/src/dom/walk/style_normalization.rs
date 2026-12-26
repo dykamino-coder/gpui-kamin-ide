@@ -1,5 +1,5 @@
 //! Нормализация стиля элемента сразу после каскада, до детей и псевдослоёв.
-//! `normalize_style`: размеры из атрибутов и ключевые слова `<svg>`, авто-пропорция, снятие
+//! `normalize_style`: размеры из атрибутов, авто-пропорция, снятие
 //! `aspect-ratio` у внутренних табличных (css-sizing-4 §5.1), цвета `bgcolor`/
 //! `text`, доводка `display` (`finish_inline_display`), `audio` без
 //! `controls`, признак `plain_block_box`, применимость `will-change` и
@@ -21,7 +21,6 @@ pub(super) fn normalize_style(
     vcx: ValueCx<'_>,
 ) {
     apply_presentational_size(&mut style, &tag, &attrs);
-    resolve_svg_keywords(&mut style, &tag, &attrs);
     promote_auto_ratio(&mut style, &tag);
     // css-sizing-4 §5.1: `aspect-ratio` applies to all boxes «except inline
     // boxes and internal ruby or table boxes» (`aspect-ratio/table-element-001`).

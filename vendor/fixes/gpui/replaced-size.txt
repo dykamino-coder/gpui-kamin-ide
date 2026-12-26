@@ -1,0 +1,1 @@
+Pass the replaced flag and the optional content-box ratio to Taffy. HTML images and SVG viewports are measured leaves with natural dimensions. Preserve their authored CSS constraints until the containing block is known. See the rendered replaced_size tests.

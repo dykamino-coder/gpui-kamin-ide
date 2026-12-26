@@ -24,9 +24,6 @@ pub fn empty(e: &Element) -> bool {
     }
 }
 
-/// The element as replaced sizing sees it: SVG percentage sizes resolved
-/// against the parent (`svg_percentage_size`), then the default media size
-/// under the constraints of `opts`.
 pub fn sized<'a>(
     e: &'a Element,
     inherited: &Computed,
@@ -34,20 +31,17 @@ pub fn sized<'a>(
     vcx: ValueCx<'_>,
 ) -> std::borrow::Cow<'a, Element> {
     use std::borrow::Cow;
-    let svg = super::svg_percentage_size::resolve(e, inherited);
-    let target = svg.as_ref().unwrap_or(e);
-    // Only default-sized media resolve against the width: reading it for any
-    // other element would record an outside width read its build never
-    // consumed (`BoxConstraints::track_widths`).
-    let avail_w = empty(target)
-        .then(|| opts.cx.constraints.avail_w())
-        .flatten();
-    let media = resolve(target, inherited, opts.viewport, avail_w, vcx);
-    match (media, svg) {
-        (Some(media), _) => Cow::Owned(media),
-        (None, Some(svg)) => Cow::Owned(svg),
-        (None, None) => Cow::Borrowed(e),
+    if !empty(e) {
+        return Cow::Borrowed(e);
     }
+    resolve(
+        e,
+        inherited,
+        opts.viewport,
+        opts.cx.constraints.avail_w(),
+        vcx,
+    )
+    .map_or(Cow::Borrowed(e), Cow::Owned)
 }
 
 /// HTML 15.4.1 and CSS Images 3 default sizing: fallback dimensions are

@@ -146,3 +146,41 @@ pub(super) fn foreign_object(tag: &str, attrs: &[(String, String)]) -> Option<Ru
     }
     hint(&css.join("; "))
 }
+
+/// SVG 2 §8.12. Outer viewport geometry participates in the cascade.
+/// A nested viewport is resolved by the serializer in SVG user units.
+pub(super) fn viewport(
+    tag: &str,
+    attrs: &[(String, String)],
+    path: &[crate::style::select::Ancestor],
+) -> Option<Rule> {
+    if tag != "svg"
+        || path
+            .iter()
+            .rev()
+            .take_while(|a| !a.tag.eq_ignore_ascii_case("foreignObject"))
+            .any(|a| a.tag == "svg")
+    {
+        return None;
+    }
+    let mut css = String::new();
+    for (name, raw) in attrs {
+        if !matches!(name.as_str(), "width" | "height") {
+            continue;
+        }
+        let value = raw.trim();
+        let unit = if value.parse::<f32>().is_ok() {
+            "px"
+        } else {
+            ""
+        };
+        let decls = parse_decls(&format!("{name}:{value}{unit}"));
+        if let [decl] = decls.0.as_slice()
+            && decl.name == *name
+            && !decl.important
+        {
+            css.push_str(&format!("{name}:{};", decl.value));
+        }
+    }
+    (!css.is_empty()).then(|| hint(&css)).flatten()
+}

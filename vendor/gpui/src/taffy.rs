@@ -1336,6 +1336,9 @@ impl ToTaffy<taffy::style::Style> for Style {
             flex_basis: self.flex_basis.to_taffy(rem_size, scale_factor),
             // KaminIDE patch: пол GRIDMIN у таблицы-элемента.
             item_is_table: self.item_is_table,
+            // KaminIDE patch: carry replaced semantics into every formatting context.
+            item_is_replaced: self.item_is_replaced,
+            replaced_content_ratio: self.replaced_content_ratio,
             item_fit_content_inline: self.fit_content_inline,
             flex_grow: self.flex_grow,
             flex_shrink: self.flex_shrink,

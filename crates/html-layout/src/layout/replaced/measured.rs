@@ -32,9 +32,21 @@ pub fn natural_control_with(
     let mut native = Style::default();
     native.refine(painted.style());
     let ratio = native.aspect_ratio;
+    let painted = decoration(painted.overflow_hidden());
+    MeasuredReplaced {
+        image: painted.into_any_element(),
+        style: native,
+        natural,
+        ratio,
+        measure,
+    }
+    .hooked()
+}
+
+pub(super) fn decoration(mut painted: gpui::Div) -> gpui::Div {
     // Native decoration is clipped internally; the host keeps its authored overflow.
     // Putting hidden on the host would erase a flex item's automatic minimum.
-    painted = painted.size_full().overflow_hidden();
+    painted = painted.size_full();
     let inner = painted.style();
     inner.margin = Default::default();
     inner.min_size = Default::default();
@@ -52,14 +64,9 @@ pub fn natural_control_with(
     inner.flex_shrink = None;
     inner.position = None;
     inner.inset = Default::default();
-    MeasuredReplaced {
-        image: painted.into_any_element(),
-        style: native,
-        natural,
-        ratio,
-        measure,
-    }
-    .hooked()
+    inner.align_self = None;
+    inner.justify_self = None;
+    painted
 }
 
 pub struct MeasuredReplaced {
