@@ -57,7 +57,8 @@ export class WorkspaceDraftClient {
     }
     this.changed()
   }
-  /** The input shows `value` from now on; it is saved unless the host already holds it. */
+  /** The input shows `value` from now on; it is saved unless the host already holds it.
+   *  A save still on its way was made against an older revision: its answer no longer counts. */
   private take(id: string, entry: DraftEntry, value: WorkspaceDraft): void {
     const held = equal(value, entry.state.value)
     Object.assign(entry, { returned: undefined, blocked: false, flight: undefined, serial: entry.serial + 1,
@@ -71,7 +72,7 @@ export class WorkspaceDraftClient {
    *  the person takes a message back), else it is dropped; the typed text stays either way. */
   settleReturned(id: string, putBack: boolean): void {
     const entry = this.entries.get(id)
-    if (!entry?.returned || entry.status !== 'returned' || entry.desired === undefined || entry.flight) return
+    if (!entry?.returned || entry.status !== 'returned' || entry.desired === undefined) return
     const next = putBack ? returnInto(entry.desired, entry.returned, undefined, true) : undefined
     this.take(id, entry, this.snapshot(next?.verdict === 'put' ? next.draft : entry.desired))
   }
@@ -128,12 +129,8 @@ export class WorkspaceDraftClient {
   }
   resolve(id: string, keepLocal: boolean): void {
     const entry = this.entry(id)
-    if (!entry.loaded || entry.flight) return
-    entry.blocked = false
-    entry.returned = undefined
-    if (!keepLocal) { entry.desired = undefined; entry.status = 'saved'; this.emit(entry) }
-    else { entry.status = 'saving'; void this.pump(id, entry) }
-    this.changed()
+    if (!entry.loaded || entry.status !== 'conflict') return
+    this.take(id, entry, (keepLocal ? entry.desired : undefined) ?? this.snapshot(entry.state.value))
   }
   private async pump(id: string, entry: DraftEntry): Promise<void> {
     if (this.entries.get(id) !== entry || !entry.loaded || entry.flight || entry.blocked || entry.desired === undefined) return
