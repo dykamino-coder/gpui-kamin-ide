@@ -4,7 +4,7 @@
 // primitives as the CLI ElicitationWidget but responds over the MCP channel
 // (`respondMcpElicitation`, action accept|cancel) instead of respondElicitation.
 import { formDraft } from './question-draft'
-import { settleQuestion } from '../../signals/widgets'
+import { settleQuestion, type McpElicitationData } from '../../signals/widgets'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -14,12 +14,6 @@ import { WidgetActions } from './WidgetActions'
 import { WidgetButton } from './WidgetButton'
 import styles from './ElicitationWidget.module.css'
 
-export interface McpElicitationData {
-  requestId: string
-  serverName?: string
-  message?: string
-  requestedSchema?: unknown
-}
 
 export function McpElicitationWidget({ data }: { data: McpElicitationData }) {
   const bridge = useBridge()

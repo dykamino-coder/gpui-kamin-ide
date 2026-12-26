@@ -1,4 +1,6 @@
 import { computed, signal } from '@preact/signals'
+import type { AskUserQuestionCard } from '@kamin/bridge-contracts/api-prompts'
+import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 import { clearStreamRetry } from './stream-retry'
 
 export type WidgetType = 'elicitation' | 'permission' | 'askUser' | 'mcpElicitation'
@@ -8,7 +10,15 @@ export const QUESTION_KINDS: Record<string, WidgetType> = {
   'ask-user-question': 'askUser', 'mcp-elicitation-request': 'mcpElicitation',
 }
 
-export interface ActiveWidget {
+/** What each kind of card shows. All but the last name the chat they belong to. */
+interface CardData {
+  elicitation: { tabId: string; request: ElicitationRequest }
+  permission: { tabId: string; request: PermissionRequest }
+  askUser: { tabId: string; data: AskUserQuestionCard & { requestId: string } }
+  mcpElicitation: McpElicitationData
+}
+
+interface Card<Type extends WidgetType> {
   requestId: string
   /** Answered here and sent; the card stays until its recipient's receipt. */
   resolved: boolean
@@ -16,8 +26,17 @@ export interface ActiveWidget {
   receiptDue?: number
   /** When the person was asked (ms). */
   since?: number
-  type: WidgetType
-  data: any
+  type: Type
+  data: CardData[Type]
+}
+export type ActiveWidget = { [Type in WidgetType]: Card<Type> }[WidgetType]
+
+/** A question of a connector of the host (`elicitation/create`). */
+export interface McpElicitationData {
+  requestId: string
+  serverName?: string
+  message?: string
+  requestedSchema?: unknown
 }
 
 export const activeWidgets = signal<ActiveWidget[]>([])
@@ -42,7 +61,7 @@ export function endQuestionSnapshot(): void {
 // A question card is identified by its tab, its kind and its request id:
 // request ids come from different sources (each server session, each tool) and
 // can repeat across tabs, so the id alone never names one card.
-export const cardTab = (widget: ActiveWidget): string => widget.data?.tabId ?? ''
+export const cardTab = ({ data }: ActiveWidget): string => 'tabId' in data ? data.tabId : ''
 const tabOf = cardTab
 export function hasPendingQuestion(tabId: string): boolean {
   return activeWidgets.value.some(w => !w.resolved && !w.closed && (!tabOf(w) || tabOf(w) === tabId))
@@ -53,12 +72,14 @@ const same = (widget: ActiveWidget, tabId: string, type: WidgetType, requestId: 
 
 /** Shows a question. A resend of the same card replaces it; every other
  *  pending question, of this tab or another, stays until it is answered. */
-export function showQuestion(tabId: string, type: WidgetType, requestId: string, data: any): void {
+export function showQuestion<Type extends WidgetType>(tabId: string, type: Type, requestId: string, data: CardData[Type]): void {
   const list = activeWidgets.value
   const at = list.findIndex(widget => same(widget, tabId, type, requestId))
   // The sender's time survives a page reload; an older one names none.
-  const since = (data?.request ?? data?.data)?.askedAt ?? list[at]?.since ?? Date.now()
-  const card: ActiveWidget = { requestId, resolved: false, since, type, data }
+  const asked = 'request' in data ? data.request.askedAt : 'data' in data ? data.data.askedAt : undefined
+  const since = asked ?? list[at]?.since ?? Date.now()
+  // The type of the card and its data come in as one pair.
+  const card = { requestId, resolved: false, since, type, data } as ActiveWidget
   // A replay on reconnect may resend the same question. Keep the local
   // draft only for identical input, never for a changed schema or prompt.
   const previous = list[at]

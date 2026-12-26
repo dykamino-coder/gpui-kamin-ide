@@ -65,7 +65,7 @@ export function listenToTranscript(
 ): () => void {
   let disposed = false
   // Chat renders the transcript. Plan, Todos and Agents observe its projected rows.
-  const unsubJsonlEntries = !history ? (() => {}) : bridge.onJsonlEntries((tabId: string, entries: any[]) => timed('chat:ingest', () => {
+  const unsubJsonlEntries = !history ? (() => {}) : bridge.onJsonlEntries((tabId, entries) => timed('chat:ingest', () => {
     if (isClosedTab(tabId)) return
     replayCompletions.get(tabId)?.()
     if (panel !== 'toolsUsage') {
@@ -92,7 +92,7 @@ export function listenToTranscript(
     }
   }))
 
-  const unsubJsonlStatus = !history ? (() => {}) : bridge.onJsonlStatus((tabId: string, status: any) => {
+  const unsubJsonlStatus = !history ? (() => {}) : bridge.onJsonlStatus((tabId, status) => {
     if (disposed || isClosedTab(tabId)) return
     if (status.unknownTab) {
       clearLiveHistory(tabId)
@@ -181,7 +181,7 @@ export function listenToTranscript(
   // One archived compact segment loaded from the mirror → REPLACE the window
   // with it. The pill click already set the archived-view gate + ts pin, so
   // live entries are held off and the view resolves to this segment.
-  const unsubSegmentPage = role !== 'chat' ? (() => {}) : bridge.onSegmentPage?.((tabId: string, p: { records: any[]; fromTs: string; toTs: string }) => {
+  const unsubSegmentPage = role !== 'chat' ? (() => {}) : bridge.onSegmentPage?.((tabId, p) => {
     if (archivedViewTs(tabId) !== p.fromTs) return
     if (!settleSegmentNav(tabId, p.fromTs, p.toTs)) return
     // An empty segment (all-system rows, or ts-less) must NOT leave the tab
@@ -198,7 +198,7 @@ export function listenToTranscript(
   // panel (AppMainContent) and the Agents tool section. console/plan/todos and
   // customize show no agent UI — gate on `agentData` so they never accumulate
   // this (the OOM: they each held a full, growing copy they never displayed).
-  const unsubSubagentEntries = !agentData ? (() => {}) : bridge.onJsonlSubagentEntries((tabId: string, agentName: string, entries: any[], agentId?: string) => {
+  const unsubSubagentEntries = !agentData ? (() => {}) : bridge.onJsonlSubagentEntries((tabId, agentName, entries, agentId) => {
     const tid = activeTabId.value
     if (tabId !== tid || isClosedTab(tabId)) return
     replayCompletions.get(tabId)?.()
