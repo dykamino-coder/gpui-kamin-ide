@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ExternalMcpServerInfo } from '@kamin/bridge-contracts/types'
 import type { CompatibilityReport } from '@kamin/bridge-contracts/plugin-compatibility'
-import { offerExtensions } from '../../extensions/host-extensions'
+import { offerExtensions, type HostExtensions } from '../../extensions/host-extensions'
 import { Extensions } from '../../extensions/service'
 import { testHome } from '../../sources/home.test-support'
 import { bridgeExtensions } from './extensions'
@@ -25,7 +25,7 @@ beforeEach(() => {
     folder: () => home.at('site'), announce: () => {}, report: async () => report,
     connectors: { getServers: () => servers, initAll: async () => {}, testServer: tested },
   })
-  stop = offerExtensions({ extensions, engineOf: (tabId) => tabId === 'tab' ? 'codex' : undefined })
+  stop = offerExtensions({ extensions, operations: {} as HostExtensions['operations'], engineOf: (tabId) => tabId === 'tab' ? 'codex' : undefined })
 })
 afterEach(() => stop())
 

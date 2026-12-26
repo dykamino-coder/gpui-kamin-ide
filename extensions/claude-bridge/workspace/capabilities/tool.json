@@ -18,6 +18,7 @@
   {"id":"tool:ListWorkspaceSkills","status":"supported-in-browser-host","provider":"shared-host","handler":"listWorkspaceSkills","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:LspHover","status":"supported-in-browser-host","provider":"shared-host","handler":"lspHover","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:LspReferences","status":"supported-in-browser-host","provider":"shared-host","handler":"lspReferences","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
+  {"id":"tool:ManageBridgeExtension","status":"supported-in-browser-host","provider":"shared-host","handler":"manageBridgeExtension","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:BridgeExtensions","status":"supported-in-browser-host","provider":"shared-host","handler":"bridgeExtensions","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:NotebookEdit","status":"supported-in-browser-host","provider":"shared-host","handler":"notebookEdit","sources":{"packages/host/main/mcp/tool-registry.ts":1}},
   {"id":"tool:PowerShell","status":"supported-in-browser-host","provider":"shared-host","handler":"powerShellExecute","sources":{"packages/host/main/mcp/tool-registry.ts":1}},

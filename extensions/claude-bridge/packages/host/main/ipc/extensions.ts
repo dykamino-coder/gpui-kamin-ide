@@ -50,7 +50,7 @@ export function registerExtensionsIPC(context: ExtensionsContext): () => void {
   ipcMain.handle('extensions:remove', (_event: IpcMainInvokeEvent, id: string) => operations.remove(id))
   const stops = [
     onPluginState(extensions.changed), connectors.onDidChangeServers(extensions.connectorsChanged), onExtensionsTouched(extensions.changed),
-    onExtensionsTouched(invalidateSkillsCache), offerExtensions({ extensions, engineOf: context.engineOf }),
+    onExtensionsTouched(invalidateSkillsCache), offerExtensions({ extensions, operations, engineOf: context.engineOf }),
   ]
   return () => { for (const stop of stops) stop() }
 }

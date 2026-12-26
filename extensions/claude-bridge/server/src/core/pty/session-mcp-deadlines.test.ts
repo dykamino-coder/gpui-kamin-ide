@@ -24,6 +24,7 @@ const deadlines = [
       'LspDefinition',
       'LspReferences',
       'BridgeExtensions',
+      'ManageBridgeExtension',
     ],
   ],
   [

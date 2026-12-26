@@ -1,0 +1,84 @@
+.card {
+  background: var(--bg-primary);
+  border: 1px solid var(--bg-surface);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  overflow-wrap: anywhere;
+}
+
+.name span,
+.line {
+  color: var(--text-secondary);
+}
+
+.about,
+.line {
+  overflow-wrap: anywhere;
+}
+
+.about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.runs {
+  padding: 6px 8px;
+  background: var(--bg-mantle);
+  border-radius: var(--radius-sm);
+}
+
+.runsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.runs ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(34vh, 360px);
+  overflow: auto;
+}
+
+.runs li + li {
+  margin-top: 6px;
+}
+
+.runs li span {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.runs code {
+  display: block;
+  font: var(--fs-code)/1.45 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.toggle {
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  text-decoration: underline;
+}

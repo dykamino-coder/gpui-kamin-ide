@@ -1,7 +1,7 @@
 // One MCP tool call from the server, from admission to its delivered outcome:
 // permission, execution through the host's tools, and the activity view.
 import { MCP_RESULT_LIMITS } from '../session/mcp-results.js'
-import { checkTaskChanges, checkToolPermission, progressReporter, withUserWait, type PermissionOutcome } from './mcp-permission.js'
+import { askPerson, checkTaskChanges, checkToolPermission, progressReporter, withUserWait, type PermissionOutcome } from './mcp-permission.js'
 import type { McpActivityValue, McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
 import type { McpOutcome } from './mcp-types.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
@@ -124,7 +124,7 @@ export async function handleMcpCall<D extends string>(
     return
   }
   const start = Date.now()
-  const toolStartedAt = performance.now()
+  let toolStartedAt = performance.now()
   tools.diagnostic('execution-started', correlation)
   let result: unknown
   try {
@@ -164,6 +164,13 @@ export async function handleMcpCall<D extends string>(
         if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
         (call.output ??= tools.outputTail()).push(chunk)
         ctx.commandsChanged?.()
+      },
+      askPerson: async (review) => {
+        const askedAt = performance.now()
+        const outcome = await askPerson(ctx, msg.requestId, call, review)
+        waitedMs += performance.now() - askedAt
+        toolStartedAt += performance.now() - askedAt
+        return outcome
       },
     })
   } catch (err) {

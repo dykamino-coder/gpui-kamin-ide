@@ -5,7 +5,7 @@ import { requestHookApproval } from '../sync/hook-approvals'
 import { declaredFiles, filesToInstall } from './declared-files'
 import { assertCanEnablePlugins, enabledDependants, resolveDependencyClosure } from './dependencies'
 import { splitPluginId } from './plugin-id'
-import { publishPlugin, type PluginInstall, type PluginPublication } from './publish'
+import { publishPlugin, type PluginCheck, type PluginInstall, type PluginPublication } from './publish'
 import { changePlugins, type PluginRegistry } from './registry'
 
 async function requestDependencyHookApprovals(data: PluginRegistry, dependencyIds: readonly string[]): Promise<void> {
@@ -38,9 +38,9 @@ async function tellHooks(event: 'PluginInstalled' | 'PluginUninstalled', data: R
 }
 
 /** `shownPath`: the folder a page showed; none: the one the marketplace declares. */
-export async function installListed(name: string, marketplace: string, shownPath?: string, preserveEnabled = false) {
-  const files = shownPath === undefined ? await declaredFiles(name, marketplace) : await filesToInstall(name, marketplace, shownPath)
-  return installPluginCache({ name, marketplace, preserveEnabled, ...files })
+export async function installListed(name: string, marketplace: string, shownPath?: string, preserveEnabled = false, { check, catalog }: Pick<PluginInstall, 'check' | 'catalog'> = {}) {
+  const files = shownPath === undefined ? await declaredFiles(name, marketplace, { catalog }) : await filesToInstall(name, marketplace, shownPath)
+  return installPluginCache({ name, marketplace, preserveEnabled, check, catalog, ...files })
 }
 /** A plugin of no marketplace. */
 export const installFolder = (input: Omit<PluginInstall, 'marketplace' | 'update'>) =>
@@ -48,27 +48,34 @@ export const installFolder = (input: Omit<PluginInstall, 'marketplace' | 'update
 export const toldInstalled = ({ key, version, cacheDir }: Pick<PluginPublication, 'key' | 'version' | 'cacheDir'>) =>
   tellHooks('PluginInstalled', { pluginId: key, version, installPath: cacheDir })
 
-/** Takes what the marketplace offers now. A marketplace is one checkout, so its other installed plugins are updated with it. */
-export async function updatePlugin(id: string): Promise<void> {
+/** Where a plugin takes its updates from. */
+export function listedPlugin(id: string): { name: string; marketplace: string } {
   const { name, marketplace } = splitPluginId(id)
   if (marketplace === 'local') throw new Error(`${name} came from a folder. Install that folder again to update it.`)
+  return { name, marketplace }
+}
+
+/** Takes what the marketplace offers now. A marketplace is one checkout, so its other installed plugins are updated with it. */
+export async function updatePlugin(id: string): Promise<void> {
+  const { name, marketplace } = listedPlugin(id)
   const market = await refreshMarketplaceOnce(marketplace, reviewPublication)
   if (!market.ok) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`)
   await installListed(name, marketplace, undefined, true)
 }
 
-export async function uninstallPlugin(id: string): Promise<void> {
+export async function uninstallPlugin(id: string, check?: PluginCheck): Promise<void> {
   const { name, marketplace } = splitPluginId(id)
   await changePlugins(async data => {
     const dependants = enabledDependants(data, id)
     if (dependants.length) throw new Error('Cannot uninstall ' + id + '; required by enabled plugin(s): ' + dependants.join(', '))
+    if (data.plugins[id]) await check?.({ data, key: id, dependencies: [] })
     await data.uninstall(name, marketplace)
   })
 }
 export const toldUninstalled = (id: string) => tellHooks('PluginUninstalled', { pluginId: id })
 
 /** Turns a plugin on, with those it needs, or off. */
-export async function switchPlugin(id: string, enabled: boolean): Promise<void> {
+export async function switchPlugin(id: string, enabled: boolean, check?: PluginCheck): Promise<void> {
   const { data, dependencies } = await changePlugins(async data => {
     if (!data.plugins[id]) throw new Error('Plugin ' + id + ' is not installed')
     const dependencies = enabled ? resolveDependencyClosure(data, id) : []
@@ -77,6 +84,7 @@ export async function switchPlugin(id: string, enabled: boolean): Promise<void> 
       const dependants = enabledDependants(data, id)
       if (dependants.length) throw new Error('Required by enabled plugin(s): ' + dependants.join(', '))
     }
+    await check?.({ data, key: id, dependencies })
     data.commit({ dependencies, key: id, enabled })
     return { data, dependencies }
   })

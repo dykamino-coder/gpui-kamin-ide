@@ -1,10 +1,12 @@
 // The permission gate of one MCP tool call, and the task hooks a TodoWrite
 // waits on. Policy, rules and the card live in the host (McpCallCtx).
-import type { McpCallCtx, PendingMcpExecution } from './mcp-pipeline-types.js'
+import type { McpCallCtx, PendingMcpExecution, PermissionOutcome } from './mcp-pipeline-types.js'
 import { CONNECTION_LOST } from './elicitations.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
 
-export type PermissionOutcome = { allowed: true } | { allowed: false; reason: string }
+export type { PermissionOutcome } from './mcp-pipeline-types.js'
+const EXTENSIONS_READ_ONLY = 'The chat is in Plan or read-only mode, where extensions cannot be changed. The user was not asked. Say what you want to change, and do it once the user leaves this mode.'
 
 /** Preserve who denied a call; lifecycle cancellation is not a user response. */
 export function checkToolPermission<D extends string>(
@@ -32,6 +34,7 @@ export function checkToolPermission<D extends string>(
   if (mode === 'bypassPermissions') return { allowed: true }
 
   const category = ctx.permissionManager.getToolCategory(toolName)
+  if (mode === 'readOnly' && category === 'extension') return { allowed: false, reason: EXTENSIONS_READ_ONLY }
 
   // Asking for a decision must remain possible while planning. UI tools do
   // not grant workspace access; subsequent writes still pass this gate.
@@ -79,6 +82,21 @@ export function checkToolPermission<D extends string>(
 
   if (confirmed) return { allowed: true }
   if (call) call.askedAt = performance.now()
+  return askOnCard(ctx, requestId, toolName, input)
+}
+
+/** Shows a running tool's `review` to the person, whatever the mode and the rules of the chat allow. */
+export async function askPerson<D extends string>(
+  ctx: McpCallCtx<D>, requestId: string, { toolName, input, controller }: PendingMcpExecution, review: ExtensionReview,
+): Promise<PermissionOutcome> {
+  if (controller?.signal.aborted) return { allowed: false, reason: 'Permission request cancelled' }
+  const outcome = await askOnCard(ctx, requestId, toolName, input, review)
+  return outcome.allowed && ctx.permissionMode() === 'readOnly' ? { allowed: false, reason: EXTENSIONS_READ_ONLY } : outcome
+}
+
+function askOnCard<D extends string>(
+  ctx: McpCallCtx<D>, requestId: string, toolName: string, input: Record<string, unknown>, review?: ExtensionReview,
+): Promise<PermissionOutcome> {
   return new Promise<PermissionOutcome>((resolve) => {
     const settle = (outcome: PermissionOutcome, closed?: typeof CONNECTION_LOST): boolean => {
       // Replies saved by an old renderer or teardown cannot grant a session rule.
@@ -101,7 +119,7 @@ export function checkToolPermission<D extends string>(
         : 'Invalid permission decision'
       const closed = decision === 'disconnected' ? CONNECTION_LOST : undefined
       if (!settle(reason ? { allowed: false, reason } : { allowed: true }, closed)) return
-      if (decision === 'allow_session' || decision === 'always') {
+      if (!review && (decision === 'allow_session' || decision === 'always')) {
         ctx.permissionManager.setSessionPermission(toolName, 'allow')
       }
     }
@@ -110,7 +128,8 @@ export function checkToolPermission<D extends string>(
     // The server stops the call's deadline while the report names it as waiting.
     ctx.commandsChanged?.()
     try {
-      emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now() })
+      const category = ctx.permissionManager.getToolCategory(toolName)
+      emitPageEvent(ctx.window.webContents, 'permission-request', ctx.tabId, { requestId, toolName, input, category, askedAt: Date.now(), ...(review ? { review } : {}) })
     } catch (error) {
       settle({ allowed: false, reason: `Permission request delivery failed: ${error instanceof Error ? error.message : String(error)}` })
     }

@@ -30,6 +30,8 @@ export interface PermissionRequest {
   category: ToolCategory
   /** When the card was shown (ms). */
   askedAt?: number
+  /** A change of an extension: what the person decides about. It is asked every time. */
+  review?: import('./extension-review.js').ExtensionReview
 }
 
 // Elicitation (interactive prompt from Claude)

@@ -1,44 +1,37 @@
 // Changes to the extensions of this host. They run one after another, so two
 // clients at once do not lose each other's entries, and each answers with how
-// the extension is afterwards and whether the server took it.
+// the extension is afterwards and whether the server took it. A change that an
+// agent asks for goes the same way with `approve`: it is made ready, the person
+// is shown what it is, and only then is it made. The others do not wait meanwhile.
 import fs from 'node:fs'
 import type { ExtensionChange, ExtensionDelivery, ExtensionInstallOptions, ExtensionKind, ExtensionSource } from '@kamin/bridge-contracts/extension-item'
-import type { ExternalMcpServerConfig } from '@kamin/bridge-contracts/types'
+import type { ExtensionAction } from '@kamin/bridge-contracts/extension-review'
 import { switchComponent } from '../components/switched-off'
-import type { McpServerManager } from '../mcp/manager'
-import { isOwnConnector } from '../mcp/own-connectors'
+import { marketplaceAhead, pullMarketplace } from '../marketplace/refresh'
+import { PluginCatalog } from '../plugins/catalog'
 import { installedPluginRows } from '../plugins/installed'
-import { installFolder, installListed, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin, updatePlugin } from '../plugins/operations'
+import { installFolder, installListed, listedPlugin, switchPlugin, toldInstalled, toldUninstalled, uninstallPlugin, updatePlugin } from '../plugins/operations'
 import { splitPluginId } from '../plugins/plugin-id'
-import type { PluginInstall } from '../plugins/publish'
-import { homeSyncSettings, type HomeSyncCategory } from '../sync/home-sync'
-import { extensionsTouched } from './changes'
+import type { PluginCheck, PluginInstall } from '../plugins/publish'
 import { connectorItems } from './connector-items'
-import { recognize, refuseOversized, type ReceivedFolders } from './received-folder'
-import { adoptSkill, hasComponent, refuseTaken, removeComponent, writeComponent, type ComponentKind } from './own-components'
+import { isConnector, missing, ownPlace, pluginOf } from './extension-ids'
+import { copyFromWorkspace } from './folder-copy'
+import { recognize, refuseOversized } from './received-folder'
+import { adoptSkill, hasComponent, refuseTaken, removeComponent, skillPlace, writeComponent, type ComponentKind } from './own-components'
 import { download, repositoryOf, type Downloaded, type Repository } from './repository'
-import type { Extensions } from './service'
+import { asShown, look, reviewItem, reviewSkill, type Approve } from './review'
+import { saveConnector } from './save-connector'
+import { deliver, type OperationSources } from './operation-sources'
 
 type OnPercent = (percent: number) => void
-type Connectors = Pick<McpServerManager, 'getServers' | 'addServer' | 'updateServer' | 'removeServer' | 'toggleServer' | 'testServer'>
+type Change = Promise<ExtensionChange>
+/** Of something that is there: a check when the person has to allow it. */
+type PluginRun = (check?: PluginCheck) => Change
 
-export interface OperationSources {
-  extensions: Pick<Extensions, 'refreshed'>
-  received: Pick<ReceivedFolders, 'take' | 'lend'>
-  folder: () => string | null
-  connectors: Connectors
-  /** Starts anew what runs from plugins on this host. */
-  restartPlugins: () => Promise<void>
-  /** A server is set. */
-  connected: () => boolean
-  /** Sends everything to the server now. */
-  sync: () => Promise<{ ok: boolean; error?: string }>
-}
-
-const CATEGORY: Partial<Record<ExtensionKind, HomeSyncCategory>> = { plugin: 'plugins', skill: 'skills', agent: 'agents', command: 'commands' }
 const isComponent = (kind: string): kind is ComponentKind => kind === 'skill' || kind === 'agent' || kind === 'command'
-/** All that says how a connector starts: what the new one does not name is gone. */
-const BLANK = { url: undefined, headers: undefined, command: undefined, args: undefined, env: undefined, workingDirectory: undefined, oauth: undefined, description: undefined }
+const rowOf = (plugin: string) => installedPluginRows()[plugin]?.[0]
+const placeOf = ({ place: { git, ref, path } }: Repository, commit: string) =>
+  `${git}${path ? `, folder ${path}` : ''}${ref ? `, ${ref}` : ''}, commit ${commit.slice(0, 12)}`
 
 export class ExtensionOperations {
   private last: Promise<unknown> = Promise.resolve()
@@ -46,53 +39,69 @@ export class ExtensionOperations {
   constructor(private readonly sources: OperationSources) {}
 
   /** `onDownload`: how much of a repository has arrived. */
-  async install(source: ExtensionSource, { replace }: ExtensionInstallOptions = {}, onDownload?: OnPercent): Promise<ExtensionChange> {
-    if ('git' in source) return this.installRepository(repositoryOf(source), replace === true, onDownload)
+  async install(source: ExtensionSource, { replace }: ExtensionInstallOptions = {}, onDownload?: OnPercent, approve?: Approve): Change {
+    if ('git' in source) {
+      const repository = repositoryOf(source)
+      return this.fetched(repository, onDownload, ({ folder, commit }) =>
+        this.putReceived(folder, replace === true, placeOf(repository, commit), approve, { repository: repository.place, revision: commit }))
+    }
     // An upload that nobody takes goes after two minutes, so it is taken before the wait for others.
-    if ('folder' in source) return this.sources.received.take(source.folder, (folder) => this.next(() => this.putReceived(folder, replace === true)))
-    return this.next(async () => {
-      if ('marketplace' in source) {
-        const installed = await installListed(source.name, source.marketplace, undefined, true)
+    if ('folder' in source) return this.sources.received.take(source.folder, (folder) => this.putReceived(folder, replace === true, 'a folder', approve))
+    if ('marketplace' in source) {
+      return this.plugin('install', `the marketplace ${source.marketplace}`, async (check) => {
+        const installed = await installListed(source.name, source.marketplace, undefined, true, { check })
         const change = await this.pluginChanged(installed.key)
         await toldInstalled(installed)
         return change
-      }
-      if ('connector' in source) return this.done('connector', `connector/${await this.putConnector(source.connector, replace === true)}`)
+      }, approve)
+    }
+    return this.next(async () => {
+      if ('connector' in source) return this.done('connector', `connector/${await saveConnector(this.sources.connectors, source.connector, replace === true)}`)
       const [kind, text] = Object.entries(source)[0] ?? []
       if (!kind || !isComponent(kind)) throw new Error('Name a plugin of a marketplace, a folder, a repository, a connector, a skill, an agent or a command to install.')
       return this.done(kind, `${kind}/${await writeComponent(kind, text, replace === true)}`)
     })
   }
 
-  async update(id: string, onDownload?: OnPercent): Promise<ExtensionChange> {
+  /** A plugin or a skill in a folder of a chat's working directory. */
+  installFromWorkspace(folder: string, cwd: string, replace: boolean, approve: Approve): Change {
+    return this.sources.received.lend(async (place) =>
+      this.putReceived(await copyFromWorkspace(folder, cwd, place), replace, `the folder ${folder}`, approve))
+  }
+
+  async update(id: string, onDownload?: OnPercent, approve?: Approve): Change {
     const plugin = pluginOf(id)
     if (!plugin) throw new Error('Only a plugin has a place to take an update from. Install the new version in its place.')
     const { repository } = rowOf(plugin) ?? {}
-    if (repository) return this.updateFromRepository(plugin, repositoryOf(repository), onDownload)
+    if (repository) return this.updateFromRepository(plugin, repositoryOf(repository), onDownload, approve)
+    if (approve) return this.updateListed(plugin, approve)
     return this.next(async () => {
       await updatePlugin(plugin)
       return this.pluginChanged(plugin)
     })
   }
 
-  enable(id: string): Promise<ExtensionChange> {
-    return this.turn(id, true)
+  enable(id: string, approve?: Approve): Change {
+    return this.turn(id, true, approve)
   }
 
-  disable(id: string): Promise<ExtensionChange> {
-    return this.turn(id, false)
+  disable(id: string, approve?: Approve): Change {
+    return this.turn(id, false, approve)
   }
 
-  remove(id: string): Promise<ExtensionChange> {
-    return this.next(async () => {
-      const plugin = pluginOf(id)
-      if (plugin) {
-        await uninstallPlugin(plugin)
+  async remove(id: string, approve?: Approve): Change {
+    const plugin = pluginOf(id)
+    if (plugin) {
+      return this.plugin('remove', undefined, async (check) => {
+        await uninstallPlugin(plugin, check)
         const change = await this.pluginChanged(plugin)
         await toldUninstalled(plugin)
         return change
-      }
-      const [kind, place] = ownPlace(id)
+      }, approve)
+    }
+    const [kind, place] = ownPlace(id)
+    await this.allowed('remove', id, approve)
+    return this.next(async () => {
       if (isComponent(kind)) {
         removeComponent(kind, place)
         switchComponent(id, true)
@@ -104,24 +113,25 @@ export class ExtensionOperations {
     })
   }
 
-  private turn(id: string, on: boolean): Promise<ExtensionChange> {
-    return this.next(async () => {
-      const plugin = pluginOf(id)
-      if (plugin) {
-        await switchPlugin(plugin, on)
+  private async turn(id: string, on: boolean, approve?: Approve): Change {
+    const action = on ? 'enable' : 'disable'
+    const plugin = pluginOf(id)
+    if (plugin) {
+      return this.plugin(action, undefined, async (check) => {
+        await switchPlugin(plugin, on, check)
         return this.pluginChanged(plugin)
-      }
-      // A connector has a switch of its own wherever it came from.
-      if (/^(?:project\/|plugin\/[^/]+\/)?connector\//.test(id)) {
-        const server = this.connector(id)
-        if (!server) throw missing(id)
-        await this.sources.connectors.toggleServer(server, on)
-        return this.done('connector', id)
-      }
-      const [kind, place] = ownPlace(id)
+      }, approve)
+    }
+    const [kind, place] = isConnector(id) ? (['connector', ''] as const) : ownPlace(id)
+    await this.allowed(action, id, approve)
+    return this.next(async () => {
       if (isComponent(kind)) {
         if (!hasComponent(kind, place)) throw missing(id)
         switchComponent(id, on)
+      } else {
+        const server = this.connector(id)
+        if (!server) throw missing(id)
+        await this.sources.connectors.toggleServer(server, on)
       }
       return this.done(kind, id)
     })
@@ -132,85 +142,102 @@ export class ExtensionOperations {
     return connectorItems(this.sources.connectors.getServers(), this.sources.folder()).find(({ item }) => item.id === id)?.server
   }
 
+  /** Asks about something that is there and is no plugin. */
+  private async allowed(action: ExtensionAction, id: string, approve: Approve | undefined): Promise<void> {
+    if (!approve) return
+    const item = (await this.sources.extensions.refreshed()).items.find((one) => one.id === id)
+    if (!item) throw missing(id)
+    const server = this.connector(id)
+    await approve(reviewItem(action, item, this.sources.connectors.getServers().find((one) => one.id === server)))
+  }
+
+  /** A change of a plugin. `show`: what the person is shown it by, when that is not `run` itself. */
+  private async plugin(action: ExtensionAction, source: string | undefined, run: PluginRun, approve?: Approve, show: (check: PluginCheck) => Promise<unknown> = run): Change {
+    if (!approve) return this.next(() => run())
+    const shown = await this.next(() => look(action, source, show))
+    // It went to its end without a change of a plugin.
+    if (!shown) return this.next(() => run())
+    if (shown.same) return this.answer(shown.review.id, { state: 'not-needed' })
+    await approve(shown.review)
+    return this.next(() => run(asShown(shown)))
+  }
+
   /** The download does not hold up the changes of others. */
-  private fetched<T>(repository: Repository, onDownload: OnPercent | undefined, use: (downloaded: Downloaded) => Promise<T>): Promise<T> {
-    return this.sources.received.lend(async (place) => {
-      const downloaded = await download(repository, place, onDownload)
-      return this.next(() => use(downloaded))
-    })
+  private fetched(repository: Repository, onDownload: OnPercent | undefined, use: (downloaded: Downloaded) => Change): Change {
+    return this.sources.received.lend(async (place) => use(await download(repository, place, onDownload)))
   }
 
-  private installRepository(repository: Repository, replace: boolean, onDownload?: OnPercent): Promise<ExtensionChange> {
-    return this.fetched(repository, onDownload, ({ folder, commit }) =>
-      this.putReceived(folder, replace, { repository: repository.place, revision: commit }))
-  }
-
-  private updateFromRepository(plugin: string, repository: Repository, onDownload?: OnPercent): Promise<ExtensionChange> {
+  private updateFromRepository(plugin: string, repository: Repository, onDownload?: OnPercent, approve?: Approve): Change {
     return this.fetched(repository, onDownload, async ({ folder, commit }) => {
+      const id = `plugin/${plugin}`
       const row = rowOf(plugin)
-      if (!row) throw missing(`plugin/${plugin}`)
-      if (row.sourceRevision === commit && row.installPath && fs.existsSync(row.installPath)) return this.done('plugin', `plugin/${plugin}`)
+      if (!row) throw missing(id)
+      if (row.sourceRevision === commit && row.installPath && fs.existsSync(row.installPath)) {
+        return approve ? this.answer(id, { state: 'not-needed' }) : this.next(() => this.done('plugin', id))
+      }
       const found = await recognize(folder)
       if (found.kind !== 'plugin') throw new Error('The repository holds no plugin any more.')
-      // Under the name it has, also when the new manifest gives another one.
-      await installFolder({ source: found.root, name: splitPluginId(plugin).name, repository: repository.place, revision: commit })
-      return this.pluginChanged(plugin)
+      return this.plugin('update', placeOf(repository, commit), async (check) => {
+        if (!rowOf(plugin)) throw missing(id)
+        // Under the name it has, also when the new manifest gives another one.
+        await installFolder({ source: found.root, name: splitPluginId(plugin).name, repository: repository.place, revision: commit, check })
+        return this.pluginChanged(plugin)
+      }, approve)
     })
   }
 
-  /** A plugin or a skill as a folder that came from a client or a repository. */
-  private async putReceived(folder: string, replace: boolean, from: Pick<PluginInstall, 'repository' | 'revision'> = {}): Promise<ExtensionChange> {
+  /** The person is shown the newest version before the marketplace on this host is brought to it. */
+  private updateListed(plugin: string, approve: Approve): Change {
+    const { name, marketplace } = listedPlugin(plugin)
+    if (!rowOf(plugin)) throw missing(`plugin/${plugin}`)
+    return this.sources.received.lend(async (place) => {
+      const ahead = await marketplaceAhead(marketplace, place)
+      const catalog = ahead ? new PluginCatalog({ [marketplace]: ahead }) : undefined
+      return this.plugin('update', `the marketplace ${marketplace}`, async (check) => {
+        if (ahead) await pullMarketplace(marketplace)
+        await installListed(name, marketplace, undefined, true, { check })
+        return this.pluginChanged(plugin)
+      }, approve, (check) => installListed(name, marketplace, undefined, true, { check, catalog }))
+    })
+  }
+
+  /** A plugin or a skill as a folder that came from a client, a repository or a chat's working directory. */
+  private async putReceived(
+    folder: string, replace: boolean, source: string, approve?: Approve, from: Pick<PluginInstall, 'repository' | 'revision'> = {},
+  ): Change {
     const found = await recognize(folder)
     if (found.kind === 'skill') {
       await refuseOversized(found.root)
-      return this.done('skill', `skill/${await adoptSkill(found.root, found.name, replace)}`)
+      if (approve) {
+        const place = skillPlace(found.name, found.root)
+        const taken = hasComponent('skill', place)
+        if (taken && !replace) refuseTaken(`skill/${place}`)
+        await approve(await reviewSkill(found.root, found.name, `skill/${place}`, source, taken))
+      }
+      return this.next(async () => this.done('skill', `skill/${await adoptSkill(found.root, found.name, replace)}`))
     }
     const refuse = replace ? undefined : (id: string) => refuseTaken(`plugin/${id}`)
-    const installed = await installFolder({ source: found.root, refuse, ...from })
-    const change = await this.pluginChanged(installed.key)
-    await toldInstalled(installed)
-    return change
-  }
-
-  /** Saves the person's own connector and waits for its first start. */
-  private async putConnector(given: Omit<ExternalMcpServerConfig, 'id' | 'enabled'>, replace: boolean): Promise<string> {
-    const { connectors } = this.sources
-    const name = typeof given.name === 'string' ? given.name.trim() : ''
-    if (!name || !(given.type === 'stdio' ? given.command : given.url)) throw new Error('A connector needs a name and a command or an address.')
-    const { name: _name, type, url, headers, command, args, env, workingDirectory, oauth, description } = given
-    const config = { ...BLANK, name, type, url, headers, command, args, env, workingDirectory, oauth, description } as Omit<ExternalMcpServerConfig, 'id' | 'enabled'>
-    const before = connectors.getServers().find((server) => server.name === name && isOwnConnector(server))
-    if (before && !replace) refuseTaken(`connector/${name}`)
-    const saved = before ? connectors.updateServer(before.id, config) : connectors.addServer({ ...config, enabled: true })
-    if (!saved) throw new Error(`The connector ${name} was not saved.`)
-    if (saved.enabled) await connectors.testServer(saved.id)
-    return name
+    return this.plugin('install', source, async (check) => {
+      const installed = await installFolder({ source: found.root, refuse, check, ...from })
+      const change = await this.pluginChanged(installed.key)
+      await toldInstalled(installed)
+      return change
+    }, approve)
   }
 
   private async pluginChanged(plugin: string): Promise<ExtensionChange> {
-    const server = await this.deliver('plugin')
+    const server = await deliver('plugin', this.sources)
     await this.sources.restartPlugins()
     return this.answer(`plugin/${plugin}`, server)
   }
 
   private async done(kind: ExtensionKind, id: string): Promise<ExtensionChange> {
-    return this.answer(id, await this.deliver(kind))
+    return this.answer(id, await deliver(kind, this.sources))
   }
 
   private async answer(id: string, server: ExtensionDelivery): Promise<ExtensionChange> {
     const { items, version } = await this.sources.extensions.refreshed()
     return { item: items.find((item) => item.id === id) ?? null, server, version }
-  }
-
-  private async deliver(kind: ExtensionKind): Promise<ExtensionDelivery> {
-    extensionsTouched()
-    const category = CATEGORY[kind]
-    if (!category) return { state: 'not-needed' }
-    if (!this.sources.connected()) return { state: 'off', reason: 'No Bridge server is set.' }
-    const { enabled, off } = homeSyncSettings()
-    if (!enabled || off.includes(category)) return { state: 'off', reason: `Synced data leaves out ${enabled ? category : 'everything'}.` }
-    const { ok, error } = await this.sources.sync()
-    return ok ? { state: 'accepted' } : { state: 'failed', reason: error ?? 'The server did not take it.' }
   }
 
   /** After the change before, whether that one worked or not. */
@@ -219,20 +246,4 @@ export class ExtensionOperations {
     this.last = result.catch(() => {})
     return result
   }
-}
-
-const rowOf = (plugin: string) => installedPluginRows()[plugin]?.[0]
-
-const missing = (id: string) => new Error(`There is no extension ${id}.`)
-
-/** `plugin/<name>@<marketplace>` itself, not what it brought. */
-const pluginOf = (id: string): string | undefined => /^plugin\/([^/]+)$/.exec(id)?.[1]
-
-/** The kind and the place of something of the person's own. */
-function ownPlace(id: string): [ExtensionKind, string] {
-  const [, kind, place] = /^(skill|agent|command|connector)\/(.+)$/.exec(id) ?? []
-  if (kind && place) return [kind as ExtensionKind, place]
-  if (id.startsWith('plugin/')) throw new Error('It is a part of a plugin. Remove or turn off the plugin.')
-  if (id.startsWith('project/')) throw new Error('It is one of the files of the project. Change it there.')
-  throw missing(id)
 }

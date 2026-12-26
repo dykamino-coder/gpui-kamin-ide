@@ -35,7 +35,7 @@ function engineLines(item: ExtensionItem, { engine, full }: ListView): string[] 
       `${HOOK_ENGINE_LABELS[id]}${id === engine ? ' (this chat)' : ''}: ${runs ? 'runs' : 'does not run'}${reason ? `, ${reason}` : ''}`)
 }
 
-function lines(item: ExtensionItem, view: ListView): string {
+export function itemText(item: ExtensionItem, view: ListView): string {
   const state = item.enabled ? item.state ?? 'on' : 'off'
   const from = item.repository ? ` From ${item.repository.git} at ${item.repository.commit.slice(0, 12)}.` : ''
   const about = item.description ? `: ${shortText(item.description)}` : ''
@@ -61,7 +61,7 @@ export function listText(list: ExtensionList, view: ListView): string {
   return [
     shown.length ? `${shown.length} found, ${broken || 'none'} with a problem.` : 'Nothing found.',
     ...list.unreadable.map(({ kinds, error }) => `Not in the list, because they could not be read: ${kinds.join(', ')}. ${error}`),
-    ...rows.map((item) => lines(item, view)),
+    ...rows.map((item) => itemText(item, view)),
     ...(shown.length > rows.length ? [`${shown.length - rows.length} more are not shown. Ask with kind or id.`] : []),
   ].join('\n')
 }

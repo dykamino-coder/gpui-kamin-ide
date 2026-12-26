@@ -61,10 +61,16 @@ export async function writeComponent(kind: ComponentKind, { name, text }: Extens
   return place.join('/')
 }
 
-/** Puts a whole folder in place as a skill; answers its place in the id. The folder is on the same disk. */
-export async function adoptSkill(folder: string, name: string, replace: boolean): Promise<string> {
+/** The place that a skill of a folder gets. */
+export function skillPlace(name: string, folder: string): string {
   const place = skillSlug(name) || skillSlug(path.basename(folder))
   if (!place) throw new Error('The name of a skill needs letters or digits.')
+  return place
+}
+
+/** Puts a whole folder in place as a skill; answers its place in the id. The folder is on the same disk. */
+export async function adoptSkill(folder: string, name: string, replace: boolean): Promise<string> {
+  const place = skillPlace(name, folder)
   const target = path.join(folderOf('skill'), place)
   refuseLinkedAncestors(path.dirname(target))
   if (!replace && fs.lstatSync(target, { throwIfNoEntry: false })) refuseTaken(`skill/${place}`)

@@ -58,7 +58,7 @@ function settings() {
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
   private readonly installed = bridgeHome().installedPlugins
-  private readonly before: string
+  private readonly revision: string
   private readonly initial: Record<string, any>
   readonly enabled: Readonly<Record<string, boolean>>
   readonly plugins: Record<string, InstalledRow[]>
@@ -67,7 +67,7 @@ export class PluginRegistry {
   private readonly pending: string[] = []
 
   constructor(readonly catalog = new PluginCatalog()) {
-    this.before = revision(this.installed)
+    this.revision = revision(this.installed)
     this.initial = readOwn('installedPlugins')
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
     if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) throw new Error('Invalid plugin registry')
@@ -75,6 +75,16 @@ export class PluginRegistry {
     this.known = new Set(Object.keys(plugins))
     settings()
     this.enabled = Object.fromEntries(pluginSwitches())
+  }
+
+  /** Its files were put aside by this change. */
+  isStaged(id: string): boolean {
+    return this.staged.has(id)
+  }
+
+  /** What was installed before this change. */
+  before(id: string): InstalledRow | undefined {
+    return (this.initial.plugins as Record<string, InstalledRow[]> | undefined)?.[id]?.[0]
   }
 
   async stage(name: string, marketplace: string, version: string, source: string, { revision: sourceRevision, repository }: Pick<InstalledRow, 'repository'> & { revision?: string } = {}): Promise<string> {
@@ -112,7 +122,7 @@ export class PluginRegistry {
     enabled?: boolean | null // null removes the plugin and its setting
     activate?: boolean
   }): void {
-    if (revision(this.installed) !== this.before) throw new Error('Installed plugins changed. Retry the operation.')
+    if (revision(this.installed) !== this.revision) throw new Error('Installed plugins changed. Retry the operation.')
     // Re-read after asynchronous discovery so unrelated settings changes survive.
     const data = settings()
     const own = data.enabledPlugins
@@ -139,7 +149,7 @@ export class PluginRegistry {
     } catch (error) {
       if (publish) {
         try {
-          if (this.before) writeOwn('installedPlugins', this.initial)
+          if (this.revision) writeOwn('installedPlugins', this.initial)
           else fs.unlinkSync(this.installed)
         } catch (rollback) {
           this.pending.length = 0 // published registry may still point to these files
