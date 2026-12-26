@@ -126,7 +126,7 @@
   font-size: 14px;
   color: var(--text-primary);
   background: var(--bg-tertiary);
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   outline: none;
   transition: var(--transition-fast);

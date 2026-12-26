@@ -275,7 +275,7 @@
   font-size: 11px;
   color: var(--text-primary);
   background: var(--bg-tertiary);
-  border: 1px solid var(--border-secondary);
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   padding: 2px 4px;
 }

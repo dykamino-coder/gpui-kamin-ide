@@ -25,7 +25,7 @@
 .actionBtn {
   width: 30px;
   height: 30px;
-  border: 1px solid var(--border-secondary);
+  border: 1px solid var(--control-border);
   background: transparent;
   color: var(--text-muted);
   border-radius: var(--radius-md);
