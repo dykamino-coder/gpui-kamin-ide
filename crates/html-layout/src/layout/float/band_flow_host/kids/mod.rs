@@ -213,12 +213,7 @@ pub(crate) fn band_kids(
             anon: c.marks.anon,
             lead: if float { lead_for(idx) } else { None },
             lead_base: if float { base_for(idx) } else { None },
-            margin_offset: c
-                .style
-                .used()
-                .reset_context
-                .float_margin_offset
-                .unwrap_or(0.0),
+            margin_offset: super::margin_offset(c),
             start_open,
             shape,
             rtl: rtl_cb,

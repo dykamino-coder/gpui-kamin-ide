@@ -87,7 +87,7 @@ pub(crate) fn holds_line_box(children: &[Node]) -> bool {
 pub(crate) fn phantom_inline(n: &Node) -> bool {
     matches!(n, Node::Element(s) if s.inline
         && !inline_marked_block(s)
-        && s.children.is_empty()
+        && !holds_line_box(&s.children)
         && !replaced_inline(&s.tag)
         && !inline_axis_edges(&s.style.used())
         && !atomic_inline(&s.style.used()))

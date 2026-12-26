@@ -3,7 +3,7 @@
 use crate::dom::whitespace::blank_text;
 use crate::dom::{Element, Node};
 use crate::layout::box_kind::{
-    holds_line_box, in_flow, inline_level_box, own_context, replaced_inline,
+    holds_line_box, in_flow, inline_level_box, own_context, phantom_inline, replaced_inline,
 };
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::Len;
@@ -20,7 +20,6 @@ pub(super) use chains::leading_chain;
 pub use chains::margin_px;
 pub(crate) use chains::margin_px_in;
 pub(super) use chains::pin_inherited_margins;
-pub(super) use chains::trailing_chain;
 pub(super) use chains::{ZeroPaths, zero_paths};
 
 /// Keep the original indices for zeroing margins. Out-of-flow siblings
@@ -46,24 +45,7 @@ pub(super) fn first_in_flow<'a>(
             // прежнем пути: чистое `inline_level_box(ch)` ломает
             // `image-color-background-size`.
             Node::Element(ch) if ch.inline && inline_level_box(ch) => {
-                // Замещаемый атом (img и родня) — строчная КОРОБКА, а не
-                // пустой спан: он рождает line box и рвёт примыкание.
-                // Пропуск ронял отступ параграфа перед голым <img> в
-                // эталонах, рисующих голый `img`.
-                if ch.children.is_empty()
-                    && !matches!(
-                        ch.tag.as_str(),
-                        "img"
-                            | "svg"
-                            | "canvas"
-                            | "video"
-                            | "embed"
-                            | "object"
-                            | "iframe"
-                            | "input"
-                            | "br"
-                    )
-                {
+                if phantom_inline(c) {
                     continue;
                 }
                 return None;

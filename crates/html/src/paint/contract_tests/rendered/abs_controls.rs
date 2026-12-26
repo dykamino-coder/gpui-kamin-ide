@@ -56,3 +56,44 @@ fn absolute_static_checkbox_preserves_text_advance_and_transforms_once() {
         assert_eq!(mark - start, gpui::px(dx as f32));
     }
 }
+
+fn checked_box(parent: &str, style: &str) -> gpui::Bounds<gpui::Pixels> {
+    let html = format!(
+        "<style>body{{margin:0}}</style><div style='{parent}'>x\
+        <input type=checkbox checked style='{style};margin:0;accent-color:lime'>y</div>"
+    );
+    let found = quads(&html, 300., 200.);
+    found
+        .iter()
+        .find(|(_, c)| is(Some(*c), 0x00ff00))
+        .unwrap_or_else(|| panic!("{found:?}"))
+        .0
+}
+
+#[test]
+fn inline_oof_fixed_control_uses_its_fixed_containing_block() {
+    for (parent, left) in [
+        ("position:relative", 10.),
+        ("transform:translateX(0)", 110.),
+    ] {
+        let b = checked_box(
+            &format!("margin-left:100px;{parent}"),
+            "position:fixed;left:10px;top:5px",
+        );
+        assert_eq!(
+            b.origin,
+            gpui::point(gpui::px(left), gpui::px(5.)),
+            "{parent}"
+        );
+    }
+}
+
+#[test]
+fn inline_oof_auto_insets_keep_the_height_basis_of_the_control() {
+    let b = checked_box(
+        "position:relative;height:100px",
+        "position:absolute;height:50%;width:12px",
+    );
+    assert_eq!(b.size, gpui::size(gpui::px(12.), gpui::px(50.)));
+    assert!((b.origin.x - gpui::px(9.6)).abs() <= gpui::px(0.5));
+}
