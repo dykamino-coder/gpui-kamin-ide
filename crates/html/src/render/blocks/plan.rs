@@ -110,6 +110,11 @@ pub(super) fn prepare(
         inherited.reset_box_layout.display,
         Some(Display::Flex) | Some(Display::InlineFlex)
     );
+    let collapsed = if ordered_context {
+        collapsed
+    } else {
+        line_runs::join(collapsed, inherited)
+    };
     let collapsed = flow_children(collapsed, ordered_context, inherited, opts, flex_context);
     // CSS 2.1 §9.9 step 8: a positioned box paints OVER the flow content, and our paint order
     // is the order of children. In normal flow the top layer does it; in a grid or flex
