@@ -11,7 +11,7 @@ import { assertProcessStopped, deadline, externalMcp } from './fixtures/external
 import { assertTodoApproval } from './fixtures/runtime-todos.js'
 import { assertPermissionHook } from './fixtures/runtime-permission-hook.js'
 import { assertFileTools } from './fixtures/runtime-files.js'
-import { startRuntimeProcess } from './fixtures/runtime-process.js'
+import { initialConfig, startRuntimeProcess } from './fixtures/runtime-process.js'
 import { assertTitleRegeneration, assertToolDeclaration, waitFrame as wait } from './fixtures/runtime-protocol.js'
 
 // Protocol peer only: the CLIENT, handlers, filesystem and socket routing are
@@ -83,7 +83,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     generation: 'runtime-fixture', ok: true, result: null })
   assert.equal((await invoke('get-cwd')).result, root)
   assert.equal((await invoke('get-config')).result.token, '[workspace credential]')
-  const configFile = path.join(root, 'storage', 'open-claude-bridge-config.json')
+  const configFile = await initialConfig(root)
   function assertCredentialPrivate() {
     const stored = fs.readFileSync(configFile, 'utf8')
     assert.equal(JSON.parse(stored).config.token, '')

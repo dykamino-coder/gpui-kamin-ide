@@ -4,6 +4,7 @@ import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -39,4 +40,16 @@ export async function startRuntimeProcess(root: string, tmp: string, home: strin
   ]) as [{ origin: string }]
   assert.ok(ready.origin)
   return { child, exited, ready, runtimeOutput: () => output }
+}
+
+export async function initialConfig(root: string): Promise<string> {
+  const configFile = path.join(root, 'storage', 'open-claude-bridge-config.json')
+  // Startup publishes the in-memory connection before the first atomic rename.
+  // Watch before checking existence so an immediate rename cannot be missed.
+  const storage = fs.watch(path.dirname(configFile))
+  try {
+    const signal = AbortSignal.timeout(10_000)
+    while (!fs.existsSync(configFile)) await once(storage, 'change', { signal })
+  } finally { storage.close() }
+  return configFile
 }
