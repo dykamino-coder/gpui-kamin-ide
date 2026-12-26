@@ -1,6 +1,6 @@
 import type { MarketplaceInfo, MarketplacePlugin } from './mcp-types.js'
 import type { CompatibilityAnswer, CompatibilityAsk } from './plugin-compatibility.js'
-import type { PluginContents } from './plugin-contents.js'
+import type { InstalledPluginInfo, PluginContents } from './plugin-contents.js'
 import type { MonitorError, MonitorLine } from './monitor-log.js'
 
 /** Skills, agents and output styles; plugins and marketplaces, with the monitors and LSP servers plugins bring. */
@@ -15,18 +15,7 @@ export interface PluginsApi {
   readSkill(filePath: string): Promise<string | null>
   showSkillInFolder(filePath: string): Promise<void>
   // ─── Plugins ──────────────────────────────────────────
-  listInstalledPlugins(): Promise<
-    {
-      name: string
-      marketplace: string
-      version: string
-      scope: string
-      installPath: string
-      /** Of its marketplace (MarketplaceInfo.address); empty when it is not known. */
-      marketplaceAddress: string
-      isCached: boolean
-    }[]
-  >
+  listInstalledPlugins(): Promise<InstalledPluginInfo[]>
   getPluginContents(pluginDir: string): Promise<PluginContents | null>
   /** What each plugin gives each engine: the report the host keeps ready. */
   pluginCompatibility(ask: CompatibilityAsk): Promise<CompatibilityAnswer>
