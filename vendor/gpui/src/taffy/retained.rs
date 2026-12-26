@@ -451,6 +451,12 @@ impl TaffyLayoutEngine {
         }
     }
 
+    /// The style of `node` before the pass overrode it.
+    pub(super) fn requested_style(&self, node: NodeId) -> Option<taffy::SharedStyle> {
+        let kept = self.retained.overrides.get(&node).cloned();
+        kept.or_else(|| self.taffy.shared_style(node).ok())
+    }
+
     /// The stamp of a node of this pass: its id, pinned so that no other
     /// subtree takes it over (`recycle`). A node keeps its id while passes
     /// claim it, and a claimed parent has only claimed children, so an equal

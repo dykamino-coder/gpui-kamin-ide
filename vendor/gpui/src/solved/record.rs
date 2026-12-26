@@ -38,6 +38,7 @@ pub(crate) enum Read {
     MeasureSize,
     Memo,
     CapChild,
+    ResolveChild,
 }
 
 /// A read of node `node` at its `pass`-th layout of the frame, with its arguments.

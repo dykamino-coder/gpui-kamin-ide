@@ -30,7 +30,7 @@ impl Paragraph {
             && self
                 .atoms
                 .iter()
-                .all(|a| a.fixed_inline && a.extents.is_empty())
+                .all(|a| a.inline == AtomInline::Style && a.extents.is_empty())
             && self.atom_fit.borrow().is_empty()
     }
 }

@@ -27,15 +27,15 @@ mod styling;
 pub(crate) use collect::paragraph_pieces_routed;
 pub(crate) use probed::{paint_inline_step7, paragraph_probed};
 
-/// Атомы, поставленные в строку абзаца: байтовое место распорки в тексте,
-/// элемент, выравнивание по строке, протяжённость руби и признак ширины,
-/// заданной стилем (`atom_inline_size_fixed`).
+/// The atoms put on the lines of a paragraph: the byte of the spacer in the
+/// text, the element, its alignment on the line, the ruby extents and what
+/// its width depends on (`shares::atom_inline`).
 pub(crate) type LineAtoms = Vec<(
     usize,
     AnyElement,
     crate::text::paragraph::AtomAlign,
     crate::text::paragraph::RubyExtents,
-    bool,
+    crate::text::paragraph::AtomInline,
 )>;
 
 pub(crate) struct NativeRequest<'a> {

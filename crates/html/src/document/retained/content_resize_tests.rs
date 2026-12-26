@@ -102,7 +102,11 @@ fn contents_with_container_lengths_of_an_outer_container_are_built(cx: &mut Test
 #[gpui::test]
 fn cells_of_a_table_sized_by_the_window_are_built(cx: &mut TestAppContext) {
     // The column widths follow the window: so do the percentages inside.
-    for span in ["", "display:inline-block;width:50%"] {
+    for span in [
+        "",
+        "display:inline-block;width:50%",
+        "display:inline-block;padding:0 30px",
+    ] {
         let table = "table-layout:fixed;width:50%";
         assert_eq!(resized(cx, &cells(table, span, "")), 0, "{span}");
     }

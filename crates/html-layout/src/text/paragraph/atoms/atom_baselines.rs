@@ -13,7 +13,10 @@ impl Paragraph {
     /// без щупа: обёртка обтягивает коробку полей атома, а базовую линию,
     /// по которой ряд его ставит, отдаёт готовая раскладка самого атома
     /// (`row_geometry`).
-    pub fn atoms(mut self, atoms: Vec<(usize, AnyElement, AtomAlign, RubyExtents, bool)>) -> Self {
+    pub fn atoms(
+        mut self,
+        atoms: Vec<(usize, AnyElement, AtomAlign, RubyExtents, AtomInline)>,
+    ) -> Self {
         self.invalidate_prepared();
         use gpui::{ParentElement, Styled};
         // Распорка атома — не распорка полей: из текста для переноса её не
@@ -21,7 +24,7 @@ impl Paragraph {
         super::positions::remove_atom_spacers(&mut self.spacers, atoms.iter().map(|a| a.0));
         self.atoms = atoms
             .into_iter()
-            .map(|(at, el, align, extents, fixed_inline)| {
+            .map(|(at, el, align, extents, inline)| {
                 let root = std::rc::Rc::new(std::cell::Cell::new(None));
                 let el = LayoutTap {
                     child: gpui::div()
@@ -39,7 +42,7 @@ impl Paragraph {
                     root,
                     extents,
                     hidden: false,
-                    fixed_inline,
+                    inline,
                 }
             })
             .collect();
