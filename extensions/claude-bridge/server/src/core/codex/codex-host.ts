@@ -158,7 +158,10 @@ export class CodexHost {
 
   private route(method: string, params: unknown, emittedAtMs: unknown): void {
     if (this.closed) return
-    const { threadId, thread } = (params ?? {}) as { threadId?: unknown; thread?: { id?: unknown; parentThreadId?: unknown } | null }
+    const { threadId, thread } = (params ?? {}) as {
+      threadId?: unknown
+      thread?: { id?: unknown; parentThreadId?: unknown } | null
+    }
     const id = typeof threadId === 'string' ? threadId : method === 'thread/started' ? thread?.id : undefined
     if (typeof id !== 'string') {
       for (const listener of this.hostListeners) listener(method, params)
