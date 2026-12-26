@@ -1,19 +1,24 @@
 // The transcript of every open chat: the entry point for the rest of the page.
+import { batch } from '@preact/signals'
+import { isStub } from '@kamin/bridge-client/chat-view'
+import { heldBefore } from '@kamin/bridge-client/transcript'
+import type { JsonlEntryData } from '../types/jsonl'
 import { dropRenderModelCache } from './render-models'
-import { closeArchive, openArchive } from './archived-view'
+import { closeArchive, heldConversation, openArchive } from './archived-view'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { appendJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
 import { clearTaskProjection } from './jsonl-project'
-import { dropRows, forgetShownRows } from './jsonl-store'
+import { dropRows, forgetShownRows, heldRows, replaceRows } from './jsonl-store'
 import { dropGrownStubs, forgetStreaming, showStream } from './jsonl-streaming'
 import { forgetStructure } from './jsonl-structure'
-import { forgetWindow, oweRefill, startGeneration } from './jsonl-window'
+import { clearRefillDebt, forgetWindow, oweRefill, startGeneration } from './jsonl-window'
 import { clearMessageText } from './message-display'
 import { setReplayProgress } from './replay-progress'
 import { forgetResting } from './resting-tail'
 import { forgetStubs } from './stub-sweep'
 import { completedReplays } from './tab-load'
 import { clearThinkingExpanded } from './thinking-display'
+import { forgetReplacement, startReplacement } from './transcript-replacement'
 
 export { archivedRange, archivedViewTs } from './archived-view'
 export { collectSessionDiag } from './jsonl-diagnostics'
@@ -40,6 +45,7 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
 /** Wipes a tab's transcript for a new one; the tab then owes a refill. `anew`:
  *  the conversation starts from nothing, so no history of it is waited for. */
 export function clearJsonlEntries(tabId: string, anew = false): void {
+  forgetReplacement(tabId)
   clearMessageText(tabId)
   transcriptDrops.clear(tabId)
   clearTaskProjection(tabId)
@@ -53,6 +59,44 @@ export function clearJsonlEntries(tabId: string, anew = false): void {
   dropRenderModelCache(tabId)
   dropRows(tabId)
   setReplayProgress(tabId, null) // a cleared/compacted tab's old bar is meaningless
+}
+
+/** Another transcript follows in place of the held one: `show` gets its rows, in
+ *  one step with the end of the old ones. A tab without rows has nothing to keep.
+ *  `again`: it is the same conversation, whose answer may go on streaming. The
+ *  host sends its end; the older rows the reader had asked for stay above it. */
+export function replaceTranscript(tabId: string, show: (rows: JsonlEntryData[]) => void, again = false): void {
+  const old = heldRows(tabId)
+  if (!old.length) {
+    clearJsonlEntries(tabId)
+    return show([])
+  }
+  const answering = new Set(old.flatMap((row) => (isStub(row) ? [row.message?.id] : [])))
+  const from = Date.now()
+  oweRefill(tabId)
+  startReplacement(tabId, (rows, ended) =>
+    batch(() => {
+      // An answer that began meanwhile belongs to the new transcript, and in the
+      // same conversation one that was written meanwhile.
+      const begun = heldRows(tabId).filter((row) => isStub(row) &&
+        (!answering.has(row.message?.id) || (again && (row.__streamStartedAt ?? 0) >= from)))
+      const older = again && !heldConversation(tabId) ? heldBefore(heldRows(tabId), rows).filter((row) => !isStub(row)) : []
+      if (older.length) keepOlder(tabId, older, ended)
+      else clearJsonlEntries(tabId, ended)
+      show(rows)
+      for (const answer of begun) showStream(tabId, answer)
+      if (ended) clearRefillDebt(tabId)
+    }),
+  )
+}
+
+/** The same history goes on: its paging, its place and what was opened in it stay. */
+function keepOlder(tabId: string, older: JsonlEntryData[], ended: boolean): void {
+  if (ended) completedReplays.add(tabId)
+  dropGrownStubs(tabId)
+  dropRenderModelCache(tabId)
+  replaceRows(tabId, older)
+  setReplayProgress(tabId, null)
 }
 
 /** The tab closed: everything held for it goes, including what a wipe keeps

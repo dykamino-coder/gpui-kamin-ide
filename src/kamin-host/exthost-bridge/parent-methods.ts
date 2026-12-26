@@ -11,7 +11,27 @@ import * as vsix from "../services/vsix.js"
 import type { ExtHostHandle } from "./parent.js"
 
 export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [string, Handler][] {
-  const invoke = exthost.invoke
+  const tails = new Map<string, Promise<void>>()
+  const invoke: ExtHostHandle["invoke"] = <T,>(method: string, ...params: unknown[]): Promise<T> => {
+    const sync = method.startsWith("doc:")
+    const uri = method === "doc:open" ? (params[0] as { uri: string }).uri : params[0]
+    if (typeof uri !== "string" || !(sync || method.startsWith("provide") || method === "editor:selections")) {
+      return exthost.invoke<T>(method, ...params)
+    }
+    // Reads must see earlier writes, but a slow provider cannot stall edits.
+    const previous = tails.get(uri)
+    const send = () => exthost.invoke<T>(method, ...params)
+    const result = previous ? previous.then(send) : send()
+    if (sync) {
+      // Keep the original rejection for the caller. Only the queue recovers.
+      const tail = result.then(() => undefined, (err: unknown) => {
+        console.error("Document sync failed", method, err)
+      })
+      tails.set(uri, tail)
+      void tail.then(() => { if (tails.get(uri) === tail) tails.delete(uri) })
+    }
+    return result
+  }
   return [
     ["kamin:registry:snapshot", () => invoke("snapshot")],
     // Raw args — the child revives marshalled Uris AFTER the IPC hop (a real
@@ -79,10 +99,10 @@ export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [str
     ["kamin:statusBar:snapshot", () => invoke("statusBarSnapshot")],
     ["kamin:diag:snapshot", () => invoke("diagnosticsSnapshot")],
     // Renderer Monaco doc/editor sync forwarded to the child (owns documents/editors).
-    ["kamin:doc:open", (doc) => invoke("doc:open", doc)],
+    ["kamin:doc:open", (doc, owner) => invoke("doc:open", doc, owner)],
     ["kamin:doc:change", (uri, changes, version) => invoke("doc:change", uri, changes, version)],
     ["kamin:doc:setLanguage", (uri, lang) => invoke("doc:setLanguage", uri, lang)],
-    ["kamin:doc:close", (uri) => invoke("doc:close", uri)],
+    ["kamin:doc:close", (uri, owner) => invoke("doc:close", uri, owner)],
     ["kamin:doc:save", (uri) => invoke("doc:save", uri)],
     ["kamin:editor:active", (uri) => invoke("editor:active", uri)],
     ["kamin:editor:selections", (uri, sels) => invoke("editor:selections", uri, sels)],

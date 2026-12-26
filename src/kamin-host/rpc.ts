@@ -31,6 +31,36 @@ export function isPeerDisconnected(err: unknown): boolean {
 type Handler = (...params: unknown[]) => unknown
 type EventListener = (channel: string, payload: unknown) => void
 
+// One monitor per process, shared by the shell, WebSocket and child links.
+// A quiet endpoint must not keep a diagnostic interval running.
+const TICK_MS = 1000
+const LAG_MS = 400
+const QUIET_TICKS = 4
+let noteActivity: (() => void) | undefined
+
+export function monitorRpcActivity(role: "parent" | "child"): void {
+  const started = Date.now()
+  let timer: NodeJS.Timeout | undefined
+  let remaining = 0
+  noteActivity = () => {
+    remaining = QUIET_TICKS
+    if (timer) return
+    // The first deadline belongs to this burst. Time spent idle is not lag.
+    let last = Date.now()
+    timer = setInterval(() => {
+      const now = Date.now()
+      const lag = now - last - TICK_MS
+      if (lag > LAG_MS) console.error(`[loop блок ${role}] ${lag}ms на ${now - started}ms от старта`)
+      last = now
+      if (--remaining === 0) {
+        clearInterval(timer)
+        timer = undefined
+      }
+    }, TICK_MS)
+    timer.unref()
+  }
+}
+
 export class RpcEndpoint {
   private nextId = 1
   private readonly pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
@@ -87,6 +117,7 @@ export class RpcEndpoint {
   }
 
   private dispatch(frame: RpcFrame): void {
+    noteActivity?.()
     if (frame.kind === "req") { void this.dispatchRequest(frame); return }
     if (frame.kind === "res") { this.dispatchResponse(frame); return }
     for (const fn of this.eventListeners) fn(frame.channel, frame.payload)

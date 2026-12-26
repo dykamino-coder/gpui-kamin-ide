@@ -67,9 +67,10 @@ export async function handleSessionDeleteData(
     // The client learns the outcome: a failed deletion keeps the data
     // and the chat (session:delete-result).
     try {
-      await deleteSessionByConversationId(convId, ctx.authenticatedUser, ctx.authenticatedTokenId)
+      const result = await deleteSessionByConversationId(convId, ctx.authenticatedUser, ctx.authenticatedTokenId)
       debugLog('Session data deleted', { conversationId: convId })
-      sendToClient(ctx.ws, { type: 'session:delete-result', conversationId: convId, ok: true })
+      const partial = result?.skipped ? { skipped: result.skipped } : {}
+      sendToClient(ctx.ws, { type: 'session:delete-result', conversationId: convId, ok: true, ...partial })
     } catch (err) {
       // Server faults reach the client without their paths (deletion-error.ts).
       const { error, code } = deletionFailure(err)

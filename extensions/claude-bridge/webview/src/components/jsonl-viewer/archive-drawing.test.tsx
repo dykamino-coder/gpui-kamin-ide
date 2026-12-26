@@ -139,6 +139,20 @@ it('draws no row of the shown pages again when an older page arrives', () => {
   expect(drawnRows).toHaveLength(ROWS)
 })
 
+it('keeps an unrelated page intact when a tool result becomes available', () => {
+  read(5000, 4000)
+  drawAll(5000)
+  drawnRows.length = 0
+  come(pageAt(4000))
+  const records = [
+    { type: 'assistant', uuid: 'call', _pos: 3000, message: { content: [{ type: 'tool_use', id: 't', name: 'Read' }] } },
+    { type: 'user', uuid: 'result', _pos: 3100, message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'ok' }] } },
+  ]
+  act(() => { for (const fn of bridge.listeners) fn(TAB, { beforePos: 4000, records }) })
+  drawAll(4000)
+  expect(drawnRows.filter((uuid) => uuid.startsWith('5000-'))).toHaveLength(0)
+})
+
 it('does not show what the chat left with /rewind, also when that happens later', () => {
   const shown = () => pageAt(5000).querySelectorAll('[data-row-key]').length
   setSegmentIndex(TAB, { boundaries: [], counts: [1], left: [[4000, 4050]] })

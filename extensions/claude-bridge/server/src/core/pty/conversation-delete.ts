@@ -1,8 +1,10 @@
 // Deleting a saved conversation from the caller's own token namespace.
+import fsp from 'node:fs/promises'
 import fs from 'fs'
 import path from 'path'
 import { debugLog, warnLog } from '../logging'
-import { deleteConversationFiles } from '../conversation/delete-conversation'
+import { conversationFiles, deleteConversationFiles } from '../conversation/delete-conversation'
+import { manifestLayout } from '../conversation/manifest'
 import { slugDirOf } from '../conversation/native-paths'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetDigest } from '../engine/transcript-digest'
@@ -26,7 +28,7 @@ export async function deleteSessionByConversationId(
   conversationId: string,
   user: string,
   tokenId: string,
-): Promise<void> {
+): Promise<{ ids: string[]; skipped: number }> {
   function refuse(): never {
     warnLog('Session data deletion refused: conversation not owned by caller', { conversationId, user })
     throw new ConversationDeletionError('not-found', 'Conversation not found in caller token namespace')
@@ -64,27 +66,28 @@ export async function deleteSessionByConversationId(
   })
   const meta = readArchiveMeta(conversationId)
   let target: { settingsDir: string; jsonlPath: string } | undefined
-  // Root names may be inspected, but only caller-owned directories are entered.
-  for (const tokenPath of tokenPaths) {
-    for (const entry of fs.readdirSync(tokenPath, { withFileTypes: true })) {
+  // A resumed ID can have several locations. Prefer the manifest over a
+  // standalone transcript, even when the archive still names an earlier folder.
+  search: for (const tokenPath of tokenPaths) {
+    for (const entry of await fsp.readdir(tokenPath, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue
       const settingsDir = path.join(tokenPath, entry.name)
-      if (!isPlainDirectory(settingsDir)) continue
-      // The CLI's own folder: a long path is cut and hashed (native-paths).
+      if (!(await plainFolder(settingsDir, false))) continue
       const projectDir = slugDirOf(settingsDir)
-      const slug = path.basename(projectDir)
-      const jsonlPath = path.join(projectDir, `${conversationId}.jsonl`)
-      // The server-written archive slug preserves legitimate deletion after CLI
-      // expiry. An absent namespace or conflicting archive ownership fails closed.
-      if (meta && meta.slug !== slug) continue
-      // A deletion that failed part-way left its mark: the repeat finishes it.
-      const marked = fs.existsSync(path.join(settingsDir, deletionMark(conversationId)))
-      if (meta?.slug === slug || marked || (isPlainDirectory(projectDir) && fs.existsSync(jsonlPath))) {
+      const jsonlPath = path.join(projectDir, conversationId + '.jsonl')
+      const archivedHere = meta?.slug === path.basename(projectDir)
+      if (
+        !archivedHere &&
+        !fs.existsSync(path.join(settingsDir, deletionMark(conversationId))) &&
+        !((await plainFolder(projectDir, false)) && fs.existsSync(jsonlPath))
+      )
+        continue
+      if (manifestLayout(settingsDir)?.id === conversationId) {
         target = { settingsDir, jsonlPath }
-        break
+        break search
       }
+      if (!meta || archivedHere) target ??= { settingsDir, jsonlPath }
     }
-    if (target) break
   }
   if (!target) refuse()
   await waitForEndingSessions(tokenId, conversationId)
@@ -96,15 +99,54 @@ export async function deleteSessionByConversationId(
   // What an engine keeps of these native conversations outside the session
   // directories, while each directory still holds the driver's own record.
   const layout = layoutOf(target.settingsDir, conversationId)
-  const natives = [
-    { dir: target.settingsDir, id: conversationId },
-    ...(layout?.segments ?? []).flatMap((segment) =>
-      segment.nativeId ? [{ dir: segment.settingsDir, id: segment.nativeId }] : [],
-    ),
-  ].filter(({ dir }) => owned(dir))
+  const all = layout ? conversationFiles(layout) : [{ dir: target.settingsDir, id: conversationId }]
+  if (layout && path.resolve(layout.dir) !== path.resolve(target.settingsDir)) refuse()
+  // Only verified locations of this exact ID may vouch for its single archive.
+  const verified = new Set<(typeof all)[number]>()
+  const slugs = new Map<string, Set<string>>()
+  for (const part of all) {
+    const { dir, id } = part
+    const project = slugDirOf(dir)
+    if (
+      !owned(dir) ||
+      !tokenRoots.includes(path.dirname(dir)) ||
+      !(await plainFolder(dir, false)) ||
+      !(await plainFolder(project, true))
+    )
+      continue
+    verified.add(part)
+    const locations = slugs.get(id) ?? new Set<string>()
+    locations.add(path.basename(project))
+    slugs.set(id, locations)
+  }
+  const natives: typeof all = []
+  const skippedDirs = new Set<string>()
+  for (const part of all) {
+    const { dir, id } = part
+    const main = dir === target.settingsDir && id === conversationId
+    const archived = verified.has(part) && readArchiveMeta(id)
+    if (!verified.has(part) || (archived && !slugs.get(id)?.has(archived.slug))) {
+      if (main) refuse()
+      skippedDirs.add(dir)
+      warnLog('Skipped inaccessible or unowned transcript during deletion', { conversationId, id })
+      continue
+    }
+    natives.push(part)
+  }
+  const skipped = all.length - natives.length
   // From here until the files are gone no session may open this conversation
   // (createSession checks the mark), and one being opened stops the deletion.
   const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
+  if (
+    [...sessions.values()].some(
+      (s) =>
+        s.tokenId === tokenId &&
+        ((s.cliConversationId && ids.has(s.cliConversationId)) ||
+          s.conversationAliases?.some((id) => ids.has(id)) ||
+          (s.conversation && ids.has(s.conversation.id))),
+    )
+  )
+    throw new ConversationDeletionError('active', 'A session of this conversation is still open.')
   const release = holdDeletion(tokenId, ids)
   if (!release)
     throw new ConversationDeletionError('active', 'This conversation is being opened or deleted; try again shortly.')
@@ -131,7 +173,13 @@ export async function deleteSessionByConversationId(
     )
     for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
     // Segments, unified log and, last of them, the manifest.
-    if (layout) deleteConversationFiles(target.settingsDir, (dir) => owned(dir) && isPlainDirectory(path.resolve(dir)))
+    if (layout)
+      deleteConversationFiles(
+        target.settingsDir,
+        (dir) => owned(dir) && tokenRoots.includes(path.dirname(path.resolve(dir))) && isPlainDirectory(dir),
+        natives,
+        skippedDirs,
+      )
     // Do not follow a project-directory link even when an archive identified ownership.
     const projectDir = path.dirname(target.jsonlPath)
     if (isPlainDirectory(projectDir)) {
@@ -141,6 +189,7 @@ export async function deleteSessionByConversationId(
     }
     dropArchivedTranscript(conversationId)
     removeSessionDirectory(target.settingsDir, mark, ids, sessions.values())
+    return { ids: [...ids], skipped }
   } finally {
     release()
   }
@@ -185,5 +234,15 @@ async function waitForEndingSessions(tokenId: string, conversationId: string): P
         'This conversation is open in a chat; close the chat and try again.',
       )
     await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+// An expired project can still have an archive. A missing settings folder
+// cannot prove the segment belongs to this caller.
+async function plainFolder(dir: string, allowMissing: boolean) {
+  try {
+    return (await fsp.lstat(dir)).isDirectory()
+  } catch (error) {
+    return allowMissing && (error as NodeJS.ErrnoException).code === 'ENOENT'
   }
 }

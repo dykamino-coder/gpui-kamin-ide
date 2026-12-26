@@ -4,6 +4,7 @@
 // really host concerns, such as the OS background-notification behaviour, so they moved to the native Settings page. Backed by
 // a debounced JsonStore under the data dir.
 import { JsonStore } from "../json-store.js"
+import { repairPrefs } from "./store-repairs.js"
 
 export interface AppPrefs {
   /** Raise a native, always-on-top toast when KaminIDE is unfocused/minimised
@@ -25,8 +26,9 @@ const DEFAULTS: AppPrefs = {
 let store: JsonStore<AppPrefs> | null = null
 
 /** Called once at host boot. */
-export function initAppPrefs(dataDir: string): void {
-  store = new JsonStore(dataDir, "app-prefs", DEFAULTS)
+export function initAppPrefs(dataDir: string, broadcast?: (channel: string, payload: unknown) => void): void {
+  store = new JsonStore(dataDir, "app-prefs", DEFAULTS, repairPrefs)
+  store.onRecovery(() => { broadcast?.("kamin:prefs:changed", getAppPrefs()) })
 }
 
 export function getAppPrefs(): AppPrefs {
