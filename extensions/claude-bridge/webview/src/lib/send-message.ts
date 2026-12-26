@@ -1,5 +1,4 @@
-// The ONE path a message takes from any caller to the CLI. Extracted from
-// `useTabSend` so the composer and the command API (`lib/command-api.ts`) cannot
+// The ONE path a message takes from any caller to the CLI. It is shared so the composer and the command API (`lib/command-api.ts`) cannot
 // drift: a scripted send must exercise exactly what a click does, or testing it
 // proves nothing about the button.
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'

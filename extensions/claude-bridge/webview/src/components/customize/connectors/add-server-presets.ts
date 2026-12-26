@@ -1,5 +1,4 @@
-// One-click connector presets extracted from AddServerForm.tsx (Sprint 5
-// / Stage E1). Each preset fills the form for a known MCP server. The
+// One-click connector presets. Each preset fills the form for a known MCP server. The
 // `apply` callback receives a small context bag of setters so the preset
 // row stays decoupled from the form's internal state shape.
 

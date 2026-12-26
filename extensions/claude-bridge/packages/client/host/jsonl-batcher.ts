@@ -1,4 +1,4 @@
-// JSONL IPC batcher extracted from connection-manager.ts (Sprint 5 / E1).
+// Sends journal entries to the page in batches.
 //
 // Bursts of JSONL entries (one IPC per server chunk) were flooding the
 // renderer at ~125/sec during active sessions and causing frame drops.

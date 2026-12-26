@@ -1,5 +1,4 @@
-// session:activity → onSessionIdle debounce extracted from
-// connection-manager.ts (Sprint 5 / Stage E1).
+// Tells from session:activity that a session has finished its work.
 //
 // Fires `onIdle` only on a real working→idle transition, debounced so a
 // quick dip-then-resume doesn't trigger a "finished" toast. Also requires
