@@ -3,11 +3,11 @@
 
 use crate::{CoreStyle, MaybeMath, Size};
 
-pub(super) fn ratio(style: &impl CoreStyle) -> Option<f32> {
+pub(in crate::compute) fn ratio(style: &impl CoreStyle) -> Option<f32> {
     style.replaced_content_ratio().or_else(|| style.aspect_ratio())
 }
 
-pub(super) fn size(
+pub(in crate::compute) fn size(
     preferred: Size<Option<f32>>,
     natural: Size<f32>,
     ratio: f32,

@@ -134,6 +134,10 @@ pub trait CoreStyle {
     fn is_replaced(&self) -> bool {
         false
     }
+    /// KaminIDE patch: size the auto pair against actual available space.
+    fn replaced_ratio_only(&self) -> bool {
+        false
+    }
     /// Which box do size styles apply to
     #[inline(always)]
     fn box_sizing(&self) -> BoxSizing {
@@ -956,6 +960,8 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
     /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
     pub item_is_replaced: bool,
+    /// KaminIDE patch: no natural dimensions, only a ratio.
+    pub replaced_ratio_only: bool,
     /// KaminIDE patch: a natural ratio transfers between content sizes even
     /// when preferred lengths and limits use the border box (CSS Sizing 4).
     pub replaced_content_ratio: Option<f32>,
@@ -1234,6 +1240,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_is_table: false,
         item_fit_content_inline: false,
         item_is_replaced: false,
+        replaced_ratio_only: false,
         replaced_content_ratio: None,
         item_max_size_keywords: Size {
             width: None,
@@ -1396,6 +1403,10 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     #[inline(always)]
     fn is_replaced(&self) -> bool {
         self.item_is_replaced
+    }
+    /// KaminIDE patch: size the auto pair against actual available space.
+    fn replaced_ratio_only(&self) -> bool {
+        self.replaced_ratio_only
     }
     #[inline(always)]
     fn box_sizing(&self) -> BoxSizing {
@@ -1563,6 +1574,10 @@ impl<T: CoreStyle> CoreStyle for &'_ T {
     #[inline(always)]
     fn is_replaced(&self) -> bool {
         (*self).is_replaced()
+    }
+    /// KaminIDE patch: size the auto pair against actual available space.
+    fn replaced_ratio_only(&self) -> bool {
+        (*self).replaced_ratio_only()
     }
     #[inline(always)]
     fn box_sizing(&self) -> BoxSizing {
@@ -2313,6 +2328,7 @@ mod tests {
             item_is_table: false,
             item_fit_content_inline: false,
             item_is_replaced: false,
+            replaced_ratio_only: false,
             replaced_content_ratio: None,
             item_max_size_keywords: Size {
                 width: None,

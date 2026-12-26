@@ -13,15 +13,18 @@ pub struct SvgFacts {
 impl SvgFacts {
     /// Natural lengths never use the layout percentage basis.
     pub fn intrinsic(e: &Element, vcx: crate::values::ValueCx<'_>) -> Intrinsic {
-        let mut facts = Self::of(e);
+        let facts = Self::of(e);
         let length = |name: &str| {
             let raw = e.attr(name)?;
             let len = crate::style::values::value::Len::parse_mixed(raw, vcx)?;
             len.to_px(None, e.style.used().font_cx(vcx), vcx)
                 .filter(|v| v.is_finite() && *v >= 0.)
         };
-        facts.width = facts.width.or_else(|| length("width"));
-        facts.height = facts.height.or_else(|| length("height"));
+        let facts = Self {
+            width: facts.width.or_else(|| length("width")),
+            height: facts.height.or_else(|| length("height")),
+            ..facts
+        };
         let zoom = e.style.used().inh.font.zoom_eff.unwrap_or(1.0);
         Intrinsic {
             w: facts.width.map(|n| n * zoom),

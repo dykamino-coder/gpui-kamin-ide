@@ -1270,15 +1270,34 @@ fn generate_anonymous_flex_items(
                     .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis)),
                 aspect_ratio,
             );
+            // KaminIDE patch: a ratio-only replaced item has an automatic
+            // preferred pair. A flex base probe otherwise drops its main-axis
+            // percentage basis, losing the container width before measurement.
+            let margin = child_style.margin().resolve_or_zero(constants.node_inner_size.width, |val, basis| {
+                tree.calc(val, basis)
+            });
+            let mut preferred = preferred_for_transfer
+                .maybe_apply_aspect_ratio(aspect_ratio)
+                .maybe_add(box_sizing_adjustment);
+            if child_style.replaced_ratio_only() && preferred == Size::NONE {
+                if let (Some(width), Some(ratio)) = (
+                    percent_resolution_size.width,
+                    super::leaf::replaced::ratio(&child_style),
+                ) {
+                    let inset = if child_style.replaced_content_ratio().is_some() { pb_sum } else { box_sizing_adjustment };
+                    let natural = Size { width: (width - margin.horizontal_axis_sum()).max(pb_sum.width), height: 0.0 };
+                    preferred = super::leaf::replaced::size(
+                        Size::NONE, natural, ratio, inset,
+                        min_transferred.maybe_add(box_sizing_adjustment),
+                        max_transferred.maybe_add(box_sizing_adjustment),
+                    ).map(Some);
+                }
+            }
             FlexItem {
                 node: child,
                 order: index as u32,
                 size: calc_size_derived(
-                    child_style
-                    .size()
-                    .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
-                    .maybe_add(box_sizing_adjustment),
+                    preferred,
                     child_style.calc_size(),
                     child_style.calc_size_basis(),
                     if child_style.calc_size_content_box() { pb_sum } else { Size::ZERO },
@@ -1296,11 +1315,7 @@ fn generate_anonymous_flex_items(
                 } else {
                     Size::ZERO
                 },
-                margin: child_style
-                    .margin()
-                    .resolve_or_zero(constants.node_inner_size.width, |val, basis| {
-                        tree.calc(val, basis)
-                    }),
+                margin,
                 margin_is_auto: child_style.margin().map(LengthPercentageAuto::is_auto),
                 // Blink `block_layout_algorithm.cc` `CreateConstraintSpaceForChild`: the item's
                 // own kind and flow decide (`fit_content_inline`: crates/html

@@ -64,8 +64,8 @@ pub(super) fn decoration(mut painted: gpui::Div) -> gpui::Div {
     inner.flex_shrink = None;
     inner.position = None;
     inner.inset = Default::default();
-    inner.align_self = None;
-    inner.justify_self = None;
+    inner.align_self.take();
+    inner.justify_self.take();
     painted
 }
 
@@ -78,11 +78,13 @@ pub struct MeasuredReplaced {
 }
 
 impl Hooks for MeasuredReplaced {
-    type Layout = (LayoutId, LayoutId);
+    type Layout = (Option<LayoutId>, LayoutId);
     type Prepaint = ();
 
     fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, Self::Layout) {
-        let picture = self.image.request_layout(window, cx);
+        // Replaced decoration has no layout contribution. Keep it out of
+        // intrinsic probes and reused layout trees until a frame needs paint.
+        let picture = (!self.style.item_is_replaced).then(|| self.image.request_layout(window, cx));
         let natural = self.natural;
         let ratio = self.ratio;
         let measure = self.measure.clone();
@@ -121,15 +123,18 @@ impl Hooks for MeasuredReplaced {
         // making its percentage-painted content overlap a dotted border.
         let dimensions = window.layout_size_unrounded(state.1);
         let origin = window.layout_origin_unrounded(state.1);
+        let picture = *state
+            .0
+            .get_or_insert_with(|| self.image.request_layout(window, cx));
         window.compute_layout(
-            state.0,
+            picture,
             size(
                 AvailableSpace::Definite(dimensions.width),
                 AvailableSpace::Definite(dimensions.height),
             ),
             cx,
         );
-        window.set_layout_root_origin(state.0, origin);
+        window.set_layout_root_origin(picture, origin);
         self.image.prepaint_at(point(px(0.0), px(0.0)), window, cx);
     }
 

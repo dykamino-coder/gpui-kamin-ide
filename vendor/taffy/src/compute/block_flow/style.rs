@@ -23,6 +23,7 @@ impl<S: CoreStyle> CoreStyle for Logical<S> {
         box_generation_mode -> BoxGenerationMode,
         is_compressible_replaced -> bool,
         is_replaced -> bool,
+        replaced_ratio_only -> bool,
         is_containing_block -> ContainingBlockClaims,
         box_sizing -> BoxSizing,
         calc_size_content_box -> bool,

@@ -19,7 +19,7 @@ mod ratio_constraints;
 #[path = "leaf_ratio_size.rs"]
 mod ratio_size;
 #[path = "leaf_replaced.rs"]
-mod replaced;
+pub(super) mod replaced;
 
 /// Compute the size of a leaf node (node with no children)
 ///
@@ -164,9 +164,18 @@ where
         .maybe_clamp(node_min_size, node_max_size);
     let size = if let (true, Some(ratio)) = (style.is_replaced(), aspect_ratio) {
         let inset = if style.replaced_content_ratio().is_some() { pb_sum } else { box_sizing_adjustment };
+        let mut natural = measured_size + pb_sum;
+        if style.replaced_ratio_only() && node_size == Size::NONE {
+            if let AvailableSpace::Definite(width) = available_space.width {
+                natural.width = width.max(0.0) + pb_sum.width;
+            } else if let Some(width) = parent_size.width {
+                let margin = style.margin().resolve_or_zero(parent_size.width, &resolve_calc_value);
+                natural.width = (width - margin.horizontal_axis_sum()).max(pb_sum.width);
+            }
+        }
         replaced::size(
             node_size,
-            measured_size + pb_sum,
+            natural,
             ratio,
             inset,
             node_min_size,

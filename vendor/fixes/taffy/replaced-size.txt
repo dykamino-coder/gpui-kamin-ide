@@ -1,1 +1,2 @@
 Replaced leaves clamp the determining size before transferring it through the preferred aspect ratio. A natural ratio relates content dimensions even when the authored constraints size the border box. CSS 2 sections 10.3.2, 10.4, 10.6.2 and CSS Sizing 4 section 4. Remove when upstream handles both reference boxes and conflicting min/max limits. See compute/leaf_replaced.rs and rendered/replaced_size.rs.
+For auto sizes with only a ratio, use the available width before flex intrinsic probes discard the main-axis percentage basis.

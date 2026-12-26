@@ -88,13 +88,21 @@ fn percentage_viewport_uses_css_box_and_auto_ratio(cx: &mut gpui::TestAppContext
 
 #[test]
 fn presentation_height_is_used_unless_css_auto_overrides_it() {
-    let mut e = svg();
-    e.style.used_mut().reset_box_layout.width = Some(Len::Pct(0.2));
-    assert_eq!(e.style.used().reset_box_layout.height, Some(Len::Px(81.)));
-    e.style.used_mut().reset_box_layout.height = Some(Len::Auto);
-    assert_eq!(e.style.used().reset_box_layout.height, Some(Len::Auto));
     assert_eq!(
-        crate::dom::resource_facts::SvgFacts::of(&e).ratio(),
+        svg().style.used().reset_box_layout.height,
+        Some(Len::Px(81.))
+    );
+    let nodes = parse(
+        r#"<svg width="162" height="81" style="width:20%;height:auto"></svg>"#,
+        "",
+    );
+    let e = find_svg(&nodes).expect("parsed SVG");
+    assert!(matches!(
+        e.style.used().reset_box_layout.height,
+        None | Some(Len::Auto)
+    ));
+    assert_eq!(
+        crate::dom::resource_facts::SvgFacts::of(e).ratio(),
         Some(2.0)
     );
 }

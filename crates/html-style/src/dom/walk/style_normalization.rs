@@ -1,10 +1,6 @@
-//! Нормализация стиля элемента сразу после каскада, до детей и псевдослоёв.
-//! `normalize_style`: размеры из атрибутов, авто-пропорция, снятие
-//! `aspect-ratio` у внутренних табличных (css-sizing-4 §5.1), цвета `bgcolor`/
-//! `text`, доводка `display` (`finish_inline_display`), `audio` без
-//! `controls`, признак `plain_block_box`, применимость `will-change` и
-//! `transform-style` к неатомарной строчной, инлайнизация в руби, снятие
-//! полей у `rbc`/`rtc` (css-ruby-1 §3.3), `lang` и `dir`.
+//! Normalize the post-cascade style before descending into children and pseudos.
+//! This applies attribute hints, ratio applicability, colors, inline display,
+//! media controls, ruby rules and language and direction metadata.
 
 use super::presentational_hints;
 use crate::dom::*;
