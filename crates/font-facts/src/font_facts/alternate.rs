@@ -88,7 +88,10 @@ mod tests {
     #[test]
     fn a_family_the_document_or_the_system_has_keeps_its_name() {
         let s = snapshot(&["Arial", "Helvetica"], &["Times"]);
-        assert_eq!(named(&s, &["Helvetica"]), ResolvedFamily::Named("Helvetica"));
+        assert_eq!(
+            named(&s, &["Helvetica"]),
+            ResolvedFamily::Named("Helvetica")
+        );
         assert_eq!(named(&s, &["Times"]), ResolvedFamily::Named("Times"));
     }
 
