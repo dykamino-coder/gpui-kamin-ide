@@ -158,9 +158,8 @@ export class CodexHost {
 
   private route(method: string, params: unknown, emittedAtMs: unknown): void {
     if (this.closed) return
-    const threadId = (params as { threadId?: unknown } | undefined)?.threadId
-    const id =
-      typeof threadId === 'string' ? threadId : method === 'thread/started' ? (params as any)?.thread?.id : undefined
+    const { threadId, thread } = (params ?? {}) as { threadId?: unknown; thread?: { id?: unknown; parentThreadId?: unknown } | null }
+    const id = typeof threadId === 'string' ? threadId : method === 'thread/started' ? thread?.id : undefined
     if (typeof id !== 'string') {
       for (const listener of this.hostListeners) listener(method, params)
       return
@@ -172,7 +171,7 @@ export class CodexHost {
     }
     if (this.early.hasLeft(id) && !this.admissions.has(id)) return
     const pending = this.early.keep(id, method, params, emittedAtMs, this.admissions.get(id)?.historyLost)
-    const parent = method === 'thread/started' ? (params as any)?.thread?.parentThreadId : undefined
+    const parent = method === 'thread/started' ? thread?.parentThreadId : undefined
     if (typeof parent === 'string') {
       pending.parent ??= parent
       this.sinks.get(parent)?.onChildThread?.(id)
