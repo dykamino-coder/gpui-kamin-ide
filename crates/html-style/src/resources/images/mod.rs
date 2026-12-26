@@ -36,4 +36,5 @@ pub mod viewport;
 pub mod fixtures;
 
 pub mod resample;
+pub mod root_tag;
 pub mod sampling;
