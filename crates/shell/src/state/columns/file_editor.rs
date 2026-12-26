@@ -48,7 +48,7 @@ impl RootView {
             // табов, общий регион давал один кроп
             .child(crate::probe::registry::probe_area("file-viewer-wrapper"))
             .bg(rgba(p.bg_mantle))
-            .rounded(px(m::RADIUS_MD))
+            .rounded(px(m::RADIUS_PANEL_BODY))
             .overflow_hidden()
             .child(
                 div()

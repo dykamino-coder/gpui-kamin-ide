@@ -48,7 +48,7 @@ pub fn webview_body_dyn(
         return gpui::div()
             .size_full()
             .pt(px(TOP_GAP))
-            .child(crate::web::web_view(sid, kamin_metrics::RADIUS_MD))
+            .child(crate::web::web_view(sid, kamin_metrics::RADIUS_PANEL_BODY))
             // Область под именем вью: по ней стенд находит панель, не гадая по
             // раскладке (`scripts/check_chat_ipc.py`).
             .child(crate::probe::registry::probe_area(sid))

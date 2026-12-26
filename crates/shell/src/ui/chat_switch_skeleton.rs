@@ -145,9 +145,9 @@ pub fn brand_loader(p: &Palette, caption: &'static str) -> AnyElement {
         .p(px(24.0))
         .overflow_hidden()
         // Шторка лежит поверх области вебвью — у той скруглённые углы
-        // (RADIUS_MD, см. webview_body); без своего скругления её прямые
+        // (RADIUS_PANEL_BODY, см. webview_body); без своего скругления её прямые
         // углы торчали за карточку панели.
-        .rounded(px(m::RADIUS_MD))
+        .rounded(px(m::RADIUS_PANEL_BODY))
         .bg(rgba(p.editor_bg))
         .child(
             // `.brand` — 96×96, свечение позади марки и вне потока
