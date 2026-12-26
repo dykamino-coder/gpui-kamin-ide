@@ -176,6 +176,7 @@ impl LayerHandle {
                     quad.background = fill;
                     edge(&mut quad.border_color);
                     let rect = super::boxes::ink_of(&Primitive::Quad(*quad));
+                    self.0.damage.borrow_mut().add_bounds(rect);
                     damage = Some(damage.map_or(rect, |d| d.union(&rect)));
                 }
                 if let Some(PaintOperation::Primitive(Primitive::Quad(quad))) =
@@ -189,12 +190,6 @@ impl LayerHandle {
         }
         layer.version += 1;
         layer_counters::VALUES_WRITTEN.fetch_add(written, Relaxed);
-        if let Some(rect) = damage {
-            let old = self.0.damage.get();
-            self.0
-                .damage
-                .set(Some(old.map_or(rect, |d| d.union(&rect))));
-        }
         Some(damage)
     }
 }

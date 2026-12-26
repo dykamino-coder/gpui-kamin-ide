@@ -23,7 +23,7 @@
 //! the frame's own (text over its real backdrop), so the result equals a
 //! whole redraw bit for bit.
 
-use super::{Area, DAMAGE_TILE, KIND_SHIFT, entry_area};
+use super::{Area, DAMAGE_TILE, KIND_SHIFT, RectSet, entry_area};
 use crate::scene::Scene;
 use collections::FxHashMap;
 use items::{Item, bin, each_primitive, items, unchanged_layers};
@@ -68,21 +68,11 @@ impl FrameShift {
         self.delta == (0, 0)
     }
 
-    /// The bounding rectangle of the pixels that change (x, y, w, h): the
-    /// copy and every redraw, or only the redraws of a frame in place.
-    pub fn bounds(&self) -> [u32; 4] {
+    /// The pixels that change: the copy and every redraw, or only the
+    /// redraws of a frame in place.
+    pub(super) fn region(&self) -> RectSet {
         let copy = (!self.in_place()).then_some(self.copy);
-        let all = copy.into_iter().chain(self.redraw.iter().copied());
-        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
-        for r in all.filter(|r| r[2] > 0 && r[3] > 0) {
-            (x0, y0) = (x0.min(r[0]), y0.min(r[1]));
-            (x1, y1) = (x1.max(r[0] + r[2]), y1.max(r[1] + r[3]));
-        }
-        if x1 <= x0 {
-            [0; 4]
-        } else {
-            [x0, y0, x1 - x0, y1 - y0]
-        }
+        RectSet::of_pixels(copy.into_iter().chain(self.redraw.iter().copied()))
     }
 }
 

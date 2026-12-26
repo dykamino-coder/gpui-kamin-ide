@@ -1,0 +1,1 @@
+Sparse damage: the canvas and every back buffer accumulate the frames' damage as disjoint rectangles (`gpui::DamageRegion`); the canvas is redrawn only within them in the one pass that moved frames already use, each rectangle is copied to the back buffer on its own, and Present1 receives all of them as dirty rectangles.

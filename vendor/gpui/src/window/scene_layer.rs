@@ -219,12 +219,11 @@ impl Window {
         if self.frame_readback && !self.unpresented_readback {
             return false;
         }
-        let Some(damage) = self.rendered_frame.scene.damage() else {
+        let Some(damage) = self.rendered_frame.scene.book.damage.as_ref() else {
             return false;
         };
-        let screen = Bounds { origin: Point::default(), size: self.viewport_size }
-            .scale(self.scale_factor());
-        let unseen = damage.is_none_or(|d| d.intersect(&screen).is_empty());
+        let screen = self.viewport_size.scale(self.scale_factor());
+        let unseen = damage.within((screen.width.0.ceil() as u32, screen.height.0.ceil() as u32)).is_empty();
         unseen && self.frame_presented && self.platform_window.last_frame_presented()
     }
 
