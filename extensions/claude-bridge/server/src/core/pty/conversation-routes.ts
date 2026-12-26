@@ -29,9 +29,12 @@ export function createConversationRoutes(): Hono {
     }
     const conversationId = c.req.param('conversationId')
     let parts: string[]
+    let skipped: number
     try {
-      parts = (await conversationOf(resolved.tokenId, conversationId)).ids.filter((id) => id !== conversationId)
-      await deleteSessionByConversationId(conversationId, resolved.userName, resolved.tokenId)
+      const chat = await conversationOf(resolved.tokenId, conversationId)
+      const result = await deleteSessionByConversationId(chat.id, resolved.userName, resolved.tokenId)
+      skipped = result?.skipped ?? 0
+      parts = (result?.ids ?? [chat.id]).filter((id) => id !== conversationId)
     } catch (error) {
       const failure = deletionFailure(error)
       warnLog('Failed to delete session data', { conversationId, code: failure.code, error: String(error) })
@@ -44,7 +47,7 @@ export function createConversationRoutes(): Hono {
       await forgetSessions(parts, true).catch((error) =>
         warnLog('Statistics of a deleted conversation kept', { conversationId, error: String(error) }),
       )
-    return c.json({ ok: true as const })
+    return c.json({ ok: true as const, ...(skipped ? { skipped } : {}) })
   })
   return api
 }
