@@ -9,6 +9,7 @@ Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dy
 - New: [INC-2026-0231](runtime-issues/INC-2026-0231.md), after `/branch` the original chat opens as its branch.
 - New: [INC-2026-0232](runtime-issues/INC-2026-0232.md), Transcript repair and recovery can lose confirmed messages.
 - New: [INC-2026-0234](runtime-issues/INC-2026-0234.md), Draft recovery, ownership and unintended sends.
+- New: [INC-2026-0233](runtime-issues/INC-2026-0233.md), Returning to a prompt can revive a discarded answer or hide its replacement.
 - Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
 - Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
 
