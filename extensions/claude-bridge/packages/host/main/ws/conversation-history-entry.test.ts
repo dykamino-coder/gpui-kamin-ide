@@ -131,7 +131,7 @@ it('processes another chat while a title update waits three seconds for fsync', 
   try {
     first.receive({ type: 'session:conversation-id', conversationId: 'a', revision: 1 })
     expect(config.getSavedSessions()[0]?.label).toBe('Untitled')
-    await delay(1)
+    await Promise.resolve()
     first.receive({ type: 'session:title', title: 'New title' })
     await started
     second.receive({ type: 'jsonl:entries', entries: [{ _pos: 1, type: 'assistant',
