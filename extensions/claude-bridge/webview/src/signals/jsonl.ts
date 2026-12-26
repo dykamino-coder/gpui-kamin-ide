@@ -1,19 +1,23 @@
 // The transcript of every open chat: the entry point for the rest of the page.
+import { batch } from '@preact/signals'
+import { isStub } from '@kamin/bridge-client/chat-view'
+import type { JsonlEntryData } from '../types/jsonl'
 import { dropRenderModelCache } from './render-models'
 import { closeArchive, openArchive } from './archived-view'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { appendJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
 import { clearTaskProjection } from './jsonl-project'
-import { dropRows, forgetShownRows } from './jsonl-store'
+import { dropRows, forgetShownRows, heldRows } from './jsonl-store'
 import { dropGrownStubs, forgetStreaming, showStream } from './jsonl-streaming'
 import { forgetStructure } from './jsonl-structure'
-import { forgetWindow, oweRefill, startGeneration } from './jsonl-window'
+import { clearRefillDebt, forgetWindow, oweRefill, startGeneration } from './jsonl-window'
 import { clearMessageText } from './message-display'
 import { setReplayProgress } from './replay-progress'
 import { forgetResting } from './resting-tail'
 import { forgetStubs } from './stub-sweep'
 import { completedReplays } from './tab-load'
 import { clearThinkingExpanded } from './thinking-display'
+import { forgetReplacement, startReplacement } from './transcript-replacement'
 
 export { archivedRange, archivedViewTs } from './archived-view'
 export { collectSessionDiag } from './jsonl-diagnostics'
@@ -40,6 +44,7 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
 /** Wipes a tab's transcript for a new one; the tab then owes a refill. `anew`:
  *  the conversation starts from nothing, so no history of it is waited for. */
 export function clearJsonlEntries(tabId: string, anew = false): void {
+  forgetReplacement(tabId)
   clearMessageText(tabId)
   transcriptDrops.clear(tabId)
   clearTaskProjection(tabId)
@@ -53,6 +58,28 @@ export function clearJsonlEntries(tabId: string, anew = false): void {
   dropRenderModelCache(tabId)
   dropRows(tabId)
   setReplayProgress(tabId, null) // a cleared/compacted tab's old bar is meaningless
+}
+
+/** Another transcript follows in place of the held one: `show` gets its rows, in
+ *  one step with the end of the old ones. A tab without rows has nothing to keep. */
+export function replaceTranscript(tabId: string, show: (rows: JsonlEntryData[]) => void): void {
+  const old = heldRows(tabId)
+  if (!old.length) {
+    clearJsonlEntries(tabId)
+    return show([])
+  }
+  const answering = new Set(old.flatMap((row) => (isStub(row) ? [row.message?.id] : [])))
+  oweRefill(tabId)
+  startReplacement(tabId, (rows, ended) =>
+    batch(() => {
+      // An answer that began meanwhile belongs to the new transcript.
+      const begun = heldRows(tabId).filter((row) => isStub(row) && !answering.has(row.message?.id))
+      clearJsonlEntries(tabId, ended)
+      show(rows)
+      for (const answer of begun) showStream(tabId, answer)
+      if (ended) clearRefillDebt(tabId)
+    }),
+  )
 }
 
 /** The tab closed: everything held for it goes, including what a wipe keeps

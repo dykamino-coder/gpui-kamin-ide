@@ -26,8 +26,8 @@ function hostOfLongChats({ tabs, config, count, answer }) {
     for (let from = 0; from < count; from += 500) event('jsonl-entries', tab, Array.from({ length: 500 }, (_, i) => row(tab, from + i)))
     event('jsonl-status', tab, { status: 'watching', replayComplete: true })
   }
-  // A server that takes a chat again from its start: the rows go, then come.
-  window.__again = tab => { event('jsonl-status', tab, { status: 'watching', compacted: true, replayComplete: false }); setTimeout(replay, 100, tab) }
+  // A server that takes a chat again from its start: the wipe, then the rows.
+  window.__again = (tab, wait) => { event('jsonl-status', tab, { status: 'watching', compacted: true, replayComplete: false }); setTimeout(replay, wait, tab) }
   /** The end of a replay in the background: its rows did not come to this page. */
   window.__ended = tab => event('jsonl-status', tab, { status: 'watching', replayComplete: true })
   window.acquireVsCodeApi = () => ({ getState: () => null, setState() {}, postMessage({ kind, id, generation, channel, args }) {
@@ -46,7 +46,7 @@ export function watchFrames() {
     const host = document.querySelector('.chat-panel')
     if (!host) return
     const rows = host.querySelectorAll('[data-row-key]'), mark = window.__mark && host.querySelector(`[data-row-key="${window.__mark}"]`)
-    window.__frames.push({ chat: rows[0]?.dataset.rowKey.match(/chat-\d+/)[0], text: rows.length ? '' : host.textContent.trim(),
+    window.__frames.push({ chat: rows[0]?.dataset.rowKey.match(/chat-\d+/)[0], last: rows[rows.length - 1]?.dataset.rowKey, text: rows.length ? '' : host.textContent.trim(),
       gap: Math.round(host.scrollHeight - host.scrollTop - host.clientHeight), mark: mark ? Math.round(mark.getBoundingClientRect().top) : null })
   }
   const frame = () => {

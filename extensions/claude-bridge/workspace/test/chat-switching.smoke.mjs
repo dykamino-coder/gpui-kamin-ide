@@ -1,7 +1,7 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CHATS, openChats, watchFrames } from './long-chats.mjs'
+import { CHATS, ROWS, openChats, watchFrames } from './long-chats.mjs'
 
 test('no frame of an opening chat shows another place of it, or an empty conversation', { timeout: 90_000 }, async t => {
   const { page, last } = await openChats(t, {}, watchFrames)
@@ -22,9 +22,17 @@ test('no frame of an opening chat shows another place of it, or an empty convers
     await open(chat)
     atEnd(await frames(chat, what), `${what} of ${chat}`)
   }
-  await page.evaluate(id => { window.__frames.splice(0); window.__again(id) }, CHATS[2])
-  await page.waitForFunction(() => window.__frames.some(frame => !frame.chat))
-  atEnd(await frames(CHATS[2], 'sent again'), 'sent again')
+  // The rows stay on the screen until the ones that replace them are all here.
+  for (const wait of [100, 0]) {
+    const what = `sent again after ${wait} ms`
+    await page.evaluate(([id, wait]) => { window.__frames.splice(0); window.__shown = window.__jsonlEntries[id]; window.__again(id, wait) }, [CHATS[2], wait])
+    await page.waitForFunction(id => window.__jsonlEntries[id]?.length && window.__jsonlEntries[id] !== window.__shown, CHATS[2])
+    await page.waitForTimeout(700)
+    const drawn = await page.evaluate(() => window.__frames.splice(0))
+    assert.ok(drawn.length, `${what}: frames were drawn`)
+    assert.deepEqual(drawn.filter(frame => frame.last !== `${CHATS[2]}-${ROWS - 1}`), [], `${what}: another end of the chat, or none`)
+    atEnd(drawn, what)
+  }
 
   // The reader leaves the chat above its end, and comes back to the same row.
   await page.locator('.chat-panel').hover()

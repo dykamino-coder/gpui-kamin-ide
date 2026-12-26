@@ -9,29 +9,31 @@ import {
   clearRefillDebt,
   appendJsonlEntries,
   clearJsonlEntries,
+  replaceTranscript,
   replaceWindowWithSegment,
   setArchivedView,
   archivedViewTs,
-  tabOwesHistory,
 } from '../../signals/jsonl'
 import { setSegmentIndex, dropSegmentIndex, segmentIndexByTab, type SegmentIndex } from '../../signals/all-segments'
 import { setReplayProgress } from '../../signals/replay-progress'
+import { endReplacement, heldForReplacement } from '../../signals/transcript-replacement'
 import { touchTab } from '../../signals/jsonl-eviction'
 import { settleSegmentNav } from '../../signals/segment-nav'
 import { projectTabTasks } from '../../signals/jsonl-project'
 import { recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
 import { vscodeApi } from '../../lib/webview-api'
 import { timed } from '../../lib/chat-perf'
+
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
+import type { JsonlEntryData } from '../../types/jsonl'
+import { askUntilRefilled } from './compaction-refill'
 import type { ListenerPage } from './page'
 
 // Глобальный дебаунс реконнект-реплея (см. replayAfterReconnect): нонс бампается по разу
 // на каждое переподключившееся соединение, а реплей нужен один.
 let lastReconnectReplayAt = 0
 const RECONNECT_REPLAY_DEBOUNCE_MS = 2000
-// Post-compaction refill watchdog: first check after 2.5s, then 5s and 10s.
-const POST_COMPACTION_REPLAY_DELAY_MS = 2500
-const POST_COMPACTION_REPLAY_ATTEMPTS = 3
+
 
 /** The replays of agent history under way, one per tab. */
 export function createReplays() {
@@ -64,15 +66,16 @@ export function listenToTranscript(
   { replayCompletions, replayGeneration, dropReplay }: Replays,
 ): () => void {
   let disposed = false
+  const store = (tabId: string, entries: JsonlEntryData[]): void => {
+    const rows = role === 'tools' ? projectTabTasks(tabId, entries) : entries
+    appendJsonlEntries(tabId, rows)
+    noteSubmissionRows(tabId, rows)
+  }
   // Chat renders the transcript. Plan, Todos and Agents observe its projected rows.
   const unsubJsonlEntries = !history ? (() => {}) : bridge.onJsonlEntries((tabId, entries) => timed('chat:ingest', () => {
     if (isClosedTab(tabId)) return
     replayCompletions.get(tabId)?.()
-    if (panel !== 'toolsUsage') {
-      const toStore = role === 'tools' ? projectTabTasks(tabId, entries) : entries
-      appendJsonlEntries(tabId, toStore)
-      noteSubmissionRows(tabId, toStore)
-    }
+    if (panel !== 'toolsUsage' && !heldForReplacement(tabId, entries)) store(tabId, entries)
     noteCompactionRows(tabId, entries)
     // Счётчики панели Tools: из ПОЛНОГО батча (не среза), записей не хранит —
     // только имя→count с дедупом по id tool_use.
@@ -135,40 +138,23 @@ export function listenToTranscript(
     if (status.compacted) {
       // A compaction switched the CLI to a new transcript file; the entries we
       // hold are from the old file (different `_ord` space, so they'd coexist
-      // with the new ones instead of being replaced) — drop them and let the
-      // server's post-switch replay repaint the new file.
-      clearJsonlEntries(tabId, status.status === 'searching')
-      // The transcript file switched — the old boundary index + any archived
-      // view are stale; drop them (a fresh index arrives at the next replay).
+      // with the new ones instead of being replaced). They stay on the screen
+      // until the server's post-switch replay brings the new file; the tab of
+      // another conversation goes empty at once. The old boundary index + any
+      // archived view are stale too (a fresh index arrives at the next replay).
       setArchivedView(tabId, null)
-      dropSegmentIndex(tabId)
-      // …but that server replay (`readInitialContent`) aborts at its next
-      // `await` if `replayGen` bumps — a concurrent reconnect `replayAll()` or
-      // the NEXT compaction does exactly that. On a heavily-compacting session
-      // (50+ compactions + socket flaps) the replay can die mid-flight, leaving
-      // the chat PERMANENTLY EMPTY ("worked for a while, then everything
-      // vanished"). Watchdog: if entries haven't repopulated shortly, actively
-      // re-request the replay, targeting this tab (compactions fire on the
-      // session in use, and an untargeted replay re-pushes every open one).
-      // "Landed" means the conversation came back, not that the store is
-      // non-empty: the live tail writes bookkeeping rows within seconds of the
-      // switch, and those used to cancel the re-request (see tabOwesHistory).
-      // A few spaced attempts, because the re-requested replay can be superseded too.
-      if (tabId === activeTabId.value) {
-        const check = (attempt: number): void => {
-          setTimeout(() => {
-            if (disposed || tabId !== activeTabId.value) return
-            if (!tabOwesHistory(tabId)) return // conversation is back, or the refill completed
-            if (tabJsonlLive.value.has(tabId)) return // replay completed empty-but-live (genuinely empty)
-            try { bridge.requestJsonlReplay(tabId) } catch (err) {
-              console.warn('[bridge] post-compaction replay watchdog failed', err)
-            }
-            if (attempt < POST_COMPACTION_REPLAY_ATTEMPTS) check(attempt + 1)
-          }, POST_COMPACTION_REPLAY_DELAY_MS * 2 ** (attempt - 1))
-        }
-        check(1)
+      const index = segmentIndexByTab.peek().get(tabId)
+      const show = (rows: JsonlEntryData[]): void => {
+        if (segmentIndexByTab.peek().get(tabId) === index) dropSegmentIndex(tabId)
+        if (rows.length) store(tabId, rows)
       }
+      if (status.status === 'searching') {
+        clearJsonlEntries(tabId, true)
+        show([])
+      } else replaceTranscript(tabId, show)
+      if (tabId === activeTabId.value) askUntilRefilled(bridge, tabId, () => disposed)
     }
+    if (status.replayComplete) endReplacement(tabId)
   })
 
   // Compact index for the chat strip; agents and lists older than the page's rows.
