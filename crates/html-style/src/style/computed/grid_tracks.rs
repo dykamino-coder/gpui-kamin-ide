@@ -23,12 +23,10 @@ pub enum Track {
     Fr(f32),
     /// Доля ШИРИНЫ СЕТКИ (`25%`) — не путать с долей остатка (`fr`).
     Pct(f32),
-    /// Длина в единицах ШРИФТА (`2ch`, `1em`, `8rem`): кегль и метрики на
-    /// разборе ещё неизвестны, величина считается вместе с прочими `em`.
-    Font(Len),
-    /// A `<length-percentage>` with a `calc()` sum or a math function
-    /// (`min(100%, 25ch)`): a fraction of the grid's size with a length,
-    /// resolved by layout (css-grid-2 §7.2.1, css-values-4 §10.10).
+    /// A length that waits for the font of the element or the viewport
+    /// (`2em`, `10vw`), or a sum or a math function of a percentage
+    /// (`calc(100% - 2em)`, `min(100%, 25ch)`), whose percentage is of the
+    /// grid's size and resolved by layout (css-grid-2 section 7.2.1).
     Len(Len),
     Auto,
     MinContent,
@@ -38,45 +36,95 @@ pub enum Track {
     /// `fit-content( <length-percentage> )`), а не фиксированный максимум.
     FitPx(f32),
     FitPct(f32),
+    /// `fit-content()` of a length that waits, as in `Len`.
+    Fit(Len),
 }
 
 impl Track {
-    /// Перевести отложенную длину в точки: единицы шрифта известны только
-    /// после разрешения кегля узла.
-    pub fn resolve_font_one(&mut self, font: super::FontCx<'_>, vcx: crate::values::ValueCx<'_>) {
+    /// The length that waits for its base.
+    fn deferred(&self) -> Option<Len> {
         match *self {
-            Track::Font(l) => *self = Track::Px(l.to_px(None, font, vcx).unwrap_or(0.0)),
-            Track::Len(l) => {
-                // A sum or a tree: its font terms fold with the node's font
-                // (`calc(100% - 2em)` keeps both terms); a fixed result past
-                // the `[0,∞]` range of a track breadth is clamped (css-values-4
-                // §10.12, css-grid-2 §7.2.1).
-                *self = match l.fold_font_len(font, vcx) {
-                    Len::Px(v) => Track::Px(v.max(0.0)),
-                    Len::Pct(p) => Track::Pct(p),
-                    other => Track::Len(other),
-                }
-            }
-            _ => {}
+            Track::Len(l) | Track::Fit(l) => Some(l),
+            _ => None,
         }
+    }
+
+    /// Gives the length that waits its value by `fold`. A fixed result past
+    /// the `[0,∞]` range of a track breadth is clamped (css-values-4 section
+    /// 10.12, css-grid-2 section 7.2.1).
+    fn fold(&mut self, fold: impl Fn(Len) -> Len) {
+        let Some(length) = self.deferred() else {
+            return;
+        };
+        let cap = matches!(self, Track::Fit(_));
+        *self = match (fold(length), cap) {
+            (Len::Px(v), false) => Track::Px(v.max(0.0)),
+            (Len::Px(v), true) => Track::FitPx(v.max(0.0)),
+            (Len::Pct(p), false) => Track::Pct(p),
+            (Len::Pct(p), true) => Track::FitPct(p),
+            (other, false) => Track::Len(other),
+            (other, true) => Track::Fit(other),
+        };
     }
 }
 
 impl TrackSize {
-    /// То же для обеих граней записи.
-    pub fn resolve_font(&mut self, font: super::FontCx<'_>, vcx: crate::values::ValueCx<'_>) {
+    /// Every breadth of the entry, those of a repetition too.
+    pub fn each(&mut self, f: &mut impl FnMut(&mut Track)) {
         match self {
-            TrackSize::Single(t) => t.resolve_font_one(font, vcx),
+            TrackSize::Single(t) => f(t),
             TrackSize::MinMax(a, b) => {
-                a.resolve_font_one(font, vcx);
-                b.resolve_font_one(font, vcx);
+                f(a);
+                f(b);
             }
-            TrackSize::AutoRepeat { tracks, .. } => {
-                for t in tracks.iter_mut() {
-                    t.resolve_font(font, vcx);
-                }
-            }
+            TrackSize::AutoRepeat { tracks, .. } => tracks.iter_mut().for_each(|t| t.each(f)),
         }
+    }
+
+    /// Whether a length that waits is one of `of`.
+    pub fn waits(&self, of: &impl Fn(Len) -> bool) -> bool {
+        let one = |t: &Track| t.deferred().is_some_and(of);
+        match self {
+            TrackSize::Single(t) => one(t),
+            TrackSize::MinMax(a, b) => one(a) || one(b),
+            TrackSize::AutoRepeat { tracks, .. } => tracks.iter().any(|t| t.waits(of)),
+        }
+    }
+
+    /// Gives the lengths that wait their values.
+    pub fn fold(&mut self, fold: impl Fn(Len) -> Len) {
+        self.each(&mut |t| t.fold(&fold));
+    }
+}
+
+impl ResetGrid {
+    /// The sizes of every list of tracks, explicit and implicit.
+    pub fn tracks(&self) -> impl Iterator<Item = &TrackSize> {
+        let lists = [
+            self.grid_tracks.as_deref(),
+            self.grid_rows.as_deref(),
+            self.auto_repeat_body_cols.as_deref(),
+            self.auto_repeat_body_rows.as_deref(),
+            Some(self.grid_auto_cols.as_slice()),
+            Some(self.grid_auto_rows.as_slice()),
+            Some(self.grid_auto_cols_list.as_slice()),
+            Some(self.grid_auto_rows_list.as_slice()),
+        ];
+        lists.into_iter().flatten().flatten()
+    }
+
+    pub fn tracks_mut(&mut self) -> impl Iterator<Item = &mut TrackSize> {
+        let lists = [
+            self.grid_tracks.as_deref_mut(),
+            self.grid_rows.as_deref_mut(),
+            self.auto_repeat_body_cols.as_deref_mut(),
+            self.auto_repeat_body_rows.as_deref_mut(),
+            Some(self.grid_auto_cols.as_mut_slice()),
+            Some(self.grid_auto_rows.as_mut_slice()),
+            Some(self.grid_auto_cols_list.as_mut_slice()),
+            Some(self.grid_auto_rows_list.as_mut_slice()),
+        ];
+        lists.into_iter().flatten().flatten()
     }
 }
 
@@ -134,3 +182,6 @@ pub struct AutoRepeat {
     /// `repeater_size`), а скалярная ветка раскладки видела одну дорожку.
     pub body: usize,
 }
+
+#[cfg(test)]
+mod tests;

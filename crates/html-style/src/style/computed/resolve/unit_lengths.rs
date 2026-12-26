@@ -170,6 +170,18 @@ pub(super) fn walk_unit_lengths<T: Target>(
         |s| s.reset_flex.gap.map_or([None; 2], |(row, col)| [row, col]),
         |s, [row, col]| s.reset_flex.gap = Some((row, col)),
     );
+    target.rewrite(
+        |s| s.reset_grid.tracks().any(|t| t.waits(&moves)),
+        |s| {
+            for t in s.reset_grid.tracks_mut() {
+                t.fold(|l| {
+                    let mut value = Some(l);
+                    fix(&mut value);
+                    value.unwrap_or(l)
+                });
+            }
+        },
+    );
 }
 
 impl Computed {
