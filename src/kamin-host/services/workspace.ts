@@ -37,17 +37,14 @@ export function initWorkspace(
   dataDir: string,
   legacyPath: string | null,
   openFolder?: string | null,
-  recovered?: () => void,
 ): WorkspaceFolderState {
   store = new JsonStore<WorkspaceFolderState>(dataDir, "workspace", { path: null }, repairWorkspace)
   current = { path: null }
-  if (!store.available) {
-    store.onRecovery(() => { recovered?.() })
-    return current
-  }
+  if (!store.available) return current
   return restoreWorkspace(legacyPath, openFolder)
 }
 
+export function onWorkspaceRecovery(fn: () => void): void { store?.onRecovery(fn) }
 export function workspaceAvailable(): boolean { return store?.available ?? true }
 
 export function restoreWorkspace(legacyPath: string | null, openFolder?: string | null): WorkspaceFolderState {

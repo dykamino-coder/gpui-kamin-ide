@@ -78,15 +78,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
   setStoreReporter(broadcast)
   initAppPrefs(opts.dataDir, broadcast)
-  const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath, () => {
-    const active = sessions.sessionsAvailable() ? sessions.getActiveProjectFolder() : null
-    if (opts.openFolderPath || active) applyWorkspaceFolder(opts.openFolderPath ?? active)
-    else {
-      const { path } = workspace.restoreWorkspace(opts.legacyWorkspacePath)
-      broadcast("kamin:workspace:changed", path)
-      void onWorkspaceChanged(path)
-    }
-  })
+  const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
   watcher.addEventSink((batch) => {
     // One rebuild per batch — a `rm -rf`-sized flood of unlink events used to
     // trigger a full O(n) key rebuild PER event (O(n²)) and freeze the host.
@@ -126,6 +118,15 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // Sessions/Projects (Phase 2). Switching the active session re-roots the tree
   // to its project folder via the chokepoint above.
   sessions.initSessions(opts.dataDir, broadcast)
+  workspace.onWorkspaceRecovery(() => {
+    const active = sessions.sessionsAvailable() ? sessions.getActiveProjectFolder() : null
+    if (opts.openFolderPath || active) applyWorkspaceFolder(opts.openFolderPath ?? active)
+    else {
+      const { path } = workspace.restoreWorkspace(opts.legacyWorkspacePath)
+      broadcast("kamin:workspace:changed", path)
+      void onWorkspaceChanged(path)
+    }
+  })
   let awaitingInitial = !sessions.sessionsAvailable()
   sessions.onActiveSessionChange(() => {
     const folder = sessions.getActiveProjectFolder()
