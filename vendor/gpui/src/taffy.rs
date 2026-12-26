@@ -28,6 +28,7 @@ mod layout_inputs;
 mod final_geometry;
 // KaminIDE patch: the descendants carrying a box's scrollable overflow (DevTools `why`).
 mod overflow_reach;
+mod place_in_parent;
 mod overflow_contribution;
 mod subtree_bounds;
 pub use final_geometry::{FinalLayout, LayoutEpoch, LayoutSpace, LayoutTreeId};
@@ -729,11 +730,9 @@ impl TaffyLayoutEngine {
     /// ширину строки переставал в неё влезать.
     pub fn layout_exact(&self, id: LayoutId, scale_factor: f32) -> (Point<Pixels>, Size<Pixels>) {
         let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
+        let [x, y] = self.place_in_parent(id, layout);
         (
-            point(
-                Pixels(layout.location.x / scale_factor),
-                Pixels(layout.location.y / scale_factor),
-            ),
+            point(Pixels(x / scale_factor), Pixels(y / scale_factor)),
             size(
                 Pixels(layout.size.width / scale_factor),
                 Pixels(layout.size.height / scale_factor),
@@ -935,7 +934,10 @@ impl TaffyLayoutEngine {
             .placed_origins
             .get(&id)
             .copied()
-            .unwrap_or((parent_x + layout.location.x, parent_y + layout.location.y));
+            .unwrap_or_else(|| {
+                let [x, y] = self.place_in_parent(id, &layout);
+                (parent_x + x, parent_y + y)
+            });
         self.absolute_unrounded.insert(id, (ax, ay));
 
         let bounds = rounded_bounds(ax, ay, layout.size.width, layout.size.height, scale_factor);
@@ -950,7 +952,7 @@ impl TaffyLayoutEngine {
         while let Some(id) = stack.pop() {
             let layout = self.taffy.layout(id.into()).expect(EXPECT_MESSAGE);
             f(id, crate::solved::SolvedNode {
-                location: [layout.location.x, layout.location.y],
+                location: self.place_in_parent(id, layout),
                 size: [layout.size.width, layout.size.height],
                 shift: self.taffy.content_shift(id.into()),
             });

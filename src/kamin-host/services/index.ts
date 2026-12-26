@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
+import { setStoreReporter } from "../store-recovery.js"
 import { initAppPrefs, getAppPrefs, setAppPrefs } from "./app-prefs.js"
 import * as fileIndex from "./file-index.js"
 import * as iconTheme from "./icon-theme.js"
@@ -72,15 +73,31 @@ async function onWorkspaceChanged(path: string | null): Promise<void> {
   }
 }
 
+// The broadcast still carries the snapshot. Only callers that explicitly
+// request an acknowledgement can skip the second copy (quit checks the list).
+function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknown {
+  try {
+    if (reply === "ack" && !sessions.listSessions().sessions.some(s => s.id === id)) {
+      throw new Error("Cannot update a missing session")
+    }
+    const result = write()
+    return reply === "ack" ? true : result
+  } catch (err) {
+    console.error("Session update failed", err)
+    throw err
+  }
+}
+
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
-  initAppPrefs(opts.dataDir)
+  setStoreReporter(broadcast)
+  initAppPrefs(opts.dataDir, broadcast)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
-  watcher.addEventSink((batch) => {
+  watcher.addEventSink((_events, index) => {
     // One rebuild per batch — a `rm -rf`-sized flood of unlink events used to
     // trigger a full O(n) key rebuild PER event (O(n²)) and freeze the host.
-    void fileIndex.applyFsEventBatch(batch)
+    void fileIndex.applyFsEventBatch(index)
   })
   // Prime watcher+index for a folder restored from disk, before the
   // renderer's first Ctrl+P.
@@ -116,14 +133,29 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   // Sessions/Projects (Phase 2). Switching the active session re-roots the tree
   // to its project folder via the chokepoint above.
   sessions.initSessions(opts.dataDir, broadcast)
-  sessions.onActiveSessionChange(() => { applyWorkspaceFolder(sessions.getActiveProjectFolder()) })
+  workspace.onWorkspaceRecovery(() => {
+    const active = sessions.sessionsAvailable() ? sessions.getActiveProjectFolder() : null
+    if (opts.openFolderPath || active) applyWorkspaceFolder(opts.openFolderPath ?? active)
+    else {
+      const { path } = workspace.restoreWorkspace(opts.legacyWorkspacePath)
+      broadcast("kamin:workspace:changed", path)
+      void onWorkspaceChanged(path)
+    }
+  })
+  let awaitingInitial = !sessions.sessionsAvailable()
+  sessions.onActiveSessionChange(() => {
+    const folder = sessions.getActiveProjectFolder()
+    const restore = !awaitingInitial || (!opts.openFolderPath && folder)
+    awaitingInitial = false
+    if (restore && workspace.workspaceAvailable()) applyWorkspaceFolder(folder)
+  })
   // Boot: if a session was active last run, follow its project folder — UNLESS
   // this launch carried an explicit folder (Explorer "Open with KaminIDE").
   // That explicit intent, already applied by initWorkspace above, must win over
   // the restored session, otherwise right-clicking a folder would still open
   // whatever was open last time.
   const explicitOpen = !!(opts.openFolderPath && initial.path)
-  const activeFolder = sessions.getActiveProjectFolder()
+  const activeFolder = sessions.sessionsAvailable() && workspace.workspaceAvailable() && sessions.getActiveProjectFolder()
   if (activeFolder && !explicitOpen) applyWorkspaceFolder(activeFolder)
 
   const methods = new Map<string, Handler>()
@@ -147,13 +179,15 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:sessions:newNoFolderSession", () => sessions.newNoFolderSession())
   methods.set("kamin:sessions:rename", (id, name) => sessions.renameSession(id as string, name as string))
   methods.set("kamin:sessions:setColor", (id, color) => sessions.setSessionColor(id as string, color as string | null))
-  methods.set("kamin:sessions:setPinned", (id, pinned) => sessions.setSessionPinned(id as string, pinned as boolean))
+  methods.set("kamin:sessions:setPinned", (id, pinned, reply) =>
+    sessionWrite(id, reply, () => sessions.setSessionPinned(id as string, pinned as boolean)))
   methods.set("kamin:sessions:delete", (id) => sessions.deleteSession(id as string))
   methods.set("kamin:sessions:deleteProject", (projectId) => sessions.deleteProject(projectId as string))
   methods.set("kamin:sessions:setActive", (id, reply, again) => sessions.setActiveSession(id as string | null, reply, again))
   methods.set("kamin:sessions:deactivate", (id) => sessions.deactivateSession(id as string))
   methods.set("kamin:sessions:reorder", (id, beforeId) => sessions.moveSessionBefore(id as string, beforeId as string | null))
-  methods.set("kamin:sessions:setState", (id, st) => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1]))
+  methods.set("kamin:sessions:setState", (id, st, reply) =>
+    sessionWrite(id, reply, () => sessions.setSessionState(id as string, st as Parameters<typeof sessions.setSessionState>[1])))
   // Синхронный сброс JsonStore на диск: шелл зовёт на выходе — Job Object
   // убивает node раньше 200мс-дебаунса, и последний лейаут сессии терялся.
   methods.set("kamin:sessions:flush", () => JsonStore.flushAllSync())

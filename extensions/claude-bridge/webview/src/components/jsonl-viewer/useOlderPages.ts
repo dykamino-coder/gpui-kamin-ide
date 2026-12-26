@@ -2,11 +2,12 @@ import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { matchesRange } from '@kamin/bridge-contracts/history-range'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
+import { clearTabLoad, failTabLoad, STALLED_REASON } from '../../signals/tab-load'
 import { archivedRange, getJsonlGeneration, getJsonlEntries, prependJsonlEntries, SCROLL_UP_MAX, STORE_WINDOW } from '../../signals/jsonl'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
-import { olderPageIsStale, olderPageOutcome } from './fill-viewport'
+import { olderPageIsStale, olderPageOutcome, pageStart } from './fill-viewport'
 import type { RowWindow } from './row-window'
 
 /** Records of one page read from disk. */
@@ -77,14 +78,18 @@ export function useOlderPages(opts: {
     setDeep(null)
   }, [tab, segment, generation])
 
+  /** Where the held rows begin in the file; undefined when nothing says so. */
+  const begin = (id: string) =>
+    // Local rows can precede the first persisted record after a host restart.
+    cursor.current ?? getJsonlEntries(id).find((row) => typeof row._pos === 'number')?._pos
+
   const onNearTop = useCallback((fill = false) => {
     if (rows.growing.current || pending.current) return
     // Rows already held come first: no request.
     if (rows.hidden.current > 0) return rows.growHeld(fill)
     if (atStart.current || !tab || segmentNavByTab.peek().get(tab)?.status === 'loading') return
     const store = getJsonlEntries(tab)
-    // Local rows can precede the first persisted record after a host restart.
-    const before = cursor.current ?? store.find((row) => typeof row._pos === 'number')?._pos
+    const before = begin(tab)
     // A placeholder before replay has no cursor. It cannot prove the start of history.
     if (typeof before !== 'number' || before <= 0) return
     const page = { tab, before, generation: getJsonlGeneration(tab), segment: archivedRange(tab) }
@@ -96,11 +101,17 @@ export function useOlderPages(opts: {
     const unavailable = ({ fill, before }: PageRequest) => {
       // Not the start: the next approach to the top asks for the same page, and
       // a reader's gesture can ask at once.
-      if (!fill || missed.current === before) return
+      if (!fill) return
+      if (missed.current === before) {
+        // Nothing is on the screen to scroll up from: say that, with a way to ask again.
+        if (!rows.drawn.current) failTabLoad(activeTabId.peek()!, STALLED_REASON)
+        return
+      }
       missed.current = before
       timer.current = window.setTimeout(() => setRetries((n) => n + 1), UNAVAILABLE_RETRY_MS)
     }
-    return bridge.onOlderPage((id: string, page: OlderPage) => {
+    return bridge.onOlderPage((id: string, reply: OlderPage) => {
+      const page = { ...reply, nextPos: pageStart(reply, reply.beforePos) }
       const asked = pending.current
       if (id !== activeTabId.value || asked?.tab !== id || asked.segment !== archivedRange(id)) return
       // A late page of the transcript this tab held before its replacement.
@@ -112,6 +123,7 @@ export function useOlderPages(opts: {
       if (olderPageIsStale(chatAtBottom.peek(), asked.fill)) return
       if (page.unavailable) return unavailable(asked)
       missed.current = null
+      clearTabLoad(id)
       cursor.current = page.nextPos ?? null
       const { records } = page
       if (records?.length > 0 && prependJsonlEntries(id, records)) return rows.growFor(records.length)
@@ -119,6 +131,7 @@ export function useOlderPages(opts: {
       // start of history while the cursor still moves: keep walking back.
       atStart.current = olderPageOutcome(page, asked.before) === 'start'
       if (!atStart.current) request({ ...asked, before: page.nextPos! })
+      else setRetries((n) => n + 1) // the end of the search is shown
     })
   }, [])
 
@@ -129,6 +142,8 @@ export function useOlderPages(opts: {
     onNearTop,
     retries,
     loading: () => !!pending.current,
+    /** The held rows are not the start of the history. */
+    above: () => !!tab && !atStart.current && (begin(tab) ?? 0) > 0,
     /** The store let its older rows go: they are read from its first row again. */
     restart() {
       atStart.current = false

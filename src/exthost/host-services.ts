@@ -15,7 +15,7 @@ export type HostFileType = "file" | "dir" | "symlink" | "other"
  *  Disposable so the api layer can re-fire them as real vscode `Event<T>`. */
 export interface SessionsHost {
   /** Current projects + sessions + active id. */
-  list(): SessionsSnapshot
+  list(): SessionsSnapshot | null
   /** The active session, or null. */
   getActive(): KaminSession | null
   /** Fire on any session/project mutation (full snapshot). */

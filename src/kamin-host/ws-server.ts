@@ -42,6 +42,7 @@ const CLOSE_REASON_CHARS = 120
 const ORDERLY_CLOSE = new Set([CLOSE_NORMAL, CLOSE_GOING_AWAY, CLOSE_NO_STATUS])
 
 export interface WsRpcServerOptions {
+  connected?: (client: RpcEndpoint) => void
   maxBufferedBytes?: number
 }
 
@@ -129,6 +130,7 @@ export async function startWsRpcServer(methods: MethodTable, options: WsRpcServe
         })
       }
       clients.add(endpoint)
+      options.connected?.(endpoint)
       ws.on("close", (code) => {
         clients.delete(endpoint)
         if (dropped) return
