@@ -91,11 +91,12 @@ function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: numb
     },
     removeEventListener() {},
   }
+  const older = vi.fn()
   const render = (entries: number[]) => {
     harness.slot = 0
     harness.fx = 0
     harness.effects = []
-    const hook = useChatScrollPin('tab', entries)
+    const hook = useChatScrollPin('tab', entries, older)
     hook.containerRef.current = { closest: () => host, querySelectorAll: () => [] } as unknown as HTMLDivElement
     for (const effect of harness.effects) effect()
     flush()
@@ -107,8 +108,28 @@ function openChat(saved: { scrollTop: number; atBottom?: boolean }, height: numb
     grown()
     flush()
   }
-  return { host, on, render, scrolled, laidOut: () => laidOut() }
+  return { host, on, older, render, scrolled, laidOut: () => laidOut() }
 }
+
+// Rows are asked for by the height of the view. One that grows during the
+// opening is not measured again after it: the chat stayed half empty.
+it('fills a view that grows while the chat opens at its end, and none that is empty or left above it', () => {
+  const asked = (saved: { scrollTop: number; atBottom?: boolean }, entries: number[]): boolean => {
+    harness.refs = []
+    harness.deps = []
+    const { host, older, render, laidOut } = openChat(saved, 500)
+    vi.stubGlobal('requestAnimationFrame', () => 1) // it is still opening
+    host.scrollHeight = 1250
+    render(entries)
+    older.mockClear()
+    host.clientHeight = host.scrollHeight = 2400
+    laidOut()
+    return older.mock.calls.length > 0
+  }
+  expect(asked({ scrollTop: 0, atBottom: true }, [1, 2, 3])).toBe(true)
+  expect(asked({ scrollTop: 0, atBottom: true }, [])).toBe(false)
+  expect(asked({ scrollTop: 600 }, [1, 2, 3])).toBe(false)
+})
 
 // The place was set two frames after the rows came, and the growth of the rows
 // was followed one frame late: a long chat showed its middle before its end.

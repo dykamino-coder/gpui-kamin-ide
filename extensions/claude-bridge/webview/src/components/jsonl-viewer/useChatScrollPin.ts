@@ -109,8 +109,9 @@ export function useChatScrollPin(
       motion.yieldToReader()
     }
     // A fold can remove overflow, leaving no scroll event to trigger the next page.
+    // While a chat opens at its end, rows added above it do not move it.
     const fillIfShort = () => {
-      if (!restoringRef.current && viewportUnfilled(h.scrollHeight, h.clientHeight, NEAR_TOP_PX))
+      if ((!restoringRef.current || (hasEntries && stickRef.current)) && viewportUnfilled(h.scrollHeight, h.clientHeight, NEAR_TOP_PX))
         onNearTopRef.current?.(true)
     }
     const recordPosition = (top: number) => {
