@@ -10,6 +10,9 @@ use gpui_component::input::{EditorState as CodeEditorState, InputEvent};
 
 impl RootView {
     pub(crate) fn frame_editor_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving_for_quit.is_some() || self.pending_quit {
+            return;
+        }
         if !self.ed.pending_reload.is_empty() {
             for p in std::mem::take(&mut self.ed.pending_reload) {
                 let np = norm_path(&p);
@@ -60,7 +63,6 @@ impl RootView {
         let Some(owner) = self.ed.editor_tabs_session.clone() else {
             return;
         };
-        let mut recovered = vec![];
         if let Some(mut request) = self.ed.owners.take(&owner) {
             cx.notify();
             let ticket = request.ticket;
@@ -186,9 +188,6 @@ impl RootView {
                     _sub: sub,
                 },
             );
-            if dirty {
-                recovered.push(tabs[index].revision());
-            }
             if request.select {
                 self.ed.editor_active = index;
                 self.ed.tabs_reveal_active = true;
@@ -197,7 +196,6 @@ impl RootView {
         if self.ed.owners.changed {
             self.checkpoint(cx);
         }
-        self.offer_recovery(recovered);
         // LRU-штамп активного таба (каждый кадр — всегда актуален)
         if let Some(tab) = self.ed.editor_tabs.get_mut(self.ed.editor_active) {
             tab.last_used = std::time::Instant::now();

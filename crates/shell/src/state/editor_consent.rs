@@ -26,19 +26,33 @@ impl RootView {
             self.request_quit(false, cx);
             return;
         }
-        self.finish_editor_close(allowed);
-        for (tabs, active) in self.ed.editor_tabs_stash.values_mut() {
-            let mut paths = vec![];
-            tabs.retain(|t| {
-                if !allowed.contains(&t.revision()) {
-                    return true;
+        // Keep the tab metadata in the final snapshot. If quitting fails,
+        // invalidate the discarded input until the file has been read again.
+        let ed = &mut self.ed;
+        let discard = |tab: &mut super::editor_tab::EditorTab| {
+            if !allowed.contains(&tab.revision()) {
+                return false;
+            }
+            tab.dirty = false;
+            tab.base = None;
+            true
+        };
+        let error = "Could not reload the file after discarding edits.";
+        for tab in &mut ed.editor_tabs {
+            if discard(tab) {
+                ed.editor_errors.insert(tab.path.clone(), error.into());
+                ed.pending_reload.push(tab.path.clone());
+            }
+        }
+        for (id, (tabs, _)) in &mut ed.editor_tabs_stash {
+            for tab in tabs {
+                if discard(tab) {
+                    ed.owners
+                        .errors
+                        .entry(id.clone())
+                        .or_default()
+                        .insert(tab.path.clone(), error.into());
                 }
-                paths.push(t.path.clone());
-                false
-            });
-            *active = (*active).min(tabs.len().saturating_sub(1));
-            if !paths.is_empty() {
-                crate::editor_lsp::HostLsp::close(paths);
             }
         }
         self.save_and_quit(false, cx);
@@ -53,6 +67,38 @@ impl RootView {
         self.request_quit(false, cx);
         false
     }
+    pub(super) fn announce_recovery(&mut self) {
+        let Some(sessions) = &self.sessions else {
+            return;
+        };
+        let state = &mut self.ed.owners;
+        if state.announced || state.journal.unavailable() {
+            return;
+        }
+        state.announced = true;
+        let names = sessions
+            .sessions
+            .iter()
+            .filter_map(|session| state.journal.books.get(&session.id))
+            .flat_map(|book| &book.tabs)
+            .filter(|entry| entry.draft.is_some())
+            .map(|entry| crate::file_names::basename_of(&entry.path))
+            .collect::<Vec<_>>();
+        if let Some(message) = restored_message(&names) {
+            let _ = self
+                .tx
+                .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                    id: "restored-editors".into(),
+                    severity: "info".into(),
+                    title: None,
+                    message,
+                    actions: Vec::new(),
+                    duration_ms: None,
+                    sticky: false,
+                }));
+        }
+    }
+
     pub(super) fn offer_orphan(&mut self) {
         if self.modal.is_some() {
             return;
@@ -67,13 +113,15 @@ impl RootView {
         };
         state.offered.insert(id.clone());
         let id = id.clone();
-        let count = sheet.tabs.iter().filter(|t| t.draft.is_some()).count();
+        let Some(files) = orphan_files(sheet) else {
+            return;
+        };
         if self.ed.editor_tabs_session.is_none() {
             self.ask_discard_orphan(id);
             return;
         }
         let body = format!(
-            "Open {count} recovered file(s) here? Files already open will stay in recovery."
+            "This removed session has unsaved edits in {files}. Open them here? Files already open will stay in recovery."
         );
         let _ = self.tx.try_send(ShellEvent::OpenModal(Modal {
             title: "Unsaved files from a removed session".into(),
@@ -91,15 +139,11 @@ impl RootView {
         let Some(sheet) = self.ed.owners.journal.books.get(&id) else {
             return;
         };
-        let mut names = sheet
-            .tabs
-            .iter()
-            .filter(|t| t.draft.is_some())
-            .map(|t| crate::file_names::basename_of(&t.path));
-        let Some(first) = names.next() else { return };
-        let count = 1 + names.count();
+        let Some(files) = orphan_files(sheet) else {
+            return;
+        };
         let body =
-            format!("Discard {count} unsaved file(s) from a removed session, including “{first}”?");
+            format!("The removed session has unsaved edits in {files}. Discard these edits?");
         let _ = self.tx.try_send(ShellEvent::OpenModal(Modal {
             title: "Discard recovered edits permanently?".into(),
             body: body.into(),
@@ -161,25 +205,43 @@ impl RootView {
         }
         cx.notify();
     }
+}
 
-    pub(super) fn offer_recovery(&self, editors: Vec<(gpui::EntityId, u64)>) {
-        if editors.is_empty() || self.modal.is_some() {
-            return;
-        }
-        let count = editors.len();
-        let body = format!(
-            "Opened {count} recovered file(s) for review. The files on disk are unchanged."
+fn restored_message(names: &[impl std::fmt::Display]) -> Option<String> {
+    let files = match names {
+        [] => return None,
+        [one] => one.to_string(),
+        [one, two] => format!("{one} and {two}"),
+        [one, rest @ ..] => format!("{one} and {} more files", rest.len()),
+    };
+    Some(format!("Restored unsaved edits in {files}."))
+}
+
+fn orphan_files(sheet: &super::editor_journal::Sheet) -> Option<String> {
+    let mut names = sheet
+        .tabs
+        .iter()
+        .filter(|entry| entry.draft.is_some())
+        .map(|entry| crate::file_names::basename_of(&entry.path));
+    let first = names.next()?;
+    Some(match 1 + names.count() {
+        1 => format!("1 file, “{first}”"),
+        n => format!("{n} files, including “{first}”"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn live_review_notice_has_singular_and_summary() {
+        assert_eq!(
+            restored_message(&["a2.txt"]).unwrap(),
+            "Restored unsaved edits in a2.txt."
         );
-        let _ = self.tx.try_send(ShellEvent::OpenModal(Modal {
-            title: "Recovered unsaved edits".into(),
-            body: body.into(),
-            confirm_label: "Discard recovered edits".into(),
-            cancel_label: Some("Keep editing".into()),
-            danger: true,
-            prompt: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::DiscardEditorTabs(editors.into()),
-        }));
+        assert_eq!(
+            restored_message(&["a2.txt", "b2.txt", "c2.txt"]).unwrap(),
+            "Restored unsaved edits in a2.txt and 2 more files."
+        );
     }
 }

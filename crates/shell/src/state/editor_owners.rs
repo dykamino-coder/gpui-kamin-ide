@@ -28,6 +28,7 @@ pub(super) struct Owners {
     pub loaded: HashSet<String>,
     pub pending: Vec<Open>,
     pub serial: u64,
+    pub announced: bool,
     pub offered: HashSet<String>,
     pub timer: bool,
     pub dirty_since_checkpoint: bool,

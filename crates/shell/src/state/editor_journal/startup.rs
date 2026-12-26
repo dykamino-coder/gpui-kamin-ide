@@ -72,6 +72,7 @@ impl RootView {
         }
         self.ed.owners.journal = disk;
         self.checkpoint(cx);
+        self.announce_recovery();
         self.offer_orphan();
         cx.notify();
     }

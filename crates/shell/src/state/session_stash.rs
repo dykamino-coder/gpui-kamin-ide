@@ -47,6 +47,7 @@ impl RootView {
         }
 
         retain_alive(&mut self.browser_url_stash, snap);
+        self.announce_recovery();
         self.offer_orphan();
     }
 }
