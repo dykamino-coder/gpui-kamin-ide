@@ -1,5 +1,14 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.6 / Bridge 6.3.283 delivery — 2026-12-26
+
+Release commit `1d029be15`, published in [kaminide-v1.1.6](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.6). It ships [#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292), which joins [#2281](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2281), [#2282](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2282), [#2283](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2283), [#2287](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2287), [#2290](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2290), [#2291](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2291) and [#1149](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1149). The candidate started eight times of eight with its chat loaded.
+
+- Extended by this release: [INC-2026-0183](runtime-issues/INC-2026-0183.md) and [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- Found in the live round, for 1.1.7: a false notice after Ctrl+C in the console, no line for a plan that was passed over, Escape inside the card of a question, no word from an update that found nothing newer, and a web client that comes back up to 25 s after its server ([#2302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2302)).
+- Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
+
 ## KaminIDE 1.1.5 / Bridge 6.3.282 delivery — 2026-12-26
 
 Release commit `48b3ea5d2`, published in [kaminide-v1.1.5](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.5). It ships [#2284](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2284), [#2288](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2288) and [#2289](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2289). The candidate started eight times of eight with its chat loaded and its panels drawn.
