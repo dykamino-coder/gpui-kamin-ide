@@ -13,20 +13,27 @@ use clip_position::box_clip_position;
 use overflow_inset::box_overflow;
 pub(crate) use overflow_inset::static_shift;
 
-pub(super) fn apply_box(mut d: Div, c: &BoxStyle, vcx: ValueCx<'_>) -> Div {
+pub(super) fn apply_box(
+    mut d: Div,
+    c: &BoxStyle,
+    vcx: ValueCx<'_>,
+    measured_replaced: bool,
+) -> Div {
     let edges = crate::layout::block::sizing::BoxEdges::from_computed(c);
+    if !measured_replaced {
+        d = apply_containment(d, c);
+    }
+    d = apply_sides(d, &edges.inner, SideKind::Padding, vcx);
+    d = apply_sides(d, &edges.outer, SideKind::Margin, vcx);
+    d = apply_sides(d, &edges.stroke, SideKind::Border, vcx);
+    d = apply_radius(d, c, vcx);
+    box_clip_position(d, c, vcx)
+}
+
+fn apply_containment(mut d: Div, c: &BoxStyle) -> Div {
     contained_intrinsic::apply(&mut d, c);
-    // `contain: size`: коробка меряется как пустая — рост от содержимого
-    // подменяется `contain-intrinsic-size` (или нулём). Подмена касается
-    // размера ПО СОДЕРЖИМОМУ: высота auto считается от содержимого — её и
-    // задаём; ширина блока в потоке и так не от содержимого, её не трогаем.
-    // Явное `height: auto` — та же высота от содержимого: подмена нужна и
-    // ему (`contain-size-replaced-003*` пишут auto буквально).
-    // `contain-intrinsic-size` — ВНУТРЕННИЙ размер (css-sizing-4): отступы
-    // и рамка прибавляются к нему независимо от `box-sizing`. Раньше
-    // ставилась голая величина, и taffy подпирал её суммой отступов —
-    // выходило max(ci, pad) вместо ci + pad (`cis-007`, `cis-008`).
-    // CSS Containment 2 §3.1: intrinsic keywords also size the box as empty.
+    // CSS Containment 2 section 3.1: auto and intrinsic keywords measure
+    // empty contents. The substitute is a content size even for border-box.
     if c.contains_height()
         && matches!(
             c.reset_box_layout.height,
@@ -113,11 +120,7 @@ pub(super) fn apply_box(mut d: Div, c: &BoxStyle, vcx: ValueCx<'_>) -> Div {
             + side(b.right);
         d = d.min_w(px(c.reset_context.contain_intrinsic.0.unwrap_or(0.0) + pad));
     }
-    d = apply_sides(d, &edges.inner, SideKind::Padding, vcx);
-    d = apply_sides(d, &edges.outer, SideKind::Margin, vcx);
-    d = apply_sides(d, &edges.stroke, SideKind::Border, vcx);
-    d = apply_radius(d, c, vcx);
-    box_clip_position(d, c, vcx)
+    d
 }
 
 /// Наружные отступы отдельно от остального стиля.

@@ -7,6 +7,7 @@ use crate::style::computed::Computed;
 impl BoxDimensions {
     pub fn for_element(e: &Element, style: &Computed) -> Self {
         let mut sizes: BoxDimensions = Self::from_computed(style);
+        sizes.measured_replaced = e.tag == "svg";
         if e.marks.spanner_content_box {
             // Preferred size уже несёт остаток; исходные min/max и box-sizing
             // были применены при native-измерении исходной коробки.

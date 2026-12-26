@@ -403,8 +403,8 @@ pub struct Style {
     pub item_is_replaced: bool,
     /// KaminIDE patch: a ratio without natural dimensions uses the available width.
     pub replaced_ratio_only: bool,
-    /// Intrinsic content ratio when the preferred size uses the border box.
-    pub replaced_content_ratio: Option<f32>,
+    /// Transfer the ratio between content sizes independently of box-sizing.
+    pub replaced_ratio_uses_content_box: bool,
     /// KaminIDE patch: a block-level box whose kind or orthogonal flow keeps its automatic
     /// inline size in a block container (taffy `Style::item_fit_content_inline`).
     pub fit_content_inline: bool,
@@ -1351,7 +1351,7 @@ impl Default for Style {
             item_is_table: false,
             item_is_replaced: false,
             replaced_ratio_only: false,
-            replaced_content_ratio: None,
+            replaced_ratio_uses_content_box: false,
             fit_content_inline: false,
             flex_basis: Length::Auto,
             background: None,

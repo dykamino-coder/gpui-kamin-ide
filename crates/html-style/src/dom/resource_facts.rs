@@ -62,11 +62,16 @@ impl SvgFacts {
 /// Природное соотношение сторон, выраженное двумя сторонами viewport.
 pub fn view_box_ratio(e: &Element) -> Option<(f32, f32)> {
     e.attr("viewBox").and_then(|vb| {
-        let p: Vec<f32> = vb
-            .split([' ', ','])
+        let mut parts = vb
+            .split(|ch: char| ch == ',' || ch.is_ascii_whitespace())
             .filter(|s| !s.is_empty())
-            .filter_map(|s| s.parse().ok())
-            .collect();
-        (p.len() == 4 && p[2] > 0.0 && p[3] > 0.0).then(|| (p[2], p[3]))
+            .map(|s| s.parse::<f32>().ok().filter(|v| v.is_finite()));
+        let (_, _, width, height) = (
+            parts.next()??,
+            parts.next()??,
+            parts.next()??,
+            parts.next()??,
+        );
+        (parts.next().is_none() && width > 0. && height > 0.).then_some((width, height))
     })
 }

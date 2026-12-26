@@ -1270,34 +1270,13 @@ fn generate_anonymous_flex_items(
                     .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis)),
                 aspect_ratio,
             );
-            // KaminIDE patch: a ratio-only replaced item has an automatic
-            // preferred pair. A flex base probe otherwise drops its main-axis
-            // percentage basis, losing the container width before measurement.
-            let margin = child_style.margin().resolve_or_zero(constants.node_inner_size.width, |val, basis| {
-                tree.calc(val, basis)
-            });
-            let mut preferred = preferred_for_transfer
-                .maybe_apply_aspect_ratio(aspect_ratio)
-                .maybe_add(box_sizing_adjustment);
-            if child_style.replaced_ratio_only() && preferred == Size::NONE {
-                if let (Some(width), Some(ratio)) = (
-                    percent_resolution_size.width,
-                    super::leaf::replaced::ratio(&child_style),
-                ) {
-                    let inset = if child_style.replaced_content_ratio().is_some() { pb_sum } else { box_sizing_adjustment };
-                    let natural = Size { width: (width - margin.horizontal_axis_sum()).max(pb_sum.width), height: 0.0 };
-                    preferred = super::leaf::replaced::size(
-                        Size::NONE, natural, ratio, inset,
-                        min_transferred.maybe_add(box_sizing_adjustment),
-                        max_transferred.maybe_add(box_sizing_adjustment),
-                    ).map(Some);
-                }
-            }
             FlexItem {
                 node: child,
                 order: index as u32,
                 size: calc_size_derived(
-                    preferred,
+                    preferred_for_transfer
+                        .maybe_apply_aspect_ratio(aspect_ratio)
+                        .maybe_add(box_sizing_adjustment),
                     child_style.calc_size(),
                     child_style.calc_size_basis(),
                     if child_style.calc_size_content_box() { pb_sum } else { Size::ZERO },
@@ -1315,7 +1294,11 @@ fn generate_anonymous_flex_items(
                 } else {
                     Size::ZERO
                 },
-                margin,
+                margin: child_style
+                    .margin()
+                    .resolve_or_zero(constants.node_inner_size.width, |val, basis| {
+                        tree.calc(val, basis)
+                    }),
                 margin_is_auto: child_style.margin().map(LengthPercentageAuto::is_auto),
                 // Blink `block_layout_algorithm.cc` `CreateConstraintSpaceForChild`: the item's
                 // own kind and flow decide (`fit_content_inline`: crates/html
@@ -1656,6 +1639,12 @@ fn determine_flex_base_size(
             })
             .maybe_add(box_sizing_adjustment);
 
+        // KaminIDE patch: keep the containing block for the leaf's automatic
+        // size probe. The cross size remains auto until flexing has finished.
+        let replaced_auto = child_style.is_replaced()
+            && flex_basis_style.is_auto()
+            && child_style.size().main(dir).is_auto();
+        let child_parent_size = if replaced_auto { constants.pct_basis() } else { child_parent_size };
         drop(child_style);
 
         child.flex_basis = 'flex_basis: {
@@ -1794,7 +1783,9 @@ fn determine_flex_base_size(
                 // A block-axis or wrapped probe still needs its own limits
                 // for line formation and aspect-ratio transfers. Restrict the
                 // unconstrained basis probe to a single-line inline axis.
-                if dir.is_row()
+                if replaced_auto {
+                    SizingMode::InherentSize
+                } else if dir.is_row()
                     && child.aspect_ratio.is_none()
                     && tree.get_flexbox_container_style(child.node).flex_wrap() == crate::style::FlexWrap::NoWrap
                 {
@@ -1843,7 +1834,7 @@ fn determine_flex_base_size(
                     child_known_dimensions.with_main(dir, None),
                     child_parent_size,
                     child_available_space,
-                    SizingMode::ContentSize,
+                    if replaced_auto { SizingMode::InherentSize } else { SizingMode::ContentSize },
                     dir.main_axis(),
                     Line::FALSE,
                 )

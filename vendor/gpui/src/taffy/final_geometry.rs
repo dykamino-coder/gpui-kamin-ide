@@ -39,6 +39,8 @@ pub struct FinalLayout {
     /// Used content box, excluding resolved padding, borders and scrollbar gutters.
     pub content_size: Size<Pixels>,
     /// Used margins of the border box; a percentage is resolved.
+    /// KaminIDE patch: resolved against this box's original containing block.
+    pub padding: Edges<Pixels>,
     pub margin: Edges<Pixels>,
     /// Accumulated used relative displacement. Transforms/paint placement are separate.
     pub relative_offset: Point<Pixels>,
@@ -185,6 +187,12 @@ impl TaffyLayoutEngine {
                 Pixels((layout.content_box_width() - layout.scrollbar_size.width).max(0.0) / scale),
                 Pixels((layout.content_box_height() - layout.scrollbar_size.height).max(0.0) / scale),
             ),
+            padding: Edges {
+                top: Pixels(layout.padding.top / scale),
+                right: Pixels(layout.padding.right / scale),
+                bottom: Pixels(layout.padding.bottom / scale),
+                left: Pixels(layout.padding.left / scale),
+            },
             margin: Edges {
                 top: Pixels(layout.margin.top / scale),
                 right: Pixels(layout.margin.right / scale),

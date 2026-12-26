@@ -19,7 +19,7 @@ mod ratio_constraints;
 #[path = "leaf_ratio_size.rs"]
 mod ratio_size;
 #[path = "leaf_replaced.rs"]
-pub(super) mod replaced;
+mod replaced;
 
 /// Compute the size of a leaf node (node with no children)
 ///
@@ -52,7 +52,7 @@ where
             let node_size = known_dimensions;
             let node_min_size = Size::NONE;
             let node_max_size = Size::NONE;
-            let ratio = if style.is_replaced() { replaced::ratio(style) } else { None };
+            let ratio = if style.is_replaced() { style.replaced_ratio() } else { None };
             (node_size, node_min_size, node_max_size, ratio)
         }
         // KaminIDE patch: the determining axis must be clamped before transfer.
@@ -62,7 +62,7 @@ where
                 known_dimensions.or(style.size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment)),
                 style.min_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
                 style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
-                replaced::ratio(style),
+                style.replaced_ratio(),
             )
         }
         SizingMode::InherentSize => ratio_constraints::resolve(
@@ -163,7 +163,7 @@ where
         .unwrap_or(measured_size + content_box_inset.sum_axes())
         .maybe_clamp(node_min_size, node_max_size);
     let size = if let (true, Some(ratio)) = (style.is_replaced(), aspect_ratio) {
-        let inset = if style.replaced_content_ratio().is_some() { pb_sum } else { box_sizing_adjustment };
+        let inset = if style.replaced_ratio_uses_content_box() { pb_sum } else { box_sizing_adjustment };
         let mut natural = measured_size + pb_sum;
         if style.replaced_ratio_only() && node_size == Size::NONE {
             if let AvailableSpace::Definite(width) = available_space.width {
@@ -203,10 +203,15 @@ where
         let start_padding = if is_rtl { padding.right } else { padding.left };
         let end_padding = if is_rtl { padding.left } else { padding.right };
         // KaminIDE patch: lines longer than the box overflow it (`MeasureOutput::overflow`).
-        let extent = measured.overflow.map_or(measured_size, |o| Size {
-            width: o.width.max(measured_size.width),
-            height: o.height.max(measured_size.height),
-        });
+        // KaminIDE patch: the natural fallback is not painted overflow.
+        let extent = if style.is_replaced() {
+            (size - content_box_inset.sum_axes()).map(|v| v.max(0.0))
+        } else {
+            measured.overflow.map_or(measured_size, |o| Size {
+                width: o.width.max(measured_size.width),
+                height: o.height.max(measured_size.height),
+            })
+        };
         Rect {
             left: 0.0,
             right: start_padding + extent.width + if is_scroll_container { end_padding } else { 0.0 },

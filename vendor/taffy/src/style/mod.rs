@@ -234,9 +234,14 @@ pub trait CoreStyle {
     fn aspect_ratio(&self) -> Option<f32> {
         Style::<Self::CustomIdent>::DEFAULT.aspect_ratio
     }
+    /// KaminIDE patch: only the replaced leaf transfers dimensions. Its
+    /// parent supplies the final constraints without pre-solving the pair.
+    fn replaced_ratio(&self) -> Option<f32> {
+        self.aspect_ratio()
+    }
     /// KaminIDE patch: content-box ratio independent of box-sizing.
-    fn replaced_content_ratio(&self) -> Option<f32> {
-        None
+    fn replaced_ratio_uses_content_box(&self) -> bool {
+        false
     }
 
     // Spacing Properties
@@ -964,7 +969,7 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub replaced_ratio_only: bool,
     /// KaminIDE patch: a natural ratio transfers between content sizes even
     /// when preferred lengths and limits use the border box (CSS Sizing 4).
-    pub replaced_content_ratio: Option<f32>,
+    pub replaced_ratio_uses_content_box: bool,
     /// KaminIDE patch: `max-width`/`max-height` given as `min-content` /
     /// `max-content` (css-sizing-3 §3.2). `max_size` cannot hold these
     /// keywords; a flex container measures them for its items.
@@ -1241,7 +1246,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_fit_content_inline: false,
         item_is_replaced: false,
         replaced_ratio_only: false,
-        replaced_content_ratio: None,
+        replaced_ratio_uses_content_box: false,
         item_max_size_keywords: Size {
             width: None,
             height: None,
@@ -1457,11 +1462,16 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     }
     #[inline(always)]
     fn aspect_ratio(&self) -> Option<f32> {
+        if self.item_is_replaced { None } else { self.aspect_ratio }
+    }
+    /// KaminIDE patch: only the replaced leaf transfers dimensions. Its
+    /// parent supplies the final constraints without pre-solving the pair.
+    fn replaced_ratio(&self) -> Option<f32> {
         self.aspect_ratio
     }
     /// KaminIDE patch: content-box ratio independent of box-sizing.
-    fn replaced_content_ratio(&self) -> Option<f32> {
-        self.replaced_content_ratio
+    fn replaced_ratio_uses_content_box(&self) -> bool {
+        self.replaced_ratio_uses_content_box
     }
     #[inline(always)]
     fn margin(&self) -> Rect<LengthPercentageAuto> {
@@ -1634,9 +1644,14 @@ impl<T: CoreStyle> CoreStyle for &'_ T {
     fn aspect_ratio(&self) -> Option<f32> {
         (*self).aspect_ratio()
     }
+    /// KaminIDE patch: only the replaced leaf transfers dimensions. Its
+    /// parent supplies the final constraints without pre-solving the pair.
+    fn replaced_ratio(&self) -> Option<f32> {
+        (*self).replaced_ratio()
+    }
     /// KaminIDE patch: content-box ratio independent of box-sizing.
-    fn replaced_content_ratio(&self) -> Option<f32> {
-        (*self).replaced_content_ratio()
+    fn replaced_ratio_uses_content_box(&self) -> bool {
+        (*self).replaced_ratio_uses_content_box()
     }
     #[inline(always)]
     fn margin(&self) -> Rect<LengthPercentageAuto> {
@@ -2329,7 +2344,7 @@ mod tests {
             item_fit_content_inline: false,
             item_is_replaced: false,
             replaced_ratio_only: false,
-            replaced_content_ratio: None,
+            replaced_ratio_uses_content_box: false,
             item_max_size_keywords: Size {
                 width: None,
                 height: None,

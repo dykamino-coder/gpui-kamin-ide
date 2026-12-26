@@ -222,7 +222,7 @@ fn apply_steps(
     if c.reset_context.baseline_orthogonal {
         d.style().baseline_unavailable = Some(true);
     }
-    d = apply_box(d, c, vcx);
+    d = apply_box(d, c, vcx, dimensions.is_some_and(|s| s.measured_replaced));
     d = apply_paint(d, c, vcx);
     apply_text(
         d,

@@ -1,13 +1,9 @@
 //! KaminIDE patch: CSS 2 sections 10.3.2, 10.4 and 10.6.2 for measured replaced leaves.
 //! The sizing box of a natural ratio may differ from that of CSS lengths.
 
-use crate::{CoreStyle, MaybeMath, Size};
+use crate::{MaybeMath, Size};
 
-pub(in crate::compute) fn ratio(style: &impl CoreStyle) -> Option<f32> {
-    style.replaced_content_ratio().or_else(|| style.aspect_ratio())
-}
-
-pub(in crate::compute) fn size(
+pub(super) fn size(
     preferred: Size<Option<f32>>,
     natural: Size<f32>,
     ratio: f32,

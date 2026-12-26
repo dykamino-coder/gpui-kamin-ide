@@ -24,6 +24,7 @@ impl<S: CoreStyle> CoreStyle for Logical<S> {
         is_compressible_replaced -> bool,
         is_replaced -> bool,
         replaced_ratio_only -> bool,
+        replaced_ratio_uses_content_box -> bool,
         is_containing_block -> ContainingBlockClaims,
         box_sizing -> BoxSizing,
         calc_size_content_box -> bool,
@@ -67,8 +68,8 @@ impl<S: CoreStyle> CoreStyle for Logical<S> {
         self.flow.size(self.style.aspect_ratio_preferred_size())
     }
     // KaminIDE patch: keep the natural ratio in the same axes as the box.
-    fn replaced_content_ratio(&self) -> Option<f32> {
-        self.style.replaced_content_ratio().map(|r| if self.flow.vertical { r.recip() } else { r })
+    fn replaced_ratio(&self) -> Option<f32> {
+        self.style.replaced_ratio().map(|r| if self.flow.vertical { r.recip() } else { r })
     }
     fn aspect_ratio(&self) -> Option<f32> {
         self.style.aspect_ratio().map(|ratio| {

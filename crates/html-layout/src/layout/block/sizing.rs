@@ -14,6 +14,8 @@ pub struct BoxDimensions {
     pub minimum: [Option<Len>; 2],
     pub maximum: [Option<Len>; 2],
     pub border_box: bool,
+    /// The measured leaf owns ratio transfer and size containment.
+    pub measured_replaced: bool,
 }
 
 impl BoxDimensions {
@@ -28,11 +30,15 @@ impl BoxDimensions {
                 style.reset_box_layout.max_width,
                 style.reset_box_layout.max_height,
             ],
+            measured_replaced: false,
             border_box: style.reset_border.border_box == Some(true),
         }
     }
 
     pub fn transfer_ratio(self, style: &Computed) -> Self {
+        if self.measured_replaced {
+            return self;
+        }
         let Some(ratio) = style
             .reset_shapes
             .aspect_ratio
@@ -79,7 +85,7 @@ impl BoxDimensions {
             preferred: sizes,
             minimum: resolved_min,
             maximum: resolved_max,
-            border_box: self.border_box,
+            ..self
         }
     }
 }

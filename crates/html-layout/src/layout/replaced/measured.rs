@@ -123,6 +123,23 @@ impl Hooks for MeasuredReplaced {
         // making its percentage-painted content overlap a dotted border.
         let dimensions = window.layout_size_unrounded(state.1);
         let origin = window.layout_origin_unrounded(state.1);
+        // Preserve the leaf's padding basis when its decoration becomes a
+        // separate root. Only relative edges need the original geometry.
+        if self.style.item_is_replaced && state.0.is_none() {
+            let p = self.style.padding;
+            if [p.left, p.right, p.top, p.bottom]
+                .into_iter()
+                .any(|v| !matches!(v, gpui::DefiniteLength::Absolute(_)))
+                && let Some(used) = window.final_layout(state.1, window.layout_tree_id())
+                && let Some(box_) = self.image.downcast_mut::<gpui::Div>()
+            {
+                let padding = &mut box_.style().padding;
+                padding.left = Some(used.padding.left.into());
+                padding.top = Some(used.padding.top.into());
+                padding.right = Some(used.padding.right.into());
+                padding.bottom = Some(used.padding.bottom.into());
+            }
+        }
         let picture = *state
             .0
             .get_or_insert_with(|| self.image.request_layout(window, cx));

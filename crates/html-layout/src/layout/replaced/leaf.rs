@@ -11,19 +11,24 @@ use gpui::{AnyElement, AvailableSpace, Div, IntoElement, Refineable, Style, Styl
 pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyElement {
     let mut native = Style::default();
     native.refine(holder.style());
-    let mut align = css.reset_flex.align_self.is_none() || css.reset_flex.align_self_normal;
-    let mut justify = css.reset_flex.justify_self.is_none() || css.reset_flex.justify_self_normal;
+    // In grid, auto inherits items. An explicit normal on a replaced item
+    // has start alignment regardless of the parent's items alignment.
     let grid = css.context.parent_grid;
-    if grid >= 2 {
-        std::mem::swap(&mut align, &mut justify);
-    }
-    let start = |normal, value| {
-        if grid != 0 && normal {
-            Some(gpui::AlignSelf::Start)
-        } else {
-            value
+    if grid != 0 {
+        let mut normal = [
+            css.reset_flex.align_self_normal,
+            css.reset_flex.justify_self_normal,
+        ];
+        if grid >= 2 {
+            normal.swap(0, 1);
         }
-    };
+        if normal[0] {
+            native.align_self = Some(gpui::AlignSelf::Start);
+        }
+        if normal[1] {
+            native.justify_self = Some(gpui::AlignSelf::Start);
+        }
+    }
     if css.contains_width() || css.contains_height() {
         let (w, h) = css.reset_context.contain_intrinsic;
         if css.contains_width() {
@@ -42,12 +47,9 @@ pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyEle
     // The native style can express content-box lengths as compensated
     // border-box lengths. Transfer a content ratio only after removing edges.
     let content = explicit.is_none() || css.reset_border.border_box != Some(true);
-    let separate_ratio = content
-        && !native.content_box
-        && (native.padding != Default::default() || native.border_widths != Default::default());
     let stretch = facts.w.is_none()
         && facts.h.is_none()
-        && facts.ratio.is_some()
+        && ratio.is_some()
         && native.size.width == gpui::Length::Auto
         && native.size.height == gpui::Length::Auto;
     facts.ratio = ratio;
@@ -57,10 +59,8 @@ pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyEle
     let native = Style {
         item_is_replaced: true,
         fit_content_inline: true,
-        align_self: start(align, native.align_self),
-        justify_self: start(justify, native.justify_self),
-        aspect_ratio: if separate_ratio { None } else { ratio },
-        replaced_content_ratio: if separate_ratio { ratio } else { None },
+        aspect_ratio: ratio,
+        replaced_ratio_uses_content_box: content,
         flex_shrink: if flex_item { native.flex_shrink } else { 0. },
         replaced_ratio_only: stretch,
         ..native

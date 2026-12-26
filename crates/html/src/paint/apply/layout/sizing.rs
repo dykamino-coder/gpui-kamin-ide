@@ -23,7 +23,8 @@ pub(super) fn layout_sizing(
     // `<canvas width=200 height=200 style="max-height: 100px">` выходил
     // 200×100 вместо 100×100 (`percent-height-replaced-in-percent-cell-002`).
     // Пороги и размеры здесь — content-box, отбивки добавит цикл ниже.
-    let natural_fit: Option<(f32, f32)> = if c.reset_box_layout.attr_sized.0
+    let natural_fit: Option<(f32, f32)> = if !sizes.measured_replaced
+        && c.reset_box_layout.attr_sized.0
         && c.reset_box_layout.attr_sized.1
         && let (Some(Len::Px(w)), Some(Len::Px(h))) = (sizes.preferred[0], sizes.preferred[1])
         && w > 0.0
@@ -179,7 +180,8 @@ pub(super) fn layout_sizing(
     // max(ratio-размер, содержимое). Отношение в раскладку при этом не
     // отдаётся, иначе taffy зафиксировал бы ось (`block-aspect-ratio-009/…`,
     // `flex-aspect-ratio-040/…`).
-    if ratio_as_auto_min(c, sizes)
+    if !sizes.measured_replaced
+        && ratio_as_auto_min(c, sizes)
         && let Some(r) = c.reset_shapes.aspect_ratio
     {
         // Определённая ось сперва зажимается своими min/max (§5.1 «size

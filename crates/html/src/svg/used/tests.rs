@@ -182,3 +182,44 @@ fn percentage_viewport_follows_the_current_containing_block(cx: &mut gpui::TestA
         },
     );
 }
+
+#[gpui::test]
+fn replaced_review_fallback_does_not_overflow_the_used_box(cx: &mut gpui::TestAppContext) {
+    let nodes = parse(
+        "<svg style='display:block;width:40px;height:20px;overflow:visible'><rect width='1' height='1'/></svg>",
+        "",
+    );
+    let cx = cx.add_empty_window();
+    cx.draw(
+        point(px(0.), px(0.)),
+        size(px(100.), px(60.)),
+        |window, app| {
+            let doc = crate::document::state::DocState::new(Default::default());
+            let mut image = measured(find_svg(&nodes).unwrap(), &doc);
+            let leaf = image.request_layout(window, app);
+            let root = window.request_layout(
+                Style {
+                    display: gpui::Display::Block,
+                    size: size(px(100.).into(), px(60.).into()),
+                    ..Style::default()
+                },
+                [leaf],
+                app,
+            );
+            window.compute_layout(
+                root,
+                size(
+                    AvailableSpace::Definite(px(100.)),
+                    AvailableSpace::Definite(px(60.)),
+                ),
+                app,
+            );
+            let extent = window.layout_content_size_unrounded(root);
+            assert!(
+                extent.width <= px(100.) && extent.height <= px(60.),
+                "{extent:?}"
+            );
+            gpui::div()
+        },
+    );
+}
