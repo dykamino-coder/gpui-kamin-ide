@@ -222,7 +222,7 @@ pub(super) fn build_band_kid(
     let multicol = crate::layout::multicol::spanner::multicol_container(&copy.style.used());
     if float && !table && !replaced && !vertical && !own_vertical && !list_item && !multicol {
         // Флоат — блочная коробка (§9.7) каким бы ни был тег.
-        // Таблица — своей веткой `element` ниже: каркас её не соберёт.
+        // A table takes the `element` branch below: this frame cannot build it.
         super::float_box::float_box(&copy, node, cb, inherited, opts)
     } else {
         // Общий путь отрисовки узла — тот же, что в потоке:

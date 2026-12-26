@@ -1,6 +1,6 @@
-//! Группы paint среди блоков потока общего плана band: эффекты блока
-//! охватывают его со всеми потомками, а float-ы потомков остаются в exclusions
-//! хоста.
+//! Paint groups among the in-flow blocks of the shared band plan: the effects
+//! of a block cover it with all its descendants, while the floats among those
+//! stay in the exclusions of the host.
 
 use crate::dom::{Element, Node};
 use crate::layout::float::band_flow::{Group, Level};

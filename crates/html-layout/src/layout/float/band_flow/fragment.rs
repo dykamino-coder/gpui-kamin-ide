@@ -160,6 +160,7 @@ mod tests {
             node_id: 0,
             pagination_offset: 0.0,
             float_floor: None,
+            group: None,
             kind: Kind::Float {
                 side: -1,
                 clear: None,
@@ -172,7 +173,6 @@ mod tests {
             margin: [Edge::Px(0.); 4],
             build: Rc::new(|_, _, _, _, _| panic!("geometry does not rebuild children")),
             nest: None,
-            group: None,
             anon: false,
             lead: None,
             lead_base: None,
