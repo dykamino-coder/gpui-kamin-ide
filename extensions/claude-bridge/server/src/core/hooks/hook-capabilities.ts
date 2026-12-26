@@ -100,7 +100,7 @@ export interface HookNotice {
 
 const conditionPrefix: Record<AgentEngineId, RegExp> = {
   claude: /^mcp__user-tools__/,
-  codex: /^(?:mcp__user-tools__|mcp__bridge(?:_interactive)?__)/,
+  codex: /^(?:mcp__user-tools__|mcp__bridge(?:_interactive|_more)?__)/,
   antigravity: /^(?:mcp_bridge_|mcp__user-tools__)/,
 }
 

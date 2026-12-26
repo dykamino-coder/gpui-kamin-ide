@@ -10,7 +10,6 @@ import { RULE_ID_LENGTH, RULE_MARK } from '../proxy/rule-marks'
 import type { PtySession } from '../types/pty'
 import { record } from './mcp-modern'
 import { fileOfCall, ruleIsFor, syncedRules, type RuleFile } from './rule-files'
-import { CLAUDE_TOOL_PREFIX } from './session-instructions'
 
 /** What each model context of a session was given: context, then the rules' texts. */
 const given = new WeakMap<PtySession, Map<string, Set<string>>>()
@@ -66,9 +65,7 @@ export function withToolRules(
     for (const rule of rules) known.add(ruleId(rule))
   }
   if (!rules.length) return result
-  const text = rules
-    .map((rule) => `${RULE_MARK}${ruleId(rule)}] (${rule.owner}, rules/${rule.name})\n\n${rule.text}`)
-    .join('\n\n')
-    .replaceAll(CLAUDE_TOOL_PREFIX, engineDescriptor(engineOrLegacy(session.engine)).mcpToolPrefix)
+  const parts = rules.map((rule) => `${RULE_MARK}${ruleId(rule)}] (${rule.owner}, rules/${rule.name})\n\n${rule.text}`)
+  const text = engineDescriptor(engineOrLegacy(session.engine)).mcpTool.fromClaude(parts.join('\n\n'))
   return { ...output, content: [...output.content, { type: 'text', text }] }
 }

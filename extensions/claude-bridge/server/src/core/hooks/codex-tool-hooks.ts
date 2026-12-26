@@ -5,7 +5,6 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { withSyncSnapshotLock } from '../sync/lock'
 import { getProjectSyncDir, getUserSyncDir, syncTurnedOff } from '../sync/storage'
-import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 import { projectSettingsFiles } from '../pty/user-config-snapshot'
 import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
@@ -21,7 +20,7 @@ import {
 } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { noticeStoppedCall } from './stopped-call-notice'
-import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
+import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli, toolNames } from './tool-names'
 import { relayCondition } from './hook-condition'
 import type { HookInputPayload, RegisteredHook } from './types'
 import {
@@ -130,13 +129,11 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
       after: async (_result: unknown) => hookToolError(HOOK_SYNC_ERROR),
     }
   const cliName = BRIDGE_TOOL_PREFIX + tool
-  const codexName = (INTERACTIVE_TOOLS.has(tool) ? 'mcp__bridge_interactive__' : 'mcp__bridge__') + tool
   const hooks = listSession(session.id).flatMap((h) => {
     if (!events.some((event) => event === h.event) || !registeredBy(session, h)) return []
     if (matcherAccepts(matcherForCli(h.event, h.matcher), cliName)) return [{ h, toolName: cliName }]
-    if (matcherAccepts(h.matcher, codexName)) return [{ h, toolName: codexName }]
-    if (matcherAccepts(h.matcher, tool)) return [{ h, toolName: tool }]
-    return []
+    const name = toolNames(tool).find((alias) => matcherAccepts(h.matcher, alias))
+    return name ? [{ h, toolName: name }] : []
   })
   if (!hooks.length) return
   const callId = randomUUID()
@@ -188,7 +185,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
     `${event} (${tool}): ${reason}${event === 'PreToolUse' ? '. Tool was not run.' : '. Tool already ran; its result was withheld.'}`
   let preContext: string | undefined
   function matchesCondition(h: RegisteredHook): boolean | undefined {
-    return relayCondition(h.handler.if, tool, [cliName, codexName], input, context)
+    return relayCondition(h.handler.if, tool, toolNames(tool), input, context)
   }
   const mustFinishInline = hooks.some(
     ({ h }) => h.event !== 'PreToolUse' && !runsInBackground(h.handler) && matchesCondition(h) !== false,

@@ -3,7 +3,7 @@ import { takeWake } from './hook-wake'
 import { reportMissingStartupFile } from './bridge-lifecycle'
 import { mergeClientHooks } from './source-merger'
 import { listSession, registerSessionHooks, removeSessionHooks } from './registry'
-import { matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
+import { callNames, matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
 import { relayCondition } from './hook-condition'
 import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
@@ -234,13 +234,13 @@ export async function antigravityUserHooks(
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
-    if (toolEvent && ![rawName, bareName, toolName].some((name) => matcherAccepts(hook.matcher, name))) continue
+    if (toolEvent && !callNames(rawName, bareName).some((name) => matcherAccepts(hook.matcher, name))) continue
     const matchValue = event === 'SessionStart' ? payload.source : end?.event === 'StopFailure' ? end.error : undefined
     if (matchValue !== undefined && hook.matcher && !matcherAccepts(hook.matcher, String(matchValue))) continue
     if (!hook.blockedReason && hook.handler.if !== undefined) {
       if (!toolEvent) continue
       if (
-        !relayCondition(hook.handler.if, bareName, [rawName, toolName], call.args, {
+        !relayCondition(hook.handler.if, bareName, callNames(rawName, bareName), call.args, {
           cwd: session.cwd,
           home: session.host?.home,
           bashHome: session.host?.home,

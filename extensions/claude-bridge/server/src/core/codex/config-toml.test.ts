@@ -73,7 +73,8 @@ describe('codex lockdown', () => {
 })
 
 describe('bridgeMcpThreadConfig', () => {
-  it('points both Bridge servers at the session endpoint with its bearer', () => {
+  it('points every Bridge server at the session endpoint with its bearer', () => {
+    const core = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell']
     expect(bridgeMcpThreadConfig({ url: 'http://127.0.0.1:3456/mcp/abc', token: 'tok' })).toEqual({
       mcp_servers: {
         bridge: {
@@ -82,7 +83,16 @@ describe('bridgeMcpThreadConfig', () => {
           default_tools_approval_mode: 'approve',
           tool_timeout_sec: 100_000,
           required: true,
-          disabled_tools: ['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode'],
+          omit_tools_from: ['deferred'],
+          enabled_tools: core,
+        },
+        bridge_more: {
+          url: 'http://127.0.0.1:3456/mcp/abc?client=more',
+          http_headers: { Authorization: 'Bearer tok' },
+          default_tools_approval_mode: 'approve',
+          tool_timeout_sec: 100_000,
+          required: true,
+          disabled_tools: ['AskUserQuestion', 'ExitPlanMode', 'EnterPlanMode', ...core],
         },
         bridge_interactive: {
           // Its own name on the shared endpoint: its own change stream.
@@ -101,7 +111,11 @@ describe('bridgeMcpThreadConfig', () => {
 
   it('honours an explicit timeout and interactive list', () => {
     const cfg = bridgeMcpThreadConfig({ url: 'u', token: 't', toolTimeoutSec: 10, interactiveTools: ['Ask'] }) as any
-    expect(cfg.mcp_servers.bridge).toMatchObject({ tool_timeout_sec: 10, disabled_tools: ['Ask'] })
+    expect(cfg.mcp_servers.bridge).toMatchObject({ tool_timeout_sec: 10 })
+    expect(cfg.mcp_servers.bridge_more).toMatchObject({
+      tool_timeout_sec: 10,
+      disabled_tools: ['Ask', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell'],
+    })
     expect(cfg.mcp_servers.bridge_interactive.enabled_tools).toEqual(['Ask'])
   })
 })

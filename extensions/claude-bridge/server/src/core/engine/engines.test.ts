@@ -4,6 +4,7 @@ import {
   engineDescriptor,
   engineDisplayName,
   engineOrLegacy,
+  gatewayToolFor,
   isAgentEngineId,
   parseEngineId,
   requestedEngine,
@@ -11,6 +12,7 @@ import {
 } from './engines'
 import { storedDefaultEngine } from './agent-preferences'
 import { parseEngineFilter } from '../stats/engine-filter'
+import { CODEX_TOOL_NAMING, codexBridgeServer } from '../codex/bridge-servers'
 
 describe('engine registry', () => {
   it.each(AGENT_ENGINES)('describes the command catalog for %s', (engine) => {
@@ -25,14 +27,19 @@ describe('engine registry', () => {
 
   it('registers Antigravity as runnable but off until an administrator enables it', () => {
     expect(engineDescriptor('antigravity')).toMatchObject({ runnable: true, defaultEnabled: false })
-    expect(engineDescriptor('antigravity').mcpToolPrefix).toBe('mcp_bridge_')
+    expect(engineDescriptor('antigravity').mcpTool.name('Read')).toBe('mcp_bridge_Read')
   })
   it('lists the registered engines with their names and tool prefixes', () => {
     expect(AGENT_ENGINES).toEqual(['claude', 'codex', 'antigravity'])
     expect(engineDisplayName('claude')).toBe('Claude')
     expect(engineDisplayName('codex')).toBe('ChatGPT')
-    expect(engineDescriptor('claude').mcpToolPrefix).toBe('mcp__user-tools__')
-    expect(engineDescriptor('codex').mcpToolPrefix).toBe('mcp__bridge__')
+    expect(engineDescriptor('claude').mcpTool.name('Read')).toBe('mcp__user-tools__Read')
+    // Codex: by the server that serves the tool (codex/bridge-servers.ts).
+    expect(['Read', 'LspHover', 'AskUserQuestion'].map(engineDescriptor('codex').mcpTool.name)).toEqual([
+      'mcp__bridge__Read',
+      'mcp__bridge_more__LspHover',
+      'mcp__bridge_interactive__AskUserQuestion',
+    ])
   })
 
   it('keeps Antigravity accounting separate from Claude', () => {
@@ -72,5 +79,40 @@ describe('engine registry', () => {
     expect(storedDefaultEngine(undefined)).toBe('claude')
     expect(storedDefaultEngine('codex')).toBe('codex')
     expect(storedDefaultEngine('future-engine')).toBe('claude')
+  })
+})
+
+describe('Codex Bridge servers', () => {
+  it('names a tool by the server that serves it: core, interactive, everything else', () => {
+    expect(['Bash', 'AskUserQuestion', 'LspHover', 'ext_0'].map(codexBridgeServer)).toEqual([
+      'bridge',
+      'bridge_interactive',
+      'bridge_more',
+      'bridge_more',
+    ])
+  })
+
+  it('reads every server name as the gateway tool, a thread from before the split included', () => {
+    for (const name of ['mcp__bridge__LspHover', 'mcp__bridge_more__LspHover'])
+      expect(CODEX_TOOL_NAMING.tool(name)).toBe('LspHover')
+    expect(CODEX_TOOL_NAMING.tool('mcp__bridge_interactive__AskUserQuestion')).toBe('AskUserQuestion')
+    expect(CODEX_TOOL_NAMING.tool('mcp__github__list_issues')).toBeUndefined()
+    expect(CODEX_TOOL_NAMING.tool('mcp__bridge__')).toBeUndefined()
+  })
+
+  it('carries a recorded call across engines under the current names', () => {
+    expect(gatewayToolFor('mcp__user-tools__LspHover', 'codex')).toBe('mcp__bridge_more__LspHover')
+    expect(gatewayToolFor('mcp__user-tools__Read', 'codex')).toBe('mcp__bridge__Read')
+    expect(gatewayToolFor('mcp__bridge__LspHover', 'codex')).toBe('mcp__bridge_more__LspHover')
+    expect(gatewayToolFor('mcp__bridge_more__LspHover', 'claude')).toBe('mcp__user-tools__LspHover')
+    expect(gatewayToolFor('mcp__bridge_interactive__AskUserQuestion', 'antigravity')).toBe('mcp_bridge_AskUserQuestion')
+  })
+
+  it('renames the tools of a text written for Claude, and the family in prose', () => {
+    const text =
+      'Use mcp__user-tools__Read, then mcp__user-tools__project_session_read; never prefix others with `mcp__user-tools__`.'
+    expect(CODEX_TOOL_NAMING.fromClaude(text)).toBe(
+      'Use mcp__bridge__Read, then mcp__bridge_more__project_session_read; never prefix others with `mcp__bridge*__`.',
+    )
   })
 })

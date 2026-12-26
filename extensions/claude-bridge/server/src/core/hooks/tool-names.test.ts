@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { rewriteHooksForCli } from './proxy-rewriter'
 import { clearSession, listSession } from './registry'
-import { matcherAccepts, matcherForCli, payloadForHook } from './tool-names'
+import { callNames, matcherAccepts, matcherAcceptsTool, matcherForCli, payloadForHook } from './tool-names'
 import type { HookInputPayload, HookSettings } from './types'
 
 const NATIVE = ['Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'PowerShell']
@@ -114,5 +114,40 @@ describe('tool name in the hook input', () => {
     const original = input('mcp__user-tools__Write')
     payloadForHook(undefined, original, NATIVE)
     expect((original as { tool_name?: string }).tool_name).toBe('mcp__user-tools__Write')
+  })
+})
+
+describe('one tool identity for every engine', () => {
+  // How each engine's path asks whether a matcher names the call.
+  const fires = {
+    claude: (matcher: string, tool: string) =>
+      matcherAccepts(matcherForCli('PreToolUse', matcher), `mcp__user-tools__${tool}`),
+    codex: (matcher: string, tool: string) => matcherAcceptsTool(matcher, tool),
+    antigravity: (matcher: string, tool: string) =>
+      callNames(`mcp_bridge_${tool}`, tool).some((name) => matcherAccepts(matcher, name)),
+  }
+  const names = (tool: string) => [
+    tool,
+    `mcp__user-tools__${tool}`,
+    `mcp__bridge__${tool}`, // a user's config from before the Codex split
+    tool === 'Read' ? 'mcp__bridge__Read' : `mcp__bridge_more__${tool}`,
+    `mcp_bridge_${tool}`,
+  ]
+
+  it.each(Object.keys(fires) as (keyof typeof fires)[])(
+    '%s: a matcher naming the tool by any of its names fires, and only for that tool',
+    (engine) => {
+      for (const tool of ['LspHover', 'Read'])
+        for (const matcher of names(tool)) {
+          expect(fires[engine](matcher, tool), `${matcher} → ${tool}`).toBe(true)
+          expect(fires[engine](matcher, tool === 'Read' ? 'LspHover' : 'Read'), `${matcher} ↛ other`).toBe(false)
+        }
+      expect(fires[engine]('mcp__bridge__Lsp.*', 'LspHover')).toBe(true)
+    },
+  )
+
+  it("does not lend a Bridge tool's names to an engine's own tool", () => {
+    expect(callNames('run_command', 'run_command')).toEqual(['run_command'])
+    expect(['mcp__bridge__.*', 'mcp__user-tools__.*'].some((m) => matcherAccepts(m, 'run_command'))).toBe(false)
   })
 })
