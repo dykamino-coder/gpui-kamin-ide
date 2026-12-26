@@ -1,8 +1,8 @@
 //! Customize-режим (CustomizeMode + CustomizePanel 1:1, builtin-часть):
 //! сайдбар = навигация (Settings/Design/Extensions/Logs/System), main-область
 //! = панель с заголовком и телом. Settings — реальные prefs хоста
-//! (kamin:prefs:get/set): background-тосты, ConPTY DLL и удаление сессий без
-//! подтверждения. Design/Logs/System/Extensions — заглушки до своих фаз.
+//! (kamin:prefs:get/set): background-тосты и удаление сессий без
+//! подтверждения. Тела остальных панелей — в своих модулях.
 
 pub use crate::ui::cz::nav::{PANELS, customize_nav};
 pub use crate::ui::cz::page::contrib_page;
@@ -67,7 +67,7 @@ pub fn customize_panel(
                     "pref-toasts",
                     "backgroundToasts",
                     "Show background notifications when KaminIDE is not focused",
-                    "Raises a native, always-on-top toast when Claude is waiting for an answer or a session just finished and the window is minimised or in the background.",
+                    "Raises a native, always-on-top toast when an agent is waiting for an answer or a session just finished and the window is minimised or in the background.",
                     toasts,
                     loaded,
                     tx,
