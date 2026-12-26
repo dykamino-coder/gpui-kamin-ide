@@ -398,6 +398,28 @@ fn calc_size_derived(
     }
 }
 
+/// KaminIDE patch: the maximum height of a container measured by its content. The height of a
+/// box with a ratio grows with its content up to its own maximum (css-sizing-4 §5.2): a maximum
+/// of the width has already acted on the width the ratio starts from. A scroll container has no
+/// such growth, and `limit`, its maximum with the one carried over by the ratio, holds.
+fn content_height_limit(
+    tree: &impl LayoutFlexboxContainer,
+    style: &impl FlexboxContainerStyle,
+    parent_size: Size<Option<f32>>,
+    limit: Option<f32>,
+    box_sizing_adjustment: Size<f32>,
+) -> Option<f32> {
+    let overflow = style.overflow();
+    if style.aspect_ratio().is_none() || overflow.x.is_scroll_container() || overflow.y.is_scroll_container() {
+        return limit;
+    }
+    style
+        .max_size()
+        .height
+        .maybe_resolve(parent_size.height, |val, basis| tree.calc(val, basis))
+        .maybe_add(box_sizing_adjustment.height)
+}
+
 /// Computes the layout of a box according to the flexbox algorithm
 pub fn compute_flexbox_layout(
     tree: &mut impl LayoutFlexboxContainer,
@@ -479,6 +501,7 @@ pub fn compute_flexbox_layout(
     let scroll =
         style.overflow().x.is_scroll_container() || style.overflow().y.is_scroll_container();
     let is_table = style.is_table_container();
+    let content_height_limit = content_height_limit(tree, &style, parent_size, max_size.height, box_sizing_adjustment);
     drop(style);
 
     // KaminIDE patch: a table box is never narrower than its content: the used
@@ -586,7 +609,7 @@ pub fn compute_flexbox_layout(
                 height = height.max(content);
             }
             let height = height
-                .maybe_clamp(min_size.height, max_size.height)
+                .maybe_clamp(min_size.height, content_height_limit)
                 .max(padding_border_sum.height);
             styled_based_known_dimensions = Size {
                 width: Some(width),
@@ -1150,6 +1173,10 @@ fn compute_constants(
             .maybe_resolve(parent_size, |val, basis| tree.calc(val, basis))
             .maybe_apply_aspect_ratio(aspect_ratio)
                 .maybe_add(box_sizing_adjustment);
+            let max_size = Size {
+                height: content_height_limit(tree, &style, parent_size, max_size.height, box_sizing_adjustment),
+                ..max_size
+            };
             // KaminIDE patch: a table box is never narrower than its grid
             // (css-tables-3 §3.9 "the used min-width of a table is the greater
             // of the resolved min-width, CAPMIN, and GRIDMIN"; the GRIDMIN floor
@@ -1641,6 +1668,17 @@ fn determine_flex_base_size(
             })
             .maybe_add(box_sizing_adjustment);
 
+        // KaminIDE patch: the block size of a box in a block container is its ratio size or,
+        // when larger, its content, which only its own maximum limits (css-sizing-4 §5.2):
+        // the limits of the width have already acted on the width the ratio starts from.
+        let content_limit = (constants.block_container && child.aspect_ratio.is_some()).then(|| {
+            child_style
+                .max_size()
+                .main(dir)
+                .maybe_resolve(percent_resolution_main_size, |val, basis| tree.calc(val, basis))
+                .maybe_add(box_sizing_adjustment)
+        });
+
         drop(child_style);
 
         child.flex_basis = 'flex_basis: {
@@ -1833,6 +1871,10 @@ fn determine_flex_base_size(
                     Line::FALSE,
                 )
             };
+
+            if let Some(limit) = content_limit {
+                return min_content_main_size.maybe_min(limit).maybe_max(padding_border_axes_sums.main(dir));
+            }
 
             let ratio_cross = child.size.cross(dir).or_else(|| {
                 if child.align_self.keyword == AlignItemsKeyword::Stretch
