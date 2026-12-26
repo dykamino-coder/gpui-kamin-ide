@@ -172,7 +172,7 @@ async function servo() {
     const p = proc; proc = null;
     await Promise.race([p.driver.quit().catch(() => {}), sleep(5000)]);
     if (p.child.exitCode === null) await Promise.race([new Promise(r => p.child.once('exit', r)), sleep(5000)]);
-    try { p.child.kill(); } catch (e) { /* gone */ }
+    try { p.child.kill(); } catch { /* gone */ }
     fs.rmSync(p.trace, { force: true });
   }
   async function start() {
@@ -186,18 +186,18 @@ async function servo() {
     let driver = null;
     for (let i = 0; i < 100 && !driver; i++) {
       try { driver = await new selenium.Builder().usingServer(`http://127.0.0.1:${port}`).withCapabilities({ browserName: 'servo' }).build(); }
-      catch (e) { if (child.exitCode !== null) throw new Error('servoshell exited: ' + child.exitCode); await sleep(200); }
+      catch (cause) { if (child.exitCode !== null) throw new Error('servoshell exited: ' + child.exitCode, { cause }); await sleep(200); }
     }
-    if (!driver) { try { child.kill(); } catch (e) { /* gone */ } throw new Error('servoshell WebDriver did not answer within 20 s'); }
+    if (!driver) { try { child.kill(); } catch { /* gone */ } throw new Error('servoshell WebDriver did not answer within 20 s'); }
     await driver.manage().setTimeouts({ pageLoad: 180000, script: 300000 }).catch(() => {});
     proc = { driver, child, trace, launchMs: clock.now() - t0 };
   }
   function events() {  // every finished profiler event so far: {category, startTime, endTime} in ns
-    let text = ''; try { text = fs.readFileSync(proc.trace, 'utf8'); } catch (e) { return []; }
+    let text; try { text = fs.readFileSync(proc.trace, 'utf8'); } catch { return []; }
     const out = [];
     for (const l of text.split('\n')) {
       if (!l.startsWith('{"category"')) continue;
-      try { out.push(JSON.parse(l.replace(/,\s*$/, ''))); } catch (e) { /* a line still being written */ }
+      try { out.push(JSON.parse(l.replace(/,\s*$/, ''))); } catch { /* a line still being written */ }
     }
     return out;
   }
