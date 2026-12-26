@@ -10,15 +10,12 @@ pub struct DeferredPaintContext {
     /// Traversal state captured by this render tree's deferred painters.
     pub paint: Rc<Deferred>,
     pub vertical_paint: Rc<crate::text::vertical::VerticalPaint>,
-    /// Paint-order and deferred-geometry boundaries of the box being built.
-    pub depth: crate::layout::cx::scope::Depth,
-    /// Paint keys of CSS 2.1 Appendix E step 8 (`PaintLast`), in build
-    /// order: an ancestor gets a smaller key than its descendants. Shared by
-    /// everything that paints into one collector, nested documents included.
+    /// The stacking context around the box being built.
+    pub context: crate::layout::cx::scope::Context,
+    /// The last place asked for (`LayoutCx::paint_order`).
     pub(crate) keys: Rc<std::cell::Cell<u64>>,
-    /// Positions of the document's nodes in a forward walk and of the LAST
-    /// positioned node that keeps no paint key (`unkeyed_positions`).
-    pub unkeyed: Rc<crate::layout::order::Unkeyed>,
+    /// Places of the boxes of the nodes being built in tree order.
+    pub order: Rc<crate::layout::order::TreeOrder>,
     /// Nearest gap-decorated container collecting child bounds.
     pub gap_items: Option<crate::layout::multicol::gap_rules::GapItems>,
     /// Keep scrollbar hover and drag at rest for a static host capture.

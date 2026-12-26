@@ -99,8 +99,6 @@ pub(crate) enum Level {
     Under(PaintKey),
     /// Steps 8 and 9: among the positioned boxes, in the order of the keys.
     Last(PaintKey),
-    /// Step 9 in the root context: a positive `z-index`, over the document.
-    Lifted(i32),
 }
 
 #[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]

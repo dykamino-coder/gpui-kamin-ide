@@ -12,7 +12,6 @@ pub(crate) fn layer_route(
     inherited: &BoxStyle,
     under_tf: bool,
     ordered_context: bool,
-    geometry_layer_ok: bool,
     nodes: &crate::layout::positioned::predicates::Siblings<'_>,
     idx: usize,
     cx: &crate::layout::cx::LayoutCx,
@@ -119,7 +118,6 @@ pub(crate) fn layer_route(
     // abspos box without a positioned ancestor) is the ICB, not the grid
     // (CSS 2.1 §10.1 items 3–4; `positioned-grid-items-019`).
     let to_icb = (!ordered_context || (x_set && y_set))
-        && geometry_layer_ok
         && (fixed || orphan_abs)
         && (e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 || below_icb)
         // Исходная геометрия записывается без paint: порядок соседних слоёв
@@ -135,7 +133,6 @@ pub(crate) fn layer_route(
     // розовый квадрат уезжал с `.inner` на 270 px).
     let to_cb = !to_icb
         && (!ordered_context || (x_set && y_set))
-        && geometry_layer_ok
         && far_abs
         && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0
         && (!nodes.after(idx).stays_positioned() || cx.position.state.cb_active(far_fixed));

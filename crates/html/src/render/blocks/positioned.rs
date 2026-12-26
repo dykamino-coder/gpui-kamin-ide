@@ -1,5 +1,4 @@
 //! Позиционированные дети потока блоков: держатель краёв и слой статической позиции.
-use crate::layout::order::paint_last_ok;
 use crate::style::computed::BoxStyle;
 mod holder;
 pub(crate) use holder::inset_holder_box;
@@ -8,7 +7,7 @@ use crate::dom::Element;
 use crate::layout::block::struts::margin_px;
 use crate::layout::positioned::static_position::{static_line_align, static_self_align};
 use crate::paint::coordinator::PaintKey;
-use crate::paint::stacking::{layered, queue_level};
+use crate::paint::stacking::{paint_last, window_box};
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px};
 
 #[allow(clippy::too_many_arguments)]
@@ -16,11 +15,8 @@ pub(crate) fn static_position_layer(
     e: &Element,
     inherited: &BoxStyle,
     built: AnyElement,
-    layer_ok: bool,
     under_tf: bool,
-    nodes: &crate::layout::positioned::predicates::Siblings<'_>,
-    idx: usize,
-    paint_key: u64,
+    key: Option<PaintKey>,
     out: &mut Vec<gpui::AnyElement>,
     below_zs: &mut Vec<i32>,
     mut below_run_start: usize,
@@ -37,8 +33,7 @@ pub(crate) fn static_position_layer(
     // Позиционированный элемент рисуется ПОВЕРХ обычного
     // содержимого (CSS 2.1 §9.9, шаг 8), а порядок отрисовки у нас
     // — порядок детей. Отложенная отрисовка тут не работает ни в
-    // каком виде (вложенная отложенная отрисовка в GPUI запрещена,
-    // см. `paint::stacking::layered`), поэтому содержимое уходит
+    // каком виде (вложенная отложенная отрисовка в GPUI запрещена), поэтому содержимое уходит
     // ПОСЛЕДНИМ ребёнком родителя, а на своём месте остаётся
     // нулевая распорка с холстом-щупом. Разницу их положений
     // элемент забирает отрицательным полем — так он оказывается
@@ -136,7 +131,7 @@ pub(crate) fn static_position_layer(
             .z_index
             .is_some_and(|z| z > 0)
     {
-        layered(built, &e.style.used(), inherited, layer_ok, under_tf, cx)
+        window_box(built, &e.style.used(), under_tf)
     } else {
         built
     };
@@ -148,21 +143,10 @@ pub(crate) fn static_position_layer(
     // the probe only when painting, so the source box and the flow it
     // continues would start at different places. Laid out in place, the box
     // is at its static position in layout itself (CSS 2.1 §10.3.7, §10.6.4).
-    let level = queue_level(&e.style.used(), inherited, layer_ok);
-    let taken = if in_place {
-        Some(built)
-    } else if level > 0 || paint_last_ok(e, nodes.after(idx), cx) {
-        cx.position.state.late_push(
-            spot,
-            crate::paint::coordinator::PaintLast::new(built)
-                .key(PaintKey {
-                    level,
-                    order: paint_key,
-                })
-                .into_any_element(),
-        )
-    } else {
-        cx.position.state.late_push(spot, built)
+    let taken = match key {
+        _ if in_place => Some(built),
+        Some(key) => cx.position.state.late_push(spot, paint_last(built, key)),
+        None => cx.position.state.late_push(spot, built),
     };
     match taken {
         None => out.push(probe),

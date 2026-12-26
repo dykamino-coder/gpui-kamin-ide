@@ -4,7 +4,7 @@ use crate::layout::options::RenderOpts;
 use crate::layout::positioned::static_position::at_static_position;
 use crate::paint::box_tree::content_wrapper;
 use crate::paint::coordinator::PaintKey;
-use crate::paint::stacking::{layered, queue_level, stacking_context};
+use crate::paint::stacking::{paint_last, stacking_context, window_box};
 use crate::render::blocks::flow::BelowRun;
 use crate::render::blocks::positioned::static_position_layer;
 use crate::style::computed::BoxStyle;
@@ -20,11 +20,8 @@ pub(crate) fn finish_element(
     ordered_context: bool,
     below: &mut BelowRun,
     built: AnyElement,
-    layer_ok: bool,
     under_tf: bool,
-    nodes: &crate::layout::positioned::predicates::Siblings<'_>,
-    idx: usize,
-    paint_key: u64,
+    key: Option<PaintKey>,
     out: &mut Vec<AnyElement>,
     hoist_margins: bool,
     placement: (Option<gpui::GridLocation>, Option<gpui::GridLineNames>),
@@ -74,11 +71,8 @@ pub(crate) fn finish_element(
             e,
             inherited,
             built,
-            layer_ok,
             under_tf,
-            nodes,
-            idx,
-            paint_key,
+            key,
             out,
             &mut below.zs,
             below.start,
@@ -90,15 +84,8 @@ pub(crate) fn finish_element(
     let _ = hoist_margins;
     // Замещаемому дорожка по содержимому не нужна: его размер по
     // ключевому слову — природный, считается в `image_with`.
-    let layered_built = layered(
-        built,
-        &e.style.used(),
-        inherited,
-        layer_ok,
-        under_tf,
-        &opts.cx,
-    );
-    let mut done = content_wrapper::for_element(layered_built, e, inherited, placement, vcx);
+    let built = window_box(built, &e.style.used(), under_tf);
+    let mut done = content_wrapper::for_element(built, e, inherited, placement, vcx);
     // Тело под корнем-донором фона холста при `vertical-rl`: записать
     // левый край коробки корня для отрисовки холста (см. `canvas_paint`).
     // Корень по содержимому = margin-box тела плюс рамка и отбивка
@@ -181,12 +168,7 @@ pub(crate) fn finish_element(
         done =
             crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(done));
     }
-    let rest = nodes.after(idx);
-    if super::step8::paints_at_step8(e, rest, inherited, under_tf, layer_ok, &opts.cx) {
-        let key = PaintKey {
-            level: queue_level(&e.style.used(), inherited, layer_ok),
-            order: paint_key,
-        };
+    if let Some(key) = key {
         // A root-flow child the flow records for replay takes its step-8
         // wrapper outside the recorder (`reuse::FlowCx::record`).
         if !crate::layout::cx::deferred::hold_paint_last(
@@ -195,9 +177,7 @@ pub(crate) fn finish_element(
             key,
             out.len(),
         ) {
-            done = crate::paint::coordinator::PaintLast::new(done)
-                .key(key)
-                .into_any_element();
+            done = paint_last(done, key);
         }
     }
     out.push(done);

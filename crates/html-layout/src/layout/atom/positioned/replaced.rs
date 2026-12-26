@@ -67,6 +67,7 @@ pub(super) fn replaced_abs_atom(
     if crate::layout::positioned::anchor::trials::inline::is_root(e, opts) {
         return Some(holder);
     }
+    let holder = inline_abs_paint_last(e, holder, inherited, &opts.cx);
     let x_set = edge_set(e.style.used().reset_positioned.inset.left)
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
@@ -96,7 +97,7 @@ pub(super) fn replaced_abs_atom(
         );
         return match inline_replaced_position::push(
             spot,
-            inline_abs_paint_last(e, holder, &opts.cx),
+            holder,
             &e.style.used(),
             inherited,
             &opts.cx.position.state,

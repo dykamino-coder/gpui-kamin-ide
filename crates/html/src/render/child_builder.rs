@@ -106,7 +106,6 @@ fn effects(child: AnyElement, effect: Effect<'_>) -> AnyElement {
         } => transform::transformed_with(child, style, parent, ref_box, frame),
         Effect::Underlay => Underlay::new(child).hooked(),
         Effect::PaintLast(key) => stacking::paint_last(child, key),
-        Effect::Lifted(level) => stacking::lifted(child, level),
     }
 }
 

@@ -215,7 +215,7 @@ fn layer(kid: &Kid) -> Layer {
         _ if kid.anon => Layer::Inline,
         _ => match kid.group.as_ref().map(|g| g.level) {
             Some(Level::Under(_)) => Layer::Under,
-            Some(Level::Last(_) | Level::Lifted(_)) => Layer::Group,
+            Some(Level::Last(_)) => Layer::Group,
             None => Layer::Block,
         },
     }

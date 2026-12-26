@@ -97,7 +97,7 @@ fn definite_insets(c: &mut Computed, cb: [Option<f32>; 2], vcx: ValueCx<'_>) {
 /// opacity on the box, then its
 /// transform, then the grouped effects. The shell of the box carries none of
 /// them (`group_shell`). Asked before the descendants of `c` are built: its
-/// step-8 key comes before theirs.
+/// step-8 key is asked before theirs.
 pub(crate) fn group_of(
     c: &Element,
     inherited: &BoxStyle,
@@ -113,11 +113,13 @@ pub(crate) fn group_of(
         Some(level) if positioned(&style) => level,
         _ => 0,
     };
-    let order = cx.next_paint_key();
+    let key = PaintKey {
+        level,
+        order: cx.paint_order(c),
+    };
     let level = match level {
-        ..0 => Level::Under(PaintKey { level, order }),
-        1.. if !cx.deferred.depth.inside() => Level::Lifted(level),
-        _ => Level::Last(PaintKey { level, order }),
+        ..0 => Level::Under(key),
+        _ => Level::Last(key),
     };
     let (c, inherited, values, build) = (
         c.clone(),
@@ -153,10 +155,14 @@ pub(crate) fn group_of(
 
 /// Inside the group of `c` its descendants keep to the stacking context it
 /// makes, as those of a block in the flow (`paint_element`).
-pub(crate) fn enter_group(c: &Element, group: &Group, cx: &mut crate::layout::cx::LayoutCx) {
-    let lifted = matches!(group.level, Level::Lifted(_));
-    let stacking = crate::style::computed::stacking::stacking_context(&c.style.used());
-    cx.deferred.depth = cx.deferred.depth.enter(lifted, stacking);
+pub(crate) fn enter_group(
+    c: &Element,
+    inherited: &BoxStyle,
+    cx: &mut crate::layout::cx::LayoutCx,
+) {
+    if let Some(context) = crate::layout::cx::scope::Context::of(c, inherited) {
+        cx.deferred.context = context;
+    }
 }
 
 /// The box shell of paint group `c`: its group effects move to the container

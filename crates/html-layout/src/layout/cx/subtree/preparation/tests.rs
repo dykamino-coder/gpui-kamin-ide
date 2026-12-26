@@ -86,8 +86,17 @@ fn continued_preparation_visits_only_the_copied_lists_and_equals_a_full_one() {
     let summaries: Vec<_> = all.iter().map(|list| list.box_summary()).collect();
     assert!(summaries.iter().all(Option::is_some));
     let full = Preparation::new(&next);
-    assert_eq!(continued.unkeyed.0, full.unkeyed.0);
-    assert_eq!(continued.unkeyed.1, full.unkeyed.1);
+    let places = |p: &Preparation| {
+        all.iter()
+            .flat_map(|list| list.iter())
+            .filter_map(|node| match node {
+                Node::Element(e) => Some(p.order.place(e)),
+                Node::Text(_) => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(places(&full).iter().all(Option::is_some));
+    assert_eq!(places(&continued), places(&full));
     assert_eq!(continued.clearance_possible, full.clearance_possible);
     assert_eq!(
         summaries,
@@ -97,31 +106,7 @@ fn continued_preparation_visits_only_the_copied_lists_and_equals_a_full_one() {
     );
     // Пересчёт стиля (`changed`) готовит дерево полным обходом.
     let again = PreparationCache::continuing(&cache).get(&next, Some(2), true);
-    assert!(!Rc::ptr_eq(&continued.unkeyed, &again.unkeyed));
-}
-
-#[test]
-fn paint_indices_use_preorder_entries_and_subtree_ends() {
-    let mut positioned = anon_element("span", vec![]);
-    positioned.node_id = 2;
-    positioned.style.used_mut().reset_positioned.position = Some(Position::Relative);
-    let positioned_id = positioned.node_id;
-    let mut root = anon_element("div", vec![Node::Element(positioned)]);
-    root.node_id = 1;
-    let root_id = root.node_id;
-    let mut sibling = anon_element("div", vec![]);
-    sibling.node_id = 3;
-    let sibling_id = sibling.node_id;
-    let nodes = [
-        Node::Element(root),
-        Node::Text("ignored".into()),
-        Node::Element(sibling),
-    ];
-    let prepared = Preparation::new(&nodes);
-    assert_eq!(prepared.unkeyed.1, Some(1));
-    assert_eq!(prepared.unkeyed.0[&positioned_id], 2);
-    assert_eq!(prepared.unkeyed.0[&root_id], 2);
-    assert_eq!(prepared.unkeyed.0[&sibling_id], 3);
+    assert!(!Rc::ptr_eq(&continued.order, &again.order));
 }
 
 #[cfg(feature = "work-counters")]

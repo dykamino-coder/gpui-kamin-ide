@@ -155,4 +155,7 @@ pub(super) fn readmit(
             None => job.replay(window),
         }
     }
+    for nested in record.nested.borrow().iter() {
+        readmit(window, nested, offset, clip);
+    }
 }

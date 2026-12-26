@@ -127,6 +127,7 @@ pub(in crate::layout::atom) fn static_position_atom(
     if anchor::trials::inline::is_root(e, opts) {
         return Some(inner);
     }
+    let inner = super::inline_abs_paint_last(e, inner, inherited, &opts.cx);
     let taken = if below {
         Some(inner)
     } else {

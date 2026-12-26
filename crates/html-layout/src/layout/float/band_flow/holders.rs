@@ -3,7 +3,7 @@
 
 use super::kid::{Kid, Kind, Level};
 use super::{Layer, Slot, flatten, frame};
-use crate::layout::build_contracts::{ChildBuild, Effect};
+use crate::layout::build_contracts::ChildBuild;
 use crate::layout::cx::deferred::Deferred;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, point, px};
 use std::cell::Cell;
@@ -130,7 +130,6 @@ fn holder(
     // negative `z-index` (CSS 2.1 Appendix E step 3).
     Some(match group.map(|g| g.level) {
         Some(Level::Last(key)) => crate::hooks::paint_last(held, key),
-        Some(Level::Lifted(level)) => at.build.effects(held, Effect::Lifted(level)),
         Some(Level::Under(_)) | None => held,
     })
 }

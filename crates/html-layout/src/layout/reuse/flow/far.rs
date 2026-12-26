@@ -15,6 +15,7 @@ impl FlowCx {
     /// caller (`replay`) has checked what a subtree claim needs: no repeated
     /// build of the frame, no float before, no ban or refusal.
     pub(super) fn far(&self, e: &Element, opts: &RenderOpts) -> Option<AnyElement> {
+        opts.cx.stand_before(e);
         let start = Counters::read(&opts.cx);
         let slot = self.reuse.with_far_record(e.node_id, |at, record| {
             if !record.fits(start, e) {

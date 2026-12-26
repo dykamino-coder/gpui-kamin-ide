@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Default)]
-pub struct Identities(HashMap<u64, (u64, u32)>);
+pub struct Identities(HashMap<u64, u32>);
 
 fn source_key(e: &Element) -> Option<u64> {
     // Анонимные коробки не имеют исходной идентичности. Их общий anchor key
@@ -16,47 +16,33 @@ fn source_key(e: &Element) -> Option<u64> {
 }
 
 impl LayoutCx {
-    pub fn paint_key_for(&self, e: &Element) -> u64 {
-        self.position
-            .oof_identities
-            .as_ref()
-            .and_then(|ids| source_key(e).and_then(|key| ids.0.get(&key)))
-            .map(|id| id.0)
-            .unwrap_or_else(|| self.next_paint_key())
-    }
-
     pub fn anchor_seq_for(&self, e: &Element) -> u32 {
         self.position
             .oof_identities
             .as_ref()
             .and_then(|ids| source_key(e).and_then(|key| ids.0.get(&key)))
-            .map(|id| id.1)
+            .copied()
             .unwrap_or_else(|| super::next_seq(&self.layout().anchors))
     }
 
-    pub fn retain_oof_identities(&self, e: &Element, paint_key: u64) -> Rc<Identities> {
+    pub fn retain_oof_identities(&self, e: &Element) -> Rc<Identities> {
         let mut ids = self
             .position
             .oof_identities
             .as_deref()
             .cloned()
             .unwrap_or_default();
-        fn visit(cx: &LayoutCx, e: &Element, paint: Option<u64>, ids: &mut Identities) {
+        fn visit(cx: &LayoutCx, e: &Element, ids: &mut Identities) {
             if let Some(key) = source_key(e) {
-                ids.0.entry(key).or_insert_with(|| {
-                    (
-                        paint.unwrap_or_else(|| cx.next_paint_key()),
-                        super::next_seq(&cx.layout().anchors),
-                    )
-                });
+                (ids.0.entry(key)).or_insert_with(|| super::next_seq(&cx.layout().anchors));
             }
             for child in &e.children {
                 if let Node::Element(child) = child {
-                    visit(cx, child, None, ids);
+                    visit(cx, child, ids);
                 }
             }
         }
-        visit(self, e, Some(paint_key), &mut ids);
+        visit(self, e, &mut ids);
         Rc::new(ids)
     }
 }

@@ -4,7 +4,6 @@
 //! трансформы и фильтры `url(#id)`. На вход — собранный ребёнок и вычисленный стиль, на выход
 //! — обёрнутый `AnyElement`, который кладёт буфер в кадр уже с применённым эффектом.
 
-pub(crate) mod containment_paint;
 pub(crate) mod corner_clip;
 pub mod filter;
 mod filter_region;

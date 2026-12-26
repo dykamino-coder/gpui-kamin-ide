@@ -1,7 +1,7 @@
 //! Этап обработки позиционирования и слоя блочного ребёнка.
 
+use crate::layout::cx::scope::{Container, Context};
 use crate::layout::options::RenderOpts;
-use crate::layout::order::paint_last_ok;
 use crate::style::computed::BoxStyle;
 mod route;
 mod static_probe;
@@ -12,7 +12,7 @@ use super::finish_element;
 use crate::hooks::IntoHooked;
 use crate::layout::block::struts::margin_px;
 use crate::paint::coordinator::PaintKey;
-use crate::paint::stacking::{layered, paint_last, queue_level};
+use crate::paint::stacking::{paint_last, window_box};
 use crate::render::blocks::flow::BelowRun;
 use gpui::AnyElement;
 
@@ -22,12 +22,11 @@ pub(crate) fn place_element(
     under_tf: bool,
     inherited: &BoxStyle,
     ordered_context: bool,
-    geometry_layer_ok: bool,
     nodes: &crate::layout::positioned::predicates::Siblings<'_>,
     idx: usize,
     built: AnyElement,
-    layer_ok: bool,
-    paint_key: u64,
+    outer: Context,
+    key: Option<PaintKey>,
     out: &mut Vec<AnyElement>,
     below: &mut BelowRun,
     hoist_margins: bool,
@@ -41,7 +40,6 @@ pub(crate) fn place_element(
         inherited,
         under_tf,
         ordered_context,
-        geometry_layer_ok,
         nodes,
         idx,
         &opts.cx,
@@ -124,25 +122,19 @@ pub(crate) fn place_element(
             // поднятый в собиратель предок ложился поверх
             // (`static-fixed-inside-abspos`, `position-fixed-001`).
             // A positive `z-index` orders the box above the layer's
-            // auto/0 boxes (CSS 2.1 §9.9 steps 8–9): the deferral the
-            // in-place path gets from `layered` below
-            // (`shape-image-009`: `#test` z-index 2 under a z-index 1
-            // failure box, both hoisted).
+            // auto/0 boxes (CSS 2.1 §9.9 steps 8–9; `shape-image-009`:
+            // `#test` z-index 2 under a z-index 1 failure box, both hoisted).
             // Hoisted fixed boxes keep their viewport anchor in LatePlace,
             // but still join positive z-order with absolute siblings.
             let style = e.style.used();
             let built = if style.reset_positioned.z_index.is_some_and(|z| z > 0) {
-                layered(built, &style, inherited, layer_ok, under_tf, &opts.cx)
+                window_box(built, &style, under_tf)
             } else {
                 built
             };
-            // The layer of the window may lie outside the context of the box.
-            let level = queue_level(&style, inherited, layer_ok || !to_cb);
-            let built = if level > 0 || paint_last_ok(e, nodes.after(idx), &opts.cx) {
-                let order = paint_key;
-                paint_last(built, PaintKey { level, order })
-            } else {
-                built
+            let built = match key {
+                Some(key) => paint_last(built, key),
+                None => built,
             };
             let built = if to_icb && below_icb {
                 crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(
@@ -151,7 +143,15 @@ pub(crate) fn place_element(
             } else {
                 built
             };
-            let built = if nodes.after(idx).stays_positioned() {
+            // Laid out in its containing block, painted in its context.
+            let container = match (to_icb, far_fixed) {
+                (true, _) => Container::Initial,
+                (_, true) => Container::Fixed,
+                _ => Container::Nearest(
+                    crate::layout::positioned::containing_block::nearest_cb_index(inherited),
+                ),
+            };
+            let built = if outer.inside(container) {
                 let state = &opts.cx.position.state;
                 let node = state.layer_node(to_icb, far_fixed, inherited);
                 let (layout, paint) =
@@ -233,11 +233,8 @@ pub(crate) fn place_element(
         ordered_context,
         below,
         built,
-        layer_ok,
         under_tf,
-        nodes,
-        idx,
-        paint_key,
+        key,
         out,
         hoist_margins,
         placement,

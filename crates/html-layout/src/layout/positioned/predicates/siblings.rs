@@ -9,7 +9,7 @@
 //! A new build of the list (DOM mutation, style change) builds a new
 //! `Siblings`, so the answers never outlive their nodes.
 
-use super::{later_node, stays_node};
+use super::stays_node;
 use crate::dom::{Element, Node};
 use std::cell::OnceCell;
 
@@ -17,7 +17,6 @@ use std::cell::OnceCell;
 pub struct Siblings<'a> {
     nodes: &'a [Node],
     stays: OnceCell<Box<[bool]>>,
-    later: OnceCell<Box<[bool]>>,
 }
 
 impl<'a> Siblings<'a> {
@@ -25,7 +24,6 @@ impl<'a> Siblings<'a> {
         Self {
             nodes,
             stays: OnceCell::new(),
-            later: OnceCell::new(),
         }
     }
 
@@ -72,11 +70,6 @@ impl<'a> Later<'a> {
     pub fn stays_positioned(self) -> bool {
         self.list
             .suffix(&self.list.stays, |e| stays_node(e, false), self.idx + 1)
-    }
-
-    /// Paints positioned content after this one in the first pass (`later_node`)?
-    pub(crate) fn positioned_later(self) -> bool {
-        self.list.suffix(&self.list.later, later_node, self.idx + 1)
     }
 }
 

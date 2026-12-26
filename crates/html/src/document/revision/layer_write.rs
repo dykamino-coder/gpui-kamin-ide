@@ -49,7 +49,7 @@ pub(super) fn write_paint_values(
     old: &[Node],
     new: &[Node],
     paths: &[(Path, u64)],
-    layer_for: impl Fn(u64) -> Option<LayerHandle>,
+    layer: &LayerHandle,
     own: impl Fn(&Element, bool) -> Own,
     grouped: impl Fn(&Element) -> bool,
     unseen: impl Fn(&Path) -> bool,
@@ -62,7 +62,7 @@ pub(super) fn write_paint_values(
         // No element's style changed: the frame stands as it is.
         return Some(Taken::default());
     }
-    let held = |id| layer_for(id).is_some_and(|layer| values::held(&layer, id));
+    let held = |id| values::held(layer, id);
     let mut writes = values::Values::default();
     let mut records: Vec<(Path, u64)> = Vec::new();
     let mut deferred: Vec<(Path, u64)> = Vec::new();
@@ -96,7 +96,6 @@ pub(super) fn write_paint_values(
         // The pieces of an inline box's band take value writes only, at once:
         // a write paints nothing, on the screen or off it.
         let owner = u32::try_from(a.node_id).ok()?;
-        let layer = layer_for(a.node_id)?;
         let recorded = layer.painter(owner);
         // A box under an ancestor that skips its contents paints nothing: asked
         // only before a refusal, the walk up its path costs no other edit.
@@ -153,7 +152,7 @@ pub(super) fn write_paint_values(
                     Refusal::Kind
                 };
                 refuse_not_own(reason);
-                why::not_own(reason, owner, &b.tag, &layer, recorded, (damage, wanted));
+                why::not_own(reason, owner, &b.tag, layer, recorded, (damage, wanted));
                 return None;
             }
         };

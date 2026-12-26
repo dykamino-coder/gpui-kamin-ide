@@ -164,9 +164,7 @@ pub(crate) fn band_kids(
             crate::layout::float::band_nest::group_of(c, inherited, &opts.cx)
         };
         let entered = opts.inner_if(group.is_some(), |cx| {
-            if let Some(group) = &group {
-                crate::layout::float::band_nest::enter_group(c, group, cx);
-            }
+            crate::layout::float::band_nest::enter_group(c, inherited, cx);
         });
         let opts = &*entered;
         let kind = match band_kid_kind(inherited, opts, em, wm, vert, n, c, float, &mut nest) {

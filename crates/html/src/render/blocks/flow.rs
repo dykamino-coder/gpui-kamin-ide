@@ -12,7 +12,6 @@ mod trim;
 pub(super) use element::paint_element;
 
 use crate::dom::Node;
-use crate::paint::effects::containment_paint;
 use gpui::AnyElement;
 
 #[allow(clippy::too_many_arguments)]
@@ -89,6 +88,7 @@ pub(super) async fn blocks_flow(
                     inherited,
                     &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
                 ),
+                taken,
                 opts,
             ));
         }
@@ -113,6 +113,7 @@ pub(super) async fn blocks_flow(
                     inherited,
                     &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
                 ),
+                taken,
                 opts,
             ));
         }
@@ -168,16 +169,7 @@ pub(super) async fn blocks_flow(
                 continue;
             }
             if let Some(flow) = &reuse
-                && let Some(el) = flow.replay(e, opts, || {
-                    element::step8::paints_at_step8(
-                        e,
-                        nodes.after(idx),
-                        inherited,
-                        under_tf,
-                        !opts.cx.deferred.depth.inside(),
-                        &opts.cx,
-                    )
-                })
+                && let Some(el) = flow.replay(e, opts)
             {
                 out.push(el);
                 flow.built(n);
@@ -217,6 +209,7 @@ pub(super) async fn blocks_flow(
                 inherited,
                 &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
             ),
+            &nodes[start..],
             opts,
         ));
     }
@@ -229,7 +222,7 @@ pub(super) async fn blocks_flow(
     // Верхний слой: то, что обязано рисоваться поверх соседей, идёт последним
     // и возвращается на своё место замеренным сдвигом.
     out.extend(late_layer.finish());
-    containment_paint::collect(out, inherited)
+    out
 }
 
 pub(super) struct BelowRun {

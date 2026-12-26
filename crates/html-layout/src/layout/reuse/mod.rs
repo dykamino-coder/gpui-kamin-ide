@@ -23,9 +23,7 @@ pub(crate) mod band_plan;
 test_pub_mod! { pub(crate) mod child_plan; }
 mod content;
 mod deferred;
-mod lifted;
 pub(crate) use layer::{FarSkipped, far_paint};
-pub use lifted::deferred_layer;
 mod far;
 mod flow;
 mod frame;

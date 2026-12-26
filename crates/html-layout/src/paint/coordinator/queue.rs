@@ -125,29 +125,21 @@ impl CssPaintPass {
             // Строки сохраняют glyph/background origin, заливка наследуется
             // от текущего места flush, как и в исходном CSS consumer.
             context.set_fill_transform(window.raster_frame().fill_transform);
-            let admitted = self.jobs.admitted_below(depth + 1);
-            let range = window
+            window
                 .with_raster_paint_ctx(context, &self.raster, |window| {
-                    window
-                        .record_retained_paint(|window| match paint {
-                            InlinePaint::Element(mut child) => child.paint(window, cx),
-                            InlinePaint::Replay(record) => {
-                                let (record, offset, clip) = *record;
-                                if clip {
-                                    window.replay_retained_paint_clipped(&record, offset);
-                                } else {
-                                    window.replay_retained_paint_moved(&record, offset);
-                                }
+                    super::capture::paint_line(&captures, window, |window| match paint {
+                        InlinePaint::Element(mut child) => child.paint(window, cx),
+                        InlinePaint::Replay(record) => {
+                            let (record, offset, clip) = *record;
+                            if clip {
+                                window.replay_retained_paint_clipped(&record, offset);
+                            } else {
+                                window.replay_retained_paint_moved(&record, offset);
                             }
-                        })
-                        .1
+                        }
+                    });
                 })
                 .expect("CSS inline job stays in its live GPUI scope");
-            // Задание, отдавшее свои задания, рисуется не только своим выводом.
-            let own = self.jobs.admitted_below(depth + 1) == admitted;
-            for capture in captures.iter() {
-                capture.painted(range.clone(), own);
-            }
         }
     }
 

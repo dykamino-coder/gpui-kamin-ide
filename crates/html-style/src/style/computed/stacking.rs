@@ -1,6 +1,6 @@
 //! Принадлежность к контексту наложения, определяемая вычисленными CSS-значениями.
 
-use crate::style::computed::{BoxStyle, Computed};
+use crate::style::computed::{BoxStyle, Computed, Display, Position};
 
 /// Stacking contexts isolate descendant paint order (CSS2 Appendix E).
 pub fn stacking_context(c: &Computed) -> bool {
@@ -62,4 +62,54 @@ pub fn fixed_cb_layer_box(c: &BoxStyle) -> bool {
         || c.reset_context.contain_paint == Some(true)
         || crate::style::computed::filter_contains_fixed(c)
         || c.reset_effects.will_change & crate::style::computed::wc::CB_FIXED != 0
+}
+
+fn positioned(c: &Computed) -> bool {
+    matches!(
+        c.reset_positioned.position,
+        Some(Position::Relative | Position::Absolute | Position::Fixed | Position::Sticky)
+    )
+}
+
+/// `z-index` applies to a child of `parent`: to a positioned box
+/// (CSS 2.1 §9.9.1) and to a flex or grid item (css-flexbox-1 §5.4,
+/// css-grid-2 §6.2).
+pub fn z_index_applies(c: &Computed, parent: &Computed) -> bool {
+    positioned(c)
+        || matches!(
+            parent.reset_box_layout.display,
+            Some(
+                Display::Flex
+                    | Display::InlineFlex
+                    | Display::Grid
+                    | Display::InlineGrid
+                    | Display::GridLanes
+            )
+        )
+}
+
+/// The stack level at which a child of `parent` is painted in its stacking
+/// context (CSS 2.1 Appendix E steps 3, 8 and 9). `None`: it is painted with
+/// the flow. Every stacking context is painted as a positioned box of level
+/// zero at least (CSS Color 4 §opacity, CSS Transforms 1 §transform-rendering,
+/// CSS Containment 2 §3).
+pub fn stack_level(c: &Computed, parent: &Computed) -> Option<i32> {
+    let level = (c.reset_positioned.z_index).filter(|_| z_index_applies(c, parent));
+    (positioned(c) || level.is_some() || stacking_context(c)).then_some(level.unwrap_or(0))
+}
+
+/// The box holds the stack levels of its descendants: a stacking context, or a
+/// `fixed` or `sticky` box with any `z-index` (css-position-3 §3).
+pub fn holds_levels(c: &Computed, parent: &Computed) -> bool {
+    stacking_context(c)
+        || (c.reset_positioned.z_index.is_some() && z_index_applies(c, parent))
+        || matches!(
+            c.reset_positioned.position,
+            Some(Position::Fixed | Position::Sticky)
+        )
+}
+
+/// The box may be painted at a stack level under some parent.
+pub fn may_have_level(c: &Computed) -> bool {
+    positioned(c) || c.reset_positioned.z_index.is_some() || stacking_context(c)
 }

@@ -3,13 +3,13 @@
 
 use super::quads;
 
-const TWO: u32 = 0xff0000;
-const ONE: u32 = 0x0000ff;
-const FLOW: u32 = 0x00ff00;
-const OUTER: u32 = 0xffff00;
+pub(super) const TWO: u32 = 0xff0000;
+pub(super) const ONE: u32 = 0x0000ff;
+pub(super) const FLOW: u32 = 0x00ff00;
+pub(super) const OUTER: u32 = 0xffff00;
 
 /// The colors named above in paint order.
-fn order(body: &str) -> Vec<u32> {
+pub(super) fn order(body: &str) -> Vec<u32> {
     let html = format!(
         "<style>html{{background:white}} body{{margin:0}} \
          .two,.one,.outer{{width:60px;height:30px}} \

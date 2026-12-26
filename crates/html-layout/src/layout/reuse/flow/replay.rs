@@ -6,6 +6,7 @@ use super::{Counters, FlowCx, Mark};
 use crate::dom::Element;
 use crate::hooks::IntoHooked;
 use crate::layout::options::RenderOpts;
+use crate::paint::coordinator::PaintKey;
 use gpui::AnyElement;
 use std::rc::Rc;
 
@@ -15,16 +16,11 @@ impl FlowCx {
     /// запись повтора не подошла бы на том же новом месте. Повторная сборка
     /// кадра (`FlowReuse::again`) не повторяет: она в том же проходе дерева
     /// раскладки, где первая уже заняла поддеревья записей, а занятые узлы
-    /// поддерево не отдаёт (`Window::request_retained_layout`). `step8`: a
-    /// build of `e` now would paint it at step 8; a record made with the
-    /// other answer does not fit, and a fitting one is replayed in the
-    /// wrapper with its recorded key (`held`).
-    pub fn replay(
-        &self,
-        e: &Element,
-        opts: &RenderOpts,
-        step8: impl FnOnce() -> bool,
-    ) -> Option<AnyElement> {
+    /// поддерево не отдаёт (`Window::request_retained_layout`). A block
+    /// with a stack level of its own is replayed in the wrapper of that level
+    /// at its place in this tree (`held`): the level comes from its style and
+    /// its parent's, which the record compares.
+    pub fn replay(&self, e: &Element, opts: &RenderOpts) -> Option<AnyElement> {
         let store = &self.reuse.store;
         if !self.reuse.allow
             || self.reuse.again
@@ -36,14 +32,14 @@ impl FlowCx {
             return None;
         }
         let record = store.replays.borrow().get(&e.node_id).cloned();
+        opts.cx.stand_before(e);
         let start = Counters::read(&opts.cx);
-        let Some(record) = record.filter(|r| {
-            r.paint_last.is_some() == step8()
-                && r.fits(&self.key, start, e)
-                && r.hovers_hold(&self.reuse.hover)
-        }) else {
+        let Some(record) =
+            record.filter(|r| r.fits(&self.key, start, e) && r.hovers_hold(&self.reuse.hover))
+        else {
             return self.far(e, opts);
         };
+        let order = opts.cx.paint_order(e);
         start.advanced(record.start, record.end).write(&opts.cx);
         let mut next = self.reuse.next_replays.take();
         next.insert(e.node_id, record.clone());
@@ -53,7 +49,7 @@ impl FlowCx {
         super::super::push_cell(&self.reuse.replay_slots, slot.clone());
         let replay = Replay::new(slot).hooked();
         Some(match paint_last {
-            Some(key) => super::held::paint_last(replay, key),
+            Some(key) => super::held::paint_last(replay, PaintKey { order, ..key }),
             None => replay,
         })
     }

@@ -43,6 +43,9 @@ pub(crate) fn atom_piece(
     });
     let inherited = parent_style.unwrap_or(inherited);
     let child_opts = opts.inner(|cx| {
+        if let Some(context) = crate::layout::cx::scope::Context::of(e, inherited) {
+            cx.deferred.context = context;
+        }
         cx.clamp.atom_depth =
             if e.style.used().clamp_lines().is_some() || e.style.used().clamp_by_height() {
                 0
@@ -238,5 +241,17 @@ fn atom_piece_in(
     let opts = &*atom_cx::atom_opts(opts, ruby, &line_box, &offer);
     let built = atom_element(e, inherited, opts);
     let abs_cb = offer.as_ref().is_some_and(|o| o.taken());
-    built.map(|el| decorate_atom(el, e, inherited, original_margin, abs_cb, line_box, frame))
+    let order = opts.cx.paint_order(e);
+    built.map(|el| {
+        decorate_atom(
+            el,
+            e,
+            inherited,
+            original_margin,
+            abs_cb,
+            line_box,
+            order,
+            frame,
+        )
+    })
 }

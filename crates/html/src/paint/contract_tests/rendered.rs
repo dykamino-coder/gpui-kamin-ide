@@ -217,3 +217,4 @@ use collect::collect;
 mod positioned_float;
 mod self_align;
 mod stack_levels;
+mod stack_queue;

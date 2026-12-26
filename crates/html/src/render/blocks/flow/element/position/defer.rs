@@ -1,6 +1,7 @@
 //! Передача anchor-зависимого OOF хосту до animated и ChildBuild.element.
 
 use crate::dom::Element;
+use crate::layout::cx::scope::{Container, Context};
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::anchor::{key_of, resolve, trials};
 use crate::layout::positioned::containing_block::{
@@ -8,7 +9,7 @@ use crate::layout::positioned::containing_block::{
 };
 use crate::layout::positioned::predicates::edge_set;
 use crate::layout::positioned::viewport_anchor::{anchor_of, anchored};
-use crate::paint::{coordinator::PaintKey, stacking::queue_level};
+use crate::paint::coordinator::PaintKey;
 use crate::style::cascade::materialize::box_style;
 use crate::style::computed::{BoxStyle, Position};
 use gpui::AnyElement;
@@ -19,19 +20,14 @@ pub(super) fn defer(
     inherited: &BoxStyle,
     opts: &RenderOpts,
     frame: &crate::interactive::sticky::element::StickyCell,
-    layer_ok: bool,
+    outer: Context,
     under_tf: bool,
     ordered: bool,
-    geometry_ok: bool,
-    paint_key: u64,
+    key: Option<PaintKey>,
     root_box: Option<crate::paint::background::RootMeasurement>,
     out: &mut Vec<AnyElement>,
-    rest: crate::layout::positioned::predicates::Later<'_>,
 ) -> bool {
-    if !geometry_ok
-        || opts.paged_build().is_some()
-        || !resolve::needs_host(&e.style.used(), &opts.cx)
-    {
+    if opts.paged_build().is_some() || !resolve::needs_host(&e.style.used(), &opts.cx) {
         return false;
     }
     let positioning = &e.style.used().reset_positioned;
@@ -82,7 +78,7 @@ pub(super) fn defer(
         self_align: crate::layout::positioned::static_position::static_self_align(e, inherited),
         ..Default::default()
     });
-    let identities = opts.cx.retain_oof_identities(e, paint_key);
+    let identities = opts.cx.retain_oof_identities(e);
     let retained = opts.cx.position.state.retain();
     let source = e.clone();
     let inherited = inherited.clone();
@@ -90,9 +86,13 @@ pub(super) fn defer(
     build_opts.cx.position.oof_identities = Some(identities);
     crate::layout::positioned::viewport_anchor::unscroll(&mut build_opts.cx, anchor.is_some());
     let frame = frame.clone();
-    let level = queue_level(&e.style.used(), &inherited, layer_ok || to_icb);
-    let paint_last = level > 0 || crate::layout::order::paint_last_ok(e, rest, &opts.cx);
-    let source_paint = (!paint_last || level == 0 && rest.stays_positioned())
+    // Laid out in its containing block, painted in its stacking context.
+    let container = match (to_icb, fixed) {
+        (true, _) => Container::Initial,
+        (_, true) => Container::Fixed,
+        _ => Container::Nearest(nearest),
+    };
+    let source_paint = (outer.inside(container))
         .then(crate::layout::positioned::containing_block::DeferredPaint::default);
     let base_opts = build_opts.clone();
     let base_source = source.clone();
@@ -140,7 +140,6 @@ pub(super) fn defer(
                     &inherited,
                     &build_opts,
                     &frame,
-                    layer_ok,
                     root_box.clone(),
                 )
             })
@@ -148,22 +147,13 @@ pub(super) fn defer(
         let child = anchored(child, anchor.as_ref());
         let z_index = source.style.used().reset_positioned.z_index;
         let child = if z_index.is_some_and(|z| z > 0) {
-            crate::paint::stacking::layered(
-                child,
-                &source.style.used(),
-                &inherited,
-                layer_ok,
-                under_tf,
-                &build_opts.cx,
-            )
+            crate::paint::stacking::window_box(child, &source.style.used(), under_tf)
         } else {
             child
         };
-        let child = if paint_last {
-            let order = paint_key;
-            crate::paint::stacking::paint_last(child, PaintKey { level, order })
-        } else {
-            child
+        let child = match key {
+            Some(key) => crate::paint::stacking::paint_last(child, key),
+            None => child,
         };
         if z_index.is_some_and(|z| z < 0) && !crate::paint::stacking::nested_context(&inherited) {
             crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(child))

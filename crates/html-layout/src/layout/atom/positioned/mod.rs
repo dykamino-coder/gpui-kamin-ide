@@ -91,6 +91,7 @@ pub(super) fn absolute_atom(
     if anchor::trials::inline::is_root(e, opts) {
         return Some(inner);
     }
+    let inner = inline_abs_paint_last(e, inner, inherited, &opts.cx);
     // Незамещаемая коробка с РОВНО ОДНОЙ заданной осью — тем же щупом, что
     // и замещаемая выше: без этого `<span>` с одним краем падал в нулевой
     // держатель, и край считался от него (`abs-pos-non-replaced-vlr-017`:
@@ -141,12 +142,7 @@ pub(super) fn absolute_atom(
             opts.cx.position.line_box.clone(),
             &opts.cx,
         );
-        return match opts
-            .cx
-            .position
-            .state
-            .late_push(spot, inline_abs_paint_last(e, inner, &opts.cx))
-        {
+        return match opts.cx.position.state.late_push(spot, inner) {
             None => Some(probe),
             Some(kept) => {
                 let mut hole = div().relative().w_0().h_0().flex_shrink_0();

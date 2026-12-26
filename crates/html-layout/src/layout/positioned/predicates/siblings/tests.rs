@@ -3,7 +3,7 @@
 
 use super::Siblings;
 use crate::dom::{Children, Element, Node};
-use crate::layout::positioned::predicates::{edge_set, later_node, stays_node};
+use crate::layout::positioned::predicates::{edge_set, stays_node};
 use crate::style::computed::{Computed, Position};
 
 fn style(css: &str) -> Computed {
@@ -114,11 +114,6 @@ fn suffix_answers_equal_the_walk_over_all_later_siblings() {
                 rest.iter()
                     .any(|n| matches!(n, Node::Element(e) if stays_node(e, false)))
             );
-            assert_eq!(
-                siblings.after(idx).positioned_later(),
-                rest.iter()
-                    .any(|n| matches!(n, Node::Element(e) if later_node(e)))
-            );
         }
         // Asked again, the snapshot answers agree with the first walk.
         for idx in 0..nodes.len() {
@@ -134,10 +129,6 @@ fn first_stays(list: &Children) -> bool {
     Siblings::new(list).after(0).stays_positioned()
 }
 
-fn first_later(list: &Children) -> bool {
-    Siblings::new(list).after(0).positioned_later()
-}
-
 fn child(list: &mut Children, i: usize) -> &mut Element {
     match &mut list[i] {
         Node::Element(e) => e,
@@ -150,26 +141,21 @@ fn answers_follow_insertion_removal_and_style_changes_of_siblings_and_descendant
     // hoisted, then a static sibling with a static grandchild.
     let mut list: Children = vec![el(HOISTED, vec![]), el(STATIC, vec![el(STATIC, vec![])])].into();
     assert!(!first_stays(&list));
-    assert!(!first_later(&list));
     // A descendant of a later sibling becomes positioned: the cached subtree
     // answer of that sibling must be forgotten.
     child(&mut child(&mut list, 1).children, 0).style = style(RELATIVE).into();
     assert!(first_stays(&list));
-    assert!(first_later(&list));
     // …and static again.
     child(&mut child(&mut list, 1).children, 0).style = style(STATIC).into();
     assert!(!first_stays(&list));
-    assert!(!first_later(&list));
     // Insertion of a positioned sibling.
     list.push(el(RELATIVE, vec![]));
     assert!(first_stays(&list));
     // Its style change: a hoisted sibling moves to the layer with the first.
     child(&mut list, 2).style = style(HOISTED).into();
     assert!(!first_stays(&list));
-    assert!(first_later(&list));
     // Removal.
     list.pop();
-    assert!(!first_later(&list));
     // A shared copy keeps its own answers after the original changes.
     let copy = list.clone();
     list.insert(1, el(IN_PLACE_ABS, vec![]));
