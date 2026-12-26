@@ -216,3 +216,34 @@ it('goes on from an archive written before the sum was kept', async () => {
   expect(versions()).toEqual([record(1)]) // It grew: no version.
   expect(readArchiveMeta(id)?.sha256).toMatch(/^[0-9a-f]{64}$/)
 })
+
+it.each(['short', 'edited', 'extra'])('only restores confirmed bytes from a %s archive', async (damage) => {
+  fs.writeFileSync(live, record(1) + record(2))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  fs.writeFileSync(tip, record(1) + (damage === 'short' ? '' : damage === 'edited' ? record(9) : record(2) + record(3)))
+  fs.rmSync(live)
+  const restored = await restoreArchivedTranscript(path.join(state.root, 'projects'), id)
+  if (damage === 'extra') expect(fs.readFileSync(restored!, 'utf8')).toBe(record(1) + record(2))
+  else expect(restored).toBeNull()
+})
+
+it.each([true, false])('heals a changed archive middle from live (growth %s)', async (growth) => {
+  const body = (c: string) => record(1).repeat(3000) + c + record(2).repeat(3000)
+  fs.writeFileSync(live, body(record(3)))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  fs.writeFileSync(tip, body(record(4)))
+  if (growth) fs.appendFileSync(live, record(5))
+  expect(await archiveTranscript(live, id)).toBe(true)
+  expect(fs.readFileSync(tip, 'utf8') === fs.readFileSync(live, 'utf8')).toBe(true)
+})
+
+it('checks length even without a legacy checksum', async () => {
+  await grow()
+  await archiveTranscript(live, id)
+  fs.writeFileSync(metaFile(), JSON.stringify({ ...readArchiveMeta(id), sha256: undefined }))
+  fs.writeFileSync(tip, record(2))
+  const projects = path.join(state.root, 'projects')
+  expect(await restoreArchivedTranscript(projects, id)).toBeNull()
+  fs.writeFileSync(tip, whole)
+  expect(fs.readFileSync((await restoreArchivedTranscript(projects, id))!, 'utf8')).toBe(whole)
+})
