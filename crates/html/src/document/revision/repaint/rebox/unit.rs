@@ -10,6 +10,7 @@ use crate::document::revision::patch::element_at;
 use crate::document::revision::repaint::fold::Parent;
 use crate::dom::restyle_probe::RestyleCache;
 use crate::dom::{Element, Node, Subtree};
+use crate::resources::svg_document::shared::refers;
 use markup5ever_rcdom::Handle;
 
 impl Document {
@@ -96,12 +97,17 @@ impl Document {
         }
         let node = adopt_identities(node, retained);
         let mut ids = Vec::new();
-        // SVG definitions the document indexes by id (`masks`).
+        // SVG definitions the document indexes by id (`masks`), and what one
+        // drawing takes from another.
+        let definitions = &values.masks;
         let mut masks = false;
         for e in [retained, &node] {
             elements(e, &mut |e| {
-                masks |=
-                    e.tag.eq_ignore_ascii_case("mask") || e.tag.eq_ignore_ascii_case("clippath");
+                masks |= e.tag.eq_ignore_ascii_case("mask")
+                    || e.tag.eq_ignore_ascii_case("clippath")
+                    || e.tag.eq_ignore_ascii_case("filter")
+                    || !definitions.apart_from(e.node_id)
+                    || refers(e);
                 if e.node_id != 0 {
                     ids.push(e.node_id);
                 }

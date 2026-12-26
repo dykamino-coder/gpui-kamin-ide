@@ -85,6 +85,7 @@ impl FlowReuse {
             text: opts.text.clone(),
             normal_line_height: opts.normal_line_height,
             fonts: cx.doc().values.font_generation(),
+            definitions: cx.doc().values.masks.generation(),
         };
         let key = Rc::new(key);
         // Первая сборка документа ничего не пишет: её кадр и так самый дорогой

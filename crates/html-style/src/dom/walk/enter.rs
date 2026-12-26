@@ -152,6 +152,9 @@ pub(super) fn enter<'a>(
             vcx,
         )
     };
+    if visit.referred && style.reset_box_layout.display == Some(Display::None) {
+        style.reset_box_layout.display = None;
+    }
     let hidden = style.reset_box_layout.display == Some(Display::None);
     if hidden && tag == "html" {
         out.push(Node::Element(Element {

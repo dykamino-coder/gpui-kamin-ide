@@ -181,7 +181,7 @@ pub fn probe(
     Ok(run.found)
 }
 
-fn parent(node: &Handle) -> Option<Handle> {
+pub(super) fn parent(node: &Handle) -> Option<Handle> {
     let weak = node.parent.take();
     let parent = weak
         .as_ref()

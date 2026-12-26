@@ -1,14 +1,20 @@
 //! SVG-ресурсы принадлежат документу; отложенные группы хранят неизменяемые определения.
 
-use crate::dom::Node;
+use super::shared::SharedElements;
+use crate::dom::{Element, Node};
 use crate::values::ValueCx;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[derive(Default)]
 pub struct MaskResources {
     definitions: RefCell<Arc<MaskDefinitions>>,
+    shared: RefCell<Rc<SharedElements>>,
+    /// The elements drawings name in hidden parts of the document.
+    apart: RefCell<Vec<Element>>,
+    generation: Cell<u64>,
     prepared: Cell<bool>,
 }
 
@@ -29,6 +35,28 @@ impl MaskDefinitions {
 impl MaskResources {
     pub fn definitions(&self) -> Arc<MaskDefinitions> {
         self.definitions.borrow().clone()
+    }
+
+    /// The build of the document gives what its walk styled apart
+    /// (`dom::walk::referred`).
+    pub(crate) fn set_apart(&self, apart: Vec<Element>) {
+        *self.apart.borrow_mut() = apart;
+    }
+
+    /// What the drawings of the document take from one another.
+    pub fn shared(&self) -> Rc<SharedElements> {
+        self.shared.borrow().clone()
+    }
+
+    /// The content of every definition: a box is drawn with them, but its own
+    /// values do not tell that one has changed.
+    pub fn generation(&self) -> u64 {
+        self.generation.get()
+    }
+
+    /// The definitions hold for a tree with other values of `node`.
+    pub fn apart_from(&self, node: u64) -> bool {
+        !self.shared.borrow().holds(node)
     }
 
     pub fn markup(&self, id: &str) -> Option<String> {
@@ -92,9 +120,29 @@ impl MaskResources {
         }
         let mut definitions = MaskDefinitions::default();
         walk(nodes, &mut definitions, vcx);
+        let shared = SharedElements::of(nodes, &self.apart.borrow(), vcx);
+        self.generation.set(content_hash(&definitions, &shared));
         *self.definitions.borrow_mut() = Arc::new(definitions);
+        *self.shared.borrow_mut() = Rc::new(shared);
         self.prepared.set(true);
     }
+}
+
+/// Equal content gives an equal number, in whatever order the maps hold it;
+/// a document without definitions has zero.
+fn content_hash(definitions: &MaskDefinitions, shared: &SharedElements) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let hash = |content: (&str, &str, bool)| {
+        let mut hasher = DefaultHasher::new();
+        content.hash(&mut hasher);
+        hasher.finish()
+    };
+    let own = definitions.0.iter();
+    let own = own.map(|(id, d)| hash((id, &d.markup, d.alpha)));
+    let taken = shared
+        .markups()
+        .map(|(id, markup)| hash((id, markup, false)));
+    own.chain(taken).fold(0, u64::wrapping_add)
 }
 
 #[cfg(test)]
