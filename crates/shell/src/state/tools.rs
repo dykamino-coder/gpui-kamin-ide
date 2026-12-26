@@ -105,7 +105,9 @@ impl RootView {
             "tree" => self.file_tree_body(slot.as_str(), cx),
             "terminal" => return self.terminal_tool_body(p, cx),
             "projects" => sessions_sidebar(
-                self.sessions.as_ref(),
+                self.sessions
+                    .as_ref()
+                    .filter(|_| !self.session_select.store.waiting),
                 &self.expanded_projects,
                 self.renaming_session
                     .as_deref()

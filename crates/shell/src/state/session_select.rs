@@ -7,6 +7,7 @@
 
 #[derive(Debug, Default)]
 pub(crate) struct SessionSelection {
+    pub(super) store: super::session_store::Store,
     generation: u64,
     /// The latest click the host has not confirmed yet.
     intent: Option<(u64, String)>,

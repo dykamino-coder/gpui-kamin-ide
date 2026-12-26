@@ -130,7 +130,9 @@ impl RootView {
                                 )
                             } else if self.sidebar_activity == "projects" {
                                 sessions_sidebar(
-                                    self.sessions.as_ref(),
+                                    self.sessions
+                                        .as_ref()
+                                        .filter(|_| !self.session_select.store.waiting),
                                     &self.expanded_projects,
                                     self.renaming_session
                                         .as_deref()

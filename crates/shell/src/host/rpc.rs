@@ -10,6 +10,9 @@ fn report(method: &str, result: Result<Value, String>, tx: Option<&Sender<ShellE
         let message = format!("host RPC {method} failed: {error}");
         eprintln!("{message}");
         if let Some(tx) = tx {
+            if method.starts_with("kamin:sessions:") {
+                toast(tx, "error", format!("Session change failed: {error}"));
+            }
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::SystemLog(
                 "error",
                 "host RPC".into(),
@@ -71,9 +74,18 @@ pub(crate) fn fire_then(
     args: Vec<Value>,
     tx: Sender<ShellEvent>,
     completion: Option<Box<ShellEvent>>,
+    seq: u64,
 ) {
     std::thread::spawn(move || {
-        request(method, args, Some(&tx));
+        let id = args.first().and_then(Value::as_str).map(str::to_owned);
+        let result = ask(method, args);
+        if result.is_err()
+            && method.starts_with("kamin:sessions:")
+            && let Some(id) = id
+        {
+            let _ = tx.try_send(ShellEvent::SessionMutationFailed(method, id, seq));
+        }
+        report(method, result, Some(&tx));
         if let Some(event) = completion {
             let _ = tx.try_send(*event);
         }
@@ -142,6 +154,7 @@ mod tests {
             vec![json!("session")],
             tx,
             Some(Box::new(ShellEvent::CloseSessionMenu)),
+            0,
         );
         assert_eq!(
             received.recv_timeout(Duration::from_secs(5)).unwrap(),
@@ -167,5 +180,22 @@ mod tests {
         ));
         assert!(matches!(completion, Some(ShellEvent::CloseSessionMenu)));
         assert!(rx.try_recv().is_err(), "completion must be sent once");
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    #[test]
+    fn failure_is_visible_outside_diagnostic_log() {
+        let (tx, rx) = smol::channel::unbounded();
+        report(
+            "kamin:sessions:deactivate",
+            Err("STORE_UNAVAILABLE".into()),
+            Some(&tx),
+        );
+        assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
+            |ev| matches!(ev,ShellEvent::Toast(t) if t.message.contains("STORE_UNAVAILABLE"))
+        ));
     }
 }

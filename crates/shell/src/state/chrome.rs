@@ -55,6 +55,7 @@ impl RootView {
             match &self
                 .sessions
                 .as_ref()
+                .filter(|_| !self.session_select.store.waiting)
                 // Ноль открытых чипов → `SessionTabs` возвращает `null`
                 // целиком: ни стрипа, ни «+», ни спейсера
                 .filter(|snap| {

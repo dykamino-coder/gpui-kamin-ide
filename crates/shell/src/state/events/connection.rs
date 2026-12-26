@@ -47,9 +47,13 @@ impl RootView {
         match event {
             ShellEvent::HostReady(ep) => self.host_port = Some(ep.port),
             ShellEvent::HostRpc(method, args, completion) => {
-                crate::host::rpc::fire_then(method, args, self.tx.clone(), completion);
+                if !self.session_select.store.waiting || !method.starts_with("kamin:sessions:") {
+                    let seq = self.session_select.store.request_sequence(method, &args);
+                    crate::host::rpc::fire_then(method, args, self.tx.clone(), completion, seq);
+                }
             }
             ShellEvent::WsConnected => {
+                self.wait_for_session_list();
                 self.ws_connected = true;
                 self.push_syslog("info", "shell", "Connected to kamin-host");
                 // Префы нужны ДО Customize: `skipDeleteConfirm` спрашивают на
@@ -57,6 +61,7 @@ impl RootView {
                 crate::host_link::request_app_prefs(self.tx.clone());
             }
             ShellEvent::WsDisconnected => {
+                self.wait_for_session_list();
                 self.ws_connected = false;
                 // Запросы оборванного соединения завершать некому: пик и тосты
                 // с кнопками уходят без ответа, а не висят до нового.
