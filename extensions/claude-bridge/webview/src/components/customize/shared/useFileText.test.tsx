@@ -34,9 +34,10 @@ it('tells a file that is gone from one with nothing in it', async () => {
   expect(root.textContent).toBe('No body content.')
 })
 
-it('reads a file once, and never shows one file under the name of another', async () => {
+it('never shows one file under the name of another', async () => {
   let late = (_: string) => {}
-  api.readSkill.mockImplementationOnce(() => new Promise(resolve => { late = resolve })).mockResolvedValueOnce('Second')
+  api.readSkill.mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
+    .mockResolvedValueOnce('Second').mockResolvedValueOnce('First')
   await open('/one.md')
   await open('/two.md')
   late('First')
@@ -44,5 +45,39 @@ it('reads a file once, and never shows one file under the name of another', asyn
   expect(root.querySelector('pre')?.textContent).toBe('Second')
   await open('/one.md')
   expect(root.querySelector('pre')?.textContent).toBe('First')
-  expect(api.readSkill).toHaveBeenCalledTimes(2)
+})
+
+it('shows the known text at once on a return, and then what the file holds now', async () => {
+  const shown = () => root.querySelector('pre')?.textContent
+  let answer = (_: string) => {}
+  const slow = () => new Promise(resolve => { answer = resolve })
+  api.readSkill.mockResolvedValueOnce('Old').mockResolvedValueOnce('Other').mockImplementationOnce(slow)
+  await open('/one.md')
+  await open('/two.md')
+  await open('/one.md')
+  expect(shown()).toBe('Old')
+  const first = answer
+  // Away and back again before the answer: the later read is the newer one.
+  api.readSkill.mockResolvedValueOnce('Other').mockResolvedValueOnce('New')
+  await open('/two.md')
+  await open('/one.md')
+  expect(shown()).toBe('New')
+  first('Old')
+  await settle()
+  expect(shown()).toBe('New')
+})
+
+it('keeps the known text and says why the file could not be read again', async () => {
+  const alert = () => root.querySelector('[role=alert]')?.textContent
+  api.readSkill.mockResolvedValueOnce('Old').mockResolvedValueOnce('Other').mockRejectedValueOnce(new Error('access denied'))
+  await open('/one.md')
+  await open('/two.md')
+  await open('/one.md')
+  expect(alert()).toContain('access denied')
+  expect(root.querySelector('pre')?.textContent).toBe('Old')
+  api.readSkill.mockResolvedValueOnce('New')
+  act(() => { root.querySelector('button')!.click() })
+  await settle()
+  expect(alert()).toBeUndefined()
+  expect(root.querySelector('pre')?.textContent).toBe('New')
 })
