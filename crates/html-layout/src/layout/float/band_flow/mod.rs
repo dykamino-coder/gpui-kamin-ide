@@ -24,10 +24,10 @@ mod piece;
 mod prepaint;
 use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
-pub(crate) use kid::{Group, Level, ShapeOf};
+pub(crate) use kid::{Level, ShapeOf};
 pub use kid::Kind;
 #[test_pub]
-pub(crate) use kid::{Kid, Nest};
+pub(crate) use kid::{Group, Kid, Nest};
 use std::{cell::Cell, rc::Rc, sync::Arc};
 mod place;
 use place::place_seq;
