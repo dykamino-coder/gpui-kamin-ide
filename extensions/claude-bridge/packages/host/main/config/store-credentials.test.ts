@@ -44,7 +44,6 @@ test('memory credential survives every store mutation but never enters atomic di
   store.set({ serverUrl: 'ws://fixture.invalid', token: credential, cwd: root })
   store.setLayout({ sidebarWidth: 321 })
   store.setNotifications({ backgroundToasts: false })
-  store.setTerminalPrefs({ useConptyDll: true })
   store.setBasePrompt('standing instruction')
   store.addSavedSession({ conversationId: 'fixture', cwd: root, label: 'Fixture', folderName: 'test',
     model: 'fixture-model', lastActivity: '2026-11-09' })
@@ -52,7 +51,7 @@ test('memory credential survives every store mutation but never enters atomic di
   store.removeSavedSession('fixture')
   expect(store.get().token).toBe(credential)
   expect(store.getBasePrompt()).toBe('standing instruction')
-  expect(writes.mock.calls).toHaveLength(7)
+  expect(writes.mock.calls).toHaveLength(6)
   for (const [, content] of writes.mock.calls) {
     expect(String(content).includes(credential)).toBe(false)
     expect(JSON.parse(String(content)).config.token).toBe('')

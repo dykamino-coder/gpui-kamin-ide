@@ -1,4 +1,5 @@
 import type { JSX } from 'preact'
+import type { Status } from './ConnectorStatusDot'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
@@ -16,7 +17,7 @@ interface Props {
   sourceType?: string
   onRemoved: () => void
   onEdit: () => void
-  onStatusChange: (dot: string, text: string, forServerId: string) => void
+  onStatusChange: (dot: Status, text: string, forServerId: string) => void
 }
 
 export function ConnectorActions({ serverId, serverName, enabled, autoDiscovered, hasOAuth, sourceType, onRemoved, onEdit, onStatusChange }: Props): JSX.Element {

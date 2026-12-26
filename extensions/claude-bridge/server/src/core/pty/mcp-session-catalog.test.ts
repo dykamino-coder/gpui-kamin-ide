@@ -18,6 +18,7 @@ describe('the gateway read-only mark', () => {
       [
         'AskUserQuestion',
         'BashOutput',
+        'BridgeExtensions',
         'Glob',
         'Grep',
         'ListWorkspaceSkills',

@@ -163,7 +163,7 @@ export class TabEngine implements StartFields {
   }
 
   noteSessionInfo(effort: string | null | undefined, model: string | null | undefined, frame: { type: string }): void {
-    // Снимок для claude-bridge.getSessionInfo (тест-команды).
+    // What claude-bridge.getSessionInfo answers (commands for tests).
     if (effort) this.lastEffort = effort
     else if (effort === null) {
       // The model runs without a level: a reconnect must not ask for the old one.

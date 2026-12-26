@@ -1,5 +1,4 @@
-// Data-fetch state + actions extracted from SyncedDataPanel.tsx (Sprint
-// 5 / Stage E1). Owns: tree fetch, file fetch, selection, force-sync.
+// Data-fetch state + actions of the synced data panel. Owns: tree fetch, file fetch, selection, force-sync.
 // Token hash is sha256-hex truncated to 16 chars — must match the
 // server's `ensureUserDir` hashing (see src/core/sync/store.ts).
 

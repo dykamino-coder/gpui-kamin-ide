@@ -1,7 +1,6 @@
 // File icon theme loading (B10) — reads a VS Code `contributes.iconThemes`
-// JSON document and serves its SVG icons. The resolution (name → definition id)
-// happens renderer-side; the host just parses the document, resolves icon paths
-// to absolute, and reads SVG bytes on demand. Matches VS Code's iconTheme JSON
+// JSON document. The resolution (name → definition id) happens in the shell; the
+// host parses the document and resolves icon paths to absolute. Matches VS Code's iconTheme JSON
 // shape (iconDefinitions + file/folder/*Names/*Extensions/languageIds maps +
 // light/highContrast override maps).
 import { readFile } from "node:fs/promises"
@@ -46,17 +45,4 @@ export async function loadIconThemeDoc(jsonPath: string): Promise<IconThemeDoc> 
     }
   }
   return doc
-}
-
-// data-URL cache keyed by absolute SVG path (icons are few and reused).
-const iconUrlCache = new Map<string, string>()
-
-/** Read one icon SVG → a `data:` URL the renderer can use as an <img> src. */
-export async function readIconSvg(absPath: string): Promise<string> {
-  const cached = iconUrlCache.get(absPath)
-  if (cached !== undefined) return cached
-  const svg = await readFile(absPath, "utf8")
-  const url = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
-  iconUrlCache.set(absPath, url)
-  return url
 }

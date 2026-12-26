@@ -18,12 +18,22 @@ html, body, #root { width: 100%; height: 100%; }
   .workspace-preview { width: 100% !important; max-width: none; min-width: 0; height: 40%; }
   .preview-resize { display: none; }
 }
+/* The page's own colors (browser-theme.css) before and after its renderer. */
+#workspace-gate { color-scheme: dark; --gate-back: #262533; --gate-text: #cfd4e2; --gate-field: #3d3f51; }
+@media (prefers-color-scheme: light) {
+  #workspace-gate { color-scheme: light; --gate-back: #fbf7f4; --gate-text: #322e28; --gate-field: #e6e1d4; }
+}
+[data-theme="dark"] #workspace-gate { color-scheme: dark; --gate-back: #262533; --gate-text: #cfd4e2; --gate-field: #3d3f51; }
+[data-theme="light"] #workspace-gate { color-scheme: light; --gate-back: #fbf7f4; --gate-text: #322e28; --gate-field: #e6e1d4; }
 #workspace-gate {
   position: fixed; inset: 0; z-index: 100000; display: flex;
   flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-  background: #17191e; color: #eee; font: 16px system-ui, sans-serif;
+  background: var(--gate-back); color: var(--gate-text); font: 16px system-ui, sans-serif;
 }
 #workspace-gate[hidden], #workspace-login[hidden] { display: none; }
 #workspace-status { max-width: 40rem; padding: 16px; text-align: center; }
 #workspace-login { display: flex; flex-direction: column; gap: 12px; width: min(24rem, 90vw); }
-#workspace-login input, #workspace-login button { font: inherit; padding: 10px; }
+#workspace-login input, #workspace-login button {
+  font: inherit; padding: 10px; border: 1px solid color-mix(in srgb, var(--gate-text) 30%, transparent);
+  border-radius: 6px; background: var(--gate-field); color: inherit;
+}

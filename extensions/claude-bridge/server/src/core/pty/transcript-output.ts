@@ -9,10 +9,10 @@ import type { WatchedTranscript } from './watched-transcript'
 
 const { setTimeout } = registeredTimers('core.pty.transcript-output')
 
-/** `replay` = записи истории/превью, приходящие ВНЕ файла-порядка. Клиент по
- *  этому флагу НЕ двигает курсор зеркала: tail-preview шлёт хвост файла первым,
- *  и курсор прыгал на конец — недосланный резюмом промежуток фильтровался как
- *  «дубль» навсегда (прод-дыра 7092-7116, «сообщение не отрисовалось»).
+/** `replay`: records of the history or the preview that come OUT of the file's
+ *  order. With it the client does NOT move the mirror's cursor. The preview sends
+ *  the end of the file first; the cursor would jump there, and what the resume had
+ *  not sent yet would be dropped as a repeat for good.
  *  False: the frame was dropped (backpressure, closed socket) and the tail
  *  keeps its offset, so a slow client loses no transcript lines. */
 export type SendEntries = (entries: JsonlEntry[], replay?: boolean) => boolean | SendOutcome

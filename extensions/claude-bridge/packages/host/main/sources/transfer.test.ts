@@ -106,6 +106,15 @@ it('reports a file it cannot read, without its text, and lists the others', asyn
   expect(unreadable).toEqual([{ file: at('.claude/settings.json'), error: 'Expected a JSON object in settings.json' }])
 })
 
+it('names a folder it cannot read, and lists what is in the others', async () => {
+  put('.claude/skills', 'a file where a folder belongs')
+  put('.claude/commands/ship.md', 'Ship it.')
+  put('.claude/rules/style.md', 'Short lines.')
+  const { items, unreadable } = await listSource('claude')
+  expect(items.map(({ key }) => key)).toEqual(['command/ship.md', 'rule/style.md'])
+  expect(unreadable).toEqual([{ file: at('.claude/skills'), error: '~/.claude/skills is a file, a folder is needed.' }])
+})
+
 it('lets one transfer run at a time and takes the place of a holder that died', async () => {
   put('.claude/rules/a.md', 'A')
   const order: string[] = []

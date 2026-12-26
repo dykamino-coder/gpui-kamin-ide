@@ -1,6 +1,7 @@
 import type { ElicitationRequest, PermissionRequest } from '@kamin/bridge-contracts/types'
 import { showToast } from '../../signals/toasts'
 import { reopenQuestion, settleQuestion, showQuestion } from '../../signals/widgets'
+import { returnTyped } from '../../lib/question-leave'
 import type { ListenerPage } from './page'
 
 export function listenToQuestions({ bridge }: ListenerPage): () => void {
@@ -10,8 +11,11 @@ export function listenToQuestions({ bridge }: ListenerPage): () => void {
   const unsubElicitation = bridge.onElicitationRequest((tabId: string, req: ElicitationRequest) =>
     showQuestion(tabId, 'elicitation', req.requestId, { tabId, request: req }))
 
-  const unsubElicitationResolved = bridge.onElicitationResolved?.((tabId, data) =>
-    settleQuestion(tabId, data.requestId, 'elicitation', data)) ?? (() => {})
+  // A stopped turn takes its cards along, with what was being typed there.
+  const unsubElicitationResolved = bridge.onElicitationResolved?.((tabId, data) => {
+    returnTyped(tabId, 'elicitation', data.requestId)
+    settleQuestion(tabId, data.requestId, 'elicitation', data)
+  }) ?? (() => {})
 
   const unsubPermission = bridge.onPermissionRequest((tabId: string, req: PermissionRequest) =>
     showQuestion(tabId, 'permission', req.requestId, { tabId, request: req }))
@@ -22,8 +26,10 @@ export function listenToQuestions({ bridge }: ListenerPage): () => void {
   const unsubAskUser = bridge.onAskUserQuestion((tabId: string, data) =>
     showQuestion(tabId, 'askUser', data.requestId, { tabId, data }))
 
-  const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) =>
-    settleQuestion(tabId ?? undefined, data.requestId, 'askUser')) ?? (() => {})
+  const unsubAskUserResolved = bridge.onAskUserResolved?.((tabId, data) => {
+    if (tabId) returnTyped(tabId, 'askUser', data.requestId)
+    settleQuestion(tabId ?? undefined, data.requestId, 'askUser')
+  }) ?? (() => {})
 
   // The answer never reached its chat: that card can be answered again.
   const unsubQuestionUndelivered = bridge.onQuestionUndelivered?.((tabId, data) => {

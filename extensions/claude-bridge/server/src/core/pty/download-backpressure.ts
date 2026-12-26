@@ -1,17 +1,16 @@
-// Обратное давление для выгрузки расшифровки (INC-2026-0019).
+// Backpressure for the download of a transcript (INC-2026-0019).
 //
-// Цикл выгрузки слал начало, ВСЕ куски и конец подряд через сырой `ws.send`:
-// без ожидания опустошения буфера, без проверки `bufferedAmount` и без отмены
-// при разрыве. Куски маленькие, но соединение уже могло стоять выше
-// предполагаемого предела исходящего буфера — и тогда медленный клиент копил
-// работу выгрузки поверх обычного трафика сессии.
+// The start, ALL chunks and the end once went through the raw `ws.send` in a
+// row: nobody waited for the buffer, looked at `bufferedAmount` or stopped when
+// the connection closed. The chunks are small, but a slow client could be above
+// the limit of the outgoing buffer already and piled the download on top of the
+// session's own traffic.
 //
-// Обычный защищённый отправитель (`sendToClient`) здесь НЕ годится: за
-// пределом он БРОСАЕТ кадр. Для потока и журнала это самолечится повторной
-// доставкой, а у выгрузки повторной доставки нет — брошенный кусок означает
-// молча испорченный файл у пользователя. Поэтому давление здесь без потерь:
-// ждём, пока буфер опустеет, а если он не опустеет — выгрузка честно
-// прекращается с ошибкой.
+// The usual guarded sender (`sendToClient`) does NOT fit: above the limit it
+// DROPS a frame. The stream and the journal are delivered again later, but a
+// download is not, so a dropped chunk is a silently broken file. Here nothing is
+// lost: it waits until the buffer is empty, and if that does not happen, the
+// download ends with an error.
 
 import { sendFrameNow } from './session-wire'
 import fsp, { type FileHandle } from 'fs/promises'
@@ -30,13 +29,13 @@ export interface DrainableSocket {
 export type DrainOutcome = 'ready' | 'closed' | 'timeout'
 
 export interface DrainOptions {
-  /** Порог, выше которого новый кусок не отправляется. */
+  /** Above this no new chunk is sent. */
   limit: number
-  /** Пауза между проверками. */
+  /** The pause between two checks. */
   pollMs: number
-  /** Сколько всего ждать опустошения, прежде чем признать соединение мёртвым. */
+  /** How long to wait for the buffer before the connection counts as dead. */
   timeoutMs: number
-  /** Подменяемы в тестах: иначе проверка ждала бы настоящие секунды. */
+  /** Replaced in tests, which would wait for real seconds otherwise. */
   now?: () => number
   sleep?: (ms: number) => Promise<void>
 }
@@ -44,20 +43,19 @@ export interface DrainOptions {
 const OPEN = 1
 
 /**
- * Дождаться места в исходящем буфере.
+ * Waits for room in the outgoing buffer.
  *
- * Возвращает `closed`, если соединение закрылось, и `timeout`, если буфер так
- * и не опустел. Оба исхода означают «дальше слать нельзя» — и вызывающий
- * обязан прекратить выгрузку, а не досылать куски в никуда.
+ * `closed`: the connection is closed; `timeout`: the buffer did not empty.
+ * After either of them nothing more can be sent, and the caller must stop the
+ * download.
  */
 export async function waitForDrain(ws: DrainableSocket, opts: DrainOptions): Promise<DrainOutcome> {
   const now = opts.now ?? (() => Date.now())
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
   const deadline = now() + opts.timeoutMs
-  // Уступить циклу событий ПЕРЕД первой же проверкой. Без этого при свободном
-  // буфере выгрузка снова шла бы подряд, и буферу неоткуда было бы опустеть:
-  // доказательство карточки — все отправки происходили до микрозадачи,
-  // запланированной первой из них.
+  // Let the event loop run BEFORE the first check. With a free buffer the chunks
+  // would go in a row again, and the buffer would have no chance to empty: every
+  // send happened before a microtask that the first of them had queued.
   await sleep(0)
   for (;;) {
     if (ws.readyState !== OPEN) return 'closed'
@@ -162,7 +160,7 @@ export async function sendTranscriptDownload(ws: ChunkSocket, filePath: string, 
       })
       if (outcome === null) sendFrameNow(ws, { type: 'jsonl:download-end', transferId, fileName, total, sent })
       else if (outcome === 'truncated') fail(incomplete(sent, total))
-      // Молчания быть не должно: клиент обязан узнать, что файл неполон.
+      // Never silently: the client must know that the file is not complete.
       else if (outcome === 'timeout') fail('Download aborted: the connection did not drain')
     } finally {
       await fh.close()

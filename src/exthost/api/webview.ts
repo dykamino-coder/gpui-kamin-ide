@@ -59,7 +59,7 @@ export class Webviews {
   // workspaceHost is optional so unit tests can `new Webviews(broadcast)`; when
   // absent, default localResourceRoots simply omit the workspace folder. store
   // is optional too (no cross-restart persistence in tests).
-  constructor(private readonly broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore, chooseLegacyOwner?: ChooseLegacyOwner) {
+  constructor(broadcast: Broadcast, workspaceHost?: WorkspaceRootsHost, store?: WebviewStore, chooseLegacyOwner?: ChooseLegacyOwner) {
     this.posts = new WebviewPostQueue(broadcast)
     this.workspace = new WebviewWorkspace(workspaceHost, store)
     this.viewStates = new WebviewStateCache(store)

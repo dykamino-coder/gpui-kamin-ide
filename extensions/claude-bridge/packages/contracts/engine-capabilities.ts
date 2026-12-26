@@ -30,6 +30,9 @@ export interface EngineNetworkFacts {
   readonly interception: boolean
 }
 
+/** When a chat that is open takes a changed extension. */
+export type ExtensionPickup = 'at-once' | 'after-turn' | 'next-start' | 'unverified'
+
 export interface EngineCapabilities {
   /** Where the transcript records billable usage: on the assistant lines of one
    *  API response, or on separate `system/api_usage` lines (engine-accounting.ts). */
@@ -71,6 +74,9 @@ export interface EngineCapabilities {
    *  a chat are Bridge's, so no CLI sees which file was touched: the text goes with
    *  the tool's result, or through a hook of the engine's own. */
   readonly fileRules: 'tool-result' | 'engine-hook'
+  /** When an open chat takes a change of the person's extensions. The tools of
+   *  connectors come from the host, so every engine has them at once. */
+  readonly extensionPickup: Readonly<Record<'plugin' | 'skill' | 'command' | 'agent' | 'hook', ExtensionPickup>>
   readonly network: EngineNetworkFacts
 }
 
@@ -94,6 +100,9 @@ const CLAUDE: EngineCapabilities = {
   modeSwitchInPlace: { always: ['default', 'acceptEdits', 'plan'], bypassLaunch: ['bypassPermissions'] },
   ruleFiles: 'session-files',
   fileRules: 'tool-result',
+  // `/reload-skills` after the turn (claude-driver.ts); plugins are arguments of its launch,
+  // their hooks are in a file it watches (claude-client-hooks.ts).
+  extensionPickup: { plugin: 'next-start', skill: 'after-turn', command: 'after-turn', agent: 'unverified', hook: 'at-once' },
   network: {
     trust: 'node',
     caEnv: ['NODE_EXTRA_CA_CERTS'],
@@ -120,6 +129,8 @@ const CODEX: EngineCapabilities = {
   modeSwitchInPlace: false,
   ruleFiles: 'instructions',
   fileRules: 'tool-result',
+  // Bridge's own catalog serves skills and commands; agents are in the thread's configuration.
+  extensionPickup: { plugin: 'at-once', skill: 'at-once', command: 'at-once', agent: 'next-start', hook: 'at-once' },
   network: {
     trust: 'native',
     caEnv: ['CODEX_CA_CERTIFICATE', 'SSL_CERT_FILE'],
@@ -150,6 +161,8 @@ const ANTIGRAVITY: EngineCapabilities = {
   modeSwitchInPlace: false,
   ruleFiles: 'session-files',
   fileRules: 'engine-hook',
+  // The whole configuration is applied at idle (antigravity-driver.ts, applyAtIdle).
+  extensionPickup: { plugin: 'after-turn', skill: 'after-turn', command: 'after-turn', agent: 'after-turn', hook: 'after-turn' },
   network: {
     trust: 'native',
     caEnv: ['AGY_CA_CERT'],

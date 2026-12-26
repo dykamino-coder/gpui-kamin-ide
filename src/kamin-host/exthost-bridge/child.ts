@@ -15,7 +15,7 @@ import { setWorkspaceFolderMirror } from "../services/workspace.js"
 import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
-import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import {
@@ -107,7 +107,6 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     emitOutputEvent: (event) => { broadcast("kamin:output:event", event) },
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),
-    env: buildEnvHost(deps),
     webviewStore: {
       load: (root) => storage.loadWebviewPanels(root),
       save: (panels, root) => { storage.saveWebviewPanels(panels, root) },

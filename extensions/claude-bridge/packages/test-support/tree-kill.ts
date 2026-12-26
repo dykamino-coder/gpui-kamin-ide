@@ -5,7 +5,7 @@
 // this tool, keeping its contract: it ends the root and every process of its
 // tree and exits 0, or exits 128 when the root is gone. The tree is the set of
 // pids the test programs register in TREE_PIDS_ENV (they know their children;
-// the double does not walk parent pids). Never part of the product bundle.
+// the double does not walk parent pids).
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

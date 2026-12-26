@@ -49,7 +49,7 @@ export function ConnectorItem({ server, isActive, onClick }: Props): JSX.Element
           {server.warning && <span class={styles.warning}> · <i class="fas fa-triangle-exclamation" />Not everything was read</span>}
         </div>
       </div>
-      <ConnectorStatusDot status={dotStatus as any} />
+      <ConnectorStatusDot status={dotStatus} />
     </button>
   )
 }

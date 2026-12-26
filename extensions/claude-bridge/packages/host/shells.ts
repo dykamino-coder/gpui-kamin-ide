@@ -151,7 +151,7 @@ async function discoverPosix(): Promise<ShellProfile[]> {
 }
 
 // Cache the resolved list (or the in-flight promise) so concurrent + repeat
-// `kamin:shells:list` calls share one discovery walk instead of each spawning
+// calls share one discovery walk instead of each spawning
 // their own child processes.
 let cached: Promise<ShellProfile[]> | null = null
 

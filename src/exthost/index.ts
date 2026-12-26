@@ -61,7 +61,6 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     writeClipboard: (text: string) => { opts.broadcast("kamin:clipboard:write", text); },
     workspaceHost: opts.workspaceHost,
     storage: opts.storage,
-    env: opts.env,
     languageFeatures,
     diagnostics,
     webviews,

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { parse, TomlError } from 'smol-toml'
 import { stringify } from 'yaml'
 import { isHookEvent } from '@kamin/bridge-contracts/hook-events'
-import { field, isObject, objectOf, put, type Json } from './found'
+import { field, held, isObject, objectOf, put, type Failed, type Json } from './found'
 import type { AboutHook } from './settings'
 
 const windows = process.platform === 'win32'
@@ -135,7 +135,7 @@ export function agentOf(name: string, role: Json): CodexAgent {
 }
 
 /** Every file with a role in it, below a folder. */
-export async function roleFiles(folder: string): Promise<string[]> {
-  const entries = await fs.promises.readdir(folder, { withFileTypes: true, recursive: true }).catch(() => [])
+export async function roleFiles(folder: string, failed: Failed): Promise<string[]> {
+  const entries = await held(fs.promises.readdir(folder, { withFileTypes: true, recursive: true }), folder, failed)
   return entries.filter((entry) => entry.isFile() && entry.name.endsWith('.toml')).map((entry) => path.join(entry.parentPath, entry.name)).sort()
 }

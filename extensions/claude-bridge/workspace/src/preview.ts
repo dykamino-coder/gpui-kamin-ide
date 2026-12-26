@@ -46,8 +46,8 @@ export class WorkspacePreview {
     }
     if (input.type !== undefined && !['global', 'module'].includes(String(input.type))) throw new Error('Invalid remote entry type')
     const props = this.props(input.props ?? {})
-    // publicPath:auto использует проксированный каталог entry. Если dev server
-    // уже обслуживает этот prefix, не добавляем его второй раз.
+    // publicPath:auto uses the proxied folder of the entry. When the dev
+    // server serves this prefix already, it is not added a second time.
     url.hostname = '127.0.0.1'
     this.upstream = url
     const base = `/preview/remotes/${input.name}`
@@ -84,9 +84,10 @@ export class WorkspacePreview {
     if (!this.descriptor || !this.upstream || !url.startsWith(`/preview/remotes/${this.descriptor.name}/`)) return undefined
     const path = url.slice(`/preview/remotes/${this.descriptor.name}`.length)
     if (!path.startsWith('/') || path.startsWith('//') || /[\\\x00-\x1f\x7f]/.test(path)) return undefined
-    // Контракт инструмента: HTTP assets относительно entry (publicPath:auto),
-    // но HMR server слушает полный /preview/remotes/<name>/ws. Не подменяем
-    // его на /ws. HTTP entry с явным prefix сохраняет тот же upstream base.
+    // What the tool expects: HTTP assets are relative to the entry
+    // (publicPath:auto), but the HMR server listens on the full
+    // /preview/remotes/<name>/ws, so it is not replaced with /ws. An HTTP
+    // entry with the prefix in it keeps the same upstream base.
     const prefixed = this.upstream.pathname.startsWith(`/preview/remotes/${this.descriptor.name}/`)
     return { port: Number(this.upstream.port), path: transport === 'websocket' || prefixed ? url : path }
   }

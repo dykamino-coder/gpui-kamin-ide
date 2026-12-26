@@ -1,9 +1,9 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 
-/** Исторический рендер Agent-тула (спавн субагента). Раньше — сырой JSON;
- *  теперь имя + тип + описание карточкой, промпт раскрывается по клику
- *  (он длинный и нужен редко — живой ход агента смотрят в панели Agents). */
+/** An Agent call (a subagent's start) from the history: a card with the name,
+ *  the type and the description. A click opens the prompt, which is long and
+ *  rarely needed; the live work of an agent is in the Agents panel. */
 export function AgentToolRender({ input }: { input: any }): JSX.Element {
   const [promptOpen, setPromptOpen] = useState(false)
   const name = typeof input?.name === 'string' ? input.name : ''

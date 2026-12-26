@@ -9,7 +9,7 @@ import { useInit } from './useInit'
 import { tabJsonlLive } from '../signals/agents'
 import { clearJsonlEntries, forgetJsonlTab } from '../signals/jsonl'
 import { initializing } from '../signals/ui'
-import { activeTabId, tabs } from '../signals/tabs'
+import { activeTabId, applyTabSwitch, tabs } from '../signals/tabs'
 
 const flush = async () => { for (let i = 0; i < 10; i++) await act(() => Promise.resolve()) }
 
@@ -126,6 +126,34 @@ it('loads only the visible tool history, including a previously evicted tab', as
   activeTabId.value = '4'
   await flush()
   expect(calls).toEqual([['a'], ['2'], ['warm']])
+})
+
+// Hidden while a chat of another folder was opened, the page got neither its
+// `tab:switched` nor the repeat: the start reply after the folder change is
+// what tells it, and it kept the previous chat.
+it('shows the chat opened in another folder while the page was hidden', async () => {
+  const f = bridge()
+  const [tab] = await f.api.listTabs()
+  const start = { tabs: [tab], active: 'a', seq: 11 }
+  const getStartState = async () => ({
+    config: { serverUrl: 'http://x', token: 't' }, tabs: start.tabs, persisted: [],
+    activeTabId: start.active, activeSwitch: { seq: start.seq, generation: 1 },
+  })
+  act(() => render(<Probe api={{ ...f.api, getStartState } as never} />, root))
+  await flush()
+  applyTabSwitch('a', 12, 1)
+  Object.assign(start, { tabs: [tab, { ...tab, id: 'b' }], active: 'b', seq: 13 })
+  act(() => f.switchFolder())
+  await flush()
+  expect(activeTabId.value).toBe('b')
+  expect(f.api.requestJsonlReplay).toHaveBeenLastCalledWith('b')
+
+  // A switch that came after the reply was made still wins over it.
+  applyTabSwitch('a', 15, 1)
+  start.seq = 14
+  act(() => f.switchFolder())
+  await flush()
+  expect(activeTabId.value).toBe('a')
 })
 
 it('the subscription ends with the page', async () => {

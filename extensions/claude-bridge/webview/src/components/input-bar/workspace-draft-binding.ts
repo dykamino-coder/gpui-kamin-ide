@@ -1,4 +1,4 @@
-// Связывает общий textarea с хостовым портом без повторной отправки восстановлений.
+// Ties the shared textarea to the host's port without sending a restored draft back.
 import type { InputDraftPort } from '../../lib/input-draft-port'
 import { pendingAttachments } from '../../signals/ui'
 

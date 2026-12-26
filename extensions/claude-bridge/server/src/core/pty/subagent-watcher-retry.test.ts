@@ -26,7 +26,7 @@ function setup(content: string, send: (n: number, entries: { uuid?: string }[]) 
   writeFileSync(file, content)
   const got: string[][] = []
   let calls = 0
-  const w = new SubagentJsonlWatcher('a', file, (entries) => {
+  const w = new SubagentJsonlWatcher(file, (entries) => {
     const r = send(calls++, entries as { uuid?: string }[])
     if (r === true || r === 'sent') got.push(entries.map((e) => String(e.uuid)))
     return r

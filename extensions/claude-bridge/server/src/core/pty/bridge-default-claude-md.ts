@@ -20,10 +20,10 @@ function words(items: string[]): string {
   return items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? '')
 }
 
-// Единственный текст постоянных правил для всех движков: Claude получает его в
-// CLAUDE.md сессии, остальные — через sessionInstructions (session-instructions.ts).
-// Без декларации хоста текст прежний (старые клиенты); с декларацией — место,
-// платформа и инструменты берутся из неё (INC-2026-0097).
+// The only text of the standing rules for all engines: Claude gets it in the
+// session's CLAUDE.md, the others through sessionInstructions (session-instructions.ts).
+// Without the host's declaration (older clients) the text is the former one; with it
+// the place, the platform and the tools come from the declaration (INC-2026-0097).
 export function bridgeClaudeMd(host?: HostDeclaration, runtime: EngineRuntimeText = CLAUDE_RUNTIME_TEXT): string {
   const shells = hostShells(host)
   const web = hostHasTool(host, 'WebFetch')

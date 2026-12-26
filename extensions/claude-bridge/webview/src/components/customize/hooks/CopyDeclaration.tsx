@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { showToast } from '../../../signals/toasts'
 import { useTemporaryStatus } from '../shared/useTemporaryStatus'
+import { writeClipboardText } from '../../../lib/clipboard'
 import { formatHookDeclaration, type ApprovalHandler } from './hook-approval-display'
 
 interface Props { disabled: boolean; pluginId: string; handler: ApprovalHandler }
@@ -9,7 +10,7 @@ export function CopyDeclaration({ disabled, pluginId, handler }: Props): JSX.Ele
   const [label, confirm] = useTemporaryStatus(1800)
   async function copy(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(formatHookDeclaration(handler))
+      await writeClipboardText(formatHookDeclaration(handler))
       confirm('Copied')
     } catch (err) {
       confirm('')

@@ -7,8 +7,6 @@ import { tabNeedsRefill } from '../signals/jsonl'
 import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
-  sidebarMode,
-  activeCustomizePanel,
   hasToken,
   filePanelVisible,
   filePanelBottomVisible,
@@ -91,6 +89,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // From the one start reply, used once; undefined = read it on its own.
     let persisted: PersistedTabState[] | null | undefined
     let startActive: string | null | undefined
+    let startSwitch: { seq: number; generation: number } | undefined
     let startedOnce = false
     let stopHistory: (() => void) | undefined
     let disposed = false
@@ -135,6 +134,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         existingTabs = start.tabs
         persisted = start.persisted
         startActive = start.activeTabId
+        startSwitch = start.activeSwitch
         noteStartReplay(start.replayingTabId)
       } catch (error) {
         if (error instanceof ReadTimeoutError) throw error
@@ -180,11 +180,14 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         stage = 'tab:get-active'
         const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => ownErrors(bridge).getActiveTab())
         startActive = undefined
-        // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
-        // await'ами init мог прилететь tab:switched, и прямая запись затирала
-        // его stale-значением — кадр «не тот чат» после reload (аудит #70 C8).
-        const shownId = activeId || existingTabs[0].id
-        applyTabSwitch(shownId, 0)
+        // Through the seq guard: tab:switched can come between the awaits of init,
+        // and a direct write would replace it with the old value and show the wrong
+        // chat after a reload. The reply has the number of its own switch, so it wins
+        // over an older one: a page hidden during a switch to another folder's chat
+        // learns of it here. Without a number (0) it loses to any real switch.
+        if (activeId && startSwitch) applyTabSwitch(activeId, startSwitch.seq, startSwitch.generation)
+        else applyTabSwitch(activeId || existingTabs[0].id, 0)
+        startSwitch = undefined
         // The chat viewer handles cold start. Refresh its visible tab on folder changes.
         const active = activeTabId.peek()
         if (role === 'chat' && startedOnce && active) bridge.requestJsonlReplay(active)
@@ -226,6 +229,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       existingTabs = undefined
       persisted = undefined
       startActive = undefined
+      startSwitch = undefined
       run(true)
     })
     return () => {

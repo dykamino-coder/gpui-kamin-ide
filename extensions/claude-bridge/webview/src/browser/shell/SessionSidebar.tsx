@@ -65,7 +65,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
           </div>)}
           {expanded && history.map(session => <div class="ws-session-row ws-saved" key={session.conversationId}>
             <button class="ws-session-open" title={session.label}
-              onClick={() => { void resumeSession(session.conversationId, cwd, session.label); onOpen?.() }}>
+              onClick={() => { void resumeSession(session.conversationId, cwd); onOpen?.() }}>
               <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
               <SessionAge createdAt={session.lastActivity} />
             </button>

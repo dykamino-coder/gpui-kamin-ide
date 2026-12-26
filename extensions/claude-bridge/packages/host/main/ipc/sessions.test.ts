@@ -32,7 +32,7 @@ function setup(ready = true) {
   }
   const openTab = { conversationId: 'conv-1' }, otherTab = { conversationId: 'conv-2' }
   const tabs = {
-    createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', getConnection: vi.fn(() => connection),
+    createTab: vi.fn(() => 'tab-1'), resumeSession: vi.fn(() => 'tab-2'), getActiveTabId: () => 'active', activeSwitch: () => ({ tabId: 'active', seq: 7, generation: 3 }), getConnection: vi.fn(() => connection),
     listTabs: () => [{ id: 'tab-open' }, { id: 'tab-other' }],
     getTab: (id: string) => id === 'tab-open' ? openTab : otherTab,
     disconnectTab: vi.fn(),
@@ -61,6 +61,11 @@ describe('the model menu of a chat without a socket', () => {
     const { call, configStore } = setup()
     configStore.set({ token: '', serverUrl: '' })
     expect(call('view:start', undefined)).toMatchObject({ layout: configStore.getLayout() })
+  })
+
+  it('numbers the active tab of a start reply like the switch that showed it', () => {
+    const { call } = setup()
+    expect(call('view:start', undefined)).toMatchObject({ activeTabId: 'active', activeSwitch: { seq: 7, generation: 3 } })
   })
 
   it('hands the model list request to the tab manager, which routes it', () => {

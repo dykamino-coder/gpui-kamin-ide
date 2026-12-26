@@ -37,7 +37,7 @@ async function openChat(t, { records, first = PAGE, delay = 30 }) {
     'get-version': 'fixture', 'get-config': config, 'tab:list': [tab], 'tab:list-snapshot': { revision: 1, tabs: [tab] },
     'tab:get-active': tab.id, 'tabs:restore-state': [], 'session:get-saved': [], 'layout:get': {}, 'skills:list': [],
     'vscode:is-available': false, 'mcp:status': [], 'get-machine-id': 'reading-fixture', 'hooks:list-pending-plugin-approvals': [],
-    'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+    'base-prompt:get': '', 'notifications:get': {},
     'view:start': { config, tabs: [tab], persisted: [], activeTabId: tab.id },
   }
   const server = await serveShippedPage()

@@ -17,8 +17,8 @@ pub enum CzEvent {
     /// `SetCustomizePanel` сам режим не включает.
     OpenCustomizePanel(&'static str),
     /// Прилетели app-prefs хоста:
-    /// (backgroundToasts, useConptyDll, skipDeleteConfirm).
-    PrefsLoaded(bool, bool, bool),
+    /// (backgroundToasts, skipDeleteConfirm).
+    PrefsLoaded(bool, bool),
     /// Список расширений хоста (kamin:extensions:list).
     ExtensionsLoaded(Vec<crate::ui::extensions_panel::ExtDesc>),
     /// Вкл/выкл расширение (RPC + перезагрузка списка).
@@ -81,7 +81,7 @@ pub enum CzEvent {
     /// Клик по contributed-странице Customize: открыть её вебвью.
     SetCustomizeContribPage(String),
     /// Тумблер настройки: ключ app-prefs хоста и новое значение
-    /// ("backgroundToasts"|"useConptyDll"|"skipDeleteConfirm").
+    /// ("backgroundToasts"|"skipDeleteConfirm").
     SetPref(&'static str, bool),
     /// Счётчики статус-бара (расширения/команды).
     StatusCounts(crate::ui::status_bar::StatusCounts),

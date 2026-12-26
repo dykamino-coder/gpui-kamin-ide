@@ -1,4 +1,4 @@
-// Хост владеет черновиками: CAS и атомарная запись предшествуют подтверждению.
+// The host owns the drafts: compare-and-set and an atomic write come before the confirmation.
 // Each chat has its own file: an edit writes only that chat, never the others.
 import { ReturnMarker, type DraftReturn } from './draft-recovery.js'
 import fs from 'node:fs'

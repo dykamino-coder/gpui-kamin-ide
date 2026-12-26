@@ -1,4 +1,4 @@
-// Send/queue/stop logic extracted from InputBar.tsx (Sprint 5 / Stage E1).
+// Send/queue/stop logic of the input bar.
 // Owns the bridge path for shipping a textarea's contents to the active PTY
 // tab. The server serializes Ctrl+U → bracketed paste → Enter; this layer owns
 // the optimistic promptReady flip so Send transitions to Stop immediately.

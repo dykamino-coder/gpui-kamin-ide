@@ -5,8 +5,8 @@ export const validAntigravityId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value)
 /** The session directory's note of a conversation it ran. */
 export const transcriptPointer = (dir: string, id: string) => path.join(dir, `.bridge-agy-transcript-${id}.json`)
-// app_data_dir CLI: ~/.gemini/antigravity-cli в общем доме; точный путь приходит из хука.
-// Читается только журнал внутри этого каталога, с документированным суффиксом.
+// The CLI's app_data_dir: ~/.gemini/antigravity-cli in the shared home; a hook gives the exact path.
+// Only a journal inside this folder is read, with the documented suffix.
 export function checkedTranscript(appDir: string, id: string, input: unknown): string {
   if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('Invalid native transcript path')
   const resolved = path.resolve(input)
@@ -18,7 +18,7 @@ export function checkedTranscript(appDir: string, id: string, input: unknown): s
     throw new Error('Native transcript is outside the Antigravity home')
   return resolved
 }
-/** Только чтение указателя сессии; общий дом не трогает (каталог — параметром). */
+/** Only reads the session's pointer; the shared home is not touched (the folder is a parameter). */
 export function savedTranscript(appDir: string, dir: string, id: string): string | undefined {
   try {
     return checkedTranscript(appDir, id, JSON.parse(fs.readFileSync(transcriptPointer(dir, id), 'utf8')).path)

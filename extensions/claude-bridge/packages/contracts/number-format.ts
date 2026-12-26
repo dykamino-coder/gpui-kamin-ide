@@ -1,9 +1,11 @@
 // How the pages of Bridge write numbers and names of models in a small place.
 
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+let compact: Intl.NumberFormat | undefined
 
 /** 950, 1.2K, 12K, 3.4M. */
-export const compactNumber = (n: number): string => compact.format(n)
+export const compactNumber = (n: number): string =>
+  // Made on first use: the first formatter of a page loads the locale data.
+  (compact ??= new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })).format(n)
 
 /** An hour of the day: 09:00. */
 export const hourLabel = (hour: number | null): string =>

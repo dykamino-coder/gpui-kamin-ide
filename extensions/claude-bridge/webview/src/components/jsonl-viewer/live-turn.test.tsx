@@ -11,6 +11,7 @@ import { tabActivity } from '../../signals/ui'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { turnStepsOpen } from '../../signals/turn-steps'
 import { liveContent, currentActivity } from './live-turn'
+import { askCard } from '../../signals/question-cards.test-support'
 
 const box = document.createElement('div')
 const prompt: JsonlEntryData = { type: 'user', uuid: 'prompt', message: { role: 'user', content: 'Inspect' } }
@@ -142,9 +143,9 @@ it('reports a pending card without a waiting hook, scoped to the chat and its re
   tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: '' }]])
   act(() => render(<ActivityStrip rows={[call]} />, box))
   const status = box.querySelector('[role=status]')!
-  act(() => showQuestion('other', 'askUser', 'id', { tabId: 'other' }))
+  act(() => showQuestion('other', 'askUser', 'id', askCard('other', 'id')))
   expect(status.textContent).toContain('Calling Read')
-  act(() => showQuestion('tab', 'askUser', 'id', { tabId: 'tab' }))
+  act(() => showQuestion('tab', 'askUser', 'id', askCard('tab', 'id')))
   expect(status.textContent).toContain('Waiting for your response')
   act(() => markAnswered('tab', 'askUser', 'id'))
   expect(status.textContent).toContain('Calling Read')

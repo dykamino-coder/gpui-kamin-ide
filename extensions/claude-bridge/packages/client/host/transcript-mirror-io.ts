@@ -169,7 +169,7 @@ export class TranscriptMirrorIO {
   }
 
   protected async closeStream(): Promise<void> {
-    // Отложенный sidecar доносим при закрытии — курсор не должен пропасть.
+    // A sidecar that still waits is written on close: the cursor must not be lost.
     if (this.sidecarTimer) {
       clearTimeout(this.sidecarTimer)
       this.sidecarTimer = null
@@ -183,7 +183,7 @@ export class TranscriptMirrorIO {
 
   protected sidecarTimer: ReturnType<typeof setTimeout> | null = null
 
-  /** Дебаунс-запись sidecar (~1с): курсор двигается часто, диск — редко. */
+  /** Writes the sidecar about once a second: the cursor moves often, the disk should not. */
   protected scheduleSidecar(): void {
     if (this.sidecarTimer) return
     this.sidecarTimer = setTimeout(() => {

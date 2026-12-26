@@ -68,9 +68,9 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
   // sent every transcript to the chat twice at each start).
   useInit(bridge, 'chat')
 
-  // Корень подписан ТОЛЬКО на activeTabId/initializing: per-frame сигналы
-  // (thinking-превью, OSC-активность, цвета) ушли в <ActivityStrip/> —
-  // раньше корень ререндерил всё дерево каждый кадр стрима (аудит #70 D1).
+  // The root subscribes ONLY to activeTabId/initializing. The signals of every
+  // frame (thinking preview, console activity, colours) are in <ActivityStrip/>:
+  // here they would render the whole tree in each frame of the stream.
   const tabId = activeTabId.value
 
   const overlays = (

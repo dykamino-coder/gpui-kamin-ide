@@ -44,7 +44,6 @@ impl RootView {
 
     /// Связь с хостом: готовность, подключение и обрыв WS.
     pub(crate) fn apply_connection(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::HostReady(ep) => self.host_port = Some(ep.port),
             ShellEvent::HostRpc(method, args, completion) => {

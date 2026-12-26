@@ -232,7 +232,6 @@ pub fn capture_screen_zone(
         enc.set_color(png::ColorType::Rgba);
         let mut wr = enc.write_header().map_err(|e| e.to_string())?;
         wr.write_image_data(&rgba).map_err(|e| e.to_string())?;
-        let _ = bi;
         Ok((w as u32, h as u32))
     }
 }

@@ -8,14 +8,7 @@ import { userColor } from '../../utils/user-colors'
 import { api } from '../../services/api-client'
 import type { UserSummary } from '../../services/api-client'
 import { NoUsers } from './NoUsers'
-import {
-  refreshUsers,
-  statsBuilding,
-  subscribeUserStats,
-  users,
-  usersError,
-  usersLoaded,
-} from '../../signals/users-stats'
+import { refreshUsers, statsBuilding, subscribeUserStats, users } from '../../signals/users-stats'
 import { dashboardEngines, readEnginesOnce } from '../../signals/engines'
 import styles from './RightSidebar.module.css'
 import { costLines, engineTokensTooltip } from './user-engine-lines'

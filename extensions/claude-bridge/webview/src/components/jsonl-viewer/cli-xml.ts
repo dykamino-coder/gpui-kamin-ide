@@ -1,5 +1,5 @@
-// Компиляция RegExp на каждый вызов гонялась ×16 на рендер CliXmlContent
-// (аудит #70 B6); имён тегов — фиксированная горстка, кэшируем по имени.
+// Each render of CliXmlContent asks for about 16 expressions. There are only a
+// few tag names, so each RegExp is compiled once and kept by name.
 const extractTagCache = new Map<string, RegExp>()
 
 export function extractTag(text: string, tagName: string): string | null {

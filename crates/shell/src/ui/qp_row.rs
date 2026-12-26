@@ -18,7 +18,6 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
     pos: usize,
     i: usize,
     active: Option<&crate::ui::row_reveal::RowReveal>,
-    shown: &mut usize,
     req_id: u64,
     tx: &Sender<ShellEvent>,
     p: &Palette,
@@ -52,7 +51,6 @@ pub(crate) fn qp_row<E: gpui::ParentElement>(
         );
         return list;
     }
-    *shown += 1;
     // `.item:hover { background: accent 18% }` (было text-primary 8%)
     let hover_bg = tint(rgba(p.accent_primary), 0.18);
     let tx_row = tx.clone();

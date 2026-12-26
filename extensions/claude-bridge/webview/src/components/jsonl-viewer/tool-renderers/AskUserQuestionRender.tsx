@@ -8,11 +8,10 @@ interface Question {
   multiSelect?: boolean
 }
 
-/** Исторический рендер AskUserQuestion (реплей транскрипта). Живой вопрос
- *  рисует ElicitationWidget; в истории тот же tool_use падал в generic
- *  JSON-блок — вопрос и опции были нечитаемы (аудит транскрипта 968683a8,
- *  18 вхождений). Ответ юзера приходит следующим user-сообщением, поэтому
- *  здесь только сам вопрос с опциями. */
+/** AskUserQuestion from the history (a replayed transcript). ElicitationWidget
+ *  draws a live question; the generic JSON block made an old one and its options
+ *  hard to read. The person's answer comes as the next user message, so here is
+ *  only the question with its options. */
 export function AskUserQuestionRender({ input }: { input: any }): JSX.Element {
   const questions: Question[] = Array.isArray(input?.questions) ? input.questions : []
   if (questions.length === 0) return <>{JSON.stringify(input, null, 2)}</>

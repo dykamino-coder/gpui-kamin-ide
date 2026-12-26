@@ -14,7 +14,6 @@ use crate::root::RootView;
 impl RootView {
     /// Раскладка: активити-бар, закрепление инструментов в слотах.
     pub(crate) fn apply_layout_panels(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
         match event {
             ShellEvent::Cz(CzEvent::ToggleCustomizeContribGroup(id)) => {
                 if !self.cz.customize_contrib_collapsed.remove(&id) {

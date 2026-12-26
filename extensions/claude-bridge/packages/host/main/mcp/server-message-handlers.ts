@@ -1,5 +1,4 @@
-// Inbound MCP message routing — handle server→client requests / notifications
-// extracted from `manager.ts` (Sprint 2 / Stage C, C3 final). The manager
+// Inbound MCP message routing: server→client requests and notifications. The manager
 // passes a `MessageHandlerCtx` (slim view of its mutable state) so these
 // remain pure functions over per-server state.
 

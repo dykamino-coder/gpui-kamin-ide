@@ -4,7 +4,7 @@
   font-size: var(--fs-xs);
   color: var(--text-secondary);
   background: transparent;
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--control-border);
   cursor: pointer;
   transition: all 0.15s;
   white-space: nowrap;

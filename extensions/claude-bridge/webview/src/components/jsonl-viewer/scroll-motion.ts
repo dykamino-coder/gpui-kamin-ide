@@ -44,6 +44,10 @@ export function createScrollMotion(host: () => HTMLElement | null, landed: (top:
     landed(el.scrollTop)
   }
 
+  /** A line that appears in a chat at rest is eased; any other step lands at once. */
+  const eases = (left: number, now: number): boolean =>
+    !immediate && left > 1 && left <= EASED_STEP_PX && now - lastStep >= QUIET_MS && !still()
+
   function tick(now: number): void {
     frame = null
     const el = host()
@@ -56,7 +60,7 @@ export function createScrollMotion(host: () => HTMLElement | null, landed: (top:
     if (!easing) {
       scrollCounters.steps++
       if (left > EASED_STEP_PX) scrollCounters.maxLagMs = Math.max(scrollCounters.maxLagMs, Math.round(now - asked) || 0)
-      if (!immediate && left > 1 && left <= EASED_STEP_PX && now - lastStep >= QUIET_MS && !still()) {
+      if (eases(left, now)) {
         easing = { from: top, end, started: asked }
         scrollCounters.easedSteps++
       }
@@ -74,12 +78,32 @@ export function createScrollMotion(host: () => HTMLElement | null, landed: (top:
     write(el, end)
   }
 
+  function follow(jump: boolean): void {
+    immediate ||= jump
+    if (frame !== null) return
+    asked = performance.now()
+    frame = requestAnimationFrame(tick)
+  }
+
   return {
-    follow(jump: boolean): void {
+    follow,
+    /** Asked after the layout of a frame and before its paint: the end that moved
+     *  in this frame is reached in it. A write on the next frame showed the chat
+     *  away from its end for one. */
+    land(jump: boolean): void {
+      const el = host()
+      if (!el) return
+      const now = performance.now()
+      const end = Math.max(0, el.scrollHeight - el.clientHeight)
+      const left = end - el.scrollTop
+      // A list that got shorter took the view with it: no one scrolled up.
+      if (left === 0) return landed(el.scrollTop)
       immediate ||= jump
-      if (frame !== null) return
-      asked = performance.now()
-      frame = requestAnimationFrame(tick)
+      if (now < heldUntil || (easing ? easing.end === end && !immediate : eases(left, now))) return follow(false)
+      cancel()
+      lastStep = now
+      scrollCounters.steps++
+      write(el, end)
     },
     /** The reader's input is on its way: leave the panel to it. */
     yieldToReader(): void {

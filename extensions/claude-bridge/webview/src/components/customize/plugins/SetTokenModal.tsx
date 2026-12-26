@@ -4,7 +4,7 @@ import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './SetTokenModal.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   marketplaceName: string
@@ -37,8 +37,8 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
       }
       onDone?.()
       onClose()
-    } catch (err: any) {
-      showToast({ type: 'error', title: marketplaceName, message: err?.message || String(err) })
+    } catch (err) {
+      showToast({ type: 'error', title: marketplaceName, message: errorText(err) })
       setSaving(false)
     }
   }

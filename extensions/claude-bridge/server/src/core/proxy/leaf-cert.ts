@@ -44,7 +44,7 @@ let caState: { cert: x509.X509Certificate; signingKey: CryptoKey } | null = null
 async function loadCAOnce(ca: BridgeCa): Promise<{ cert: x509.X509Certificate; signingKey: CryptoKey }> {
   if (caState) return caState
   // Provide WebCrypto provider so peculiar can sign + parse PEMs.
-  ;(x509 as any).cryptoProvider.set(webcrypto as any)
+  x509.cryptoProvider.set(webcrypto as Crypto)
   const caCert = new x509.X509Certificate(ca.certPem)
   // Import PKCS#8 private key from PEM
   const keyB64 = ca.keyPem

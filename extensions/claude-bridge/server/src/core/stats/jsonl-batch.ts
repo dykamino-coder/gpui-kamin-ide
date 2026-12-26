@@ -1,13 +1,12 @@
-// Пачка строк `jsonl_events` перед вставкой.
+// A batch of `jsonl_events` rows before the insert.
 //
-// `INSERT … ON CONFLICT DO NOTHING` защищает только от строк, которые УЖЕ
-// закоммичены. Два одинаковых uuid внутри одной транзакции DuckDB замечает
-// лишь на COMMIT, и неудачный COMMIT валит процесс (см. `database/write-lock.ts`).
-// JSONL Claude CLI такие повторы содержит: после `/resume` и компакции запись
-// с тем же uuid встречается в файле дважды. Поэтому повторы снимаются здесь,
-// до того как строка дойдёт до базы.
+// `INSERT … ON CONFLICT DO NOTHING` protects only from rows that are committed
+// ALREADY. DuckDB notices two equal uuids inside one transaction only at COMMIT, and
+// a failed COMMIT ends the process (see `database/write-lock.ts`). The JSONL of the
+// Claude CLI has such repeats: after `/resume` or a compact a record with the same
+// uuid is in the file twice. So they are removed here, before the database.
 
-/** Оставить первое вхождение каждого uuid (колонка 0); порядок сохраняется. */
+/** Keeps the first row of each uuid (column 0); the order stays. */
 export function dedupeByUuid<T extends unknown[]>(rows: readonly T[]): T[] {
   const seen = new Set<unknown>()
   const out: T[] = []

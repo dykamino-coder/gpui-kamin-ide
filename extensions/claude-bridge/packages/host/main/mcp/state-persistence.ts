@@ -1,5 +1,4 @@
-// State persistence for `McpServerManager` — extracted from `manager.ts`
-// (Sprint 2 / Stage C, C3). Owns:
+// State persistence for `McpServerManager`. Owns:
 //   1. Legacy electron-store cache (gradual deprecation, kept for migration).
 //   2. The tool schemas of stdio connectors, kept between runs.
 // The connectors themselves live in `mcp.json`: ./own-connectors.ts.

@@ -8,14 +8,12 @@ use crate::events::EdEvent;
 use crate::events::TreeEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::report_failure;
-use gpui::Context;
 
 use crate::root::RootView;
 
 impl RootView {
     /// Дерево файлов: клик и reveal, перетаскивание узлов, чекбоксы.
-    pub(crate) fn apply_tree_interaction(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
+    pub(crate) fn apply_tree_interaction(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::Tree(TreeEvent::TreeClick {
                 view,

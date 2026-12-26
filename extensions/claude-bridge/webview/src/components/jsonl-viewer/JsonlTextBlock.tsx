@@ -64,8 +64,8 @@ export function JsonlTextBlock({ text, isStreaming }: JsonlTextBlockProps): JSX.
   )
 }
 
-/** Render fresh tail — один span на ДЕЛЬТУ (не на символ) с тем же blur→focus;
- *  показанные чанки держат ключ по стартовой позиции и не переблюриваются. */
+/** Renders the fresh tail: one span for each DELTA with the same blur→focus.
+ *  Shown pieces are keyed by where they start, so they do not blur again. */
 const MAX_ANIMATED_TAIL_CHARS = 400
 
 function StreamingTail({ text }: { text: string }): JSX.Element {
@@ -79,17 +79,16 @@ function StreamingTail({ text }: { text: string }): JSX.Element {
   // spans every streaming frame and freeze the thread. Only the last
   // MAX_ANIMATED_TAIL_CHARS animate; earlier tail text is one plain span. Keys
   // are absolute positions so a char keeps its node as the window slides.
-  // Span на ДЕЛЬТУ, а не на символ (аудит #70 D6): пер-символьная обёртка
-  // монтировала до 400 vnode на КАЖДЫЙ стриминг-кадр. Границы дельт ловим
-  // диффом с прошлым текстом (rAF-флаш уже коалесцирует поток), каждая
-  // дельта — один span с тем же blur→focus; ключ — стартовая позиция, так
-  // что показанные чанки не перемонтируются и не переблюриваются. Окно
-  // по-прежнему ограничено MAX_ANIMATED_TAIL_CHARS: чанки старше
-  // сворачиваются в единый стабильный span.
+  // A span for each DELTA, not for each character: that would mount up to
+  // 400 vnodes in EVERY streamed frame. The deltas are found by comparing
+  // with the text before (the rAF flush has merged the stream already). Each
+  // is keyed by where it starts, so shown pieces are neither mounted nor
+  // blurred again. MAX_ANIMATED_TAIL_CHARS still limits the window: older
+  // pieces merge into one stable span.
   const prevRef = useRef('')
   const chunksRef = useRef<Array<{ start: number; end: number }>>([])
   const grew = text.startsWith(prevRef.current)
-  if (!grew) chunksRef.current = [] // новый хвост (replace/flush) — сброс
+  if (!grew) chunksRef.current = [] // another tail (replace/flush): start anew
   const from = grew ? prevRef.current.length : 0
   if (text.length > from) chunksRef.current.push({ start: from, end: text.length })
   prevRef.current = text

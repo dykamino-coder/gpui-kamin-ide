@@ -41,6 +41,18 @@ it('leaves no Bridge package or source file to be found at run time', () => {
   expect(built).not.toMatch(/new URL\(\s*["']\.[^)]*import\.meta/)
 })
 
+it('is one byte a letter, and its stacks lead back to the source files', () => {
+  const file = path.join(image, 'dist/server/claude-bridge.mjs')
+  const lines = fs.readFileSync(file, 'utf8').split('\n')
+  expect(lines.find((line) => /[\u0080-\uffff]/.test(line))).toBeUndefined()
+  const row = lines.findIndex((line) => line.includes('function outboundTlsOptions('))
+  const at = `${row + 1}:${lines[row]!.indexOf('function outboundTlsOptions(') + 1}`
+  const named = execFileSync(process.execPath, [path.join(APP_ROOT, 'test-support/stack.mjs'), `${file}.map`], {
+    input: `at outboundTlsOptions (file:///app/dist/server/claude-bridge.mjs:${at})\n`,
+    encoding: 'utf8',
+  })
+  expect(named).toMatch(/src\/core\/proxy\/outbound-tls\.ts:\d+:\d+\)/)
+})
 it('has the thread of a search by regular expression beside the server', async () => {
   const thread = 'regex-worker.mjs'
   expect(fs.readFileSync(path.join(image, 'dist/server/claude-bridge.mjs'), 'utf8')).toContain(thread)

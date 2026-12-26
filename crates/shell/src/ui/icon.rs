@@ -79,17 +79,6 @@ pub fn spinner(
     super::glyph_spinner::glyph_spinner(id, size_px, color)
 }
 
-/// `.spinner` вебвью-лоадера: тот же глиф-спиннер цветом дуги (кольцо
-/// оригинала не рисуется — вращения больше нет).
-pub fn spinner_ring(
-    id: impl Into<gpui::ElementId>,
-    size_px: f32,
-    _ring: gpui::Rgba,
-    arc: gpui::Rgba,
-) -> gpui::AnyElement {
-    super::glyph_spinner::glyph_spinner(id, size_px, arc)
-}
-
 /// `data:image/<fmt>;base64,<...>` → картинка для `gpui::img`.
 /// Ветка `isImageIcon` оригинала (`signals/activity.ts:89`) принимает и
 /// `data:`; движок сам такие URI не декодирует.

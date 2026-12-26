@@ -12,7 +12,7 @@ import type { PresetDefinition, PresetContext, ServerType } from './add-server-p
 import { Field } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './AddServerForm.module.css'
-import { ownErrors } from '../../../lib/own-errors'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   onCancel: () => void
@@ -86,10 +86,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
     // this over the existing config, so an unset key would leave the old value
     // behind — explicitly nulling the other transport's fields makes switching
     // type / turning OAuth off actually take effect.
-    // `any` because the same object feeds two different channel shapes —
-    // addMcpServer wants Omit<Config,'id'> (all required), updateMcpServer wants
-    // Partial — and neither alone types the incremental builder below cleanly.
-    const config: any = {
+    const config: Omit<ExternalMcpServerConfig, 'id'> = {
       name, type, enabled: initial?.enabled ?? true,
       url: undefined, headers: undefined, command: undefined, args: undefined, env: undefined, oauth: undefined,
     }
@@ -160,8 +157,8 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       setName(''); setUrl(''); setHeaders(''); setCommand(''); setArgs(''); setEnv('')
       setUseOAuth(false); setAuthServerUrl(''); setClientId(''); setClientSecret(''); setScope('')
       onSaved()
-    } catch (err: any) {
-      setError(err?.message || String(err))
+    } catch (err) {
+      setError(errorText(err))
     } finally {
       setSaving(false)
     }

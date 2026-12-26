@@ -2,7 +2,8 @@ import { installWorkspaceFilePanel } from '../../signals/workspace-file-panel'
 import { installEngineSwitch } from '../../signals/engine-switch'
 import { activeTabId } from '../../signals/tabs'
 import { showToast } from '../../signals/toasts'
-import { beginQuestionSnapshot, endQuestionSnapshot, settleQuestion, QUESTION_KINDS } from '../../signals/widgets'
+import { beginQuestionSnapshot, cardTab, endQuestionSnapshot, settleQuestion, QUESTION_KINDS } from '../../signals/widgets'
+import { returnTyped } from '../../lib/question-leave'
 import { clearJsonlEntries } from '../../signals/jsonl'
 import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
 import type { ListenerPage } from './page'
@@ -18,7 +19,8 @@ export function listenToWorkspace({ bridge }: ListenerPage): () => void {
   const unsubWorkspaceSnapshot = vscodeApi.onHostMessage?.((frame: unknown) => {
     const event = frame as { kind?: string; channel?: string; args?: unknown[] } | null
     if (event?.kind !== 'event') return
-    if (event.channel === 'workspace:snapshot-end') return endQuestionSnapshot()
+    if (event.channel === 'workspace:snapshot-end')
+      return endQuestionSnapshot(card => returnTyped(cardTab(card), card.type, card.requestId))
     if (event.channel !== 'workspace:snapshot-start') return
     beginQuestionSnapshot()
     // This page is new or its socket was lost: console output went by without it.
@@ -42,8 +44,10 @@ export function listenToWorkspace({ bridge }: ListenerPage): () => void {
     const [requestId, tabId, channel] = (event.args ?? []) as [unknown, unknown, unknown]
     if (typeof requestId !== 'string') return
     // An older host names only the id; a current one also names the tab and kind.
-    settleQuestion(typeof tabId === 'string' ? tabId : undefined, requestId,
-      typeof channel === 'string' ? QUESTION_KINDS[channel] : undefined)
+    const kind = typeof channel === 'string' ? QUESTION_KINDS[channel] : undefined
+    // This comes before the receipt of the question's own kind: the card goes here.
+    if (typeof tabId === 'string' && kind) returnTyped(tabId, kind, requestId)
+    settleQuestion(typeof tabId === 'string' ? tabId : undefined, requestId, kind)
   }) ?? (() => {})
 
   const unsubWorkspaceFiles = browserWorkspace ? installWorkspaceFilePanel() : () => {}

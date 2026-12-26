@@ -14,19 +14,26 @@ fn flag(s: &Session, name: &str) -> bool {
     value.and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
+/// The chat waits for a person: an open question, plan, permission or form. The
+/// list, the tab and the button of the hidden tabs show it alike.
+pub(crate) fn waits_for_person(s: &Session) -> bool {
+    flag(s, "bridgeAsks")
+}
+
+pub(crate) const WAITING_TIP: &str = "Waiting for you";
+
 /// Bridge-статус из metadata (VSIX пишет `bridgeStatus`/`bridgeWorking`/
 /// `bridgeAsks`): asks=orange 6px, working=blue 6px, connected=green,
 /// connecting=yellow, error=red, disconnected=muted; нет статуса → активный
 /// tab-color / muted. A question holds the turn, so it stands above working.
 pub(crate) fn status_dot(s: &Session, is_active: bool, tab_color: Rgba, p: &Palette) -> AnyElement {
     let meta = s.metadata.as_ref();
-    let asks = flag(s, "bridgeAsks");
     let working = flag(s, "bridgeWorking");
     let bridge = meta
         .and_then(|m| m.get("bridgeStatus"))
         .and_then(|v| v.as_str());
-    let (dot_color, dot_size, status_tip) = if asks {
-        (rgba(p.accent_orange), 6.0, Some("Waiting for you"))
+    let (dot_color, dot_size, status_tip) = if waits_for_person(s) {
+        (rgba(p.accent_orange), 6.0, Some(WAITING_TIP))
     } else if working {
         (rgba(p.accent_blue), 6.0, Some("Working…"))
     } else {
@@ -145,7 +152,28 @@ fn forget_working(id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_shape_change, shape};
+    use super::{next_shape_change, shape, waits_for_person};
+
+    #[test]
+    fn a_chat_waits_only_while_the_bridge_says_so() {
+        let chat = |metadata: serde_json::Value| -> kamin_model::Session {
+            let session = serde_json::json!({
+                "id": "a", "name": "A", "projectId": "p", "lastOpened": 0.0, "createdAt": 0.0,
+                "metadata": metadata,
+            });
+            serde_json::from_value(session).expect("a session")
+        };
+        assert!(waits_for_person(&chat(
+            serde_json::json!({"bridgeAsks": true})
+        )));
+        assert!(!waits_for_person(&chat(
+            serde_json::json!({"bridgeAsks": false})
+        )));
+        assert!(!waits_for_person(&chat(
+            serde_json::json!({"bridgeWorking": true})
+        )));
+        assert!(!waits_for_person(&chat(serde_json::Value::Null)));
+    }
 
     #[test]
     fn the_label_box_changes_only_with_the_label_length() {

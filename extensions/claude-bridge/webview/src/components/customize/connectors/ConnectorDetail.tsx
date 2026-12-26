@@ -5,7 +5,7 @@ import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { openFolder } from '../../../lib/open-outside'
-import { ConnectorStatusDot } from './ConnectorStatusDot'
+import { ConnectorStatusDot, type Status } from './ConnectorStatusDot'
 import { ConnectorActions } from './ConnectorActions'
 import { ConnectorConsent } from './ConnectorConsent'
 import { ConnectorToolItem } from './ConnectorToolItem'
@@ -21,7 +21,7 @@ interface Props {
 
 export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Element {
   const bridge = useBridge()
-  const [statusDot, setStatusDot] = useState<string | null>(null)
+  const [statusDot, setStatusDot] = useState<Status | null>(null)
   const [statusText, setStatusText] = useState<string | null>(null)
 
   // Reset local state when switching servers
@@ -52,7 +52,6 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
     )
   }
 
-  const sAny = server as any
   const currentStatusDot = statusDot ?? (server.onDemand ? 'onDemand' : server.status)
   const notAllowed = server.consent?.given === false
   const currentStatusText = statusText ?? (notAllowed ? 'Not allowed yet' : server.onDemand
@@ -73,19 +72,19 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
           </span>
         </div>
 
-        {sAny.sourceType === 'user' && (
+        {server.sourceType === 'user' && (
           <div class={styles.meta} style="margin-top:6px;">
             <span class={`${styles.badge} ${styles.badgeConfig}`}>~/.kbridge/mcp.json</span>
             <span>Yours, for every chat</span>
           </div>
         )}
-        {sAny.sourceType === 'plugin' && (
+        {server.sourceType === 'plugin' && (
           <div class={styles.meta} style="margin-top:6px;">
             <span class={`${styles.badge} ${styles.badgePlugin}`}>
-              Plugin: {sAny.pluginName || 'unknown'}
+              Plugin: {server.pluginName || 'unknown'}
             </span>
-            {sAny.marketplace && (
-              <span style="color:var(--text-muted);">@ {sAny.marketplace}</span>
+            {server.marketplace && (
+              <span style="color:var(--text-muted);">@ {server.marketplace}</span>
             )}
           </div>
         )}
@@ -95,14 +94,14 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             <span>Only chats in this folder see it</span>
           </div>
         )}
-        {server.autoDiscovered && !sAny.sourceType && (
+        {server.autoDiscovered && !server.sourceType && (
           <div class={styles.meta} style="margin-top:6px;">
             <span class={`${styles.badge} ${styles.badgeAuto}`}>Auto-discovered</span>
           </div>
         )}
 
-        {sAny.description && (
-          <div class={styles.description}>{sAny.description}</div>
+        {server.description && (
+          <div class={styles.description}>{server.description}</div>
         )}
 
         {server.sourcePath && (
@@ -117,7 +116,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         )}
 
         <div class={styles.meta} style="margin-top:8px;">
-          <ConnectorStatusDot status={currentStatusDot as any} />
+          <ConnectorStatusDot status={currentStatusDot} />
           <span role="status">{currentStatusText}</span>
         </div>
         {server.warning && (
@@ -133,8 +132,8 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
         serverName={server.name}
         enabled={server.enabled}
         autoDiscovered={server.autoDiscovered ?? false}
-        hasOAuth={!!(server as any).oauth?.authServerUrl}
-        sourceType={(server as any).sourceType}
+        hasOAuth={!!server.oauth?.authServerUrl}
+        sourceType={server.sourceType}
         onRemoved={onRemoved}
         onEdit={onEdit}
         onStatusChange={(dot, text, forServerId) => {
@@ -151,7 +150,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
           <h3>Tools ({server.tools.length})</h3>
           <div class={styles.toolsGrid}>
             {[...server.tools].sort((a, b) => a.localeCompare(b)).map((t) => {
-              const info = (server as any).toolInfos?.find((x: { name: string }) => x.name === t)
+              const info = server.toolInfos?.find((x) => x.name === t)
               return <ConnectorToolItem key={t} name={t} description={info?.description} />
             })}
           </div>

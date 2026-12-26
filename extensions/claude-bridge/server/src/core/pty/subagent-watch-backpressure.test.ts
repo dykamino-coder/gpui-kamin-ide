@@ -17,7 +17,7 @@ it('does not let a late registration reconciliation bypass backpressure', async 
     delivered()
     return true
   })
-  const watcher = new SubagentJsonlWatcher('agent', file, send)
+  const watcher = new SubagentJsonlWatcher(file, send)
   const reader = watcher as unknown as { checkForNew(): Promise<void> }
   try {
     await reader.checkForNew()

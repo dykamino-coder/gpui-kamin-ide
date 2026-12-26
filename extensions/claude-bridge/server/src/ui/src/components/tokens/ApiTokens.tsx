@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { useEffect } from 'preact/hooks'
+import { copyText } from '@kamin/bridge-ui/copy-text'
 import { Modal } from '../shared'
 import styles from './ApiTokens.module.css'
 import { callJson } from '../../services/http'
@@ -64,24 +65,11 @@ async function handleDelete({ id, name }: ApiToken) {
   await fetchTokens()
 }
 
-function copyToClipboard(text: string, id: string) {
-  // execCommand fallback works on HTTP; clipboard API requires secure context
-  const fallback = () => {
-    const ta = document.createElement('textarea')
-    ta.value = text
-    ta.style.cssText = 'position:fixed;opacity:0;left:-9999px'
-    document.body.appendChild(ta)
-    ta.focus()
-    ta.select()
-    try {
-      document.execCommand('copy')
-    } catch {}
-    document.body.removeChild(ta)
-  }
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).catch(fallback)
-  } else {
-    fallback()
+async function copyToClipboard(text: string, id: string) {
+  try {
+    await copyText(document, text)
+  } catch (error) {
+    return tell('The token was not copied', messageOf(error))
   }
   copiedId.value = id
   setTimeout(() => {
