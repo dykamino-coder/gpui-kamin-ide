@@ -5,9 +5,8 @@ use crate::hooks::{IntoHooked, Wrap};
 use crate::layout::fragment::geometry::Node;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::containing_block::SpotCell;
-use crate::style::computed::{BoxStyle, Computed};
+use crate::style::computed::BoxStyle;
 use crate::style::values::value::px_lossy_zero;
-use crate::values::ValueCx;
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window, point, px, size};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 mod static_position;
@@ -15,8 +14,6 @@ use static_position::StaticPosition;
 mod element;
 mod settle;
 pub(crate) use settle::{Settling, settled_offset};
-mod margin;
-use margin::margin_offset;
 
 #[derive(Default)]
 #[test_pub(fields(nodes))]
@@ -62,34 +59,14 @@ impl Recorder {
         self.nodes.borrow().get(&id)?.node.bounds(window)
     }
 
-    pub fn spot(
-        &self,
-        id: u64,
-        spot: &SpotCell,
-        line: Option<super::super::LineBoxSlot>,
-        style: &Computed,
-        vcx: ValueCx<'_>,
-    ) {
-        let now = spot.get();
-        let rtl = now.rtl && !now.vertical && !now.rotated;
-        self.spots.borrow_mut().insert(
-            id,
-            StaticPosition::Probe(spot.clone(), line, margin_offset(style, rtl, vcx)),
-        );
+    pub fn spot(&self, id: u64, spot: &SpotCell, line: Option<super::super::LineBoxSlot>) {
+        let position = StaticPosition::Probe(spot.clone(), line);
+        self.spots.borrow_mut().insert(id, position);
     }
 
-    pub fn inline_spot(
-        &self,
-        id: u64,
-        line: super::super::LineBoxSlot,
-        rtl: bool,
-        style: &Computed,
-        vcx: ValueCx<'_>,
-    ) {
-        let margin = margin_offset(style, rtl, vcx);
-        self.spots
-            .borrow_mut()
-            .insert(id, StaticPosition::Inline { line, rtl, margin });
+    pub fn inline_spot(&self, id: u64, line: super::super::LineBoxSlot, rtl: bool) {
+        let position = StaticPosition::Inline { line, rtl };
+        self.spots.borrow_mut().insert(id, position);
     }
 
     #[test_pub]
@@ -134,7 +111,7 @@ impl Recorder {
             // Числовая оценка из соседей здесь недопустима.
             let (normal, static_rect, static_space) = match spots.get(&id) {
                 Some(position) => {
-                    let Some(resolved) = position.resolve(layout.normal, window) else {
+                    let Some(resolved) = position.resolve(&layout, window) else {
                         continue;
                     };
                     resolved

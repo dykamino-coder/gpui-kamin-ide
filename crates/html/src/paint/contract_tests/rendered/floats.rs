@@ -65,3 +65,35 @@ fn nested_independent_context_keeps_its_own_lines_below_the_outer_float() {
     red.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
     assert_eq!(red, vec![(100., 0.), (100., 60.), (100., 120.), (120., 0.)]);
 }
+
+#[test]
+fn percentages_beside_a_float_resolve_against_the_containing_block() {
+    // The margin of the box is no part of the basis (CSS 2.1 §10.2, §10.4).
+    for (style, width) in [
+        ("width:calc(100% - 100px)", 300.),
+        ("width:calc(50% + 0px)", 200.),
+        ("width:min(100%, 350px)", 350.),
+        ("width:max(50%, 10px)", 200.),
+        ("width:50%", 200.),
+        ("max-width:calc(50% - 20px)", 180.),
+        ("max-width:25%", 100.),
+        ("width:20px;min-width:calc(100% - 100px)", 300.),
+        ("width:0;padding-left:10%", 40.),
+        ("width:0;padding-left:calc(10% + 5px)", 45.),
+    ] {
+        for float in ["", "<div class=float></div>"] {
+            let html = format!(
+                "<style>body{{margin:0}}.float{{float:left;width:90px;height:20px}}\
+                 .box{{height:10px;margin-left:100px;background:red}}</style>\
+                 <div style='width:400px'>{float}<div class=box style='{style}'></div></div>"
+            );
+            let found = quads(&html, 500., 100.);
+            let red: Vec<_> = found
+                .iter()
+                .filter(|(_, c)| c.to_rgb() == gpui::rgb(0xff0000))
+                .map(|(b, _)| (f32::from(b.origin.x), f32::from(b.size.width)))
+                .collect();
+            assert_eq!(red, vec![(100., width)], "{style} {float}");
+        }
+    }
+}

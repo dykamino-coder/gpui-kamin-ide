@@ -52,3 +52,24 @@ fn a_flex_item_uses_the_authored_align_self() {
     let inherited = format!("{column};align-self:flex-end");
     assert_eq!(green_x(&page(&inherited, "align-self:inherit")), 150.);
 }
+
+#[test]
+fn a_statically_placed_box_keeps_its_used_margin() {
+    // CSS 2.1 §10.3.7: the static position is of the margin edge, and a
+    // percentage margin resolves against the containing block (§8.3).
+    for (direction, margin, x) in [
+        ("ltr", "margin-left:20px", 20.),
+        ("ltr", "margin-left:10%", 20.),
+        ("ltr", "margin-left:calc(50% - 25px)", 75.),
+        ("rtl", "", 150.),
+        ("rtl", "margin-right:20px", 130.),
+        ("rtl", "margin-right:10%", 130.),
+        ("rtl", "margin-left:20px", 150.),
+    ] {
+        let html = page(
+            &format!("position:relative;direction:{direction}"),
+            &format!("display:none'></i><div><i style='position:absolute;{margin}"),
+        );
+        assert_eq!(green_x(&html), x, "{direction} {margin}");
+    }
+}

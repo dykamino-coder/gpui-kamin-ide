@@ -51,6 +51,12 @@ impl Len {
         }
     }
 
+    /// Whether a length the cascade is done with waits for a percentage basis:
+    /// a percentage, or a sum or math function that kept one.
+    pub fn needs_basis(self) -> bool {
+        matches!(self, Len::Pct(_) | Len::Calc(_) | Len::Math(_))
+    }
+
     /// The cascade's font step for a tree kept outside the length fields (a
     /// grid track size): font-relative and `lh` leaves folded by `font`.
     pub fn fold_font_math(self, font: FontCx<'_>, vcx: ValueCx<'_>) -> Len {

@@ -125,7 +125,7 @@ pub(crate) fn static_overlay(
     );
     let normal_probe = opts.cx.position.geometry_record.as_ref().map(|recorder| {
         let slot = crate::layout::positioned::containing_block::LineBoxSlot::default();
-        recorder.inline_spot(e.node_id, slot.clone(), inherited.wm().rtl(), &merged, vcx);
+        recorder.inline_spot(e.node_id, slot.clone(), inherited.wm().rtl());
         slot
     });
     let inner = anchor::place::place_in_context(inner, &positioned, inherited, &opts.cx);

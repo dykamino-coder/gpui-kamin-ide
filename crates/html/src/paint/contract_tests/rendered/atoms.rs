@@ -44,3 +44,54 @@ fn an_atom_without_percentages_keeps_its_own_sizes() {
                 padding-left:4px;background:blue'></span></div>";
     assert_eq!(size_of(html, 0x0000ff), (14.0, 20.0));
 }
+
+#[test]
+fn an_atom_aligned_in_its_line_takes_its_percentage_width_once() {
+    for display in ["inline-block", "inline-flex", "inline-table"] {
+        for align in ["baseline", "top", "middle", "bottom"] {
+            for width in ["50%", "calc(50% + 0px)", "min(50%, 150px)"] {
+                let html = format!(
+                    "<style>body{{margin:0}}</style><div style='width:200px'>a\
+                     <span style='display:{display};width:{width};height:10px;\
+                     vertical-align:{align};background:red'></span></div>"
+                );
+                let found = size_of(&html, 0xff0000).0;
+                assert_eq!(found, 100., "{display} {align} {width}");
+            }
+        }
+    }
+}
+
+#[test]
+fn margins_of_an_atom_aligned_in_its_line_move_it_once() {
+    let image = "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 \
+                 width=%2220%22 height=%2210%22/%3E";
+    for (align, y) in [("top", 5.), ("bottom", 45.)] {
+        for (tag, style) in [
+            ("span", "display:inline-block"),
+            ("span", "display:inline-flex"),
+            ("span", "display:inline-table"),
+            ("canvas", ""),
+            ("img", ""),
+            ("button", "border:0;padding:0"),
+        ] {
+            let html = format!(
+                "<style>body{{margin:0}}</style><div style='width:200px;font-size:0'>\
+                 <i style='display:inline-block;width:10px;height:60px'></i>\
+                 <{tag} src=\"{image}\" style='{style};width:10%;height:10px;margin:5px 5%;\
+                 vertical-align:{align};background:red'></{tag}>\
+                 <i style='display:inline-block;width:10px;height:10px;background:blue'></i></div>"
+            );
+            let found = quads(&html, 300., 200.);
+            let at = |colour: u32| -> Vec<_> {
+                found
+                    .iter()
+                    .filter(|(_, c)| c.to_rgb() == gpui::rgb(colour))
+                    .map(|(b, _)| [b.origin.x, b.origin.y, b.size.width].map(f32::from))
+                    .collect()
+            };
+            assert_eq!(at(0xff0000), vec![[20., y, 20.]], "{tag} {style} {align}");
+            assert_eq!(at(0x0000ff)[0][0], 50., "{tag} {style} {align}");
+        }
+    }
+}
