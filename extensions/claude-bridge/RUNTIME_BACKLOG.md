@@ -1,5 +1,13 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.5 / Bridge 6.3.282 delivery — 2026-12-26
+
+Release commit `48b3ea5d2`, published in [kaminide-v1.1.5](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.5). It ships [#2284](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2284), [#2288](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2288) and [#2289](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2289). The candidate started eight times of eight with its chat loaded and its panels drawn.
+
+- Done: [INC-2026-0223](runtime-issues/INC-2026-0223.md), [INC-2026-0224](runtime-issues/INC-2026-0224.md), [INC-2026-0225](runtime-issues/INC-2026-0225.md), [INC-2026-0226](runtime-issues/INC-2026-0226.md), [INC-2026-0227](runtime-issues/INC-2026-0227.md), [INC-2026-0228](runtime-issues/INC-2026-0228.md), [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- Found in the live round, for 1.1.6: Escape does not close a panel of the CLI, and a question of another chat gives no notice ([#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292)).
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, a second client on the same chats, and streaming by default on a new profile.
+
 ## KaminIDE 1.1.4 / Bridge 6.3.281 delivery — 2026-12-26
 
 Release commit `751e0df2d`, published in [kaminide-v1.1.4](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.4). It ships [#2233](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2233). The candidate started eight times of eight with its chat loaded.
