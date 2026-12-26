@@ -2,6 +2,7 @@ import { questionTitle } from './question-title'
 import { formDraft } from './question-draft'
 import type { ElicitationRequest } from '@kamin/bridge-contracts/types'
 import { submitQuestion } from '../../signals/widgets'
+import { returnTyped, useQuestionLeave } from '../../lib/question-leave'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
@@ -85,8 +86,13 @@ function ElicitationQuestion(props: ElicitationWidgetProps) {
     answer('dismiss')
   }
 
+  const leaving = useQuestionLeave(() => {
+    returnTyped(tabId, 'elicitation', request.requestId)
+    handleDismiss()
+  })
+
   return (
-    <div class={styles.card}>
+    <div class={styles.card} {...leaving}>
       <WidgetHeader icon={icon} title={title} typeBadge={typeBadge} />
       <WidgetBody>
         {isPlan
