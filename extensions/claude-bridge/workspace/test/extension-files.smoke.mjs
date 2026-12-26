@@ -41,9 +41,11 @@ test('a page installs a picked folder and a picked zip through the browser clien
   await mkdir(path.join(lint, 'commands'), { recursive: true })
   await mkdir(path.join(lint, 'node_modules/x'), { recursive: true })
   await writeFile(path.join(lint, 'commands/check.md'), 'Check')
-  await writeFile(path.join(lint, 'node_modules/x/index.js'), 'left out')
+  await writeFile(path.join(lint, 'node_modules/x/index.js'), 'dependency')
   await page.locator('#folder').setInputFiles(lint)
   assert.equal(await answer(), 'plugin/lint@local')
+  const installed = JSON.parse(await readFile(path.join(fixture.root, 'home/.kbridge/plugins/installed_plugins.json'), 'utf8')).plugins['lint@local'][0].installPath
+  assert.equal(await readFile(path.join(installed, 'node_modules/x/index.js'), 'utf8'), 'dependency')
 
   const zip = (name, buffer) => page.locator('#zip').setInputFiles({ name, mimeType: 'application/zip', buffer })
   const archive = zipFile({ 'tidy-main/SKILL.md': '---\nname: tidy\n---\nClean', 'tidy-main/scripts/run.sh': '#!/bin/sh\n' })

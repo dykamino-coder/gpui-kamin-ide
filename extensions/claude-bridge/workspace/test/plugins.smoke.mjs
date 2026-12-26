@@ -27,7 +27,8 @@ async function prepare({ root, home }) {
     hooks: { Stop: [{ hooks: [{ type: 'command', command: 'echo sample' }] }] },
   })
   await put(path.join(sample, 'commands/demo.md'), 'Sample command')
-  await put(path.join(sample, 'nested/node_modules/package/index.js'), 'excluded')
+  await put(path.join(sample, 'nested/node_modules/package/index.js'), 'dependency')
+  await put(path.join(sample, 'nested/__pycache__/x.pyc'), 'left out')
 }
 
 test('local marketplace installs dependencies and refreshes without replacing an active copy', { timeout: 30000 }, async t => {
@@ -60,7 +61,7 @@ test('local marketplace installs dependencies and refreshes without replacing an
     install: {
       ids: ['api:installPlugin', 'invoke:plugins:install', 'api:listInstalledPlugins', 'invoke:plugins:list-installed',
         'api:getPluginContents', 'invoke:plugins:get-contents', 'api:onPluginHooksAwaitingApproval', 'event:plugin-hooks:awaiting-approval'],
-      assertion: 'One installation resolves the required plugin, copies the command, skips vendor files and requests hook review',
+      assertion: 'One installation resolves the required plugin, copies the command with the dependencies of the plugin and without caches, and requests hook review',
     },
     options: {
       ids: ['api:getPluginOptionsSchema', 'invoke:plugins:get-options-schema', 'api:savePluginOptions', 'invoke:plugins:save-options'],
@@ -160,7 +161,8 @@ test('local marketplace installs dependencies and refreshes without replacing an
     assert.deepEqual(names(plugins), ['base', 'sample'])
     previous = plugins.find(p => p.name === 'sample').installPath
     assert.equal(await text(previous), 'Sample command')
-    await assert.rejects(readFile(path.join(previous, 'nested/node_modules/package/index.js')), { code: 'ENOENT' })
+    assert.equal(await readFile(path.join(previous, 'nested/node_modules/package/index.js'), 'utf8'), 'dependency')
+    await assert.rejects(readFile(path.join(previous, 'nested/__pycache__/x.pyc')), { code: 'ENOENT' })
     assert.equal((await call('getPluginContents', previous)).commands.length, 1)
     await page.waitForFunction(id => window.reviews.some(r => r.pluginId === id && r.hooks.length === 1), id)
   })
