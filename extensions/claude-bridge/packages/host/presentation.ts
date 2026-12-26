@@ -137,7 +137,7 @@ export class WorkspacePresentation {
 
   /** Called once at host ingress. Never re-send accepted submissions on attach. */
   accept(frame: ClientFrame, draft?: DraftRef): boolean | Promise<boolean> {
-    if (frame.kind === 'invoke' && frame.channel === 'workspace:queue-dismiss') this.dismiss(frame.args[0], frame.args[1])
+    if (frame.kind === 'invoke') return this.acceptInvoke(frame)
     if (frame.kind !== 'send') return true
     const { channel, args } = frame
     if ((channel === 'session:interrupt' || channel === 'session:escape') && typeof args[0] === 'string' && Array.isArray(args[1])) {
@@ -172,10 +172,13 @@ export class WorkspacePresentation {
     return this.questions.answer(channel, args)
   }
 
-  dismiss(tabId: unknown, ids: unknown): void {
+  acceptInvoke(frame: { kind: 'invoke'; channel: string; args: readonly unknown[] }): boolean {
+    if (frame.channel !== 'workspace:queue-dismiss') return true
+    const [tabId, ids] = frame.args
     if (typeof tabId !== 'string' || !Array.isArray(ids) || ids.length > 256 ||
         ids.some(id => typeof id !== 'string' || !id || id.length > 1024)) throw new Error('Expected queue item IDs')
     this.dismissQueue(tabId, ids)
+    return true
   }
 
   private dismissQueue(tabId: string, ids: string[]): void {
