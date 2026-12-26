@@ -8,19 +8,18 @@ use super::*;
 fn bound(t: &Track, vcx: ValueCx<'_>) -> gpui::GridTrack {
     match t {
         Track::Px(v) => gpui::GridTrack::Pixels(px(*v)),
-        // A calc sum or a math function: layout resolves it with the grid's
-        // size, as every other `<length-percentage>`.
+        // A sum or a math function of a percentage: layout resolves it with
+        // the grid's size, as every other `<length-percentage>`.
         Track::Len(l) => gpui::GridTrack::Length(crate::paint::apply::len_to_gpui(*l, vcx)),
         Track::Auto => gpui::GridTrack::Auto,
         Track::MinContent => gpui::GridTrack::MinContent,
         Track::MaxContent => gpui::GridTrack::MaxContent,
         Track::Fr(f) => gpui::GridTrack::Fraction(*f),
         Track::Pct(p) => gpui::GridTrack::Percent(*p),
-        // Сюда единица шрифта дойти не должна: её переводит в точки
-        // разрешение кегля. Если всё же дошла — ведём себя как `auto`.
-        Track::Font(_) => gpui::GridTrack::Auto,
         Track::FitPx(v) => gpui::GridTrack::FitContentPx(px(*v)),
         Track::FitPct(p) => gpui::GridTrack::FitContentPercent(*p),
+        // GPUI's limit is a length or a percentage, not their sum.
+        Track::Fit(_) => gpui::GridTrack::Auto,
     }
 }
 
