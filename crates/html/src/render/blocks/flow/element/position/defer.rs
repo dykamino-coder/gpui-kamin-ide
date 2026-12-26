@@ -47,10 +47,6 @@ pub(super) fn defer(
         edge_set(inset.left) || edge_set(inset.right),
         edge_set(inset.top) || edge_set(inset.bottom),
     );
-    let margin = |length| {
-        crate::layout::block::struts::margin_px(length, &e.style.used(), opts.cx.vcx())
-            .unwrap_or(0.)
-    };
     let anchor = anchor_of(fixed && to_icb, &opts.cx.position.state);
     let spot: SpotCell = Default::default();
     spot.set(Spot {
@@ -58,18 +54,6 @@ pub(super) fn defer(
         preserve_cb_geometry: !to_icb,
         viewport_static: to_icb,
         viewport_fixed: anchor.is_some(),
-        free_margin: (
-            if axes.0 {
-                0.
-            } else {
-                margin(e.style.used().reset_box_layout.margin.left)
-            },
-            if axes.1 {
-                0.
-            } else {
-                margin(e.style.used().reset_box_layout.margin.top)
-            },
-        ),
         replaced: matches!(
             e.tag.as_str(),
             "img" | "iframe" | "video" | "canvas" | "object" | "embed" | "svg"

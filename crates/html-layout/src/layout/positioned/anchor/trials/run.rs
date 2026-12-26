@@ -34,28 +34,6 @@ pub fn run(
             edge_set(style.reset_positioned.inset.top)
                 || edge_set(style.reset_positioned.inset.bottom),
         );
-        now.free_margin = (
-            if now.fixed_axes.0 {
-                0.
-            } else {
-                crate::layout::block::struts::margin_px(
-                    style.reset_box_layout.margin.left,
-                    style,
-                    vcx,
-                )
-                .unwrap_or(0.)
-            },
-            if now.fixed_axes.1 {
-                0.
-            } else {
-                crate::layout::block::struts::margin_px(
-                    style.reset_box_layout.margin.top,
-                    style,
-                    vcx,
-                )
-                .unwrap_or(0.)
-            },
-        );
         now.self_align =
             crate::layout::positioned::static_position::static_self_align_style(style, inherited);
         probe.spot.set(now);

@@ -12,6 +12,8 @@ use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
 use gpui::AnyElement;
 
+mod percent;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_band_kid(
     float: bool,
@@ -92,12 +94,8 @@ pub(super) fn build_band_kid(
     // `child_available_inline_size`), и его оставляем каркасу
     // (`bfc-next-to-float-1`); `100%` рядом с флоатом не влез бы
     // ни в какое окно, а ниже флоатов окно и есть содержащий блок.
-    if let Some(Len::Pct(k)) = copy.style.used().reset_box_layout.width
-        && cb > 0.0
-        && (float || k != 1.0)
-        && !vertical
-    {
-        copy.style.used_mut().reset_box_layout.width = Some(Len::Px(k * cb));
+    if cb > 0.0 && !vertical {
+        percent::resolve(copy.style.used_mut(), float, cb, vcx);
     }
     // Доля ВЫСОТЫ — от высоты содержащего блока, когда она задана
     // точками (§10.5). Ребёнок хоста раскладывается своим корнем

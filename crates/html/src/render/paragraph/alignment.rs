@@ -128,7 +128,7 @@ pub(crate) fn atom_line_align(
         }
         return None;
     }
-    let fixed = |l: Option<Len>| !matches!(l, Some(Len::Pct(_)) | Some(Len::Calc(_)));
+    let fixed = |l: Option<Len>| !l.is_some_and(Len::needs_basis);
     let sides = |s: &crate::style::computed::Sides| {
         fixed(s.top) && fixed(s.right) && fixed(s.bottom) && fixed(s.left)
     };

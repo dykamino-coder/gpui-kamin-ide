@@ -1,23 +1,21 @@
 //! Статическая сторона inline overlay отделена от геометрии блочного щупа.
 
 use crate::layout::positioned::containing_block::{LineBoxSlot, Spot, SpotCell, placed_bounds};
-use gpui::{Bounds, LayoutSpace, Pixels, Point, Window, point, px};
+use gpui::{Bounds, FinalLayout, LayoutSpace, Pixels, Window, point};
 
 pub(super) enum StaticPosition {
-    Probe(SpotCell, Option<LineBoxSlot>, Point<Pixels>),
-    Inline {
-        line: LineBoxSlot,
-        rtl: bool,
-        margin: Point<Pixels>,
-    },
+    Probe(SpotCell, Option<LineBoxSlot>),
+    Inline { line: LineBoxSlot, rtl: bool },
 }
 
 type Resolved = (Bounds<Pixels>, Option<Bounds<Pixels>>, Option<LayoutSpace>);
 
 impl StaticPosition {
-    pub(super) fn resolve(&self, bounds: Bounds<Pixels>, window: &Window) -> Option<Resolved> {
+    /// The place of the box `laid`, with the margin its layout used.
+    pub(super) fn resolve(&self, laid: &FinalLayout, window: &Window) -> Option<Resolved> {
+        let bounds = laid.normal;
         match self {
-            Self::Probe(cell, line, margin) => {
+            Self::Probe(cell, line) => {
                 let spot = cell.get();
                 if spot.fixed_axes == (true, true) {
                     return Some((bounds, None, None));
@@ -31,18 +29,23 @@ impl StaticPosition {
                 if spot.rtl && !spot.vertical && !spot.rotated && !spot.fixed_axes.0 {
                     spot.block_strut = true;
                 }
-                spot.free_margin = (f32::from(margin.x), f32::from(margin.y));
-                Some((placed_bounds(bounds, spot), spot.hole, Some(space)))
+                Some((
+                    placed_bounds(bounds, laid.margin, spot),
+                    spot.hole,
+                    Some(space),
+                ))
             }
-            Self::Inline { line, rtl, margin } => {
+            Self::Inline { line, rtl } => {
                 let (spot, space) = line.normal.get()?.read(Spot::default(), window)?;
                 let rect = spot.hole?;
                 // CSS2 §10.3.7: inline-start принадлежит направлению родителя.
                 // Это та же сторона, что у InlineStartHang, без paint translation.
-                let origin = rect.origin
-                    + *margin
-                    + point(if *rtl { rect.size.width } else { px(0.) }, px(0.))
-                    - point(if *rtl { bounds.size.width } else { px(0.) }, px(0.));
+                let x = if *rtl {
+                    rect.size.width - bounds.size.width - laid.margin.right
+                } else {
+                    laid.margin.left
+                };
+                let origin = rect.origin + point(x, laid.margin.top);
                 Some((
                     Bounds {
                         origin,

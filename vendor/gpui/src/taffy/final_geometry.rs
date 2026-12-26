@@ -1,7 +1,7 @@
 //! Завершённая normal-flow геометрия, независимая от размещения при отрисовке.
 //! Upstream proposal: https://github.com/zed-industries/zed/issues/66070.
 use super::{AvailableSpace, LayoutId, TaffyLayoutEngine};
-use crate::{Bounds, Pixels, Point, Size, point, size};
+use crate::{Edges, Bounds, Pixels, Point, Size, point, size};
 use collections::FxHashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -38,6 +38,8 @@ pub struct FinalLayout {
     pub normal: Bounds<Pixels>,
     /// Used content box, excluding resolved padding, borders and scrollbar gutters.
     pub content_size: Size<Pixels>,
+    /// Used margins of the border box; a percentage is resolved.
+    pub margin: Edges<Pixels>,
     /// Accumulated used relative displacement. Transforms/paint placement are separate.
     pub relative_offset: Point<Pixels>,
     /// Constraints and epoch producing this geometry.
@@ -183,6 +185,12 @@ impl TaffyLayoutEngine {
                 Pixels((layout.content_box_width() - layout.scrollbar_size.width).max(0.0) / scale),
                 Pixels((layout.content_box_height() - layout.scrollbar_size.height).max(0.0) / scale),
             ),
+            margin: Edges {
+                top: Pixels(layout.margin.top / scale),
+                right: Pixels(layout.margin.right / scale),
+                bottom: Pixels(layout.margin.bottom / scale),
+                left: Pixels(layout.margin.left / scale),
+            },
             relative_offset: relative / scale,
             space,
         })

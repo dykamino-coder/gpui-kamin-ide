@@ -189,7 +189,7 @@ fn inert(e: &Element, vcx: crate::values::ValueCx<'_>) -> bool {
 pub(super) fn fixed_edges(e: &Element) -> bool {
     let style = e.style.used();
     let b = &style.reset_box_layout;
-    let fixed = |l: Option<Len>| !matches!(l, Some(Len::Pct(_) | Len::Calc(_)));
+    let fixed = |l: Option<Len>| !l.is_some_and(Len::needs_basis);
     let (m, p) = (&b.margin, &b.padding);
     let px_or_none = |l: Option<Len>| matches!(l, None | Some(Len::Px(_)));
     [
@@ -197,7 +197,7 @@ pub(super) fn fixed_edges(e: &Element) -> bool {
     ]
     .into_iter()
     .all(fixed)
-        && !matches!(b.height, Some(Len::Pct(_) | Len::Calc(_)))
+        && fixed(b.height)
         && matches!(b.width, Some(Len::Px(_)))
         && px_or_none(b.min_width)
         && px_or_none(b.max_width)

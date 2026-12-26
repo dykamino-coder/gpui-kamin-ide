@@ -179,27 +179,8 @@ fn atom_piece_in(
         }
         None => e,
     };
-    // Боковые поля атома с собственным прижимом несёт ОБЁРТКА: внутри
-    // неё они сдвигают коробку, но в продвижение строки не входят —
-    // следующий кусок наезжал на предыдущий ровно на его поле
-    // (эталоны `fixed-table-layout-021..023`: `img{vertical-align:top}`
-    // плюс `margin-left`).
-    let wrapped = matches!(
-        e.style.own_vertical_align(),
-        Some(crate::style::computed::Align::Start)
-            | Some(crate::style::computed::Align::End)
-            | Some(crate::style::computed::Align::Center)
-    );
-    let original_margin = rotated_atom::margin(&e.style.used(), inherited);
-    let bare;
-    let e = if wrapped {
-        let mut copy = e.clone();
-        copy.style.used_mut().reset_box_layout.margin = Default::default();
-        bare = copy;
-        &bare
-    } else {
-        e
-    };
+    let item = line_item(e, inherited);
+    let e = item.as_ref().unwrap_or(e);
     // An absolutely positioned box inside a rotated vertical paragraph is
     // blockified (CSS 2.1 §9.7) and inherits the vertical writing mode
     // (css-writing-modes-4 §2.1): it is its own vertical block, not a
@@ -238,5 +219,22 @@ fn atom_piece_in(
     let opts = &*atom_cx::atom_opts(opts, ruby, &line_box, &offer);
     let built = atom_element(e, inherited, opts);
     let abs_cb = offer.as_ref().is_some_and(|o| o.taken());
-    built.map(|el| decorate_atom(el, e, inherited, original_margin, abs_cb, line_box, frame))
+    built.map(|el| decorate_atom(el, e, inherited, abs_cb, line_box, frame))
+}
+
+/// The atom aligned in its line by its own `vertical-align` (`top`, `bottom`,
+/// `middle`; CSS 2.1 §10.8.1): the line is a row, and this is the placement the
+/// row gives the box itself. A box around it would carry the margins and stand
+/// between the percentages of the atom and the containing block of the line.
+fn line_item(e: &Element, inherited: &BoxStyle) -> Option<Element> {
+    use crate::style::computed::Align;
+    let align = e.style.own_vertical_align()?;
+    if !matches!(align, Align::Start | Align::End | Align::Center) || out_of_flow(&e.style.used()) {
+        return None;
+    }
+    let margin = rotated_atom::margin(&e.style.used(), inherited);
+    let mut item = e.clone();
+    item.style.set_flow_align(align);
+    item.style.used_mut().reset_box_layout.margin = margin;
+    Some(item)
 }

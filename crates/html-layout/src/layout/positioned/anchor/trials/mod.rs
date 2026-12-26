@@ -157,11 +157,8 @@ impl Probe {
 
     fn placement(&self, window: &mut Window, vcx: ValueCx<'_>) -> Option<Placement> {
         let id = self.layout.get()?;
-        let own = Bounds {
-            origin: window.layout_origin_unrounded(id),
-            size: window.layout_size_unrounded(id),
-        };
-        let own = crate::layout::positioned::containing_block::placed_bounds(own, self.spot.get());
+        let spot = self.spot.get();
+        let own = crate::layout::positioned::containing_block::placed_box(id, spot, window);
         Some(self.plan.borrow().as_ref()?.compute(own, window, vcx))
     }
 }
