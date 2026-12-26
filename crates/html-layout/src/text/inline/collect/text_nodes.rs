@@ -43,23 +43,20 @@ pub(super) fn normalize(pieces: &mut Vec<Piece>, edges: &super::boundary_spacing
         }
     }
     flow.finish();
-    edges.apply(pieces);
     let mut transform = Transform::default();
-    pieces.retain_mut(|piece| {
+    for piece in &mut *pieces {
         match piece {
             Piece::Atom(_) => transform.boundary(),
             Piece::Text { text, .. } if text == "\n" => transform.boundary(),
             Piece::Text { text, style }
-                if text != SPACER && !style.reset_context.inline_control =>
+                if !text.is_empty() && text != SPACER && !style.reset_context.inline_control =>
             {
-                if text.is_empty() {
-                    return style.reset_context.spacer_edge.is_some();
-                }
                 *text = transform.text(text, style);
-                return !text.is_empty();
             }
             _ => {}
         }
-        true
-    });
+    }
+    // Transformations can erase the last text in an inline, e.g. hyphens:none.
+    // Keep indices stable until all enclosing boundaries have been resolved.
+    edges.apply(pieces);
 }

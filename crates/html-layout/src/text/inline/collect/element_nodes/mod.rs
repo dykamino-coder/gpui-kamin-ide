@@ -159,20 +159,9 @@ pub(super) async fn collect_element(
             style: edge(padding_spacer_style(&merged, lead, painted_padding), true),
         });
     }
-    if blank
-        && has_text
-        && !atomic
-        && lead == 0.0
-        && trail == 0.0
-        && empty_inline::different_metrics(&merged, inherited)
-    {
-        // CSS 2.1 section 10.8: an empty inline box contributes
-        // its line height and font metrics even without glyphs.
-        out.push(Piece::Text {
-            text: SPACER.into(),
-            style: spacer_style(&merged, 0.0),
-        });
-    }
+    let metric = (blank && has_text && !atomic && lead == 0.0 && trail == 0.0)
+        .then(|| blank_box::metric(out, from, &merged, inherited))
+        .flatten();
     // Своя сторона письма у куска — это знаки управления по
     // Юникоду: разбор двунаправленности их и ждёт, а рисовать их
     // не надо, ширины у них нет.
@@ -241,6 +230,9 @@ pub(super) async fn collect_element(
     if atomic {
         out.push(box_paint::atomic_marker(marker));
     }
-    cx.edges
-        .close(from..out.len(), inherited.inh.text_flow.letter_spacing);
+    cx.edges.close(
+        from..out.len(),
+        inherited.inh.text_flow.letter_spacing,
+        metric,
+    );
 }

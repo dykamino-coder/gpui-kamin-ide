@@ -183,8 +183,7 @@ impl Transform {
     }
 }
 
-#[cfg(test)]
-pub(super) fn normalize_spaces(raw: &str) -> String {
+pub(crate) fn normalize_spaces(raw: &str) -> String {
     let mut text = source(raw, &Computed::default(), false);
     let mut flow = Normalizer::default();
     flow.text(&mut text, false);

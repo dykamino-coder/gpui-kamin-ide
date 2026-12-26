@@ -95,7 +95,13 @@ pub(super) fn set_parent_boundary_spacing(pieces: &mut [Piece], parent: Option<L
 /// Children are collected into separate vectors. Record their inline edges
 /// in closing order and resolve them only once collapsed runs are known.
 #[derive(Default)]
-pub(in crate::text::inline) struct Edges(Vec<(std::ops::Range<usize>, Option<Len>)>);
+pub(in crate::text::inline) struct Edges(Vec<Edge>);
+
+struct Edge {
+    range: std::ops::Range<usize>,
+    spacing: Option<Len>,
+    metric: Option<usize>,
+}
 
 impl Edges {
     pub(super) fn start(&self) -> usize {
@@ -105,23 +111,45 @@ impl Edges {
     /// A containing block or anchor can add a pair of overlay markers.
     pub(super) fn append(&mut self, start: usize, offset: usize) {
         if offset != 0 {
-            for (range, _) in &mut self.0[start..] {
+            for Edge { range, .. } in &mut self.0[start..] {
                 range.start += offset;
                 range.end += offset;
             }
         }
     }
 
-    pub(super) fn close(&mut self, range: std::ops::Range<usize>, spacing: Option<Len>) {
+    pub(super) fn close(
+        &mut self,
+        range: std::ops::Range<usize>,
+        spacing: Option<Len>,
+        metric: Option<usize>,
+    ) {
         if !range.is_empty() {
-            self.0.push((range, spacing));
+            self.0.push(Edge {
+                range,
+                spacing,
+                metric,
+            });
         }
     }
 
-    pub(super) fn apply(&self, pieces: &mut [Piece]) {
-        for (range, spacing) in &self.0 {
-            set_parent_boundary_spacing(&mut pieces[range.clone()], *spacing);
+    pub(super) fn apply(&self, pieces: &mut Vec<Piece>) {
+        for edge in &self.0 {
+            let group = &mut pieces[edge.range.clone()];
+            // A surviving space carries the inline metrics itself. Keep the
+            // placeholder only for an inline that really lost all its text.
+            if let Some(at) = edge.metric
+                && last_text(group).is_some()
+                && let Piece::Text { text, .. } = &mut group[at]
+            {
+                text.clear();
+            }
+            set_parent_boundary_spacing(group, edge.spacing);
         }
         set_boundary_spacing(pieces, None);
+        pieces.retain(|piece| {
+            !matches!(piece,Piece::Text{text,style}
+            if text.is_empty() && style.reset_context.spacer_edge.is_none())
+        });
     }
 }

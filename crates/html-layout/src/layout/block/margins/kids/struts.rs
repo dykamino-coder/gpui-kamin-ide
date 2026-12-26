@@ -40,7 +40,7 @@ pub(crate) fn emit_margin_struts(
         // Строчный элемент С СОДЕРЖИМЫМ порождает строчную коробку, и поля
         // блоков через неё уже не примыкают.
         if inline_level_box(e) {
-            if !e.children.is_empty() {
+            if crate::layout::box_kind::inline_holds_line(e) {
                 *strut = None;
             }
             continue;

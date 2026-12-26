@@ -3,7 +3,6 @@
 use crate::layout::options::RenderOpts;
 use crate::render::first_line_text;
 use crate::render::paragraph::route::{NativeRequest, paragraph_pieces_routed};
-use crate::text::shadow_text::normalize_for_shadow;
 mod vertical;
 pub(super) use vertical::vertical_paragraph;
 
@@ -47,14 +46,10 @@ fn paragraph_routed(
         base.reset_text_box.first_line = None;
         let nodes_owned = nodes.to_vec();
         let opts_owned = opts.clone();
-        let mut plain = String::new();
-        first_line_text::gather(
-            nodes,
-            inherited.inh.text_flow.preserve_newlines == Some(true),
-            &mut plain,
-        );
-        let plain = crate::text::inline::transform_case(&normalize_for_shadow(&plain), inherited);
-        if !crate::dom::whitespace::blank_text(&plain) {
+        let text = first_line_text::measure(nodes, inherited, &opts.cx);
+        let mut lines = text.split('\n');
+        let plain = lines.next().unwrap_or_default();
+        if !crate::dom::whitespace::blank_text(plain) {
             let size = own_size(&base, opts);
             let line = base.numeric_line_px(opts.base_size()).unwrap_or_else(|| {
                 crate::text::metrics::normal_px(
@@ -107,30 +102,12 @@ fn paragraph_routed(
                     .unwrap_or(line),
                 _ => line * measure_size / size.max(1.0),
             };
-            let mut full = String::new();
-            first_line_text::lines(
-                nodes,
-                inherited.inh.text_flow.preserve_newlines == Some(true),
-                &mut full,
-            );
-            let following = full
-                .split('\n')
-                .skip(1)
-                .map(|line| {
-                    SharedString::from(
-                        normalize_for_shadow(line)
-                            .trim_matches(crate::dom::whitespace::collapsible)
-                            .to_string(),
-                    )
-                })
+            let following = lines
+                .map(|line| SharedString::from(line.to_owned()))
                 .collect();
             return crate::layout::float::split_flow::FirstLine::new(
                 build,
-                SharedString::from(
-                    plain
-                        .trim_matches(crate::dom::whitespace::collapsible)
-                        .to_string(),
-                ),
+                SharedString::from(plain.to_owned()),
                 font,
                 measure_size,
                 line,

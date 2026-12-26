@@ -211,6 +211,7 @@ mod collect;
 mod continuations;
 mod first_line;
 mod floats;
+mod segment_break;
 use collect::collect;
 
 mod positioned_float;

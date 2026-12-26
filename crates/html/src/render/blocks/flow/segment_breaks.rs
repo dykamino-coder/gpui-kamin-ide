@@ -108,4 +108,5 @@ fn an_atom_stops_segment_break_context_but_an_overlay_does_not() {
     }
 }
 
+mod consumers;
 mod matrix;

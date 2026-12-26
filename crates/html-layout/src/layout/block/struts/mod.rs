@@ -2,9 +2,7 @@
 
 use crate::dom::whitespace::blank_text;
 use crate::dom::{Element, Node};
-use crate::layout::box_kind::{
-    holds_line_box, in_flow, inline_level_box, own_context, replaced_inline,
-};
+use crate::layout::box_kind::{in_flow, inline_holds_line, inline_level_box, own_context};
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::Len;
 mod through;
@@ -44,20 +42,7 @@ pub(super) fn first_in_flow<'a>(
                 // пустой спан: он рождает line box и рвёт примыкание.
                 // Пропуск ронял отступ параграфа перед голым <img> в
                 // эталонах, рисующих голый `img`.
-                if ch.children.is_empty()
-                    && !matches!(
-                        ch.tag.as_str(),
-                        "img"
-                            | "svg"
-                            | "canvas"
-                            | "video"
-                            | "embed"
-                            | "object"
-                            | "iframe"
-                            | "input"
-                            | "br"
-                    )
-                {
+                if !inline_holds_line(ch) {
                     continue;
                 }
                 return None;
@@ -83,7 +68,7 @@ pub(super) fn first_in_flow<'a>(
                 // блока протекает под анонимную коробку, и строка встаёт на
                 // него выше (`inline-formatting-context-002`).
                 if ch.style.used().reset_context.inline_display == Some(true) {
-                    if replaced_inline(&ch.tag) || holds_line_box(&ch.children) {
+                    if inline_holds_line(ch) {
                         return None;
                     }
                     continue;

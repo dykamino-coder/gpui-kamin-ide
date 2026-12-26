@@ -1,11 +1,11 @@
 //! Предикаты коробок: строчные, блочные, в потоке, свой контекст, замещаемые.
 
 mod line_boxes;
-pub(crate) use line_boxes::holds_line_box;
 pub use line_boxes::inline_level;
 pub use line_boxes::inline_level_box;
 pub(crate) use line_boxes::phantom_inline;
 pub use line_boxes::replaced_tag;
+pub(crate) use line_boxes::{holds_line_box, inline_holds_line};
 
 mod flex;
 pub use flex::flex_row;

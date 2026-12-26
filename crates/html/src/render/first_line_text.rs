@@ -1,74 +1,48 @@
-//! Сборка дерева: текст для замера первой строки с семантикой разрывов
-//! `white-space` (CSS Text 3 §4.1). Сегментные разрывы источника становятся
-//! пробелами, если не сохранены; первую форматированную строку завершает только
-//! сохранённый разрыв или `<br>`. Отдельно собирается текст с жёсткими
-//! разрывами для замера полной высоты обёртки.
+//! Measure the byte sequence consumed by style_first_line. Inline controls
+//! and out-of-flow overlays have no source width in that sequence.
 
 use crate::dom::Node;
+use crate::layout::box_kind::{out_of_flow, real_inline};
+use crate::layout::cx::LayoutCx;
+use crate::style::computed::BoxStyle;
+use crate::text::inline::{self, Piece};
+use gpui::IntoElement;
 
-/// CSS Text 3 §4.1: source segment breaks become spaces unless preserved.
-/// Only a preserved segment break or a br ends the first formatted line.
-pub(super) fn gather(nodes: &[Node], preserve_newlines: bool, out: &mut String) -> bool {
-    for node in nodes {
-        match node {
-            Node::Text(text) => {
-                if preserve_newlines && let Some(cut) = text.find('\n') {
-                    out.push_str(&text[..cut]);
-                    return true;
-                }
-                out.push_str(text);
-            }
-            Node::Element(element) if element.tag == "br" => return true,
-            Node::Element(element) => {
-                let preserve = element
-                    .style
-                    .cascaded()
-                    .inh
-                    .text_flow
-                    .preserve_newlines
-                    .unwrap_or(preserve_newlines);
-                if gather(&element.children, preserve, out) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+pub(super) fn finish(pieces: &mut [Piece]) {
+    inline::collapse_across_pieces(pieces);
+    inline::hyphenate_pieces(pieces);
+    inline::space_transform_pieces(pieces);
 }
 
-/// Preserve hard breaks for the wrapper's total-height measurement.
-pub(super) fn lines(nodes: &[Node], preserve: bool, out: &mut String) {
-    for node in nodes {
-        match node {
-            Node::Text(text) if preserve => out.push_str(text),
-            Node::Text(text) => out.push_str(&text.replace(['\n', '\r'], " ")),
-            Node::Element(e) if e.tag == "br" => out.push('\n'),
-            Node::Element(e) => lines(
-                &e.children,
-                e.style
-                    .cascaded()
-                    .inh
-                    .text_flow
-                    .preserve_newlines
-                    .unwrap_or(preserve),
-                out,
-            ),
+pub(super) fn measure(nodes: &[Node], style: &BoxStyle, cx: &LayoutCx) -> String {
+    // Atom construction belongs to layout. Only its opaque boundary matters
+    // to whitespace processing and the atom consumes no first-line text bytes.
+    let mut pieces = inline::collect(
+        nodes,
+        style,
+        &mut |e, _| {
+            if out_of_flow(&e.style.used()) {
+                Some(Piece::Overlay(
+                    gpui::Empty.into_any_element(),
+                    Default::default(),
+                ))
+            } else if !real_inline(e) {
+                Some(Piece::Atom(gpui::Empty.into_any_element()))
+            } else {
+                None
+            }
+        },
+        cx,
+    );
+    finish(&mut pieces);
+    inline::trim_edge_spaces_solid_atoms(&mut pieces);
+    let mut text = String::new();
+    for piece in pieces {
+        if let Piece::Text { text: part, style } = piece
+            && !style.reset_context.inline_control
+        {
+            text.push_str(&part);
         }
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn source_indentation_does_not_end_a_collapsing_first_line() {
-        let nodes = [Node::Text("\n    first\n    line".into())];
-        let mut text = String::new();
-        assert!(!gather(&nodes, false, &mut text));
-        assert_eq!(text, "\n    first\n    line");
-        text.clear();
-        assert!(gather(&nodes, true, &mut text));
-        assert!(text.is_empty());
-    }
+    text
 }
