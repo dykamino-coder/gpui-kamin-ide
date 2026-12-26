@@ -77,3 +77,98 @@ fn a_positioned_block_or_a_stacking_context_is_painted_over_the_float() {
 fn a_negative_level_beside_a_float_stays_under_it() {
     assert_eq!(order("position:relative;z-index:-1"), [RED, BLUE]);
 }
+
+/// The red and blue boxes of `body`, all of it beside a narrow float, in
+/// paint order.
+fn beside(body: &str) -> Vec<(gpui::Bounds<gpui::Pixels>, u32)> {
+    let html = format!(
+        "<style>html{{background:white}} body{{margin:0}} \
+         i{{float:right;width:1px;height:50px}} .r,.b{{height:20px}} \
+         .r{{background:red}} .b{{background:blue;margin-top:-10px}}</style><i></i>{body}"
+    );
+    grouped(&html, 200., 200.)
+        .into_iter()
+        .filter_map(|(bounds, color, _)| {
+            [RED, BLUE]
+                .into_iter()
+                .find(|&c| color.alpha(1.).to_rgb() == gpui::rgb(c))
+                .map(|c| (bounds, c))
+        })
+        .collect()
+}
+
+fn colors(body: &str) -> Vec<u32> {
+    beside(body).into_iter().map(|(_, color)| color).collect()
+}
+
+#[test]
+fn blocks_beside_a_float_are_ordered_by_their_levels() {
+    let pair = |r: &str, b: &str| {
+        format!("<div class=r style='{r}'></div><div class=b style='{b}'></div>")
+    };
+    let level = |z: &str| format!("position:relative;z-index:{z}");
+    for context in ["", "isolation:isolate", "opacity:.9"] {
+        for (r, b, expected) in [
+            (level("2"), level("1"), [BLUE, RED]),
+            (level("1"), level("2"), [RED, BLUE]),
+            (level("2"), level("2"), [RED, BLUE]),
+            (level("1"), level("auto"), [BLUE, RED]),
+            (level("1"), String::new(), [BLUE, RED]),
+            (String::new(), level("-1"), [BLUE, RED]),
+            (level("-1"), level("-2"), [BLUE, RED]),
+            (level("-1"), level("-1"), [RED, BLUE]),
+        ] {
+            let body = pair(&r, &b);
+            let body = if context.is_empty() {
+                body
+            } else {
+                format!("<div style='{context}'>{body}</div>")
+            };
+            assert_eq!(colors(&body), expected, "{context}: {r} | {b}");
+        }
+    }
+}
+
+/// Boxes of the root context on either side of the band share its levels.
+#[test]
+fn a_level_beside_a_float_is_compared_with_boxes_out_of_the_band() {
+    let absolute = |z: i32| {
+        format!(
+            "<div class=b style='position:absolute;top:0;left:0;width:20px;margin:0;z-index:{z}'></div>"
+        )
+    };
+    let block = "<div class=r style='position:relative;z-index:2'></div>";
+    for (z, expected) in [(1, [BLUE, RED]), (3, [RED, BLUE])] {
+        let absolute = absolute(z);
+        assert_eq!(
+            colors(&format!("{absolute}{block}")),
+            expected,
+            "before, {z}"
+        );
+        assert_eq!(
+            colors(&format!("{block}{absolute}")),
+            expected,
+            "after, {z}"
+        );
+    }
+}
+
+/// CSS 2.1 §9.4.3: a percentage offset is that of the containing block, here
+/// the content box of the parent and not that of the float's host.
+#[test]
+fn a_percentage_offset_beside_a_float_is_that_of_the_parent() {
+    for (parent, offset, left) in [
+        ("width:100px", "left:50%", 50.),
+        ("width:100px;padding-left:20px", "left:50%", 70.),
+        ("margin-right:120px", "left:25%", 20.),
+        ("width:100px;opacity:.5", "left:50%", 50.),
+        ("width:100px", "right:-10%", 10.),
+    ] {
+        let found = beside(&format!(
+            "<div style='{parent}'><div class=r \
+             style='position:relative;{offset};width:10px'></div></div>"
+        ));
+        let lefts: Vec<_> = found.iter().map(|(b, _)| f32::from(b.origin.x)).collect();
+        assert_eq!(lefts, [left], "{parent} {offset}");
+    }
+}

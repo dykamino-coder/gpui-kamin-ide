@@ -8,7 +8,10 @@ pub fn paint_root(child: AnyElement) -> AnyElement {
         .expect("один корень")
 }
 
-pub fn paint_last(child: AnyElement, key: u64) -> AnyElement {
+pub fn paint_last(
+    child: AnyElement,
+    key: impl Into<crate::paint::coordinator::PaintKey>,
+) -> AnyElement {
     crate::paint::coordinator::PaintLast::new(child)
         .key(key)
         .into_any_element()

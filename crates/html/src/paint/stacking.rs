@@ -96,6 +96,28 @@ pub(crate) fn defers(c: &Computed, parent: &Computed, under_tf: bool) -> bool {
         || (c.reset_positioned.z_index.is_some_and(|z| z > 0) && z_index_applies(c, parent))
 }
 
+/// `el` on the positive stack level `z` of the root context: drawn after the
+/// whole document, inside the masks of its place in the tree.
+pub(crate) fn lifted(el: AnyElement, z: i32) -> AnyElement {
+    let cell: crate::paint::effects::mask::element::MaskCell = Default::default();
+    let inner = crate::paint::effects::mask::element::MaskUse {
+        cell: cell.clone(),
+        child: el,
+    };
+    // The box stays in its scroller's space: lifted above the flow in
+    // paint order only, it moves and clips with that scroller
+    // (`gpui::Deferred::in_scroll_node`), and a wheel step replays it.
+    let deferred = gpui::deferred(crate::hooks::IntoHooked::into_hooked(inner))
+        .with_priority(z.max(0) as usize)
+        .in_scroll_node()
+        .into_any_element();
+    let keep = crate::paint::effects::mask::element::MaskKeep {
+        cell,
+        child: deferred,
+    };
+    crate::hooks::IntoHooked::hooked(keep)
+}
+
 /// `z-index`: порядок наложения.
 ///
 /// Deferred priority defines paint order. Every lifted box stays in the space
@@ -154,25 +176,7 @@ pub(crate) fn layered(
         // предка ему передаёт пара обёрток (`paint::effects::mask::element::MaskKeep/MaskUse`).
         // Гейт `z_index_applies` — CSS 2.1 §9.9.1 «Applies to: positioned
         // elements» (плюс элементы flex/grid по css-flexbox-1 §5.4).
-        Some(z) if z > 0 && z_index_applies(c, parent) => {
-            let cell: crate::paint::effects::mask::element::MaskCell = Default::default();
-            let inner = crate::paint::effects::mask::element::MaskUse {
-                cell: cell.clone(),
-                child: el,
-            };
-            // The box stays in its scroller's space: lifted above the flow in
-            // paint order only, it moves and clips with that scroller
-            // (`gpui::Deferred::in_scroll_node`), and a wheel step replays it.
-            let deferred = gpui::deferred(crate::hooks::IntoHooked::into_hooked(inner))
-                .with_priority(z as usize)
-                .in_scroll_node()
-                .into_any_element();
-            let keep = crate::paint::effects::mask::element::MaskKeep {
-                cell,
-                child: deferred,
-            };
-            crate::hooks::IntoHooked::hooked(keep)
-        }
+        Some(z) if z > 0 && z_index_applies(c, parent) => lifted(el, z),
         // Не откладывать ЛЮБОЙ абсолютный элемент ради покраски поверх соседей
         // (CSS 2.1 §9.9, шаг 8): вложенная отложенная отрисовка в GPUI
         // запрещена, а абсолютные элементы вложены сплошь и рядом — общее

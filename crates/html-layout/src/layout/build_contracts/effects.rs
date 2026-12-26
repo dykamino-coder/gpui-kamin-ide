@@ -57,6 +57,9 @@ pub enum Effect<'a> {
     /// context's collector under this key, after the inline content of
     /// step 7.
     PaintLast(crate::paint::coordinator::PaintKey),
+    /// CSS 2.1 Appendix E step 9 in the root context: a positive stack level,
+    /// painted after the whole document.
+    Lifted(i32),
 }
 
 impl<'a> Effect<'a> {

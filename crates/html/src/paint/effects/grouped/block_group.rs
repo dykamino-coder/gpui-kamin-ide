@@ -63,6 +63,9 @@ pub(crate) fn paint_group(
 ) -> AnyElement {
     let vcx = frame.values;
     let boxed = crate::style::cascade::materialize::box_style(inherited, &e.style, vcx);
+    // The descendants of a nested block lie beside its box in the container:
+    // the queue of the stacking context has to hold them too.
+    let container = crate::paint::apply::child_paint_policy(container, &boxed);
     let el = crate::paint::apply::visual_shift(container, &boxed, vcx);
     let el = crate::paint::apply::apply_opacity(el, &BoxStyle::shared(e.style.used()), vcx);
     let el = crate::paint::effects::transform::transformed(

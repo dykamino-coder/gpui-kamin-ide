@@ -198,9 +198,11 @@ fn plan(kids: &[Kid], cb: f32, contain_floats: bool, p: &mut Probe) -> Plan {
 /// content (step 7) above them. An anonymous inline run has no box of its
 /// own, so it is painted entirely in the inline layer. A paint group
 /// (`Kid::group`) is painted atomically with all its descendants on the
-/// level of positioned boxes (step 8; CSS Color 4 §opacity).
+/// level of positioned boxes (step 8; CSS Color 4 §opacity), or before the
+/// blocks with a negative `z-index` (step 3).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layer {
+    Under,
     Block,
     Float,
     Inline,
@@ -211,8 +213,11 @@ fn layer(kid: &Kid) -> Layer {
     match kid.kind {
         Kind::Float { .. } => Layer::Float,
         _ if kid.anon => Layer::Inline,
-        _ if matches!(&kid.group, Some(g) if matches!(g.level, Level::Last(_))) => Layer::Group,
-        _ => Layer::Block,
+        _ => match kid.group.as_ref().map(|g| g.level) {
+            Some(Level::Under(_)) => Layer::Under,
+            Some(Level::Last(_) | Level::Lifted(_)) => Layer::Group,
+            None => Layer::Block,
+        },
     }
 }
 
@@ -220,23 +225,25 @@ fn layer(kid: &Kid) -> Layer {
 /// глубине (коробка `Kind::Nest` раньше своих детей). The descendants of a
 /// paint group belong to the group's own holder, not to the host's layers
 /// (Blink `BoxFragmentPainter::PaintFloatingChildren` skips self-painting
-/// layers).
+/// layers). `cb` is the inline size of the containing block of `kids`; each
+/// child comes with that of its own.
 fn flatten<'a>(
     kids: &'a [Kid],
     slots: &'a [Slot],
+    cb: f32,
     which: Layer,
-    out: &mut Vec<(&'a Kid, &'a Slot)>,
+    out: &mut Vec<(&'a Kid, &'a Slot, f32)>,
 ) {
     for (kid, s) in kids.iter().zip(slots.iter()) {
         let own = layer(kid);
         if own == which {
-            out.push((kid, s));
+            out.push((kid, s, cb));
         }
         if kid.group.is_some() {
             continue;
         }
         if let Some(nest) = kid.nest.as_ref() {
-            flatten(&nest.kids, &s.kids, which, out);
+            flatten(&nest.kids, &s.kids, nest.content(s.i, cb), which, out);
         }
     }
 }

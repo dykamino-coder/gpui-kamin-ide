@@ -11,7 +11,7 @@ use crate::layout::positioned::viewport_anchor::{anchor_of, anchored};
 use crate::paint::{coordinator::PaintKey, stacking::queue_level};
 use crate::style::cascade::materialize::box_style;
 use crate::style::computed::{BoxStyle, Position};
-use gpui::{AnyElement, IntoElement};
+use gpui::AnyElement;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn defer(

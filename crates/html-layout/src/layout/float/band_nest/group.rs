@@ -4,6 +4,7 @@
 
 use crate::dom::{Element, Node};
 use crate::layout::float::band_flow::{Group, Level};
+use crate::paint::coordinator::PaintKey;
 use crate::style::computed::{BoxStyle, Computed, LenCx, Position};
 use crate::style::values::value::Len;
 use crate::values::ValueCx;
@@ -108,14 +109,15 @@ pub(crate) fn group_of(
     }
     // A band kid is no flex or grid item: z-index applies to it only when
     // it is positioned (CSS 2.1 §9.9.1).
-    let negative =
-        style.reset_positioned.z_index.is_some_and(|z| z < 0) && positioned(&style);
-    let level = if !negative {
-        Level::Last(cx.next_paint_key())
-    } else if crate::style::computed::stacking::nested_context(inherited) {
-        Level::First
-    } else {
-        Level::Below
+    let level = match style.reset_positioned.z_index {
+        Some(level) if positioned(&style) => level,
+        _ => 0,
+    };
+    let order = cx.next_paint_key();
+    let level = match level {
+        ..0 => Level::Under(PaintKey { level, order }),
+        1.. if !cx.deferred.depth.inside() => Level::Lifted(level),
+        _ => Level::Last(PaintKey { level, order }),
     };
     let (c, inherited, values, build) = (
         c.clone(),
@@ -147,6 +149,14 @@ pub(crate) fn group_of(
         }),
         level,
     })
+}
+
+/// Inside the group of `c` its descendants keep to the stacking context it
+/// makes, as those of a block in the flow (`paint_element`).
+pub(crate) fn enter_group(c: &Element, group: &Group, cx: &mut crate::layout::cx::LayoutCx) {
+    let lifted = matches!(group.level, Level::Lifted(_));
+    let stacking = crate::style::computed::stacking::stacking_context(&c.style.used());
+    cx.deferred.depth = cx.deferred.depth.enter(lifted, stacking);
 }
 
 /// The box shell of paint group `c`: its group effects move to the container

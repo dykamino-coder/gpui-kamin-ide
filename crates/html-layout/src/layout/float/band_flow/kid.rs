@@ -5,6 +5,7 @@
 
 use crate::layout::float::band_flow::{Build, Edge};
 use crate::layout::float::shapes::FloatShape;
+use crate::paint::coordinator::PaintKey;
 
 /// `shape-outside` of a float as a function of its border-box size, its
 /// margins (top, right, bottom, left) and the containing block width
@@ -66,6 +67,15 @@ pub(crate) struct Nest {
     pub width: Option<Edge>,
 }
 
+impl Nest {
+    /// Inline size of the content box, the containing block of `kids`, in a
+    /// border box `border` wide inside a containing block `cb` wide.
+    pub(super) fn content(&self, border: f32, cb: f32) -> f32 {
+        let [_, right, _, left] = self.inset.map(|edge| edge.at(cb));
+        (border - left - right).max(0.0)
+    }
+}
+
 /// Applies a paint group's effects (opacity, transform, filter, mask, clip)
 /// to the container holding its border box and all its descendants; the
 /// second value is the inline size of the containing block.
@@ -84,13 +94,13 @@ pub struct Group {
 /// Where a paint group is painted in its stacking context (CSS 2.1 Appendix E).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Level {
-    /// Step 3 of the root context: a negative `z-index`, under the flow.
-    Below,
-    /// A negative `z-index` inside another stacking context: with the blocks
-    /// of the host, over the background of that context.
-    First,
-    /// Step 8: among the positioned boxes, in the order of the keys.
-    Last(u64),
+    /// Step 3: a negative `z-index`, before the blocks of the host and over
+    /// the background of its context.
+    Under(PaintKey),
+    /// Steps 8 and 9: among the positioned boxes, in the order of the keys.
+    Last(PaintKey),
+    /// Step 9 in the root context: a positive `z-index`, over the document.
+    Lifted(i32),
 }
 
 #[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]

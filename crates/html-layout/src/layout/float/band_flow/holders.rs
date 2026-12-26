@@ -24,22 +24,45 @@ pub(super) struct Placing<'a> {
     pub(super) cull: Option<&'a super::cull::Cull>,
 }
 
-/// Holders for `kids` in paint order: block-level boxes (step 4), floats
-/// (step 5), inline content (step 7), then paint groups (step 8), each at
-/// its physical place relative to `origin`.
+/// Holders for `kids` in paint order: negative stack levels (step 3),
+/// block-level boxes (step 4), floats (step 5), inline content (step 7), then
+/// the other paint groups (steps 8 and 9), each at its physical place relative
+/// to `origin`.
 #[test_pub]
 pub(crate) fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, f32)) -> Vec<AnyElement> {
-    let mut flat: Vec<(&Kid, &Slot)> = Vec::new();
+    inside(kids, slots, at.cb, at, origin)
+}
+
+/// `holders` of `kids` whose containing block is `cb` wide.
+fn inside(
+    kids: &[Kid],
+    slots: &[Slot],
+    cb: f32,
+    at: &Placing,
+    origin: (f32, f32),
+) -> Vec<AnyElement> {
+    let mut flat: Vec<(&Kid, &Slot, f32)> = Vec::new();
+    flatten(kids, slots, cb, Layer::Under, &mut flat);
+    flat.sort_by_key(|(kid, ..)| match kid.group.as_ref().map(|g| g.level) {
+        Some(Level::Under(key)) => key,
+        _ => Default::default(),
+    });
     for which in [Layer::Block, Layer::Float, Layer::Inline, Layer::Group] {
-        flatten(kids, slots, which, &mut flat);
+        flatten(kids, slots, cb, which, &mut flat);
     }
     flat.into_iter()
-        .filter(|(kid, _)| !matches!(kid.kind, Kind::Strut(_)))
-        .filter_map(|(kid, s)| holder(kid, s, at, origin))
+        .filter(|(kid, ..)| !matches!(kid.kind, Kind::Strut(_)))
+        .filter_map(|(kid, s, cb)| holder(kid, s, cb, at, origin))
         .collect()
 }
 
-fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyElement> {
+fn holder(
+    kid: &Kid,
+    s: &Slot,
+    cb: f32,
+    at: &Placing,
+    origin: (f32, f32),
+) -> Option<AnyElement> {
     // Логическое место → физическое (Blink
     // `writing_mode_converter.cc:80-110`): line-left is the bottom
     // edge in sideways-lr, so subtract the measured inline extent.
@@ -69,7 +92,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         frame(
             kid.kind,
             s.avail,
-            (kid.build)(at.cb, s.avail, s.shapes.clone(), s.h, None),
+            (kid.build)(cb, s.avail, s.shapes.clone(), s.h, None),
             Rc::new(Cell::new(None)),
             at.vert.is_some(),
             at.paint,
@@ -87,9 +110,11 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
                 .h(px(h))
                 .child(div().absolute().left(px(0.0)).top(px(0.0)).child(el));
             if let Some(nest) = &kid.nest {
-                container = container.children(holders(&nest.kids, &s.kids, at, (left, top)));
+                let content = nest.content(s.i, cb);
+                container =
+                    container.children(inside(&nest.kids, &s.kids, content, at, (left, top)));
             }
-            (group.wrap)(container, at.cb)
+            (group.wrap)(container, cb)
         }
         None => el,
     };
@@ -101,15 +126,12 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         .into_any_element();
     // A paint group is painted on the level of positioned boxes, after the
     // inline foreground of its stacking context (CSS Color 4 §opacity,
-    // CSS Transforms 1 §transform-rendering), or under it with a negative
-    // `z-index` (CSS 2.1 Appendix E step 3).
+    // CSS Transforms 1 §transform-rendering), or before its blocks with a
+    // negative `z-index` (CSS 2.1 Appendix E step 3).
     Some(match group.map(|g| g.level) {
-        Some(Level::Below) if kid.nest.is_some() => at.build.effects(held, Effect::Underlay),
         Some(Level::Last(key)) => crate::hooks::paint_last(held, key),
-        // The bottom layer lies right over the first fill of the frame, so a
-        // page background painted after it would cover the block. With the
-        // blocks of the host it is over that background and under the floats.
-        Some(Level::Below | Level::First) | None => held,
+        Some(Level::Lifted(level)) => at.build.effects(held, Effect::Lifted(level)),
+        Some(Level::Under(_)) | None => held,
     })
 }
 

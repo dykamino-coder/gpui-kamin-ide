@@ -14,7 +14,7 @@ use crate::layout::block::struts::margin_px;
 use crate::paint::coordinator::PaintKey;
 use crate::paint::stacking::{layered, paint_last, queue_level};
 use crate::render::blocks::flow::BelowRun;
-use gpui::{AnyElement, IntoElement};
+use gpui::AnyElement;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn place_element(
