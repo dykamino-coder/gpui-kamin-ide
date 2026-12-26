@@ -13,7 +13,6 @@ import type {
   RegistryView,
   RegistryViewContainer,
 } from "../api/types.js"
-import { evaluateWhen } from "./when-clause.js"
 
 type CommandHandler = (...args: unknown[]) => unknown
 
@@ -39,8 +38,7 @@ export class Registry {
   private readonly languages = new Map<string, RegistryLanguage>()
   // Contributed TextMate grammars (`contributes.grammars`) keyed by scopeName.
   private readonly grammars = new Map<string, RegistryGrammar>()
-  // B4 contributions — stored raw (with `when` strings); the renderer
-  // resolves them against the context via the shared when-clause engine.
+  // The shell evaluates conditions against the context in each snapshot.
   private readonly menus = new Map<string, RegistryMenuItem[]>()
   private readonly keybindings: RegistryKeybinding[] = []
   private readonly submenus = new Map<string, RegistrySubmenu>()
@@ -203,12 +201,6 @@ export class Registry {
   setContext(key: string, value: unknown): void {
     this.contextKeys[key] = value
     this.notify()
-  }
-
-  /** Evaluate a `when` clause against the current context keys (B4). Empty
-   *  clause → true; malformed → false. Used by menu/keybinding wiring. */
-  evaluateWhen(expr: string | undefined): boolean {
-    return evaluateWhen(expr, this.contextKeys)
   }
 
   onUpdate(fn: () => void): Disposable {
