@@ -654,7 +654,7 @@
  },
  "client": {
   "packed": 192512,
-  "jsGzip": 86016,
+  "jsGzip": 87040,
   "modules": {
    "dist/chat-view.js": 77621,
    "dist/chunk-3HDBNTCH.js": 1641,
@@ -668,7 +668,7 @@
    "dist/http.js": 17582,
    "dist/index.js": 59939,
    "dist/protocol.js": 8044,
-   "dist/transcript.js": 24088,
+   "dist/transcript.js": 24342,
    "node_modules/@kamin/bridge-elicitation/dist/index.js": 3716,
    "node_modules/@kamin/bridge-submissions/dist/index.js": 23456
   }

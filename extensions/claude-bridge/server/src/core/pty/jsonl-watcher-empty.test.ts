@@ -100,7 +100,10 @@ describe('JsonlWatcher — empty transcript', () => {
     const dir = mkdtempSync(join(tmpdir(), 'jsonl-watcher-'))
     dirs.push(dir)
     const file = join(dir, 'chat.jsonl')
-    writeFileSync(file, JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hello' } }) + '\n')
+    writeFileSync(
+      file,
+      JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'hello' } }) + '\n',
+    )
     const seen: string[] = []
     const w = new JsonlWatcher(
       Date.now(),
