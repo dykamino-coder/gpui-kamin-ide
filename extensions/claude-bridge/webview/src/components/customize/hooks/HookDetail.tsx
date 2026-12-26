@@ -1,5 +1,4 @@
-// Right-column hook detail card extracted from ActiveHooks.tsx
-// (Sprint 5 / Stage E1).
+// The chosen hook of the Active tab, in the right column.
 
 import type { JSX } from 'preact'
 import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'

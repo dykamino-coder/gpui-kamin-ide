@@ -1,5 +1,4 @@
-// IPC handlers: marketplace plugin browsing (top-level + nested).
-// Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
+// What a marketplace offers, and the plugins inside a plugin that is one itself.
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import path from 'path'

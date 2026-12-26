@@ -1,5 +1,4 @@
-// IPC handlers: plugin userConfig schema + values (read/write).
-// Extracted from `electron/main/ipc/plugins.ts` (Sprint 2 / Stage C, C2).
+// The options of a plugin: what it asks for (userConfig) and what is saved.
 
 import { ipcMain, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import { readJsonObject } from '../../json-settings'

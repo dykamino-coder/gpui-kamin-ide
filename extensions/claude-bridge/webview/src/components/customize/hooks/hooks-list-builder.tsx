@@ -1,5 +1,4 @@
-// Group/sort/filter helpers for the ActiveHooks list column.
-// Extracted from ActiveHooks.tsx (Sprint 5 / Stage E1).
+// Groups, sorts and filters the list of the Active tab.
 
 import type { JSX } from 'preact'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
