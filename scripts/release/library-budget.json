@@ -1,6 +1,6 @@
 {
  "workspace-host": {
-  "packed": 478208,
+  "packed": 479232,
   "jsGzip": 473088,
   "modules": {
    "packages/client/composer/attachment-formats.ts": 1019,
@@ -272,7 +272,7 @@
    "packages/host/main/ipc/session-export.ts": 2557,
    "packages/host/main/ipc/session-history.ts": 1953,
    "packages/host/main/ipc/session-input.ts": 1946,
-   "packages/host/main/ipc/sessions.ts": 4533,
+   "packages/host/main/ipc/sessions.ts": 4695,
    "packages/host/main/ipc/skill-files.ts": 3067,
    "packages/host/main/ipc/skills-agents.ts": 2085,
    "packages/host/main/ipc/sources.ts": 888,
@@ -464,8 +464,8 @@
    "packages/host/main/plugins/plugin-files.ts": 2815,
    "packages/host/main/plugins/plugin-id.ts": 499,
    "packages/host/main/plugins/plugin-state.ts": 253,
-   "packages/host/main/plugins/publish.ts": 2168,
-   "packages/host/main/plugins/registry.ts": 5522,
+   "packages/host/main/plugins/publish.ts": 2178,
+   "packages/host/main/plugins/registry.ts": 5942,
    "packages/host/main/plugins/scan.ts": 1223,
    "packages/host/main/plugins/source.ts": 8290,
    "packages/host/main/plugins/sub-clone.ts": 2658,
