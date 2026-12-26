@@ -20,6 +20,7 @@ export abstract class AntigravityProjectionLog {
    *  digest of its line and the chat's last entry before it (its parent; null:
    *  the root), where a /rewind to that step continues from. */
   protected ledger: StepLedger
+  protected previous: StepLedger | null = null
 
   constructor(
     readonly input: string,
@@ -28,17 +29,24 @@ export abstract class AntigravityProjectionLog {
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
     const steps = `${output}.steps`
-    // A rewritten file moved the ledger aside and the process stopped before
-    // the new one was written: the old one still matches the saved cursor.
-    if (fs.existsSync(`${steps}.prev`)) {
-      if (fs.existsSync(steps)) fs.rmSync(`${steps}.prev`, { force: true })
-      else fs.renameSync(`${steps}.prev`, steps)
-    }
     fs.rmSync(`${steps}.next`, { force: true })
     this.ledger = StepLedger.fresh(steps)
     try {
       const saved: unknown = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
       this.cursor = checkedCursor(saved)
+      const prior = steps + '.prev'
+      if (this.cursor.rewindUntil !== undefined && !this.sourceChanged()) {
+        if (!fs.existsSync(prior)) throw new Error('Missing step ledger for pending rewind')
+        this.previous = StepLedger.load(prior)
+        // Replay the shared prefix if the cursor was saved before the first new ledger.
+        if (!fs.existsSync(steps)) {
+          this.cursor.input = 0
+          this.cursor.seal = undefined
+        }
+      } else if (fs.existsSync(prior)) {
+        if (fs.existsSync(steps)) fs.rmSync(prior)
+        else fs.renameSync(prior, steps)
+      }
       // A source migration can have replaced the projection before its new
       // checkpoint was saved. Repeating it must precede the old size check.
       if (!this.sourceChanged()) {
