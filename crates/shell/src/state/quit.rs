@@ -15,7 +15,11 @@ fn params(id: &str, layout: Value) -> Vec<Value> {
     vec![json!(id), json!({"layout":layout})]
 }
 
-async fn reply(request: PendingRequest, deadline: Instant) -> Option<Value> {
+async fn reply(
+    request: PendingRequest,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> Option<Value> {
     loop {
         if let Some(result) = request.poll() {
             return result.ok();
@@ -23,14 +27,36 @@ async fn reply(request: PendingRequest, deadline: Instant) -> Option<Value> {
         if Instant::now() >= deadline {
             return None;
         }
-        smol::Timer::after(Duration::from_millis(5)).await;
+        pause(Duration::from_millis(5)).await;
     }
 }
 
-async fn save(client: &WsClient, active: Option<&str>, layout: Value, deadline: Instant) -> bool {
+/// The answer of the editor journal, or `false` at the deadline.
+async fn written(
+    journal: smol::channel::Receiver<bool>,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> bool {
+    loop {
+        match journal.try_recv() {
+            Ok(saved) => return saved,
+            Err(smol::channel::TryRecvError::Closed) => return false,
+            Err(_) if Instant::now() >= deadline => return false,
+            Err(_) => pause(Duration::from_millis(5)).await,
+        }
+    }
+}
+
+async fn save(
+    client: &WsClient,
+    active: Option<&str>,
+    layout: Value,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> bool {
     if let Some(id) = active {
         let request = client.request_pending(SET_STATE, params(id, layout));
-        let snapshot = reply(request, deadline).await;
+        let snapshot = reply(request, deadline, pause).await;
         // patchSession молча пропускает удалённую сессию.
         if !snapshot
             .as_ref()
@@ -43,12 +69,12 @@ async fn save(client: &WsClient, active: Option<&str>, layout: Value, deadline: 
     // flushAllSync охватывает и настройки вне активной сессии.
     for attempt in 0..2 {
         if attempt > 0 {
-            smol::Timer::after(Duration::from_millis(50)).await;
+            pause(Duration::from_millis(50)).await;
         }
         if Instant::now() >= deadline {
             break;
         }
-        match reply(client.request_pending(FLUSH, vec![]), deadline).await {
+        match reply(client.request_pending(FLUSH, vec![]), deadline, pause).await {
             Some(Value::Bool(true)) => return true,
             Some(Value::Bool(false)) => continue,
             _ => break,
@@ -160,21 +186,20 @@ impl RootView {
         cx.spawn(async move |this, cx| {
             let generation = link.as_ref().map(|(generation, _)| *generation);
             let deadline = Instant::now() + SAVE_TIMEOUT;
+            // Every wait below is on this executor. A timer or a channel of another thread
+            // wakes the task there, and the test scheduler then aborts the process.
+            let executor = cx.background_executor().clone();
+            let pause = async |time| executor.timer(time).await;
             let saved = match link {
                 Some((_, client)) => {
-                    save(&client, active.as_deref(), json!(layout), deadline).await
+                    save(&client, active.as_deref(), json!(layout), deadline, &pause).await
                 }
                 None => this
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
-            let local = crate::layout_store::flush_before(deadline).await
-                && smol::future::or(async { journal.recv().await.unwrap_or(false) }, async {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    cx.background_executor().timer(left).await;
-                    false
-                })
-                .await;
+            let local = crate::layout_store::flush_before(deadline, &pause).await
+                && written(journal, deadline, &pause).await;
             let _ = this.update(cx, |this, cx| {
                 let handoff = this.saving_for_quit.take().unwrap_or_default();
                 let current = host_link::current_link().map(|(generation, _)| generation);
