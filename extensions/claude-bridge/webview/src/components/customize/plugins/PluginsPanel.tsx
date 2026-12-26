@@ -10,6 +10,7 @@ import { MarketplaceCloneForm } from './MarketplaceCloneForm'
 import { PluginFeedback } from './PluginFeedback'
 import { PluginsGrid } from './PluginsGrid'
 import { PluginCard } from './PluginCard'
+import { OfficialCatalog } from './OfficialCatalog'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
@@ -186,23 +187,18 @@ export function PluginsPanel(): JSX.Element {
     await loadMarketplaces(tab, true) // force: bypass cache for a full reload
   }
 
-  async function handleCloneDone(name: string): Promise<void> {
+  /** Opens the tab that lists this marketplace: a new one can belong to the other. */
+  async function openMarketplace(name: string): Promise<void> {
     setShowCloneForm(false)
-    currentMarketplace.current = name
-    setSelectedMarketplace(name)
-    await loadMarketplaces(tab)
-  }
-
-  async function handleOpenAsMarketplace(mktName: string): Promise<void> {
     try {
-      const all = await ownErrors(bridge).listMarketplaces()
-      const target = all.find((m) => m.name === mktName)
+      const target = (await ownErrors(bridge).listMarketplaces()).find((m) => m.name === name)
       if (!target) throw new Error('This marketplace is no longer added.')
       const nextTab: Tab = target.isAnthropicOfficial ? 'anthropic' : 'personal'
-      setSelectedMarketplace(mktName)
-      if (nextTab !== tab) setTab(nextTab)
-      else await handleMarketplaceSelect(mktName)
-    } catch (error) { showToast({ type: 'error', title: `${mktName} was not opened`, message: errorText(error) }) }
+      if (nextTab !== tab) handleTabChange(nextTab)
+      currentMarketplace.current = name
+      setSelectedMarketplace(name)
+      if (nextTab === tab) await loadMarketplaces(tab)
+    } catch (error) { showToast({ type: 'error', title: `${name} was not opened`, message: errorText(error) }) }
   }
 
   async function handleLocalPlugin(): Promise<void> {
@@ -267,7 +263,7 @@ export function PluginsPanel(): JSX.Element {
               counts={p.counts}
               dependencies={p.dependencies}
               onRefresh={loadInstalled}
-              onOpenAsMarketplace={handleOpenAsMarketplace}
+              onOpenAsMarketplace={openMarketplace}
             />
           ))}
         </>
@@ -277,7 +273,8 @@ export function PluginsPanel(): JSX.Element {
     content = <PanelError message={loadError} onRetry={() => void handleRefresh()} />
   } else {
     const filtered = plugins.filter((p) => pluginMatchesSearch(p, search))
-    if (filtered.length === 0) {
+    if (tab === 'anthropic' && marketplaces.length === 0) content = <OfficialCatalog onAdded={openMarketplace} />
+    else if (filtered.length === 0) {
       content = <div class={styles.placeholder}>
         {search ? 'No plugins match your search.' : 'No plugins found.'}
         {!search && isBrowserHost() && <>
@@ -341,7 +338,7 @@ export function PluginsPanel(): JSX.Element {
 
         {showCloneForm && (
           <MarketplaceCloneForm
-            onDone={handleCloneDone}
+            onDone={openMarketplace}
             onCancel={() => setShowCloneForm(false)}
           />
         )}
