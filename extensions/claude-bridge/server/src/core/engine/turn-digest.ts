@@ -6,6 +6,7 @@ import {
   updateTrackedAgent,
   type AgentIdentity,
 } from '../conversation/switch-record'
+import { compactionSummary, HiddenCompactions, type CompactionPlace } from '../conversation/compaction-notice'
 import { appendPiece, bytes, requestLine, retainTail, turnBytes, type KeptTurn } from './handoff-turn'
 import { entryPieces } from './transcript-pieces'
 
@@ -30,6 +31,10 @@ export interface DigestState {
   requests: Array<{ index: number; line: string }>
   requestBytes: number
   switches?: Array<{ index: number; line: string; uuid?: string | null }>
+  /** The last compaction's note with its summary. */
+  compaction?: { index: number; text: string } | null
+  /** Compactions after it that left no summary. */
+  hidden?: CompactionPlace[]
   tracked?: AgentIdentity | null
   hasMessageFile?: boolean
   toolNames: Array<[string, string]>
@@ -54,6 +59,8 @@ export class TurnDigest {
   private requestBytes = 0
   /** Compact summary lines of every engine/model switch, kept across budget trims. */
   switches: Array<{ index: number; line: string; uuid?: string | null }> = []
+  compaction: { index: number; text: string } | null = null
+  hidden = new HiddenCompactions()
   private tracked: AgentIdentity | null = null
   // Older checkpoints cannot rule out file-backed messages.
   hasMessageFile: boolean | undefined = false
@@ -75,6 +82,8 @@ export class TurnDigest {
       requests: this.requests.slice(),
       requestBytes: this.requestBytes,
       switches: this.switches.slice(),
+      compaction: this.compaction,
+      hidden: this.hidden.snapshot(),
       hasMessageFile: this.hasMessageFile,
       tracked: this.tracked ? { ...this.tracked } : null,
       toolNames: [...this.toolNames],
@@ -94,6 +103,8 @@ export class TurnDigest {
     d.requests = s.requests.slice()
     d.requestBytes = s.requestBytes
     d.switches = (s.switches ?? []).slice()
+    d.compaction = s.compaction ?? null
+    d.hidden = new HiddenCompactions(s.hidden)
     d.hasMessageFile = s.hasMessageFile
     d.tracked = s.tracked ? { ...s.tracked } : null
     d.toolNames = new Map(s.toolNames)
@@ -143,6 +154,7 @@ export class TurnDigest {
       if (isSwitch) {
         this.switches.push({ index, line: `- ${formatSwitchCompact(e, this.tracked)}`, uuid })
       }
+      if (compactionSummary(e)) this.compaction = { index, text: t }
       const next: KeptTurn = {
         role: piece.role,
         text: t,
@@ -160,6 +172,7 @@ export class TurnDigest {
       if (piece.role === 'user') this.users++
       this.trim()
     }
+    this.hidden.read(e, this.tracked, Math.max(0, this.total - 1)) // It belongs to the turn it came in.
     this.tracked = updateTrackedAgent(this.tracked, e)
   }
 

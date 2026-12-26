@@ -31,15 +31,15 @@ export function buildHookCommandRelay(
   const target = options.baseUrlEnv
     ? `String(process.env[${JSON.stringify(options.baseUrlEnv)}]||"")+${JSON.stringify(url)}`
     : JSON.stringify(url)
-  // Отдельный процесс на каждый вызов: пул соединений здесь не нужен.
-  // У fetch есть скрытый 300-секундный headersTimeout, тогда как dispatcher
-  // и CLI разрешают хуку работать 600 секунд. Сроком управляет исполнитель.
+  // A process of its own for each call: no connection pool is needed here.
+  // fetch has a hidden headersTimeout of 300 seconds, while the dispatcher and
+  // the CLI give a hook 600 seconds. The one that runs the hook limits the time.
   return [
     'const emittedAt=Date.now();',
     `const context=${JSON.stringify(labels)};`,
     `const fail=m=>{process.stderr.write(m);${failure.stdout ? `process.stdout.write(${JSON.stringify(failure.stdout)});` : ''}process.exitCode=${Number(failure.exitCode) | 0}};`,
-    // Сообщения исключений и HTTP body могут содержать URL, заголовки и
-    // credential. Выводим только контекст и структурированные коды причин.
+    // Exception messages and HTTP bodies can hold a URL, headers and a
+    // credential. Only the context and structured reason codes are printed.
     'const diagnostic=e=>{const fields=[];const seen=new Set();',
     'const visit=(v,depth)=>{if(!v||typeof v!=="object"||seen.has(v)||depth>4)return;seen.add(v);',
     'for(const key of ["code","errno"]){const value=v[key];',

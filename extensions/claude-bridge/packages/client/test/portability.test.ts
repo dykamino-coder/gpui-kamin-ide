@@ -44,8 +44,10 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // Unminified, comments kept: the session, its replies and waits (API 4), the
   // submission contract it checks every sent and received submission frame with
   // (about 8 kB of it), and the message assembler with the transcript order rules
-  // it joins a several-record answer by (about 10 kB, API 7).
-  expect(entry.text.length).toBeLessThan(115_000)
+  // it joins a several-record answer by (about 10 kB, API 7), and the rule that
+  // stops starting an engine that ends at its start (about 2 kB). The rule that tells
+  // Claude's notes from its reasoning is about 1 kB.
+  expect(entry.text.length).toBeLessThan(118_500)
 }, 30_000)
 
 it('type-checks with neither Node nor DOM types', () => {

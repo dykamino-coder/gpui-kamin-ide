@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { runForegroundCommand } from '@kamin/bridge-host/main/mcp/tools/shell-foreground'
-import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
+import { REGISTER_CHILD, treeEnv } from '../../../../../packages/test-support/tree-kill'
 
 // A tree kill is slow on Windows: `taskkill /T` took 2.1-2.5 s for a Git Bash
 // command on the development machine, longer than the settlement ceiling. The
@@ -10,7 +10,7 @@ import { REGISTER_CHILD, treeEnv } from './tree-kill.test-double'
 // see, without depending on how fast this host's WMI is.
 vi.mock('node:child_process', async (load) => {
   const real = await load<typeof import('node:child_process')>()
-  const { withTreeKillDouble } = await import('./tree-kill.test-double')
+  const { withTreeKillDouble } = await import('../../../../../packages/test-support/tree-kill')
   const spawn = withTreeKillDouble(real, 2000)
   return { ...real, default: { ...real, spawn }, spawn }
 })

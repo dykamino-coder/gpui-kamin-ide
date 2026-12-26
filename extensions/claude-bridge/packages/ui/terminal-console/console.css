@@ -1,4 +1,4 @@
-/* Подложка и отступы совпадают с темой; viewport xterm по умолчанию чёрный. */
+/* The backdrop and the margins follow the theme; the viewport of xterm is black by default. */
 .bridge-console {
   background: var(--term-bg, var(--bg-terminal, #0a0c0f));
 }

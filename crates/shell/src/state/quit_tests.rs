@@ -5,14 +5,15 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use tungstenite::Message;
 
+/// For a host that answers: a busy machine must not decide the result.
+const PATIENCE: Duration = Duration::from_secs(30);
+
 fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Duration) -> bool {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(3)))
-            .unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
         let mut socket = tungstenite::accept(stream).unwrap();
         for (expected, value) in responses {
             let text = socket.read().unwrap().into_text().unwrap();
@@ -68,13 +69,13 @@ fn layout_precedes_flush_and_transient_failure_is_retried() {
             (FLUSH, json!(false)),
             (FLUSH, json!(true))
         ],
-        SAVE_TIMEOUT
+        PATIENCE
     ));
 }
 
 #[test]
 fn flush_even_without_a_session() {
-    assert!(run(None, vec![(FLUSH, json!(true))], SAVE_TIMEOUT));
+    assert!(run(None, vec![(FLUSH, json!(true))], PATIENCE));
 }
 
 #[test]
@@ -82,13 +83,13 @@ fn missing_session_or_missing_ack_cannot_confirm_save() {
     assert!(!run(
         Some("a"),
         vec![(SET_STATE, json!({"sessions":[]}))],
-        SAVE_TIMEOUT
+        PATIENCE
     ));
-    assert!(!run(None, vec![(FLUSH, Value::Null)], SAVE_TIMEOUT));
+    assert!(!run(None, vec![(FLUSH, Value::Null)], PATIENCE));
     assert!(!run(
         None,
         vec![(FLUSH, json!(false)), (FLUSH, json!(false))],
-        SAVE_TIMEOUT
+        PATIENCE
     ));
     assert_eq!(save_warning().default_button(), "modal-cancel");
 }
@@ -96,12 +97,8 @@ fn missing_session_or_missing_ack_cannot_confirm_save() {
 #[test]
 fn silent_host_does_not_hold_exit_indefinitely() {
     let start = Instant::now();
-    assert!(!run(
-        None,
-        vec![(FLUSH, json!("silent"))],
-        Duration::from_millis(250)
-    ));
-    assert!(start.elapsed() < SAVE_TIMEOUT);
+    assert!(!run(None, vec![(FLUSH, json!("silent"))], SAVE_TIMEOUT));
+    assert!(start.elapsed() < PATIENCE);
 }
 
 #[test]

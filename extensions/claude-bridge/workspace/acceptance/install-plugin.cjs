@@ -5,7 +5,7 @@ const path = require('node:path')
 const home = require('node:os').homedir()
 const { name, script, manifest } = JSON.parse(fs.readFileSync(0, 'utf8'))
 if (!['acceptance-lsp', 'acceptance-monitor'].includes(name)) throw new Error('Unexpected fixture')
-const config = path.join(home, '.claude')
+const config = path.join(home, '.kbridge')
 const plugins = path.join(config, 'plugins')
 const installPath = path.join(plugins, 'cache', name)
 const key = name + '@local'

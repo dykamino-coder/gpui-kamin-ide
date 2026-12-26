@@ -5,8 +5,9 @@ import type { AgentEngine } from './engine-types.js'
 export interface SessionRestarted {
   /** Absent when nothing restarted (a refused engine switch). */
   sessionId?: string
-  effort?: string
-  model?: string
+  /** null: the engine runs without one. */
+  effort?: string | null | undefined
+  model?: string | null | undefined
   inPlace?: boolean
   engine?: AgentEngine
   engineSwitch?: import('./engine-switch-timing.js').EngineSwitchTiming
@@ -48,8 +49,8 @@ export interface SessionApi {
   changePermissionMode(tabId: string, mode: string, sessionId?: string, workspaceOnly?: boolean): void
   // ─── Effort ────────────────────────────────────────
   changeEffort(tabId: string, effort: string): void
-  /** `inPlace` — горячая смена модели: PTY не перезапускался, консоль
-   *  чистить нечего. Отсутствие признака означает настоящий перезапуск. */
+  /** `inPlace`: the model changed in the running PTY, so the console is not
+   *  cleared. Without it the PTY was really restarted. */
   onSessionRestarted(callback: (tabId: string, data: SessionRestarted) => void): () => void
   /** A running engine switch reached a step (session:engine-switch-progress). */
   onEngineSwitchProgress?(callback: (tabId: string, data: EngineSwitchProgress) => void): () => void

@@ -8,6 +8,7 @@ import { submissions } from '../../signals/submissions'
 import { OpenTerminalButton } from '../ui/OpenTerminalButton'
 import { Button } from '../ui/Button'
 import { hasPromptAttachment, promptDisplayText } from '@kamin/bridge-submissions'
+import { errorText, ownErrors } from '../../lib/own-errors'
 
 /** The queued message as a person reads it: the shared projection every place
  *  outside the feed uses, so an attachment shows its name, never its path. */
@@ -64,9 +65,9 @@ export function QueueWidget(): JSX.Element | null {
     const list = localQueue.value.get(tabId)
     if (!list) return
     if (list.find(item => item.id === id)?.hostOwned) {
-      // Host обновляет receipt всех страниц, без interrupt и повторной отправки CLI.
-      void bridge.dismissQueued(tabId, [id]).catch(() => {
-        showToast({ type: 'error', title: 'Queue removal failed', message: 'Reconnect and try again.' })
+      // The host updates the receipt on every page, without an interrupt or a second send to the CLI.
+      void ownErrors(bridge).dismissQueued(tabId, [id]).catch((error) => {
+        showToast({ type: 'error', title: 'Queue removal failed', message: errorText(error) })
       })
     } else removeLocalQueueItem(tabId, id)
   }

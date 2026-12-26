@@ -2,7 +2,7 @@
 // JsonRpcConnection on one side, a scriptable peer on the other.
 import { PassThrough } from 'node:stream'
 import type { CodexExit } from '../app-server'
-import type { CodexProcess } from '../codex-host'
+import type { CodexProcess } from '../codex-host-contracts'
 import { JsonRpcConnection } from '../jsonrpc'
 
 type Handler = (params: any) => unknown

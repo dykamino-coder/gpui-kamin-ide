@@ -64,6 +64,11 @@ export async function handleSessionSwitchEngine(
       refuse(refusal)
       return
     }
+    // The chat ended or moved during that check, when there was no start for its end to stop.
+    if (ctx.authenticatedSessionId !== oldSessionId) {
+      refuse(SWITCH_SUPERSEDED)
+      return
+    }
     operation = ctx.beginStartup('engine_switch')
     // Keep the source authenticated while preparation uses its MCP
     // executor. Transfer ownership only after the target has committed.

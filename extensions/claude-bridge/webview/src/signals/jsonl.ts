@@ -1,10 +1,10 @@
 // The transcript of every open chat: the entry point for the rest of the page.
-import { dropRenderModelCache } from '../components/jsonl-viewer/derived-cache'
+import { dropRenderModelCache } from './render-models'
 import { closeArchive, openArchive } from './archived-view'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { appendJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
 import { clearTaskProjection } from './jsonl-project'
-import { dropRows, jsonlEntriesByTab } from './jsonl-store'
+import { dropRows, forgetShownRows } from './jsonl-store'
 import { dropGrownStubs, forgetStreaming, showStream } from './jsonl-streaming'
 import { forgetStructure } from './jsonl-structure'
 import { forgetWindow, oweRefill, startGeneration } from './jsonl-window'
@@ -14,22 +14,17 @@ import { forgetResting } from './resting-tail'
 import { forgetStubs } from './stub-sweep'
 import { completedReplays } from './tab-load'
 import { clearThinkingExpanded } from './thinking-display'
-import type { JsonlEntryData } from '../types/jsonl'
 
 export { archivedRange, archivedViewTs } from './archived-view'
 export { collectSessionDiag } from './jsonl-diagnostics'
 export { appendJsonlEntries, prependJsonlEntries, replaceWindowWithSegment } from './jsonl-ingest'
-export { jsonlEntriesByTab, jsonlSeenUuidsByTab } from './jsonl-store'
+export { getJsonlEntries, jsonlEntriesByTab, jsonlSeenUuidsByTab } from './jsonl-store'
 export { abortStreamingForTab, applyStreamingDelta, applyStreamingEntry } from './jsonl-streaming'
 export { getJsonlStructureVersion } from './jsonl-structure'
 export {
   clearRefillDebt, getJsonlGeneration, SCROLL_UP_MAX, STORE_SLACK, STORE_WINDOW, tabNeedsRefill, tabOwesHistory,
   trimTabToWindow,
 } from './jsonl-window'
-
-export function getJsonlEntries(tabId: string): JsonlEntryData[] {
-  return jsonlEntriesByTab.value.get(tabId) ?? []
-}
 
 /** Shows the chat from `ts` to `toTs`; null comes back to the current
  *  conversation, with everything it got meanwhile. */
@@ -39,15 +34,17 @@ export function setArchivedView(tabId: string, ts: string | null, toTs = ''): vo
   if (!held) return
   replaceWindowWithSegment(tabId, held.window)
   appendJsonlEntries(tabId, held.arrivedRows())
-  for (const [id, entry] of held.streams) showStream(tabId, entry, id)
+  for (const entry of held.streams.values()) showStream(tabId, entry)
 }
 
-/** Wipes a tab's transcript for a new one; the tab then owes a refill. */
-export function clearJsonlEntries(tabId: string): void {
+/** Wipes a tab's transcript for a new one; the tab then owes a refill. `anew`:
+ *  the conversation starts from nothing, so no history of it is waited for. */
+export function clearJsonlEntries(tabId: string, anew = false): void {
   clearMessageText(tabId)
   transcriptDrops.clear(tabId)
   clearTaskProjection(tabId)
-  completedReplays.delete(tabId)
+  if (anew) completedReplays.add(tabId)
+  else completedReplays.delete(tabId)
   clearThinkingExpanded(tabId)
   dropGrownStubs(tabId)
   startGeneration(tabId)
@@ -65,6 +62,7 @@ export function forgetJsonlTab(tabId: string): void {
   forgetStubs(tabId)
   forgetStreaming(tabId)
   forgetStructure(tabId)
+  forgetShownRows(tabId)
   forgetWindow(tabId)
   forgetResting(tabId)
 }

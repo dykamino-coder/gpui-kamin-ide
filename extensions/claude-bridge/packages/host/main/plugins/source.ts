@@ -4,8 +4,9 @@
 import path from 'path'
 import fs from 'fs'
 import { publishCheckout } from '../marketplace/checkout'
-import { readKnownMarketplaces } from '../marketplace/known-store'
-import { redactUrl, redactUrlsInText } from '../marketplace/url-auth'
+import { bridgeHome } from '../bridge-home'
+import { knownMarketplaces } from '../marketplace/known-store'
+import { redactUrl, redactUrlsInText, sourceUrl } from '../marketplace/url-auth'
 import { runGit } from '../lib/git-async'
 
 /** Result of `resolvePluginSource` — either a directory we can read from or
@@ -21,16 +22,18 @@ export interface ResolveResult {
   ref?: string
 }
 
-interface GitSource { kind: 'git'; url: string; ref?: string; sha?: string; subdir?: string }
+export interface GitSource { kind: 'git'; url: string; ref?: string; sha?: string; subdir?: string }
 export type PluginSource = { kind: 'local'; dir: string } | GitSource | { kind: 'unavailable'; error: string }
 
 const FETCH_TIMEOUT_MS = 120_000
 const text = (value: unknown): string => typeof value === 'string' ? value.trim() : ''
+/** A name, version or description as a page shows it: the files of others can hold anything there. */
+export const shownText = (value: unknown): string => typeof value === 'string' ? value : typeof value === 'number' ? String(value) : ''
 const validName = (name: unknown): name is string =>
   typeof name === 'string' && !!name && !/[\\/:]/.test(name) && !/^[. ]+$/.test(name)
 
 /** `folder` inside `root`, or null when it leads outside. */
-function inside(root: string, folder: string): string | null {
+export function inside(root: string, folder: string): string | null {
   const dir = path.resolve(root, folder)
   const relative = path.relative(root, dir)
   return path.isAbsolute(relative) || relative === '..' || relative.startsWith('..' + path.sep) ? null : dir
@@ -51,7 +54,7 @@ export function marketplaceEntries(file: any): any[] {
   return entries
 }
 
-function gitSource(src: any): PluginSource {
+export function gitSource(src: any): PluginSource {
   const shorthand = src.source === 'github' ? text(src.repo) : text(src.url)
   const url = /^[\w.-]+\/[\w.-]+$/.test(shorthand) && src.source !== 'url' ? `https://github.com/${shorthand}.git` : shorthand
   if (!url || url.startsWith('-')) return { kind: 'unavailable', error: 'The marketplace names no repository for this plugin' }
@@ -74,10 +77,12 @@ function gitSource(src: any): PluginSource {
 
 export function pluginSource(entry: any, baseDir: string): PluginSource {
   const src = entry?.source
-  if (typeof src === 'string') {
-    const dir = inside(baseDir, src)
+  // A folder of the marketplace: "./folder" for Claude, { source: 'local', path } for Codex.
+  const folder = typeof src === 'string' ? src : src?.source === 'local' ? text(src.path) : undefined
+  if (folder !== undefined) {
+    const dir = folder ? inside(baseDir, folder) : null
     return dir && fs.existsSync(dir) ? { kind: 'local', dir }
-      : { kind: 'unavailable', error: `Source path "${src}" not found inside marketplace` }
+      : { kind: 'unavailable', error: `Source path "${folder}" not found inside marketplace` }
   }
   if (src === undefined) return { kind: 'local', dir: baseDir }
   if (!src || typeof src !== 'object') return { kind: 'unavailable', error: 'The marketplace gives this plugin no readable source' }
@@ -89,14 +94,24 @@ export function pluginSource(entry: any, baseDir: string): PluginSource {
   return { kind: 'unavailable', error: `Bridge cannot download plugins of the source type "${text(src.source) || 'unknown'}"` }
 }
 
-const checkoutDir = (baseDir: string, name: string) => path.join(baseDir, 'plugins', name)
+/** Never inside the marketplace: that can be a folder of Claude Code or of the person. */
+const checkoutDir = (marketplace: string, name: string) => path.join(bridgeHome().pluginSources, marketplace, name)
+
+/** Files the marketplace ships itself for a plugin it takes from a repository. */
+function shippedDir(baseDir: string, name: string): string | null {
+  const dir = path.join(baseDir, 'plugins', name)
+  return fs.existsSync(dir) && !fs.existsSync(path.join(dir, '.git')) ? dir : null
+}
 
 /** The plugin's files if they are already on this machine. Never downloads. */
-export function presentPluginDir(entry: any, baseDir: string): string | null {
+export function presentPluginDir(entry: any, marketplaceName: string, baseDir: string): string | null {
   const source = pluginSource(entry, baseDir)
   if (source.kind === 'local') return source.dir
   if (source.kind !== 'git' || !validName(entry.name)) return null
-  const dir = path.join(checkoutDir(baseDir, entry.name), source.subdir ?? '')
+  const shipped = shippedDir(baseDir, entry.name)
+  if (shipped) return shipped
+  if (!validName(marketplaceName)) return null
+  const dir = path.join(checkoutDir(marketplaceName, entry.name), source.subdir ?? '')
   return fs.existsSync(dir) ? dir : null
 }
 
@@ -107,7 +122,7 @@ export function propagateMarketplaceAuth(pluginUrl: string, marketplaceName: str
   try {
     const plug = new URL(pluginUrl)
     if (plug.protocol !== 'http:' && plug.protocol !== 'https:') return pluginUrl
-    const mkt = new URL((readKnownMarketplaces()[marketplaceName] as any)?.source?.url || '')
+    const mkt = new URL(sourceUrl(knownMarketplaces()[marketplaceName]?.source))
     if (mkt.host !== plug.host) return pluginUrl
     if (!mkt.username && !mkt.password) return pluginUrl
     if (plug.username || plug.password) return pluginUrl // don't clobber explicit creds
@@ -117,20 +132,20 @@ export function propagateMarketplaceAuth(pluginUrl: string, marketplaceName: str
   } catch { return pluginUrl }
 }
 
-const head = async (dir: string): Promise<string> =>
+export const head = async (dir: string): Promise<string> =>
   (await runGit(['rev-parse', 'HEAD'], { cwd: dir, timeoutMs: 10_000 })).stdout.trim()
 
 /** Brings `dir` to the declared commit, or to the newest one of the declared
  *  branch. Only the plugin's own folder of a shared repository is downloaded. */
-async function checkOut(dir: string, source: GitSource, url: string): Promise<void> {
-  const git = (...args: string[]) => runGit(args, { cwd: dir, timeoutMs: FETCH_TIMEOUT_MS })
+export async function checkOut(dir: string, source: GitSource, url: string, { config = [], onStderr }: { config?: readonly string[]; onStderr?: (text: string) => void } = {}): Promise<void> {
+  const git = (...args: string[]) => runGit([...config, ...args], { cwd: dir, timeoutMs: FETCH_TIMEOUT_MS, onStderr })
   if (fs.existsSync(path.join(dir, '.git'))) await git('remote', 'set-url', 'origin', url)
   else {
     await git('init', '--quiet')
     await git('config', 'core.longpaths', 'true') // Windows: the cache folder already takes half of 260 characters
     await git('remote', 'add', 'origin', url)
   }
-  const partial = source.subdir ? ['--filter=blob:none'] : []
+  const partial = [...(source.subdir ? ['--filter=blob:none'] : []), ...(onStderr ? ['--progress'] : [])]
   if (source.subdir) await git('sparse-checkout', 'set', '--cone', source.subdir)
   const branch = source.ref ?? 'HEAD'
   try {
@@ -165,10 +180,10 @@ export async function resolvePluginSource(entry: any, marketplaceName: string, b
   const source = pluginSource(entry, baseDir)
   if (source.kind === 'local') return { dir: source.dir }
   if (source.kind === 'unavailable') return { dir: null, error: source.error }
-  if (!validName(entry.name)) return { dir: null, error: 'Invalid plugin name' }
-  const root = checkoutDir(baseDir, entry.name)
-  // Files the marketplace ships itself under the same name.
-  if (fs.existsSync(root) && !fs.existsSync(path.join(root, '.git'))) return { dir: root }
+  if (!validName(entry.name) || !validName(marketplaceName)) return { dir: null, error: 'Invalid plugin name' }
+  const shipped = shippedDir(baseDir, entry.name)
+  if (shipped) return { dir: shipped }
+  const root = checkoutDir(marketplaceName, entry.name)
   try {
     const revision = await checkedOut(root, source, propagateMarketplaceAuth(source.url, marketplaceName))
     const dir = path.join(root, source.subdir ?? '')

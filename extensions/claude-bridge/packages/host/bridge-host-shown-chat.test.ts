@@ -5,6 +5,7 @@ vi.mock('vscode', () => ({}))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 
 import { pageHostOf, settle, submissionsFor } from './bridge-host.test-support'
+import { clearDisplayedTab, getDisplayedTab, reportDisplayedTab } from './displayed-tab'
 import type { PageHost } from './page-host'
 
 // A chat page shows one chat. What it is sent at start and on a switch is that
@@ -62,4 +63,16 @@ it('the connector test log and log entries reach the browser shell but not a Kam
   await settle()
   expect(f.seen.map(frame => frame.channel)).toEqual(['mcp-servers-changed'])
   expect(f.shellSeen.map(frame => frame.channel)).toEqual(['mcp:test-log', 'mcp:test-log-cleared', 'logs:entry', 'mcp-servers-changed'])
+})
+
+it('the host knows which chat is on the screen while one chat page is left', () => {
+  clearDisplayedTab()
+  const { attach } = pageHostOf()
+  const first = attach(), second = attach()
+  attach('customize')
+  reportDisplayedTab('shown')
+  first.dispose()
+  expect(getDisplayedTab(), 'the other page still shows it').toBe('shown')
+  second.dispose()
+  expect(getDisplayedTab(), 'a section without a transcript shows no chat').toBeNull()
 })

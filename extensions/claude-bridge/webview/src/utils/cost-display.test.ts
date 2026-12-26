@@ -9,9 +9,9 @@ describe("the agents' part of a chat's cost", () => {
   it('is named beside the total it belongs to, by engine in the tooltip', () => {
     const server = { cost: 3, engineCosts: [codex], agents: [claude(1.2), codex] }
     const shown = costDisplay(computeContextStats([], true, null, null, undefined, [], server)!)
-    expect(shown.parts.map(part => part.text)).toEqual(['$3.00', '$0.500', '2.0K tok'])
-    expect(shown.agents).toBe('$1.70 + 2.0K tok')
-    expect(shown.tooltip).toContain('of it, agents: Claude $1.20, ChatGPT $0.500 + 2.0K tok')
+    expect(shown.parts.map(part => part.text)).toEqual(['$3.00', '$0.500', '2K tok'])
+    expect(shown.agents).toBe('$1.70 + 2K tok')
+    expect(shown.tooltip).toContain('of it, agents: Claude $1.20, ChatGPT $0.500 + 2K tok')
   })
 
   it('is not mentioned in a chat without agents', () => {

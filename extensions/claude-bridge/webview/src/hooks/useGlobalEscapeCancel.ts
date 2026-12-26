@@ -27,19 +27,27 @@
 //      line. Idempotent: if pristine, no-op; if popQueue rehydrated, clears.
 //   4. Items already typed into the CLI's own queue (terminal fallback) come
 //      back through the draft owner under their submission operation.
+//   5. In the card of a question or a plan the key also leaves the question,
+//      as in the console; what was typed there comes back to the draft.
+//   6. A connector's form is the one card the console leaves without a stop:
+//      the connector gets `cancel` and the turn goes on. So here, from the
+//      form and from the chat's input; the next Escape stops the turn.
 
 import { useEffect } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { activeTabId } from '../signals/tabs'
 import { turnBusy } from '../lib/turn-busy'
+import { cliPanelHeld } from '../lib/cli-panel'
 import { localQueue, clearLocalQueue } from '../signals/queue'
 import { submissions } from '../signals/submissions'
 import { returnToDraft } from '../lib/draft-owner'
 import { inputDraftPort } from '../lib/input-draft-port'
 import { wholeDraft } from '@kamin/bridge-client/composer'
 import { abortStreamingForTab } from '../signals/jsonl'
+import { formInFront, questionLeave } from '../lib/question-leave'
 import { showToast } from '../signals/toasts'
 import { retainEscapeRouter, routeEscape } from '../lib/escape-router'
+import { errorText, ownErrors } from '../lib/own-errors'
 
 export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
   useEffect(() => {
@@ -52,9 +60,18 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       if (!tabId) return false
       const active = document.activeElement as HTMLElement | null
       const tag = active?.tagName
+      const held = tag === 'SELECT' ? undefined : questionLeave(active)
       const isPromptInput = active?.id === 'prompt-input'
-      if (!isPromptInput && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return false
-
+      if (!isPromptInput && !held && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return false
+      const card = held ?? formInFront(tabId)
+      const stopped = !card?.goesOn && stop(tabId)
+      if (!card) return stopped
+      // After the stop: the answer to a call that is over starts no more work.
+      card.leave()
+      document.getElementById('prompt-input')?.focus()
+      return true
+    }
+    function stop(tabId: string): boolean {
       const queued = localQueue.value.get(tabId) ?? []
       const sent = submissions.peek().get(tabId) ?? []
       const held = sent.some(item => item.state === 'queued')
@@ -62,6 +79,7 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // the engine still reports as working, and a reloaded page that has not
       // heard readiness yet still stops the running turn.
       const isBusy = turnBusy(tabId)
+      const panel = cliPanelHeld(tabId)
       const shouldCancel = isBusy || queued.length > 0 || held
       if (!shouldCancel) return false
 
@@ -77,7 +95,9 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // path (handleCancel priority 2 / Esc-driven popAllCommandsFromQueue
       // when the runner already finalized). Ctrl+U is Ink TextInput's
       // standard "clear-line" binding and is a safe no-op on empty input.
-      setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
+      // A panel closes on Escape alone: the CLI reads Escape and Ctrl+U this
+      // close together as one key, Alt+Ctrl+U, and the panel stays open.
+      if (!panel) setTimeout(() => bridge.sendInput(tabId, '\x15'), 30)
 
       if (!queued.length || hostRestore) return true
 
@@ -86,11 +106,14 @@ export function useGlobalEscapeCancel(bridge: KaminBridgeApi): void {
       // through the same draft operation a refusal of that id would use.
       // A reloaded view holds only a preview of a long message: the whole comes
       // from the host, in queue order; a part never replaces it.
-      void Promise.all(queued.map(item => wholeDraft(bridge, tabId, sent.find(other => other.id === item.id) ?? { id: item.id, text: item.content })))
+      let why = ''
+      const host = { submissionDraft: (tab: string, id: string) => ownErrors(bridge).submissionDraft(tab, id)
+        .catch((error: unknown) => { why = `: ${errorText(error)}`; throw error }) }
+      void Promise.all(queued.map(item => wholeDraft(host, tabId, sent.find(other => other.id === item.id) ?? { id: item.id, text: item.content })))
         .then(drafts => drafts.forEach((draft, i) => {
           if (draft) returnToDraft(tabId, `submission:${queued[i]!.id}:restore`, draft)
           else showToast({ type: 'error', title: 'Queue restored',
-            message: 'A long queued message could not be taken back whole from the host, so it was not put into the input.' })
+            message: `A long queued message could not be taken back whole from the host and is not in the input${why}` })
         }))
       clearLocalQueue(tabId)
       return true

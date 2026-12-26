@@ -26,8 +26,17 @@ export interface SubmissionTransport {
   /** The CLI writes its transcript itself: a prompt it took is stored there, whatever happens to the CLI. */
   readonly storesPrompts?: boolean
   /** Native immediate submission during a turn, retaining the same prompt-row receipt. */
-  readonly steer?: (text: string, accepted: () => void, dropped: () => void, submissionId?: string) => boolean
+  readonly steer?: (
+    text: string,
+    accepted: () => void,
+    dropped: () => void,
+    submissionId?: string,
+    deferred?: () => void,
+  ) => boolean
   readonly steerWait?: () => string | undefined
+  /** The CLI keeps a queue of its own for the running turn: several steered texts
+   *  go in one after another, and one it holds outlives an interruption. */
+  readonly steersQueue?: boolean
   /** The steered text met no turn and still stands in the composer: takes it out
    *  of there. Undefined while the screen does not tell where the text is. */
   readonly takeBack?: () => boolean | undefined

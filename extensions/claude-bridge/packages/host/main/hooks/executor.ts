@@ -6,7 +6,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadInstalledPluginsMap } from '../plugins/enabled'
+import { installedPluginPaths } from '../plugins/enabled'
 import { loadPluginOptions, substituteUserConfig } from '../plugins/options'
 import { pluginDataDir } from '../plugins/plugin-id'
 import {
@@ -28,6 +28,8 @@ export interface HookExecuteRequest {
   requestId: string
   sessionId: string
   hookId: string
+  /** The engine the plugin declares this hook for, when it is for that one only. */
+  engine?: string
   event: string
   command: string
   args?: string[]
@@ -99,10 +101,7 @@ function shellPluginEnvValue(value: string, shell: ResolvedShell): string {
 }
 
 function powerShellEnvPlaceholders(command: string): string {
-  return command
-    .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, '${env:CLAUDE_PLUGIN_ROOT}')
-    .replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, '${env:CLAUDE_PLUGIN_DATA}')
-    .replace(/\$\{CLAUDE_PROJECT_DIR\}/g, '${env:CLAUDE_PROJECT_DIR}')
+  return command.replace(/\$\{(CLAUDE_PROJECT_DIR|(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA))\}/g, '${env:$1}')
 }
 
 /** A Bash hook runs in a shell started after the previous run of the same
@@ -141,7 +140,7 @@ export async function executeHook(
   const pluginEnv: Record<string, string> = {}
   if (shell?.kind === 'powershell') command = powerShellEnvPlaceholders(command)
   if (req.pluginId) {
-    const pluginRoot = execution.verifiedPluginRoot ?? (await loadInstalledPluginsMap()).get(req.pluginId)?.installPath
+    const pluginRoot = execution.verifiedPluginRoot ?? installedPluginPaths().get(req.pluginId)
     if (!pluginRoot || !fs.existsSync(pluginRoot)) {
       return {
         stdout: '', stderr: `Plugin ${req.pluginId} is not installed on the client host`,
@@ -172,6 +171,12 @@ export async function executeHook(
     }
     pluginEnv.CLAUDE_PLUGIN_ROOT = shell ? shellPluginEnvValue(pluginRoot, shell) : pluginRoot
     pluginEnv.CLAUDE_PLUGIN_DATA = shell ? shellPluginEnvValue(dataDir, shell) : dataDir
+    // Codex also gives them without the prefix. A hook declared for Claude must not
+    // see them, on any engine: scripts written for both programs tell Codex by them.
+    if (req.engine === 'codex' || !fs.existsSync(path.join(pluginRoot, '.claude-plugin', 'plugin.json'))) {
+      pluginEnv.PLUGIN_ROOT = pluginEnv.CLAUDE_PLUGIN_ROOT
+      pluginEnv.PLUGIN_DATA = pluginEnv.CLAUDE_PLUGIN_DATA
+    }
     const pluginBin = path.join(pluginRoot, 'bin')
     if (fs.existsSync(pluginBin)) pluginEnv.PATH = `${pluginBin}${path.delimiter}${process.env.PATH ?? ''}`
   }
@@ -195,7 +200,7 @@ export async function executeHook(
     else captureEnv(key, () => executeHook({ ...req, command: ENV_PROBE_COMMAND, payload: {} }, fallbackCwd, { ...execution, shellOnly: true }))
   }
   if (execForm) {
-    const expand = (value: string) => value.replace(/\$\{(CLAUDE_PROJECT_DIR|CLAUDE_PLUGIN_ROOT|CLAUDE_PLUGIN_DATA)\}/g,
+    const expand = (value: string) => value.replace(/\$\{(CLAUDE_PROJECT_DIR|(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA))\}/g,
       (match, key) => pluginEnv[key] ?? match)
     command = nativeNodeCommand(expand(command))
     args = args?.map(expand)

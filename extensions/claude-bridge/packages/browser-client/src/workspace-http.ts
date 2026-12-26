@@ -8,11 +8,20 @@ import { HttpClient, type HttpFetch, WORKSPACE_ROUTES } from '@kamin/bridge-clie
 import { hostAddresses, type HostBase } from './address'
 import type { PreviewState } from './types'
 
-/** How a sign-in ended: signed in, a wrong token, or too many attempts. */
-export type WorkspaceLogin = 'signed-in' | 'refused' | 'throttled'
+/** How a sign-in ended: signed in, a wrong token, too many attempts, or no
+ *  Bridge server to check the token. */
+export type WorkspaceLogin = 'signed-in' | 'refused' | 'throttled' | 'unavailable'
+
+/** The host works, and the Bridge server behind it does not answer: who is
+ *  signed in cannot be told now. Ask again later. */
+export class BridgeServerSilent extends Error {
+  override readonly name = 'BridgeServerSilent'
+  constructor() { super('The KBridge server does not answer') }
+}
 
 export interface WorkspaceHttp {
-  /** Whether the page's session is signed in. Throws when the host cannot say. */
+  /** Whether the page's session is signed in. Throws when the host cannot say:
+   *  BridgeServerSilent when that is because of the Bridge server. */
   signedIn(): Promise<boolean>
   /** Signs in with the workspace token; the token goes only into this request's body. */
   login(token: string): Promise<WorkspaceLogin>
@@ -46,12 +55,13 @@ export function workspaceHttp(options: WorkspaceHttpOptions = {}): WorkspaceHttp
   return {
     async signedIn() {
       const answer = await call('workspace.session')
+      if (answer.status === 503) throw new BridgeServerSilent()
       if (!answer.ok) throw new Error('Session unavailable')
       return (answer.data as { authenticated?: unknown } | null)?.authenticated === true
     },
     async login(token) {
       const answer = await call('workspace.login', { token })
-      return answer.ok ? 'signed-in' : answer.status === 429 ? 'throttled' : 'refused'
+      return answer.ok ? 'signed-in' : answer.status === 429 ? 'throttled' : answer.status === 503 ? 'unavailable' : 'refused'
     },
     async logout() {
       const answer = await call('workspace.logout')

@@ -16,7 +16,7 @@ vi.mock("preact/hooks", () => ({
 vi.mock("../../signals/tabs", () => ({ activeTabId: fixture.active }));
 vi.mock("../../signals/session-binding", () => ({ boundTabId: fixture.bound }));
 vi.mock("../../signals/jsonl", () => ({
-  jsonlEntriesByTab: fixture.entries,
+  getJsonlEntries: (tab: string) => fixture.entries.value.get(tab) ?? [],
   tabNeedsRefill: (tab: string) => fixture.debt.has(tab),
   clearRefillDebt: (tab: string) => fixture.debt.delete(tab),
 }));
@@ -63,7 +63,7 @@ describe("viewer replay subscription and request lifecycle", () => {
       expect(done.has("a")).toBe(true);
       expect(replaying).toBeNull();
       expect(fixture.bound.value).toBe("a");
-      cleanup.forEach((dispose) => (dispose as () => void)());
+      cleanup.forEach((dispose) => (dispose as (() => void) | undefined)?.());
       expect(unsubscribe).toHaveBeenCalledOnce();
     },
   );

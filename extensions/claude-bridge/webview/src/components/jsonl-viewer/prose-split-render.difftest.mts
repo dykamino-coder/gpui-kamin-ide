@@ -6,7 +6,7 @@
 //
 // Run: from the kamin-ide repo root →  npx tsx <abs path to this file>
 
-import { getRenderModel, dropRenderModelCache } from './derived-cache.ts'
+import { getRenderModel, dropRenderModelCache } from '../../signals/render-models.ts'
 import type { JsonlEntryData } from '../../types/jsonl'
 
 let failures = 0

@@ -101,7 +101,7 @@ fn until(mut ready: impl FnMut() -> bool) {
 }
 
 #[test]
-fn host_audit_r7_b2_failed_inventory_does_not_freeze_legacy_owners() {
+fn host_audit_r7_b2_a_broken_manifest_hides_only_its_own_views() {
     let _serial = super::view_resolution::serial_test();
     let root = crate::test_temp::dir("kamin-r7-inventory");
     let data = root.join("data");
@@ -122,36 +122,18 @@ fn host_audit_r7_b2_failed_inventory_does_not_freeze_legacy_owners() {
     let mode = kamin_sidecar::HostMode::DevRepo {
         repo_root: root.clone(),
     };
-    super::webview_inventory::start(&mode, &data, &root, tx.clone());
+    super::webview_inventory::start(&mode, &data, &root);
     until(|| {
         super::webview_state::for_provider("r7-Y")["provider"]
             == builtin.join("Y").to_string_lossy().as_ref()
     });
-    let captured = data.join("webview-html-legacy-views.json");
-    assert!(
-        !captured.exists(),
-        "partial scan became a permanent ownership claim"
-    );
-    std::fs::write(data.join("global-state.json"), "{").unwrap();
-    super::webview_inventory::start(&mode, &data, &root, tx.clone());
-    // An incomplete startup scan cannot revoke the live provider's ownership.
-    until(|| owner::key("r7-Y") != "r7-Y");
-    assert!(
-        !captured.exists(),
-        "unreadable extension state became a permanent claim"
-    );
-    std::fs::write(data.join("global-state.json"), "{}").unwrap();
     std::fs::write(builtin.join("X/package.json"), manifest("X")).unwrap();
-    super::webview_inventory::start(&mode, &data, &root, tx.clone());
+    super::webview_inventory::start(&mode, &data, &root);
     until(|| {
         super::webview_state::for_provider("r7-X")["provider"]
             == builtin.join("X").to_string_lossy().as_ref()
     });
-    let saved: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(captured).unwrap()).unwrap();
-    assert_eq!(saved["r7-X"][0], "r7.X");
-    assert_eq!(saved["r7-Y"][0], "r7.Y");
-    owner::inventory(Default::default(), &tx);
+    owner::inventory(Default::default());
 }
 
 #[gpui::test]

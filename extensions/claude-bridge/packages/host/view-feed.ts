@@ -70,9 +70,13 @@ export class ViewFeed {
     this.consoleGone(view)
   }
 
+  isVisible(view: vscode.Webview): boolean {
+    return !this.resync.isHidden(view)
+  }
+
   /** Whether console output reaches this page now. */
   takesOutput(view: vscode.Webview): boolean {
-    return !this.resync.isHidden(view) && !this.refusing.has(view)
+    return this.isVisible(view) && !this.refusing.has(view)
   }
 
   /** What the page did may have changed what it shows of a chat's state. */

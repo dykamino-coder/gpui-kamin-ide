@@ -5,6 +5,7 @@
 // speaks these frames. Subagent (sidechain) messages are not the chat's reply.
 import { assistantBlocks, mergeAssistantEntry } from './assistant-parts.js'
 import type { ContentBlock, TranscriptRecord } from './history.js'
+import { progressNotes } from './progress-notes.js'
 import { isSubagentRecord } from './transcript-roles.js'
 import { SessionActivity } from './session-activity.js'
 import { appendStreamingText, type StreamingTextDelta } from './streaming-delta.js'
@@ -15,6 +16,8 @@ export interface AssistantReply {
   /** The text blocks so far (the whole reply once `final`). */
   text: string
   thinking: string
+  /** Claude's notes on its work between tool calls, in order; `thinking` has them too. */
+  notes: string[]
   /** Committed to the transcript; a streaming reply is not. */
   final: boolean
   /** Seen only in the transcript replay. A new chat may first write its
@@ -28,10 +31,10 @@ export interface TurnChange {
   working: boolean
 }
 
-/** The text and thinking of a record's content. */
-export function recordText(record: Pick<TranscriptRecord, 'message'>): { text: string; thinking: string } {
+/** The text and thinking of a record's content, and which of the thinking are notes (progress-notes.ts). */
+export function recordText(record: Pick<TranscriptRecord, 'message' | 'thinkingDisplay'>): { text: string; thinking: string; notes: string[] } {
   const content = record.message?.content
-  if (typeof content === 'string') return { text: content, thinking: '' }
+  if (typeof content === 'string') return { text: content, thinking: '', notes: [] }
   const text: string[] = []
   const thinking: string[] = []
   // A record off the wire is unchecked: a block may lack its field.
@@ -39,7 +42,7 @@ export function recordText(record: Pick<TranscriptRecord, 'message'>): { text: s
     if (block?.type === 'text' && typeof block.text === 'string') text.push(block.text)
     else if (block?.type === 'thinking' && typeof block.thinking === 'string') thinking.push(block.thinking)
   }
-  return { text: text.join('\n'), thinking: thinking.join('\n') }
+  return { text: text.join('\n'), thinking: thinking.join('\n'), notes: progressNotes(record).map(note => note.text) }
 }
 
 const MESSAGE_LIMIT = 64
@@ -149,8 +152,7 @@ export class SessionReplies {
   }
 
   private emit(messageId: string, record: Pick<TranscriptRecord, 'message'>, final: boolean, replayed: boolean): void {
-    const { text, thinking } = recordText(record)
-    this.replies.emit({ messageId, text, thinking, final, replayed, conversationId: this.context.conversationId() })
+    this.replies.emit({ messageId, ...recordText(record), final, replayed, conversationId: this.context.conversationId() })
   }
 }
 

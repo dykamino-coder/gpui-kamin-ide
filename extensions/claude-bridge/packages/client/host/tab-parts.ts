@@ -2,9 +2,12 @@
 // instead of the tab.
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import { approvedPlanMessage, rejectedPlanMessage } from '@kamin/bridge-contracts/plan-approval'
 import { KNOWN_ENGINES, LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
+import { asked } from '../session/asked-calls.js'
 import { TabEngine } from '../session/tab-engine.js'
 import { TabPermissions } from '../session/tab-permissions.js'
+import { newId } from '../session/util.js'
 import { SOCKET_OPEN } from '../transport/socket.js'
 import { ChatHistoryStore } from './chat-history-store.js'
 import { ConversationDeletion } from './deletion.js'
@@ -43,6 +46,23 @@ export function tabElicitations<S extends TabSocket>(tab: TabSession<S>): TabEli
       } catch {
         // A detached view reconciles its cards on its next catch-up.
       }
+    },
+    plans: {
+      conversation: () => tab.identity.conversationId,
+      approve: (plan, mode) => {
+        const { permissions } = tab
+        const inPlan = !!permissions.getPermissionSelection()?.beforePlan
+        const left = typeof mode === 'string' && mode !== 'plan' && permissions.selectPermissionMode(mode)
+        if (!left) permissions.finishPlanMode()
+        return tab.submitText(approvedPlanMessage(plan, left || inPlan), newId())
+      },
+      reject: (plan) => tab.submitText(rejectedPlanMessage(plan), newId()),
+      hold: (requestId, plan, withdraw) => tab.left.hold(requestId, asked('plan', { plan }), withdraw),
+      show: (card) => emitPageEvent(tab.window.webContents, 'elicitation-request', tabId, card),
+      undelivered: (requestId) => {
+        const reason = 'The chat is not connected yet. Answer again in a moment.'
+        emitPageEvent(tab.window.webContents, 'question-undelivered', tabId, { requestId, kind: 'elicitation', reason })
+      },
     },
   })
 }

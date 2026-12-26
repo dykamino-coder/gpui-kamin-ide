@@ -1,5 +1,6 @@
 import type { AgentEngine } from './engine-types.js'
 import type { ToolCategory } from './client-tools.js'
+import type { PluginContentCounts } from './plugin-contents.js'
 import type { PermissionSelection } from './permission-policy.js'
 
 // MCP tool call from server
@@ -30,6 +31,8 @@ export interface PermissionRequest {
   category: ToolCategory
   /** When the card was shown (ms). */
   askedAt?: number
+  /** A change of an extension: what the person decides about. It is asked every time. */
+  review?: import('./extension-review.js').ExtensionReview
 }
 
 // Elicitation (interactive prompt from Claude)
@@ -37,12 +40,19 @@ export interface ElicitationRequest {
   requestId: string
   toolName: string
   message: string
-  requestedSchema?: Record<string, unknown>
+  requestedSchema?: Record<string, unknown> | undefined
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session (Always). */
   permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+  /** A connector asks, not the model: its name, and the question without it. */
+  connector?: ConnectorQuestion
   /** When the server asked (ms); absent from an older one. */
   askedAt?: number
+}
+
+export interface ConnectorQuestion {
+  name?: string
+  message: string
 }
 
 export interface ElicitationResponse {
@@ -81,12 +91,14 @@ export interface ExternalMcpServerConfig {
   /** Working directory for stdio spawn (mirrors CLI's `workingDirectory`). */
   workingDirectory?: string
   enabled: boolean
-  /** True if this server was auto-discovered from local Claude settings */
+  /** Found in a file: the person's own, a plugin's or a project's. */
   autoDiscovered?: boolean
   /** Source path of the .mcp.json file (for auto-discovered servers) */
   sourcePath?: string
-  /** Where this server config came from */
-  sourceType?: 'plugin' | 'claude-config' | 'project'
+  /** Where this server config came from; `user`: the person's own. */
+  sourceType?: 'plugin' | 'user' | 'project'
+  /** Its file says `disabled`: it is off until the person turns it on. */
+  offInFile?: boolean
   /** Folder of the project the server belongs to: only the chats inside it see the server. */
   projectRoot?: string
   /** A server that came with the project's files: it starts only once the person agreed. */
@@ -183,6 +195,8 @@ export interface McpRegistryEntry {
 export interface MarketplaceInfo {
   name: string
   source: { source: string; url?: string; repo?: string; path?: string }
+  /** `owner/repo`, a URL without credentials, or a folder. Not in the answer to addMarketplace. */
+  address?: string
   installLocation: string
   lastUpdated: string
   /** If false, skipped by background auto-refresh on app start. Missing ⇒ true. */
@@ -201,4 +215,16 @@ export interface MarketplacePlugin {
   pluginPath: string
   isInstalled: boolean
   hasCommands: boolean
+  counts?: PluginContentCounts
+  /** Where it is installed, while those files are there (`isCached`). */
+  installPath?: string
+  isCached?: boolean
+  /** The marketplace names a repository for it. */
+  isRemoteSource?: boolean
+  /** `false`: its files are not on this computer yet. */
+  isDownloaded?: boolean
+  /** It cannot be installed, and why; `declaredSourcePath` is what the marketplace says. */
+  cloneFailed?: boolean
+  cloneError?: string
+  declaredSourcePath?: string
 }

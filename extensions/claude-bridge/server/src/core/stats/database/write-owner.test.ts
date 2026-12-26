@@ -28,7 +28,7 @@ beforeAll(async () => {
 })
 
 afterEach(() => {
-  wl.configureStatsWriteQueue({ maxPending: 512, waitTimeoutMs: 120_000, headTimeoutMs: 120_000 })
+  vi.unstubAllEnvs()
 })
 
 afterAll(async () => {
@@ -46,7 +46,7 @@ const gate = () => {
 
 describe('stats write owner queue', () => {
   it('refuses new work once the bounded queue is full', async () => {
-    wl.configureStatsWriteQueue({ maxPending: 3 })
+    vi.stubEnv('OCB_STATS_WRITE_MAX_PENDING', '3')
     const g = gate()
     const running = wl.withStatsWrite(() => g.p)
     const a = wl.withStatsWrite(async () => 1)
@@ -75,7 +75,7 @@ describe('stats write owner queue', () => {
   })
 
   it('interrupts a stuck head query and only then gives the next writer its turn', async () => {
-    wl.configureStatsWriteQueue({ headTimeoutMs: 200 })
+    vi.stubEnv('OCB_STATS_WRITE_HEAD_MS', '200')
     const db = await lc.getDbByIndex(1)
     const order: string[] = []
     const stuck = wl

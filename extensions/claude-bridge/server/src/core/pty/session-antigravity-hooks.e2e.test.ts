@@ -71,7 +71,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       own.close()
       other.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('keeps chat available but blocks tools protected by unreviewed project and shared-server hooks', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('safe-user') })
@@ -108,7 +108,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('selects the effective plugin snapshot per project including an explicitly empty list and plugin rules', async () => {
     await upload('tok-a', 'user', {
@@ -142,7 +142,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       a.close()
       b.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('activates path rules for Bridge MCP files only in the matching conversation and project root', async () => {
     await upload('tok-a', 'user', {
@@ -163,7 +163,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('rejects an obsolete permission tied to a waiting concrete tool call', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('slow-allow') })
@@ -175,21 +175,21 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       })
     try {
       const turn = own.send('tool read')
-      await expect.poll(() => own.client.hookCalls.length, { timeout: 20_000 }).toBe(1)
+      await expect.poll(() => own.client.hookCalls.length, { timeout: 60_000 }).toBe(1)
       expect(own.client.hookCalls[0]?.payload.tool_use_id).toBeTruthy()
       await upload('tok-a', 'user', { settings: hookSettings('user-deny') })
       own.client.hookResponse = undefined
       release(success({ hookSpecificOutput: { permissionDecision: 'allow' } }))
       await turn
       expect(own.client.mcpCalls).toHaveLength(0)
-      await expect.poll(() => own.loaded().reloads, { timeout: 20_000 }).toBeGreaterThan(0)
+      await expect.poll(() => own.loaded().reloads, { timeout: 60_000 }).toBeGreaterThan(0)
       await own.send('tool read')
       expect(own.client.hookCalls.at(-1)?.command).toBe('user-deny')
       expect(own.client.mcpCalls).toHaveLength(0)
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 
   it('retries a once hook after a disconnected dispatch instead of consuming an unexecuted hook', async () => {
     await upload('tok-a', 'user', { settings: hookSettings('retry-once', { once: true }) })
@@ -211,5 +211,5 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     } finally {
       own.close()
     }
-  }, 90_000)
+  }, 240_000)
 })

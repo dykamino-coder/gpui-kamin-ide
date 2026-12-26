@@ -8,10 +8,10 @@ export const activeResumeMissing = computed(() => {
   return !!id && tabs.value.find(tab => tab.id === id)?.resumeNotFound === true
 })
 
-/** Титул АКТИВНОЙ сессии — узкий срез широкого `tabs`: подписчики (каждый
- *  бабл ленты красит рамку цветом сессии) ререндерились на ЛЮБУЮ запись
- *  tabs (флап соединения, ретрай-счётчик); computed меняется только когда
- *  реально сменился титул или активный таб (аудит #70 D3). */
+/** The title of the ACTIVE session, a narrow part of the wide `tabs`. Every bubble
+ *  colours its frame by the session, and would render again on ANY write to `tabs`
+ *  (a connection that flickers, a retry counter). This changes only with the
+ *  title or the active tab. */
 export const activeSessionTitle = computed<string | undefined>(() => {
   const id = activeTabId.value
   if (!id) return undefined

@@ -7,7 +7,8 @@ import type { WebSocket as WS } from 'ws'
 import { eventBus } from '../events/bus'
 import type { PtySession } from '../types/pty'
 import { conversationIdentityStamp, nativeConversationIdentity } from '../pty/session-conversation-identity'
-import { cancelSessionLocalExecs, dispatchHook } from './dispatcher'
+import { callHook } from './background-hooks'
+import { cancelSessionLocalExecs } from './dispatcher'
 import { clearHookNotices, flushHookNotices, queueSessionEndItem } from './hook-notices'
 import { removeSessionHooks, restoreSessionHooks } from './registry'
 import { SESSION_END_TIMEOUT_MS, snapshotSessionHooks } from './session-end'
@@ -88,7 +89,7 @@ export function captureSleepingSessionEnd(session: PtySession, getWs: () => WS |
     const delivery = Promise.all(
       matched.map(async (hook) => {
         try {
-          const result = await dispatchHook(
+          const result = await callHook(
             sessionId,
             hook.id,
             {

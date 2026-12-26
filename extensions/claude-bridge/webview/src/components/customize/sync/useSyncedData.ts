@@ -1,5 +1,4 @@
-// Data-fetch state + actions extracted from SyncedDataPanel.tsx (Sprint
-// 5 / Stage E1). Owns: tree fetch, file fetch, selection, force-sync.
+// Data-fetch state + actions of the synced data panel. Owns: tree fetch, file fetch, selection, force-sync.
 // Token hash is sha256-hex truncated to 16 chars — must match the
 // server's `ensureUserDir` hashing (see src/core/sync/store.ts).
 
@@ -7,6 +6,7 @@ import { useEffect, useState, useMemo } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { serverFetch } from '../../../lib/server-fetch'
 import type { SyncTreePayload, SelectedFile, FilePayload } from './sync-format'
+import { ownErrors } from '../../../lib/own-errors'
 
 async function computeHash(token: string): Promise<string> {
   const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
@@ -41,7 +41,7 @@ export function useSyncedData(): SyncedDataHandle {
     setLoading(true)
     setError(null)
     try {
-      const cfg = await bridge.getConfig()
+      const cfg = await ownErrors(bridge).getConfig()
       if (!cfg?.serverUrl || !cfg?.token) {
         setError('No server URL or token configured')
         setLoading(false)
@@ -49,7 +49,7 @@ export function useSyncedData(): SyncedDataHandle {
       }
       const httpUrl = cfg.serverUrl.replace(/^ws(s?):\/\//, 'http$1://')
       const hash = await computeHash(cfg.token)
-      const resp = await serverFetch(bridge, httpUrl, `/api/sync/${hash}/tree`, {
+      const resp = await serverFetch(ownErrors(bridge), httpUrl, `/api/sync/${hash}/tree`, {
         headers: { Authorization: `Bearer ${cfg.token}` },
       })
       if (!resp.ok) {
@@ -71,14 +71,14 @@ export function useSyncedData(): SyncedDataHandle {
     setFileError(null)
     setFileData(null)
     try {
-      const cfg = await bridge.getConfig()
+      const cfg = await ownErrors(bridge).getConfig()
       if (!cfg?.serverUrl || !cfg?.token) {
         setFileError('Not configured')
         return
       }
       const httpUrl = cfg.serverUrl.replace(/^ws(s?):\/\//, 'http$1://')
       const hash = await computeHash(cfg.token)
-      const resp = await serverFetch(bridge, httpUrl, `/api/sync/${hash}/file?path=${encodeURIComponent(sel.absPath)}`, {
+      const resp = await serverFetch(ownErrors(bridge), httpUrl, `/api/sync/${hash}/file?path=${encodeURIComponent(sel.absPath)}`, {
         headers: { Authorization: `Bearer ${cfg.token}` },
       })
       if (!resp.ok) {
@@ -97,7 +97,7 @@ export function useSyncedData(): SyncedDataHandle {
     setLoading(true)
     setError(null)
     try {
-      const result = await bridge.forceSync()
+      const result = await ownErrors(bridge).forceSync()
       if (!result?.ok) {
         setError(result?.error || 'Force sync failed')
         return

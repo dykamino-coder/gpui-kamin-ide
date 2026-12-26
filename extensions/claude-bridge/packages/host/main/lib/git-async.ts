@@ -22,7 +22,7 @@ export interface GitRunError extends Error {
 
 export function runGit(
   args: string[],
-  opts: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv } = {},
+  opts: { cwd?: string; timeoutMs?: number; env?: NodeJS.ProcessEnv; onStderr?: (text: string) => void } = {},
 ): Promise<GitRunResult> {
   const spawnOpts: SpawnOptions = {
     cwd: opts.cwd,
@@ -45,7 +45,7 @@ export function runGit(
       : null
 
     proc.stdout?.on('data', d => { stdout += d.toString('utf-8') })
-    proc.stderr?.on('data', d => { stderr += d.toString('utf-8') })
+    proc.stderr?.on('data', d => { const text = d.toString('utf-8'); stderr += text; opts.onStderr?.(text) })
 
     proc.on('error', err => {
       if (timeout) clearTimeout(timeout)

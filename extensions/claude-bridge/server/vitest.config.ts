@@ -1,5 +1,6 @@
 import '../packages/test-support/setup.mjs'
 import { hangGuards } from '../packages/test-support/hang-guards.mjs'
+import { moduleCache } from '../packages/test-support/module-cache.mjs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { availableParallelism } from 'node:os'
@@ -12,7 +13,6 @@ export default defineConfig({
       // Shared Bridge packages (extensions/claude-bridge/packages), by name from any file.
       '@kamin/bridge-contracts': fileURLToPath(new URL('../packages/contracts', import.meta.url)),
       '@kamin/bridge-ui': fileURLToPath(new URL('../packages/ui', import.meta.url)),
-      '@kamin/bridge-agent-journal': fileURLToPath(new URL('../packages/agent-journal', import.meta.url)),
       '@kamin/bridge-runtime': fileURLToPath(new URL('../packages/runtime', import.meta.url)),
       '@kamin/bridge-host': fileURLToPath(new URL('../packages/host', import.meta.url)),
       '@kamin/bridge-submissions/navigation': fileURLToPath(
@@ -30,6 +30,7 @@ export default defineConfig({
       '@kamin/bridge-client/protocol': fileURLToPath(new URL('../packages/client/protocol.ts', import.meta.url)),
       '@kamin/bridge-client/http': fileURLToPath(new URL('../packages/client/http.ts', import.meta.url)),
       '@kamin/bridge-client/transcript': fileURLToPath(new URL('../packages/client/transcript.ts', import.meta.url)),
+      '@kamin/bridge-client/chat-view': fileURLToPath(new URL('../packages/client/chat-view.ts', import.meta.url)),
       '@kamin/bridge-client/session': fileURLToPath(new URL('../packages/client/session', import.meta.url)),
       '@kamin/bridge-client/host': fileURLToPath(new URL('../packages/client/host', import.meta.url)),
       '@kamin/bridge-client/transport': fileURLToPath(new URL('../packages/client/transport', import.meta.url)),
@@ -39,14 +40,14 @@ export default defineConfig({
   },
   test: {
     ...hangGuards,
-    fsModuleCachePath: `${process.env.HOME}/.vitest-cache`,
+    ...moduleCache('server'),
     setupFiles: [
       fileURLToPath(new URL('./test-support/setup.mjs', import.meta.url)),
       fileURLToPath(new URL('../packages/test-support/wait-limit.mjs', import.meta.url)),
     ],
     // Each integration worker can also run four DuckDB threads and PTY children.
     // Budget the whole worker, rather than starting one database per CPU core.
-    maxWorkers: Math.max(1, Math.floor(availableParallelism() / 5)),
+    maxWorkers: Math.max(1, Math.floor(availableParallelism() / 3)),
     // The large Windows fixture creates and removes 20,480 package directories.
     // Set libuv's pool before the test worker starts. The workspace child has
     // its own explicit environment, so its measured Grep stays at the default.
@@ -69,12 +70,11 @@ export default defineConfig({
       '../packages/host/test/*.test.ts',
       '../packages/contracts/test/*.test.ts',
       '../packages/elicitation-contract/test/*.test.ts',
-      '../packages/agent-journal/test/*.test.ts',
       '../packages/runtime/test/*.test.ts',
       '../packages/submission-contract/test/*.test.ts',
     ],
     exclude: ['**/node_modules/**', 'src/cli-mod/tests/**'],
-    // Coverage configuration. CI gate (Sprint 1 D7) enforces:
+    // Coverage configuration. The CI gate enforces:
     //   - ≥40% global lines/branches/functions
     //   - ≥70% on critical-path modules (PTY, MCP routing, JSONL parsing)
     // Run locally with `npm test -- --coverage`.

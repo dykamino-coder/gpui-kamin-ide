@@ -26,8 +26,10 @@ export interface PluginsApi {
   options(pluginId: string): Promise<PluginOptions>
   saveOptions(pluginId: string, values: Record<string, unknown>): Promise<RestartResult>
   marketplaces(): Promise<Marketplace[]>
-  /** `source` is a git URL, `owner/repo`, or a directory inside the workspace container. */
-  addMarketplace(name: string, source: string, auth?: { username?: string; token?: string }): Promise<Marketplace>
+  /** `source` is a git URL, `owner/repo`, or a directory inside the workspace container.
+   * With null for `name` it is the one the marketplace gives itself. When that is taken or
+   * cannot be a part of an id, it rejects with the code `MARKETPLACE_EXISTS` or `MARKETPLACE_NAME`. */
+  addMarketplace(name: string | null, source: string, auth?: { username?: string; token?: string }): Promise<Marketplace>
   removeMarketplace(name: string): Promise<void>
   updateMarketplace(name: string): Promise<MarketplaceUpdate>
   refreshMarketplaces(): Promise<{ ok: boolean; results: MarketplaceRefresh[] }>

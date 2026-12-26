@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { publishSync, resetSyncTimers, syncTarget } from './sync-publication'
 
@@ -87,7 +88,7 @@ it('counts both content and provenance against the server node limit', async () 
     },
   })
   expect(result.ok).toBe(true)
-  const body = JSON.parse(String(fetch.mock.calls[0]![1].body))
+  const body = JSON.parse(String(fetch.mock.calls.at(-1)![1].body))
   expect(Object.keys(body.skills)).toHaveLength(12013)
   expect(body.skills['s12/SKILL.md']).toBe('x')
   expect(body.componentSources['skills/s12/0']).toBeUndefined()
@@ -104,4 +105,49 @@ it('rejects an oversized mandatory snapshot locally and allows a retry', async (
   expect(fetch).not.toHaveBeenCalled()
   expect(await publishSync(target, { collect })).toEqual({ ok: true })
   expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('asks before it sends a large upload again, and sends it unless the server has it', async () => {
+  let answer = () => new Response('{"ok":true}')
+  const fetch = vi.fn(async (url: string, _options: RequestInit) => url.endsWith('/published') ? answer() : new Response('{"ok":true}'))
+  vi.stubGlobal('fetch', fetch)
+  const large = async () => ({ ...await collect(), skills: { 'large/SKILL.md': 'текст'.repeat(20_000) } })
+  const publish = async () => {
+    fetch.mockClear()
+    expect(await publishSync(target, { collect: large, force: true })).toEqual({ ok: true })
+    return fetch.mock.calls.map(([url]) => url.split('/').at(-1))
+  }
+  expect(await publish()).toEqual(['published'])
+  const asked = JSON.parse(String(fetch.mock.calls[0]![1].body))
+  // An older server, a server without this content, one that fails, a proxy's page.
+  for (const other of [() => new Response('', { status: 404 }), () => new Response('{"ok":false}'),
+    () => { throw new Error('reset') }, () => new Response('<html>')]) {
+    answer = other
+    expect(await publish()).toEqual(['published', 'user'])
+  }
+  const sent = String(fetch.mock.calls[1]![1].body)
+  expect(asked).toEqual({ digest: createHash('sha256').update(sent).digest('hex') })
+})
+it('refers a project to the plugins of the person, and sends them to a server that cannot follow', async () => {
+  let known = true
+  const fetch = vi.fn(async (url: string, _options: RequestInit) => url.endsWith('/published')
+    ? known ? new Response('{"ok":false}') : new Response('', { status: 404 }) : new Response('{"ok":true}'))
+  vi.stubGlobal('fetch', fetch)
+  const asked: boolean[] = []
+  const publish = () => publishSync(target, {
+    projectPath: 'p', force: true,
+    collect: async (_budget, everything) => {
+      asked.push(everything)
+      return { ...await collect(), plugins: undefined, projectPath: 'p', rules: {}, ...everything ? { plugins: {} } : { userPlugins: true } }
+    },
+  })
+  const sent = () => JSON.parse(String(fetch.mock.calls.at(-1)![1].body))
+  expect(await publish()).toEqual({ ok: true })
+  expect(asked).toEqual([false])
+  expect(sent()).toMatchObject({ userPlugins: true })
+  known = false
+  expect(await publish()).toEqual({ ok: true })
+  expect(asked).toEqual([false, false, true])
+  expect(sent()).toMatchObject({ plugins: {} })
+  expect(sent()).not.toHaveProperty('userPlugins')
 })

@@ -393,6 +393,12 @@ journal пишутся события `session_hibernate` и `session_wake`.
 `cli_mod_not_loaded` (мод не загружен: `modSkip` и версии) и
 `cli_mod_unconfirmed` (CLI не подтвердил доставку сообщения).
 
+`chat_readiness` пишется при каждой смене готовности чата или того, что его
+держит: `ready`, `turnOpen` (мод не закрыл ход), `terminal` (`working` или
+`blocked`), `screen` (`panel` или `busy` закрывает поле ввода), `startRefused`.
+`lastedMs` — сколько длилось предыдущее состояние. Событие есть у чатов Claude
+и Antigravity; у ChatGPT нет терминала, его ход виден по событиям app-server.
+
 ### Схемы инструментов
 
 `BRIDGE_TOOL_SCHEMAS` задаёт, когда движок видит схемы инструментов Bridge

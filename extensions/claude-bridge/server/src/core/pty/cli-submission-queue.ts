@@ -8,12 +8,16 @@ import { retainQueueReceipts } from './submission-receipts'
 import type { SubmissionTransport } from './submission-transport'
 import { untrackTerminalCommand } from './terminal-command-receipts'
 
+/** So many a CLI holds for its turn; the rest wait here, where they can be cancelled. */
+const MAX_JOINED = 16
+
 export class SubmissionQueue {
   capable = true
   /** The chat moved to another engine, or the CLI is gone: nothing is reported any more. */
   retired = false
   readonly items = new Map<string, Submission>()
-  dispatching: string | undefined
+  /** Handed to the CLI and not settled yet, in that order. */
+  private handed: Submission[] = []
   /** When the last message went to the CLI (a queue that holds while busy). */
   handOffAt = 0
   /** In hand-off order, which is the order the CLI stores them in. */
@@ -33,9 +37,24 @@ export class SubmissionQueue {
     retainQueueReceipts(session, (id) => this.items.has(id))
   }
 
-  /** The message handed to the CLI and not settled yet. */
-  sent(): Submission | undefined {
-    return this.dispatching === undefined ? undefined : this.items.get(this.dispatching)
+  /** The messages handed to the CLI and not settled yet; the first one is next to settle. */
+  onWay(): readonly Submission[] {
+    return this.handed
+  }
+
+  handOver(item: Submission): void {
+    if (!this.handed.includes(item)) this.handed.push(item)
+  }
+
+  /** No longer on its way (without an item: none of them). */
+  letGo(item?: Submission): void {
+    this.handed = item ? this.handed.filter((other) => other !== item) : []
+  }
+
+  /** One more message may go into the running turn, before or behind those on their way. */
+  mayJoin(): boolean {
+    if (!this.handed.length) return true
+    return !!this.mod.steersQueue && this.handed.length < MAX_JOINED && this.handed.every((item) => item.cutIn)
   }
 
   /** A submission the CLI has not read yet: the session still owes it a turn. */
@@ -51,7 +70,7 @@ export class SubmissionQueue {
 
   emit(item: Submission, snapshot = false): void {
     if (this.retired) return
-    const actions = submissionActions(this.session, item, this.mod, this.busy(), this.dispatching)
+    const actions = submissionActions(this.session, item, this.mod, this.busy(), !this.mayJoin())
     this.advertised.set(item.id, actions.join(','))
     publishQueueSubmission(this.session, item, snapshot, actions)
   }
@@ -64,12 +83,13 @@ export class SubmissionQueue {
   }
 
   waiting(warning?: string): void {
-    const item = this.sent()
     const epoch = this.dialogEpoch()
-    if (!item || final(item) || (item.warning === warning && item.dialogEpoch === epoch)) return
-    item.warning = warning
-    item.dialogEpoch = epoch
-    this.emit(item)
+    for (const item of this.handed) {
+      if (final(item) || (item.warning === warning && item.dialogEpoch === epoch)) continue
+      item.warning = warning
+      item.dialogEpoch = epoch
+      this.emit(item)
+    }
   }
 
   refreshDialog(warning?: string): void {
@@ -78,7 +98,7 @@ export class SubmissionQueue {
       const epoch = this.dialogEpoch()
       const previousEpoch = item.dialogEpoch
       item.dialogEpoch = epoch
-      const actions = submissionActions(this.session, item, this.mod, this.busy(), this.dispatching)
+      const actions = submissionActions(this.session, item, this.mod, this.busy(), !this.mayJoin())
       if (previousEpoch === epoch && !warning && this.advertised.get(item.id) === actions.join(',')) continue
       if (warning) item.warning = warning
       this.emit(item)
@@ -86,7 +106,7 @@ export class SubmissionQueue {
   }
 
   offers(item: Submission, action: 'push'): boolean {
-    return submissionActions(this.session, item, this.mod, true, this.dispatching).includes(action)
+    return submissionActions(this.session, item, this.mod, true, !this.mayJoin()).includes(action)
   }
 
   /** The one refusal of a message no engine has taken: it goes back to its sender. */
@@ -104,11 +124,6 @@ export class SubmissionQueue {
     this.emit(item)
   }
 
-  /** No longer on its way: the next message may go. */
-  landed(item: Submission): void {
-    if (this.dispatching === item.id) this.dispatching = undefined
-  }
-
   stopAwaiting(item: Submission): void {
     this.awaiting = this.awaiting.filter((wait) => wait.item !== item)
   }
@@ -117,6 +132,6 @@ export class SubmissionQueue {
   takenBack(item: Submission): void {
     untrackTerminalCommand(this.session, item.id)
     this.stopAwaiting(item)
-    this.landed(item)
+    this.letGo(item)
   }
 }

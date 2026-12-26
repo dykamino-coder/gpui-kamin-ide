@@ -2,8 +2,10 @@ import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { setConfigAndHandleTokenChange } from '../../../lib/token-change'
+import { showToast } from '../../../signals/toasts'
 import { serverFetch } from '../../../lib/server-fetch'
-import styles from './ConnectButton.module.css'
+import { Button } from '../../ui/Button'
+import { ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   serverUrl: string
@@ -36,6 +38,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
   function saveConfig(tok?: string): void {
     const effective = tok || token
     void setConfigAndHandleTokenChange(bridge, { serverUrl, token: effective, whisperUrl: whisperUrl || undefined, whisperModel: whisperModel || undefined, whisperToken: whisperToken || undefined })
+      .catch((error: unknown) => showToast({ type: 'error', title: 'Settings not saved', message: error instanceof Error ? error.message : String(error) }))
   }
 
   async function handleTestConnect(): Promise<void> {
@@ -45,7 +48,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     try {
       // Resolve the token we hold → its {name, createdAt} without listing every
       // user's raw token (the server no longer returns raw values to non-admins).
-      const res = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens/resolve', {
+      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens/resolve', {
         method: 'POST', body: JSON.stringify({ token }),
       })
       if (res.ok) {
@@ -67,7 +70,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     setCreating(true)
     try {
       // Check for duplicate name
-      const listRes = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens')
+      const listRes = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens')
       if (listRes.ok) {
         const existing = listRes.data as Array<{ name: string }>
         if (existing.some(t => t.name === newTokenName.trim())) {
@@ -75,7 +78,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
           setCreating(false); return
         }
       }
-      const res = await serverFetch(bridge, httpUrl, '/api/dashboard/tokens', {
+      const res = await serverFetch(ownErrors(bridge), httpUrl, '/api/dashboard/tokens', {
         method: 'POST', body: JSON.stringify({ name: newTokenName.trim() }),
       })
       if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`)
@@ -93,10 +96,10 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     if (!serverUrl || !token) return
     try {
       saveConfig()
-      const cwd = await bridge.getCwd()
-      await bridge.createTab({ serverUrl, token, cwd: cwd || undefined })
+      const cwd = await ownErrors(bridge).getCwd()
+      await ownErrors(bridge).createTab({ serverUrl, token, cwd: cwd || undefined })
       // Keep this settings page open after creating the chat session.
-      setTestResult({ ok: true, tokenName: 'Session created — open the Claude chat panel' })
+      setTestResult({ ok: true, tokenName: 'Chat created — open the chat panel' })
     } catch (err) {
       setTestResult({ ok: false, error: err instanceof Error ? err.message : String(err) })
     }
@@ -106,13 +109,14 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
     <>
       <div style="display:flex;gap:8px;margin-top:4px">
         {hasToken ? (
-          <button class={styles.btn} onClick={handleTestConnect} disabled={testing} style="flex:1">
-            {testing ? <><i class="fas fa-spinner fa-spin" style="margin-right:6px" />Testing...</> : <><i class="fas fa-plug" style="margin-right:6px" />Test Connect</>}
-          </button>
+          <Button variant="primary" icon={testing ? 'fa-spinner fa-spin' : 'fa-plug'} onClick={() => { void handleTestConnect() }} disabled={testing}>
+            {testing ? 'Testing…' : 'Test connection'}
+          </Button>
         ) : !managed && (
-          <button
-            class={styles.btn}
-            onClick={async () => {
+          <Button
+            variant="primary"
+            icon="fa-key"
+            onClick={() => void (async () => {
               setShowCreateModal(true)
               // Seed the token name with the machine's "<domain>\<user>" (same as
               // the first-run gate does) so the user doesn't invent a name. Only
@@ -120,16 +124,13 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
               if (!newTokenName) {
                 try { const id = await bridge.getMachineId(); if (typeof id === 'string' && id) setNewTokenName(id) } catch { /* leave empty */ }
               }
-            }}
-            style="flex:1;background:var(--accent-green)"
+            })()}
           >
-            <i class="fas fa-key" style="margin-right:6px" />Create Token
-          </button>
+            Create token
+          </Button>
         )}
         {hasToken && !managed && (
-          <button class={styles.btn} onClick={handleNewSession} style="flex:1;background:var(--accent-green)">
-            <i class="fas fa-circle-plus" style="margin-right:6px" />New Default Session
-          </button>
+          <Button icon="fa-plus" onClick={() => { void handleNewSession() }}>New chat</Button>
         )}
       </div>
 
@@ -169,13 +170,13 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreateToken() }}
               placeholder="e.g. my-kaminide-client"
               autoFocus
-              style="width:100%;padding:10px 12px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
+              style="width:100%;padding:10px 12px;background:var(--bg-mantle);border:1px solid var(--control-border);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
             />
             <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
-              <button onClick={() => setShowCreateModal(false)} style="padding:8px 16px;background:transparent;border:1px solid var(--bg-overlay);color:var(--text-muted);border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm)">Cancel</button>
-              <button onClick={handleCreateToken} disabled={creating || !newTokenName.trim()} style="padding:8px 16px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-sm);cursor:pointer;font-size:var(--fs-sm);font-weight:600">
-                {creating ? 'Creating...' : 'Create'}
-              </button>
+              <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>
+              <Button variant="primary" onClick={() => { void handleCreateToken() }} disabled={creating || !newTokenName.trim()}>
+                {creating ? 'Creating…' : 'Create'}
+              </Button>
             </div>
           </div>
         </div>

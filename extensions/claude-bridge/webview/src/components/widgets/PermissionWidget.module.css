@@ -50,10 +50,6 @@
   max-height: min(34vh, 360px);
 }
 
-.card.resolved {
-  opacity: 0.5;
-}
-
 .allowAlways {
   opacity: 0.8;
 }

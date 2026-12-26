@@ -83,7 +83,7 @@ export function TerminalContainer({ tabId, active, fill = false }: TerminalConta
       style={active ? undefined : 'display:none'}
     >
       <div
-        ref={containerRef as any}
+        ref={containerRef}
         class={styles.xtermContainer}
         style={fill ? 'inset:8px 14px 10px 14px' : undefined}
       />

@@ -24,6 +24,7 @@ vi.mock('../../router', () => ({ navigateToConsole: vi.fn() }))
 import { EngineCard } from './EngineCard'
 import { EngineCards, EngineCardsView } from './EngineCards'
 import { engineCardState, engineInventoryItems, engineDetailItems } from './engine-facts'
+import { asked } from '../../signals/ask'
 import { confirmSignOut, useDeviceAccount } from './CodexAccountCard'
 import { api } from '../../services/api-client'
 import { EngineFilterTabs } from './engine'
@@ -412,15 +413,11 @@ it('places missing provider windows after weekly bars in muted text, while reque
   }
 })
 
-it('asks the same sign-out question for every engine', () => {
-  const confirmed = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirmed)
-  try {
-    expect(confirmSignOut('Antigravity')).toBe(false)
-    expect(confirmed).toHaveBeenCalledWith(expect.stringContaining('Sign out of the Antigravity account?'))
-  } finally {
-    vi.unstubAllGlobals()
-  }
+it('asks the same sign-out question for every engine', async () => {
+  const answered = confirmSignOut('Antigravity')
+  expect(asked.value).toMatchObject({ title: 'Sign out of Antigravity?', action: 'Sign out' })
+  asked.value!.answer(false)
+  expect(await answered).toBe(false)
 })
 
 it.each(ADMIN_ENGINES.map((engine) => engine.id))(
@@ -447,7 +444,7 @@ it.each(ADMIN_ENGINES.map((engine) => engine.id))(
   },
 )
 
-it('shows loading, missing CLI, signed-out, signed-in and check errors without hiding the engine', () => {
+it('shows loading, missing CLI, signed-out, signed-in and check errors without hiding the engine', async () => {
   expect(text(view({ engines: [], loading: true }))).toContain('Loading engines')
   expect(text(view({ engines: [], error: 'Offline' }))).toContain('Offline')
   engines[0].cli = { available: false, version: null, reason: 'CLI is not installed' }
@@ -479,15 +476,15 @@ it('shows loading, missing CLI, signed-out, signed-in and check errors without h
   expect(antigravity.props['data-engine-sign-out']).toBe(true)
   expect(antigravity.props.disabled).toBe(false)
   // One click only asks: a declined question runs nothing.
-  const asked = vi.fn(() => false)
-  vi.stubGlobal('confirm', asked)
   requestedTerminalCommand.value = null
-  antigravity.props.onClick()
-  expect(asked).toHaveBeenCalledTimes(1)
+  const answer = async (agreed: boolean) => {
+    antigravity.props.onClick()
+    asked.value!.answer(agreed)
+    await new Promise((resolve) => setTimeout(resolve))
+  }
+  await answer(false)
   expect(requestedTerminalCommand.value).toBeNull()
-  asked.mockReturnValue(true)
-  antigravity.props.onClick()
-  vi.unstubAllGlobals()
+  await answer(true)
   expect(requestedTerminalCommand.value).toEqual({ engine: 'antigravity', command: 'logout' })
   engines[1].account = { loggedIn: null, error: 'Check failed' }
   expect(engineCardState(engines[1])).toBe('error')

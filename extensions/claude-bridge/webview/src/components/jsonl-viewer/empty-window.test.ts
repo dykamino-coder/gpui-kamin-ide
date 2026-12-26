@@ -14,9 +14,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { JSX } from 'preact'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { getRenderModel } from './derived-cache'
+import { getRenderModel } from '../../signals/render-models'
+import { foldTurnSteps, isTurnSteps } from '@kamin/bridge-client/chat-view'
 import { JsonlEntry } from './JsonlEntry'
-import { foldTurnSteps, isTurnSteps } from './turn-steps'
 import { selectDrawableWindow } from './render-window'
 import { getChatWindowDiag, noteChatWindow, resetChatWindowDiag } from './chat-window-diag'
 

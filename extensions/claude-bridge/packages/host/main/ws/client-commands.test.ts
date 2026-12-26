@@ -5,7 +5,7 @@ const fixture = vi.hoisted(() => ({
   clear: vi.fn(),
   changed: new Set<(tabId: string | null | undefined) => void>(),
 }))
-vi.mock('../mcp/tools/shell', () => ({
+vi.mock('../mcp/tools/shell-background-panel', () => ({
   onLocalShellChange: (listener: (tabId: string | null | undefined) => void) => {
     fixture.changed.add(listener)
     return () => fixture.changed.delete(listener)

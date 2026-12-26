@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
-import { entryIsVisible, groupChatSegment } from './prepare-jsonl-entries'
+import { entryIsVisible, groupChatSegment } from '@kamin/bridge-client/chat-view'
 import { AssistantEntry } from './AssistantEntry'
 import { UserEntry } from './UserEntry'
 import { splitUploads, UploadImage } from './UploadImage'

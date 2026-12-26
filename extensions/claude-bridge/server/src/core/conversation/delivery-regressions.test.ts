@@ -88,7 +88,7 @@ it('bounds Antigravity input above its observed hard request limit', () => {
 })
 
 it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
-  'delivers every original across five compactions and retries: %s → %s',
+  'delivers every original and every summary across five compactions and retries: %s → %s',
   (from, to) => {
     // Small boundary-class fixture, NOT the 5×500k-token live corpus.
     const items: LogItem[] = []
@@ -109,7 +109,11 @@ it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
     const budget = { tokens: 1, estimate: () => 100 }
     const first = prepareSegmentDelivery(segment, destination, items, origin, budget, () => {})
     expect(portableTurns(first.items, to).map((turn) => turn.content)).toEqual(
-      Array.from({ length: 5 }, (_, i) => [`PRE_COMPACT_${i + 1}`, `TAIL_${i + 1}`]).flat(),
+      Array.from({ length: 5 }, (_, i) => [
+        `PRE_COMPACT_${i + 1}`,
+        expect.stringMatching(new RegExp(`compacted its context here.*\\n+SUMMARY_${i + 1}$`)),
+        `TAIL_${i + 1}`,
+      ]).flat(),
     )
     expect(first.earlier).toBeUndefined()
     expect(items).toHaveLength(20) // The visible/archive history is untouched.
@@ -150,11 +154,11 @@ it.each(engines.flatMap((from) => engines.map((to) => [from, to] as const)))(
       { ...source, engine: from, target: to },
       { tokens: 1, estimate: () => 100 },
     )
-    expect(delivery.items).toEqual([call, result, boundary])
+    expect(delivery.items).toEqual([call, result, boundary, summary])
     expect(delivery.earlier).toBeUndefined()
     const turns = portableTurns(delivery.items, to)
     expect(JSON.stringify(turns)).toContain('ORIGINAL '.repeat(1000))
-    expect(JSON.stringify(turns)).not.toContain('A lossy summary')
+    expect(turns.at(-1)).toMatchObject({ meta: true, content: expect.stringContaining('A lossy summary') })
   },
 )
 

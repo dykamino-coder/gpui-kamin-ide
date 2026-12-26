@@ -49,7 +49,7 @@ describe('renderer connection state', () => {
     const terminateSessionWithError = vi.fn()
     handleServerMessage(
       { type: 'session:error', error: 'Session not found' },
-      { terminateSessionWithError } as unknown as HandlerCtx,
+      { terminateSessionWithError, noteRefusal: vi.fn() } as unknown as HandlerCtx,
     )
 
     expect(terminateSessionWithError).toHaveBeenCalledOnce()

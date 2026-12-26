@@ -1,8 +1,5 @@
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
-import type { ToolResultMap } from '../../lib/tool-result-cache'
-import { isReaderTool } from './reader-tools'
-import { blocks, isPromptRow, toolUses } from './turn-step-rows'
-import { prettyToolName } from './utils'
+import { type ToolResultMap, isReaderTool, rowBlocks, isPromptRow, toolUses, prettyToolName } from '@kamin/bridge-client/chat-view'
 
 function progress(block: ContentBlock): boolean {
   return block.type === 'thinking' || (block.type === 'tool_use' && !isReaderTool(block))
@@ -12,7 +9,7 @@ function progress(block: ContentBlock): boolean {
  * untouched for the next delta; committed reasoning and calls use normal folds. */
 export function liveContent(row: JsonlEntryData): JsonlEntryData | null {
   if (!row.__streaming || row.type !== 'assistant' || row.isApiErrorMessage) return row
-  const source = blocks(row)
+  const source = rowBlocks(row)
   if (!source.some(progress)) return row
   const content = source.filter(b => !progress(b))
   if (!content.length) return null
@@ -29,7 +26,7 @@ export function currentActivity(rows: JsonlEntryData[], results?: ToolResultMap)
     if (row.submissionId || row.isSidechain) continue
     if (isPromptRow(row)) break
     if (row.type !== 'assistant' && row.type !== 'tool_group') continue
-    const content = blocks(row)
+    const content = rowBlocks(row)
     const last = content[row.__streamingActiveBlock ?? content.length - 1]
     if (row.__streaming && last?.type === 'thinking') return { label: 'Thinking', preview: last.thinking }
     if (row.__streaming && (last?.type === 'text' || typeof row.message?.content === 'string')) return { label: 'Writing' }

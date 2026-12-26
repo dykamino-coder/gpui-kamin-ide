@@ -11,16 +11,20 @@ socket through a small transport port.
 history rules every host and view shares: the display order of transcript rows
 (`order-entries`, by file position, one time scale and parent), the active branch after rewinds
 (`activeBranchIds` returns a UUID set or `null` when the segment cannot be
-filtered; `BranchSegments` finds the compactions a chat stands on and the parts
+filtered; `progressNotes` tells Claude's
+notes between tool calls from its reasoning; `compactionAfter` and `endsCompaction`
+follow a running compaction, with the tokens written so far; `BranchSegments` finds the compactions a chat stands on and the parts
 of its file a rewind left), human prompts (`isMainChatUserEntry`), task notices
-(`parseMcpTaskNotification`), the live rows kept while a view reads an archive (`pending-history`), the transition a view
+(`taskNotificationText` finds one in a record, `parseTaskNotification` reads what a task
+left, `parseHookWake` a hook that wakes the chat), the live rows kept while a view reads an archive (`pending-history`), the transition a view
 is in between segments (`range-transitions`), the open question cards a host
 keeps for every page (`question-ledger`) and the bounded index of transcript
 rows that settled a submission (`transcript-claims`). `host/` holds the chat
 tab a host runs (`host/session-tab.ts` is what the host holds; `host/tab-session.ts`
 puts its protocol, history store, permissions, engine, tool calls and their
 outcomes together from the `host/tab-*.ts` parts) with the Node history store, transcript
-files and handler context it uses. What only the host can do (its tools, shells,
+files, the questions a chat still asks after its tab closed (`host/left-questions.ts`)
+and handler context it uses. What only the host can do (its tools, shells,
 hooks, notices, storage) enters through `SessionTabPorts`; windows and renderer
 events through `WindowPort` and `TabPort`. The package never imports an application.
 
@@ -60,6 +64,10 @@ replayed rows and split replies. Keep one counter per conversation, save
 `checkpoint()` alongside the running total and restore it with
 `ConversationMessageCounter.resume(keys)`. For one array use
 `countConversationMessages(entries)`.
+
+Claude Code stores a message given to a running turn as an attachment row.
+`asUserRecord` reads it as the user row it stands for, words and pictures alike.
+Ask `conversationRecordKind` first: agents, channels and tasks use the same row.
 
 `onReply` and `ask()` follow the main agent. A top-level `agentId`,
 `subagentId` or `isSidechain` marks a child record. Its transcript remains
@@ -105,6 +113,33 @@ local edits and `resolve(id, false)` loads the host copy. For a returned
 submission, `settleReturned(id, true)` prepends the message to current typing.
 `whole` returns undefined if the host cannot recover a truncated message.
 
+## The model and effort selectors
+
+The same entry holds what a model selector lists and what a pick does. The
+page draws the options and keeps the choice; these functions hold no state.
+
+```ts
+import { effortMenuOptions, effortShown, modelOptions, modelsOf, planModelSelection, selectedOption } from '@kamin/bridge-client/composer'
+import { entryOf } from '@kamin/bridge-client/transcript'
+
+const models = modelsOf(engine.id, listed)        // the engine's reply to engine:models, once it came
+const options = modelOptions(models, engine)      // in menu order, without superseded versions
+const shown = selectedOption(chat.model, models, engine)
+const entry = entryOf(chat.model, models)
+const level = effortShown(engine, chat, lastPicked, entry)
+const levels = effortMenuOptions(entry, engine, level)
+const action = planModelSelection(chat.engine, options[0].value, engine.id)
+```
+
+`engine` is an `AgentEngineInfo` from the server's registry. `selectedOption`
+returns a model missing from the list as it is, so an open chat never changes
+its model by itself. `effortShown` reads the level the engine reports, then the
+level its model variant encodes, then the catalog default, and answers Auto if
+none is known. An engine that reports no level shows `lastPicked`, else High.
+`planModelSelection` says whether a pick changes the model, switches the engine,
+opens a chat or is remembered for the next one. `pickedModel` keeps the chat's
+level when the new model has a variant for it.
+
 ## Installing
 
 The package is distributed only as an asset of each GitHub Release of this
@@ -130,7 +165,7 @@ package, `@kamin/bridge-submissions` and `@kamin/bridge-elicitation`, stages the
 `kaminide-bridge-client-<version>.tgz` (version: the Bridge server version by
 default) with both dependencies bundled, installs that one file offline into a
 clean project, type-checks and compiles `examples/headless.ts` there against the
-public entry, runs the `./http` and `./transcript` probes, bundles
+public entry, runs the `./http`, `./transcript` and `./chat-view` probes, bundles
 `examples/browser.ts` for the browser from the installed package, and checks
 that an internal name does not type-check. The server suite runs that project's
 example as its own process against a real Bridge server
@@ -294,7 +329,7 @@ import graph.
 | `CLIENT_API_VERSION` | Version of this contract (see below). |
 | `BridgeSession`, `BridgeSessionOptions`, `SessionState`, `SessionStatus`, `SessionRefusal` | One chat: `connect`, `ready`, `ask`, `submit`, `settled`, `action`, `escape`, `interrupt`, `send`, `drop`, `close`, `reauthenticate`, `onState`, `onReceipt`, `onActionRefused`, `onReply`, `onTurn`, `onMessage`, `onListenerError`, `state`, `sessionId`, `conversationId`, `working`. `SessionState` is a union: `authenticated` always carries `sessionId`, no other status does. `onMessage` hears only the frames the session took: the frames the session machine consumes, a frame missing a field its state change needs, stream frames of another session, and history of another conversation or of an identity not announced yet (it comes after the announcement) never reach it. `settled(id)` answers at once when the final row already came (the latest 256 are kept). `ask(text)` sends a message and resolves with the last committed reply of the turn that took it (a turn that committed only thinking answers with that); asks go one at a time, so two asks never share a turn. `action(id, 'close-dialog', { dialogEpoch })` names the dialog from the row; a refusal comes to `onActionRefused` with the current epoch. `escape()` stops the turn and takes back every message no engine has taken yet (`RETURNED_BY_ESCAPE`). A refusal that would only repeat holds the session in `error` with its `refusal`: `invalid-token` (close 4001) waits for `reauthenticate(token)`, `not-found` and `parked` for `conversation.startNew()`/`retry()`, `configuration` (the server refused the session's configuration and keeps the socket) for a fixed configuration and `conversation.retry()`, `wire` for an updated client or server. The KaminIDE host reads `session:error` through the same classifier (`session/session-error-frame.ts`). |
 | `SessionError`, `SessionErrorCode`, `WaitOptions`, `WaitSignal`, `READY_WAIT_MS`, `ASK_WAIT_MS`, `SETTLED_WAIT_MS`, `HISTORY_REQUEST_MS` | How every wait ends. `ready`, `ask`, `settled`, `history.olderPage` and `history.segmentPage` take `{ timeoutMs, signal }` and reject only with a `SessionError` whose `code` is `timeout`, `aborted` (the signal), `closed` (`close()`; its message is `CLOSED_WARNING`), `refused` (`ready`: a refusal that would repeat, with `refusal`), `returned` (`ask`: the message came back, with its warning), `changed` (an `ask` or a page request whose conversation the session left: `conversation.startNew()` or the server moving the session to another conversation; the first naming of a new conversation and a reconnect to the same one are not a change), `unsent` (no open session) or `invalid` (a history page whose range, positions or records do not have the protocol's shape: records must be a list of objects; an empty history is `records: []`, never an error; blocks of any kind are kept). `ask` sends its message only for a live wait: with an aborted signal or after `close()` nothing is sent. Ending the wait after the message went does not recall it; `escape()` stops the turn. Each wait settles once and removes its listeners and timer; after `close()` no timer of the session is left. |
-| `AssistantReply`, `TurnChange`, `TranscriptRecord`, `ContentBlock`, `recordText` | The engine's answers. `onReply` hears a reply as it streams (`final: false`) and as it is committed to the transcript (`final: true`). An engine may write one message as several records (one per block, the same message id): each new record is joined to the message (`session/assistant-parts.ts`, the same assembler the chat view uses) and the message comes again, whole so far; a repeated or replayed record adds nothing; `replayed` marks one from the history replay after a (re)connect; subagent messages are not replies. `onTurn` hears a turn start and end. Records of history pages are `TranscriptRecord`s, the transcript model the server writes (`session/transcript-model.ts`, also `@kamin/bridge-contracts/jsonl-types`); a `ContentBlock` is one of its kinds: text, thinking, tool use, tool result, image, attachment, tool reference. A block of a kind the model does not name yet still arrives; keep it. `recordText` joins a record's text and thinking blocks. |
+| `AssistantReply`, `TurnChange`, `TranscriptRecord`, `ContentBlock`, `recordText` | The engine's answers. `onReply` hears a reply as it streams (`final: false`) and as it is committed to the transcript (`final: true`). An engine may write one message as several records (one per block, the same message id): each new record is joined to the message (`session/assistant-parts.ts`, the same assembler the chat view uses) and the message comes again, whole so far; a repeated or replayed record adds nothing; `replayed` marks one from the history replay after a (re)connect; subagent messages are not replies. `onTurn` hears a turn start and end. Records of history pages are `TranscriptRecord`s, the transcript model the server writes (`session/transcript-model.ts`, also `@kamin/bridge-contracts/jsonl-types`); a `ContentBlock` is one of its kinds: text, thinking, tool use, tool result, image, attachment, tool reference. A block of a kind the model does not name yet still arrives; keep it. `recordText` joins a record's text and thinking blocks. `notes` are Claude's notes on its work between tool calls: its journal keeps them as thinking, so `thinking` has them too. |
 | `INVALID_TOKEN_NOTICE`, `NOT_FOUND_NOTICE` | The errors of those held states. |
 | `CLOSED_WARNING`, `CHANGED_WARNING`, `HOLD_WARNING`, `RECONNECTING_REFUSAL`, `RETURNED_BY_ESCAPE`, `UNREADABLE_REFUSAL` | The warnings a returned or held message's receipt carries (`UNREADABLE_REFUSAL`: the server's submission format cannot carry the message). |
 | `SubmissionUpdate`, `ActionRefusal`, `Unsubscribe` | A message row as receipts report it; a refused row action; a listener's remover. |
@@ -352,9 +387,133 @@ function agentCards(records: readonly JsonlEntry[]) {
 }
 ```
 
-The same entry provides `lineEngine` and `historyModel` for model labels,
+### The rows a chat shows
+
+`@kamin/bridge-client/chat-view` turns stored records into the rows a chat shows; Bridge's own
+page draws exactly these. The records of one message become one row, calls in a row one burst,
+rows only the model reads are left out, and the steps of each turn fold into one row that knows
+how long the turn worked without the waits on the person. Nothing here draws or keeps a screen.
+A call that ended without a result says why in words for the person (`ToolResult.unfinished`).
+A question or a plan answered after its call had ended is `answeredLater`: its answer is a later message,
+so draw no result for it. `askedCall` finds the one question or plan of a burst, `askedRow` gives its
+name and what the person decided in a few words.
+
+```ts
+import { displayRows, isTurnSteps, RenderModels, workedMs, workedText, type ChatRow } from '@kamin/bridge-client/chat-view'
+import { orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
+
+const models = new RenderModels() // one for all the chats of a view
+
+function chatRows(chat: string, records: readonly JsonlEntry[], version: number, working: boolean): ChatRow[] {
+  const rows: ChatRow[] = orderEntries([...records])
+  return displayRows(models.get(chat, rows, [], 0, version), rows, undefined, working, {}).rows
+}
+
+function stepsLine(row: ChatRow, now: number): string | undefined {
+  return isTurnSteps(row) ? `${row._turnSteps.steps} steps, ${workedText(workedMs(row._turnSteps, now) ?? 0)}` : undefined
+}
+```
+
+Raise `version` when a record is added, removed or replaced, not when a streaming answer grows by
+text. The steps a row stands for are its `_stepEntries`. For a compacted chat pass its parts
+(`{ from, to }`) and the index of the shown one in place of `[]` and `0`. Call
+`models.drop(chat)` when the chat closes. `foldTurnSteps` folds rows you grouped yourself;
+`turnEndNotice` reads why an engine ended a turn, `turnRetry` what to send again.
+
+To add records to the rows you hold, and to show an answer while it streams:
+
+```ts
+import { growAnswer, mergeRows, renewStubs, retireStubs, showSnapshot, type ChatRow, type SeenRows } from '@kamin/bridge-client/chat-view'
+import type { StreamingTextDelta } from '@kamin/bridge-client/transcript'
+
+let rows: readonly ChatRow[] = []
+const seen: SeenRows = { uuids: new Set(), keys: new Set() }
+
+/** Stored records: repeated ones are left out, the parts of one answer join. */
+function onStored(batch: readonly ChatRow[]) {
+  rows = mergeRows(rows, batch, { seen, older: false, onRepeat: () => {} })?.rows ?? rows
+}
+
+/** The `entry` of a `streaming:entry` frame: a snapshot opens each block. */
+function onSnapshot(snapshot: ChatRow) {
+  rows = showSnapshot(rows, snapshot, Date.now())?.rows ?? rows
+}
+
+/** `streaming:delta` frames: the text between the snapshots. */
+const grown = new Set<string>()
+function onDelta(delta: StreamingTextDelta) {
+  if (growAnswer(rows, delta)) grown.add(delta.msgId)
+}
+
+/** Once for each frame you draw, for any number of deltas. */
+function onFrame() {
+  rows = renewStubs(rows, grown, Date.now()) ?? rows
+  grown.clear()
+}
+
+/** Every few seconds while something streams: drops an answer the engine gave up on. */
+function onTick() {
+  rows = retireStubs(rows, Date.now()).kept ?? rows
+}
+```
+
+The stored record of an answer takes the place of the streamed one by itself. When you remove rows,
+rebuild `seen` from what is left, or a replay cannot bring them back.
+
+The same entry keeps the agents and teams of a chat, on every engine:
+
+```ts
+import { createAgentTree, joinFinishedAgents, partitionAgents, readAgentRecords, takeFinishedAgents, type AgentInfo } from '@kamin/bridge-client/chat-view'
+
+const tree = createAgentTree() // one for each chat
+let finished: AgentInfo[] = []
+
+function onRecords(records: readonly unknown[]) {
+  readAgentRecords(tree, records)
+  const { active, completed } = partitionAgents(tree, finished)
+  return { running: active.count, done: completed.count }
+}
+
+// Finished agents stay in the tree until you take them.
+function settle() {
+  finished = joinFinishedAgents(finished, takeFinishedAgents(tree).finished)
+}
+```
+
+`readAgentRecords` needs the records in order. For a replay, whose batches come newest first, use
+`AgentReplays`: `begin`, `stage` each batch, then `finish` gives the whole tree. `adoptChildIndex`
+adds what the server's index of children knows (their models, their own agents, how they ended), and
+`adoptChildTranscript` the same from an open child transcript. `addAgentRecords` keeps the recent
+part of the agents' own files within a fixed budget. An agent that ended because the chat moved to
+another engine says so in `endReason`; pass `createAgentTree` a function that names the engines.
+
+And the plan and the todo list the model keeps:
+
+```ts
+import { createPlanReader, createTodoReader, type ChatRow, type TaskHistory } from '@kamin/bridge-client/chat-view'
+
+const plan = createPlanReader() // one of each for each chat
+const todos = createTodoReader()
+
+function lists(rows: readonly ChatRow[], history: TaskHistory | undefined, unchanged: number) {
+  return { plan: plan.read({ rows, history, unchanged }), todos: todos.read({ rows, history, unchanged }) }
+}
+```
+
+`unchanged` says how many of the first rows are those of the last read; without it everything is read
+again. `history` is `lists` of the server's segment index: a list written long ago is not among the
+rows of a long chat. A change shows at once and is taken back when its result is an error.
+`projectTaskRows` cuts rows to what these readers need, for a view that shows only the lists.
+
+The `transcript` entry provides `lineEngine` and `historyModel` for model labels,
 `TranscriptClaims` to avoid reusing a row for two sends, and `QuestionLedger`
-to restore unanswered cards when a tab reconnects.
+to restore unanswered cards when a tab reconnects. `LeftQuestions` of the `host`
+entry keeps, in a store of yours, the questions and plans of chats whose tab closed: `leave` them
+with the tab, show those of `of(chat)` in its next tab, and pass every page event
+to `observe`, which drops the answered ones. A card shown without its call goes on
+`tab.leftCards.hold(requestId, asked(kind, input), withdraw)` (`asked` is of this entry): when the
+person writes something else to the chat, here or in the history that arrives, `withdraw` ends it.
+A `SessionTab` does this for its plans, and sends their approval or refusal as a message.
 
 A transcript reader can pass the stored records and its own `PendingSubmission[]`
 to `pendingSubmissionRows(records, sends)` from the same entry. It returns

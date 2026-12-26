@@ -3,7 +3,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 const f = vi.hoisted(() => ({ listeners: new Map<string, (...args: any[]) => void>(), invoke: vi.fn() }))
-vi.mock('../lib/bridge-transport', () => ({ inv: f.invoke, sub: (name: string, fn: (...args: any[]) => void) => f.listeners.set(name, fn) }))
+vi.mock('../lib/bridge-transport', () => ({ invShown: f.invoke, sub: (name: string, fn: (...args: any[]) => void) => f.listeners.set(name, fn) }))
 vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => null, setState: vi.fn() } }))
 import { connectDrafts, DraftNotice } from './drafts'
 import { bindOwnedDraft, draftOwner, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
@@ -172,7 +172,7 @@ it('the reason does not hide that the draft is not saved', async () => {
   const unbind = await refusedIntoInput('reason-and-unsaved')
   f.invoke.mockRejectedValue(new Error('disk full'))
   await save('reason-and-unsaved', 'mine')
-  expect(notice()).toBe('Blocked by a hook.Draft could not be saved. Keep this page open.')
+  expect(notice()).toBe('Blocked by a hook.Draft could not be saved: disk full. Keep this page open.')
   expect(buttons()).toEqual(['Check saved draft'])
   unbind()
 })

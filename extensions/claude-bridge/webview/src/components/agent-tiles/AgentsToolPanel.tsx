@@ -4,15 +4,15 @@ import type { JSX } from 'preact'
 import { useState, useEffect, useMemo } from 'preact/hooks'
 import { useAgentScroll } from './useAgentScroll'
 import { segmentIndexByTab } from '../../signals/all-segments'
-import { archivedAgents } from '../../hooks/child-agents'
-import { tabAgentTrees, tabAgentHistory, agentIdentity, agentEntriesWithLive, agentTranscriptDownloadId, agentTranscriptSelection, type AgentInfo } from '../../signals/agents'
-import { partitionAgents, type PartitionSide, type TeamView } from '../../signals/agent-partition'
-import { jsonlEntriesByTab } from '../../signals/jsonl'
+import { agentIdentity, agentTranscriptSelection, archivedAgents, partitionAgents, type AgentInfo, type PartitionSide, type TeamView } from '@kamin/bridge-client/chat-view'
+import { tabAgentTrees, tabAgentHistory, agentEntriesWithLive, agentTranscriptDownloadId } from '../../signals/agents'
+import { newAgentTree } from '../../signals/agent-lifecycle'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { JsonlEntry } from '../jsonl-viewer/JsonlEntry'
 import { PanelTabs } from '../ui/PanelTabs'
 import type { JsonlEntryData } from '../../types/jsonl'
 import styles from './AgentsToolPanel.module.css'
+import { ownErrors } from '../../lib/own-errors'
 
 /** Human label for an agent status — `terminated` reads as "kicked" (the lead
  *  shut it down) to distinguish it from a natural `done`. */
@@ -35,7 +35,7 @@ export function AgentsToolPanel(): JSX.Element {
   const tree = tabId ? tabAgentTrees.value.get(tabId) : undefined
   const history = (tabId ? tabAgentHistory.value.get(tabId) : undefined) ?? []
   const { agentRows: rows, childAgents } = (tabId && segmentIndexByTab.value.get(tabId)) || {}
-  const archived = useMemo(() => archivedAgents(rows, childAgents), [rows, childAgents])
+  const archived = useMemo(() => archivedAgents(rows, childAgents, newAgentTree()), [rows, childAgents])
 
   const partition = partitionAgents(tree, archived.length ? [...history, ...archived] : history)
 
@@ -175,8 +175,6 @@ function AgentRow({ agent, depth, onClick }: { agent: AgentInfo; depth: number; 
 function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }): JSX.Element {
   const name = info.name
   const tabId = activeTabId.value
-  // Subscribe to the main store so the live streaming stub repaints as it flushes.
-  void (tabId ? jsonlEntriesByTab.value.get(tabId)?.length : 0)
   const downloadId = agentTranscriptDownloadId(tabId, name, info.agentType, info.agentId, info.id)
   const entries = agentEntriesWithLive(tabId, name, info.agentType, info.agentId ?? downloadId, info.teamName, info.id) as JsonlEntryData[]
   const bridge = useBridge()
@@ -212,7 +210,7 @@ function AgentReader({ info, onBack }: { info: AgentInfo; onBack: () => void }):
         </button>
         <span class={styles.readerTitle} title={name}>{name}</span>
         <span class={styles.windowLabel} title="The reader keeps a bounded recent window; export includes full history.">Recent messages</span>
-        {tabId && downloadId && <DownloadJsonlButton label="Download full agent transcript" onDownload={() => bridge.downloadJsonl(tabId, downloadId)} />}
+        {tabId && downloadId && <DownloadJsonlButton label="Download full agent transcript" onDownload={() => ownErrors(bridge).downloadJsonl(tabId, downloadId)} />}
         {info?.status && <span class={`${styles.status} ${styles[info.status]}`}>{STATUS_LABEL[info.status]}</span>}
       </div>
       <div class={styles.readerBody} ref={bodyRef} onScroll={({ currentTarget: el }) => {

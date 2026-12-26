@@ -5,6 +5,8 @@ export interface CachedSegmentIndex {
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript (server task-history-index). */
   lists?: object | undefined
+  /** The lists did not change up to this place of the file: sent in place of `lists`. */
+  listsReadTo?: number
   /** Every child agent of the session (server child-agent-index.ts). */
   childAgents?: unknown[]
 }

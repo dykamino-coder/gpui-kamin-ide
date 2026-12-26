@@ -38,11 +38,8 @@ pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
                     req.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32,
                     req.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
                 );
-                let overlay = req.get("target").and_then(Value::as_str) == Some("overlay");
                 let right = req.get("button").and_then(Value::as_str) == Some("right");
-                let res = if overlay {
-                    crate::probe::input::click_overlay(x, y)
-                } else if right {
+                let res = if right {
                     crate::probe::input::right_click(x, y)
                 } else {
                     crate::probe::input::click(x, y)
@@ -67,9 +64,7 @@ pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
                 };
                 match (pt("from"), pt("to")) {
                     (Some((x1, y1)), Some((x2, y2))) => {
-                        // "target":"overlay" — драг в overlay-окно
-                        let overlay = req.get("target").and_then(Value::as_str) == Some("overlay");
-                        match crate::probe::input::drag_to(overlay, x1, y1, x2, y2) {
+                        match crate::probe::input::drag_to(x1, y1, x2, y2) {
                             Ok(()) => json!({"ok": true}),
                             Err(e) => json!({"ok": false, "err": e}),
                         }
@@ -166,14 +161,13 @@ pub(crate) fn handle_input(cmd: &str, req: &Value) -> Option<Value> {
                         })
                         .unwrap_or((0.0, 0.0))
                 };
-                let overlay = req.get("target").and_then(Value::as_str) == Some("overlay");
                 let res = if cmd == "draghold" {
                     let (x1, y1) = pair("from");
                     let (x2, y2) = pair("to");
-                    crate::probe::input::drag_hold(overlay, x1, y1, x2, y2)
+                    crate::probe::input::drag_hold(x1, y1, x2, y2)
                 } else {
                     let (x, y) = pair("at");
-                    crate::probe::input::drag_release(overlay, x, y)
+                    crate::probe::input::drag_release(x, y)
                 };
                 match res {
                     Ok(()) => json!({"ok": true}),

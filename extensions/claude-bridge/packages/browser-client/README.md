@@ -54,7 +54,7 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `onStreamingDelta` | event `streaming-delta` (only when the Bridge server streams for this credential) |
 | `onActivity` (busy/idle), `onUsage` (model, effort, context, limits) | events `session:activity`, `session:usage` |
 | `savedSessions()` | invoke `session:get-saved`; pass `conversationId` to `resumeSession` |
-| `onPermissionRequest`, `respondPermission(id, 'allow_once' \| 'allow_session' \| 'always' \| 'deny', tab?)` | event `permission-request`, send `permission-response` |
+| `onPermissionRequest` (with `review`, an agent asks to change an extension: show what it says, without "always"), `respondPermission(id, 'allow_once' \| 'allow_session' \| 'always' \| 'deny', tab?)` | event `permission-request`, send `permission-response` |
 | `onQuestion`, `answerQuestion(id, text, tab?)` | event `ask-user-question`, send `ask-user-response` |
 | `onElicitation`, `respondElicitation(id, action, content?, tab?)` | event `elicitation-request`, send `elicitation-response` |
 | `requestEngineModels(tab, engine)`, `onEngineModels(listener)` | subscribe first, then request a catalog per engine. Check `signedOut`, `unavailable` and `error` before offering a model |
@@ -76,7 +76,10 @@ client.submitPrompt(tab, 'Build a landing page with a form')
 | `plugins.onMarketplaceUpdated()`, `plugins.onBrowseProgress()`, `plugins.onHooksAwaitingApproval()` | events `marketplace-updated`, `plugins:browse-progress`, `plugin-hooks-pending-approval` |
 | `hooks.list()`, `hooks.listAll(cwd?)`, `hooks.save(draft)`, `hooks.remove(event, matcherIdx, handlerIdx)`, `hooks.test(draft)` | invoke `hooks:list`, `hooks:list-all`, `hooks:save`, `hooks:delete`, `hooks:test` |
 | `hooks.library()`, `hooks.installTemplate(id)` | invoke `hooks:library`, `hooks:install-template` |
-| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval` |
+| `hooks.pendingPluginApprovals()`, `hooks.pluginApproval(id)`, `hooks.setPluginApproval(review, hashes)`, `hooks.pluginApprovalUpload(id)` | invoke `hooks:list-pending-plugin-approvals`, `hooks:get-plugin-approval`, `hooks:set-plugin-approval`, `hooks:plugin-approval-upload` |
+| `sources.found()`, `sources.list(source)`, `sources.take(source, keys)`, `sources.leave(source, keys)`, `sources.onProgress()` | invoke `sources:found`, `sources:list`, `sources:take`, `sources:leave`; event `sources:progress` |
+| `extensions.list({ cwd? })`, `extensions.check({ id?, cwd? })`, `extensions.onChanged()` | invoke `extensions:list`, `extensions:check`; event `extensions:changed` |
+| `extensions.install(source, { replace?, onProgress? })`, `extensions.update(id, { onProgress? })`, `extensions.enable(id)`, `extensions.disable(id)`, `extensions.remove(id)` → `{ item, server, version }` | invoke `extensions:install`, `extensions:folder`, `extensions:update`, `extensions:enable`, `extensions:disable`, `extensions:remove` |
 | `invoke(channel, ...args)`, `send(...)`, `on(...)` | any channel of the KaminIDE bridge API |
 | `preview.state()`, `preview.onState()` | event `workspace:preview-state` |
 | `preview.fetchState()`, `preview.unmount()` | `GET /preview/state`, `POST /preview/unmount` |
@@ -106,6 +109,9 @@ Connection semantics are those of the KaminIDE browser UI:
   the Bridge clients' shared backoff. The first retry comes after 250 ms,
   then 1 s doubling to 30 s, each delay jittered. The count resets after a
   connection stays up 10 s. States: `offline` → `connecting` → `connected`.
+  A visible page does not wait for the end of a long pause: while it is offline
+  it asks `GET /auth/session` every 1.5 to 3 s, and at once when it is shown again
+  or the browser is online again, and connects when the host answers again.
 - A host without a live session for the cookie (never signed in, signed out,
   or restarted with in-memory sessions) accepts the `/bridge` upgrade and
   closes it at once with 4001; it sends no frame and runs no command. A close
@@ -201,7 +207,8 @@ Listing, renaming, reading and writing are available through
 
 These groups manage what the agent can use in this workspace. Every member was
 run against a workspace host without a window with the packaged client; state
-lives in the workspace (`.claude/` of the project and of the host user), so the
+lives in the workspace (`.claude/` of the project and `.kbridge/` of the host
+user; the host user's `.claude/` is only a source to bring from), so the
 embedding deployment decides what persists by what it mounts.
 
 - **MCP servers** are run by the workspace host. `addServer` takes
@@ -214,12 +221,74 @@ embedding deployment decides what persists by what it mounts.
   needs outbound HTTPS from the host and answers `{ ok: false, error, servers }`
   without it. `onActivity` reports each tool call the host executes for a
   session: `pending`, then `completed` or `denied`.
+- **All of them in one list**: `extensions.list()` returns
+  `{ version, items, unreadable }`. An item has an `id` (`skill/tidy`,
+  `project/skill/tidy`, `plugin/lint@shop`, `plugin/lint@shop/agent/judge`),
+  whether it is on, the engines it runs on and what it lacks, with the way to
+  mend it. An engine that is missing from `engines` was not checked; `unchecked`
+  says why. So far the server reports only on plugins with hooks or agents.
+  `check({ id? })` reads the files, connectors and server report anew
+  first. `onChanged` tells the new version after the first `list()`; a file
+  edited by hand sends no event.
+  `install` takes `{ marketplace, name }`, `{ connector }`, `{ skill }`,
+  `{ agent }` or `{ command }`, the last three as `{ name, text }`. When the user
+  already has a skill, agent, command or connector with that id, it rejects with
+  the code `EXTENSION_EXISTS` and changes nothing.
+  `install(source, { replace: true })` puts the new one in its place: a skill's
+  whole folder goes, with any scripts and notes in it, and the switch stays as it
+  was. A plugin installs again without it, since its files are the marketplace's
+  copy; its switch and options stay.
+
+  A plugin or a skill can also come from the user's computer, as
+  `{ files, name? }` (what `<input type="file" webkitdirectory>` gives, or
+  `{ path, data }` objects) or as `{ zip, name? }` with a `Blob`:
+
+  ```ts
+  await client.extensions.install({ zip: input.files[0] }, {
+    onProgress: ({ done, total }) => { /* bytes */ },
+  })
+  ```
+
+  The host tells by the files whether it is a plugin (a manifest, or folders such
+  as `skills` and `agents`) or a skill (`SKILL.md`), also when they lie one folder
+  deeper, as in the archive of a repository. Such a plugin gets the id
+  `plugin/<name>@local`; to update it, install the new files with `replace`.
+  Up to 16,000 files and 128 MB are taken, without `.git`. The `node_modules` of
+  a plugin come along, so its hooks and connectors start from them.
+  A skill can have 2048 files and 4 MB of text. A broken archive or a refused
+  folder leaves nothing on the host. A script that does all this is in
+  `examples/install-extension.ts` of the repository.
+
+  From a Git repository the host downloads it itself, with `ref` for a branch, a
+  tag or a commit and `path` for one folder:
+
+  ```ts
+  await client.extensions.install({ git: 'https://github.com/owner/repository', ref: 'main', path: 'plugins/lint' })
+  ```
+
+  Only https addresses are taken, and none with a name or a token in it: Git on
+  the host signs in by its own settings. No hook of Git runs, and links that lead
+  out of the repository are left out. `onProgress` tells percent here. A plugin
+  shows its `repository` with the commit in the list, and `update(id)` takes the
+  newest commit of the same `ref`; a skill is only replaced by another install.
+  An update that found nothing newer answers with `unchanged: true`.
+
+  Changes run one after another and answer with the extension as it is then.
+  `server` says whether the Bridge server took it: `accepted`, `failed` with the reason,
+  `off` when the user does not send this kind, `not-needed` for a connector.
+  Open chats get it when they are idle. A skill, agent or command that is off
+  keeps its files and is left out of the upload. Parts of a plugin and files of
+  a project cannot be changed here, except the switch of a connector.
+  A host without this list rejects with
+  "The workspace host is older than this client".
 - **Skills**: `list()` returns project, user and plugin skills.
   `create(name, content)` writes `<project>/.claude/skills/<slug>/SKILL.md`
   and rejects when the skill exists; `read` and `remove` take the `path` of a
   listed skill, and `remove` rejects for plugin skills.
 - **Agents**: `agents.list()` is read-only (project, user and plugin agents).
-- **Plugins**: add a marketplace (`owner/repo`, a git URL, or an absolute
+- **Plugins**: `addMarketplace(null, source)` keeps a marketplace under the name in its
+  `marketplace.json`, as Claude Code does. When that is taken, it rejects with the code
+  `MARKETPLACE_EXISTS`: give another name instead of null. Add a marketplace (`owner/repo`, a git URL, or an absolute
   directory inside the workspace host), `browse(name)` it, then
   `install(plugin.name, marketplace, plugin.path)`. `setEnabled` and
   `saveOptions` return `{ ok, restartRequired }`: open sessions pick the

@@ -1,5 +1,5 @@
 import { codexReattached } from './engine-reattached'
-import { codexToolLimit } from './codex-tool-limit'
+import { codexCallContext, codexToolLimit } from './codex-tool-limit'
 // ============================================================================
 
 import fs from 'node:fs'
@@ -33,7 +33,7 @@ async function codexModelCatalog(): Promise<EngineModelCatalog> {
   }
 }
 import { codexBinding, saveCodexChoice } from './codex-bindings'
-import { choiceFile } from './codex-choice'
+import { choiceFile, codexResumeSettings } from './codex-choice'
 import { codexEffort } from './codex-effort'
 import { codexModel, effectiveEffort } from './codex-session-context'
 import { codexTranscriptPath } from './codex-transcript-state'
@@ -50,6 +50,7 @@ export const codexDriver: EngineDriver = {
   },
   userConfiguration: { refresh: registerCodexToolHooks },
   toolLimit: codexToolLimit,
+  callContext: codexCallContext,
   // A reattaching host must have synchronized its workspace hooks; the live
   // thread then reloads them under the host's hook protocol.
   reattach: async (session, config) => {
@@ -72,6 +73,7 @@ export const codexDriver: EngineDriver = {
   },
   navigationBusy: (session) => codexBinding(session)?.navigation.blocked ?? false,
   resume: 'native',
+  resumeSettings: codexResumeSettings,
   switchTurn: {
     working: (session) => codexBinding(session)?.agent.running ?? false,
     interrupt: async (session) => {

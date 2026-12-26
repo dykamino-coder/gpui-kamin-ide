@@ -5,12 +5,11 @@
 // Persisted on disk by conversation id so an undelivered notice survives
 // effort-only restarts, hibernation, and server restarts.
 
-import fs from 'node:fs'
 import path from 'node:path'
 import type { PtySession } from '../types/pty'
 import { CONTEXT_TAG } from '../engine/context-block'
 import { getDataDir } from '../stats/database/lifecycle'
-import { warnLog } from '../logging'
+import { readJsonStore, writeJsonStore } from '../utils/json-store'
 import { heldNoticesOf } from './claude-held-notices'
 
 const pendingNotes = new WeakMap<PtySession, string[]>()
@@ -29,21 +28,11 @@ function storePath(): string {
   return path.join(getDataDir(), 'model-switch-notes.json')
 }
 
-function readStoreFromDisk(file: string): Store {
-  try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-    return raw as Store
-  } catch {
-    return {}
-  }
-}
-
 /** Load the persisted store once per data dir and serve subsequent reads from memory. */
 function getStore(): Store {
   const file = storePath()
   if (cachedStore === null || cachedPath !== file) {
-    cachedStore = readStoreFromDisk(file)
+    cachedStore = readJsonStore<string[]>(file)
     cachedPath = file
   }
   return cachedStore
@@ -59,22 +48,9 @@ function writeStore(store: Store): void {
   const file = storePath()
   cachedStore = store
   cachedPath = file
-  try {
-    const keys = Object.keys(store)
-    if (keys.length === 0) {
-      fs.rmSync(file, { force: true })
-      return
-    }
-    if (keys.length > MAX_ENTRIES) {
-      for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete store[k]
-    }
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    const tmp = `${file}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(store), { mode: 0o600 })
-    fs.renameSync(tmp, file)
-  } catch (e) {
-    warnLog('Model switch notes store write failed', { error: String(e) })
-  }
+  const keys = Object.keys(store)
+  if (keys.length > MAX_ENTRIES) for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete store[k]
+  writeJsonStore(file, store)
 }
 
 /** Queue a synthetic switch notice for the live CLI's next user message. */

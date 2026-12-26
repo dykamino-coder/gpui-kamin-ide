@@ -8,6 +8,7 @@ import { activeTabId, pinnedTabs } from '../../signals/tabs'
 import { savedSessionsSignal } from '../../signals/saved-sessions'
 import { deleteConversation } from '../../hooks/useSavedSessions'
 import { showToast } from '../../signals/toasts'
+import { askToConfirm } from '../../signals/confirm'
 import { SESSION_MENU, type SessionMenuAction, type SessionMenuResult } from '@kamin/bridge-contracts/session-menu'
 import './session-menu.css'
 import { showSystemLines } from '../../signals/turn-steps'
@@ -18,6 +19,7 @@ import { MemoryInfoButton } from './MemoryInfoButton'
 import { ChatStatistics } from './ChatStatistics'
 import { RegenerateTitleButton } from './RegenerateTitleButton'
 import { DownloadJsonlButton } from './DownloadJsonlButton'
+import { errorText, ownErrors } from '../../lib/own-errors'
 
 interface Props { tabId: string; title: string; connected: boolean; conversationId?: string }
 
@@ -43,10 +45,10 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     panel.current?.querySelector('button')?.focus()
     if (!browser) {
       setState({})
-      void bridge.invoke(SESSION_MENU, tabId, 'state').then(reply => {
+      void ownErrors(bridge).invoke(SESSION_MENU, tabId, 'state').then(reply => {
         const result = reply as SessionMenuResult
         if (live && result?.ok) setState(result)
-      }).catch(() => { if (live) showToast({ type: 'error', title: 'Session actions unavailable' }) })
+      }).catch((error) => { if (live) showToast({ type: 'error', title: 'Session actions unavailable', message: errorText(error) }) })
     }
     const outside = (e: Event) => {
       const el = e.target as Element
@@ -67,23 +69,21 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
     close()
     try {
       if (action === 'delete') {
-        const confirm = (window as unknown as { __showConfirmModal?: (options: object) => Promise<boolean> }).__showConfirmModal
-        if (!confirm) throw new Error('Confirmation is unavailable.')
-        if (!await confirm({ title: 'Delete session?', bodyHtml: 'This will close the session and permanently delete its conversation history from the server. Project files will be kept.',
-          isDanger: true, confirmLabel: 'Delete session' })) return
+        if (!await askToConfirm({ title: 'Delete session?', text: 'This will close the session and permanently delete its conversation history from the server. Project files will be kept.',
+          confirmLabel: 'Delete session' })) return
       }
       if (activeTabId.peek() !== tabId) return
       if (browser) {
         if (action === 'delete' && conversationId) {
-          const reload = async () => { savedSessionsSignal.value = await bridge.getSavedSessions() }
-          if (await deleteConversation(bridge, conversationId, reload)) await reload()
+          const reload = async () => { savedSessionsSignal.value = await ownErrors(bridge).getSavedSessions() }
+          if (await deleteConversation(ownErrors(bridge), conversationId, reload)) await reload()
         } else if (action === 'pin' || action === 'unpin') togglePinTab(tabId)
         return
       }
-      const result = await bridge.invoke(SESSION_MENU, tabId, action) as SessionMenuResult
+      const result = await ownErrors(bridge).invoke(SESSION_MENU, tabId, action) as SessionMenuResult
       if (!result?.ok) throw new Error(result?.error || 'Session action unavailable.')
     } catch (error) {
-      showToast({ type: 'error', title: 'Session action failed', message: String(error) })
+      showToast({ type: 'error', title: 'Session action failed', message: errorText(error) })
     }
   }
 
@@ -115,7 +115,7 @@ export function SessionMenu({ tabId, title, connected, conversationId }: Props) 
         onClick={() => void copyWithFeedback(conversationId, 'Copied')}>
         <i class="far fa-copy" aria-hidden="true" />Copy conversation ID
       </button>}
-      <DownloadJsonlButton menu onDownload={() => bridge.downloadJsonl(tabId)} />
+      <DownloadJsonlButton menu onDownload={() => ownErrors(bridge).downloadJsonl(tabId)} />
       <DiagnosticButton tabId={tabId} />
       {!browser && <>
         <button type="button" class="open-project" disabled={!state.hasFolder} aria-expanded={targets}

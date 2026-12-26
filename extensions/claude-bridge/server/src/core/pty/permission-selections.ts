@@ -4,8 +4,9 @@
 // session module, so a driver loads it statically.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { getDataDir } from '../stats/database/lifecycle'
+import { replaceFile } from '../utils/replace-file'
 
 export const selectableClaudeModes = ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'] as const
 export type ClaudeMode = (typeof selectableClaudeModes)[number]
@@ -69,13 +70,7 @@ export function retainModeSelection(owner: string, id: string, mode: string, key
 
 function writeSelections(file: string, values: ReturnType<typeof ownerStore>['values']) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = file + '.' + randomUUID() + '.tmp'
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(values), { mode: 0o600 })
-    fs.renameSync(tmp, file)
-  } finally {
-    fs.rmSync(tmp, { force: true })
-  }
+  replaceFile(file, JSON.stringify(values))
 }
 
 export function forgetClaudeMode(owner: string, id: string): void {

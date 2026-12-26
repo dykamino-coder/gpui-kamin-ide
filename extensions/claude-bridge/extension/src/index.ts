@@ -180,8 +180,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("claude-bridge.regenerateTitle", (kaminId: unknown) => {
       if (typeof kaminId === "string") sessionsBridge.regenerateTitleByKamin(kaminId)
     }),
-    // Системные команды (правило тестируемости: ВСЁ системное доступно через
-    // executeCommand — e2e зовут их вместо эмуляции кликов).
+    // Everything the extension does itself is also a command: end-to-end
+    // tests call these and do not imitate clicks.
     // Automation can pass getSessionInfo().tabId last to reject a changed active chat.
     vscode.commands.registerCommand("claude-bridge.sendMessage", (text: unknown, expectedTabId?: unknown) =>
       typeof text === "string" && host.cmdSendMessage(text, expectedTabId)),
@@ -191,10 +191,10 @@ export function activate(context: vscode.ExtensionContext): void {
       typeof effort === "string" && host.cmdChangeEffort(effort, expectedTabId)),
     vscode.commands.registerCommand("claude-bridge.interrupt", (expectedTabId?: unknown) => host.cmdInterrupt(expectedTabId)),
     vscode.commands.registerCommand("claude-bridge.getSessionInfo", () => host.cmdGetSessionInfo()),
-    // Панель Tools/e2e: раскрыть применения тула фуллскрином в чате.
+    // Tools panel and end-to-end tests: show the uses of a tool in the chat.
     vscode.commands.registerCommand("claude-bridge.openToolUsage", host.openToolUsage),
-    // Жизненный цикл сессий (правило тестируемости): создание/активация идут
-    // через нативный sessions-API хоста — sessionsBridge сам поднимет вкладку.
+    // The life of a session. The host's own sessions API creates and activates
+    // it, and sessionsBridge then opens the tab.
     vscode.commands.registerCommand("claude-bridge.newSession", async (projectId: unknown, name: unknown) =>
       await kaminide.sessions.createSession({
         ...(typeof projectId === "string" ? { projectId } : {}),

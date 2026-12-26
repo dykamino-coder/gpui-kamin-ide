@@ -142,7 +142,7 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
     let state = HostState::default();
     state.set(endpoint.clone());
     let (tx, rx) = smol::channel::unbounded();
-    super::connect::connect_ws(endpoint, tx.clone(), state.clone());
+    super::connect::connect_ws(endpoint, tx, state.clone());
     let shutdown = shutdown_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut projects = Vec::new();
@@ -230,7 +230,7 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
         "connection-provider",
         "claudeBridgeChat",
     );
-    super::webview_owner::inventory(Default::default(), &tx);
+    super::webview_owner::inventory(Default::default());
     if std::env::var_os("KAMIN_WORKSPACE_TEST_TRACE").is_some() {
         eprintln!("workspace trace:\n{}", recording.snapshot());
     }

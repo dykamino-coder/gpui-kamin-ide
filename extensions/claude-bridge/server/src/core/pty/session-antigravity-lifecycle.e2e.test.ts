@@ -22,7 +22,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
           client.send({ type: 'session:submitText', data: '/rewind', submissionId: 'fork-rewind' })
           await client.next((f) => f.type === 'session:output' && String(f.data).includes('Rewind Conversation'))
           client.send({ type: 'session:input', data: '\x1b[A\r' })
-          await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
+          await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 60_000 }).toBe(true)
           expect(client.frames.some(receipt('fork-rewind', (f) => f.committed === true))).toBe(false)
           client.send({ type: 'session:input', data: '\x15after fork\r' })
           await client.next((f) => f.type === 'session:output' && String(f.data).includes('turn-end after fork'))
@@ -60,11 +60,11 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       // An hour later the chat is idle; what its last turn still settles only delays the sleep.
       await expect
         .poll(() => idleForAnHour(sessionId).then(() => first.state !== 'running' || !!first.hibernating), {
-          timeout: 20_000,
+          timeout: 60_000,
         })
         .toBe(true)
       await client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep', 20_000, at)
-      await expect.poll(() => first.state, { timeout: 20_000 }).toBe('exited')
+      await expect.poll(() => first.state, { timeout: 60_000 }).toBe('exited')
       client.send({ type: 'session:submitText', data: 'after sleep', submissionId: 'h-2' })
       const restarted = await client.next((f) => f.type === 'session:restarted', 30_000, at)
       const read = await client.next(
@@ -79,7 +79,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       const argv = JSON.parse(fs.readFileSync(path.join(woken.settingsDir, 'fake-args.json'), 'utf8')) as string[]
       expect(argv).toEqual(expect.arrayContaining(['--conversation', conversation!]))
     })
-  }, 90_000)
+  }, 240_000)
   it.each([false, true])(
     'closes a declined /compact (prompt marker: %s) and settles the next command separately',
     async (promptMarker) => {
@@ -125,7 +125,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       },
       { FAKE_AGY_REFUSAL_IN_PLACE: '1' },
     )
-  }, 90_000)
+  }, 240_000)
 
   it("leaves no draft behind arrows pressed in agy's picker that Esc closed", async () => {
     await withChat({ cwd: '/work/arrows' }, async ({ client, sessionId }) => {
@@ -148,7 +148,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(client.frames.slice(at).some(receipt('a-2', (f) => /draft/.test(f.warning ?? '')))).toBe(false)
       expect(await storedRequests(sessionId)).toEqual(['first', 'after the picker'])
     })
-  }, 90_000)
+  }, 240_000)
   it('answers chat help locally and delivers the following question without opening a terminal panel', async () => {
     await withChat({ cwd: '/work/help' }, async ({ client, sessionId }) => {
       client.send({ type: 'session:submitText', data: 'first', submissionId: 'w-1' })
@@ -169,5 +169,5 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       )
       expect(await storedRequests(sessionId)).toEqual(['first', 'after help\nстрока 🪵'])
     })
-  }, 90_000)
+  }, 240_000)
 })

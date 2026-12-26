@@ -84,21 +84,20 @@ export function syncedEnd(manifest: ConversationManifest, index: number, logSize
   return manifest.segments[index + 1]?.logStart ?? logSize
 }
 
-/** The native sessions of a conversation other than the running one: the
- *  latest segment of each (engine, native id), with where it is synced to. */
+/** The native sessions the conversation can return to: the latest one of each
+ *  engine but the running one, with where it is synced to. */
 export function idleNativeSessions(
   manifest: ConversationManifest,
   logSize: number,
 ): Array<{ index: number; segment: ConversationSegment; from: number }> {
   const running = manifest.segments[manifest.active]
-  const seen = new Set<string>()
+  const seen = new Set<AgentEngineId>()
   const out: Array<{ index: number; segment: ConversationSegment; from: number }> = []
   for (let i = manifest.segments.length - 1; i >= 0; i--) {
     const s = manifest.segments[i]!
     if (!s.nativeId) continue
-    const key = `${s.engine}\0${s.nativeId}`
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (seen.has(s.engine)) continue
+    seen.add(s.engine)
     if (running && running.engine === s.engine && running.nativeId === s.nativeId) continue
     out.push({ index: i, segment: s, from: syncedEnd(manifest, i, logSize) })
   }

@@ -156,9 +156,9 @@ export interface PtySession {
   registeredPrompts: ExternalPromptDefinition[]
   /** Claude CLI's internal conversation ID (for --resume) */
   cliConversationId: string | null
-  /** Прежние conversationId этой сессии (авто-compact меняет файл/id):
-   *  reattach-finder матчит и по ним — клиент со старым id из metadata
-   *  обязан находить живую сессию, а не резюмить скомпакченный файл. */
+  /** Former conversationIds of this session (a compact changes the file and the id).
+   *  A reattach matches them too: a client with an old id in its metadata must find the
+   *  live session and not resume the file from before the compact. */
   conversationAliases?: string[]
   /** Resume asked for a conversation this server doesn't have — a FRESH
    *  session was started instead. The WS layer tells the client immediately
@@ -340,63 +340,4 @@ export interface SavedSession {
   folderName: string
   model: string
   lastActivity: string
-}
-
-// ---------------------------------------------------------------------------
-// Per-token sync data (VSIX bridge host → Bridge)
-// ---------------------------------------------------------------------------
-
-export interface SyncPluginData {
-  componentSources?: Record<string, string>
-  rules?: Record<string, string>
-  id: string
-  name: string
-  marketplace: string
-  sourceRoot: string
-  manifest: Record<string, unknown>
-  skills: Record<string, string>
-  agents: Record<string, string>
-  commands: Record<string, string>
-  workflows: Record<string, string>
-  outputStyles: Record<string, string>
-  themes: Record<string, string>
-  hooks: Record<string, unknown>
-  settings?: string
-  /** Hooks module paths relative to the proxy plugin's `hooks/` directory. */
-  modules?: string[]
-  /** Plugin file tree (relativePath → file), present only with `modules`. */
-  files?: Record<string, SyncPluginFile>
-}
-
-export interface SyncPluginFile {
-  encoding: 'utf8' | 'base64'
-  content: string
-}
-
-/** What a person's home and a project have in common. */
-interface SyncScope {
-  componentSources?: Record<string, string>
-  toolHookPlugins?: Array<{ id: string; sourceRoot: string; hooks: Record<string, unknown[]> }>
-  skills: Record<string, string> // relativePath → fileContent
-  agents: Record<string, string>
-  commands: Record<string, string> // .claude/commands/*.md, custom slash commands
-  settings?: string // .claude/settings.json (hooks and configuration)
-  claudeMd?: string // ~/.claude/CLAUDE.md or the project's root one
-  agentsMd?: string // AGENTS.md beside it (used only without a CLAUDE.md)
-}
-
-export interface SyncUserData extends SyncScope {
-  rules?: Record<string, string>
-  plugins: Record<string, SyncPluginData>
-}
-
-export interface SyncProjectData extends SyncScope {
-  rules: Record<string, string>
-  plugins?: Record<string, SyncPluginData>
-  localSettings?: string // the server's part of .claude/settings.local.json
-  allowedHooks?: string // {hooks} of both files that the person allowed
-  dotClaudeMd?: string // .claude/CLAUDE.md
-  dotAgentsMd?: string // .claude/AGENTS.md
-  claudeJson?: string // .claude.json
-  projectPath: string // for identification
 }

@@ -5,10 +5,6 @@
 import * as vscode from "vscode"
 import type { McpServerManager } from "@kamin/bridge-host/main/mcp/manager"
 
-// The manager's change signal (notifyChanged) isn't publicly hookable and its
-// onToolsChanged slot is taken, so poll its in-memory server list. MCP state
-// changes are infrequent and getServers() is a cheap map read.
-const MCP_STATUS_POLL_MS = 2500
 const OPEN_MCP_COMMAND = "claude-bridge.openMcpSettings"
 const MCP_SETTINGS_VIEW = "claudeBridgeCzMcp"
 // Left-aligned; sits just after KaminIDE's own "N active / N cmds". Higher
@@ -17,7 +13,7 @@ const MCP_STATUS_PRIORITY = 50
 const COLOR_CONNECTED = "#3fb950" // green (GitHub-dark success)
 const COLOR_ERROR = "#f85149"     // red   (GitHub-dark danger)
 
-export function installMcpStatusBar(mgr: Pick<McpServerManager, "getServers">): vscode.Disposable {
+export function installMcpStatusBar(mgr: Pick<McpServerManager, "getServers" | "onDidChangeServers">): vscode.Disposable {
   const cmd = vscode.commands.registerCommand(OPEN_MCP_COMMAND, () => {
     void vscode.commands.executeCommand(`${MCP_SETTINGS_VIEW}.focus`)
   })
@@ -60,6 +56,6 @@ export function installMcpStatusBar(mgr: Pick<McpServerManager, "getServers">): 
   }
 
   refresh()
-  const timer = setInterval(refresh, MCP_STATUS_POLL_MS)
-  return { dispose: () => { clearInterval(timer); conn.dispose(); err.dispose(); cmd.dispose() } }
+  const stop = mgr.onDidChangeServers(refresh)
+  return { dispose: () => { stop(); conn.dispose(); err.dispose(); cmd.dispose() } }
 }

@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
  *  `known_marketplaces.json`, событие в окно и хук идут настоящие. */
 
 const gitCalls: string[][] = []
+const fetches = () => gitCalls.filter(([command]) => command === 'fetch').length
 let gitBehaviour: (args: string[], cwd: string) => { stdout: string } = () => ({ stdout: 'Already up to date.' })
 
 vi.mock('../lib/git-async', () => ({
@@ -48,8 +49,8 @@ function marketplaceDir(name: string): string {
 }
 
 function writeKnown(entries: Record<string, unknown>): void {
-  const file = join(home, '.claude', 'plugins', 'known_marketplaces.json')
-  mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
+  const file = join(home, '.kbridge', 'plugins', 'known_marketplaces.json')
+  mkdirSync(join(home, '.kbridge', 'plugins'), { recursive: true })
   writeFileSync(file, JSON.stringify(entries, null, 2), 'utf-8')
 }
 
@@ -93,8 +94,8 @@ afterEach(() => {
 describe('INC-2026-0041: исход обновления маркетплейса доезжает до вызывающего', () => {
   it('песочница теста действительно подменяет домашний каталог', async () => {
     // Иначе весь файл тихо работал бы с настоящим `~/.claude` пользователя.
-    const { knownMarketplacesPath } = await import('./known-store')
-    expect(knownMarketplacesPath().startsWith(home)).toBe(true)
+    const { bridgeHome } = await import('../bridge-home')
+    expect(bridgeHome().knownMarketplaces.startsWith(home)).toBe(true)
   })
 
   it('отказ одного маркетплейса не выдаётся за общий успех, остальные продолжают', async () => {
@@ -112,7 +113,7 @@ describe('INC-2026-0041: исход обновления маркетплейс�
     expect(sweep.results.map(r => [r.name, r.ok])).toEqual([['alpha', true], ['beta', false], ['gamma', true]])
     expect(sweep.results[1]?.error).toContain('unable to access')
     // Следующий маркетплейс после отказавшего обязан быть обновлён.
-    expect(gitCalls).toHaveLength(3)
+    expect(fetches()).toBe(3)
   })
 
   it('все успешные дают общий успех, все отказавшие — общий отказ', async () => {
@@ -191,7 +192,7 @@ describe('INC-2026-0041: исход обновления маркетплейс�
     const sweep = await refreshAllMarketplaces()
 
     expect(sweep.results.map(r => r.name)).toEqual(['beta'])
-    expect(gitCalls).toHaveLength(1)
+    expect(fetches()).toBe(1)
   })
 
   it('каталоговый маркетплейс — успех без вызова git', async () => {
@@ -217,7 +218,8 @@ describe('INC-2026-0041: исход обновления маркетплейс�
     writeKnown({ alpha: gitEntry('alpha') })
     expect((await refreshAllMarketplaces()).results[0]?.changed).toBe(false)
 
-    gitBehaviour = () => ({ stdout: 'Updating 1a2b3c..4d5e6f\n 1 file changed' })
+    let commit = 0
+    gitBehaviour = ([command]) => ({ stdout: command === 'rev-parse' ? `${++commit}` : '' })
     expect((await refreshAllMarketplaces()).results[0]?.changed).toBe(true)
   })
 
@@ -238,7 +240,7 @@ describe('INC-2026-0041: исход обновления маркетплейс�
 describe('INC-2026-0041: подсказки по категориям отказа сохранены', () => {
   it.each([
     ['fatal: Authentication failed for https://example.invalid', 'Personal Access Token'],
-    ['hint: Updates were rejected because the tip is behind; non-fast-forward', 'diverged'],
+    ['hint: Updates were rejected because the tip is behind; non-fast-forward', 'changes of its own'],
     ['fatal: terminal prompts disabled', 'Re-add the marketplace with a token'],
   ])('категория отказа сохраняет подсказку: %s', async (stderr, hint) => {
     const { refreshMarketplaceOnce } = await import('./refresh')

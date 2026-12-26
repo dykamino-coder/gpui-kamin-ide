@@ -7,8 +7,6 @@ import { tabNeedsRefill } from '../signals/jsonl'
 import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
-  sidebarMode,
-  activeCustomizePanel,
   hasToken,
   filePanelVisible,
   filePanelBottomVisible,
@@ -30,6 +28,7 @@ import { noteStartReplay, takeStartState } from '../lib/start-state'
 import { firstScreenShown } from '../lib/first-screen'
 import { buildRendererIncidentSample, countAgentRetention } from '../lib/renderer-incident-sample'
 import { subagentTileState } from '../signals/agents'
+import { ownErrors } from '../lib/own-errors'
 
 const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
 
@@ -90,6 +89,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // From the one start reply, used once; undefined = read it on its own.
     let persisted: PersistedTabState[] | null | undefined
     let startActive: string | null | undefined
+    let startSwitch: { seq: number; generation: number } | undefined
     let startedOnce = false
     let stopHistory: (() => void) | undefined
     let disposed = false
@@ -124,7 +124,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
             first = false
             return asked!
           }
-          return bridge.getStartState!()
+          return ownErrors(bridge).getStartState!()
         })
         if (start.layout) {
           hydrateLayout(start.layout)
@@ -134,6 +134,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
         existingTabs = start.tabs
         persisted = start.persisted
         startActive = start.activeTabId
+        startSwitch = start.activeSwitch
         noteStartReplay(start.replayingTabId)
       } catch (error) {
         if (error instanceof ReadTimeoutError) throw error
@@ -150,11 +151,11 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       // reply used to keep `initializing` true — the loader — forever.
       // Resolve the token gate before loading tabs and history.
       stage = 'get-config'
-      config ??= await readWithRetry('get-config', () => bridge.getConfig())
+      config ??= await readWithRetry('get-config', () => ownErrors(bridge).getConfig())
       hasToken.value = !!(config.serverUrl && config.token)
 
       stage = 'tab:list'
-      existingTabs ??= await readWithRetry('tab:list', () => bridge.listTabs())
+      existingTabs ??= await readWithRetry('tab:list', () => ownErrors(bridge).listTabs())
       const initialTabs = mergeInitialTabSnapshot(tabs.value, existingTabs)
       if (existingTabs.length > 0) {
         tabs.value = initialTabs
@@ -164,7 +165,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       // pinned chips (as ghosts) so they can click to revive sessions.
       // Token mismatch returns [] which naturally resets pinned state.
       try {
-        const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => bridge.restoreTabsState())
+        const saved = persisted !== undefined ? persisted : await readWithRetry('tabs:restore-state', () => ownErrors(bridge).restoreTabsState())
         persisted = undefined
         if (saved === null) throw new Error('the saved tabs could not be read')
         if (Array.isArray(saved) && saved.length > 0) {
@@ -177,13 +178,16 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       }
       if (existingTabs.length > 0) {
         stage = 'tab:get-active'
-        const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => bridge.getActiveTab())
+        const activeId = startActive !== undefined ? startActive : await readWithRetry('tab:get-active', () => ownErrors(bridge).getActiveTab())
         startActive = undefined
-        // Через seq-guard (seq=0 проигрывает ЛЮБОМУ реальному switch): между
-        // await'ами init мог прилететь tab:switched, и прямая запись затирала
-        // его stale-значением — кадр «не тот чат» после reload (аудит #70 C8).
-        const shownId = activeId || existingTabs[0].id
-        applyTabSwitch(shownId, 0)
+        // Through the seq guard: tab:switched can come between the awaits of init,
+        // and a direct write would replace it with the old value and show the wrong
+        // chat after a reload. The reply has the number of its own switch, so it wins
+        // over an older one: a page hidden during a switch to another folder's chat
+        // learns of it here. Without a number (0) it loses to any real switch.
+        if (activeId && startSwitch) applyTabSwitch(activeId, startSwitch.seq, startSwitch.generation)
+        else applyTabSwitch(activeId || existingTabs[0].id, 0)
+        startSwitch = undefined
         // The chat viewer handles cold start. Refresh its visible tab on folder changes.
         const active = activeTabId.peek()
         if (role === 'chat' && startedOnce && active) bridge.requestJsonlReplay(active)
@@ -225,6 +229,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       existingTabs = undefined
       persisted = undefined
       startActive = undefined
+      startSwitch = undefined
       run(true)
     })
     return () => {

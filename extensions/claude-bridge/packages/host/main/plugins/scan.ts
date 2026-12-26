@@ -1,33 +1,23 @@
-import fs from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
-import { findMarketplaceFile } from './manifest-file'
+import { knownMarketplaces } from '../marketplace/known-store'
+import { readMarketplaceAsync } from './marketplace-file'
 
 type Entry = Record<string, any>
 
-async function read(file: string): Promise<Entry | null> {
-  try { return JSON.parse(await fs.readFile(file, 'utf-8')) }
-  catch { return null }
-}
-
 /** Read-only discovery. Keep both marketplace and local declarations for one scan only. */
 export class PluginScan {
-  private known?: Promise<Entry | null>
+  private known?: ReturnType<typeof knownMarketplaces>
   private readonly markets = new Map<string, Promise<Map<string, Entry>>>()
   private readonly manifests = new Map<string, Promise<Entry | null>>()
 
   constructor(readonly signal?: AbortSignal) {}
 
   private async index(market: string) {
-    this.known ??= read(path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json'))
-    const root = (await this.known)?.[market]?.installLocation
+    this.known ??= knownMarketplaces()
+    const root = this.known[market]?.installLocation
     this.signal?.throwIfAborted()
     const entries = new Map<string, Entry>()
     if (typeof root !== 'string') return entries
-    const catalog = await read(findMarketplaceFile(root) ?? '')
-    for (const entry of Array.isArray(catalog?.plugins) ? catalog.plugins : []) {
-      if (typeof entry?.name === 'string' && !entries.has(entry.name)) entries.set(entry.name, entry)
-    }
+    for (const entry of (await readMarketplaceAsync(root))?.plugins ?? []) entries.set(entry.name, entry)
     return entries
   }
 

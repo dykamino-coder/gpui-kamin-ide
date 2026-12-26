@@ -27,13 +27,21 @@ function requestList(d: TurnDigest, start: number, maxBytes: number): string {
   return `Earlier in the conversation (${start} turns, not included in full) the user asked:\n${out.join('\n')}`
 }
 
-function earlierSummary(d: TurnDigest, start: number, maxBytes: number): string {
+function earlierSummary(d: TurnDigest, source: HandoffSource, start: number, maxBytes: number): string {
   const swLines = d.switches.filter((s) => s.index < start).map((s) => s.line)
   const swBlock = swLines.length ? `Earlier engine/model switches:\n${swLines.join('\n')}` : ''
   const swBytes = swBlock ? bytes(swBlock) + 2 : 0
-  const reqRoom = Math.max(0, maxBytes - swBytes)
-  const reqBlock = reqRoom > 40 ? requestList(d, start, reqRoom) : ''
-  return [swBlock, reqBlock].filter(Boolean).join('\n\n')
+  let room = maxBytes - swBytes
+  const fitting = (text: string): string => {
+    const size = text ? bytes(text) + 2 : 0
+    if (size > room) return ''
+    room -= size
+    return text
+  }
+  const hidden = fitting(d.hidden.note(source, start))
+  const compaction = fitting(d.compaction && d.compaction.index < start ? d.compaction.text : '')
+  const reqBlock = room > 40 ? requestList(d, start, room) : ''
+  return [swBlock, compaction, hidden, reqBlock].filter(Boolean).join('\n\n')
 }
 
 /** What the joining engine reads before the history. */
@@ -72,7 +80,7 @@ function introduction(source: HandoffSource): string[] {
 }
 
 /** The newest turns verbatim, and the user's requests from the ones before them. */
-function shortenedHistory(d: TurnDigest, budget: number): { body: string; omitted: LeftOut } {
+function shortenedHistory(d: TurnDigest, source: HandoffSource, budget: number): { body: string; omitted: LeftOut } {
   const kept = d.kept
   const recentBudget = Math.floor(budget * RECENT_SHARE)
   // The newest turns that fit the share (the newest one always).
@@ -108,7 +116,9 @@ function shortenedHistory(d: TurnDigest, budget: number): { body: string; omitte
   // separator take ~150 bytes); should anything still overflow, its start is cut.
   const room = Math.max(0, budget - bytes(recent) - 150)
   const earlier =
-    start > 0 && room > 0 ? `${earlierSummary(d, start, room)}\n\n--- The most recent turns, verbatim ---\n\n` : ''
+    start > 0 && room > 0
+      ? `${earlierSummary(d, source, start, room)}\n\n--- The most recent turns, verbatim ---\n\n`
+      : ''
   const first = kept.find((t) => t.index === start) ?? null
   return {
     body: tailBytes(`${earlier}${recent}`, budget),
@@ -146,7 +156,9 @@ export function fromDigest(digest: TurnDigest, source: HandoffSource, total: num
   const frame = bytes(head) + bytes(foot) + bytes(end) + noteBound(conversationId, target) + 4
   const budget = Math.max(1_000, total - frame)
   const shortened = d.fullBytes() > budget
-  const { body, omitted } = shortened ? shortenedHistory(d, budget) : { body: renderTurns(d.kept), omitted: null }
+  const { body, omitted } = shortened
+    ? shortenedHistory(d, source, budget)
+    : { body: renderTurns(d.kept), omitted: null }
   const text = [head, body, foot, historyNote(conversationId, target, omitted, source.delta), end].join('\n')
   return { text, turns: d.total, shortened }
 }

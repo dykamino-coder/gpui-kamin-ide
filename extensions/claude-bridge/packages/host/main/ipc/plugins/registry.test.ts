@@ -2,7 +2,9 @@ import { beforeEach, afterEach, it, expect, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { registerInstallHandlers, installPluginCache } from './handlers-install'
+import { installPluginCache, updatePlugin } from '../../plugins/operations'
+import { refreshMarketplaceOnce } from '../../marketplace/refresh'
+import { registerInstallHandlers } from './handlers-install'
 import { registerSourceHandlers } from './handlers-source'
 import { pluginManifestObject } from '../../plugins/manifest-file'
 
@@ -45,8 +47,8 @@ function fixture(name: string, dependencies: string[] = []) {
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-registry-'))
-  settings = path.join(home, '.claude/settings.json')
-  installed = path.join(home, '.claude/plugins/installed_plugins.json')
+  settings = path.join(home, '.kbridge/settings.json')
+  installed = path.join(home, '.kbridge/plugins/installed_plugins.json')
   vi.spyOn(os, 'homedir').mockReturnValue(home)
   registerInstallHandlers(async () => {})
   put(settings, { keep: 42 })
@@ -58,28 +60,29 @@ afterEach(() => {
 })
 
 it('repairs once on an unchanged pull and keeps the last good revision when dependencies fail', async () => {
-  const reload = vi.fn(async () => {})
-  registerSourceHandlers(reload)
+  const published = vi.fn(async () => {})
+  registerSourceHandlers()
   const market = path.join(home, 'market')
-  const dir = path.join(market, 'plugins', 'sample')
+  const dir = path.join(home, '.kbridge/plugins/sources/local/sample')
   const manifest = path.join(dir, '.claude-plugin/plugin.json')
   put(manifest, { name: 'sample', version: '1.0.0' })
   put(path.join(market, '.claude-plugin/marketplace.json'), {
     plugins: [{ name: 'sample', source: { source: 'url', url: 'https://example.invalid/sample.git' } }],
   })
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
+  put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
     local: { installLocation: market },
   })
   fs.mkdirSync(path.join(dir, '.git'))
   let revision = 'a'.repeat(40)
-  git.mockImplementation(async () => ({ stdout: revision }))
+  git.mockImplementation(async ([command]: string[]) => ({ stdout: command === 'pull' ? 'Already up to date.' : revision }))
   await call('install', 'sample', 'local', dir)
   revision = 'c'.repeat(40)
-  const update = () => call('refresh-plugin-source', 'sample', 'local')
+  put(path.join(dir, 'notes.json'), { from: revision })
+  const update = () => refreshMarketplaceOnce('local', published)
   expect(await update()).toMatchObject({ ok: true, changed: true })
   const repaired = read(installed)
   expect(await update()).toMatchObject({ ok: true, changed: false })
-  expect(reload).toHaveBeenCalledOnce()
+  expect(published).toHaveBeenCalledOnce()
   revision = 'b'.repeat(40)
   put(manifest, {
     name: 'sample',
@@ -88,7 +91,7 @@ it('repairs once on an unchanged pull and keeps the last good revision when depe
   })
   expect(await update()).toMatchObject({ ok: false })
   expect(read(installed)).toEqual(repaired)
-  expect(reload).toHaveBeenCalledOnce()
+  expect(published).toHaveBeenCalledOnce()
   expect(await call('retry-plugin-source', 'sample', 'local')).toEqual({
     ok: true,
   })
@@ -170,7 +173,7 @@ it('commits all dependency switches in one settings replacement', async () => {
 
 it('reads each marketplace catalog once for the source and once per dependency scan and observes the next edit', async () => {
   const market = path.join(home, 'market')
-  const known = path.join(home, '.claude/plugins/known_marketplaces.json')
+  const known = path.join(home, '.kbridge/plugins/known_marketplaces.json')
   const catalog = path.join(market, '.claude-plugin/marketplace.json')
   const names = Array.from({ length: 40 }, (_, i) => 'dep-' + i)
   const plugins = Object.fromEntries(names.map((name) => [name + '@fixture', [{ installPath: fixture(name) }]]))
@@ -220,17 +223,22 @@ it('rolls back registry and staged files if the settings replacement fails', asy
   })
   await expect(call('install', 'two', 'local', fixture('two'))).rejects.toThrow('Settings busy')
   expect(read(installed)).toEqual(before)
-  expect(fs.readdirSync(path.join(home, '.claude/plugins/cache/local/two'))).toEqual([])
+  expect(fs.readdirSync(path.join(home, '.kbridge/plugins/cache/local/two'))).toEqual([])
 })
 
-it('keeps the previous copy on a failed batch and skips nested dependencies', async () => {
+it('keeps the previous copy on a failed batch, and the dependencies that a plugin brings', async () => {
   const source = fixture('test')
-  put(path.join(source, 'lib/node_modules/unused/file.json'), {})
+  put(path.join(source, 'lib/node_modules/used/file.json'), {})
+  put(path.join(source, 'lib/__pycache__/made.json'), {})
+  put(path.join(source, '.git/config.json'), {})
+  fs.symlinkSync(path.join(home, 'nowhere'), path.join(source, 'lib/node_modules/gone'), 'junction')
   put(path.join(source, 'lib/tool.json'), { keep: true })
   await call('install', 'test', 'local', source)
   const before = read(installed)
   const previous = before.plugins['test@local'][0].installPath
-  expect(fs.readdirSync(path.join(previous, 'lib'))).toEqual(['tool.json'])
+  expect(fs.readdirSync(path.join(previous, 'lib')).sort()).toEqual(['node_modules', 'tool.json'])
+  expect(fs.readdirSync(path.join(previous, 'lib/node_modules'))).toEqual(['used'])
+  expect(fs.existsSync(path.join(previous, '.git'))).toBe(false)
   vi.spyOn(fs.promises, 'copyFile').mockRejectedValueOnce(new Error('Copy failed'))
   await expect(call('install', 'test', 'local', source)).rejects.toThrow('Copy failed')
   expect(read(installed)).toEqual(before)
@@ -239,7 +247,7 @@ it('keeps the previous copy on a failed batch and skips nested dependencies', as
 
 it('rejects redirected cache parents before staging', async () => {
   const external = fixture('external')
-  const parent = path.join(home, '.claude/plugins/cache/local')
+  const parent = path.join(home, '.kbridge/plugins/cache/local')
   fs.mkdirSync(parent, { recursive: true })
   fs.symlinkSync(external, path.join(parent, 'one'), 'junction')
   await expect(call('install', 'one', 'local', fixture('one'))).rejects.toThrow('Linked')
@@ -247,7 +255,7 @@ it('rejects redirected cache parents before staging', async () => {
 })
 
 it('does not publish an install when settings are malformed', async () => {
-  fs.writeFileSync(settings, '{')
+  put(settings, { enabledPlugins: [] })
   await expect(call('install', 'one', 'local', fixture('one'))).rejects.toThrow()
   expect(fs.existsSync(installed)).toBe(false)
 })
@@ -257,6 +265,12 @@ it('rejects marketplace folders and reads BOM-prefixed local metadata consistent
   put(path.join(dir, 'marketplace.json'), { plugins: [] })
   await expect(call('install-local')).rejects.toThrow('marketplace')
   expect(fs.existsSync(installed)).toBe(false)
+  fs.rmSync(dir, { recursive: true })
+  await expect(call('install-local')).rejects.toThrow('There is no plugin')
+  put(path.join(home, 'picked/SKILL.md'), 'Tidy up')
+  await expect(call('install-local')).rejects.toThrow('a skill, not a plugin')
+  expect(fs.existsSync(installed)).toBe(false)
+  fs.mkdirSync(dir)
   fs.writeFileSync(path.join(dir, 'plugin.json'), '\uFEFF{"name":"picked-plugin","version":"2.1.0"}')
   const plugin = await call('install-local')
   expect(plugin).toMatchObject({ name: 'picked-plugin', version: '2.1.0' })
@@ -267,11 +281,10 @@ it('rejects marketplace folders and reads BOM-prefixed local metadata consistent
 })
 
 it('keeps the existing cache when a declared source goes missing despite a same-name sibling', async () => {
-  const reload = vi.fn(async () => {})
-  registerSourceHandlers(reload)
+  registerSourceHandlers()
   const market = path.join(home, 'market')
-  put(path.join(home, '.claude/plugins/known_marketplaces.json'), {
-    test: { installLocation: market },
+  put(path.join(home, '.kbridge/plugins/known_marketplaces.json'), {
+    test: { source: { source: 'directory', path: market }, installLocation: market },
   })
   put(path.join(market, '.claude-plugin/marketplace.json'), {
     plugins: [{ name: 'sample', source: './sample' }],
@@ -281,8 +294,8 @@ it('keeps the existing cache when a declared source goes missing despite a same-
     plugins: [{ name: 'sample', source: './missing' }],
   })
   const before = read(installed)
-  expect(await call('get-source-path', 'sample', 'test')).toBeNull()
-  await expect(call('sync-cache', 'sample', 'test')).rejects.toThrow('not found')
+  expect(await call('get-source-path', 'sample', 'test')).toBe(before.plugins['sample@test'][0].installPath)
+  await expect(call('get-source-path', 'absent', 'nowhere')).rejects.toThrow('Marketplace not found')
+  await expect(updatePlugin('sample@test')).rejects.toThrow('not found')
   expect(read(installed)).toEqual(before)
-  expect(reload).not.toHaveBeenCalled()
 })

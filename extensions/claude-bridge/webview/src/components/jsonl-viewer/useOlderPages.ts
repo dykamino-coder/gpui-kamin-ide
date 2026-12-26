@@ -2,7 +2,7 @@ import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { matchesRange } from '@kamin/bridge-contracts/history-range'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
-import { archivedRange, getJsonlGeneration, jsonlEntriesByTab, prependJsonlEntries, SCROLL_UP_MAX, STORE_WINDOW } from '../../signals/jsonl'
+import { archivedRange, getJsonlGeneration, getJsonlEntries, prependJsonlEntries, SCROLL_UP_MAX, STORE_WINDOW } from '../../signals/jsonl'
 import { segmentNavByTab } from '../../signals/segment-nav'
 import { activeTabId } from '../../signals/tabs'
 import { chatAtBottom } from '../../signals/ui'
@@ -82,7 +82,7 @@ export function useOlderPages(opts: {
     // Rows already held come first: no request.
     if (rows.hidden.current > 0) return rows.growHeld(fill)
     if (atStart.current || !tab || segmentNavByTab.peek().get(tab)?.status === 'loading') return
-    const store = jsonlEntriesByTab.value.get(tab) ?? []
+    const store = getJsonlEntries(tab)
     // Local rows can precede the first persisted record after a host restart.
     const before = cursor.current ?? store.find((row) => typeof row._pos === 'number')?._pos
     // A placeholder before replay has no cursor. It cannot prove the start of history.

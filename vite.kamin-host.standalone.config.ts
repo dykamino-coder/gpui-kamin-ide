@@ -25,13 +25,10 @@ export default defineConfig({
       // child never executes the parent's service boot (and vice-versa).
       output: { codeSplitting: false },
       external: [
-        // Native (.node binary) + packages with a "browser" field Vite
-        // would otherwise resolve to their browser build (ws → a stub
-        // whose WebSocketServer isn't a constructor). Shipped in the
-        // runtime's node_modules and resolved by node at runtime.
-        "@homebridge/node-pty-prebuilt-multiarch",
+        // It has a "browser" field, which Vite would resolve to a stub whose
+        // WebSocketServer isn't a constructor. Shipped in the runtime's
+        // node_modules and resolved by node at runtime.
         "ws",
-        "chokidar",
         ...builtinModules,
         ...builtinModules.map((m) => `node:${m}`),
       ],

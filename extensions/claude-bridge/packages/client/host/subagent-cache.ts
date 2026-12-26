@@ -1,5 +1,6 @@
 import { AGENT_RETENTION, agentReplayFloor, compareAgentRows } from '../session/agent-retention.js'
 import { EntryKeyIndex } from '../session/entry-key-index.js'
+import type { SentRecord } from '../session/sent-record.js'
 import { byteLength } from './transcript-storage.js'
 
 // Subagent transcripts the host keeps for a renderer reload. Every resync
@@ -11,7 +12,7 @@ import { byteLength } from './transcript-storage.js'
 export interface SubagentSlot {
   agentName: string
   agentId?: string | undefined
-  entries: any[]
+  entries: SentRecord[]
 }
 
 export interface SubagentCacheLimits {
@@ -38,11 +39,11 @@ export class SubagentCache implements Iterable<[string, SubagentSlot]> {
 
   constructor(private readonly limits: SubagentCacheLimits = SUBAGENT_CACHE_LIMITS) {}
 
-  push(key: string, agentName: string, agentId: string | undefined, entries: readonly unknown[]): void {
+  push(key: string, agentName: string, agentId: string | undefined, entries: readonly SentRecord[]): void {
     const limit = Math.min(this.limits.maxPerSlot, this.limits.maxRecords)
     if (limit <= 0 || this.limits.maxSlots <= 0 || !entries.length) return
     const existing = this.slots.get(key)
-    const revision = (entries[0] as { _agentRev?: string } | null)?._agentRev
+    const revision = entries[0]?._agentRev
     if (existing && revision && existing.slot.entries[0]?._agentRev !== revision) {
       this.slots.delete(key)
       this.records -= existing.slot.entries.length

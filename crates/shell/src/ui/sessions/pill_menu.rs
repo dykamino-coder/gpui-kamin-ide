@@ -168,7 +168,7 @@ pub fn project_actions_pill(
     ));
     if let Some(folder) = folder_path.filter(|f| !f.is_empty()) {
         // Открыть папку проекта в Проводнике (решение владельца, 2026-10-13)
-        let win_path = folder.replace('/', "\\");
+        let (tx, folder) = (tx.clone(), folder.to_string());
         pill = pill.child(pill_btn(
             format!("pdir-{pid}"),
             FOLDER_OPENED,
@@ -177,11 +177,7 @@ pub fn project_actions_pill(
             false,
             14.0,
             p,
-            move || {
-                let _ = std::process::Command::new("explorer.exe")
-                    .arg(&win_path)
-                    .spawn();
-            },
+            move || crate::os_open::reveal_from(folder.clone(), &tx),
         ));
     }
     pill.child(pill_btn(format!("pdel-{pid}"), TRASH, "Delete project + its sessions", Some(rgba(p.accent_red)), true, 14.0, p, {

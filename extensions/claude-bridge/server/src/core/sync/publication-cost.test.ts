@@ -4,13 +4,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { configurationTransaction } from './configuration-transaction'
-import { getUserSyncDir } from './storage'
+import { getProjectSyncDir, getUserSyncDir } from './storage'
 
-const validate = vi.fn()
-vi.mock('../pty/engine-drivers', () => ({
-  engineDrivers: () => [{ id: 'antigravity', userConfiguration: { validate } }],
-}))
-vi.mock('../engine/engine-enablement', () => ({ engineEnabled: () => true }))
 vi.mock('../logging', () => ({ warnLog: vi.fn(), debugLog: vi.fn() }))
 
 const token = '1234567890abcdef'
@@ -21,7 +16,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
-  validate.mockReset()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -38,23 +32,20 @@ it('omits replaced roots from staging without touching the published configurati
     expect(fs.readFileSync(path.join(transaction.directory, 'custom/skills/old.md'), 'utf8')).toBe('old')
     expect(fs.readFileSync(path.join(transaction.previousSkills, 'old.md'), 'utf8')).toBe('old')
   } finally {
-    transaction.dispose()
+    await transaction.dispose()
   }
   expect(fs.readFileSync(path.join(user, 'skills/old.md'), 'utf8')).toBe('old')
 })
 
-it('reads new bytes once, reuses validation only for the same project and repairs subsequent disk edits', async () => {
+it('reads new bytes once and repairs subsequent disk edits', async () => {
   const read = vi.spyOn(fsp, 'readFile')
   const first = await configurationTransaction(token, undefined, 'payload')
   try {
     fs.writeFileSync(path.join(first.directory, 'settings.json'), 'original')
-    expect(await first.commit()).toBe(true)
+    expect(await first.commit([])).toBe(true)
     expect(read).toHaveBeenCalledTimes(1)
-    expect(first.validation('antigravity', '')).toBe('accepted')
-    expect(first.validation('antigravity', '/other')).toBeUndefined()
-    expect(first.validation('claude', '')).toBeUndefined()
   } finally {
-    first.dispose()
+    await first.dispose()
   }
   const file = path.join(getUserSyncDir(token), 'settings.json')
   const original = fs.statSync(file)
@@ -64,21 +55,28 @@ it('reads new bytes once, reuses validation only for the same project and repair
   try {
     expect(next.unchanged).toBe(false)
   } finally {
-    next.dispose()
+    await next.dispose()
   }
 })
 
-it('never reports a failed validation as approved', async () => {
-  validate.mockImplementationOnce(() => {
-    throw new Error('unsupported')
-  })
-  const tx = await configurationTransaction(token, '/rejected')
-  try {
-    fs.writeFileSync(path.join(tx.directory, 'settings.json'), '{}')
-    await tx.commit()
-    expect(tx.validation('antigravity', '/rejected')).toBe('rejected')
-    expect(tx.configurationErrors[0]?.error).toContain('unsupported')
-  } finally {
-    tx.dispose()
+it('looks at the folders of the open chats only, however many are published', async () => {
+  const publish = async (project: string | undefined, name: string, open: string[]) => {
+    const transaction = await configurationTransaction(token, project)
+    try {
+      fs.writeFileSync(path.join(transaction.directory, name), 'x')
+      await transaction.commit(open)
+      return transaction
+    } finally {
+      await transaction.dispose()
+    }
   }
+  for (const project of ['/open', '/closed-1', '/closed-2']) await publish(project, 'settings.json', [])
+  const read = vi.spyOn(fsp, 'readdir')
+  const user = await publish(undefined, 'CLAUDE.md', ['/open'])
+  expect(user.revision('/open')).toBeDefined()
+  expect(user.revision('/closed-1')).toBeUndefined()
+  const looked = read.mock.calls
+    .map(([dir]) => String(dir))
+    .filter((dir) => dir.includes(`${path.sep}projects${path.sep}`))
+  expect(new Set(looked)).toEqual(new Set([getProjectSyncDir(token, '/open')]))
 })

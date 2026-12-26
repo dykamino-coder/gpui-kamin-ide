@@ -66,11 +66,6 @@ export function endMaintenance(): void {
   releaseMaintenance = null
 }
 
-/** Calls currently executing on pool connections (diagnostics/tests). */
-export function dbCallsInFlight(): number {
-  return inFlight
-}
-
 function callDone(): void {
   inFlight--
   if (inFlight === 0) for (const w of drainWaiters.splice(0)) w()

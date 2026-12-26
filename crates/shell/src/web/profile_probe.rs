@@ -20,15 +20,18 @@ pub(crate) fn busy(_root: &Path) -> bool {
     false
 }
 
-/// Подождать (≤ `PRE_INIT_BUDGET`), пока профиль не отпустит другой процесс;
-/// вернуть потраченные миллисекунды. Шаги решает `profile_gate::pre_init_step`.
-pub(crate) fn wait_until_free(root: &Path) -> u128 {
+/// Waits (at most `PRE_INIT_BUDGET`) for another process to release the profile.
+/// Returns the milliseconds spent and whether the profile is still held. The
+/// steps are `profile_gate::pre_init_step`'s.
+pub(crate) fn wait_until_free(root: &Path) -> (u128, bool) {
     use super::profile_gate::{Gate, pre_init_step};
     let start = std::time::Instant::now();
-    while let Gate::Wait(step) = pre_init_step(busy(root), start.elapsed()) {
-        std::thread::sleep(step);
+    loop {
+        match pre_init_step(busy(root), start.elapsed()) {
+            Gate::Wait(step) => std::thread::sleep(step),
+            gate => return (start.elapsed().as_millis(), gate == Gate::Held),
+        }
     }
-    start.elapsed().as_millis()
 }
 
 #[cfg(windows)]

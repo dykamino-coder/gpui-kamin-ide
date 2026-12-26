@@ -12,6 +12,7 @@
 //   Antigravity  a system message step on PreInvocation (antigravity-hooks.ts);
 //   Codex        its turn context (CodexSessionBinding.turnContext()).
 
+import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { createHash } from 'node:crypto'
 import type { PtySession } from '../types/pty'
 import { syncedInstructions } from './synced-instructions'
@@ -32,8 +33,12 @@ const sha = (text: string): string => createHash('sha256').update(text).digest('
  *  the files are written or the CLI starts then differs from the baseline and
  *  is noted once (at worst repeating what the process already read), never
  *  lost. Taken after the files, such an edit would be counted as known. */
-export function syncedInstructionsBaseline(tokenHash: string | undefined, cwd: string | undefined): string {
-  return sha(syncedInstructions(tokenHash, cwd))
+export function syncedInstructionsBaseline(
+  tokenHash: string | undefined,
+  cwd: string | undefined,
+  engine: AgentEngineId,
+): string {
+  return sha(syncedInstructions(tokenHash, cwd, engine))
 }
 
 /** Bind a launch's baseline (syncedInstructionsBaseline) to its new session. */
@@ -46,7 +51,7 @@ export function recordInitialSyncedInstructions(session: PtySession, baseline: s
  *  given is unknown, and the full instructions would repeat its own files. */
 export function noteSyncedInstructionsUpdated(session: PtySession): boolean {
   if (session.agentInput) return false
-  const text = syncedInstructions(session.bearerHash, session.cwd)
+  const text = syncedInstructions(session.bearerHash, session.cwd, session.engine)
   const hash = sha(text)
   const prev = lastSyncedHash.get(session)
   lastSyncedHash.set(session, hash)

@@ -58,7 +58,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
   })
   if (foundTables.size !== 3) throw new Error('Missing channel tables')
   const shim = path.join(base, 'webview/src/bridge-shim.ts')
-  const primitives: Record<string, string> = { inv: 'invoke', snd: 'send', sub: 'event' }
+  const primitives: Record<string, string> = { inv: 'invoke', invShown: 'invoke', snd: 'send', sub: 'event' }
   walk(source(shim), node => {
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       ts.isPropertyAccessExpression(node.left) && node.left.expression.getText() === 'bridge') {
@@ -153,7 +153,7 @@ export function capabilityInventory(base = fileURLToPath(new URL('../../', impor
         if (expression === 'sendToWorkspaceHost') outbound('send', file, node.arguments[1], node)
         if (relative.startsWith('packages/client/composer/') && (expression === 'port.invoke' || expression === 'port.on'))
           outbound(expression === 'port.invoke' ? 'invoke' : 'event', file, node.arguments[0], node)
-        if (['inv', 'snd', 'sub'].includes(expression) && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)
+        if (expression in primitives && file !== shim) outbound(primitives[expression], file, node.arguments[0], node)
       }
       // Explicit wire frames include private workspace channels absent from the public API.
       if (ts.isObjectLiteralExpression(node)) {

@@ -40,6 +40,22 @@ pub fn raster_svg(
     out
 }
 
+/// Оба варианта всех builtin-иконок: ключ, светлый ли, исходник.
+fn builtin() -> impl Iterator<Item = (String, bool, &'static [u8])> {
+    crate::ui::icons::CAT_ICONS
+        .iter()
+        .flat_map(|(asset, bytes)| {
+            [false, true].map(|light| (format!("{asset}#{}", u8::from(light)), light, *bytes))
+        })
+}
+
+/// Растеризовать builtin-иконки до первого кадра, на потоке запуска.
+pub fn prepare() {
+    for (key, light, bytes) in builtin() {
+        let _ = raster_svg(&key, light, || Some(bytes.to_vec()));
+    }
+}
+
 /// Прогрев атласа: растеризовать и НАРИСОВАТЬ (1px, под фоновым слоем) оба
 /// варианта всех builtin-иконок в ПЕРВЫЕ кадры. Тайлы, аллоцированные рано,
 /// CEF не затаптывает (одна тема работала стабильно); аллокации ПОЗЖЕ — при
@@ -51,22 +67,19 @@ pub fn warm_all(window: &mut gpui::Window) {
     if FRAMES.fetch_add(1, Ordering::Relaxed) >= 3 {
         return;
     }
-    for (asset, bytes) in crate::ui::icons::CAT_ICONS.iter() {
-        for light in [false, true] {
-            let key = format!("{asset}#{}", u8::from(light));
-            if let Some(im) = raster_svg(&key, light, || Some(bytes.to_vec())) {
-                let _ = window.paint_image_with_sampling(
-                    gpui::Bounds {
-                        origin: gpui::point(gpui::px(0.0), gpui::px(0.0)),
-                        size: gpui::size(gpui::px(1.0), gpui::px(1.0)),
-                    },
-                    gpui::Corners::default(),
-                    im,
-                    0,
-                    false,
-                    gpui::ImageSampling::Linear,
-                );
-            }
+    for (key, light, bytes) in builtin() {
+        if let Some(im) = raster_svg(&key, light, || Some(bytes.to_vec())) {
+            let _ = window.paint_image_with_sampling(
+                gpui::Bounds {
+                    origin: gpui::point(gpui::px(0.0), gpui::px(0.0)),
+                    size: gpui::size(gpui::px(1.0), gpui::px(1.0)),
+                },
+                gpui::Corners::default(),
+                im,
+                0,
+                false,
+                gpui::ImageSampling::Linear,
+            );
         }
     }
 }

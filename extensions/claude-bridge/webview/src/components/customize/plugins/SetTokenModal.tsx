@@ -4,6 +4,7 @@ import { usePluginFeedback } from './PluginFeedback'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import styles from './SetTokenModal.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   marketplaceName: string
@@ -23,7 +24,7 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
     try {
       const auth = next === 'clear' ? null : { username: username.trim() || 'oauth2', token: token.trim() }
       // Empty token on 'set' is treated the same as 'clear' by the backend.
-      const result = await bridge.setMarketplaceAuth(marketplaceName, auth)
+      const result = await ownErrors(bridge).setMarketplaceAuth(marketplaceName, auth)
       if (!result.ok) {
         showToast({ type: 'error', title: marketplaceName, message: result.error || 'Could not save auth' })
         setSaving(false)
@@ -36,8 +37,8 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
       }
       onDone?.()
       onClose()
-    } catch (err: any) {
-      showToast({ type: 'error', title: marketplaceName, message: err?.message || String(err) })
+    } catch (err) {
+      showToast({ type: 'error', title: marketplaceName, message: errorText(err) })
       setSaving(false)
     }
   }
@@ -74,7 +75,7 @@ export function SetTokenModal({ marketplaceName, onClose, onDone }: Props): JSX.
             />
           </div>
           <div class={styles.hint}>
-            Rewrites <code>source.url</code> in <code>~/.claude/plugins/known_marketplaces.json</code> and updates the local clone's <code>origin</code> remote. For GitLab use <code>oauth2</code> as username with a PAT (scope: <code>read_repository</code>).
+            Rewrites <code>source.url</code> in <code>~/.kbridge/plugins/known_marketplaces.json</code> and updates the local clone's <code>origin</code> remote. For GitLab use <code>oauth2</code> as username with a PAT (scope: <code>read_repository</code>).
           </div>
         </div>
         <div class={styles.footer}>

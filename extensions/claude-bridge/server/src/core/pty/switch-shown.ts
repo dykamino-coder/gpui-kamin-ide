@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { PtySession } from '../types/pty'
+import { replaceFile } from '../utils/replace-file'
 
 export interface ShownMessage {
   uuid: string
@@ -85,9 +86,7 @@ export function freezeShown(
       timestamp: message.timestamp,
       message: { id, role: 'assistant', content: [{ type: 'text', text: shownText(message) }] },
     }))
-    const temp = file + '.tmp'
-    fs.writeFileSync(temp, JSON.stringify({ key, entries }))
-    fs.renameSync(temp, file)
+    replaceFile(file, JSON.stringify({ key, entries }))
   }
   return shown
 }

@@ -1,5 +1,7 @@
-//! Единственный владелец HTML-кэша: поставщик и поколение разрешают публикацию,
-//! ревизия отменяет устаревшие I/O. Диск обслуживает один поток, никогда кадр UI.
+//! Pages the extensions publish. The provider and the generation own the right to
+//! publish, a revision refuses what is late. A page is never kept for the next
+//! start: the host answers sooner than a stored copy could be shown and replaced.
+//! The form state of a page is on disk, and one worker thread serves it.
 use crate::events::TermEvent;
 use crate::host_link::ShellEvent;
 use smol::channel::Sender;
@@ -9,19 +11,16 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 struct Stamp {
     provider: String,
     generation: String,
-    installation: Option<String>,
     revision: u64,
 }
-pub(crate) struct HtmlCache {
+pub(crate) struct Pages {
     current: Mutex<HashMap<String, Stamp>>,
-    latest: Mutex<HashMap<String, (Stamp, Arc<str>)>>,
     recent: Mutex<std::collections::VecDeque<String>>,
     root: std::path::PathBuf,
 }
 enum Job {
-    Load(String, Stamp, Sender<ShellEvent>),
-    Save(String),
-    Forget(String, String),
+    Restore(String),
+    Forget(String),
     ForgetOwner(super::webview_owner::ViewOwnerKey),
     FlushStates,
     #[cfg(test)]
@@ -31,53 +30,33 @@ enum Job {
 mod cache;
 #[path = "webview_html_dispatch.rs"]
 mod dispatch;
-#[path = "webview_html_installation.rs"]
-mod installation;
 pub(super) use dispatch::handle;
-#[path = "webview_html_claim.rs"]
-mod claim;
 #[path = "webview_html_paths.rs"]
 mod paths;
 #[path = "webview_html_retention.rs"]
 mod retention;
 #[path = "webview_html_scan.rs"]
 mod scan;
-#[path = "webview_html_storage.rs"]
-mod storage;
+pub(super) use paths::drop_stored_pages;
 pub(crate) use paths::state_path;
-pub(crate) use storage::restore_state;
 #[path = "webview_html_worker.rs"]
 mod worker;
 use worker::{Queue, start_worker};
-pub(super) fn claim_legacy(data: &std::path::Path, cache: &std::path::Path) {
-    claim::claim_legacy(data, cache);
-}
-pub(super) fn claim_legacy_views(
-    data: &std::path::Path,
-    cache: &std::path::Path,
-    views: HashMap<String, (String, String)>,
-) {
-    claim::capture_views(data, cache, views);
-}
-static OWNER: OnceLock<(Arc<HtmlCache>, Queue)> = OnceLock::new();
+static OWNER: OnceLock<(Arc<Pages>, Queue)> = OnceLock::new();
 pub(crate) fn shutdown() {
     if let Some((_, jobs)) = OWNER.get() {
         jobs.shutdown();
     }
 }
-fn owner() -> &'static (Arc<HtmlCache>, Queue) {
+fn owner() -> &'static (Arc<Pages>, Queue) {
     OWNER.get_or_init(|| {
-        let cache = Arc::new(HtmlCache {
-            current: Mutex::default(),
-            latest: Mutex::default(),
-            recent: Mutex::default(),
-            #[cfg(not(test))]
-            root: crate::host_link::data_dirs().1,
-            #[cfg(test)]
-            root: crate::test_temp::dir("kamin-html-owner"),
-        });
-        let tx = start_worker(cache.clone());
-        (cache, tx)
+        #[cfg(not(test))]
+        let root = crate::host_link::data_dirs().1;
+        #[cfg(test)]
+        let root = crate::test_temp::dir("kamin-html-owner");
+        let pages = Arc::new(Pages::new(root));
+        let jobs = start_worker(pages.clone());
+        (pages, jobs)
     })
 }
 
@@ -90,24 +69,24 @@ fn publish(tx: &Sender<ShellEvent>, id: &str, html: String) {
     }
 }
 
-pub(super) fn bootstrap(id: &str, provider: &str, tx: &Sender<ShellEvent>) {
+/// A view the inventory names before its extension runs: its saved form is read
+/// ahead of the page.
+pub(super) fn expect(id: &str, provider: &str) {
     let key = super::webview_owner::key(id);
-    let id = key.as_str();
-    let (cache, jobs) = owner();
-    if let Some(stamp) = cache
-        .cold(id, provider)
-        .or_else(|| cache.current.lock().unwrap().get(id).cloned())
+    let (pages, jobs) = owner();
+    if pages.expect(&key, provider)
+        && let Err(error) = jobs.send(Job::Restore(key))
     {
-        if !cache.publish_resident(id, &stamp, tx)
-            && let Err(error) = jobs.send(Job::Load(id.into(), stamp, tx.clone()))
-        {
-            crate::web::startup_log(error);
-        }
+        crate::web::startup_log(error);
     }
 }
 
 pub(super) fn keys() -> Vec<String> {
     owner().0.current.lock().unwrap().keys().cloned().collect()
+}
+
+pub(crate) fn restore_state(id: &str) {
+    super::webview_state::storage::restore(&owner().0.root, id);
 }
 
 pub(crate) fn prepare(id: &str, html: &str) -> String {
@@ -122,16 +101,7 @@ pub(crate) fn prepare(id: &str, html: &str) -> String {
 #[path = "webview_html_tests.rs"]
 mod tests;
 #[cfg(test)]
-pub(crate) use tests::verify_cache_revisions;
-#[cfg(test)]
-#[path = "webview_html_installation_tests.rs"]
-mod installation_tests;
-#[cfg(test)]
-#[path = "webview_html_lifecycle_tests.rs"]
-mod lifecycle_tests;
-#[cfg(test)]
-#[path = "webview_html_ownership_tests.rs"]
-mod ownership_tests;
+pub(crate) use tests::verify_page_revisions;
 #[cfg(test)]
 #[path = "webview_round8_tests.rs"]
 mod round8_tests;

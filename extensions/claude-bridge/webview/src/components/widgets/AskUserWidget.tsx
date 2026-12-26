@@ -1,6 +1,7 @@
 import { questionTitle } from './question-title'
 import { choiceDraft } from './question-draft'
 import { submitQuestion } from '../../signals/widgets'
+import { returnTyped, useQuestionLeave } from '../../lib/question-leave'
 import { PLAN_APPROVED, PLAN_REJECTED } from '@kamin/bridge-contracts/plan-approval'
 import { useBridge } from '../../hooks/useBridge'
 import { WidgetHeader } from './WidgetHeader'
@@ -8,14 +9,15 @@ import { WidgetBody } from './WidgetBody'
 import { WidgetActions } from './WidgetActions'
 import { AskUserOptions } from './AskUserOptions'
 import { AskUserTextInput } from './AskUserTextInput'
-import { PlanToggle } from './PlanToggle'
+import { PlanText } from './PlanText'
+import { SectionTabs } from '../customize/shared/SectionTabs'
 import styles from './AskUserWidget.module.css'
 
 interface MultiQuestion {
   header?: string
   question: string
   options?: string[]
-  /** true → выбор нескольких опций (чекбоксы вместо радио). */
+  /** true: several options can be chosen (checkboxes, not radio buttons). */
   multiSelect?: boolean
 }
 
@@ -57,6 +59,11 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
     submitQuestion(tabId, 'askUser', data.requestId, () =>
       bridge.respondAskUser(data.requestId, answer, tabId))
   }
+
+  const leaving = useQuestionLeave(() => {
+    returnTyped(tabId, 'askUser', data.requestId)
+    respond('')
+  })
 
   function updateAnswer(idx: number, patch: { selected?: number | null; picked?: number[]; text?: string }) {
     const next = answers.value.slice()
@@ -111,27 +118,18 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
   })
 
   return (
-    <div class={styles.card}>
+    <div class={styles.card} {...leaving}>
       <WidgetHeader icon={icon} title={title} typeBadge={typeBadge} />
       <WidgetBody>
         {isMulti && (
-          <div style="display:flex;gap:4px;border-bottom:1px solid var(--bg-surface);margin-bottom:10px;overflow-x:auto">
-            {items.map((q, i) => {
-              const a = answers.value[i]!
-              const done = !!a.text.trim() || optionDone(q, a)
-              const active = i === activeTab.value
-              const label = q.header || `Q${i + 1}`
-              return (
-                <button
-                  key={i}
-                  onClick={() => { activeTab.value = i }}
-                  style={`padding:6px 10px;background:${active ? 'var(--bg-surface)' : 'transparent'};border:none;border-bottom:2px solid ${active ? 'var(--accent-purple)' : 'transparent'};color:${active ? 'var(--text-primary)' : done ? 'var(--accent-green)' : 'var(--text-muted-2)'};font-size:var(--fs-sm);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px`}
-                >
-                  {done && <i class="fas fa-check" style="font-size:10px;color:var(--accent-green)" />}
-                  {label}
-                </button>
-              )
-            })}
+          <div class={styles.questions}>
+            <SectionTabs label="Questions" active={String(activeTab.value)} onSelect={(id) => { activeTab.value = Number(id) }}
+              tabs={items.map((q, i) => {
+                const a = answers.value[i]!
+                const done = !!a.text.trim() || optionDone(q, a)
+                return { id: String(i), label: q.header || `Q${i + 1}`, icon: done ? 'fa-check' : undefined }
+              })}
+            />
           </div>
         )}
 
@@ -139,7 +137,7 @@ export function AskUserWidget({ tabId, data, answered, card }: AskUserWidgetProp
           {current.header && isMulti ? current.question : (current.header ? `${current.header}\n\n${current.question}` : current.question)}
         </div>
 
-        {data.plan && <PlanToggle plan={data.plan} />}
+        {data.plan && <PlanText plan={data.plan} />}
 
         {!isPlan && current.options && current.options.length > 0 && (
           <AskUserOptions

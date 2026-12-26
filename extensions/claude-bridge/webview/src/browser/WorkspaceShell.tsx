@@ -14,7 +14,8 @@ import { sidebarMode, activeCustomizePanel } from '../signals/ui'
 import { resolvedTheme, setTheme } from '../theme/apply-theme'
 import { SessionSidebar } from './shell/SessionSidebar'
 import { SessionTabs } from './shell/SessionTabs'
-import { PanelDock } from './shell/PanelDock'
+import { PanelDock, panelCovered } from './shell/PanelDock'
+import { useChatInView } from './shell/useChatInView'
 import { connectShell, shellError, shellState, updateShell } from './shell/state'
 import { onBrowserConsoleRequest } from '../lib/webview-api'
 import { DraftNotice } from './drafts'
@@ -22,7 +23,7 @@ import './shell/browser-theme.css'
 import './shell/workspace-shell.css'
 
 /** Browser frame around the current tool roots; workspace host owns layout. */
-export function WorkspaceShell() {
+export function WorkspaceShell({ signOut }: { signOut: () => void }) {
   useEffect(connectShell, [])
   const frame = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
@@ -37,6 +38,7 @@ export function WorkspaceShell() {
   const setPanel = (next: Panel) => setPanels(all => Object.fromEntries([...tabs.peek().filter(tab => tab.id in all).map(tab => [tab.id, all[tab.id]!] as const), [activeTabId.peek() ?? '', next]]))
   const [section, setSection] = useState<AgentSection>('agents')
   const [drawer, setDrawer] = useState(false)
+  useChatInView(!settings && !(compact && drawer) && !panelCovered(state, 'chat', compact ? panel : undefined))
   const settingsPanels = useSettingsPanels(settings, compact ? drawer : state.sidebarVisible, () => setDrawer(false))
   useEffect(() => {
     const resize = () => { setCompact(screen.matches); setDrawer(false); setMore(false) }
@@ -70,8 +72,9 @@ export function WorkspaceShell() {
     { id: 'sidebar.toggle', title: 'Toggle sessions sidebar', run: toggleSidebar },
     { id: 'layout.restore', title: 'Restore panel layout', run: restoreLayout },
     { id: 'theme.toggle', title: 'Toggle theme', run: toggleTheme },
+    { id: 'sign-out', title: 'Sign out', run: signOut },
     ...(['chat', 'console', 'agents'] as const).map(panel => ({ id: 'panel.' + panel,
-      title: 'Show ' + ({ chat: 'Claude Bridge', console: 'Bridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel) })),
+      title: 'Show ' + ({ chat: 'KBridge', console: 'KBridge Console', agents: 'Agents' })[panel], category: 'Panels', run: () => showPanel(panel) })),
     { id: 'panel.plan', title: 'Show Plan', category: 'Panels', run: () => showPanel('agents', 'plan') },
     { id: 'panel.todos', title: 'Show Todos', category: 'Panels', run: () => showPanel('agents', 'todos') },
     ...tabs.value.map(tab => ({ id: 'session.switch.' + tab.id, title: tab.sessionTitle || tab.label || tab.folderName || 'Session', category: 'Switch session', run: () => activateSession(tab.id) })),
@@ -106,7 +109,7 @@ export function WorkspaceShell() {
         <button class={'ws-icon' + (settings ? ' selected' : '')} aria-label="Customize" title="Settings" onClick={showSettings}><i class="fas fa-gear" /></button>
         <button class={'ws-icon' + (!settings && (!compact || drawer) ? ' selected' : '')} aria-label="Sessions and projects" title="Sessions and projects" onClick={() => { sidebarMode.value = 'sessions'; activeCustomizePanel.value = null; if (compact) setDrawer(!drawer || settings); else if (!state.sidebarVisible) updateShell({ type: 'sidebar', visible: true }) }}><i class="fas fa-layer-group" /></button>
         <button class="ws-icon" aria-label="More workspace actions" onClick={() => setMore(!more)}><i class="fas fa-ellipsis" /></button>
-        {more && <div class="ws-more-menu"><button onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</button><button onClick={() => { showSettings(); setMore(false) }}>Settings</button></div>}
+        {more && <div class="ws-more-menu"><button onClick={() => { window.dispatchEvent(new CustomEvent('workspace:command-palette')); setMore(false) }}>Commands</button><button onClick={() => { showSettings(); setMore(false) }}>Settings</button><button onClick={signOut}>Sign out</button></div>}
       </nav>
       {(compact ? drawer : state.sidebarVisible) && <div class="ws-sidebar-frame">
         <div hidden={settings}><SessionSidebar onOpen={closeDrawer} /></div>
@@ -121,8 +124,8 @@ export function WorkspaceShell() {
         {settings && <div class="ws-settings-content">{settingsPanels.content}</div>}
       </main>
       <nav class="ws-right-rail" aria-label="Panels">
-        <button class={panelClass('chat')} title="Claude Bridge" aria-label="Show Claude Bridge" onClick={() => showPanel('chat')}><i class="far fa-comment" /></button>
-        <button class={panelClass('console')} title="Bridge Console" aria-label="Show Bridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></button>
+        <button class={panelClass('chat')} title="KBridge" aria-label="Show KBridge" onClick={() => showPanel('chat')}><i class="far fa-comment" /></button>
+        <button class={panelClass('console')} title="KBridge Console" aria-label="Show KBridge Console" onClick={() => showPanel('console')}><i class="fas fa-terminal" /></button>
         <button class={panelClass('agents')} title="Agents" aria-label="Show Agents" onClick={() => showPanel('agents')}><i class="fas fa-users" /></button>
       </nav>
     </div>

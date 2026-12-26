@@ -84,11 +84,11 @@ export class SessionsBridge {
     })
     // The gate lives in the chat panel, so an activation before a token is
     // configured does nothing: bind the active session again once there is one.
-    this.onIpc('set-config', () => {
-      if (!this.host.getConfigStore().get().token) return
+    this.subs.push({ dispose: this.host.getConfigStore().onDidChange(({ token }) => {
+      if (!token) return
       this.onActive(kaminide.sessions.active)
       this.warm.schedule()
-    })
+    }) })
     // A draft belongs to the chat (its session), which outlives the tab ids.
     this.drafts()?.useChats(sessionDraftChats(this.pairs.sessions, this.host.getTabManager()))
     const respawned = this.storageDir ? this.recover(this.storageDir) : false
@@ -129,9 +129,9 @@ export class SessionsBridge {
     })
     this.follow(tm.hooks, 'onStatus', (id, status) => this.indicators.status(id, status))
     this.follow(tm.hooks, 'onActivity', (id, working, hooks) => this.indicators.activity(id, working, hooks))
-    // One owner of membership: whoever closes a tab (strip, API, native
-    // session), its native mapping goes with it, so nothing can resolve to a
-    // dead tab id or resurrect it under the old mapping.
+    this.follow(tm.hooks, 'onAsking', (id, asks) => this.indicators.asking(id, asks))
+    // One owner of membership: whoever closes a tab (strip, API, native session), its
+    // native mapping goes with it, so nothing resolves to a dead tab id or resurrects it.
     this.follow(tm, 'onTabClosing', (tab) => this.noteTabClosed(tab.id))
     // Whoever opens a tab here binds it right away; any other tab is adopted.
     this.follow(tm, 'onTabCreated', (tab) => this.adoption.offer(tab.id))

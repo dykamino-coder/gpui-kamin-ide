@@ -17,13 +17,14 @@ function postTooltip(text: string, rect?: DOMRect): void {
   postToFrameHost({ __kaminTooltip: true, text, rect: rect ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height } : undefined })
 }
 
-function place(box: HTMLElement, rect: DOMRect): void {
+/** Above its element, or on its right where the text above is what the hint would cover. */
+function place(box: HTMLElement, rect: DOMRect, beside: boolean): void {
   const edge = 4
   const gap = 7
   const { width, height } = box.getBoundingClientRect()
-  const x = rect.left + (rect.width - width) / 2
+  const x = beside ? rect.right + gap : rect.left + (rect.width - width) / 2
   const above = rect.top - height - gap
-  const y = above >= edge ? above : Math.min(rect.bottom + gap, innerHeight - height - edge)
+  const y = beside ? Math.min(rect.top + (rect.height - height) / 2, innerHeight - height - edge) : above >= edge ? above : Math.min(rect.bottom + gap, innerHeight - height - edge)
   box.style.left = Math.max(edge, Math.min(x, innerWidth - width - edge)) + 'px'
   box.style.top = Math.max(edge, y) + 'px'
 }
@@ -66,7 +67,7 @@ export function Tooltip(): JSX.Element | null {
           document.body.append(box)
         }
         box.textContent = text
-        place(box, rect)
+        place(box, rect, current.getAttribute('data-tooltip-side') === 'right')
       }
       if (clock && clock.nextMs > 0) timer = window.setTimeout(update, clock.nextMs)
     }

@@ -1,3 +1,4 @@
+import { endsCompaction } from '../session/compaction-progress.js'
 import { appendStreamingText, STREAM_STUB_TTL_MS, type StreamingTextDelta } from '../session/streaming-delta.js'
 
 type Stream = {
@@ -92,7 +93,7 @@ export class LiveStreamCache {
     // A missed final marker must not revive compaction on the next replay.
     for (const [id, slot] of this.pending) {
       if (!slot.entry.__compaction) continue
-      if (!entries.some(e => (e.type === 'system' && e.subtype === 'compact_boundary') || e.isCompactSummary)) return
+      if (!entries.some(endsCompaction)) return
       this.pending.delete(id)
     }
   }

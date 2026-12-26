@@ -7,7 +7,7 @@
 // ============================================================================
 
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
-import type { RetireReason } from './codex-host'
+import type { RetireReason } from './codex-host-contracts'
 
 export type CodexErrorKind =
   'login-required' | 'unauthorized' | 'proxy-auth' | 'proxy-denied' | 'region-blocked' | 'tls' | 'network' | 'other'

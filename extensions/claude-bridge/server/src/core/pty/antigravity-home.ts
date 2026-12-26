@@ -26,13 +26,13 @@
 // ============================================================================
 
 import { eventBus } from '../events/bus'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { acquireCodexHomeLock, CodexHomeBusyError, type CodexHomeLock } from '../codex/codex-home-lock'
 import { buildHookCommandRelay } from '../hooks/command-relay'
 import { observationTime } from '../engine/observation'
+import { replaceFile } from '../utils/replace-file'
 
 export const ANTIGRAVITY_HOME_ENV = 'BRIDGE_ANTIGRAVITY_HOME'
 export const ANTIGRAVITY_LOCK_FILE = 'bridge-antigravity.lock'
@@ -133,7 +133,7 @@ function forgetSharedBridgeSettings(home: string, appDir: string, statusCommand:
   const owned = new Set(list(readJson(ownFile).dirs))
   if (Array.isArray(next.trustedWorkspaces) && owned.size)
     next.trustedWorkspaces = next.trustedWorkspaces.filter((d) => !owned.has(d))
-  if (JSON.stringify(next) !== JSON.stringify(settings)) writeAtomic(file, JSON.stringify(next))
+  if (JSON.stringify(next) !== JSON.stringify(settings)) replaceFile(file, JSON.stringify(next))
   fs.rmSync(ownFile, { force: true })
 }
 
@@ -146,17 +146,6 @@ export interface PreparedAntigravityHome {
 }
 
 let held: { home: string; lock: CodexHomeLock } | undefined
-
-function writeAtomic(file: string, content: string): void {
-  const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`
-  fs.writeFileSync(tmp, content, { mode: 0o600 })
-  try {
-    fs.renameSync(tmp, file)
-  } catch (error) {
-    fs.rmSync(tmp, { force: true })
-    throw error
-  }
-}
 
 function mkdirPrivate(dir: string): void {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -197,7 +186,7 @@ export function prepareAntigravityHome(home: string = defaultAntigravityHome()):
   for (const dir of [bridgeDir, appDir, globalConfig]) mkdirPrivate(dir)
   const command = (event: AgyHookEvent) => {
     const file = path.join(bridgeDir, `agy-hook-${event}.cjs`)
-    writeAtomic(file, agyRelayScript(event))
+    replaceFile(file, agyRelayScript(event))
     return relayCommand(file)
   }
   const hook = (event: AgyHookEvent) => ({ type: 'command', command: command(event), timeout: 600 })
@@ -249,7 +238,7 @@ export const AGY_SESSION_SETTINGS_FILE = '.bridge-agy-settings.json'
 export function writeAntigravitySessionSettings(dir: string): string {
   const { statusCommand } = prepareAntigravityHome()
   const file = path.join(dir, AGY_SESSION_SETTINGS_FILE)
-  writeAtomic(file, JSON.stringify(bridgeSettings(statusCommand, directoryForms(dir))))
+  replaceFile(file, JSON.stringify(bridgeSettings(statusCommand, directoryForms(dir))))
   return file
 }
 
@@ -270,7 +259,7 @@ function mergeJson(file: string, keys: Record<string, unknown>): void {
       ['allow', 'deny', 'ask'].map((k) => [k, [...new Set([...list(theirs[k]), ...list(ours[k])])]]),
     )
   }
-  writeAtomic(file, JSON.stringify(merged))
+  replaceFile(file, JSON.stringify(merged))
 }
 
 // agy does not promise a credential filename. Check both known locations

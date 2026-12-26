@@ -5,6 +5,7 @@ import { showToast } from '../../../signals/toasts'
 import { setHostBusy } from '../../../lib/host-ready'
 import { isBrowserHost } from '../../../lib/webview-api'
 import { Button } from '../../ui/Button'
+import { ownErrors } from '../../../lib/own-errors'
 
 type Phase =
   | { k: 'idle' }
@@ -32,7 +33,7 @@ export function ExportTranscriptsButton(): JSX.Element {
     setHostBusy(true)
     let res: { success: boolean; dir?: string; count?: number; error?: string }
     try {
-      res = await bridge.downloadAllJsonl()
+      res = await ownErrors(bridge).downloadAllJsonl()
     } catch (error) {
       res = { success: false, error: error instanceof Error ? error.message : 'Download could not be confirmed. Try again.' }
     } finally {

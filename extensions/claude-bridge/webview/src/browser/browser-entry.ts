@@ -2,12 +2,21 @@ import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
 import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
 import { hostAddresses } from '@kamin/bridge-browser-client/address'
+import { watchReturn, type ReturnWatch } from '@kamin/bridge-browser-client/return-watch'
 import './browser.css'
+import { showSavedTheme } from './page-theme'
 import { installBrowserEffects } from './browser-effects'
 import { installPreviewPanel } from './preview-panel'
-import { workspaceHttp } from '@kamin/bridge-browser-client/workspace-http'
+import { BridgeServerSilent, workspaceHttp, type WorkspaceLogin } from '@kamin/bridge-browser-client/workspace-http'
 
+showSavedTheme()
 const workspace = workspaceHttp()
+const RETRY_MS = 5000
+const NOT_SIGNED_IN: Record<Exclude<WorkspaceLogin, 'signed-in'>, string> = {
+  refused: 'Sign-in failed.',
+  throttled: 'Too many attempts. Try again later.',
+  unavailable: 'The KBridge server does not answer, so the token was not checked. Try again.',
+}
 
 // Authentication precedes importing the shared renderer: module initialization
 // reads the API and starts version requests. No token enters renderer state.
@@ -17,8 +26,8 @@ const message = document.getElementById('workspace-status')!
 const form = document.getElementById('workspace-login') as HTMLFormElement
 const token = document.getElementById('workspace-token') as HTMLInputElement
 const submit = form.querySelector('button')!
-const logout = document.getElementById('workspace-logout') as HTMLButtonElement
 let transport: ReturnType<typeof createBrowserSocket> | undefined
+let returning: ReturnWatch | undefined
 let mounting = false
 let mounted = false
 let renderer: typeof import('./browser-renderer') | undefined
@@ -27,7 +36,7 @@ let disposePreview: (() => void) | undefined
 function mountWhenReady(): void {
   if (!online || !renderer) return
   if (!mounted) {
-    renderer.mount(root)
+    renderer.mount(root, signOut)
     mounted = true
   }
   unlock()
@@ -66,16 +75,21 @@ function connection(state: ConnectionState): void {
     locked('Workspace connection stopped. Reload to try again.')
   } else {
     locked(state === 'connecting' ? 'Connecting to workspace…' : 'Connection lost. Reconnecting; pending operations may already have run.')
-    // A failed upgrade has no readable status code. Check the HTTP session so
-    // expired credentials do not leave a perpetual reconnect screen.
-    if (state === 'offline') void session().then(valid => {
-      if (!valid && !online) {
-        transport?.dispose()
-        transport = undefined
-        locked('Sign in to the workspace.', true)
-      }
-    }).catch(() => { /* transient host outage: socket backoff continues */ })
   }
+}
+
+/** A failed upgrade has no readable status code, so the HTTP session says both
+ *  whether the host is back and whether the person is still signed in: expired
+ *  credentials do not leave a perpetual reconnect screen. */
+async function answers(): Promise<boolean> {
+  const valid = await session()
+  if (!valid && !online) {
+    returning?.dispose()
+    transport?.dispose()
+    transport = undefined
+    locked('Sign in to the workspace.', true)
+  }
+  return valid
 }
 
 let online = false
@@ -84,19 +98,20 @@ function unlock(): void {
   root.removeAttribute('inert')
   root.removeAttribute('aria-hidden')
   gate.hidden = true
-  logout.hidden = false
 }
 
 function start(): void {
   const url = hostAddresses().ws('/bridge')
   const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
     online = state === 'connected'
+    returning?.state(state)
     connection(state)
   }, onWireRefused(refusal) {
     // This page and the workspace host do not speak one wire: say which to update.
     locked(refusal.message)
   } })
   transport = socket
+  returning = watchReturn({ answers, connect: socket.connect })
   installBrowserApi(socket)
   installBrowserEffects(socket)
   disposePreview = installPreviewPanel(socket)
@@ -111,7 +126,7 @@ form.addEventListener('submit', event => {
   token.value = ''
   void workspace.login(value).then(outcome => {
     if (outcome !== 'signed-in') {
-      locked(outcome === 'throttled' ? 'Too many attempts. Try again later.' : 'Sign-in failed.', true)
+      locked(NOT_SIGNED_IN[outcome], true)
       return
     }
     // Fresh module state and document generation after reauthentication.
@@ -120,30 +135,33 @@ form.addEventListener('submit', event => {
     .finally(() => { submit.disabled = false })
 })
 
-logout.addEventListener('click', () => {
-  logout.disabled = true
+function signOut(): void {
   void workspace.logout().then(() => {
     transport?.dispose()
     location.reload()
-  }).catch(() => {
-    logout.disabled = false
-    locked('Sign-out failed. Reload to try again.')
-  })
-})
+  }).catch(() => locked('Sign-out failed. Reload to try again.'))
+}
 // A page going into the back/forward cache is hidden, not ended: suspend the one
 // transport (its subscriptions and the preview stay) and resume it when the
 // browser shows the page again; the renderer reconciles on bridge:reconnected.
 // Only a page that is really unloading disposes.
 window.addEventListener('pagehide', event => {
   if (event.persisted) { transport?.suspend(); return }
+  returning?.dispose()
   disposePreview?.()
   transport?.dispose()
 })
 window.addEventListener('pageshow', event => {
   if (event.persisted) transport?.resume()
 })
+function open(): void {
+  void session().then(valid => {
+    if (valid) start()
+    else locked('Sign in to the workspace.', true)
+  }).catch(error => {
+    locked(error instanceof BridgeServerSilent ? 'The KBridge server does not answer. Trying again…' : 'The workspace does not answer. Trying again…')
+    setTimeout(open, RETRY_MS)
+  })
+}
 locked('Checking workspace session…')
-void session().then(valid => {
-  if (valid) start()
-  else locked('Sign in to the workspace.', true)
-}).catch(() => locked('Workspace unavailable. Reload to try again.'))
+open()

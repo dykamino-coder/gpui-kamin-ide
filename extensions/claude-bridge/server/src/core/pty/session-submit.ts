@@ -31,6 +31,7 @@ import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { titleSnippet } from './session-title'
 import { publishSessionTitle, deliverText } from './session-io'
 import { prepareMessageFile } from './message-file'
+import { noteTextTaken } from '../hooks/hook-wake'
 
 /** The message did not reach the CLI: its sender gets it back with the reason. */
 function returnToSender(session: PtySession, id: string, text: string, warning: string): void {
@@ -189,6 +190,7 @@ function submitExpanded(
     return {
       text: input,
       accepted: () => {
+        if (!command) noteTextTaken(session, text)
         // Only accepted user input supplies a blank chat's fallback title.
         const title = !command && !session.sessionTitle ? titleSnippet(text) : null
         if (title) publishSessionTitle(session, title, 'fallback')

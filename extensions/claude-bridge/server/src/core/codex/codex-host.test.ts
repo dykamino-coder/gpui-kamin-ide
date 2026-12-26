@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATE_TRACE, loadTrace, threadByPrompt } from './fixtures/load'
 import { FakeCodexProcess, flush } from './fixtures/fake-process'
-import { answerServerRequest, CodexHost, CodexHostRegistry, type ThreadSink } from './codex-host'
-import { JsonRpcError, METHOD_NOT_FOUND } from './jsonrpc'
+import { CodexHost } from './codex-host'
+import type { ThreadSink } from './codex-host-contracts'
+import { CodexHostRegistry } from './codex-host-registry'
+import { METHOD_NOT_FOUND } from './jsonrpc'
 
 function sink() {
   const seen: Array<{ method: string; params: any; at: unknown }> = []
@@ -301,12 +303,6 @@ describe('CodexHost routing', () => {
     expect(proc.closeCalls).toBe(0)
     vi.advanceTimersByTime(1) // …and the grace restarts from its detach
     expect(proc.closeCalls).toBe(1)
-  })
-})
-
-describe('answerServerRequest', () => {
-  it('rejects anything it does not know', () => {
-    expect(() => answerServerRequest('currentTime/read')).toThrow(JsonRpcError)
   })
 })
 

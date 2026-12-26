@@ -19,7 +19,6 @@ import type { ExtensionFacade } from "./api/types.js"
 import { createKaminideApi, type KaminideApi } from "./api-kaminide.js"
 import { createVscodeApi, type VscodeApi } from "./api.js"
 import { forgetEsmApi, installEsmVscodeHook, loadExtensionModule } from "./esm-vscode-hook.js"
-import { installationIdentity } from "./installation-identity.js"
 import {
   makeContext, makeFacade, facadeSetActive, facadeSetExports,
 } from "./loader-context.js"
@@ -199,14 +198,12 @@ export class ExtensionLoader {
     if (entry.retired || entry.descriptor.active) return
     let exports: unknown
     try {
-      let identity: Promise<string | undefined> | undefined
-      this.opts.webviews.setInstallation(id, () => identity ??= installationIdentity(extPath))
       // ESM extensions load via import(); CJS via require — see loadExtensionModule.
       // This load runs the files on disk now, not a previous load's modules.
       evictCommonJs(this.requireFromHere.cache, extPath)
       const ext = await loadExtensionModule(mainPath, manifest, (p) => this.requireFromHere(p), nextLoad()) as ExtModule
       entry.module = ext
-      const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, this.opts.env, id)
+      const context = makeContext(extPath, entry.subscriptions, entry.facade, this.opts.storage, id)
       if (typeof ext.activate === "function") exports = await Promise.resolve(ext.activate(context))
     } catch (err) {
       delete entry.module

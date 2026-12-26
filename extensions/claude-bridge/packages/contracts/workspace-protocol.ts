@@ -13,6 +13,8 @@ export interface WorkspacePageSends {
   /** A full snapshot. Older pages send no argument. */
   'workspace:sync': [request?: WorkspaceSyncRequest]
   'workspace:file-panel': [state: import('./file-panel-state.js').FilePanelState]
+  /** Whether the person can see the chat in this page. Until a page says it, they can. */
+  'workspace:chat-visible': [visible: boolean]
 }
 
 /** `workspace:sync` as it is on the wire: the page names the request (the
@@ -59,6 +61,9 @@ export interface InvokeRef { readonly id?: number; readonly generation?: string 
 
 /** The answer to one invoke: it carries that invoke's id and document generation. */
 export type InvokeReplyFrame = { kind: 'invoke-reply'; id?: number; generation?: string } & InvokeOutcome
+
+/** What the person reads when the host has no such request (`UNSUPPORTED_CHANNEL`). */
+export const UNSUPPORTED_REQUEST = 'The running KBridge does not have this. Update it and open the page again.'
 
 /** The one way to answer an invoke: the reply names the invoke it answers. */
 export function invokeReply(invoke: InvokeRef, outcome: InvokeOutcome): InvokeReplyFrame {

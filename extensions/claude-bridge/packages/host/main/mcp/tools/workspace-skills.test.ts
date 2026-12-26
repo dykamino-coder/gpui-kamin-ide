@@ -33,6 +33,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 })
 
@@ -71,6 +72,8 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
   })
 
   it('reuses parsed summaries but recomputes the source and notices replacement and removal', async () => {
+    // One folder is both that of a project and that of Bridge.
+    vi.stubEnv('KBRIDGE_HOME', path.join(home, '.claude'))
     const local = path.join(home, '.claude', 'skills')
     const file = path.join(local, 'one', 'SKILL.md')
     await skill(local, 'one')
@@ -143,7 +146,7 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
   })
 
   it('selects the owning project, applies precedence, and returns just the information needed to read the skill', async () => {
-    const user = path.join(home, '.claude', 'skills')
+    const user = path.join(home, '.kbridge', 'skills')
     const local = path.join(project, '.claude', 'skills')
     await skill(user, 'common')
     await skill(local, 'common')
@@ -166,7 +169,7 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
 
   it('skips dependency trees under a root declaration and reports an incomplete deep scan', async () => {
     const root = path.join(home, 'synthetic-plugin')
-    await write(path.join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
+    await write(path.join(home, '.kbridge/plugins/installed_plugins.json'), JSON.stringify({
       version: 2, plugins: { 'sample@fixture': [{ scope: 'user', installPath: root }] },
     }))
     await write(path.join(root, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'sample', skills: '.' }))
@@ -186,7 +189,7 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
       plugins[name + '@sample'] = [{ scope: 'user', installPath }]
       await skill(path.join(installPath, 'skills'), name)
     }
-    const dir = path.join(home, '.claude/plugins')
+    const dir = path.join(home, '.kbridge/plugins')
     await write(path.join(dir, 'installed_plugins.json'), JSON.stringify({ version: 2, plugins }))
     await write(path.join(dir, 'known_marketplaces.json'), JSON.stringify({ sample: { installLocation: home } }))
     return path.join(home, '.claude-plugin/marketplace.json')
@@ -225,7 +228,7 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
     const first = path.join(home, 'installed', 'v1')
     const second = path.join(home, 'installed', 'v2')
     const plugin = 'sample@fixture'
-    const installed = (root: string) => write(path.join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
+    const installed = (root: string) => write(path.join(home, '.kbridge/plugins/installed_plugins.json'), JSON.stringify({
       version: 2, plugins: { [plugin]: [{ scope: 'project', projectPath: project, installPath: root }] },
     }))
     for (const [root, name] of [[first, 'first'], [second, 'second']] as const) {
@@ -238,7 +241,7 @@ describe('workspace skill discovery and ordinary Read', { timeout: 30_000 }, () 
     expect(await catalog()).toEqual([])
     await installed(second)
     expect((await catalog(project)).map(s => s.name)).toEqual(['second'])
-    await write(path.join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { [plugin]: false } }))
+    await write(path.join(home, '.kbridge/settings.json'), JSON.stringify({ enabledPlugins: { [plugin]: false } }))
     expect(await catalog(project)).toEqual([])
   })
 })

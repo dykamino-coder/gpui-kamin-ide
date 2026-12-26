@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
-import { activePlan, type PlanTask } from '../../signals/plan'
+import type { PlanTask } from '@kamin/bridge-client/chat-view'
+import { activePlan } from '../../signals/plan'
 import { EmptyState } from '../ui/EmptyState'
 import { PanelTabs } from '../ui/PanelTabs'
 import { STATUS_STYLES } from './status-styles'

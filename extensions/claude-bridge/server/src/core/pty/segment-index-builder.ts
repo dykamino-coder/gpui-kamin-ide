@@ -95,7 +95,7 @@ export class SegmentIndexBuilder {
       counts: segments.map((segment) => segment.count),
       ...(left.length && { left: [...left] }),
       ...(agentRows && { agentRows }),
-      ...(lists && { lists }),
+      ...(lists ? { lists } : publish && this.tasks.readTo && { listsReadTo: this.tasks.readTo }),
       ...(childAgents && { childAgents }),
     }
   }

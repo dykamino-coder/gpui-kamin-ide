@@ -21,7 +21,7 @@ test('workspace preferences survive restart and control actual chat notices', { 
       assertion: 'The pinned adapter ignores client destinations, translates the credential placeholder and redacts upstream replies.' },
     host: { ids: ['api:getVersion', 'invoke:get-version', 'api:isVscodeAvailable', 'invoke:vscode:is-available'],
       assertion: 'The renderer caches the exact fixture version and detects no desktop editor.' },
-    config: { ids: ['api:setConfig', 'send:set-config'],
+    config: { ids: ['api:setConfig', 'invoke:set-config'],
       assertion: 'Updating the transcription model keeps the workspace endpoint and identity pinned.' },
     prompt: { ids: ['api:getBasePrompt', 'invoke:base-prompt:get', 'api:setBasePrompt', 'invoke:base-prompt:set'],
       assertion: 'Stored instructions reach a new chat and clearing them updates the running session without removing workspace instructions.' },

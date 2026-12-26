@@ -7,7 +7,7 @@
 .ws-shell .ws-icon.selected { background:color-mix(in srgb,var(--accent-blue) 16%,transparent); color:var(--accent-blue); }
 .ws-topbar { height:42px; display:flex; align-items:center; gap:8px; padding-right:8px; flex-shrink:0; }
 .ws-logo { width:42px; flex-shrink:0; display:flex; align-items:center; justify-content:center; }
-.ws-command-search { display:flex; align-items:center; justify-content:center; gap:8px; height:26px; min-width:150px; width:240px; flex-shrink:1; border-radius:8px; background:color-mix(in srgb,var(--bg-surface) 60%,transparent) !important; border:1px solid color-mix(in srgb,var(--bg-overlay) 30%,transparent) !important; color:var(--text-muted) !important; font-size:var(--fs-sm) !important; }
+.ws-command-search { display:flex; align-items:center; justify-content:center; gap:8px; padding:0 0 0 8px !important; white-space:nowrap; height:26px; min-width:150px; width:240px; flex-shrink:1; border-radius:8px; background:color-mix(in srgb,var(--bg-surface) 60%,transparent) !important; border:1px solid var(--control-border) !important; color:var(--text-muted) !important; font-size:var(--fs-sm) !important; }
 .ws-command-search kbd { font:inherit; opacity:.6; margin-left:auto; margin-right:8px; }
 .ws-body { display:flex; flex:1; min-height:0; overflow:hidden; }
 .ws-rail { width:48px; flex-shrink:0; display:flex; align-items:center; flex-direction:column; gap:8px; padding:12px 0; position:relative; }
@@ -30,6 +30,7 @@
 .ws-session-open > span:not(.session-time),.ws-saved > span:not(.session-time) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ws-status { display:block; width:4px; height:4px; border-radius:50%; background:var(--text-muted); flex-shrink:0; }
 .ws-status.connected { background:var(--accent-green); }
+.ws-status.asks { width:8px; height:8px; margin:0 -2px; background:var(--accent-orange); }
 .ws-session-row .session-time { font-size:var(--fs-xs); font-weight:600; opacity:.7; flex-shrink:0; }
 .ws-row-pin { width:16px; opacity:0; font-size:9px !important; }
 .ws-session-row:hover .ws-row-pin,.ws-row-pin.pinned { opacity:.8; }
@@ -42,8 +43,10 @@
 .ws-delete-confirm-actions button { padding:4px 10px; border-radius:var(--radius-xs); border:1px solid var(--bg-overlay); }
 .ws-delete-confirm-actions button.danger { background:color-mix(in srgb,var(--accent-red,#f38ba8) 20%,transparent); border-color:var(--accent-red,#f38ba8); color:var(--accent-red,#f38ba8); }
 .ws-empty { padding:12px; color:var(--text-muted); line-height:1.6; }
-.ws-session-tabs { flex:1; display:flex; align-items:center; gap:4px; min-width:0; overflow:auto; scrollbar-width:none; }
-.ws-session-tab { display:flex; align-items:center; gap:6px; height:28px; min-width:44px; max-width:240px; flex:0 1 180px; padding:0 6px 0 10px; border:1px solid transparent; border-radius:12px; background:color-mix(in srgb,var(--accent-purple) 8%,transparent); }
+.ws-session-tabs { flex:1; display:flex; align-items:center; gap:4px; min-width:0; overflow:auto; scrollbar-width:none; scroll-padding-right:36px; }
+/* More tabs than fit are scrolled to; the button for a new one stays. */
+.ws-shell .ws-new-tab { position:sticky; right:0; background:var(--ws-frame); }
+.ws-session-tab { display:flex; align-items:center; gap:6px; height:28px; min-width:148px; max-width:240px; flex:0 1 180px; padding:0 6px 0 10px; border:1px solid transparent; border-radius:12px; background:color-mix(in srgb,var(--accent-purple) 8%,transparent); }
 .ws-session-tab > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ws-session-tab > button { display:flex; align-items:center; justify-content:center; height:18px; width:16px; border-radius:4px; flex-shrink:0; font-size:10px; color:var(--text-muted); }
 .ws-session-tab .ws-pin { font-size:7px; }

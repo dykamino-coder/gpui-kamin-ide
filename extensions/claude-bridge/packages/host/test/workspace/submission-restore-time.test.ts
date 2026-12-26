@@ -33,7 +33,7 @@ test('a filed message keeps its send time across a restart', (t) => {
   const filed = before.receipts()[0]
   assert.ok(filed.createdAt >= sentAt && filed.createdAt <= Date.now())
   const after = host(storage)
-  after.state.restore(new Set(['a']))
+  after.state.restored.load(new Set(['a']))
   const [restored] = after.receipts()
   assert.equal(restored.state, 'uncertain')
   assert.equal(restored.createdAt, filed.createdAt)
@@ -53,7 +53,7 @@ test('a message filed before receipts carried a time gets the time it was queued
     consumedRows: [],
   })
   const after = host(storage)
-  after.state.restore(new Set(['a']))
+  after.state.restored.load(new Set(['a']))
   const [restored] = after.receipts()
   assert.equal(restored.state, 'uncertain')
   assert.equal(restored.createdAt, 1_796_835_025_288)

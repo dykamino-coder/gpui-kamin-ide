@@ -19,9 +19,9 @@ export type WorkspacePermissionMode = ChatPermissionPolicy
 export interface PermissionState {
   claudePermissions?: {
     available: string[]
-    selected?: string
-    requested?: string
-    reason?: string
+    selected?: string | undefined
+    requested?: string | undefined
+    reason?: string | undefined
   }
   codexCollaboration?: import('./collaboration.js').CollaborationState
 }

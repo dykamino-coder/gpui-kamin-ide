@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { consumeMonitorOutput } from './plugins/monitors/output'
-import { mergeNonSensitivePluginOptions } from './sync/plugin-snapshot'
+import { mergeNonSensitivePluginOptions } from './sync/plugin-components'
 
 describe('plugin harness safety boundaries', () => {
   it('never syncs a plaintext shadow of a sensitive option', () => {

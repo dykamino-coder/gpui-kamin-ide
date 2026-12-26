@@ -11,6 +11,8 @@ export type WorkspacePermissionMode = 'ask' | 'acceptEdits' | 'readOnly' | 'dont
 export interface TabInfo extends PermissionState {
   /** Restored chat that shows history but has no CLI attached until the user acts in it. */
   dormant?: boolean
+  /** The chat waits for the person (a question, a plan, a permission), who does not see it. */
+  asks?: boolean
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
   /** Saved unified choice: its engine half is what a refused change retries. */
@@ -87,6 +89,10 @@ export interface StartState {
   /** Saved pins and order; null when they could not be read. */
   persisted: PersistedTabState[] | null
   activeTabId: string | null
+  /** The number of the switch that made it active, as `tab:switched` carries
+   *  it: a page kept across a folder change orders the reply with the switches
+   *  it has seen. Missing from an older host. */
+  activeSwitch?: { seq: number; generation: number }
   /** The chat's tab whose history the host sends right behind this reply:
    *  the page does not ask for it again. */
   replayingTabId?: string | null

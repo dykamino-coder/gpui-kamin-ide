@@ -6,6 +6,6 @@
  *  (webview customize/sections-in-app.test.ts). */
 export const CUSTOMIZE_VIEW_IDS = [
   "claudeBridgeCzSettings", "claudeBridgeCzSkills", "claudeBridgeCzAgents", "claudeBridgeCzMcp",
-  "claudeBridgeCzHooks", "claudeBridgeCzPlugins", "claudeBridgeCzCompatibility", "claudeBridgeCzMonitors",
+  "claudeBridgeCzHooks", "claudeBridgeCzPlugins", "claudeBridgeCzSources", "claudeBridgeCzCompatibility", "claudeBridgeCzMonitors",
   "claudeBridgeCzSync", "claudeBridgeCzLogs", "claudeBridgeCzStats",
 ]

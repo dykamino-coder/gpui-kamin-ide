@@ -142,6 +142,7 @@ export function stubBrowser(): void {
   Object.assign(browser, { term: null, options: null, osc52: null, ws: null })
   browser.unsubscribed.mockClear()
   browser.unobserved.mockClear()
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
   vi.stubGlobal('location', { protocol: 'http:', host: 'localhost:9999' })
   vi.stubGlobal(
     'ResizeObserver',

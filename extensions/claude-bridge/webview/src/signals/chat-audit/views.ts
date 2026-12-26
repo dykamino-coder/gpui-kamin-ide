@@ -8,10 +8,10 @@ import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 import type { Rec } from './transcript'
 import { getJsonlEntries, getJsonlStructureVersion } from '../jsonl'
 import { compactSegments, activeSegmentIdx } from '../compact-segments'
-import { getRenderModel } from '../../components/jsonl-viewer/derived-cache'
+import { getRenderModel } from '../render-models'
+import { isSyntheticUserText } from '@kamin/bridge-client/chat-view'
 import { JsonlEntry } from '../../components/jsonl-viewer/JsonlEntry'
 import { selectDrawableWindow } from '../../components/jsonl-viewer/render-window'
-import { isSyntheticUserText } from '../../components/jsonl-viewer/utils'
 
 const CHAIN_TYPES = new Set(['user', 'assistant', 'system', 'attachment'])
 

@@ -11,8 +11,6 @@ import { userConfigSnapshot } from '../pty/user-config-snapshot'
 
 const state = vi.hoisted(() => ({
   sessions: [] as unknown[],
-  enabled: false,
-  validate: vi.fn(),
   activate: vi.fn(),
   prepare: vi.fn(),
   send: vi.fn(),
@@ -22,15 +20,13 @@ vi.mock('../pty/engine-drivers', () => {
   const driver = {
     id: 'antigravity',
     userConfiguration: {
-      validate: state.validate,
       prepare: state.prepare,
       applyAtIdle: true,
       reloadSkillsCommand: '/skills reload',
     },
   }
-  return { engineDrivers: () => [driver], engineDriver: () => driver }
+  return { engineDriver: () => driver }
 })
-vi.mock('../engine/engine-enablement', () => ({ engineEnabled: () => state.enabled }))
 vi.mock('../pty/session-core', () => ({ getAllSessions: () => state.sessions }))
 vi.mock('../pty/session-input-coordinator', () => ({ requestMaintenanceSubmission: state.queue }))
 vi.mock('../pty/session-io', () => ({ sendToClient: state.send }))
@@ -42,7 +38,6 @@ const token = tokenHash('test')
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-validated-'))
   vi.stubEnv('BRIDGE_SYNC_BASE', root)
-  state.enabled = false
   state.sessions = [{ engine: 'antigravity', state: 'running', bearerHash: token, cwd: '/workspace', ws: {} }]
   state.prepare.mockReturnValue({ activate: state.activate })
 })
@@ -61,9 +56,8 @@ async function sync(value: string, extra: Record<string, unknown> = {}) {
   expect(response.status).toBe(200)
 }
 
-it('prepares one validated live generation when there is no independent publication verdict', async () => {
+it('prepares one generation for a live chat', async () => {
   await sync('one')
-  expect(state.validate).not.toHaveBeenCalled()
   expect(state.prepare).toHaveBeenCalledTimes(1)
   expect(state.activate).toHaveBeenCalledTimes(1)
   expect(state.queue).toHaveBeenCalledTimes(1)
@@ -91,18 +85,6 @@ it('does not activate or submit an invalid live generation', async () => {
   expect(state.queue).not.toHaveBeenCalled()
   expect(state.activate).not.toHaveBeenCalled()
   expect(state.send).toHaveBeenCalledWith({}, expect.objectContaining({ type: 'session:error' }))
-})
-
-it('rechecks a rejection before activation and keeps the last intact generation', async () => {
-  state.enabled = true
-  state.validate.mockImplementation(() => {
-    throw new Error('invalid publication')
-  })
-  await sync('three')
-  expect(state.validate).toHaveBeenCalledTimes(2)
-  expect(state.prepare).not.toHaveBeenCalled()
-  expect(state.queue).not.toHaveBeenCalled()
-  expect(state.activate).not.toHaveBeenCalled()
 })
 
 it('adds the allowed hooks of a project until they are withdrawn', async () => {

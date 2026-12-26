@@ -7,6 +7,11 @@ export type {
   McpResourceTemplateInfo, McpPromptInfo, McpRegistryEntry, MarketplaceInfo as Marketplace,
 } from '@kamin/bridge-contracts/types'
 export type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
+export type { SourceId, SourceItem, SourceItemKind, SourceItemState, SourceList, SourceProgress, SourceTransfer } from '@kamin/bridge-contracts/extension-source'
+
+export type {
+  DownloadProgress, ExtensionAsk, ExtensionChange, ExtensionDelivery, ExtensionInstallOptions, ExtensionItem, ExtensionKind, ExtensionList, ExtensionProblem, ExtensionSource, ExtensionText, GitPlace,
+} from '@kamin/bridge-contracts/extension-item'
 
 import type { AgentEngine, ExternalMcpServerConfig, McpRegistryEntry } from '@kamin/bridge-contracts/types'
 

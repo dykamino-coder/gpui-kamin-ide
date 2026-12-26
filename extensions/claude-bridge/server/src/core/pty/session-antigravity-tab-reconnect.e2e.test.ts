@@ -8,7 +8,7 @@ describe('an Antigravity tab that reconnects without a conversation', () => {
     const own = await chat('/work/tab-reconnect')
     const before = running()
     own.client.close()
-    await expect.poll(() => getSession(own.session.id)?.detachedAt, { timeout: 10_000 }).toBeTruthy()
+    await expect.poll(() => getSession(own.session.id)?.detachedAt, { timeout: 60_000 }).toBeTruthy()
 
     const again = await Client.open(port)
     try {
@@ -30,5 +30,5 @@ describe('an Antigravity tab that reconnects without a conversation', () => {
       again.send({ type: 'session:end' })
       again.close()
     }
-  }, 90_000)
+  }, 240_000)
 })

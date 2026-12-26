@@ -96,7 +96,7 @@ describe('skills:list cache invalidation', () => {
 
     const created = await invoke<{ path: string }>('skills:create', 'no-folder', 'Do it')
 
-    expect(created.path).toBe(path.join(os.homedir(), '.claude', 'skills', 'no-folder', 'SKILL.md'))
+    expect(created.path).toBe(path.join(os.homedir(), '.kbridge', 'skills', 'no-folder', 'SKILL.md'))
     expect((await invoke<any[]>('skills:list')).find(r => r.name === 'no-folder')?.source).toBe('user')
   })
 

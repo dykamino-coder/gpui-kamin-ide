@@ -4,7 +4,7 @@
 // visibility-filtered list and shows "N earlier messages — scroll up to load"
 // for the rest. It used to take the last `renderCap` PROJECTED rows and only
 // then ask JsonlEntry to draw each one. Two predicates decided the same thing —
-// `entryIsVisible` (and the recent-tip bypass in derived-cache) said a row
+// `entryIsVisible` (and the recent-tip bypass in the render model) said a row
 // occupies a slot, JsonlEntry said whether it draws — so a tail of rows that
 // were counted but drew nothing (e.g. ≥150 housekeeping rows after the last
 // assistant message) mounted NOTHING while the pill reported every older row:

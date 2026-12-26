@@ -4,6 +4,7 @@ import { AppShell } from './components/layout/AppShell'
 import { SingleDashboard } from './SingleDashboard'
 import { CompactConfig } from './components/config/CompactConfig'
 import { ApiTokens } from './components/tokens/ApiTokens'
+import { AskDialog } from './components/shared'
 import { Login } from './components/auth/Login'
 import { wsClient } from './services/ws-client'
 import { isAuthenticated, authChecked, checkSession } from './signals/auth'
@@ -76,6 +77,7 @@ export function App() {
           </div>
         )}
       </AppShell>
+      <AskDialog />
     </>
   )
 }

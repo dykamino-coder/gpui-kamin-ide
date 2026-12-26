@@ -73,7 +73,13 @@ it('gives a message back when the picked mode was not reached', async () => {
     state: 'running',
   } as unknown as PtySession
   noteLaunchedClaudeMode(session, ['--dangerously-skip-permissions'])
-  const pty = { write: vi.fn(), onExit: () => undefined }
+  const pty = {
+    write: vi.fn(),
+    cols: 100,
+    rows: 40,
+    resize: () => undefined,
+    onExit: () => ({ dispose: () => undefined }),
+  }
   attachClaudeModeControl(session, screen, pty)
   await new Promise<void>((resolve) => screen.flush(resolve))
   screen.output(`\x1b[6;1H\x1b[2K${IDLE}`)

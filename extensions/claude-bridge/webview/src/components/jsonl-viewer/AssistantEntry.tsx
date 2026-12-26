@@ -1,8 +1,8 @@
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
+import { type ToolResultMap, assistantHasVisibleContent, contentWithThinkingDuration } from '@kamin/bridge-client/chat-view'
+import { hasCliXmlTags } from './cli-xml'
 import type { JSX } from 'preact'
-import { assistantHasVisibleContent } from './entry-draws'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
-import { formatTokens, hasCliXmlTags } from './utils'
 import { getAgentColor } from '../../utils/agent-color'
 import { activeSessionTitle, activeTabId } from '../../signals/tabs'
 import { displayedMessage } from '../../signals/message-display'
@@ -13,7 +13,6 @@ import { CliXmlContent } from './CliXmlContent'
 import { ToolResultBlock } from './ToolResultBlock'
 import { JsonlTextBlock } from './JsonlTextBlock'
 import { renderContentBlocks } from './ContentBlocks'
-import { contentWithThinkingDuration } from './thinking-duration'
 import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
 import { EngineIcon } from '../common/EngineIcon'
@@ -58,17 +57,17 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
   if (entry.__streaming === undefined && entry.isApiErrorMessage) return <TurnErrorNotice entry={entry} text={assistantText(content).trim()} />
 
   const tokenParts: string[] = []
-  if (usage?.input_tokens) tokenParts.push(`in ${formatTokens(usage.input_tokens)}`)
+  if (usage?.input_tokens) tokenParts.push(`in ${compactNumber(usage.input_tokens)}`)
   // Cache-hit tokens are typically 10× cheaper than regular input
   // (modelCost.ts in CLI: $0.30 vs $3/Mtok on Sonnet tier). Surfacing
   // them separately lets users see why a long session is still cheap —
   // without it, the `in: 120K` number looked like $0.36 every turn when
   // in reality most of it was $0.036 cache re-reads.
-  const cacheRead = (usage as any)?.cache_read_input_tokens as number | undefined
-  const cacheWrite = (usage as any)?.cache_creation_input_tokens as number | undefined
-  if (cacheRead) tokenParts.push(`cached ${formatTokens(cacheRead)}`)
-  if (cacheWrite) tokenParts.push(`+cache ${formatTokens(cacheWrite)}`)
-  if (usage?.output_tokens) tokenParts.push(`out ${formatTokens(usage.output_tokens)}`)
+  const cacheRead = usage?.cache_read_input_tokens
+  const cacheWrite = usage?.cache_creation_input_tokens
+  if (cacheRead) tokenParts.push(`cached ${compactNumber(cacheRead)}`)
+  if (cacheWrite) tokenParts.push(`+cache ${compactNumber(cacheWrite)}`)
+  if (usage?.output_tokens) tokenParts.push(`out ${compactNumber(usage.output_tokens)}`)
 
   // System-info visibility — same toggle that gates Server path / IDs row
   // up in ChatHeader. When off, hide the assistant's model name + token
@@ -87,8 +86,8 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
           : null
 
   // Color based on session title hash
-  // Узкий computed вместо широкого tabs: запись tabs (флап соединения)
-  // ререндерила все баблы ленты (аудит #70 D3).
+  // A narrow computed, not the wide `tabs`: every write to that one (a
+  // connection that flickers) rendered all bubbles of the chat again.
   const agentColor = getAgentColor(activeSessionTitle.value)
   const roleColor = entry.localCommand ? 'var(--text-subtext)' : agentColor || 'var(--accent-green)'
   // Propagate the agent accent through a CSS variable so nested `.tool-name`

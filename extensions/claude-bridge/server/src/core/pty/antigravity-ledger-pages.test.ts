@@ -102,3 +102,20 @@ it('finds the latest value across overlapping pages, appends and a rewind', () =
   expect(ledger.get(2001)).toBeUndefined()
   expect([...ledger.records()]).toEqual([...StepLedger.load(file).records()])
 })
+
+it('lists no step a rewind dropped, also before it reaches the disk', () => {
+  const ledger = StepLedger.fresh(file)
+  populate(ledger, 0, 4)
+  ledger.flush()
+  ledger.dropFrom(2)
+  ledger.set(2, { digest: 'fork' })
+  const digests = () => Array.from(ledger.records(), ([index, record]) => [index, record.digest])
+  const expected = [
+    [0, '0'],
+    [1, '1'],
+    [2, 'fork'],
+  ]
+  expect(digests()).toEqual(expected)
+  ledger.flush()
+  expect(digests()).toEqual(expected)
+})

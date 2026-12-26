@@ -43,7 +43,11 @@ export async function checkBrowserOAuth(cleanup, root, page, api) {
   const status = () => api('oauthMcpStatus', id)
   assert.deepEqual(await status(), { connected: false })
   const cancelled = api('oauthConnectMcpServer', id)
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 4000 })
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 4000 }).catch(async cause => {
+    // A sign-in that was refused shows no dialog: its reason fails the test, not the missing button.
+    const answer = await Promise.race([cancelled, new Promise(resolve => setTimeout(resolve, 100, undefined))])
+    throw new Error(`No sign-in dialog: ${answer ? answer.error : 'the host has not answered'}`, { cause })
+  })
   assert.equal((await cancelled).ok, false)
   assert.equal(exchanges, 0)
   const attempt = api('oauthConnectMcpServer', id)

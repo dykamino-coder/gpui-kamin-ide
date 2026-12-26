@@ -12,10 +12,10 @@ import { initStorage } from "../services/storage.js"
 import { loadViewState, saveViewState } from "../services/webview-state-store.js"
 import { testDirectories } from "../test-directories.js"
 import { buildInvokeTable } from "./child-invoke.js"
-import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
 import { exthostMethods } from "./parent-methods.js"
 import type { ExtHostHandle } from "./parent.js"
-import { CHILD_INVOKE, HOST_ENV } from "./protocol.js"
+import { CHILD_INVOKE } from "./protocol.js"
 
 const tmp = testDirectories()
 
@@ -59,7 +59,7 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
   initStorage(root)
   const unused = <T>(): Promise<T> => Promise.reject(new Error("unused fixture host service"))
   const deps: ChildDeps = {
-    call: (method) => method === HOST_ENV ? Promise.resolve(undefined as never) : unused(),
+    call: unused,
     requestRenderer: unused, watchFiles: () => () => undefined,
     sessions: {
       snapshot: () => ({ projects: [], sessions: [], activeSessionId: null }), active: () => null,
@@ -71,9 +71,9 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
   const host = await startExtHost({
     builtinDir: join(root, "empty"), userExtDir: join(root, "extensions"), broadcast: (_method, payload) => { publications.push(payload) },
     showMessage: () => Promise.resolve(undefined), closeMessages: () => undefined, showInputBox: () => Promise.resolve(undefined), showQuickPick: (items) => { choices.push(items); return Promise.resolve([0]) },
-    showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false),
+    showOpenDialog: () => Promise.resolve(null), showSaveDialog: () => Promise.resolve(null), openExternal: () => Promise.resolve(false), revealPath: path => Promise.reject(new Error(`There is no such file or folder: ${path}`)),
     readClipboard: () => Promise.resolve(""), readClipboardFiles: () => Promise.resolve([]), emitOutputEvent: () => undefined,
-    workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused), env: buildEnvHost(deps),
+    workspaceHost: buildWorkspaceHost(deps), storage: buildStorageHost(unused),
     sessionsHost: buildSessionsHost(deps),
     webviewStore: { load: () => [{ ...(activation === "legacy" ? {} : { extensionId: "audit.restoration" }), viewType: "audit.panel", title: "Saved", state: { panelDraft: "saved" } }], save: () => undefined,
       loadViewState: key => loadViewState(root, key), saveViewState: (key, state) => { saveViewState(root, key, state) } },
@@ -93,6 +93,8 @@ it.each(["startup", "webview", "legacy"])("delivers snapshot and restores throug
       if (!handler) throw new Error(`Unknown fixture parent method ${method}`)
       return handler(...params)
     }
+    // The one that clicked learns why nothing opened.
+    await expect(host.executeCommand("revealFileInOS", { fsPath: "C:\\gone" })).rejects.toThrow("no such file or folder: C:\\gone")
     await call("kamin:webview:restore")
     if (activation === "startup") await host.executeCommand("audit.register")
     await expect.poll(() => publications).toContainEqual(expect.objectContaining({ html: "restored-without-command" }))

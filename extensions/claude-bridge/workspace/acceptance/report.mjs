@@ -91,7 +91,7 @@ const capabilities = [
   { scenario: 'attachments-settings', proof: 'attachments-images-and-clipboard', test: 'acceptance/attachments-settings.mjs',
     ids: ['api:openFileDialog', 'invoke:open-file-dialog', 'api:transferFolder', 'invoke:attachment:folder',
       'api:saveDroppedFile', 'invoke:save-dropped-file', 'api:getConfig', 'invoke:get-config',
-      'api:setConfig', 'send:set-config'],
+      'api:setConfig', 'invoke:set-config'],
     assertion: 'Pick a file and a folder, drop a file and another folder together, remove the sources and verify four host paths, bytes and a changed setting after page replacement.' },
   { scenario: 'attachments-settings', proof: 'attachments-images-and-clipboard', test: 'acceptance/browser-transfers.mjs',
     ids: ['api:saveClipboardImage', 'invoke:save-clipboard-image', 'api:openImageDialog', 'invoke:open-image-dialog',

@@ -22,6 +22,10 @@ export const MAX_RESUME_FAILURES_BEFORE_FRESH = 3
  *  resume (the CLI could not find the conversation). The establish watchdog
  *  cannot see it: it authenticated. */
 export const RESUME_LOOP_ALIVE_MS = 8000
+/** An engine that started may still be refused by the server (Antigravity asks
+ *  for its sign-in, which takes up to 40 s): this long after its start a
+ *  refusal is one of the start, not of a chat that worked. */
+export const REFUSED_START_MS = 90_000
 
 export type IdentityAction =
   | 'bind'
@@ -74,7 +78,7 @@ export class ConversationIdentity {
   private holding: { pendingId: string | null } | null = null
   private parkedNow = false
   private rapidExits = 0
-  private createdAt = 0
+  private startedAt = 0
   private noticeShown = false
   private announced: IdentityStamp | null = null
 
@@ -132,11 +136,12 @@ export class ConversationIdentity {
 
   /** The start frame went out. */
   starting(): void {
+    this.startedAt = 0
     this.log(this.resumeTarget() ? 'send-resume' : 'send-create')
   }
-  /** session:created arrived. */
-  created(): void {
-    this.createdAt = this.now()
+  /** An engine runs for this tab now: a new one, or one it reattached to. */
+  running(): void {
+    this.startedAt = this.now()
   }
   /** session:created confirmed the identity asked for. `startedNew`: the tab
    *  left its conversation for the new one the user asked for. */
@@ -153,20 +158,33 @@ export class ConversationIdentity {
     this.noticeShown = false
     return { startedNew }
   }
-  /** session:exit. True when this was one fast resumed exit too many: the
-   *  host stops reconnecting and offers the choice. */
+  /** session:exit. True when this was one fast exit too many, of a stored
+   *  conversation or of a new chat: the host stops reconnecting. */
   exited(): boolean {
-    const alive = this.createdAt > 0 ? this.now() - this.createdAt : Infinity
-    if (!this.id || alive >= RESUME_LOOP_ALIVE_MS) {
-      this.rapidExits = 0 // a session that ran a while is not a resume loop
+    if (!this.failedStart(RESUME_LOOP_ALIVE_MS)) return false
+    this.parkedNow = true
+    this.log('resume-parked', { reason: 'rapid-exit' })
+    return true
+  }
+  /** The server ended the session with an error it may not repeat. True when
+   *  it was one refused start too many. A refusal before any engine ran (a
+   *  busy or restarting server) is not one: the growing pause is for those. */
+  refused(): boolean {
+    return this.failedStart(REFUSED_START_MS)
+  }
+  /** The engine ended. True when it was the last allowed one in a row to end within its start. */
+  private failedStart(within: number): boolean {
+    if (!this.startedAt) return false
+    const alive = this.now() - this.startedAt
+    this.startedAt = 0
+    if (alive >= within) {
+      this.rapidExits = 0 // a session that ran a while is not a loop
       return false
     }
     this.rapidExits += 1
     this.log('rapid-exit', { count: this.rapidExits })
     if (this.rapidExits < MAX_RESUME_FAILURES_BEFORE_FRESH) return false
     this.rapidExits = 0
-    this.parkedNow = true
-    this.log('resume-parked', { reason: 'rapid-exit' })
     return true
   }
   /** The server could not find the stored conversation. The id stays (a

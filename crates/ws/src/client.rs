@@ -127,7 +127,7 @@ impl WsClient {
         }
     }
 
-    /// Fire-and-forget (kamin:pty:write / resize — FORWARDED_SEND_CHANNELS).
+    /// Fire-and-forget.
     /// Нет ожидающей записи: ответ хоста ни с чем не сопоставляется.
     #[allow(
         clippy::print_stderr,

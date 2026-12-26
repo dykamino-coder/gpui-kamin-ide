@@ -1,6 +1,6 @@
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import { claudeHome } from './bridge-home'
 
 let stateRoot: string | undefined
 const migratedFiles = ['tabs-state.json', 'plugin-hook-approvals.json', 'mcp-servers.json', 'mcp-tool-schemas.json']
@@ -14,7 +14,7 @@ export function initBridgeState(storageDir: string, options: { isDefaultProfile?
   const marker = path.join(storageDir, migrationMarker)
   try {
     if (fs.existsSync(marker)) return
-    const legacyDir = options.legacyDir ?? path.join(os.homedir(), '.claude', 'open-claude-bridge')
+    const legacyDir = options.legacyDir ?? path.join(claudeHome().root, 'open-claude-bridge')
     fs.mkdirSync(storageDir, { recursive: true })
     for (const name of migratedFiles) {
       const source = path.join(legacyDir, name)

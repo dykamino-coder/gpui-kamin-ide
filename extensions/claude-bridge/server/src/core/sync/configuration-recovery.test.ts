@@ -2,10 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getProjectSyncDir, getUserSyncDir } from './storage'
+import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage } from './storage'
 import { configurationTransaction } from './configuration-transaction'
 
-vi.mock('../pty/engine-drivers', () => ({ engineDrivers: () => [] }))
 vi.mock('../logging', () => ({ warnLog: vi.fn(), debugLog: vi.fn() }))
 
 const roots: string[] = []
@@ -69,14 +68,27 @@ describe('configuration publication recovery', () => {
       if (to === destination) throw new Error('publication interrupted')
       return rename(from, to)
     })
-    await expect(transaction.commit()).rejects.toThrow('publication interrupted')
+    await expect(transaction.commit([])).rejects.toThrow('publication interrupted')
     vi.restoreAllMocks()
-    transaction.dispose()
+    await transaction.dispose()
     expect(contents(getUserSyncDir(token))).toEqual(['old', 'old'])
     const next = await configurationTransaction(token)
     tree(next.directory, 'next')
-    expect(await next.commit()).toBe(true)
-    next.dispose()
+    expect(await next.commit([])).toBe(true)
+    await next.dispose()
     expect(contents(getUserSyncDir(token))).toEqual(['next', 'next'])
+    expect(fs.readdirSync(path.dirname(destination))).toEqual([token])
+  })
+
+  it('removes at the next start what a stopped upload left, and nothing that can be recovered', async () => {
+    const token = setup()
+    for (const destination of [getUserSyncDir(token), getProjectSyncDir(token, '/workspace')]) {
+      for (const left of ['candidate-x1y2z3', 'retired-0c1d', 'candidate-q9.previous'])
+        tree(`${destination}.${left}`, left === 'candidate-q9.previous' ? 'kept' : 'left')
+      prepareSyncStorage(process.env.BRIDGE_SYNC_BASE!, 'unused')
+      const parent = path.dirname(destination)
+      await expect.poll(() => fs.readdirSync(parent)).toEqual([path.basename(destination)])
+      expect(contents(destination)).toEqual(['kept', 'kept'])
+    }
   })
 })

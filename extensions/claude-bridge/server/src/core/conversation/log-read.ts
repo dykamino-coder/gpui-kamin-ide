@@ -150,6 +150,23 @@ export function lineCountBefore(file: string, offset: number): number {
   return count
 }
 
+/** Where the first line that begins after byte `at` starts. */
+export function nextLineStart(file: string, at: number): number {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const buf = Buffer.allocUnsafe(64 * 1024)
+    for (let pos = at; ;) {
+      const read = fs.readSync(fd, buf, 0, buf.length, pos)
+      if (!read) return pos
+      const end = buf.subarray(0, read).indexOf(10)
+      if (end >= 0) return pos + end + 1
+      pos += read
+    }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
 /** Byte where the whole lines of `file` end (a torn last line excluded); 0
  *  when there is no file. A position a reader of the file has reached. */
 export function wholeLinesEnd(file: string, required = false): number {

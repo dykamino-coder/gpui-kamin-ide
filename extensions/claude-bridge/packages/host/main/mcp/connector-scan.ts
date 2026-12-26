@@ -1,12 +1,9 @@
-// Looking for connectors: of the installed plugins, of the user (~/.claude.json)
+// Looking for connectors: of the installed plugins, of the person (mcp.json)
 // and of the open chats' folders with their own plugins. What is found replaces
 // what was found before; a connector that did not change keeps its connection.
-import os from 'os'
-import path from 'path'
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import type { Connections } from './connections'
-import type { ConnectorFile } from './connector-file'
-import { discoverFromClaudeJsonAsync, discoverPluginConfigs } from './discovery'
+import { discoverOwnConnectors, discoverPluginConfigs } from './discovery'
 import { mcpConnectionFingerprint } from './lazy-tools'
 import { awaitsConsent, type ProjectConsent } from './project-consent'
 import { discoverFolders } from './project-plugins'
@@ -20,7 +17,6 @@ export interface ScanHost {
   views: ToolViews
   consent: ProjectConsent
   switchedOff: SwitchedOff
-  file: ConnectorFile
   connections: Connections
   /** The set of connectors is new. */
   found(): void
@@ -81,11 +77,9 @@ export class ConnectorScan {
   private async scan(): Promise<void> {
     if (this.disposed) return
     const { servers, views, consent, switchedOff, connections } = this.host
-    // An edit still being written would come back from the file as it was before.
-    await this.host.file.settled()
     const [plugins, user, { scopes, hidden }] = await Promise.all([
       discoverPluginConfigs(),
-      discoverFromClaudeJsonAsync(path.join(os.homedir(), '.claude')),
+      discoverOwnConnectors(),
       discoverFolders(this.folders),
     ])
     if (this.disposed) return

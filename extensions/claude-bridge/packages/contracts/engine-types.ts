@@ -40,23 +40,8 @@ export interface SessionUsage {
 /** The agent behind a chat: Claude Code, ChatGPT through Codex CLI, or
  *  Antigravity CLI — the server's registered engines (engine/engines.ts). */
 import type { AgentEngine, AgentEngineInfo } from '@kamin/bridge-client/protocol'
-export { AGENT_ENGINES } from '@kamin/bridge-client/protocol'
-export type { AgentEngine, AgentEngineInfo, KnownAgentEngine } from '@kamin/bridge-client/protocol'
-
-/** A GPT model from the server's codex `model/list`. */
-export interface CodexModelInfo {
-  id: string
-  model: string
-  displayName: string
-  description: string
-  isDefault: boolean
-  defaultReasoningEffort: string | null
-  reasoningEfforts: string[]
-  /** Font Awesome icon of the entry; absent: the engine's. */
-  icon?: string
-  /** The model id of each level, for an entry whose levels are variants of its id. */
-  efforts?: Record<string, string>
-}
+export { AGENT_ENGINES, LEGACY_ENGINE } from '@kamin/bridge-client/protocol'
+export type { AgentEngine, AgentEngineInfo, EngineModelInfo as CodexModelInfo, KnownAgentEngine } from '@kamin/bridge-client/protocol'
 
 /** What the client says of an engine it has no description of (the registry
  *  has not arrived, or the engine is newer than this build): its id and no
@@ -79,9 +64,6 @@ export function undescribedEngine(id: AgentEngine): DescribedEngineInfo {
     slashCommands: [],
   }
 }
-
-/** The engine of data that names none (servers that do not tag it run it). */
-export const LEGACY_ENGINE: AgentEngine = 'claude'
 
 /** The registry as it was before servers sent it (agent:preferences without
  *  `engines`); a newer server's list replaces it. */

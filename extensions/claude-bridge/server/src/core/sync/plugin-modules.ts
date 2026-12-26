@@ -4,7 +4,7 @@
 
 import fsp from 'fs/promises'
 import path from 'path'
-import type { SyncPluginData } from '../types/pty'
+import type { SyncPluginData } from '@kamin/bridge-contracts/sync-types'
 
 /** Paths the server writes itself, or that would make the CLI start a
  *  host-side component (MCP, LSP, monitors, event hooks) inside the container. */

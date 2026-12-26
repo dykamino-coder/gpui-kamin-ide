@@ -1,7 +1,7 @@
 import { withoutBridgeContext } from './bridge-context.js'
 
 // The Claude CLI can store pasted input inside a wrapper:
-//   <pasted_content id="9459">\nвЂ¦textвЂ¦\n</pasted_content id="9459">
+//   <pasted_content id="9459">\n…text…\n</pasted_content id="9459">
 // The wrapper is the CLI's record of how the text arrived, not part of what the
 // user wrote. The chat and the queue matcher compare and show the text alone.
 // Shared by the CLI receipt tracker, webview and browser workspace host.
@@ -68,13 +68,11 @@ interface PromptSource extends TranscriptScope {
 
 export function mainPromptText(row: PromptSource): string | undefined {
   if (!isMainTranscriptRow(row)) return
-  if (row.type === 'attachment') {
-    const attachment = row.attachment
-    if (attachment?.type === 'queued_command' && typeof attachment.prompt === 'string') return attachment.prompt
-    return
-  }
-  if (row.type !== 'user') return
-  const content = row.message?.content
+  // A message given to a running turn is an attachment. With a pasted picture its
+  // prompt is a list of blocks, like the content of a user row.
+  const delivered = row.type === 'attachment' && row.attachment?.type === 'queued_command'
+  if (!delivered && row.type !== 'user') return
+  const content = delivered ? row.attachment!.prompt : row.message?.content
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return
   const texts: string[] = []

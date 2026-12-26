@@ -6,6 +6,7 @@ import { attachFiles } from '../lib/attach-files'
 import { attachLinks } from '../lib/attach-links'
 import { captureDraftOwner, startDraftOperation } from '../lib/draft-owner'
 import { copiedPaths } from '../lib/transfer-files'
+import { ownErrors } from '../lib/own-errors'
 import { isBrowserHost } from '../lib/webview-api'
 
 export interface ClipboardPasteHandlers { onPaste: (e: ClipboardEvent) => void }
@@ -23,7 +24,8 @@ export function useClipboardPaste(): ClipboardPasteHandlers {
     // The draft waits for this from the start: a message sent meanwhile does
     // not leave without the files.
     startDraftOperation(owner, documents[0]?.name ?? folders[0]!, async () => {
-      const linked = copiedPaths(await bridge.readClipboardFiles().catch(() => []), files, folders)
+      // Without the paths the files themselves are attached.
+      const linked = copiedPaths(await ownErrors(bridge).readClipboardFiles().catch(() => []), files, folders)
       if (linked) attachLinks(linked.filter(item => item.folder || !imageMime(item.name)), owner)
       attachFiles(bridge, linked ? files.filter(file => imageMime(file.name)) : files, owner)
       return {}

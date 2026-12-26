@@ -20,6 +20,7 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridgeMock }))
 
 import { ChatHeaderStrip } from './ChatHeaderStrip'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { answerConfirm, confirmRequest } from '../../signals/confirm'
 
 const root = document.createElement('div')
 
@@ -98,13 +99,10 @@ describe('ChatHeaderStrip', () => {
     expect(filter.getAttribute('aria-pressed')).toBe('true')
     await act(async () => filter.click())
     expect(filter.getAttribute('aria-pressed')).toBe('false')
-    const confirm = vi.fn(async () => false)
-    vi.stubGlobal('__showConfirmModal', confirm)
-    try {
-      await act(async () => panel.querySelector<HTMLButtonElement>('.delete-session')!.click())
-      expect(confirm).toHaveBeenCalledOnce()
-      expect(bridgeMock.invoke).not.toHaveBeenCalledWith('session:menu', 't1', 'delete')
-    } finally { vi.unstubAllGlobals() }
+    await act(async () => panel.querySelector<HTMLButtonElement>('.delete-session')!.click())
+    expect(confirmRequest.value?.title).toBe('Delete session?')
+    await act(async () => answerConfirm(false))
+    expect(bridgeMock.invoke).not.toHaveBeenCalledWith('session:menu', 't1', 'delete')
     act(() => { tabs.value = [{ id: 't1', label: 'Session 1', status: 'disconnected' } as never] })
     expect(controls()).toEqual(['Reconnect session'])
     expect(panel.textContent).not.toContain('Auto-rename')

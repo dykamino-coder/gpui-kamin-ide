@@ -2,6 +2,7 @@ import type { JSX } from 'preact'
 import { useState, useEffect, useRef } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
+import type { InstalledPluginInfo } from '@kamin/bridge-contracts/plugin-contents'
 import type { MarketplaceInfo, MarketplacePlugin } from '@kamin/bridge-contracts/types'
 import { PluginsTabs } from './PluginsTabs'
 import { MarketplaceRow } from './MarketplaceRow'
@@ -9,24 +10,25 @@ import { MarketplaceCloneForm } from './MarketplaceCloneForm'
 import { PluginFeedback } from './PluginFeedback'
 import { PluginsGrid } from './PluginsGrid'
 import { PluginCard } from './PluginCard'
+import { OfficialCatalog } from './OfficialCatalog'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
 import { readPluginsCache, writePluginsCache } from './plugins-cache'
-import { pluginMatchesSearch } from './plugin-search'
+import { installedInOrder, pluginMatchesSearch } from './plugin-search'
 import styles from './PluginsPanel.module.css'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
-type Tab = 'active' | 'anthropic' | 'personal'
-
-const errorText = (err: unknown): string => err instanceof Error ? err.message : String(err)
+type Tab = 'installed' | 'anthropic' | 'personal'
 
 export function PluginsPanel(): JSX.Element {
   const bridge = useBridge()
-  const [tab, setTab] = useState<Tab>('active')
+  const [tab, setTab] = useState<Tab>('installed')
   const [search, setSearch] = useState('')
   const [marketplaces, setMarketplaces] = useState<MarketplaceInfo[]>([])
   const [selectedMarketplace, setSelectedMarketplace] = useState<string | null>(null)
   const [plugins, setPlugins] = useState<MarketplacePlugin[]>([])
-  const [installedPlugins, setInstalledPlugins] = useState<any[]>([])
+  const [installedPlugins, setInstalledPlugins] = useState<InstalledPluginInfo[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   // Background revalidation in progress (cache already painted) — drives the
@@ -47,14 +49,14 @@ export function PluginsPanel(): JSX.Element {
     return () => { disposed.current = true; loadGeneration.current++ }
   }, [bridge])
 
-  // Active hides marketplace chips, so it owns its completion subscription.
+  // Installed hides marketplace chips, so it owns its completion subscription.
   // Coalesce a completion burst into one in-flight read and one trailing read.
   useEffect(() => {
     let cancelled = false
     let running = false
     let queued = false
     const off = bridge.onMarketplaceUpdated((payload) => {
-      if (cancelled || disposed.current || currentTab.current !== 'active') return
+      if (cancelled || disposed.current || currentTab.current !== 'installed') return
       if (payload.ok === false) showToast({ type: 'error', title: payload.name, message: payload.error || 'Update failed' })
       queued = true
       if (running) return
@@ -64,10 +66,10 @@ export function PluginsPanel(): JSX.Element {
           do {
             queued = false
             await loadInstalled(true) // Disk may have partial successes.
-          } while (queued && !cancelled && !disposed.current && currentTab.current === 'active')
+          } while (queued && !cancelled && !disposed.current && currentTab.current === 'installed')
         } finally { running = false }
-      })().catch(() => {
-        if (!cancelled && !disposed.current) showToast({ type: 'error', title: 'Plugin list unavailable' })
+      })().catch((error) => {
+        if (!cancelled && !disposed.current) showToast({ type: 'error', title: 'Plugin list unavailable', message: errorText(error) })
       })
     })
     return () => { cancelled = true; off() }
@@ -76,7 +78,7 @@ export function PluginsPanel(): JSX.Element {
   // Subscribe once to the browse-progress stream of a long marketplace list.
   useEffect(() => {
     const off = bridge.onPluginsBrowseProgress((p) => {
-      if (disposed.current || currentTab.current === 'active') return
+      if (disposed.current || currentTab.current === 'installed') return
       if (p.done >= p.total) setLoadProgress(null)
       else setLoadProgress({ done: p.done, total: p.total, current: p.current })
     })
@@ -86,12 +88,12 @@ export function PluginsPanel(): JSX.Element {
   async function loadMarketplaces(activeTab: Tab, force = false): Promise<void> {
     const generation = ++loadGeneration.current
     setLoadError(null)
-    if (activeTab === 'active') {
+    if (activeTab === 'installed') {
       await loadInstalled(force, generation)
       return
     }
     try {
-      const all = await bridge.listMarketplaces()
+      const all = await ownErrors(bridge).listMarketplaces()
       if (!isCurrent(generation)) return
       const filtered = all.filter((m) =>
         activeTab === 'anthropic' ? m.isAnthropicOfficial : !m.isAnthropicOfficial
@@ -113,22 +115,23 @@ export function PluginsPanel(): JSX.Element {
   }
 
   async function loadInstalled(force = false, generation?: number): Promise<void> {
-    if (disposed.current || currentTab.current !== 'active') return
+    if (disposed.current || currentTab.current !== 'installed') return
     generation ??= ++loadGeneration.current
-    const cached = force ? null : readPluginsCache<any[]>('installed')
+    const cached = force ? null : readPluginsCache<InstalledPluginInfo[]>('installed')
     if (cached) {
       setInstalledPlugins(cached); setLoading(false); setBgRefreshing(true)
     } else {
       setLoading(true)
     }
     try {
-      const result = await bridge.listInstalledPlugins()
-      if (!isCurrent(generation) || currentTab.current !== 'active') return
+      const result = await ownErrors(bridge).listInstalledPlugins()
+      if (!isCurrent(generation) || currentTab.current !== 'installed') return
+      setLoadError(null)
       setInstalledPlugins(result ?? [])
       writePluginsCache('installed', result ?? [])
-    } catch {
+    } catch (error) {
       if (!isCurrent(generation)) return
-      showToast({ type: 'error', title: 'Plugin list unavailable', message: 'Could not refresh the installed plugin list.' })
+      setLoadError(errorText(error))
     }
     if (!isCurrent(generation)) return
     setLoading(false); setBgRefreshing(false); setLoadProgress(null)
@@ -138,7 +141,7 @@ export function PluginsPanel(): JSX.Element {
   // revalidate in the BACKGROUND (thin progress bar, panel stays interactive).
   // `force` (the refresh button) bypasses the cache for a full reload.
   async function loadMarketplacePlugins(name: string, force = false, generation?: number): Promise<void> {
-    if (disposed.current || currentTab.current === 'active' || (currentMarketplace.current && currentMarketplace.current !== name)) return
+    if (disposed.current || currentTab.current === 'installed' || (currentMarketplace.current && currentMarketplace.current !== name)) return
     generation ??= ++loadGeneration.current
     setLoadError(null)
     const cacheKey = `mkt.${name}`
@@ -149,7 +152,7 @@ export function PluginsPanel(): JSX.Element {
       setLoading(true)
     }
     try {
-      const result = await bridge.browseMarketplace(name)
+      const result = await ownErrors(bridge).browseMarketplace(name)
       if (!isCurrent(generation)) return
       setPlugins(result ?? [])
       writePluginsCache(cacheKey, result ?? [])
@@ -184,44 +187,35 @@ export function PluginsPanel(): JSX.Element {
     await loadMarketplaces(tab, true) // force: bypass cache for a full reload
   }
 
-  async function handleCloneDone(name: string): Promise<void> {
+  /** Opens the tab that lists this marketplace: a new one can belong to the other. */
+  async function openMarketplace(name: string): Promise<void> {
     setShowCloneForm(false)
-    currentMarketplace.current = name
-    setSelectedMarketplace(name)
-    await loadMarketplaces(tab)
-  }
-
-  async function handleOpenAsMarketplace(mktName: string): Promise<void> {
     try {
-      const all = await bridge.listMarketplaces()
-      const target = all.find((m) => m.name === mktName)
-      if (!target) return
+      const target = (await ownErrors(bridge).listMarketplaces()).find((m) => m.name === name)
+      if (!target) throw new Error('This marketplace is no longer added.')
       const nextTab: Tab = target.isAnthropicOfficial ? 'anthropic' : 'personal'
-      setSelectedMarketplace(mktName)
-      if (nextTab !== tab) {
-        setTab(nextTab)
-      } else {
-        await handleMarketplaceSelect(mktName)
-      }
-    } catch {}
+      if (nextTab !== tab) handleTabChange(nextTab)
+      currentMarketplace.current = name
+      setSelectedMarketplace(name)
+      if (nextTab === tab) await loadMarketplaces(tab)
+    } catch (error) { showToast({ type: 'error', title: `${name} was not opened`, message: errorText(error) }) }
   }
 
   async function handleLocalPlugin(): Promise<void> {
     try {
-      const result = await bridge.installLocalPlugin()
+      const result = await ownErrors(bridge).installLocalPlugin()
       if (result) {
-        if (isBrowserHost()) {
-          setSearch('')
-          handleTabChange('active')
-        } else await handleRefresh()
+        if (!isBrowserHost()) return await handleRefresh()
+        setSearch('')
+        handleTabChange('installed')
       }
-    } catch (err: any) {
-      showToast({ type: 'error', title: 'Plugin install failed', message: err?.message || String(err), duration: 5000 })
+    } catch (err) {
+      showToast({ type: 'error', title: 'Plugin install failed', message: errorText(err), duration: 5000 })
     }
   }
 
-  const isActiveTab = tab === 'active'
-  const showMarketplaceRow = !isActiveTab
+  const isInstalledTab = tab === 'installed'
+  const showMarketplaceRow = !isInstalledTab
 
   let content: JSX.Element
   if (loading) {
@@ -239,11 +233,13 @@ export function PluginsPanel(): JSX.Element {
         <i class="fas fa-spinner fa-spin" /> Loading...
       </div>
     )
-  } else if (isActiveTab) {
-    const filtered = installedPlugins.filter((p) => pluginMatchesSearch(p, search))
-    if (filtered.length === 0) {
+  } else if (isInstalledTab) {
+    const filtered = installedInOrder(installedPlugins, search)
+    const failure = loadError && <PanelError message={loadError} onRetry={() => void handleRefresh()} kept={installedPlugins.length > 0} />
+    if (failure && !installedPlugins.length) content = failure
+    else if (filtered.length === 0) {
       content = <div class={styles.placeholder}>
-        {search ? 'No installed plugins match your search.' : 'No active plugins installed.'}
+        {search ? 'No installed plugins match your search.' : 'No plugins installed.'}
         {!search && isBrowserHost() && <>
           <p style="color:var(--text-secondary);line-height:1.5">Browse a marketplace, or import a plugin directory from the workspace container.</p>
           <Button onClick={() => handleTabChange('personal')}>Add a plugin</Button>
@@ -252,35 +248,33 @@ export function PluginsPanel(): JSX.Element {
     } else {
       content = (
         <>
+          {failure && <div style="grid-column:1/-1">{failure}</div>}
           {filtered.map((p) => (
             <PluginCard
               key={`${p.marketplace}/${p.name}`}
               name={p.name}
               version={p.version}
-              description={(p as any).description}
-              marketplace={p.marketplace}
-              isCached={(p as any).isCached}
+              description={p.description}
+              marketplace={p.marketplace} marketplaceAddress={p.marketplaceAddress}
+              isCached={p.isCached}
               isInstalled={true}
-              enabled={(p as any).enabled !== false}
+              enabled={p.enabled !== false}
               installPath={p.installPath}
-              counts={(p as any).counts}
-              dependencies={(p as any).dependencies}
-              isRemoteSource={(p as any).isRemoteSource}
+              counts={p.counts}
+              dependencies={p.dependencies}
               onRefresh={loadInstalled}
-              onOpenAsMarketplace={handleOpenAsMarketplace}
+              onOpenAsMarketplace={openMarketplace}
             />
           ))}
         </>
       )
     }
   } else if (loadError) {
-    content = <div class={styles.placeholder} role="alert">
-      <p>The marketplace could not be loaded: {loadError}</p>
-      <Button onClick={() => void handleRefresh()}>Retry</Button>
-    </div>
+    content = <PanelError message={loadError} onRetry={() => void handleRefresh()} />
   } else {
     const filtered = plugins.filter((p) => pluginMatchesSearch(p, search))
-    if (filtered.length === 0) {
+    if (tab === 'anthropic' && marketplaces.length === 0) content = <OfficialCatalog onAdded={openMarketplace} />
+    else if (filtered.length === 0) {
       content = <div class={styles.placeholder}>
         {search ? 'No plugins match your search.' : 'No plugins found.'}
         {!search && isBrowserHost() && <>
@@ -299,18 +293,17 @@ export function PluginsPanel(): JSX.Element {
               name={p.name}
               version={p.version}
               description={p.description}
-              marketplace={p.marketplace}
-              author={(p as any).author}
-              isCached={(p as any).isCached}
+              marketplace={p.marketplace} marketplaceAddress={marketplaces.find((m) => m.name === p.marketplace)?.address}
+              author={p.author}
+              isCached={p.isCached}
               isInstalled={p.isInstalled}
-              installPath={(p as any).installPath}
+              installPath={p.installPath}
               pluginPath={p.pluginPath}
-              counts={(p as any).counts}
-              isRemoteSource={(p as any).isRemoteSource}
-              isDownloaded={(p as any).isDownloaded}
-              cloneFailed={(p as any).cloneFailed}
-              cloneError={(p as any).cloneError}
-              declaredSourcePath={(p as any).declaredSourcePath}
+              counts={p.counts}
+              isDownloaded={p.isDownloaded}
+              cloneFailed={p.cloneFailed}
+              cloneError={p.cloneError}
+              declaredSourcePath={p.declaredSourcePath}
               onRefresh={() => loadMarketplacePlugins(selectedMarketplace!)}
             />
           ))}
@@ -345,7 +338,7 @@ export function PluginsPanel(): JSX.Element {
 
         {showCloneForm && (
           <MarketplaceCloneForm
-            onDone={handleCloneDone}
+            onDone={openMarketplace}
             onCancel={() => setShowCloneForm(false)}
           />
         )}

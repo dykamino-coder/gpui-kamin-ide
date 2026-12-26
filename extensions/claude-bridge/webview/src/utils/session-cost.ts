@@ -11,7 +11,7 @@ import { engineContextFactOf, engineCostOf, isEngineUsageLine, isServiceUsage } 
 import { ConversationCost, type ConversationCostTotals, type EngineCost } from '@kamin/bridge-contracts/conversation-cost'
 import { legacyServiceUsage, type LegacyUsageState } from '@kamin/bridge-contracts/legacy-usage'
 import type { PricingTable } from '@kamin/bridge-contracts/engine-pricing'
-import { KNOWN_ENGINES, LEGACY_ENGINE, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
+import { KNOWN_ENGINES, type AgentEngineInfo } from '@kamin/bridge-contracts/types'
 import type { UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
 export type { ConversationCostTotals, EngineCost } from '@kamin/bridge-contracts/conversation-cost'
 export { anthropicRate as tierForModel, costForUsage, type CostTier, type UsageBlock } from '@kamin/bridge-contracts/anthropic-pricing'
@@ -29,7 +29,7 @@ import { contextOccupancy } from '@kamin/bridge-contracts/context-occupancy'
  *  made every alias or unfamiliar id read "100%" at 200K tokens. */
 export function contextLimitForModel(modelId: string | undefined | null): number {
   const m = (modelId || '').toLowerCase()
-  // `claude-opus-4-8[1m]` и подобные легаси-id расширенного окна.
+  // `claude-opus-4-8[1m]` and similar old ids of the extended window.
   if (m.includes('1m')) return 1_000_000
   // claude-3-5-sonnet-…, claude-opus-4-8, claude-sonnet-4-6, claude-haiku-4-5,
   // Bedrock/Vertex/gateway spellings of the same families.
@@ -60,7 +60,7 @@ interface StatEntry {
   model?: unknown
   usage?: UsageBlock
   message?: { id?: string; model?: unknown; usage?: UsageBlock }
-  /** Субагентский ход: у него своё окно контекста, к главному бару не относится. */
+  /** A subagent's turn: it has a context window of its own and does not count for the main bar. */
   isSidechain?: boolean
   subagentId?: string
   /** `codex` on ChatGPT lines; absent on Claude CLI lines. */
@@ -222,7 +222,7 @@ export function computeContextStats(
     const usage = e.usage ?? e.message?.usage
     if (!usage) continue
     const modelId = typeof model === 'string' ? model : null
-    // Стоимость включает субагентов, их отдельное окно не меняет главный бар.
+    // The cost includes subagents; their own window does not change the main bar.
     if (e.isSidechain || e.subagentId || isServiceUsage(e) || (e.uuid && legacyServices.has(e.uuid))) continue
     const window = engineLine && typeof e.contextWindow === 'number' ? e.contextWindow : 0
     const used = effectiveInputTokens(usage)
@@ -270,9 +270,9 @@ export function computeContextStats(
       : peakWindow,
   )
   const cliLimit = isLiveSegment && (hasSnapshot || !engineLimit) ? valid(session?.contextWindowSize) : 0
-  // Оценка по имени: у сессии ДВА источника модели, и легаси может застрять в
-  // ЛЮБОМ из них (витки хранят opus-4-8 до апгрейда, а таб уже живой opus-5
-  // после hot-switch — инцидент «100% при 510K»). Берём максимум окон обоих.
+  // A guess by the name: a session has TWO sources of its model, and EITHER can
+  // hold an old one (turns keep opus-4-8 from before the upgrade while the tab
+  // is on opus-5 after a change in place). Take the larger of the two windows.
   const tabLimit = tabModel ? contextLimitForModel(tabModel) : 0
   const jsonlLimit = useModel ? contextLimitForModel(useModel) : 0
   const limit = cliLimit || engineLimit || Math.max(tabLimit, jsonlLimit) || contextLimitForModel(null)

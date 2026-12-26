@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { hashPluginHook } from './plugin-snapshot'
+import { hashPluginHook } from './plugin-hooks'
 import { readProjectHooks } from './project-hooks'
 
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'project-hooks-'))

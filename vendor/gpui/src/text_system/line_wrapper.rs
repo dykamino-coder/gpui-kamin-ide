@@ -36,7 +36,16 @@ pub struct LineWrapper {
     pub(crate) font_size: Pixels,
     cached_ascii_char_widths: [Option<Pixels>; 128],
     cached_other_char_widths: HashMap<char, Pixels>,
+    /// KaminIDE patch: the shaped width of each word `min_content_width` met.
+    /// Layout asks for the same words at every pass, and shaping one takes the
+    /// platform 20 to 50 microseconds.
+    cached_word_widths: HashMap<Box<str>, Pixels>,
 }
+
+/// KaminIDE patch: the cache starts over at this many words, and keeps none
+/// longer than this many bytes: those are data, not words that come again.
+const MAX_CACHED_WORDS: usize = 4096;
+const MAX_CACHED_WORD_LEN: usize = 64;
 
 impl LineWrapper {
     /// The maximum indent that can be applied to a line.
@@ -49,6 +58,7 @@ impl LineWrapper {
             font_size,
             cached_ascii_char_widths: [None; 128],
             cached_other_char_widths: HashMap::default(),
+            cached_word_widths: HashMap::default(),
         }
     }
 
@@ -69,21 +79,7 @@ impl LineWrapper {
             if to <= from {
                 return;
             }
-            // Кусок меряется НАБОРОМ, а не суммой ширин знаков: перенос
-            // считает по положениям глифов, и посимвольная сумма с ними
-            // расходится — слово рвалось посередине (1.0.44).
-            let run = FontRun {
-                break_ligatures: true,
-                len: to - from,
-                font_id: this.font_id,
-                font_size: this.font_size,
-            };
-            let width = this
-                .text_system
-                .platform_text_system
-                .layout_line(&text[from..to], this.font_size, &[run])
-                .width;
-            *longest = (*longest).max(width);
+            *longest = (*longest).max(this.word_width(&text[from..to]));
         };
         for (ix, c) in text.char_indices() {
             // Пробел и перевод строки — законные точки разрыва.
@@ -103,6 +99,29 @@ impl LineWrapper {
         }
         cut_at(self, chunk_start, text.len(), &mut longest);
         longest
+    }
+
+    /// The word is shaped, not summed by character: wrapping goes by the positions
+    /// of the glyphs, and a sum that differs from them broke words in the middle.
+    fn word_width(&mut self, word: &str) -> Pixels {
+        if let Some(width) = self.cached_word_widths.get(word) {
+            return *width;
+        }
+        let run = FontRun {
+            break_ligatures: true,
+            len: word.len(),
+            font_id: self.font_id,
+            font_size: self.font_size,
+        };
+        let platform = &self.text_system.platform_text_system;
+        let width = platform.layout_line(word, self.font_size, &[run]).width;
+        if word.len() <= MAX_CACHED_WORD_LEN {
+            if self.cached_word_widths.len() >= MAX_CACHED_WORDS {
+                self.cached_word_widths.clear();
+            }
+            self.cached_word_widths.insert(word.into(), width);
+        }
+        width
     }
 
     /// KaminIDE patch: ширина строки без переносов — верхняя грань колонки.
@@ -860,6 +879,20 @@ mod tests {
         let cx = TestAppContext::build(dispatcher, None);
         let id = cx.text_system().resolve_font(&font(".ZedMono"));
         LineWrapper::new(id, px(16.), cx.text_system().clone())
+    }
+
+    #[test]
+    fn min_content_width_shapes_a_word_once() {
+        let mut wrapper = build_wrapper();
+        let first = wrapper.min_content_width("open the project open the file");
+        assert!(first > px(0.));
+        assert_eq!(wrapper.cached_word_widths.len(), 4);
+        assert_eq!(first, wrapper.min_content_width("the project"));
+        assert_eq!(wrapper.cached_word_widths.len(), 4);
+
+        let data = "a".repeat(MAX_CACHED_WORD_LEN + 1);
+        assert!(wrapper.min_content_width(&data) > first);
+        assert_eq!(wrapper.cached_word_widths.len(), 4);
     }
 
     fn generate_test_runs(input_run_len: &[usize]) -> Vec<TextRun> {

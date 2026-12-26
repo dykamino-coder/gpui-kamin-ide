@@ -3,7 +3,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { ALLOWED_HOOKS_FILE } from '../pty/user-config-snapshot'
-import type { SyncProjectData, SyncUserData } from '../types/pty'
+import type { SyncProjectData, SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { writePluginSnapshots } from './plugin-snapshots'
 import { fileMapEqual } from './read-file-map'
 import { writeFileMap } from './write-file-map'
@@ -46,7 +46,9 @@ async function writeShared(
   const skills = await syncSkillsSnapshot(path.join(root, 'skills'), body.skills, previousSkills)
   await writeFileMap(path.join(root, 'agents'), body.agents ?? {})
   await writeFileMap(path.join(root, 'commands'), body.commands ?? {})
-  await writePluginSnapshots(root, body.plugins ?? {})
+  // Without a list of its own a project has the plugins of the user (userConfigSnapshot).
+  if ('userPlugins' in body && body.userPlugins) await fsp.rm(path.join(root, 'plugins.json'), { force: true })
+  else await writePluginSnapshots(root, body.plugins ?? {})
   await writeOptional(path.join(root, 'settings.json'), body.settings)
   // Both instruction files are kept; the engine of a session decides which one it reads.
   await writeOptional(path.join(root, 'CLAUDE.md'), body.claudeMd)

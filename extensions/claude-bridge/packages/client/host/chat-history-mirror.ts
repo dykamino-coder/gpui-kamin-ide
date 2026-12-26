@@ -4,6 +4,7 @@ import {
 } from '../session/history.js'
 import { transcriptStorage } from './transcript-storage.js'
 import { SOCKET_OPEN } from '../transport/socket.js'
+import type { SentRecord } from '../session/sent-record.js'
 import { isChatStoredEntry } from '../session/chat-stored-entries.js'
 import type { ChatHistoryStore, HistoryRange } from './chat-history-store.js'
 import { TranscriptMirror } from './transcript-mirror.js'
@@ -19,7 +20,7 @@ export async function replayFromMirror(this: ChatHistoryStore, maxRecords = MIRR
   if (!cursor || stale() || this.memoryReaches(cursor.pos)) return 0
   const records = await mirror.readTail(maxRecords, isChatStoredEntry)
   if (!records.length || stale() || this.memoryReaches(cursor.pos)) return 0
-  this.todos.restoreMirror(records)
+  this.todos.restoreMirror(records as SentRecord[])
   if (to) to('jsonl-entries', this.tabId, records)
   else emitPageEvent(this.window.webContents, 'jsonl-entries', this.tabId, records)
   return records.length

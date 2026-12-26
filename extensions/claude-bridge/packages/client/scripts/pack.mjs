@@ -180,6 +180,32 @@ if (pendingSubmissionRows([{ type: 'user', uuid: 'u', _ord: 1, message: { conten
 if (!grown || entry.message.content[0]!.text !== 'ab' || record.type !== 'assistant') throw new Error('transcript entry')
 `,
 )
+// And ./chat-view: a program folds a turn's steps as Bridge's page does.
+writeFileSync(
+  path.join(consumer, 'src', 'chat-view-probe.ts'),
+  `import { createAgentTree, createPlanReader, displayRows, isTurnSteps, partitionAgents, readAgentRecords, RenderModels, retireStubs, showSnapshot, workedMs, type ChatRow } from '@kamin/bridge-client/chat-view'
+import { orderEntries, type JsonlEntry } from '@kamin/bridge-client/transcript'
+const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString()
+const records: JsonlEntry[] = [
+  { type: 'user', uuid: 'q', timestamp: at(0), message: { role: 'user', content: 'Question' } },
+  { type: 'assistant', uuid: 'c', parentUuid: 'q', timestamp: at(1), message: { id: 'm1', role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Read', input: {} }] } },
+  { type: 'user', uuid: 'r', parentUuid: 'c', timestamp: at(4), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', content: 'text' }] } },
+  { type: 'assistant', uuid: 'a', parentUuid: 'r', timestamp: at(5), message: { id: 'm2', role: 'assistant', content: [{ type: 'text', text: 'Answer' }] } },
+]
+const rows: ChatRow[] = orderEntries([...records])
+const shown = displayRows(new RenderModels().get('chat', rows, [], 0, 1), rows, undefined, false, {}).rows
+const steps = shown[1]
+if (shown.length !== 3 || !steps || !isTurnSteps(steps) || steps._turnSteps.tools !== 1 || workedMs(steps._turnSteps, 0) !== 4000)
+  throw new Error('chat-view entry: ' + JSON.stringify(shown))
+const live = showSnapshot(rows, { type: 'assistant', uuid: 's', __streaming: true, message: { id: 'm3', content: [{ type: 'text', text: 'Next' }] } }, 0)
+if (live?.rows.length !== 5 || !retireStubs(live.rows, 1).streaming) throw new Error('chat-view entry: no streamed answer')
+const agents = createAgentTree()
+readAgentRecords(agents, [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'g', name: 'Agent', input: { description: 'Reader' } }] } }])
+if (partitionAgents(agents, []).active.solo[0]?.name !== 'Reader') throw new Error('chat-view entry: no agent')
+const plan = createPlanReader().read({ rows: [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'TaskCreate', input: { subject: 'Read' } }] } }] })
+if (plan?.tasks[0]?.subject !== 'Read') throw new Error('chat-view entry: no plan')
+`,
+)
 const compilerOptions = {
   target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM'], types: [],
   strict: true, outDir: 'dist', rootDir: 'src',
@@ -189,6 +215,7 @@ run([tsc, '-p', '.'], consumer)
 run([path.join('dist', 'composer-probe.js')], consumer)
 run([path.join('dist', 'http-probe.js')], consumer)
 run([path.join('dist', 'transcript-probe.js')], consumer)
+run([path.join('dist', 'chat-view-probe.js')], consumer)
 
 // 4. The browser example bundles for the browser from the installed package alone.
 const browser = path.join(out, 'browser')

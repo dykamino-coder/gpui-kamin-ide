@@ -106,8 +106,7 @@ cef::wrap_render_handler! {
             1
         }
 
-        /// Готовый кадр ГОТОВОЙ текстурой: копий нет, приезжает только
-        /// общий handle. Основной путь, когда есть GPU.
+        /// Кадр готовой текстурой: приезжает только общий handle. Основной путь с GPU.
         fn on_accelerated_paint(
             &self,
             _browser: Option<&mut Browser>,
@@ -115,7 +114,7 @@ cef::wrap_render_handler! {
             dirty_rects: Option<&[Rect]>,
             info: Option<&AcceleratedPaintInfo>,
         ) {
-            let mut painted = false;
+            let (mut painted, mut opens) = (false, true);
             super::browsers::publish(&self.id, self.incarnation, || {
             let Some(info) = info else { return };
             if info.extra.coded_size.width <= 0 || info.extra.coded_size.height <= 0 || info.shared_texture_handle.is_null() { return; }
@@ -160,7 +159,7 @@ cef::wrap_render_handler! {
                 println!("[cef] текстура вью {}: {}×{}", self.id, content.2, content.3);
             }
             super::diag::frame();
-            super::shared_texture::put(
+            opens = super::shared_texture::put(
                 &self.id,
                 info.shared_texture_handle as isize,
                 w,
@@ -172,6 +171,7 @@ cef::wrap_render_handler! {
             super::page_frame::arrived(&self.id);
             painted = true;
             });
+            if !opens { return super::browsers::failed(&self.id, self.incarnation, super::browsers::Failure::ForeignFrame); }
             if painted { super::browsers::proof(&self.id, self.incarnation, false, true); }
         }
 

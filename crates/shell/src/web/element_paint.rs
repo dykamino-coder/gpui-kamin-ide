@@ -46,25 +46,17 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
         }
         let mut draw_w = (tw as f32 / scale).min(f32::from(bounds.size.width));
         let mut draw_h = (th as f32 / scale).min(f32::from(bounds.size.height));
-        let mut snapped = false;
         if f32::from(bounds.size.width) - draw_w <= 1.0
             && (f32::from(bounds.size.width) - draw_w).abs() > f32::EPSILON
         {
             draw_w = f32::from(bounds.size.width);
-            snapped = true;
         }
         if f32::from(bounds.size.height) - draw_h <= 1.0
             && (f32::from(bounds.size.height) - draw_h).abs() > f32::EPSILON
         {
             draw_h = f32::from(bounds.size.height);
-            snapped = true;
         }
-        let _ = snapped;
         super::diag::exact();
-        let draw = gpui::Bounds {
-            origin: bounds.origin,
-            size: gpui::size(px(draw_w), px(draw_h)),
-        };
         let crop_w = (draw_w * scale).round() as i32;
         let crop_h = (draw_h * scale).round() as i32;
         let shown = tex.cropped(crop_w, crop_h);
@@ -89,7 +81,6 @@ pub(super) fn paint(id: &str, radius: f32, bounds: Bounds<Pixels>, window: &mut 
                 px(radius)
             },
         };
-        let _ = &draw; // логический прямоугольник больше не нужен для кадра
         window.paint_external_texture_px(draw_px, c, &shown);
         if right_gap {
             let strip = shown.region(crop_w - 1, 0, 1, crop_h);

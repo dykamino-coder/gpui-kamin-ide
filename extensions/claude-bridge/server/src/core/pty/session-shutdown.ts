@@ -5,7 +5,8 @@ import { closeToolNotificationStream } from './mcp-tool-notify'
 import { interruptedTurn } from './restart-notice'
 import { archiveSession } from './session-archive'
 import { closeSessionQueues } from './session-exit-queue'
-import { rejectAllPending } from './session-mcp-call'
+import { leaveQuestionsOpen } from './questions-left-open'
+import { pendingMcpCalls, rejectAllPending } from './session-mcp-call'
 import { sessions } from './session-registry'
 import { killPtyAndWait } from './session-stop'
 
@@ -23,6 +24,10 @@ export async function shutdownAll(): Promise<void> {
   await Promise.all(
     all.map(async ([id, session]) => {
       lifecycleLog('session_destroy', { sessionId: id, reason: 'shutdown' })
+      const asked = leaveQuestionsOpen(session, [
+        ...[...pendingMcpCalls.values()].filter((call) => call.sessionId === id).map((call) => call.toolName),
+        ...[...session.pendingElicitations.values()].map((question) => question.toolName),
+      ])
       const interrupted = interruptedTurn(session)
       session.outputDebounce?.dispose()
       closeSessionQueues(session)
@@ -34,7 +39,8 @@ export async function shutdownAll(): Promise<void> {
       } catch (error) {
         warnLog('Shutdown: last conversation copy failed', { sessionId: id, error: String(error) })
       }
-      interrupted?.()
+      // An open question carries the turn on: its answer is the next message.
+      if (!asked) interrupted?.()
       await archiveSession(session)
       try {
         session.ws.close()

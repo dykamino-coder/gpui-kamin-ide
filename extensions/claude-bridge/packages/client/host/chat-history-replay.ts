@@ -1,17 +1,22 @@
 import type { ChatHistoryStore } from './chat-history-store.js'
 import { REPLAY_TAIL_MAX } from '../session/chat-replay-window.js'
+import type { SentRecord } from '../session/sent-record.js'
+import type { JsonlStatus } from '../session/transcript-model.js'
 import { MAX_ENTRIES_PER_IPC } from './jsonl-batcher.js'
 import { LiveStreamCache } from './live-stream-cache.js'
 import { pageEventSender, type PageEventSender } from '@kamin/bridge-contracts/page-events'
 const REPLAY_FRAME_ENTRIES = 150
 
-export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): {
-  entries: any[]
+/** What a view needs to show the chat at once. */
+export interface ViewSnapshot {
+  entries: SentRecord[]
   streams: ReturnType<LiveStreamCache['snapshot']>
-  status: any
-  subagents: { agentName: string; agentId: string; entries: any[] }[]
+  status: JsonlStatus
+  subagents: { agentName: string; agentId: string; entries: SentRecord[] }[]
   boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
-} {
+}
+
+export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewSnapshot {
   const count = Math.max(1, Math.min(REPLAY_TAIL_MAX, maxRecords))
   const streams = this.streams.snapshot()
   return {
@@ -95,13 +100,12 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
     if (this.cachedJsonlStatus) {
       send('jsonl-status', this.tabId, this.cachedJsonlStatus)
     } else if (this.state.status !== 'authenticated') {
-      // Warm-prefill без единого серверного replayComplete (аудит #70 C12):
-      // кэша статуса нет, и рендерер застревал в replay-mode (флаг live
-      // сброшен выше и никем не возвращался). Зеркало показано целиком —
-      // закрываем реплей синтетически; активация таба прогонит настоящий
-      // цикл false→true заново. У АУТЕНТИФИЦИРОВАННОГО соединения статуса
-      // может не быть лишь при реплее В ПОЛЁТЕ — там закрывать нельзя
-      // (исторические записи прочитались бы как live).
+      // The page was filled from the mirror and the server has sent no
+      // replayComplete: there is no kept status, the live flag was reset above,
+      // and the page would stay in replay mode. The mirror is shown in full, so
+      // the replay ends here; activating the tab runs the real false→true cycle
+      // again. An AUTHENTICATED connection has no status only while a replay is
+      // on its way: ending it then would make old records look live.
       send('jsonl-status', this.tabId, {
         status: 'watching',
         replayComplete: true,

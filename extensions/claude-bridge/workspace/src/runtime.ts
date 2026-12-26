@@ -15,9 +15,8 @@ import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '@kamin/bridge-host/catch-up'
 import { type SessionTabs, openSessionRecord, sessionRecordOf } from '@kamin/bridge-client/host'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
-import { readWorkspaceSync } from '@kamin/bridge-contracts/workspace-protocol'
 import type { WebSocket } from 'ws'
-import { invokeFailure } from '@kamin/bridge-contracts/workspace-protocol'
+import { UNSUPPORTED_REQUEST, invokeFailure, readWorkspaceSync } from '@kamin/bridge-contracts/workspace-protocol'
 
 export interface SharedBackendOptions {
   root: string
@@ -70,7 +69,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   ipcMain.handle('get-editor-selection', () => null)
   const config = host.getConfigStore()
   configureToastGate({ notificationsEnabled: () => config.getNotifications().backgroundToasts })
-  config.set({ ...config.get(), serverUrl, token, cwd: root })
+  config.useStarted({ ...config.get(), serverUrl, token, cwd: root })
   let disposed = false
   let restoring = true
   // The workspace reaches, switches and creates its chats as the library's
@@ -103,7 +102,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     },
     onDidReceiveMessage() { return { dispose() {} } },
   } as unknown as Webview
-  const observation = host.attach(observer)
+  // No page: it shows no chat, and follows only what every page is told.
+  const observation = host.attach(observer, 'customize')
   host.setWebviewVisible(observer, true)
   const saved = sessionState.load()
   for (const tab of saved.tabs) {
@@ -173,12 +173,13 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
             snapshot(undefined, true, readWorkspaceSync(frame.args).syncId)
             return
           }
+          if (frame.kind === 'send' && frame.channel === 'workspace:chat-visible') { host.setChatVisible(webview, frame.args[0] !== false); return }
           // A network client names only drafts of the tabs this workspace has.
           if (frame.kind === 'invoke' && (frame.channel === 'workspace:draft:get' || frame.channel === 'workspace:draft:update') &&
               (typeof frame.args[0] !== 'string' || !sessions.getConnection(frame.args[0]))) throw new Error('Unknown draft session')
           if (frame.kind === 'send' && frame.channel === 'jsonl:request-replay') { snapshot(typeof frame.args[0] === 'string' ? frame.args[0] : undefined); return }
-          if (blocked.has(frame.channel)) throw new Error(`Missing pinned browser adapter for ${frame.channel}`)
-          if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw Object.assign(new Error(`Unsupported workspace invoke: ${frame.channel}`), { code: 'UNSUPPORTED_CHANNEL' })
+          if (blocked.has(frame.channel)) throw new Error('This is not available in the browser.')
+          if (frame.kind === 'invoke' && !ipcMain.hasHandler(frame.channel)) throw Object.assign(new Error(UNSUPPORTED_REQUEST), { code: 'UNSUPPORTED_CHANNEL' })
           if (frame.kind === 'send' && ipcMain.listenerCount(frame.channel) === 0) throw new Error(`Unsupported workspace send: ${frame.channel}`)
           const args = [...frame.args]
           if (['set-config', 'connect', 'tab:create', 'session:resume'].includes(frame.channel)) args[0] = pinned(args[0])
@@ -186,6 +187,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
           await withEnvironment(options.environment, () => listener?.({ ...frame, args }))
         } catch (error) {
           if (frame.kind !== 'invoke') throw error
+          console.error(`[bridge] ${frame.channel}: ${error instanceof Error ? error.message : String(error)}`)
           await host.sendTo(webview, invokeFailure(frame, error, 'Workspace dispatch failed',
             (error as { code?: string } | null)?.code)).catch(() => false)
         }

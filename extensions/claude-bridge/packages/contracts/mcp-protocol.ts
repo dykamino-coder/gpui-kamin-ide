@@ -1,6 +1,7 @@
 import type { CommandSnapshot } from './commands'
 import type { PostHookCall } from './hook-decision'
 import type { ConversationCostTotals } from './conversation-cost'
+import type { JsonlStatus } from './jsonl-types'
 import type { WireRefusal } from './wire-versions'
 import type {
   AgentEngine,
@@ -172,7 +173,7 @@ export type ServerMessage =
       sessionId?: string
       conversationId?: string
       revision?: number
-      status: string
+      status: JsonlStatus['status']
       filePath?: string
       error?: string
       compacted?: boolean
@@ -199,6 +200,8 @@ export type ServerMessage =
       requestedSchema?: Record<string, unknown>
       /** A tool waits for the person's permission (Allow / Always / Deny). */
       permission?: { input: Record<string, unknown>; always: boolean; reason?: string }
+      /** A connector asks, not the model; `message` names it for a client that does not read this. */
+      connector?: { name?: string; message: string }
       /** When the server asked (ms): the wait is not the turn's work. */
       askedAt?: number
     }
@@ -242,13 +245,13 @@ export type ServerMessage =
   | { type: 'session:engine-switch-failed'; error: string }
   /** Where a running switch is: the client shows it beside the pick (engine-switch-timing). */
   | { type: 'session:engine-switch-progress'; step: import('./engine-switch-timing').EngineSwitchStep }
-  // Горячая смена модели (/model в живой PTY) — sessionId прежний, без реплея.
+  // The model changed in the running PTY (/model): the same sessionId, no replay.
   | {
       type: 'session:model-changed'
       sessionId: string
       effort?: string | null
       model?: string | null
-      /** Горячая смена: PTY не перезапускался; без поля (старый сервер) — настоящий перезапуск. */
+      /** The PTY was not restarted. Without the field (an older server) it was. */
       inPlace?: boolean
     }
   | {
@@ -297,6 +300,8 @@ export type ServerMessage =
       requestId: string
       sessionId: string
       hookId: string
+      /** The engine the plugin declares this hook for, when it is for that one only. */
+      engine?: string
       event: string
       command: string
       args?: string[]

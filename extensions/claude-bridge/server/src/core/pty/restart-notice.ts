@@ -5,7 +5,7 @@
 // client still connected. Every replay of the chat shows the row after the last
 // record the turn wrote; it never enters the transcript, so no engine reads it.
 // The chat draws it as an error-level system row (TurnErrorNotice) and offers
-// to send the turn's message again (contracts turn-retry.ts).
+// to send the turn's message again (client view/turn-retry.ts).
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'

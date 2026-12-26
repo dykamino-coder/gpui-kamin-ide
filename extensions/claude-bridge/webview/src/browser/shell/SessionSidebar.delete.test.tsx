@@ -24,6 +24,37 @@ afterEach(async () => {
   delete (window as any).kaminBridge
 })
 
+const saved = (conversationId: string, label: string): SavedSession =>
+  ({ conversationId, cwd: '/project', folderName: 'project', label, model: 'default', lastActivity: '2026-12-06T10:00:00Z', engine: 'claude' })
+
+describe('SessionSidebar when the host announces a change of the list', () => {
+  it('shows a chat saved after the page loaded, and not one that is being deleted', async () => {
+    let list = [saved('old', 'Old chat')]
+    let changed = () => {}
+    let done = (_: { ok: boolean }) => {}
+    savedSessionsSignal.value = []
+    ;(window as any).kaminBridge = {
+      getSavedSessions: vi.fn(async () => list),
+      onSavedSessionsChanged: (callback: () => void) => { changed = callback; return () => {} },
+      deleteSessionData: () => new Promise(resolve => { done = resolve }),
+      removeSavedSession: vi.fn(async (id: string) => { list = list.filter(one => one.conversationId !== id) }),
+      getConfig: vi.fn(async () => ({})),
+    }
+    await act(async () => render(<SessionSidebar />, root))
+    list = [saved('new', 'New chat'), ...list]
+    await act(async () => { changed() })
+    expect(root.textContent).toContain('New chat')
+
+    const row = [...root.querySelectorAll('.ws-session-row, .ws-row')].find(one => one.textContent?.includes('Old chat'))!
+    await act(async () => { (row.querySelector('.ws-row-delete') ?? row.parentElement!.querySelector('.ws-row-delete') as HTMLElement as any).click() })
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent === 'Delete')!.click() })
+    await act(async () => { changed() })
+    expect(root.textContent).not.toContain('Old chat')
+    await act(async () => { done({ ok: false }); await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(root.textContent).toContain('Old chat')
+  })
+})
+
 describe('SessionSidebar saved conversation deletion', () => {
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s: confirms and deletes saved conversation via session:delete-data',

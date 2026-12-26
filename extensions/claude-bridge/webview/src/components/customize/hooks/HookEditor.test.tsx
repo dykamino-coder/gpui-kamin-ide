@@ -45,7 +45,7 @@ it('shows the limit of every engine that runs the event in part or not at all', 
   const limit = (engine: string) => root.querySelector(`[data-hook-limit="${engine}"]`)?.textContent ?? ''
   expect(root.textContent).toContain('ChatGPT · Bridge (limited)')
   expect(root.textContent).toContain('Antigravity · Bridge (limited)')
-  expect(limit('Antigravity')).toContain('exactly one chat')
+  expect(limit('Antigravity')).toContain('the chat that asks is known')
   expect(limit('Claude')).toContain('the client relays its question')
   act(() => render(null, root))
   open('FileChanged')

@@ -96,6 +96,9 @@ const WORDS = {
   continuation: ['resume', 'fresh'],
   delivery: ['native', 'block', 'none'],
   modSkip: ['version', 'probe', 'transport'],
+  // What holds a chat: its CLI's own status, or what covers the composer on its screen.
+  terminal: ['working', 'blocked'],
+  screen: ['panel', 'busy'],
   modeFrom: MODES,
   modeSeen: MODES,
   modeTarget: MODES,
@@ -112,6 +115,7 @@ const NUMBERS = [
   'bootMs',
   'stallMs',
   'silentMs',
+  'lastedMs',
   'exitCode',
   'bytes',
   'entries',
@@ -125,6 +129,9 @@ const FLAGS = [
   'self',
   'urgent',
   'written',
+  'ready',
+  'turnOpen',
+  'startRefused',
 ] as const
 /** Raw conversation ids never enter the file — only their stable refs. */
 const CONVERSATIONS = {

@@ -90,6 +90,7 @@ export const HTTP_ROUTES = {
   // Customization sync, by the token's hash
   'sync.user': post('/api/sync/:tokenId/user'),
   'sync.project': post('/api/sync/:tokenId/project'),
+  'sync.published': post('/api/sync/:tokenId/published'),
   'sync.remove': { method: 'DELETE', path: '/api/sync/:tokenId' },
   // Browser workspace host
   ...WORKSPACE_ROUTES,

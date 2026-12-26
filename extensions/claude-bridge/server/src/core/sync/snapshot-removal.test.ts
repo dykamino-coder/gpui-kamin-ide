@@ -24,6 +24,7 @@ vi.mock('../auth/tokens', () => ({
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { createSyncApi } from './snapshot-removal'
 import { getProjectSyncDir, getUserSyncDir, prepareSyncStorage, syncTurnedOff } from './storage'
+import { linkSessionPlugins } from '../pty/session-plugin-generation'
 import { applySyncData } from '../pty/session-settings'
 
 afterAll(() => fs.rmSync(syncBase, { recursive: true, force: true }))
@@ -84,6 +85,7 @@ it('a session launched after the removal drops the synced user and project instr
   const settingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'removal-session-'))
   fs.writeFileSync(path.join(settingsDir, 'CLAUDE.md'), '# Bridge\n\nown text\n')
   applySyncData(settingsDir, owner, project)
+  await linkSessionPlugins(settingsDir, owner, project)
   const applied = fs.readFileSync(path.join(settingsDir, 'CLAUDE.md'), 'utf8')
   expect(applied).toContain('# User Instructions (synced)\n\nuser rules')
   expect(applied).toContain('# Project Instructions (synced)\n\nproject rules')
@@ -92,6 +94,7 @@ it('a session launched after the removal drops the synced user and project instr
 
   expect((await remove(owner, 'owner-secret')).status).toBe(200)
   applySyncData(settingsDir, owner, project)
+  await linkSessionPlugins(settingsDir, owner, project)
   expect(fs.readFileSync(path.join(settingsDir, 'CLAUDE.md'), 'utf8')).toBe('# Bridge\n\nown text\n')
   for (const copy of copies) expect(fs.existsSync(copy)).toBe(false)
   fs.rmSync(settingsDir, { recursive: true, force: true })

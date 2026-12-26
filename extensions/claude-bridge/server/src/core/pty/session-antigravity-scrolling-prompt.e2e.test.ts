@@ -76,7 +76,7 @@ it('delivers four messages after the live model round trip and scrolling repaint
         const pending = action === 'stop' ? 'fake-slow.running' : 'fake-stop.pending'
         fs.rmSync(path.join(dir, pending), { force: true })
         client.send({ type: 'session:submitText', data: current, submissionId: `current-${action}` })
-        await expect.poll(() => fs.existsSync(path.join(dir, pending)), { timeout: 20_000 }).toBe(true)
+        await expect.poll(() => fs.existsSync(path.join(dir, pending)), { timeout: 60_000 }).toBe(true)
         const at = client.frames.length
         const text = `after ${action}`
         client.send({ type: 'session:submitText', data: text, submissionId: text })

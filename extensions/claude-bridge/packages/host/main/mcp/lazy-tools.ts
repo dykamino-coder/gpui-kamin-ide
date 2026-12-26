@@ -4,7 +4,7 @@
 // kept on disk. One without kept schemas starts at once, or its tools would
 // never appear. KAMIN_EAGER_EXTERNAL_MCP=1 starts all of them.
 import type { ExternalMcpServerConfig } from '../../shared/types'
-import { loadToolSchemaCache, saveToolSchemaCache, type CachedToolSchema } from './state-persistence'
+import { loadToolSchemaCache, saveToolSchemaCache, toolSchemaKey, type CachedToolSchema } from './state-persistence'
 import type { McpServerState } from './transports/context'
 
 const LAZY_STDIO_MCP = process.env.KAMIN_EAGER_EXTERNAL_MCP !== '1'
@@ -25,13 +25,17 @@ export function mcpConnectionFingerprint(c: ExternalMcpServerConfig): string {
     ...(c.projectRoot ? [c.projectRoot] : [])])
 }
 
+/** What a connector's tools are kept under. The fingerprint holds its env and
+ *  headers with their tokens, so only its hash goes to the disk. */
+const keptKey = (config: ExternalMcpServerConfig): string => toolSchemaKey(mcpConnectionFingerprint(config))
+
 export class LazyTools {
   private readonly kept: Record<string, CachedToolSchema[]> = loadToolSchemaCache()
 
   /** Whether the connector may stay stopped until its first call. */
   canWait(state: McpServerState): boolean {
     return LAZY_STDIO_MCP && isStdio(state.config) && state.status !== 'connected'
-      && !!this.kept[mcpConnectionFingerprint(state.config)]?.length
+      && !!this.kept[keptKey(state.config)]?.length
   }
 
   /** The kept tools of a stopped connector that a call would start. */
@@ -40,12 +44,12 @@ export class LazyTools {
     if (state.permanentFailure || !state.config.enabled || !isStdio(state.config)) return null
     // A call waits for a start already going on, and may repeat a failed one.
     if (toStart ? state.status === 'connected' || state.status === 'error' : state.status !== 'disconnected' || state.error) return null
-    return this.kept[mcpConnectionFingerprint(state.config)] ?? null
+    return this.kept[keptKey(state.config)] ?? null
   }
 
   /** A removed connector must not lend its tools to a later one with the same connection. */
   forget(config: ExternalMcpServerConfig): void {
-    if (this.drop(mcpConnectionFingerprint(config))) saveToolSchemaCache(this.kept)
+    if (this.drop(keptKey(config))) saveToolSchemaCache(this.kept)
   }
 
   /** Keeps the tools of the connectors that run now. */
@@ -53,7 +57,7 @@ export class LazyTools {
     let dirty = false
     for (const state of states) {
       if (state.status !== 'connected' || !isStdio(state.config)) continue
-      const key = mcpConnectionFingerprint(state.config)
+      const key = keptKey(state.config)
       if (state.toolSchemas.size === 0) {
         dirty = this.drop(key) || dirty
         continue

@@ -25,6 +25,10 @@
     "./transcript": {
       "types": "./dist/transcript.d.ts",
       "default": "./dist/transcript.js"
+    },
+    "./chat-view": {
+      "types": "./dist/chat-view.d.ts",
+      "default": "./dist/chat-view.js"
     }
   },
   "files": ["dist", "README.md"],

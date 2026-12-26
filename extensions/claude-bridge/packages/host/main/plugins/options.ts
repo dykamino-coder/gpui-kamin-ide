@@ -1,14 +1,11 @@
 // The values a person gave a plugin's options.
-import os from 'os'
-import path from 'path'
 import { readEffectivePluginManifestSync } from './effective-manifest'
-import { installedPluginDir } from './installed'
-import { readPluginJson } from './json-file'
+import { installedPluginDir, savedPluginOptions } from './installed'
 import { splitPluginId } from './plugin-id'
 
 /** Load saved user-configurable option values for a plugin — merges
- *  non-sensitive (from `~/.claude/settings.json:pluginConfigs.<id>.options`)
- *  with sensitive (from `~/.claude/.credentials.json:pluginSecrets.<id>`).
+ *  non-sensitive (`settings.json:pluginConfigs.<id>.options`) with sensitive
+ *  (`pluginSecrets.<id>` of the credentials file).
  *  `pluginId` is canonical `"<name>@<marketplace>"` — same key the Claude
  *  Code CLI uses. Returns empty object if nothing saved or files missing.
  *
@@ -16,12 +13,12 @@ import { splitPluginId } from './plugin-id'
  *  (the sensitive store overrides any shadow copy in plain settings), and
  *  the merged dictionary is ready for `${user_config.KEY}` substitution. */
 export function loadPluginOptions(pluginId: string): Record<string, unknown> {
-  const home = path.join(os.homedir(), '.claude')
+  const { options, secrets } = savedPluginOptions(pluginId)
   return {
     // Schema defaults participate even before the user opens Configure.
     ...defaults(pluginId),
-    ...entriesOf(readPluginJson(path.join(home, 'settings.json'))?.pluginConfigs?.[pluginId]?.options),
-    ...entriesOf(readPluginJson(path.join(home, '.credentials.json'))?.pluginSecrets?.[pluginId]),
+    ...options,
+    ...secrets,
   }
 }
 

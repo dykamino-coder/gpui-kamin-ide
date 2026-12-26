@@ -1,6 +1,6 @@
 import { computed } from '@preact/signals'
 import { activeTabId } from './tabs'
-import { jsonlEntriesByTab, getJsonlStructureVersion } from './jsonl'
+import { getJsonlEntries, getJsonlStructureVersion } from './jsonl'
 import { unchangedPrefix } from './jsonl-structure'
 import { segmentIndexByTab, activeSegmentTsByTab, segCache, type CompactSegment } from './all-segments'
 import { BranchSegments } from '@kamin/bridge-client/transcript'
@@ -32,8 +32,8 @@ const answerOf = (row: JsonlEntryData | undefined): string | undefined =>
  *  the server's index also knows about rows this page has not loaded. */
 export function compactSegmentsFor(id: string | null): CompactSegment[] {
   if (!id) return []
-  const entries = jsonlEntriesByTab.value.get(id)
-  if (!entries?.length) return []
+  const entries = getJsonlEntries(id)
+  if (!entries.length) return []
   const version = getJsonlStructureVersion(id)
   const left = segmentIndexByTab.value.get(id)?.left
   const hit = segCache.get(id)

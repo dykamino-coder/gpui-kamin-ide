@@ -40,7 +40,7 @@ export const EXTRA_NATIVE_DENY = ['Monitor', 'CronCreate', 'CronDelete', 'CronLi
 // real natives are ListMcpResourcesTool/ReadMcpResourceTool) so they never
 // denied anything. Dropped — the bridge now answers resources/list itself
 // (empty), so the natives resolve cleanly instead of erroring.
-// LEGACY_DENY выпилен: TodoRead не существует в CLI годами (аудит 2.1.220).
+// Empty now: the CLI has had no TodoRead for years (checked in 2.1.220).
 export const LEGACY_DENY: string[] = []
 export { BRIDGE_ONLY_MCP_TOOLS }
 
@@ -48,7 +48,7 @@ export function getDisallowedBuiltinTools(): string[] {
   return [...NATIVE_REPLACED_TOOL_NAMES, ...EXTRA_NATIVE_DENY, ...LEGACY_DENY]
 }
 
-/** Общая среда интерактивных CLI: настройки сетевого прокси, без флагов движка. */
+/** The environment that all interactive CLIs share: the network proxy settings, no flags of an engine. */
 export function buildInteractiveEnv(): Record<string, string> {
   const env = { ...process.env } as Record<string, string>
 
@@ -61,7 +61,7 @@ export function buildInteractiveEnv(): Record<string, string> {
   return env
 }
 
-/** Флаги Claude остаются в его фабрике окружения. */
+/** Claude's flags stay in its own environment factory. */
 export function buildSessionEnv(): Record<string, string> {
   const env = buildInteractiveEnv()
   engineNetworkEnvironment('claude', env)

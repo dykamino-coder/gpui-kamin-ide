@@ -5,14 +5,7 @@ use crate::host_link::ShellEvent;
 use serde_json::Value;
 
 /// Файлы, режимы панелей, тултипы и раскладка. `None` — не наша группа.
-pub(crate) fn emit_view(
-    kind: &str,
-    req: &Value,
-    sid: String,
-    name_arg: String,
-) -> Option<ShellEvent> {
-    let name = name_arg;
-    let _ = (&sid, &name);
+pub(crate) fn emit_view(kind: &str, req: &Value, name: String) -> Option<ShellEvent> {
     Some(match kind {
         "fileMode" => ShellEvent::Ed(EdEvent::SetFileMode(if name == "web" {
             "web"

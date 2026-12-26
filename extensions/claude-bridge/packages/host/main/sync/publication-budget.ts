@@ -1,4 +1,4 @@
-import type { SyncUserData, SyncProjectData } from '../../shared/sync-types'
+import type { SyncUserData, SyncProjectData } from '@kamin/bridge-contracts/sync-types'
 import { createResourceBudget, SYNC_MAX_BODY_BYTES, SYNC_MAX_NODES } from '@kamin/bridge-contracts/component-limits'
 
 type Snapshot = SyncUserData | SyncProjectData

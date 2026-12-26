@@ -11,12 +11,12 @@ const keyOf = (row: Row) => row.uuid || row._pos
 
 /** The recent chat rows of the host's cache, without its bookkeeping rows. A file replay can locate an untagged live row, putting it before
  * subsequent replies. Reconcile before counting the newest N records. */
-export class ChatReplayWindow {
-  private readonly index = new Map<string | number, Row>()
-  private readonly rows: Row[] = []
+export class ChatReplayWindow<R extends Row = Row> {
+  private readonly index = new Map<string | number, R>()
+  private readonly rows: R[] = []
   private unordered = false
 
-  append(entries: readonly Row[]): void {
+  append(entries: readonly R[]): void {
     const rows = this.rows
     // Live rows may move below the current floor when the page locates them.
     const floor = rows.length >= REPLAY_TAIL_MAX && !this.unordered && rows[rows.length - 1]!._pos !== undefined
@@ -61,13 +61,13 @@ export class ChatReplayWindow {
     this.unordered = false
   }
 
-  tail(count: number): Row[] {
+  tail(count: number): R[] {
     this.order()
     return count > 0 ? this.rows.slice(-count) : []
   }
 
   /** The host let these rows go; the window must not hold them in memory. */
-  forget(dropped: ReadonlySet<Row>): void {
+  forget(dropped: ReadonlySet<R>): void {
     let kept = 0
     for (const row of this.rows) {
       if (!dropped.has(row)) { this.rows[kept++] = row; continue }

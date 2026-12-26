@@ -16,3 +16,6 @@ export function sanitizeDirName(userPath: string): string {
     .replace(/^_|_$/g, '') // trim leading/trailing underscores
     .slice(0, 80)
 }
+
+/** The session's plugins, beside its other files (session-plugin-generation.ts). */
+export const SESSION_PLUGINS = '.bridge-plugins'

@@ -1,6 +1,5 @@
 import { acquireResumeLock } from './session-resume-lock'
 import { sendFrameNow } from './session-wire'
-import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { loadCompactLinksFor } from './compact-links'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
@@ -10,12 +9,9 @@ import { debugLog, errorLog, infoLog } from '../logging'
 import { lifecycleLog, type ResumeEnd } from '../logging/lifecycle'
 import type { SessionConfig } from '../types/pty'
 import { EngineConfigurationError } from './engine-driver'
-import { normalizeHostDeclaration } from './host-declaration'
 import { SessionAdmissionError } from './session-admission'
-import { codexBinding } from './codex-bindings'
 import { conversationIdentityStamp } from './session-conversation-identity'
 import { sendConfigurationError } from './session-error'
-import { INPUT_BUDGET } from './session-input-budget'
 import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
 import { UnreadableManifestError } from '../conversation/manifest'
@@ -23,9 +19,9 @@ import { ConversationAlreadyOwnedError } from './session-conversation-owner'
 import { ResumeNotFoundError } from './session-resume-not-found'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
-import { publishAttachedState, thinkingDisplayChoice, untilChatTakesInput } from './session-ws-ready'
+import { publishAttachedState, untilChatTakesInput } from './session-ws-ready'
 import { reuseResumedSession } from './session-ws-resume-reuse'
-import { SESSION_PROTOCOLS } from './session-ws-policy'
+import { bindStartedSession, clientLaunchConfig, startedSession } from './session-ws-start'
 import { openAsleep } from './session-ws-asleep-opening'
 import { createOpeningSession } from './session-ws-resume-opening'
 import { startupStep } from './session-startup'
@@ -92,25 +88,11 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       const resumeEngine = requestedEngine(msg.engine)
       const bearerHash = tokenHash(msg.token)
       const sessionConfig: SessionConfig = {
-        cwd: msg.cwd,
-        workspacePermission: workspacePermission(msg.workspacePermission),
-        cols: msg.cols,
-        rows: msg.rows,
+        // The CLI is respawned, so it gets the prompt too, as a new session does.
+        ...clientLaunchConfig(msg, bearerHash),
         resumeConversationId: msg.conversationId,
-        effort: typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
         noSpawnOnNotFound: msg.noSpawnOnNotFound === true,
         ...(resumeEngine ? { engine: resumeEngine } : {}),
-        // The CLI is respawned, so it gets the prompt too, as a new session does.
-        basePrompt: msg.basePrompt,
-        ...thinkingDisplayChoice(msg.thinkingDisplay),
-        transcriptMirrorDir: msg.transcriptMirrorDir,
-        host: normalizeHostDeclaration(msg.host),
-        bearerHash,
-        hookSyncFailed: msg.hookSyncFailed === true,
-        codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
-        protocolVersion: msg.protocolVersion ?? 0,
-        history: msg.history,
-        carryRegistrations: Array.isArray(msg.externalTools) ? { registeredTools: msg.externalTools } : undefined,
       }
       if (msg.startAsleep && !unfinished) {
         await openAsleep(ctx, msg, sessionConfig, requestedId, resolved, operation)
@@ -133,28 +115,13 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       }
 
       resumeEnd = 'started'
-      ctx.authenticatedSessionId = session.id
-      ctx.authenticatedUser = resolved.userName
-      ctx.authenticatedTokenId = resolved.tokenId
-      ctx.sessionWsMap.set(session.id, ctx.ws)
-
-      // Track WS by tokenId for tree broadcasts
-      if (!ctx.tokenWsMap.has(resolved.tokenId)) ctx.tokenWsMap.set(resolved.tokenId, new Set())
-      ctx.tokenWsMap.get(resolved.tokenId)!.add(ctx.ws)
+      bindStartedSession(ctx, session, resolved)
 
       sendFrameNow(ctx.ws, {
         // The opening already said session:created.
         type: opening ? 'session:started' : 'session:created',
-        ...SESSION_PROTOCOLS,
-        inputBytes: INPUT_BUDGET.bytes,
-        sessionId: session.id,
-        mcpTaskOwner: session.mcpEndpoint?.id,
-        codexCollaboration: codexBinding(session)?.agent.collaboration,
-        effort: session.effort,
-        model: session.model,
-        settingsDir: session.settingsDir,
+        ...startedSession(session),
         resumeNotFound: session.resumeNotFound || undefined,
-        engine: session.engine ?? 'claude',
       })
       // Messages that waited for the start go once the CLI takes input.
       if (openGate) {

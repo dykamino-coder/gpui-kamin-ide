@@ -45,7 +45,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     'workspace:draft:get': { revision: 0, manifest: 'empty', value: { text: '', attachments: [] } },
     'layout:get': {}, 'skills:list': [], 'vscode:is-available': false, 'mcp:status': [],
     'get-editor-selection': null, 'bridge:server-version': null, 'get-machine-id': 'parity-fixture',
-    'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {}, 'terminal:get-prefs': {},
+    'hooks:list-pending-plugin-approvals': [], 'base-prompt:get': '', 'notifications:get': {},
     'view:start': { layout: { engineModelNames: { codex: [{ id: model, model, displayName }] } }, config: { serverUrl: 'ws://fixture.invalid', token: '[fixture]', cwd: '/workspace' }, tabs: [tab], persisted: [], activeTabId: tab.id },
     'bridge:server-fetch': { ok: false, status: 404, data: null },
   }

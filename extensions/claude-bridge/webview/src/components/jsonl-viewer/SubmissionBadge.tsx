@@ -39,7 +39,7 @@ export function SubmissionBadge({ entry }: { entry: JsonlEntryData }): JSX.Eleme
     item.localResponse !== undefined
       ? 'Local'
       : cutIn
-        ? words.cutIn
+        ? read ? words.cutIn : words.cutInWaits
       : read
         ? 'Read'
         : uncertain

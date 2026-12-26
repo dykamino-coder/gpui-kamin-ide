@@ -231,6 +231,11 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
     this.retry.armStability()
   }
 
+  /** The session ended before the connection proved stable: the pause keeps growing. */
+  clearStability(): void {
+    this.retry.clearStability()
+  }
+
   /** Schedule the next attempt with the shared backoff. */
   scheduleReconnect(): void {
     if (this.intentional || this.retry.timer) return

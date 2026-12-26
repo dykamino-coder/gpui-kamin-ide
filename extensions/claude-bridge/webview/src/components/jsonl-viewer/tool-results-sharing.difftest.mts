@@ -9,7 +9,7 @@
 // the SAME map object, and flipping segments must not rebuild it.
 //
 // Run: from the kamin-ide repo root →  npx tsx <path to this file>
-import { getRenderModel, dropRenderModelCache } from './derived-cache.ts'
+import { getRenderModel, dropRenderModelCache } from '../../signals/render-models.ts'
 import type { JsonlEntryData } from '../../types/jsonl.ts'
 
 let failures = 0

@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod browser_process;
 pub(super) mod exit;
 
 use cef::rc::*;
@@ -66,25 +67,7 @@ cef::wrap_app! {
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
-            Some(KaminBrowserProcess::new())
-        }
-    }
-}
-
-cef::wrap_browser_process_handler! {
-    struct KaminBrowserProcess;
-    impl BrowserProcessHandler {
-        /// Новый процесс KaminIDE постучался в наш профиль (`cef_browser_process_
-        /// handler.h:100-122`). По умолчанию CEF открыл бы здесь окно Chromium
-        /// «New Tab» (воспроизведено); новый процесс сам
-        /// покажет своё окно и восстановится — нам делать нечего.
-        fn on_already_running_app_relaunch(
-            &self,
-            _command_line: Option<&mut CommandLine>,
-            _current_directory: Option<&CefString>,
-        ) -> ::std::os::raw::c_int {
-            super::diag_sink::emit_line("[cef] already-running relaunch handled".into());
-            1
+            Some(browser_process::KaminBrowserProcess::new())
         }
     }
 }
@@ -217,22 +200,23 @@ pub fn init() {
     };
     // Хвост прошлого инстанса держит профиль до своего `cef::shutdown`:
     // короткое ожидание до окна снимает частое перекрытие.
-    let profile_wait = cache_dir
+    let (profile_wait, held) = cache_dir
         .as_deref()
-        .map_or(0, super::profile_probe::wait_until_free);
+        .map_or((0, false), super::profile_probe::wait_until_free);
     let t_cef = std::time::Instant::now();
-    let ok = initialize(
-        Some(args.as_main_args()),
-        Some(&settings),
-        Some(&mut app),
-        std::ptr::null_mut(),
-    );
-    // После отказа разрешён только `CefGetExitCode` (`cef_app.h:68-76`).
-    let exit_code = if ok == 1 { 0 } else { get_exit_code() };
-    let outcome = super::profile_gate::classify(ok, exit_code);
+    let (args, sandbox) = (args.as_main_args(), std::ptr::null_mut());
+    let ok = !held && initialize(Some(args), Some(&settings), Some(&mut app), sandbox) == 1;
+    // After a refusal only `CefGetExitCode` is allowed (`cef_app.h:68-76`).
+    let exit_code = match (held, ok) {
+        (true, _) => super::profile_gate::PROFILE_IN_USE,
+        (_, true) => 0,
+        _ => get_exit_code(),
+    };
+    let outcome = super::profile_gate::classify(ok.into(), exit_code);
     super::diag_sink::emit_line(format!(
-        "[cef] initialize={ok} exit_code={exit_code} outcome={outcome:?} \
+        "[cef] initialize={} exit_code={exit_code} outcome={outcome:?} \
          profile_wait_ms={profile_wait} helper_ms={t_sub} cef_initialize_ms={} total_ms={}",
+        i32::from(ok),
         t_cef.elapsed().as_millis(),
         t_init.elapsed().as_millis()
     ));

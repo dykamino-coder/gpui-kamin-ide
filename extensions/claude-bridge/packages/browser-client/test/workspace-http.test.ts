@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HttpRequest } from '@kamin/bridge-client/http'
-import { workspaceHttp } from '../src/workspace-http'
+import { BridgeServerSilent, workspaceHttp } from '../src/workspace-http'
 
 function host(answers: Record<string, { status: number; body?: unknown }>) {
   const sent: { url: string; init: HttpRequest }[] = []
@@ -41,6 +41,9 @@ test('a refused or throttled sign-in and a missing preview are answers the page 
   const throttled = host({ '/gateway/auth/login': { status: 429 } })
   assert.equal(await throttled.http.login('again'), 'throttled')
   await assert.rejects(refused.http.previewState(), /Preview is not configured/)
-  await assert.rejects(host({ '/gateway/auth/session': { status: 503 } }).http.signedIn(), /Session unavailable/)
+  const silent = host({ '/gateway/auth/session': { status: 503 }, '/gateway/auth/login': { status: 503 } })
+  assert.equal(await silent.http.login('right'), 'unavailable')
+  await assert.rejects(silent.http.signedIn(), BridgeServerSilent)
+  await assert.rejects(host({ '/gateway/auth/session': { status: 400 } }).http.signedIn(), /Session unavailable/)
   await assert.rejects(host({ '/gateway/auth/logout': { status: 403 } }).http.logout(), /Sign-out failed/)
 })

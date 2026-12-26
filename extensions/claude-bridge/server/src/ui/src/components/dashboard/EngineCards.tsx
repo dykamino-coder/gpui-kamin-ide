@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/compat'
 import type { DashboardEngine } from '@kamin/bridge-contracts/dashboard-engines'
 import { dashboardEngines, engineAccountsEventAt, refreshEngineSnapshots } from '../../signals/engines'
+import { pollWhileShown } from '../../services/shown-poll'
 import { EngineCard, type SetEnabled } from './EngineCard'
 import { StatusCard } from './StatusCard'
 import styles from './EngineCards.module.css'
@@ -23,9 +24,9 @@ export function EngineCards() {
   useEffect(() => {
     mounted.current = true
     void refresh()
-    const timer = setInterval(() => void refresh(), 60_000)
+    const stop = pollWhileShown(() => refresh(), 60_000)
     return () => {
-      clearInterval(timer)
+      stop()
       mounted.current = false
     }
   }, [])

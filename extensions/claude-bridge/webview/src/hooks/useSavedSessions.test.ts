@@ -7,7 +7,7 @@ afterEach(() => {
   toasts.value = []
 })
 
-const bridgeWith = (result: unknown) => ({
+const bridgeWith = (result: { ok: boolean; error?: string } | undefined) => ({
   deleteSessionData: vi.fn(async () => result),
   removeSavedSession: vi.fn(async () => {}),
   serverFetch: vi.fn(async () => ({ ok: true, status: 200, data: null })),

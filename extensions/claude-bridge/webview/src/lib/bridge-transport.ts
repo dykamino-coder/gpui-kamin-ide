@@ -18,8 +18,13 @@ const port: HostPort = {
     return vscodeApi.onDisconnect?.bind(vscodeApi)
   },
 }
-const transport = createBridgeTransport(port, typeof window === 'undefined' ? undefined : window, (channel, reason) =>
-  showToast({ type: 'error', title: `Bridge: ${channel}`, message: reason, duration: 0 }),
+// The person reads the reason, once: here, or where the caller shows it
+// (own-errors.ts). The request's name is for the console and the host's log.
+function reportFailure(channel: string, reason: string, shown: boolean): void {
+  console.error(`[bridge] ${channel}: ${reason}`)
+  if (!shown) showToast({ type: 'error', title: reason, duration: 0 })
+}
+const transport = createBridgeTransport(port, typeof window === 'undefined' ? undefined : window, reportFailure,
   true, // paint consecutive history frames together
 )
 
@@ -30,5 +35,6 @@ if (typeof window !== 'undefined') {
     transport.undelivered(msg)
 }
 export const inv = transport.inv
+export const invShown = transport.invShown
 export const snd = transport.snd
 export const sub = transport.sub

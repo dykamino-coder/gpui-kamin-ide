@@ -10,11 +10,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('@preact/signals', () => ({ useComputed: (fn: () => unknown) => ({ value: fn() }) }))
 vi.mock('../../signals/tabs', () => ({ activeTabId: { value: 'tab' } }))
 vi.mock('../../signals/jsonl', () => ({
-  jsonlEntriesByTab: {
-    get value() {
-      return fixture.entries
-    },
-  },
+  getJsonlEntries: (tabId: string) => fixture.entries.get(tabId) ?? [],
   getJsonlStructureVersion: () => fixture.version,
 }))
 vi.mock('../../signals/ui', () => ({

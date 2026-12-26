@@ -46,13 +46,13 @@ it('renders only server-advertised actions, including an empty or absent list', 
   act(() => render(<SubmissionBadge entry={{ submissionId: 'legacy' } as JsonlEntryData} />, root))
   expect(root.querySelectorAll('button')).toHaveLength(0)
 })
-it('says a message went into the running turn, also once it is read; a queued one says Queued', () => {
+it('says when a message given to the running turn is read, and that it went there; a queued one says Queued', () => {
   activeTabId.value = 'tab'
   receiveSubmission('tab', { id: 'cut', text: 'clarify', state: 'queued', actions: ['cancel', 'push'] })
   act(() => render(<SubmissionBadge entry={{ submissionId: 'cut' } as JsonlEntryData} />, root))
   expect(root.querySelector('[role="status"]')!.textContent).toContain('Queued')
   act(() => receiveSubmission('tab', { id: 'cut', state: 'sending', cutIn: true, actions: [] }))
-  expect(root.querySelector('[role="status"]')!.textContent).toContain('Sent into the running turn')
+  expect(root.querySelector('[role="status"]')!.textContent).toContain('The agent reads it after the current step')
   act(() => receiveSubmission('tab', { id: 'cut', state: 'read', committed: true, actions: [] }))
   expect(root.querySelector('[role="status"]')!.textContent).toContain('Sent into the running turn')
   expect(root.querySelectorAll('button')).toHaveLength(0)

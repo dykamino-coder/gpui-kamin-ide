@@ -12,7 +12,7 @@ import { AssistantEntry } from './AssistantEntry'
 import { UserEntry } from './UserEntry'
 import { ToolResultBlock } from './ToolResultBlock'
 import { renderContentBlocks } from './ContentBlocks'
-import { assistantHasVisibleContent } from './entry-draws'
+import { assistantHasVisibleContent } from '@kamin/bridge-client/chat-view'
 
 const root = document.createElement('div')
 afterEach(() => {

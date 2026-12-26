@@ -8,7 +8,7 @@ import { Card } from '../shared'
 import { ActivityHeatmap } from './ActivityHeatmap'
 import { BuildProgress } from './BuildProgress'
 import { asEngine, EngineBadge, engineFilter, engineLabel } from './engine'
-import { fmtHour, fmtNum, shortModel } from './stats-format'
+import { compactNumber, hourLabel, shortModel } from '@kamin/bridge-contracts/number-format'
 
 interface StatsCardProps {
   data: CardData | null
@@ -62,15 +62,15 @@ export const StatsCard = memo(function StatsCard({ data, range, onRange, loading
         {data && (
           <div style={{ opacity: loading ? 0.6 : 1 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, marginBottom: 8 }}>
-              <Metric label="Sessions" value={fmtNum(data.sessions)} />
-              <Metric label="User msg" value={fmtNum(data.userMessages)} />
-              <Metric label="Assistant msg" value={fmtNum(data.assistantMessages)} />
-              <Metric label="Session tokens" value={fmtNum(data.totalTokens)} />
+              <Metric label="Sessions" value={compactNumber(data.sessions)} />
+              <Metric label="User msg" value={compactNumber(data.userMessages)} />
+              <Metric label="Assistant msg" value={compactNumber(data.assistantMessages)} />
+              <Metric label="Session tokens" value={compactNumber(data.totalTokens)} />
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, marginBottom: 14 }}>
               <Metric label="Active days" value={String(data.activeDays)} />
               <Metric label="Longest streak" value={`${data.longestStreak}d`} />
-              <Metric label="Peak hour" value={fmtHour(data.peakHour)} />
+              <Metric label="Peak hour" value={hourLabel(data.peakHour)} />
               <Metric label="Favorite model" value={shortModel(data.favoriteModel)} />
             </div>
             {engine === 'all' && <EngineSplit engines={data.engines} />}
@@ -119,7 +119,7 @@ function ModelShares({ models }: { models: CardData['models'] }) {
               <EngineBadge engine={asEngine(m.engine)} />
             </span>
             <span style={{ color: 'var(--text-muted)' }}>
-              {fmtNum(m.in)} in · {fmtNum(m.out)} out
+              {compactNumber(m.in)} in · {compactNumber(m.out)} out
             </span>
             <span style={{ color: 'var(--text-primary)', fontWeight: 700, minWidth: 50, textAlign: 'right' }}>
               {m.pct.toFixed(1)}%
@@ -146,8 +146,9 @@ function EngineSplit({ engines }: { engines: CardData['engines'] }) {
         >
           <EngineBadge engine={engine} />
           <span style={{ color: 'var(--text-muted)' }}>
-            {fmtNum(v.sessions)} sessions · {fmtNum(v.userMessages)} user · {fmtNum(v.assistantMessages)} assistant ·{' '}
-            {fmtNum(v.inTokens)} in · {fmtNum(v.outTokens)} out
+            {compactNumber(v.sessions)} sessions · {compactNumber(v.userMessages)} user ·{' '}
+            {compactNumber(v.assistantMessages)} assistant · {compactNumber(v.inTokens)} in ·{' '}
+            {compactNumber(v.outTokens)} out
           </span>
         </div>
       ))}

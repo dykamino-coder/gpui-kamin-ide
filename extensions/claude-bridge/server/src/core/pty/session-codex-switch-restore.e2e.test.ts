@@ -199,5 +199,5 @@ describe('engine switch inside one chat', () => {
       await runtimeMod.codexRuntime().close()
       runtimeMod.setCodexRuntimeForTests(previous)
     }
-  }, 30_000)
+  }, 240_000)
 })

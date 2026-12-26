@@ -12,9 +12,6 @@ const bootNonce = Date.now().toString(36)
 export function rollupRevision(): string {
   return `${bootNonce}.${rollupState.revision}`
 }
-export function touchRollupRevision(): void {
-  rollupState.revision++
-}
 export function rollupReady(): boolean {
   return rollupState.built
 }

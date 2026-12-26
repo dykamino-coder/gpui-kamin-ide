@@ -18,7 +18,7 @@ const bridge = vi.hoisted(() => ({
 vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 
 import { ModelDropdown } from './ModelDropdown'
-import { pickedEffortByTab } from './effort-state'
+import { pickedEffortByTab } from '../../signals/ui'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { currentEffort, currentModel } from '../../signals/ui'
 import { engineCatalogs, engines, receiveEngineModels } from '../../signals/agent'

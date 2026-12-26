@@ -11,7 +11,8 @@ import { SessionCliControl } from './session-cli-control'
 const journal = vi.hoisted(() => vi.fn())
 vi.mock('../logging/lifecycle', async (original) => ({
   ...(await original<typeof import('../logging/lifecycle')>()),
-  lifecycleLog: journal,
+  // The connection's own events: what else the chat journals is not asked here.
+  lifecycleLog: (event: string, fields: object) => event.startsWith('cli_mod_') && journal(event, fields),
 }))
 const versionProbe = vi.hoisted(() => vi.fn())
 vi.mock('node:child_process', async (original) => ({

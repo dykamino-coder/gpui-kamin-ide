@@ -81,7 +81,7 @@ export function createSpecification(app: Hono) {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Bridge API',
+      title: 'KBridge API',
       version: VERSION,
       description:
         'Dashboard and Bridge service API. Basic uses the configured dashboard username/password; adminBearer uses the session issued by /api/dashboard/auth/login. apiBearer is a scoped user token. Interactive PTYs use the WebSocket protocols described in x-websockets. Existing token visibility is preserved: dashboard token list/rename return full values for administrator session Bearer and masked values otherwise.',

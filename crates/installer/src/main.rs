@@ -23,6 +23,7 @@
 
 mod payload;
 mod procs;
+mod retired;
 mod shortcuts;
 mod steps;
 mod ui;

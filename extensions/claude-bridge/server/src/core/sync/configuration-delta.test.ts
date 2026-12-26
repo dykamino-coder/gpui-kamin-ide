@@ -7,13 +7,6 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { configurationTransaction } from './configuration-transaction'
 
-const validate = vi.fn((_token: string, project: string, _roots: unknown) => {
-  if (project === '/rejected') throw new Error('rejected project')
-})
-vi.mock('../pty/engine-drivers', () => ({
-  engineDrivers: () => [{ id: 'antigravity', userConfiguration: { validate } }],
-}))
-vi.mock('../engine/engine-enablement', () => ({ engineEnabled: () => true }))
 vi.mock('../logging', () => ({ warnLog: vi.fn(), debugLog: vi.fn() }))
 
 let root: string
@@ -23,7 +16,6 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.restoreAllMocks()
-  validate.mockClear()
   vi.unstubAllEnvs()
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -37,15 +29,14 @@ async function upload(files: Record<string, string>, project?: string) {
   try {
     if (!transaction.unchanged)
       for (const [name, value] of Object.entries(files)) fs.writeFileSync(path.join(transaction.directory, name), value)
-    const changed = await transaction.commit()
+    const changed = await transaction.commit(['/a'])
     return {
       changed,
       unchanged: transaction.unchanged,
-      errors: transaction.configurationErrors,
       revision: transaction.revision,
     }
   } finally {
-    transaction.dispose()
+    await transaction.dispose()
   }
 }
 
@@ -57,9 +48,8 @@ function count() {
 }
 
 describe('repeated settings synchronisation', () => {
-  it('neither copies nor reads the tree for an identical upload, and reports the standing verdicts', async () => {
-    for (const project of ['/a', '/rejected'])
-      await upload({ 'settings.json': project, '_projectPath.txt': project }, project)
+  it('neither copies nor reads the tree for an identical upload', async () => {
+    await upload({ 'settings.json': '/a', '_projectPath.txt': '/a' }, '/a')
     const files = { 'CLAUDE.md': 'one', 'settings.json': '{}' }
     const first = await upload(files)
     expect(first.changed).toBe(true)
@@ -67,7 +57,6 @@ describe('repeated settings synchronisation', () => {
     const again = await upload(files)
     expect(again.unchanged).toBe(true)
     expect(again.changed).toBe(false)
-    expect(again.errors).toEqual(first.errors)
     expect(spent()).toEqual({ reads: 0, copies: 0 })
     // The project uploads are just as cheap when repeated.
     const project = await upload({ 'settings.json': '/a', '_projectPath.txt': '/a' }, '/a')

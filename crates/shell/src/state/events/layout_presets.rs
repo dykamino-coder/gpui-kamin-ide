@@ -8,14 +8,12 @@ use crate::events::CzEvent;
 use crate::events::EdEvent;
 use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::{request_extensions, request_extensions_blocking};
-use gpui::Context;
 
 use crate::root::RootView;
 
 impl RootView {
     /// Раскладка: пресеты (сохранение, применение, экспорт и импорт).
-    pub(crate) fn apply_layout_presets(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
-        let _ = cx;
+    pub(crate) fn apply_layout_presets(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::Cz(CzEvent::ToggleCustomize) => {
                 if self.cz.legacy_bridge.is_none() {
@@ -77,15 +75,14 @@ impl RootView {
                     Some(sev)
                 };
             }
-            ShellEvent::Cz(CzEvent::PrefsLoaded(toasts, conpty, skip_delete_confirm)) => {
-                self.cz.app_prefs = Some((toasts, conpty, skip_delete_confirm));
+            ShellEvent::Cz(CzEvent::PrefsLoaded(toasts, skip_delete_confirm)) => {
+                self.cz.app_prefs = Some((toasts, skip_delete_confirm));
             }
             ShellEvent::Cz(CzEvent::SetPref(key, value)) => {
                 // Оптимистично + RPC в фоне
-                if let Some((toasts, conpty, skip_delete_confirm)) = self.cz.app_prefs.as_mut() {
+                if let Some((toasts, skip_delete_confirm)) = self.cz.app_prefs.as_mut() {
                     match key {
                         "backgroundToasts" => *toasts = value,
-                        "useConptyDll" => *conpty = value,
                         "skipDeleteConfirm" => *skip_delete_confirm = value,
                         _ => {}
                     }

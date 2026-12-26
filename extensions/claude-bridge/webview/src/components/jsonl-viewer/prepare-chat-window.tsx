@@ -1,9 +1,8 @@
 import type { JSX } from 'preact'
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import { type ToolResultMap, isApiErrorEntry } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { liveContent } from './live-turn'
 import { isSettledProse, PreparedJsonlRow, prepareJsonlRow } from './JsonlEntry'
-import { isApiErrorEntry } from './prepare-jsonl-entries'
 import { selectDrawableWindow } from './render-window'
 import { RunKeys } from './run-keys'
 

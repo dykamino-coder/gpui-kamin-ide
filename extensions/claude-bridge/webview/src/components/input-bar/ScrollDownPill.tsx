@@ -24,7 +24,7 @@ export function ScrollDownPill(): JSX.Element | null {
   if (!chatBehind && !termBehind) return null
 
   function scrollAll(): void {
-    if (chatBehind) (window as any).__scrollChatToBottom?.()
+    if (chatBehind) window.__scrollChatToBottom?.()
     if (termBehind) {
       const entry = terminalRegistry.get(activeTabId.value || '')
       entry?.terminal.scrollToBottom()

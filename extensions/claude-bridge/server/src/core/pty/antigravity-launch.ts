@@ -10,7 +10,7 @@ import { AntigravityConversation } from './antigravity-conversation'
 import { loadAntigravityDefaultModel } from './antigravity-default-model'
 import { loadBridgeTools } from './antigravity-first-message'
 import { agyProcessStarted } from './antigravity-forget'
-import { withGatewayViewport } from './antigravity-gateway-viewport'
+import { withViewport } from './pty-viewport'
 import { prepareAntigravityHome } from './antigravity-home'
 import { AntigravityHookEvents } from './antigravity-hook-events'
 import { LateSteer } from './antigravity-late-steer'
@@ -46,7 +46,7 @@ export async function launchAntigravity(launch: EngineLaunch): Promise<PtySessio
   await startupStep(signal, 'Waiting for Antigravity', () => waitForDevCliStartup(devCli(), signal))
   const chat = new AntigravityChat(launch, prepareAntigravityHome().appDir)
   const mcpEndpoint = await startupStep(signal, 'Preparing MCP', () => mcpIdentity(launch.tokenId, settingsDir))
-  // Обычный сессионный токен Bridge (как у Claude): общий маршрут хуков и MCP.
+  // The usual session token of Bridge (as for Claude): the same route for hooks and MCP.
   const mcpToken = randomUUID()
   const parts = createParts(chat)
   try {
@@ -194,7 +194,7 @@ function connectTerminal(chat: AntigravityChat, session: PtySession, parts: Part
 function connectOutput(chat: AntigravityChat, session: PtySession, parts: Parts): void {
   const { guard, footer, screenText, commands } = parts
   const { pty } = session
-  // Слушатель стоит ДО пересылки вывода: ссылка входа не успевает уйти в чат.
+  // It listens BEFORE the output is passed on: a sign-in link never gets into the chat.
   const signInLinks = watchSignInLinks({
     hold: (on) => session.outputDebounce?.hold(on),
     refuse: (trigger) => guard.refuse(trigger),
@@ -208,7 +208,8 @@ function connectOutput(chat: AntigravityChat, session: PtySession, parts: Parts)
     signInLinks(data)
   })
   prepareAtFirstPrompt(session, (control) =>
-    withGatewayViewport(pty, () => loadBridgeTools(chat, guard, screenText, prompt, control)),
+    // At 111×8 agy hides even the loaded gateway row of /mcp.
+    withViewport(pty, { cols: 120, rows: 40 }, () => loadBridgeTools(chat, guard, screenText, prompt, control)),
   )
   attachOutputDebounce(session)
   wireInteractiveLifecycle(chat.launch, session)

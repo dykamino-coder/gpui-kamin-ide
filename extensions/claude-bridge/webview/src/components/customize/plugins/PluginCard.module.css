@@ -10,6 +10,11 @@
   gap: 8px;
 }
 
+.off {
+  background: transparent;
+  border-style: dashed;
+}
+
 .card:hover {
   border-color: var(--bg-overlay);
 }

@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { engineEnabled, EngineDisabledError } from '../engine/engine-enablement'
 import type { SessionConfig } from '../types/pty'
+import { engineDriver } from './engine-drivers'
 import { sendToClient } from './session-io'
 import { placeConversation, sessionPlacement } from './session-placement'
 import { sendAgentPreferences } from './session-ws-agent'
@@ -26,11 +27,17 @@ export async function openAsleep(
   const { manifest, current } = placed
   const placement = sessionPlacement(sessionId, placed)
   const aliases = [requestedId, placed.resumeId, manifest?.id].filter((id) => id !== undefined)
+  const nativeId = manifest ? current?.nativeId : placed.resumeId
+  // No engine runs to report them, so the chat says what its next start goes on with.
+  const own = nativeId
+    ? engineDriver(placed.engine).resumeSettings?.(current?.settingsDir ?? placed.settingsDir, nativeId)
+    : undefined
+  const settings = { model: config.model ?? own?.model, effort: config.effort ?? own?.effort }
   const opening = configPendingOpening({
     ws: ctx.ws,
     requestedId,
     config,
-    asleep: true,
+    asleep: settings,
     configReady: msg.configPending === true ? () => ctx.configMailbox.next() : undefined,
   })
   ctx.authenticatedUser = resolved.userName
@@ -40,11 +47,11 @@ export async function openAsleep(
     {
       id: sessionId,
       tokenId: resolved.tokenId,
-      cliConversationId: manifest ? (current?.nativeId ?? null) : (placed.resumeId ?? null),
+      cliConversationId: nativeId ?? null,
       settingsDir: placed.settingsDir,
       engine: placed.engine,
-      effort: config.effort ?? null,
-      model: config.model ?? null,
+      effort: settings.effort ?? null,
+      model: settings.model ?? null,
       streamProtocol: config.protocolVersion,
       host: config.host,
       bearerHash: config.bearerHash,

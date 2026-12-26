@@ -1,6 +1,7 @@
 import type { JSX } from 'preact'
 import { memo } from 'preact/compat'
-import { activeTodos, type TodoItem } from '../../signals/todos'
+import type { TodoItem } from '@kamin/bridge-client/transcript'
+import { activeTodos } from '../../signals/todos'
 import { EmptyState } from '../ui/EmptyState'
 import { STATUS_STYLES } from './status-styles'
 

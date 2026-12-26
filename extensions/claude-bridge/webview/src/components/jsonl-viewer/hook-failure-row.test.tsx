@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { SystemEntry } from './SystemEntry'
-import { foldTurnSteps, isTurnSteps } from './turn-steps'
+import { foldTurnSteps, isTurnSteps } from '@kamin/bridge-client/chat-view'
 
 // Live on 6.3.274: the notice that names a broken hook lay inside "13 system
 // events" of the folded steps, so the stopped tool just looked broken.

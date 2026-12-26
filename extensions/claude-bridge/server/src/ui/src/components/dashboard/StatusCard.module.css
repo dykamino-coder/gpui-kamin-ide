@@ -22,7 +22,7 @@
 }
 .actionBtn {
   background: none;
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--control-border);
   border-radius: 4px;
   color: var(--text-muted);
   cursor: pointer;

@@ -68,7 +68,7 @@ let claudeMonitor: import('../engine/engine-auth').ClaudeAuthMonitor
 
 function newRuntime(
   extraEnv: Record<string, string> = {},
-  restartPolicy?: import('../codex/codex-host').RestartPolicy,
+  restartPolicy?: import('../codex/codex-restart-history').RestartPolicy,
 ) {
   return new runtimeMod.CodexRuntime({
     restartPolicy,

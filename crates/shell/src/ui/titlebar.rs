@@ -6,7 +6,7 @@
 //! Кнопка контролов: 36×36 КРУГ; quick-action: 28×28 radius 8.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Window, div, px};
+use gpui::{AnyElement, Window, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -40,7 +40,6 @@ pub fn titlebar(
     // висел всегда — здесь это `None`
     tabs: Option<AnyElement>,
     window: &Window,
-    _cx: &App,
 ) -> impl IntoElement {
     // Колбэки — `Box<dyn Fn()>`, они не клонируются: забираем их из
     // состояния и отдаём тем частям, которым они нужны.
@@ -56,23 +55,18 @@ pub fn titlebar(
         // ⚠ window_control_area(Drag) здесь НЕЛЬЗЯ: gpui-Windows СЪЕДАЕТ
         // mouse-UP в Drag-зоне (down/move проходят) → клики и drag-reorder
         // чипов никогда не завершаются. Доказано probe-кликами 2026-07-25.
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            |e: &gpui::MouseDownEvent, window, _| {
-                if e.click_count >= 2 {
-                    // Двойной клик по титлбару — тот же тоггл, что у кнопки:
-                    // `zoom_window()` только разворачивает
-                    let _ = window;
-                    crate::overlay::toggle_main_maximize();
-                } else {
-                    // Драг НЕ с down (клик по хедеру в maximized не должен
-                    // restore-ить окно) — армируем, драг стартует по move
-                    // с порогом (см. on_mouse_move ниже)
-                    DRAG_ARM
-                        .with(|a| a.set(Some((f32::from(e.position.x), f32::from(e.position.y)))));
-                }
-            },
-        )
+        .on_mouse_down(gpui::MouseButton::Left, |e: &gpui::MouseDownEvent, _, _| {
+            if e.click_count >= 2 {
+                // Двойной клик по титлбару — тот же тоггл, что у кнопки:
+                // `zoom_window()` только разворачивает
+                crate::overlay::toggle_main_maximize();
+            } else {
+                // Драг НЕ с down (клик по хедеру в maximized не должен
+                // restore-ить окно) — армируем, драг стартует по move
+                // с порогом (см. on_mouse_move ниже)
+                DRAG_ARM.with(|a| a.set(Some((f32::from(e.position.x), f32::from(e.position.y)))));
+            }
+        })
         .on_mouse_up(gpui::MouseButton::Left, |_, _, _| {
             DRAG_ARM.with(|a| a.set(None));
         })
@@ -99,16 +93,11 @@ pub fn titlebar(
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_muted))
         .child(probe_area("titlebar"))
-        .child(crate::ui::titlebar_content::left_cluster(
-            p, &state, window, toggle,
-        ))
-        .child(crate::ui::titlebar_content::tabs_slot(
-            p, &state, window, tabs,
-        ))
+        .child(crate::ui::titlebar_content::left_cluster(p, &state, toggle))
+        .child(crate::ui::titlebar_content::tabs_slot(p, &state, tabs))
         .children(crate::ui::titlebar_right::search_and_actions(
             p,
             &state,
-            window,
             open_palette,
         ))
         .child(crate::ui::titlebar_right::window_controls(

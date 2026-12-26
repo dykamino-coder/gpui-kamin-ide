@@ -61,7 +61,6 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     writeClipboard: (text: string) => { opts.broadcast("kamin:clipboard:write", text); },
     workspaceHost: opts.workspaceHost,
     storage: opts.storage,
-    env: opts.env,
     languageFeatures,
     diagnostics,
     webviews,
@@ -108,14 +107,13 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
     return true
   })
 
-  // VS Code's built-in "Reveal in File Explorer/Finder". Extensions (incl. the
-  // Bridge's "Show in Explorer" on Skills/Agents) call it with a Uri; without it
-  // registered the executeCommand rejected → surfaced as an "Extension crashed"
-  // toast. Extract the path and hand it to the host's OS-reveal via the renderer.
-  registry.registerCommand("revealFileInOS", (arg: unknown) => {
+  // VS Code's built-in "Reveal in File Explorer": extensions call it with a Uri.
+  // The shell shows the path; a refusal reaches the caller as a rejection.
+  registry.registerCommand("revealFileInOS", async (arg: unknown) => {
     const u = arg as { fsPath?: string; path?: string } | string | undefined
     const p = typeof u === "string" ? u : (u?.fsPath ?? u?.path)
-    if (p) opts.broadcast("kamin:fs:reveal", p)
+    if (!p) throw new Error("revealFileInOS: a file URI is required")
+    await opts.revealPath(p)
   }, { title: "Reveal in File Explorer", category: "File" })
 
   // Restart the ext-host: this child exits cleanly → the parent supervisor
@@ -196,6 +194,7 @@ export async function startExtHost(opts: StartOptions): Promise<ExtHost> {
       else console.info(`  ⏳ ${d.id}@${d.version} (deferred)`)
     }
     opts.broadcast("kamin:extensions:changed", { activated: true })
+    opts.onStarted?.()
   })()
 
   const langOf = (uri: string): string => opts.workspaceHost.documents.get(uri)?.languageId ?? "plaintext"

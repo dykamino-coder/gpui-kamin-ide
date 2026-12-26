@@ -30,6 +30,7 @@ import { Tooltip } from '../components/overlays/Tooltip'
 import { ConfirmModalHost } from '../components/overlays/ConfirmModalHost'
 import { DropOverlay } from '../components/overlays/DropOverlay'
 import { NoTokenGateModal } from '../components/overlays/NoTokenGateModal'
+import { SourceOfferModal } from '../components/customize/sources/SourceOfferModal'
 import { PluginHookApprovalModal } from '../components/customize/hooks/PluginHookApprovalModal'
 // The host's dock can have a different surface; the shared chat owns its panel.
 const COLUMN = 'display:flex;flex-direction:column;flex:1;min-width:0;height:100%;overflow:hidden;background:var(--bg-primary)'
@@ -67,9 +68,9 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
   // sent every transcript to the chat twice at each start).
   useInit(bridge, 'chat')
 
-  // Корень подписан ТОЛЬКО на activeTabId/initializing: per-frame сигналы
-  // (thinking-превью, OSC-активность, цвета) ушли в <ActivityStrip/> —
-  // раньше корень ререндерил всё дерево каждый кадр стрима (аудит #70 D1).
+  // The root subscribes ONLY to activeTabId/initializing. The signals of every
+  // frame (thinking preview, console activity, colours) are in <ActivityStrip/>:
+  // here they would render the whole tree in each frame of the stream.
   const tabId = activeTabId.value
 
   const overlays = (
@@ -79,6 +80,7 @@ export function ChatRoot({ aboveInput }: { aboveInput?: ComponentChildren } = {}
       <ConfirmModalHost />
       <NoTokenGateModal />
       <PluginHookApprovalModal />
+      <SourceOfferModal />
     </>
   )
 

@@ -1,6 +1,6 @@
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { parseRule, relayCondition } from './hook-condition'
-import { dispatchHook } from './dispatcher'
+import { callHook } from './background-hooks'
 import { listSession, registeredBy } from './registry'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts } from './tool-names'
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
@@ -128,7 +128,7 @@ export function permissionCheck(
       if (runningOnce.has(hook)) return 'A one-time permission hook is already running. Retry this tool.'
       if (hook.handler.once) runningOnce.add(hook)
       try {
-        const result = await dispatchHook(
+        const result = await callHook(
           session.id,
           hook.id,
           {

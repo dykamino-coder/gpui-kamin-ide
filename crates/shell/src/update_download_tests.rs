@@ -4,12 +4,6 @@ use super::*;
 use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 
-const QUICK: Limits = Limits {
-    stall: Duration::from_millis(300),
-    attempts: 3,
-    pause: Duration::ZERO,
-};
-
 /// What the server does with one connection.
 enum Answer {
     /// The rest of the file, `ranges` honoured or not.
@@ -25,6 +19,8 @@ enum Answer {
 
 struct Case {
     url: String,
+    /// Short only for a server that falls silent: a busy machine is no silence.
+    stall: Duration,
     dir: PathBuf,
     /// Requested offsets and the sockets still held open.
     served: std::thread::JoinHandle<(Vec<u64>, Vec<std::net::TcpStream>)>,
@@ -34,6 +30,8 @@ struct Case {
 fn server(file: Vec<u8>, answers: Vec<Answer>) -> Case {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/a/KaminIDE_9.exe", listener.local_addr().unwrap());
+    let silent = answers.iter().any(|a| matches!(a, Answer::Hang(_)));
+    let stall = Duration::from_secs(if silent { 1 } else { 30 });
     let served = std::thread::spawn(move || {
         let mut held = Vec::new();
         let mut asked = Vec::new();
@@ -86,7 +84,12 @@ fn server(file: Vec<u8>, answers: Vec<Answer>) -> Case {
     });
     let dir = crate::test_temp::dir(&format!("update-{}", url.replace([':', '/'], "-")));
     std::fs::create_dir_all(&dir).unwrap();
-    Case { url, dir, served }
+    Case {
+        url,
+        stall,
+        dir,
+        served,
+    }
 }
 
 fn installer() -> Vec<u8> {
@@ -111,7 +114,12 @@ fn run(case: &Case, sha256: Option<String>) -> Result<PathBuf, String> {
         sha256,
         size: None,
     };
-    download(&info, &case.dir, &QUICK, |_, _| {})
+    let limits = Limits {
+        stall: case.stall,
+        attempts: 3,
+        pause: Duration::ZERO,
+    };
+    download(&info, &case.dir, &limits, |_, _| {})
 }
 
 fn leftovers(case: &Case) -> usize {

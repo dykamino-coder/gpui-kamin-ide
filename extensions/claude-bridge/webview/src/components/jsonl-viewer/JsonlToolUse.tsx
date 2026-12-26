@@ -1,8 +1,8 @@
-import { resultChars, type ToolResult } from '../../lib/tool-result-cache'
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
+import { resultChars, type ToolResult } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import { useStepExpansion } from './step-expansion'
 import { JsonlToolIcon } from './JsonlToolIcon'
-import { formatTokens } from './utils'
 import { EditToolRender } from './tool-renderers/EditToolRender'
 import { WriteToolRender } from './tool-renderers/WriteToolRender'
 import { TodoWriteRender } from './tool-renderers/TodoWriteRender'
@@ -90,14 +90,14 @@ function renderToolBody(toolName: string, input: any): JSX.Element {
         ? <div class="result-body" style="white-space:pre-wrap">{content}</div>
         : <GenericToolInput input={input} />
     }
-    // Исторический реплей вопроса (живой рисует ElicitationWidget).
+    // A question from the history (ElicitationWidget draws a live one).
     case 'AskUserQuestion':
       return <AskUserQuestionRender input={input} />
     case 'Agent':
       return <AgentToolRender input={input} />
     default:
-      // Ключ-значение вместо сырого JSON — «неизвестных» блоков в чате
-      // остаться не должно (аудит транскрипта 968683a8).
+      // Keys and values instead of raw JSON: the chat should show no
+      // "unknown" blocks.
       return <GenericToolInput input={input} />
   }
 }
@@ -191,7 +191,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
       <div class={isSpecialized ? 'tool-body tool-body-rich' : 'tool-body'} style={isSpecialized ? 'white-space:normal;padding:0 10px 6px' : undefined}>
         {renderToolBody(shortName, input)}
       </div>
-      {result && (
+      {result && !result.answeredLater && (
         <div class={`tool-result-inline ${resultExpanded ? 'expanded' : ''}`}>
           <div
             class="result-header"
@@ -202,7 +202,7 @@ export function JsonlToolUse({ toolName, toolUseId, input, result }: JsonlToolUs
             </span>
             {' '}Result{' '}
             <span style={`color:${result.isError ? 'var(--accent-red)' : 'var(--text-disabled)'};font-size:var(--fs-xs)`}>
-              {formatTokens(result.fullLen ?? resultChars(result.content))} chars
+              {compactNumber(result.fullLen ?? resultChars(result.content))} chars
             </span>
           </div>
           {resultExpanded && renderResultBody(shortName, result)}

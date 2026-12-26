@@ -8,6 +8,7 @@ import type { McpServerManager } from './main/mcp/manager'
 import { pluginLspManager, setPluginLspProjectResolver } from './main/plugin-lsp'
 import { startMonitorsForTab, stopMonitorsForTab } from './main/plugin-monitors'
 import { setMonitorsWindow } from './main/plugins/monitors/page'
+import { removeUnusedCopies } from './main/plugins/unused-copies'
 import { resetSyncTimers, syncUserData } from './main/sync/sync-client'
 import type { TabManager } from './main/tab-manager'
 import type { Tab } from './main/tabs/tab'
@@ -31,6 +32,7 @@ export class PluginRuntime {
     private readonly connectors: McpServerManager,
   ) {
     setMonitorsWindow(window)
+    void removeUnusedCopies().catch(error => console.warn('[plugins] Unused copies were not removed', String(error)))
     setPluginLspProjectResolver((tabId, file) => this.projectOf(tabId, file))
   }
 
@@ -48,12 +50,16 @@ export class PluginRuntime {
 
   /** A plugin was installed, changed or removed. */
   readonly reload = async (): Promise<void> => {
+    if (this.disposed) return
     const { serverUrl, token } = this.config.get() ?? {}
+    resetSyncTimers()
+    if (serverUrl && token) await syncUserData(serverUrl, token)
+    await this.restart()
+  }
+
+  /** Starts anew what runs from plugins here, without an upload. */
+  readonly restart = async (): Promise<void> => {
     const steps: Array<() => unknown> = [
-      () => {
-        resetSyncTimers()
-        return serverUrl && token ? syncUserData(serverUrl, token) : undefined
-      },
       () => this.connectors.initAll(),
       () => pluginLspManager.restart(),
     ]

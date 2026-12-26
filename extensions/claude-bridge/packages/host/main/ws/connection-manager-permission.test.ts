@@ -630,15 +630,15 @@ describe('one effective permission state across engines (review 1440)', () => {
   )
 
   it.each(['claude', 'codex', 'antigravity'] as const)(
-    '%s enforces ~/.claude/settings.json permissions.deny identically through ConnectionManager in bypassPermissions',
+    '%s enforces ~/.kbridge/settings.json permissions.deny identically through ConnectionManager in bypassPermissions',
     async (engine) => {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-home-deny-'))
       const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-cwd-deny-'))
       const homeSpy = vi.spyOn(os, 'homedir').mockReturnValue(home)
       try {
-        fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+        fs.mkdirSync(path.join(home, '.kbridge'), { recursive: true })
         fs.writeFileSync(
-          path.join(home, '.claude', 'settings.json'),
+          path.join(home, '.kbridge', 'settings.json'),
           JSON.stringify({ permissions: { deny: ['Read(secret.txt)', 'Edit(.env)', 'Bash(rm:*)'] } }),
           'utf8',
         )

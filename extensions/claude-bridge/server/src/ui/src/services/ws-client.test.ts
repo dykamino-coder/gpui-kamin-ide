@@ -6,8 +6,6 @@ import { WIRE, agreeWire } from '@kamin/bridge-contracts/wire-versions'
 // Server CI installs only server dependencies, not the dashboard.
 // This transport fixture needs mutable values, not Preact rendering.
 vi.mock('../signals/server', () => ({
-  serverHealth: { value: null },
-  healthCheckedAt: { value: null },
   serverStartedAt: { value: null },
   isConnected: { value: false },
   feedWireRefusal: { value: null },

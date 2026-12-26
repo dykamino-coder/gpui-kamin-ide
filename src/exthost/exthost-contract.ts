@@ -8,7 +8,7 @@ import type { RangeDto } from "./api/range-dto.js"
 import type { StatusBarItemState } from "./api/status-bar.js"
 import type { WebviewStore } from "./api/webview.js"
 import type { CloseMessagesHook, ShowMessageHook } from "./api-kaminide.js"
-import type { EnvHost, SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
+import type { SessionsHost, StorageHost, WorkspaceHost } from "./host-services.js"
 
 export interface StartOptions {
   builtinDir: string
@@ -20,6 +20,8 @@ export interface StartOptions {
    *  (during its activate()) into a respawn. Only OUR pre-activation failures
    *  should respawn; an extension that throws is contained, not fatal. */
   onHostReady?: () => void
+  /** The extensions that start with the host are active, or failed. */
+  onStarted?: () => void
   /** Promise-returning UX hooks. Host implements them by routing
    *  through IPC into the renderer's overlay system. We require them
    *  rather than synthesising fallbacks so a missing wiring fails
@@ -40,6 +42,8 @@ export interface StartOptions {
   /** `vscode.env.openExternal(uri)` — renderer opens the target in the OS default
    *  app (routes to the host shell-open); resolves the success flag. */
   openExternal: (target: string) => Promise<boolean>
+  /** The command `revealFileInOS`: shows the path in Explorer, rejects with the reason. */
+  revealPath: (path: string) => Promise<void>
   /** `vscode.env.clipboard.readText` — renderer reads the system clipboard. */
   readClipboard: () => Promise<string>
   /** `kaminide.window.readClipboardFiles` — paths of the files on the system clipboard. */
@@ -50,7 +54,6 @@ export interface StartOptions {
   /** Extension persistence backing globalState/workspaceState/secrets (B9). */
   storage: StorageHost
   /** environmentVariableCollection sink — applied to integrated-terminal spawns (#11). */
-  env: EnvHost
   /** Disk persistence of open webview panels (WebviewPanelSerializer restore). */
   webviewStore: WebviewStore
   /** Projects + Sessions store backing `require('kaminide')` (Phase 3). */

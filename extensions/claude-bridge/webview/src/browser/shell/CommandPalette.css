@@ -1,4 +1,4 @@
-/* Геометрия и токены crates/shell/src/ui/command_palette.rs и palette_row.rs. */
+/* Sizes and tokens of crates/shell/src/ui/command_palette.rs and palette_row.rs. */
 .workspace-palette-scrim {
   position: fixed;
   inset: 0;

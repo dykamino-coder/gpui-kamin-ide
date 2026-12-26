@@ -1,7 +1,7 @@
 {
   "bench/rollup-bench.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 4
+      "count": 3
     }
   },
   "src/cli-mod/hooks/protocol.d.ts": {
@@ -17,11 +17,6 @@
   "src/core/codex/codex-host.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
-    }
-  },
-  "src/core/codex/codex-host.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
     }
   },
   "src/core/codex/codex-session.test.ts": {
@@ -188,16 +183,6 @@
     }
   },
   "src/core/proxy/entry-synthesizer.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 5
-    }
-  },
-  "src/core/proxy/leaf-cert.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "src/core/proxy/streaming-settings.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
@@ -368,11 +353,6 @@
     }
   },
   "src/core/pty/jsonl-lines.test.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/core/pty/jsonl-projection.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
@@ -613,11 +593,6 @@
       "count": 1
     }
   },
-  "src/core/pty/session-ws-configuration-handlers.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/core/pty/session-ws-hibernation-end.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
@@ -634,11 +609,6 @@
   "src/core/pty/session-ws-hibernation.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 11
-    }
-  },
-  "src/core/pty/session-ws-input-handlers.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
     }
   },
   "src/core/pty/session-ws-opening.test.ts": {
@@ -804,24 +774,9 @@
       "count": 1
     }
   },
-  "src/core/sync/configuration-delta.test.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/core/sync/configuration-verdicts.test.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/sync/skills-reload-telemetry.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
-    }
-  },
-  "src/index.ts": {
-    "no-empty": {
-      "count": 1
     }
   },
   "test-support/session-client.ts": {

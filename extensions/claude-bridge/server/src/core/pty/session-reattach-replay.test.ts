@@ -26,11 +26,14 @@ it('re-offers open questions and then lists the questions and tool calls the ses
     id: 's1',
     engine: 'claude',
     ws: {},
-    pendingElicitations: new Map([['q1', { toolName: 't', message: 'm', requestedSchema: {} }]]),
+    pendingElicitations: new Map([
+      ['q1', { toolName: 't', message: 'zel: m', requestedSchema: {}, connector: { name: 'zel', message: 'm' } }],
+    ]),
   } as unknown as PtySession
   replayReattachedSession(session)
   // A held call is asked about: a relaunched app reports none and names its process (mcp-call-report.ts).
   expect(sent.map((frame) => frame.type)).toEqual(['elicitation:request', 'session:open-requests', 'commands:request'])
+  expect(sent[0]).toMatchObject({ message: 'zel: m', connector: { name: 'zel', message: 'm' } })
   expect(sent[1]).toEqual({ type: 'session:open-requests', elicitations: ['q1'], mcpCalls: ['mine'] })
 })
 

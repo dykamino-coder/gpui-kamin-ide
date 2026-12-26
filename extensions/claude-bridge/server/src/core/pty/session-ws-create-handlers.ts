@@ -1,5 +1,4 @@
 import { sendFrameNow } from './session-wire'
-import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
 import { resolveToken } from '../auth/tokens'
 import { codexRuntime } from '../codex/codex-runtime'
@@ -9,18 +8,15 @@ import { requestedEngine } from '../engine/engines'
 import { debugLog, errorLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import { EngineConfigurationError } from './engine-driver'
-import { normalizeHostDeclaration } from './host-declaration'
 import { isSafeModelId } from './live-switch'
 import { SessionAdmissionError } from './session-admission'
-import { codexBinding } from './codex-bindings'
 import { sendConfigurationError } from './session-error'
-import { INPUT_BUDGET } from './session-input-budget'
 import { createSession } from './session-manager'
 import { sendAgentPreferences } from './session-ws-agent'
 import type { SocketContext, SocketMessage } from './session-ws-context'
-import { publishAttachedState, thinkingDisplayChoice } from './session-ws-ready'
+import { publishAttachedState } from './session-ws-ready'
 import { attachLiveSession, claimPreviousSession } from './session-ws-live'
-import { SESSION_PROTOCOLS } from './session-ws-policy'
+import { bindStartedSession, clientLaunchConfig, startedSession } from './session-ws-start'
 import { startupStep } from './session-startup'
 export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage<'session:create'>): Promise<void> {
   // INC-2026-0070: a create carries no conversation id by definition —
@@ -77,25 +73,12 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
             resolved.userName,
             resolved.tokenId,
             {
+              ...clientLaunchConfig(msg, bearerHash),
               // Explicit per chat: clients send the user's main agent (agent:preferences).
               ...(engineChoice ? { engine: engineChoice.engine } : {}),
-              cwd: msg.cwd,
-              workspacePermission: workspacePermission(msg.workspacePermission),
-              cols: msg.cols,
-              rows: msg.rows,
               // Model and effort belong to the requested engine, even when both support the same level.
-              effort: sameEngine && typeof msg.effort === 'string' && msg.effort.length <= 32 ? msg.effort : undefined,
+              ...(sameEngine ? {} : { effort: undefined }),
               ...(model ? { model } : {}),
-              basePrompt: msg.basePrompt,
-              ...thinkingDisplayChoice(msg.thinkingDisplay),
-              transcriptMirrorDir: msg.transcriptMirrorDir,
-              host: normalizeHostDeclaration(msg.host),
-              bearerHash,
-              hookSyncFailed: msg.hookSyncFailed === true,
-              codexHookProtocol: msg.codexHookProtocol === 1 ? 1 : undefined,
-              protocolVersion: msg.protocolVersion ?? 0,
-              history: msg.history,
-              carryRegistrations: Array.isArray(msg.externalTools) ? { registeredTools: msg.externalTools } : undefined,
             },
             operation.signal,
           ),
@@ -107,26 +90,11 @@ export async function handleSessionCreate(ctx: SocketContext, msg: SocketMessage
         return
       }
 
-      ctx.authenticatedSessionId = session.id
-      ctx.authenticatedUser = resolved.userName
-      ctx.authenticatedTokenId = resolved.tokenId
-      ctx.sessionWsMap.set(session.id, ctx.ws)
-
-      // Track WS by tokenId for tree broadcasts
-      if (!ctx.tokenWsMap.has(resolved.tokenId)) ctx.tokenWsMap.set(resolved.tokenId, new Set())
-      ctx.tokenWsMap.get(resolved.tokenId)!.add(ctx.ws)
+      bindStartedSession(ctx, session, resolved)
 
       sendFrameNow(ctx.ws, {
         type: 'session:created',
-        ...SESSION_PROTOCOLS,
-        inputBytes: INPUT_BUDGET.bytes,
-        sessionId: session.id,
-        mcpTaskOwner: session.mcpEndpoint?.id,
-        codexCollaboration: codexBinding(session)?.agent.collaboration,
-        effort: session.effort,
-        model: session.model,
-        settingsDir: session.settingsDir,
-        engine: session.engine ?? 'claude',
+        ...startedSession(session),
         ...(engineChoice?.notice ? { engineNotice: engineChoice.notice } : {}),
       })
       publishAttachedState(session, true)

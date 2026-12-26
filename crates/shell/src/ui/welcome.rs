@@ -123,7 +123,7 @@ pub fn welcome(
                 .line_height(px(m::FS_MD * 1.3)) // lh-snug
                 .text_color(rgba(p.text_muted))
                 .child(
-                    "An AI-native workspace — run Claude sessions over your projects, with your \
+                    "An AI-native workspace — run Claude, ChatGPT and Antigravity over your projects, with your \
                      files, terminal and tools in one place. Start a session to begin.",
                 ),
         )
@@ -213,7 +213,7 @@ pub fn welcome(
                 .justify_center()
                 .mt(px(m::SPACE_3))
                 .max_w(px(544.0))
-                .child(feature(COMMENTS, "Claude chat + tools", p))
+                .child(feature(COMMENTS, "Agent chat + tools", p))
                 .child(feature(FOLDER_TREE, "Your files & editor", p))
                 .child(feature(TERMINAL, "Integrated terminal", p)),
         )

@@ -7,7 +7,7 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { WatchEvent } from "../../exthost/host-services.js"
 import { startExtHost } from "../../exthost/index.js"
 import { reviveCommandArg } from "../mcp-uri.js"
-import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
+import { SHELL_CLOSE_MESSAGES, SHELL_OPEN_EXTERNAL, SHELL_READ_CLIPBOARD, SHELL_READ_CLIPBOARD_FILES, SHELL_REVEAL_PATH, SHELL_SHOW_INPUT_BOX, SHELL_SHOW_MESSAGE, SHELL_SHOW_OPEN_DIALOG, SHELL_SHOW_SAVE_DIALOG, SHELL_SHOW_QUICK_PICK } from "../protocol.js"
 import type { RpcEndpoint } from "../rpc.js"
 import * as config from "../services/config.js"
 import * as storage from "../services/storage.js"
@@ -15,7 +15,8 @@ import { setWorkspaceFolderMirror } from "../services/workspace.js"
 import { childBroadcast } from "./broadcast.js"
 import { installChildCrashContainment } from "./child-crash.js"
 import { buildInvokeTable } from "./child-invoke.js"
-import { buildEnvHost, buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps } from "./child-proxies.js"
+import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import {
   CHILD_INVOKE, CHILD_READY,
@@ -27,6 +28,7 @@ import {
 const MAX_EARLY_REJECTIONS = 512
 
 export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
+  keepCompiledCode(process.env.KAMIN_CACHE_DIR)
   const call = <T,>(method: string, ...params: unknown[]): Promise<T> => endpoint.call<T>(method, ...params)
   const requestRenderer = <T,>(method: string, ...params: unknown[]): Promise<T> =>
     call<T>(HOST_REQUEST_RENDERER, method, params)
@@ -79,6 +81,7 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const tStart = Date.now()
   const host = await startExtHost({
     onHostReady: markBooted, // contain extension async errors during activation
+    onStarted: flushCompiledCode,
     builtinDir: seed.builtinDir,
     userExtDir: seed.userExtDir,
     broadcast,
@@ -95,12 +98,15 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
     showOpenDialog: (options) => requestDismissible(null, SHELL_SHOW_OPEN_DIALOG, options),
     showSaveDialog: (options) => requestDismissible(null, SHELL_SHOW_SAVE_DIALOG, options),
     openExternal: (target) => requestRenderer(SHELL_OPEN_EXTERNAL, target),
+    revealPath: async (path) => {
+      const refusal = await requestRenderer<string | null>(SHELL_REVEAL_PATH, path)
+      if (refusal) throw new Error(refusal)
+    },
     readClipboard: () => requestRenderer(SHELL_READ_CLIPBOARD),
     readClipboardFiles: () => requestRenderer(SHELL_READ_CLIPBOARD_FILES),
     emitOutputEvent: (event) => { broadcast("kamin:output:event", event) },
     workspaceHost: buildWorkspaceHost(deps),
     storage: buildStorageHost(requestRenderer),
-    env: buildEnvHost(deps),
     webviewStore: {
       load: (root) => storage.loadWebviewPanels(root),
       save: (panels, root) => { storage.saveWebviewPanels(panels, root) },

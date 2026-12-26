@@ -89,7 +89,7 @@ function start() {
   tm.onTabClosing = () => queueMicrotask(() => drafts.prune())
   const h = {
     getTabManager: () => tm,
-    getConfigStore: () => ({ get: () => cfg, getDefaultEngine: () => 'claude' }),
+    getConfigStore: () => ({ onDidChange: () => () => {}, get: () => cfg, getDefaultEngine: () => 'claude' }),
     getDrafts: () => drafts,
   }
   bridge = new SessionsBridge(h as unknown as BridgeHost, vi.fn())

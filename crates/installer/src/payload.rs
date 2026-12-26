@@ -5,10 +5,13 @@ use anyhow::{Context, Result, bail};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
+use crate::retired::Shipped;
+
 const MAGIC: &[u8; 8] = b"KMNSETUP";
 
 /// Распаковать payload в `dest` (создаётся; существующие файлы перезаписываются).
-pub fn unpack_to(dest: &Path) -> Result<()> {
+/// Отвечает списком файлов этой версии.
+pub fn unpack_to(dest: &Path) -> Result<Shipped> {
     let exe = std::env::current_exe().context("current_exe")?;
     let mut f = std::fs::File::open(&exe).context("open self")?;
     let total = f.metadata()?.len();
@@ -34,9 +37,13 @@ pub fn unpack_to(dest: &Path) -> Result<()> {
     // tar сохраняет mtime; overwrite существующих — поведение File /r.
     archive.set_preserve_permissions(false);
     let mut aside = 0u32;
+    let mut shipped = Shipped::default();
     for entry in archive.entries().context("tar entries")? {
         let mut entry = entry.context("tar entry")?;
         let rel = entry.path().context("tar path")?.into_owned();
+        if !entry.header().entry_type().is_dir() {
+            shipped.add(&rel);
+        }
         if entry.unpack_in(dest).is_ok() {
             continue;
         }
@@ -62,5 +69,5 @@ pub fn unpack_to(dest: &Path) -> Result<()> {
             .unpack_in(dest)
             .with_context(|| format!("unpack {}", rel.display()))?;
     }
-    Ok(())
+    Ok(shipped)
 }

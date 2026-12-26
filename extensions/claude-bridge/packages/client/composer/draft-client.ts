@@ -1,4 +1,4 @@
-// CAS-клиент черновиков: неподтверждённые записи не воспроизводятся после reconnect.
+// Compare-and-set client of drafts: writes without a confirmation are not replayed after a reconnect.
 import { returnInto } from '@kamin/bridge-submissions'
 import { copyDraft, draftSnapshots, equal, equalAttachments } from './draft-copy.js'
 import { newDraftEntry, offeredReturn, vacant, type DraftEntry, type DraftStatus } from './draft-entry.js'

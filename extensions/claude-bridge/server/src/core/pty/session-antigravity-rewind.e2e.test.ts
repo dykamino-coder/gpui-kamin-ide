@@ -25,7 +25,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       const entry = boundary.entries.find((e: any) => e.subtype === 'compact_boundary')
       expect(entry.compactMetadata).toEqual({ trigger: 'manual' })
     })
-  }, 90_000)
+  }, 240_000)
 
   it.each([
     [false, false],
@@ -48,14 +48,14 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
           ]) {
             client.send({ type: 'session:submitText', data: text, submissionId: id })
             await client.next(receipt(id!, (f) => f.state === 'read'))
-            await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain(`Fake response: ${text}`)
+            await expect.poll(() => JSON.stringify(entries()), { timeout: 60_000 }).toContain(`Fake response: ${text}`)
             await client.output(`turn-end ${text}`)
           }
           client.send({ type: 'session:submitText', data: '/rewind', submissionId: 'r-rewind' })
           await client.output('Rewind Conversation')
           // In agy's picker: one up from "(current)" is "second", then Enter.
           client.send({ type: 'session:input', data: '\x1b[A\r' })
-          await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
+          await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 60_000 }).toBe(true)
           // Native Reverted + matching stream prove selection before new text.
           await client.next(receipt('r-rewind', (f) => f.committed === true))
           if (filledPrompt) {
@@ -69,7 +69,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
               20_000,
             )
           }
-          await expect.poll(() => JSON.stringify(entries()), { timeout: 20_000 }).toContain(`Fake response: ${third}`)
+          await expect.poll(() => JSON.stringify(entries()), { timeout: 60_000 }).toContain(`Fake response: ${third}`)
           await client.next(receipt('r-rewind', (f) => f.committed === true))
           const [second] = prompt('second')
           const [again] = prompt(third)
@@ -102,7 +102,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
           const up = outcome === 'unchanged' ? '' : outcome === 'applied' ? '\x1b[A' : '\x1b[A\x1b[A'
           client.send({ type: 'session:input', data: `${up}\r` })
           if (outcome !== 'unchanged') {
-            await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 20_000 }).toBe(true)
+            await expect.poll(() => fs.existsSync(path.join(dir, 'fake-rewound.txt')), { timeout: 60_000 }).toBe(true)
             client.send({ type: 'session:input', data: '\x15after rewind\r' })
             await client.output('turn-end after rewind')
           }

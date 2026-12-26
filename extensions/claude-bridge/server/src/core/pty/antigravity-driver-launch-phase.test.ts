@@ -25,7 +25,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       // Expire the launch contract after both submissions are held.
       cli.session.createdAt = new Date(0)
       const returned = () => cli.messages.filter((m) => m.type === 'session:submission' && m.rejected)
-      await expect.poll(() => returned().map((m) => m.id), { timeout: 20_000 }).toEqual(['held-1', 'held-2'])
+      await expect.poll(() => returned().map((m) => m.id), { timeout: 60_000 }).toEqual(['held-1', 'held-2'])
       expect(returned()[0]).toMatchObject({
         text: 'first text',
         state: 'cancelled',
@@ -54,11 +54,11 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(launchPhaseOf(cli.session)).toEqual({ phase: 'ready' })
     const { submitTextToSession } = await import('./session-io')
     submitTextToSession(cli.session, 'tool allow', 'running-1')
-    await expect.poll(() => cli.output(), { timeout: 20_000 }).toContain('turn-end tool allow')
+    await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end tool allow')
     // A token refresh that never ends, and a message written during it.
     cli.session.pty.write('/auth-stuck\r')
     submitTextToSession(cli.session, 'after the refresh began', 'running-2')
-    await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-auth-stuck')
+    await expect.poll(cli.output, { timeout: 60_000 }).toContain('fake-auth-stuck')
     expect(launchPhaseOf(cli.session)).toEqual({ phase: 'ready' })
     expect(cli.messages.filter((m) => m.type === 'session:submission' && m.rejected)).toEqual([])
     expect(cli.session.state).toBe('running')

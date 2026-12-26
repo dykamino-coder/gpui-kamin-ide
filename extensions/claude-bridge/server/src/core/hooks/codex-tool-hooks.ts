@@ -11,8 +11,14 @@ import { record } from '../pty/mcp-modern'
 import type { PtySession } from '../types/pty'
 import { mergeClientHooks, unavailableHooks } from './source-merger'
 import { removeSessionHooks, registerSessionHooks, listSession, registeredBy } from './registry'
-import { dispatchHook } from './dispatcher'
-import { hookBlockedReason, hookCapability, selectEngineHooks, TOOL_HOOK_EVENTS } from './hook-capabilities'
+import { callHook } from './background-hooks'
+import {
+  hookBlockedReason,
+  hookCapability,
+  runsInBackground,
+  selectEngineHooks,
+  TOOL_HOOK_EVENTS,
+} from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
 import { noticeStoppedCall } from './stopped-call-notice'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
@@ -158,14 +164,7 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
         if (session.launchConfig?.codexHookProtocol !== 1) reason = 'update the client to verify the local hook'
         else if (applies === undefined) reason = 'unsupported hook condition'
         else {
-          const result = await dispatchHook(
-            session.id,
-            h.id,
-            payload,
-            () => session.ws ?? null,
-            session.tokenId,
-            context,
-          )
+          const result = await callHook(session.id, h.id, payload, () => session.ws ?? null, session.tokenId, context)
           const decision = parseHookDecision(event, result)
           if (snapshots.get(session) !== signature)
             reason = 'hook configuration changed during execution; retry the call'
@@ -180,7 +179,8 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
           }
         }
       }
-      if (reason) return { verdict: 'deny', reason }
+      // A background hook that did not start forbids nothing either.
+      if (reason && !runsInBackground(h.handler)) return { verdict: 'deny', reason }
     }
     return foldDecisions(decisions)
   }
@@ -190,7 +190,9 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
   function matchesCondition(h: RegisteredHook): boolean | undefined {
     return relayCondition(h.handler.if, tool, [cliName, codexName], input, context)
   }
-  const mustFinishInline = hooks.some(({ h }) => h.event !== 'PreToolUse' && matchesCondition(h) !== false)
+  const mustFinishInline = hooks.some(
+    ({ h }) => h.event !== 'PreToolUse' && !runsInBackground(h.handler) && matchesCondition(h) !== false,
+  )
   return {
     mustFinishInline,
     before: async (ask: HookAsk) => {

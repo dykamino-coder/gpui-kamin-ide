@@ -2,17 +2,19 @@ import type { JSX } from 'preact'
 import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { isBrowserHost } from '../../../lib/webview-api'
-import { ContainerPathButton } from '../shared/ContainerPathButton'
 import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
 import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
+import { DetailEmpty } from '../shared/DetailEmpty'
+import { AgentBody } from './AgentBody'
 import { AgentDescription } from './AgentDescription'
-import { SkillContent } from '../skills/SkillContent'
+import { SkillActions } from '../skills/SkillActions'
 import skillItemStyles from '../skills/SkillItem.module.css'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type AgentInfo = import('@kamin/bridge-contracts/agent-info').AgentInfo
 
@@ -80,34 +82,23 @@ function AgentListItem({
   )
 }
 
-function AgentBody({ path, body }: { path: string; body: string | null | undefined }): JSX.Element {
-  if (body === undefined) {
-    return <div style="padding:12px 0;color:var(--text-muted);font-size:var(--fs-xs);font-style:italic">Loading…</div>
-  }
-  if (!body) {
-    return <div style="padding:12px 0;color:var(--text-muted);font-size:var(--fs-xs);font-style:italic">No body content.</div>
-  }
-  return <SkillContent key={path} content={body} />
-}
-
 export function AgentsPanel(): JSX.Element {
   const bridge = useBridge()
   const [agents, setAgents] = useState<AgentInfo[]>([])
   const [filter, setFilter] = useState('')
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
-  const [bodyCache, setBodyCache] = useState<Map<string, string | null>>(new Map())
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   async function refresh(): Promise<void> {
-    setLoadError(false)
+    setLoadError(null)
     try {
-      const result = await bridge.listAgents()
+      const result = await ownErrors(bridge).listAgents()
       const list = result ?? []
       setAgents(list)
       writePanelCache('agents.list.v1', list)
-    } catch {
-      setLoadError(true)
+    } catch (error) {
+      setLoadError(errorText(error))
     } finally {
       setLoading(false)
     }
@@ -120,30 +111,6 @@ export function AgentsPanel(): JSX.Element {
     if (cached) { setAgents(cached); setLoading(false) }
     void refresh()
   }, [bridge])
-
-  // Lazy-load the markdown body (everything after frontmatter) when the user
-  // selects an agent. Cached per path so switching back is instant.
-  useEffect(() => {
-    if (!selectedPath) return
-    if (bodyCache.has(selectedPath)) return
-    let cancelled = false
-    bridge.readSkill(selectedPath).then(raw => {
-      if (cancelled) return
-      const body = (raw ?? '').replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '').trim()
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, body || null)
-        return next
-      })
-    }).catch(() => {
-      setBodyCache(prev => {
-        const next = new Map(prev)
-        next.set(selectedPath, null)
-        return next
-      })
-    })
-    return () => { cancelled = true }
-  }, [selectedPath, bridge])
 
   const q = filter.toLowerCase()
   const filtered = agents.filter(a =>
@@ -176,14 +143,13 @@ export function AgentsPanel(): JSX.Element {
         onSearchChange={setFilter}
         searchPlaceholder="Search agents..."
       >
+        {loadError && <PanelError message={loadError} kept={agents.length > 0} onRetry={() => { setLoading(true); void refresh() }} />}
         {loading && agents.length === 0 ? (
           <ListSkeleton rows={7} />
-        ) : loadError && agents.length === 0 ? (
-          <PanelError message="Could not load agents." onRetry={() => { setLoading(true); void refresh() }} />
-        ) : filtered.length === 0 ? (
+        ) : loadError && agents.length === 0 ? null : filtered.length === 0 ? (
           <div style="padding:16px;color:var(--text-disabled);font-size:var(--fs-xs)">
             {q ? 'No agents match your search.' : 'No agents found.'}
-            {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.claude/agents in this workspace container. Plugins can also provide agents.</p>}
+            {!q && isBrowserHost() && <p style="color:var(--text-secondary);line-height:1.5">Ask the agent in chat to create a subagent in the project's .claude/agents directory or ~/.kbridge/agents in this workspace container. Plugins can also provide agents.</p>}
           </div>
         ) : (
           <>
@@ -206,7 +172,7 @@ export function AgentsPanel(): JSX.Element {
 
       <ThreeColumnDetail>
         {!selected ? (
-          <div style="padding:24px;color:var(--text-muted)">Select an agent to view details.</div>
+          <DetailEmpty text="Select an agent to view details" />
         ) : (
           <div style="padding:20px;overflow-y:auto;height:100%">
             <div style="margin-bottom:12px">
@@ -244,22 +210,7 @@ export function AgentsPanel(): JSX.Element {
               </div>
             )}
 
-            <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">
-              {isBrowserHost() ? <ContainerPathButton path={selected.path} /> : <>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--accent-action);background:var(--accent-action);color:var(--accent-action-fg);font-weight:500;transition:opacity .15s"
-                onClick={() => bridge.openSkill(selected.path)}
-              >
-                Open in editor
-              </button>
-              <button
-                style="padding:6px 14px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--bg-overlay);background:var(--bg-surface);color:var(--text-secondary);transition:background .15s"
-                onClick={() => bridge.showSkillInFolder(selected.path)}
-              >
-                <i class="fas fa-folder-open" /> Show in Explorer
-              </button>
-              </>}
-            </div>
+            <SkillActions path={selected.path} />
 
             {selected.tools.length > 0 && (
               <>
@@ -284,7 +235,7 @@ export function AgentsPanel(): JSX.Element {
 
             <div style="font-size:var(--fs-code);color:var(--text-disabled);font-family:monospace;word-break:break-all;margin-bottom:12px">{selected.path}</div>
 
-            <AgentBody path={selected.path} body={bodyCache.get(selected.path)} />
+            <AgentBody path={selected.path} />
           </div>
         )}
       </ThreeColumnDetail>

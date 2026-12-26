@@ -2,6 +2,7 @@
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
 import { observedCapacity } from '../engine/native-capacity'
 import { invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
+import { antigravityResumeSettings } from './antigravity-command-line'
 import { antigravityContinuation } from './antigravity-journal'
 import { launchAntigravity } from './antigravity-launch'
 import { changeAntigravityMode } from './antigravity-mode-control'
@@ -13,7 +14,6 @@ import { antigravityFirstPrompt } from './antigravity-start'
 import {
   prepareSyncedAntigravityConfiguration,
   refreshAntigravityUserConfiguration,
-  validateAntigravityUserConfiguration,
   verifyAntigravityAttach,
 } from './antigravity-user-config'
 import type { EngineDriver } from './engine-driver'
@@ -34,7 +34,6 @@ export const antigravityDriver: EngineDriver = {
   terminalCommands: ANTIGRAVITY_TERMINAL_COMMANDS,
   informationCommands: { help: { opensPanel: true, source: 'session-menu' } },
   userConfiguration: {
-    validate: validateAntigravityUserConfiguration,
     invalidate: invalidateAntigravityHookPolicy,
     prepare: prepareSyncedAntigravityConfiguration,
     verifyAttach: verifyAntigravityAttach,
@@ -43,6 +42,7 @@ export const antigravityDriver: EngineDriver = {
     refresh: refreshAntigravityUserConfiguration,
   },
   resume: 'native',
+  resumeSettings: antigravityResumeSettings,
   switchTurn: {
     working: (session) => {
       const state = getSessionInputSnapshot(session)

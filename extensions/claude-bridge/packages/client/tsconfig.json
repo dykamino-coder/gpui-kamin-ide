@@ -24,6 +24,6 @@
       "@kamin/bridge-contracts/*": ["../contracts/*.ts"]
     }
   },
-  "files": ["index.ts", "composer.ts", "http.ts", "host.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"],
-  "include": ["session/**/*.ts", "host/**/*.ts"]
+  "files": ["index.ts", "composer.ts", "http.ts", "host.ts", "chat-view.ts", "runtime.d.ts", "examples/headless.ts", "examples/run-headless.ts", "examples/browser.ts"],
+  "include": ["session/**/*.ts", "view/**/*.ts", "host/**/*.ts"]
 }

@@ -2,7 +2,7 @@
 // started through it lives in its own Job Object: ending the runner ends every
 // process of the command, including MSYS children whose Windows parent has
 // already exited and which `taskkill /T` therefore cannot find (INC-2026-0096).
-import { spawnSync } from 'node:child_process'
+import { execFile, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
@@ -18,40 +18,51 @@ export interface RunnerProbe {
   works: (runner: string) => boolean
 }
 
-/** The runner to use, or null when this host has none that works. */
-export function findWindowsJobRunner(probe: RunnerProbe): string | null {
-  if (probe.platform !== 'win32') return null
+function installedRunner(probe: Omit<RunnerProbe, 'works'>): string | undefined {
+  if (probe.platform !== 'win32') return undefined
   const hostDir = dirname(probe.execPath)
   const candidates = [
     probe.env.KAMIN_JOBRUN_EXE,
     join(hostDir, '..', RUNNER),
     join(hostDir, RUNNER),
   ]
-  for (const candidate of candidates) {
-    if (candidate && probe.exists(candidate)) return probe.works(candidate) ? candidate : null
-  }
-  return null
+  return candidates.find((candidate) => candidate && probe.exists(candidate))
 }
+
+/** The runner to use, or null when this host has none that works. */
+export function findWindowsJobRunner(probe: RunnerProbe): string | null {
+  const runner = installedRunner(probe)
+  return runner && probe.works(runner) ? runner : null
+}
+
+const PROBE = ['--probe']
+const PROBE_OPTIONS = { windowsHide: true, timeout: 5000 }
 
 function works(runner: string): boolean {
   try {
-    return spawnSync(runner, ['--probe'], { windowsHide: true, timeout: 5000 }).status === 0
+    return spawnSync(runner, PROBE, PROBE_OPTIONS).status === 0
   } catch {
     return false
   }
 }
 
+const here = (): Omit<RunnerProbe, 'works'> =>
+  ({ platform: process.platform, env: process.env, execPath: process.execPath, exists: existsSync })
+
 let cached: string | null | undefined
+
+/** Tries the runner beside other work. A virus scanner can hold its first start
+ *  for a while, and `windowsJobRunner()` would stop every chat for that time. */
+export async function prepareWindowsJobRunner(): Promise<void> {
+  const runner = cached === undefined ? installedRunner(here()) : undefined
+  if (!runner) return
+  const works = await new Promise<boolean>((resolve) => { execFile(runner, PROBE, PROBE_OPTIONS, (error) => resolve(!error)) })
+  cached ??= works ? runner : null
+}
 
 /** Resolved once per extension host: the install does not change under it. */
 export function windowsJobRunner(): string | null {
   if (cached !== undefined) return cached
-  cached = findWindowsJobRunner({
-    platform: process.platform,
-    env: process.env,
-    execPath: process.execPath,
-    exists: existsSync,
-    works,
-  })
+  cached = findWindowsJobRunner({ ...here(), works })
   return cached
 }

@@ -1,5 +1,5 @@
 {
-  // The packed package: the public entries only (., ./composer, ./http, ./protocol and ./transcript), as ESM with declarations in
+  // The packed package: the public entries only (., ./composer, ./http, ./protocol, ./transcript and ./chat-view), as ESM with declarations in
   // dist/. `@kamin/bridge-submissions` and `@kamin/bridge-elicitation` stay imports of their own packed
   // packages (built first). Run by scripts/pack.mjs.
   "extends": "./tsconfig.json",
@@ -15,6 +15,6 @@
       "@kamin/bridge-elicitation": ["../elicitation-contract/dist/index.d.ts"]
     }
   },
-  "files": ["index.ts", "composer.ts", "http.ts", "transcript.ts", "protocol.ts", "runtime.d.ts"],
+  "files": ["index.ts", "composer.ts", "http.ts", "transcript.ts", "chat-view.ts", "protocol.ts", "runtime.d.ts"],
   "include": []
 }

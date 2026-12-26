@@ -21,8 +21,8 @@ vi.mock('../hooks/emit-bridge-event', () => ({ emitBridgeHookEvent: vi.fn() }))
 let root = ''
 const HOST = 'https://market.example.invalid/'
 const at = (...parts: string[]): string => path.join(root, ...parts)
-const checkout = (): string => at('.claude', 'plugins', 'marketplaces', 'sample')
-const installed = (): string => at('.claude', 'plugins', 'cache', 'sample', 'demo', '1.0.0')
+const checkout = (): string => at('.kbridge', 'plugins', 'marketplaces', 'sample')
+const installed = (): string => at('.kbridge', 'plugins', 'cache', 'sample', 'demo', '1.0.0')
 const git = (args: string[], cwd: string) =>
   runGit(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd, timeoutMs: 30_000 })
 const put = (file: string, bytes: string): void => {
@@ -103,10 +103,18 @@ describe('a refresh keeps what Git does not own', { timeout: 0 }, () => {
     expectKept('second')
   })
 
-  it('when the pull fails: origin gone, origin replaced by unrelated history, a tracked file edited', async () => {
+  it('when the repository was made anew, with no history in common', async () => {
+    await cloned()
+    await origin('two', 'another marketplace')
+    await git(['remote', 'set-url', 'origin', HOST + 'two'], checkout())
+    expect((await refreshAllMarketplaces()).results).toEqual([{ name: 'sample', ok: true, changed: true }])
+    expectKept('another marketplace')
+  })
+
+  it('when the pull fails: origin gone, a tracked file edited, also where the history was replaced', async () => {
     await cloned()
     await commit('one', 'second')
-    const origins = { gone: 'missing', unrelated: 'two', edited: 'one' }
+    const origins = { gone: 'missing', edited: 'one', replaced: 'two' }
     await origin('two', 'another marketplace')
     for (const [why, repo] of Object.entries(origins)) {
       await git(['remote', 'set-url', 'origin', HOST + repo], checkout())
@@ -114,7 +122,7 @@ describe('a refresh keeps what Git does not own', { timeout: 0 }, () => {
       const sweep = await refreshAllMarketplaces()
       expect(sweep.ok, why).toBe(false)
       expect(sweep.results[0]!.error, why).toContain('git pull failed')
-      expectKept(why === 'edited' ? 'my edit' : 'first')
+      expectKept(why === 'gone' ? 'first' : 'my edit')
     }
   })
 })
@@ -147,8 +155,8 @@ describe('adding a marketplace never clears the place it wants', { timeout: 0 },
 
 it('only an explicit removal deletes a checkout, and never the folder a user registered', async () => {
   await cloned()
-  await cloneMarketplace({ name: 'local', rawInput: at('one') })
-  removeMarketplace('local')
+  await cloneMarketplace({ name: 'folder', rawInput: at('one') })
+  removeMarketplace('folder')
   expect(files(at('one'))['listing.txt']).toBe('first')
   expectKept('first')
   removeMarketplace('sample')

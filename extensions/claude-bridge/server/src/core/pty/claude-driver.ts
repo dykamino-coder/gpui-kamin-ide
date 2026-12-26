@@ -1,12 +1,14 @@
 // What Claude can do and how Bridge runs it (engine-driver.ts).
 import { noteSyncedInstructionsUpdated } from './instruction-note'
 import { applySyncData } from './session-settings'
+import { claudeCallContext } from './claude-call-context'
 import { claudeContinuation } from './claude-journal'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { launchClaude } from './claude-launch'
 import { claudeModelAlias, claudeNativeCapacity, listClaudeModels } from './claude-models'
 import { claudeModelSwitch } from './claude-model-switch'
 import { forgetClaudeMode, retainClaudeMode } from './claude-permissions'
+import { claudeResumeSettings } from './claude-resume-settings'
 import { changeClaudeSettings } from './claude-turn'
 import type { EngineDriver } from './engine-driver'
 import { claudeReattached } from './engine-reattached'
@@ -24,6 +26,14 @@ import { warnLog } from '../logging'
 
 /** Claude Code's `--effort` scale (live-switch.ts EFFORT_LEVELS). */
 const CLAUDE_EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+
+/** What Claude Code 2.1.354 ran during a turn, each command tried there (CLI_MOD_VERSION pins the CLI). */
+const CLAUDE_TURN_COMMANDS: ReadonlySet<string> = new Set(
+  (
+    'add-dir btw color config cost effort fast help hooks mcp model permissions plugin rename sandbox ' +
+    'skills stats status tasks theme usage'
+  ).split(' '),
+)
 export const claudeDriver: EngineDriver = {
   id: 'claude',
   reattached: claudeReattached,
@@ -39,6 +49,7 @@ export const claudeDriver: EngineDriver = {
     new: 'clear',
     compact: 'compact',
   },
+  turnCommands: CLAUDE_TURN_COMMANDS,
   terminalCommandPromptFallback: ['resume', 'clear', 'compact'],
   terminalCommandRequiresArgument: ['resume'],
   informationCommands: {
@@ -70,9 +81,11 @@ export const claudeDriver: EngineDriver = {
     },
   },
   liveSource: 'proxy',
+  callContext: claudeCallContext,
   listModels: listClaudeModels,
   nativeCapacity: async (model) => claudeNativeCapacity(model),
   prepareNativeResume: repairTranscriptForResume,
+  resumeSettings: claudeResumeSettings,
   launch: launchClaude,
   // A swept Claude transcript comes back from the archive (INC-2026-0054) and
   // is repaired before the CLI reads it; without one the segment continues in

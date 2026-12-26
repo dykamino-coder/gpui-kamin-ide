@@ -8,6 +8,7 @@ import { ripgrepPath } from './ripgrep-path'
 import { listEnabledPluginBinDirs } from '../../plugins/enabled'
 import { findBashExecutable, findPowerShellExecutable } from '../../utils/command-runtime'
 import { disposeWarmSearch } from './warm-search'
+import { prepareWindowsJobRunner } from './windows-job-runner'
 
 let started: Promise<void> | null = null
 let generation = 0
@@ -16,7 +17,7 @@ export function prewarmShellTools(): Promise<void> {
   const current = generation
   started ??= (async () => {
     await Promise.allSettled([
-      findBashExecutable().then(bash => current === generation ? getOrCreateSnapshot(bash) : null),
+      Promise.all([findBashExecutable(), prepareWindowsJobRunner()]).then(([bash]) => current === generation ? getOrCreateSnapshot(bash) : null),
       process.platform === 'win32' ? findPowerShellExecutable() : Promise.resolve(),
       ripgrepPath(),
       listEnabledPluginBinDirs(),

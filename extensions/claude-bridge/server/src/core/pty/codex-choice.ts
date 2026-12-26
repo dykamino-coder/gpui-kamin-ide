@@ -2,7 +2,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
+import { transcriptPathOf } from '../conversation/native-paths'
 import { warnLog } from '../logging'
+import type { ResumeSettings } from './engine-driver'
+import { lastModelEntryFromJsonlTail } from './session-resume-helpers'
 /** The model and effort chosen in a codex chat. codex records them in its
  *  rollout only with the next turn, so a choice made without a turn would be
  *  lost when the app-server or Bridge restarts; Bridge keeps it next to the
@@ -35,6 +38,15 @@ export function loadCodexChoice(settingsDir: string, threadId: string): CodexCho
     }
   } catch {
     return null
+  }
+}
+
+/** What the thread goes on with: the choices made in the chat, else the model of its last answer. */
+export function codexResumeSettings(settingsDir: string, threadId: string): ResumeSettings {
+  const { model, effort } = loadCodexChoice(settingsDir, threadId) ?? {}
+  return {
+    model: model ?? lastModelEntryFromJsonlTail(transcriptPathOf(settingsDir, threadId), 'codex')?.model,
+    effort,
   }
 }
 

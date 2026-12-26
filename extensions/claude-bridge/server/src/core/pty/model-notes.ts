@@ -1,6 +1,6 @@
-// Lines Bridge tells the model once per chat ("this is not available here"):
-// the MCP start report (PP-3) and the hook operations a client cannot run
-// (PP-4) both write here. A leaf module with no load-time work, so any hook or
+// Lines the model gets with the next message. The MCP start report (PP-3) and
+// the hook operations a client cannot run (PP-4) are told once per chat ("this is
+// not available here"); a background hook adds what it found. A leaf module with no load-time work, so any hook or
 // MCP module may import it; the session's end forgets its lines through the
 // hook registry's clearSession.
 const noted = new Map<string, Set<string>>()
@@ -12,6 +12,11 @@ export function noteForModel(sessionId: string, line: string): void {
   noted.set(sessionId, seen)
   if (seen.has(line)) return
   seen.add(line)
+  tellModel(sessionId, line)
+}
+
+/** Give the model this with the next message, however often it was said. */
+export function tellModel(sessionId: string, line: string): void {
   pendingLines.set(sessionId, [...(pendingLines.get(sessionId) ?? []), line])
 }
 

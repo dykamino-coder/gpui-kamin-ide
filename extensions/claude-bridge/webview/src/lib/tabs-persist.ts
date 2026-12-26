@@ -2,6 +2,7 @@ import { signal } from '@preact/signals'
 import type { TabInfo, PersistedTabState } from '@kamin/bridge-contracts/types'
 import { tabs, pinnedTabs, tabOrder, topTabsOrder, ghostPinnedTabs } from '../signals/tabs'
 import { showToast } from '../signals/toasts'
+import { ownErrors } from './own-errors'
 
 const SAVE_DEBOUNCE_MS = 200
 // A refused save is written again after these delays (the last one repeats)
@@ -29,13 +30,13 @@ export function failTabsRestore(reason: string): void {
 }
 
 async function saveNow(): Promise<void> {
-  const bridge = (window as any).kaminBridge
+  const bridge = window.kaminBridge
   if (!bridge?.saveTabsState) return
   const version = tabsPersistState.peek().dirty
   let error: string | null = null
   try {
     const snapshot = buildPersistedSnapshot(tabs.value, pinnedTabs.value, tabOrder.value)
-    const result = await bridge.saveTabsState(snapshot) as { ok?: boolean; error?: string } | undefined
+    const result = await ownErrors(bridge).saveTabsState(snapshot) as { ok?: boolean; error?: string } | undefined
     if (result && result.ok === false) error = result.error || 'the host did not save it'
   } catch (e) {
     error = e instanceof Error ? e.message : String(e)
@@ -60,8 +61,7 @@ async function saveNow(): Promise<void> {
   }, delay)
 }
 
-/** Mirror of `normalizeCwd` in SidebarTree.tsx — keep grouping consistent
- *  between the tree (which groups by this key) and the persisted order map. */
+/** Mirror of `normalizeCwd` in SidebarTree.tsx: the tree groups by the same key. */
 function normalizeCwdKey(cwd: string | undefined): string {
   return (cwd || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase() || 'unknown'
 }
@@ -161,7 +161,7 @@ export function applyRestoredState(persisted: PersistedTabState[]): void {
   // Restore top-strip linear order.
   const topEntries: Array<{ id: string; topOrder: number }> = []
   for (const p of persisted) {
-    const topOrder = (p as any).topOrder
+    const topOrder = p.topOrder
     if (typeof topOrder !== 'number' || topOrder < 0) continue
     let match: TabInfo | undefined
     if (p.conversationId) match = byConv.get(p.conversationId)

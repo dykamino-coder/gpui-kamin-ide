@@ -3,7 +3,9 @@
 // and they run on this machine, so they are published only once allowed.
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { filterApprovedHooks, type HookSettings } from './plugin-snapshot'
+import { projectClaudeDir } from '../bridge-home'
+import type { HookSettings } from '../plugins/hook-declarations'
+import { filterApprovedHooks } from './plugin-hooks'
 
 const OWNER = 'project:'
 const FILES = ['settings.json', 'settings.local.json']
@@ -19,8 +21,10 @@ export function projectOfOwner(owner: string): string | null {
 }
 
 async function settings(projectPath: string, file: string): Promise<Record<string, unknown>> {
+  const dir = projectClaudeDir(projectPath)
+  if (!dir) return {}
   try {
-    const text = await fs.readFile(path.join(projectPath, '.claude', file), 'utf-8')
+    const text = await fs.readFile(path.join(dir, file), 'utf-8')
     const parsed = JSON.parse(text.replace(/^\uFEFF/, ''))
     return parsed && typeof parsed === 'object' ? parsed : {}
   } catch {
@@ -30,7 +34,7 @@ async function settings(projectPath: string, file: string): Promise<Record<strin
 
 /** One text per declaration, however its file orders the fields: rewriting the
  *  file without a change does not ask again. */
-function ordered(value: unknown): unknown {
+export function ordered(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(ordered)
   if (!value || typeof value !== 'object') return value
   const fields = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))

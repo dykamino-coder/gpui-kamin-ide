@@ -1,6 +1,6 @@
 import type { JSX } from 'preact'
 import { useRef } from 'preact/hooks'
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import type { ToolResultMap } from '@kamin/bridge-client/chat-view'
 import type { ContentBlock, JsonlEntryData } from '../../types/jsonl'
 
 /** Take the results of the calls in `entry`, and in the rows it holds. */

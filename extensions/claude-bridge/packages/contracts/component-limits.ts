@@ -12,6 +12,13 @@ export const COMPONENT_MAX_ENTRIES = 2048
 export const COMPONENT_MAX_FILE_BYTES = 1024 * 1024
 export const COMPONENT_MAX_BYTES = 4 * 1024 * 1024
 
+/** What a client may send to a host to install: a plugin with all its files, as a repository has them. */
+export const EXTENSION_MAX_FILES = 16_000
+export const EXTENSION_MAX_BYTES = 128 * 1024 * 1024
+/** What no installed plugin keeps, wherever it came from. Its dependencies stay, as in
+ *  Claude Code: a hook or a connector may start from them and install nothing. */
+export const EXTENSION_LEFT_OUT: readonly string[] = ['.git', '__pycache__']
+
 /** Per sync body (user with plugins, or project): resource text and files. */
 export const PUBLICATION_RESOURCE_BYTES = 6 * 1024 * 1024
 export const PUBLICATION_RESOURCE_FILES = 16_000

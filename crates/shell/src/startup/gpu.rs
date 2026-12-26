@@ -9,9 +9,24 @@ fn preference() -> anyhow::Result<gpui_windows::GpuAdapterPreference> {
     policy(std::env::var("KAMIN_GPU_ADAPTER").ok().as_deref())
 }
 
+/// The adapter of the window unless `KAMIN_GPU_ADAPTER` names another one: the
+/// first in the order of DXGI, which starts with the adapter of the primary
+/// display. Frames reach the screen without a copy between adapters, a laptop
+/// does not wake its discrete adapter for text, and a machine without a hardware
+/// adapter still gets the software one (the power policies list hardware only).
 #[cfg(windows)]
 fn policy(value: Option<&str>) -> anyhow::Result<gpui_windows::GpuAdapterPreference> {
-    gpui_windows::GpuAdapterPreference::parse(value.unwrap_or("high-performance"))
+    gpui_windows::GpuAdapterPreference::parse(value.unwrap_or("default"))
+}
+
+/// The adapter the window is created on, as Chromium's `use-adapter-luid` wants
+/// it: `<high part>,<low part>`. `None` leaves the choice to Chromium: there is
+/// no hardware adapter, or the policy names none (then the window does not open).
+#[cfg(windows)]
+pub fn window_adapter_luid() -> Option<String> {
+    let adapters = gpui_windows::gpu_adapters(&preference().ok()?).ok()?;
+    let first = adapters.first()?;
+    Some(format!("{},{}", first.luid_high_part, first.luid_low_part))
 }
 
 pub fn run(on_launch: impl FnOnce(&mut gpui::App) + 'static) {
@@ -73,7 +88,7 @@ fn say(error: &anyhow::Error) {
     let text = windows::core::HSTRING::from(format!(
         "KaminIDE cannot start because the graphics device refused to open.\n\n{error:#}\n\n\
          Update or reinstall the graphics driver. To start on another adapter, set the \
-         environment variable KAMIN_GPU_ADAPTER to minimum-power or default."
+         environment variable KAMIN_GPU_ADAPTER to minimum-power or high-performance."
     ));
     let title = windows::core::HSTRING::from("KaminIDE");
     // SAFETY: both strings outlive the call, which returns when the box is closed.
@@ -85,8 +100,12 @@ mod tests {
     use super::*;
     use gpui_windows::GpuAdapterPreference as Gpu;
     #[test]
-    fn product_defaults_to_high_performance_and_accepts_explicit_configuration() {
-        assert_eq!(policy(None).unwrap(), Gpu::HighPerformance);
+    fn product_defaults_to_the_adapter_of_the_display_and_accepts_explicit_configuration() {
+        assert_eq!(policy(None).unwrap(), Gpu::Default);
+        assert_eq!(
+            policy(Some("high-performance")).unwrap(),
+            Gpu::HighPerformance
+        );
         assert_eq!(policy(Some("minimum-power")).unwrap(), Gpu::MinimumPower);
         assert_eq!(policy(Some("default")).unwrap(), Gpu::Default);
         assert_eq!(

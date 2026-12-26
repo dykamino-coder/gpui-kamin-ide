@@ -6,8 +6,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { AssistantEntry } from './AssistantEntry'
-import { displayRows } from './display-rows'
-import type { RenderModel } from './derived-cache'
+import { displayRows, type RenderModel } from '@kamin/bridge-client/chat-view'
 
 const root = document.createElement('div')
 afterEach(() => act(() => render(null, root)))

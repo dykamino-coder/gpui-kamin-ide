@@ -1,4 +1,4 @@
-import type { ToolResultMap } from '../../lib/tool-result-cache'
+import type { ToolResultMap } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
 import type { ContentBlock } from '../../types/jsonl'
 import { stripMcpPrefix } from '../../lib/mcp-tool-name'

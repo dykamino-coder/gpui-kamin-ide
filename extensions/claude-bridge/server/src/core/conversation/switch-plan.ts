@@ -14,7 +14,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineLabel } from './engine-label'
-import { nativePortionLimit } from '../engine/native-capacity'
+import { keptSessionLimit, nativePortionLimit, type NativeCapacity } from '../engine/native-capacity'
 import { buildSwitchEntry } from './switch-record'
 import type { ContinuationFallback } from './continuation'
 import { lastNativeSegment } from './native-segments'
@@ -23,6 +23,8 @@ import { loadManifest, type ConversationManifest } from './manifest'
 import { UnifiedLog } from './unified-log'
 import { settlePositions } from './moved-positions'
 import { exceedsContext } from './context-cost'
+import { overfilled } from './held-context'
+import { wholeLinesEnd } from './log-read'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchFrom, SwitchPlan, SwitchDriver } from './switch-types'
 import { handoffSource, freshSegment } from './switch-history'
@@ -73,9 +75,12 @@ export async function planSwitch(opts: {
   if (manifest && prior !== null && opts.driver?.resume === 'unsupported') reason = 'no_native_resume'
   else if (manifest && prior !== null) {
     await opts.storeFree?.(manifest.segments[prior]!.settingsDir)
-    const resumed = await resumeSegment(manifest, prior, from, target, driver, switchMarker)
-    if ('segment' in resumed) return { ...base, label, switchMarker, ...resumed }
-    reason = resumed.reason
+    if (await returnsFull(manifest, prior, from, capacity, driver)) reason = 'native_session_full'
+    else {
+      const resumed = await resumeSegment(manifest, prior, from, target, driver, switchMarker)
+      if ('segment' in resumed) return { ...base, label, switchMarker, ...resumed }
+      reason = resumed.reason
+    }
   }
   const seeded = await seedSegment(base, manifest, target, driver, switchMarker)
   if ('segment' in seeded) return { ...base, label, switchMarker, ...seeded }
@@ -88,6 +93,23 @@ export async function planSwitch(opts: {
     segment: await freshSegment(base, manifest, target, { switchMarker }),
     continuation: { session: 'fresh', delivery: 'block', ...(reason ? { reason } : {}) },
   }
+}
+
+/** Whether the engine's own session would compact as soon as it is used again:
+ *  a new one with the newest part of the conversation serves better. */
+async function returnsFull(
+  manifest: ConversationManifest,
+  index: number,
+  from: SwitchFrom,
+  capacity: NativeCapacity | undefined,
+  driver: SwitchDriver | undefined,
+): Promise<boolean> {
+  const limit = capacity ? keptSessionLimit(capacity) : null
+  const estimate = driver?.continuation?.budget?.estimate
+  if (limit === null || !estimate) return false
+  const log = unifiedLogPath(manifest)
+  const source = handoffSource(manifest, manifest, from, manifest.segments[index]!.engine)
+  return overfilled({ log, manifest, index, to: wholeLinesEnd(log), source, estimate }, limit)
 }
 
 /** A source can grow while a first-join target starts. Rebuild only that new

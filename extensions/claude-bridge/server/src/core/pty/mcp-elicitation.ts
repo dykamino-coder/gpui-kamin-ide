@@ -12,10 +12,9 @@ import { askInChat } from './chat-elicitation'
 
 const CANCEL: McpElicitationAnswer = { action: 'cancel' }
 
-/** What the card shows: who asks, the question, and the link of a URL request. */
-function cardMessage(request: McpElicitation): string {
-  const text = `${request.from ? `${request.from}: ` : ''}${request.message}`
-  return request.mode === 'url' && request.url ? `${text}\n${request.url}` : text
+/** What the card shows: the question, and the link of a URL request. */
+function cardText({ message, mode, url }: McpElicitation): string {
+  return mode === 'url' && url ? `${message}\n${url}` : message
 }
 
 /** The card's answer in MCP's words; a URL request carries no values. */
@@ -36,12 +35,20 @@ export async function elicitInChat(
   const hooked = await elicitationHook(session, request, signal, source)
   if (hooked === WITHDRAWN) return CANCEL
   if (hooked) return hooked
-  const message = cardMessage(request)
+  const { from } = request
+  const text = cardText(request)
+  // A client that does not read `connector` learns from the message who asks.
+  const message = from ? `${from}: ${text}` : text
   let result: ElicitationResult
   try {
     result = await askInChat(
       session,
-      { toolName: 'elicitation', message, requestedSchema: request.requestedSchema },
+      {
+        toolName: 'elicitation',
+        message,
+        requestedSchema: request.requestedSchema,
+        connector: { ...(from ? { name: from } : {}), message: text },
+      },
       signal,
       // The engine waits for the user's answer: Notification (elicitation_dialog).
       { notificationType: 'elicitation_dialog', message },

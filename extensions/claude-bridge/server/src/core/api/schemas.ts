@@ -112,7 +112,6 @@ export const streaming = z.object({
   enabled: bool,
   showSideQuests: bool,
   showThinkingStream: bool,
-  captureRequestBodies: bool,
 })
 export const proxy = z.object({
   httpProxy: nullableString,

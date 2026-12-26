@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import { loopObservations } from '../../signals/loop-observation'
+import { loopObservation } from '../../signals/loop-observation'
 import { tabJsonlLive } from '../../signals/agents'
 import { archivedViewTs } from '../../signals/jsonl'
 import { activeSegmentTsByTab } from '../../signals/compact-segments'
@@ -26,7 +26,7 @@ export function LiveLoopWarning({ bridge, tabId }: Pick<Props, 'bridge' | 'tabId
 
 export function LoopWarning({ bridge, tabId, connected, working }: Props) {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set())
-  const observation = loopObservations.value.get(tabId)
+  const observation = loopObservation(tabId)
   const waiting = tabWaiting.value.get(tabId) || hasPendingQuestion(tabId)
   const live =
     connected &&
@@ -35,8 +35,8 @@ export function LoopWarning({ bridge, tabId, connected, working }: Props) {
     tabJsonlLive.value.has(tabId) &&
     archivedViewTs(tabId) === undefined &&
     !activeSegmentTsByTab.value.has(tabId)
-  const reason = loopSignal(observation?.current ?? null, Date.now(), live)
-  const key = `${tabId}:${observation?.current?.key ?? ''}`
+  const reason = loopSignal(observation.current, Date.now(), live)
+  const key = `${tabId}:${observation.current?.key ?? ''}`
   if (!reason || dismissed.has(key)) return null
   const dismiss = () =>
     setDismissed((previous) => {

@@ -6,9 +6,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { debugLog, warnLog } from '../logging'
 import { SESSIONS_BASE } from './session-paths'
+import { replaceFile } from '../utils/replace-file'
 
 /** The session's .mcp.json server that carries the Bridge tools. */
 export const USER_TOOLS_SERVER = 'user-tools'
@@ -42,13 +42,7 @@ function replace(file: string, value: Json): void {
   // A link stays a link: its target is replaced.
   const target = fs.existsSync(file) ? fs.realpathSync(file) : file
   const mode = fs.statSync(target, { throwIfNoEntry: false })?.mode ?? 0o600
-  const next = `${target}.${randomUUID()}.tmp`
-  try {
-    fs.writeFileSync(next, JSON.stringify(value, null, 2), { mode: mode & 0o777 })
-    fs.renameSync(next, target)
-  } finally {
-    fs.rmSync(next, { force: true })
-  }
+  replaceFile(target, JSON.stringify(value, null, 2), mode & 0o777)
 }
 
 /** Sets `key` where the file does not have it. True when it changed. */

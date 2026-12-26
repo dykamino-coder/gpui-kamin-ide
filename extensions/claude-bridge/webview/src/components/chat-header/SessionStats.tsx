@@ -1,6 +1,7 @@
+import { compactNumber } from '@kamin/bridge-contracts/number-format'
 import type { JSX } from 'preact'
 import { useComputed } from '@preact/signals'
-import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
+import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { compactSegments, activeSegmentIdx } from '../../signals/compact-segments'
 import { replayProgressByTab } from '../../signals/replay-progress'
@@ -23,8 +24,7 @@ const DANGER_PCT = 90
 // "save to a directory" is silently ignored. So these guide the summary toward a
 // clean hand-off instead: what a fresh agent needs to continue, artifacts by
 // reference not copy, secrets redacted.
-// Кэш последнего пересчёта (см. мемо в useComputed ниже): один активный таб —
-// одной ячейки достаточно.
+// The last count (see useComputed below). One tab is active, so one entry is enough.
 const statsCache: { key: string; value: ReturnType<typeof computeContextStats> | null } = {
   key: '',
   value: null,
@@ -47,11 +47,11 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   const stats = useComputed(() => {
     const id = activeTabId.value
     if (!id) return null
-    const allEntries = jsonlEntriesByTab.value.get(id) ?? []
-    // Мемо по структуре: usage приходит только со СТРУКТУРНЫМ аппендом,
-    // текстовые rAF-дельты стрима её не меняют — а computed дёргается на
-    // каждый флаш и гнал O(N) computeContextStats по сегменту каждый кадр
-    // (аудит #70 D2; тот же паттерн, что segCache в compact-segments).
+    const allEntries = getJsonlEntries(id)
+    // Counted anew only when the STRUCTURE changes: usage comes with a new
+    // record, never with a piece of streamed text. The computed runs on every
+    // flush and would go through the whole segment in each frame (the same
+    // way as segCache in compact-segments).
     const replayingNow = replayProgressByTab.value.get(id) != null
     const segIdxNow = replayingNow ? 0 : activeSegmentIdx.value
     const tab = tabs.value.find(t => t.id === id)
@@ -123,14 +123,14 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
   // After an agent switch the chip keeps its place (empty meter, a dash) until
   // the joining agent's first answer instead of jumping to a wider label.
   const switching = s.freshness === 'switch'
-  const contextText = switching ? '—' : s.used === null ? 'Context pending' : `${approximate ? '≈' : ''}${formatTokens(s.used)}`
+  const contextText = switching ? '—' : s.used === null ? 'Context pending' : `${approximate ? '≈' : ''}${compactNumber(s.used)}`
   const contextTooltip = s.freshness === 'switch'
     ? 'Switched agent: its context shows after its first answer.'
     : s.freshness === 'pending' || s.used === null
     ? 'Waiting for the agent to report its context usage.'
     : s.freshness === 'compact'
-      ? `Post-compact context ≈ ${formatTokens(s.used)} / ${formatTokens(s.limit)}; waiting for the next model usage.`
-      : `Context: ${formatTokens(s.used)} / ${formatTokens(s.limit)}${limitNote}`
+      ? `Post-compact context ≈ ${compactNumber(s.used)} / ${compactNumber(s.limit)}; waiting for the next model usage.`
+      : `Context: ${compactNumber(s.used)} / ${compactNumber(s.limit)}${limitNote}`
 
   if (variant === 'pills') {
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
@@ -227,10 +227,4 @@ export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: str
       {agents && <span data-cost-agents style="color:var(--text-muted);white-space:nowrap">agents {agents}</span>}
     </span>
   )
-}
-
-function formatTokens(n: number): string {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
-  if (n >= 1_000) return (n / 1_000).toFixed(1) + 'K'
-  return String(n)
 }

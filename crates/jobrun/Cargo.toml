@@ -1,6 +1,8 @@
 [package]
 name = "kamin-jobrun"
-version.workspace = true
+# Its own version, raised only with its source: an antivirus clears a file by its
+# hash, and the version of KaminIDE would give this file a new one every release.
+version = "1.0.0"
 edition.workspace = true
 
 # Runs one command inside its own Windows Job Object, so that stopping the
@@ -9,6 +11,9 @@ edition.workspace = true
 [[bin]]
 name = "kamin-jobrun"
 path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

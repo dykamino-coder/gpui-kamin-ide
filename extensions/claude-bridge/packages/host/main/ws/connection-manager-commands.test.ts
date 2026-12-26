@@ -12,7 +12,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock('../sync/sync-client', () => ({ refreshComponents: fixture.refresh }))
 vi.mock('vscode', () => ({ window: { showWarningMessage: vi.fn() } }))
 vi.mock('../mcp/permission-manager', () => ({ PermissionManager: class {} }))
-vi.mock('../mcp/tools/shell', () => ({
+vi.mock('../mcp/tools/shell-background-panel', () => ({
   disposeBackgroundShells: vi.fn(),
   onLocalShellChange: () => () => {},
   clearLocalCompletedShells: fixture.clear,

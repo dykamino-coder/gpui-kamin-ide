@@ -424,9 +424,40 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   const review = { pluginId: 'p@m', hooks: [{ event: 'Stop', handler, hash: 'h1' }], approvedHashes: ['h0'] }
   await call(client.hooks.setPluginApproval('p@m', ['h1']), 'hooks:set-plugin-approval', ['p@m', ['h1']], { ok: true })
   await call(client.hooks.setPluginApproval(review, []), 'hooks:set-plugin-approval', ['p@m', [], { hooks: ['h1'], approved: ['h0'] }], { ok: false })
+  await call(client.hooks.pluginApprovalUpload('p@m'), 'hooks:plugin-approval-upload', ['p@m'], { ok: true, live: true })
+
+  await call(client.sources.found(), 'sources:found', [], [{ id: 'claude', name: 'Claude Code', folder: '~/.claude' }])
+  await call(client.sources.list('claude'), 'sources:list', ['claude'], { source: 'claude', items: [], unreadable: [] })
+  await call(client.sources.take('claude', ['skill/a']), 'sources:take', ['claude', ['skill/a']], { brought: ['skill/a'], failed: [] })
+  await call(client.sources.leave('claude', ['skill/a']), 'sources:leave', ['claude', ['skill/a']], undefined)
+
+  const extensions = { version: 'v1', items: [], unreadable: [] }
+  assert.deepEqual(await call(client.extensions.list(), 'extensions:list', [], extensions), extensions)
+  await call(client.extensions.list({ cwd: '/workspace/site' }), 'extensions:list', [{ cwd: '/workspace/site' }], extensions)
+  await call(client.extensions.check({ id: 'connector/a' }), 'extensions:check', [{ id: 'connector/a' }], extensions)
+  const change = { item: null, server: { state: 'accepted' }, version: 'v2' }
+  const skill = { skill: { name: 'a', text: 'Do' } }
+  assert.deepEqual(await call(client.extensions.install(skill), 'extensions:install', [skill], change), change)
+  await call(client.extensions.install(skill, { replace: true }), 'extensions:install', [skill, { replace: true }], change)
+  for (const operation of ['update', 'enable', 'disable', 'remove'] as const)
+    await call(client.extensions[operation]('skill/a'), `extensions:${operation}`, ['skill/a'], change)
+  const arrived: unknown[] = []
+  const repository = { git: 'https://git.example/a' }
+  const installing = client.extensions.install(repository, { onProgress: (progress) => arrived.push(progress) })
+  socket.push(event('extensions:progress', { of: 'plugin/other@local', percent: 1 }))
+  socket.push(event('extensions:progress', { of: repository.git, percent: 40 }))
+  await call(installing, 'extensions:install', [repository], change)
+  socket.push(event('extensions:progress', { of: repository.git, percent: 41 }))
+  assert.deepEqual(arrived, [{ done: 40, total: 100 }])
+  const onOldHost = client.extensions.list()
+  const { id, generation } = socket.sent.filter((sent) => sent.kind === 'invoke').at(-1)
+  socket.push({ kind: 'invoke-reply', id, generation, ok: false, errorCode: 'UNSUPPORTED_CHANNEL', error: 'Unsupported workspace invoke: extensions:list' })
+  await assert.rejects(onOldHost, /older than this client/)
 
   const seen: unknown[] = []
   const stops = [
+    client.extensions.onChanged((version) => seen.push(['extensions', version])),
+    client.sources.onProgress((progress) => seen.push(['source', progress.done, progress.name])),
     client.mcp.onServersChanged((servers) => seen.push(['servers', servers.length])),
     client.mcp.onActivity((tab, activity) => seen.push(['activity', tab, activity.toolName, activity.status,
       activity.status === 'failed' ? activity.result : undefined])),
@@ -436,6 +467,8 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
       seen.push(['approval', pending.pluginId, pending.hooks.length]),
     ),
   ]
+  socket.push(event('extensions:changed', 'v2'))
+  socket.push(event('sources:progress', { source: 'claude', done: 0, total: 1, name: 'a' }))
   socket.push(event('mcp-servers-changed', [server]))
   const callInfo = { requestId: 'r1', toolName: 'Bash', input: {} }
   socket.push(event('mcp-activity', 'tab-1', { ...callInfo, timestamp: 1, status: 'pending' }))
@@ -446,6 +479,8 @@ test('MCP, skills, agents, plugins and hooks map onto the host channels', async 
   for (const stop of stops) stop()
   socket.push(event('mcp-servers-changed', []))
   assert.deepEqual(seen, [
+    ['extensions', 'v2'],
+    ['source', 0, 'a'],
     ['servers', 1],
     ['activity', 'tab-1', 'Bash', 'pending', undefined],
     ['activity', 'tab-1', 'Bash', 'failed', 'timed out'],

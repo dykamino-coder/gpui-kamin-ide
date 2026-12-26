@@ -26,9 +26,6 @@ pub enum SlotIcon {
     RightTop,
     /// Правый нижний квадрат.
     RightBottom,
-    /// Нижняя широкая полоса (fallback «bottom» оригинала).
-    #[allow(dead_code)]
-    Bottom,
 }
 
 // Геометрия PanelIcon.tsx 1:1: канва 14×12; РАМКА = rect x1 y1 w12 h10
@@ -47,7 +44,6 @@ fn glyph(slot: SlotIcon, scale: f32, color: gpui::Rgba) -> AnyElement {
         SlotIcon::Right => "icons/panel-slot-right.svg",
         SlotIcon::RightTop => "icons/panel-slot-right-top.svg",
         SlotIcon::RightBottom => "icons/panel-slot-right-bottom.svg",
-        SlotIcon::Bottom => "icons/panel-slot-bottom.svg",
     };
     gpui::svg()
         .path(path)

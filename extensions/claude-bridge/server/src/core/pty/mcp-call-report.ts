@@ -8,8 +8,8 @@
 //   (INC-2026-0093);
 // - a different client process (the app was killed or restarted) can never
 //   answer a call delivered to the previous one: a call that only reads runs
-//   again once on the new process, and one whose permission card was still open
-//   never ran, so the new process asks for it again; any other call is answered
+//   again once on the new process, and one whose permission or question card was
+//   still open never ran, so the new process asks again; any other call is answered
 //   with the reason, so nothing runs twice silently and nothing stays RUNNING;
 // - when no client comes back within the detach window, every call still
 //   waiting is answered with the reason before the CLI is stopped.
@@ -21,6 +21,7 @@ import { LOST_RUN_REASON } from './mcp-task-lost'
 import { holdTasksForPerson } from './mcp-task-person'
 import { mcpTasks } from './mcp-tasks'
 import { foregroundCallsAnswered } from './mcp-foreground-calls'
+import { INTERACTIVE_TOOLS } from './interactive-tools'
 import { noteAsked, personWaitReported } from './person-waits'
 
 /** The client process behind each socket, as its command report names it. */
@@ -94,7 +95,8 @@ function redeliver(session: PtySession, requestId: string): void {
 /** The client process that ran the call is gone: its result can never come. */
 function lostWithClient(session: PtySession, requestId: string): void {
   const pending = pendingMcpCalls.get(requestId)!
-  const rerun = pending.asked || (!pending.rerunLost && sessionToolAccess(session, pending.toolName) === 'read')
+  const unanswered = pending.asked || INTERACTIVE_TOOLS.has(pending.toolName)
+  const rerun = unanswered || (!pending.rerunLost && sessionToolAccess(session, pending.toolName) === 'read')
   warnLog('MCP call lost with its client process', {
     sessionId: session.id,
     requestId,
@@ -103,7 +105,7 @@ function lostWithClient(session: PtySession, requestId: string): void {
     elapsedMs: Date.now() - pending.createdAt,
   })
   if (!rerun) return handleMcpResponse(requestId, errorResult(LOST_RUN_REASON))
-  if (!pending.asked) pending.rerunLost = true
+  if (!unanswered) pending.rerunLost = true
   redeliver(session, requestId)
 }
 

@@ -75,7 +75,7 @@ login returns the short-lived user code shown by the dashboard.
 
 `service-contracts.ts` also covers health (`/`, `/health`), MCP Streamable HTTP
 (`/mcp/{sessionId}` GET/POST/DELETE),
-customization sync (`/api/sync/{tokenId}/{user,project,status,tree,file,reload-diagnostics,download-mirrors}`),
+customization sync (`/api/sync/{tokenId}/{user,project,published,status,tree,file,reload-diagnostics,download-mirrors}`),
 conversation deletion by the owner's API token (`DELETE /api/conversations/{conversationId}`),
 hook dispatch/library/log/test/merged/active routes (`/api/hooks/...`), development
 fixtures (`/api/test/...`), dashboard/static/legacy redirects (`/ui`, `/ui/*`,

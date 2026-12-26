@@ -63,8 +63,6 @@ export class CodexThreadStart {
     private readonly line: string,
     private readonly lineModel: string | undefined,
     private readonly saved: CodexChoice | null,
-    /** The server's default effort, given to a new chat that names none. */
-    private readonly defaultEffort: string | undefined,
   ) {}
 
   static async prepare(chat: CodexThreadChat, signal?: AbortSignal): Promise<CodexThreadStart> {
@@ -109,7 +107,7 @@ export class CodexThreadStart {
       developerInstructions: joined(instructions, line),
       elicit: chat.elicit,
     }
-    return new CodexThreadStart(chat, options, instructions, line, lineModel, saved, defaultEffort)
+    return new CodexThreadStart(chat, options, instructions, line, lineModel, saved)
   }
 
   /** Opens the chat's first thread. `opened` hears of it at once: a failure
@@ -169,7 +167,9 @@ export class CodexThreadStart {
     if (!resumed || !transcriptHasTurns(transcript))
       writeCodexChoice(settingsDir, threadId, {
         ...loadCodexChoice(settingsDir, threadId),
-        ...(this.defaultEffort && effort ? { effort } : {}),
+        // What the chat was started with is a choice of it as well: a chat that is not running shows it.
+        ...(this.options.model ? { model: this.options.model } : {}),
+        ...(this.options.effort && effort ? { effort } : {}),
         context: startedContext(this.instructions, this.line),
       })
     return { agent, transcript, effort, resumed, resumeNotFound, freshThread }

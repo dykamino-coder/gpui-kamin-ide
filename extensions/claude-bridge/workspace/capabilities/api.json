@@ -672,18 +672,6 @@
     }
   },
   {
-    "id": "api:getTerminalPrefs",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "packages/host/main/config/store.ts",
-    "routes": [
-      "invoke:terminal:get-prefs"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
-    }
-  },
-  {
     "id": "api:getToolUsageEntries",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -821,6 +809,17 @@
     "provider": "routes",
     "routes": [
       "invoke:hooks:list-pending-plugin-approvals"
+    ],
+    "sources": {
+      "packages/contracts/api-hooks.ts": 1
+    }
+  },
+  {
+    "id": "api:hooksPluginApprovalUpload",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:hooks:plugin-approval-upload"
     ],
     "sources": {
       "packages/contracts/api-hooks.ts": 1
@@ -1136,6 +1135,17 @@
     }
   },
   {
+    "id": "api:listSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:list"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
     "id": "api:listTabs",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1259,9 +1269,8 @@
   },
   {
     "id": "api:onQuestionUndelivered",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Legacy answer-drop subscription has no producer: the shared question outbox retains and retries answers after reconnect.",
-    "evidence": "packages/client/host/elicitations.ts",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
     "routes": [
       "event:question-undelivered"
     ],
@@ -1815,6 +1824,17 @@
     }
   },
   {
+    "id": "api:onSourceProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:sources:progress"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
     "id": "api:onPluginsBrowseProgress",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -1855,9 +1875,8 @@
   },
   {
     "id": "api:onSavedSessionsChanged",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Legacy subscription has no current host producer. Current UI queries config/cwd/MCP/saved sessions and refreshes from connection/tab events.",
-    "evidence": "webview/src/hooks/bridge-listeners/host.ts",
+    "status": "supported-in-browser-host",
+    "provider": "shared-host",
     "routes": [
       "event:saved-sessions:changed"
     ],
@@ -2092,7 +2111,7 @@
     "reason": "KaminIDE host feature, not Bridge",
     "evidence": "packages/host/core-ipc.ts",
     "routes": [
-      "send:open-folder"
+      "invoke:open-folder"
     ],
     "sources": {
       "packages/contracts/api-plugins.ts": 1
@@ -2306,17 +2325,6 @@
     "provider": "routes",
     "routes": [
       "invoke:plugins:refresh-all-marketplaces"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
-    }
-  },
-  {
-    "id": "api:refreshPluginSource",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "invoke:plugins:refresh-plugin-source"
     ],
     "sources": {
       "packages/contracts/api-plugins.ts": 1
@@ -2546,18 +2554,6 @@
     }
   },
   {
-    "id": "api:revealInExplorer",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "KaminIDE host feature, not Bridge",
-    "evidence": "packages/host/core-ipc.ts",
-    "routes": [
-      "send:reveal-in-explorer"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
-    }
-  },
-  {
     "id": "api:saveClipboardImage",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2694,7 +2690,7 @@
     "status": "supported-in-browser-host",
     "provider": "routes",
     "routes": [
-      "send:set-config"
+      "invoke:set-config"
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1
@@ -2764,18 +2760,6 @@
     ],
     "sources": {
       "packages/contracts/api-plugins.ts": 1
-    }
-  },
-  {
-    "id": "api:setTerminalPrefs",
-    "status": "explicitly-not-applicable-with-reason",
-    "reason": "Windows ConPTY backend setting (useConptyDll); the Linux container uses POSIX PTY.",
-    "evidence": "packages/host/main/config/store.ts",
-    "routes": [
-      "invoke:terminal:set-prefs"
-    ],
-    "sources": {
-      "packages/contracts/api-app.ts": 1
     }
   },
   {
@@ -2860,17 +2844,6 @@
     }
   },
   {
-    "id": "api:syncPluginCache",
-    "status": "supported-in-browser-host",
-    "provider": "routes",
-    "routes": [
-      "invoke:plugins:sync-cache"
-    ],
-    "sources": {
-      "packages/contracts/api-plugins.ts": 1
-    }
-  },
-  {
     "id": "api:testMcpServer",
     "status": "supported-in-browser-host",
     "provider": "routes",
@@ -2948,6 +2921,171 @@
     ],
     "sources": {
       "packages/contracts/api-app.ts": 1
+    }
+  },
+  {
+    "id": "api:leaveInSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:leave"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
+    "id": "api:getSourceOffer",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:offer"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
+    "id": "api:putOffSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:put-off"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
+    "id": "api:checkExtensions",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:check"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:listExtensions",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:list"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:onExtensionProgress",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:extensions:progress"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:onExtensionsChanged",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "event:extensions:changed"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:installExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:install"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:updateExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:update"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:enableExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:enable"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:disableExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:disable"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:removeExtension",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:remove"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:sendExtensionFolder",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:extensions:folder"
+    ],
+    "sources": {
+      "packages/contracts/api-extensions.ts": 1
+    }
+  },
+  {
+    "id": "api:getSources",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:found"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
+    }
+  },
+  {
+    "id": "api:takeFromSource",
+    "status": "supported-in-browser-host",
+    "provider": "routes",
+    "routes": [
+      "invoke:sources:take"
+    ],
+    "sources": {
+      "packages/contracts/api-sources.ts": 1
     }
   },
   {

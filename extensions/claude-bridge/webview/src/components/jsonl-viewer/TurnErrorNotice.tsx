@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { turnEndNotice, type TurnEndAction } from '@kamin/bridge-contracts/turn-end-notice'
+import { turnEndNotice, type TurnEndAction } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { useBridge } from '../../hooks/useBridge'
 import { chatMovedOn, offeredRetry, retryTurn } from '../../lib/turn-retry'
@@ -23,7 +23,7 @@ function resetText(resets: string): string {
 }
 
 /** A turn the engine ended on an error, as one notice at the end of the turn,
- *  the same for every engine (contracts turn-end-notice.ts): the engine's own
+ *  the same for every engine (client view/turn-end-notice.ts): the engine's own
  *  words, "Usage limit" in front when the quota is spent, when it resets if
  *  the engine says so, and what the app offers next. */
 export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: string }): JSX.Element {

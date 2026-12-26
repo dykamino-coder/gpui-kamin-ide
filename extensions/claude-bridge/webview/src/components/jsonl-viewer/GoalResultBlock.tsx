@@ -2,17 +2,17 @@ import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { renderMarkdown } from '../../utils/render-markdown'
 
-/** Результат проверки цели (`/goal`): Stop-хук возвращает `{ok, reason}`
- *  ОДНОЙ строкой JSON, и в чате это выглядело как сырой дамп на пол-экрана.
- *  Здесь — компактная карточка: статус-строка + свёрнутое обоснование. */
+/** The result of a goal check (`/goal`): the Stop hook returns `{ok, reason}` as
+ *  ONE line of JSON, which filled half of the screen. This is a small card
+ *  instead: a status line and the reason, collapsed. */
 export interface GoalResult {
   ok: boolean
   reason: string
 }
 
-/** Распознать запись-результат цели. Строгий тест: ровно объект с булевым
- *  `ok` и строковым `reason` (и не более 3 полей) — случайный JSON от юзера
- *  под это не подпадает. */
+/** Recognizes the record of a goal check. The test is strict: an object with a
+ *  boolean `ok` and a string `reason`, and no more than 3 fields, so other JSON
+ *  from the person does not match. */
 export function parseGoalResult(text: string): GoalResult | null {
   const t = text.trim()
   if (!t.startsWith('{') || !t.endsWith('}')) return null
@@ -30,7 +30,7 @@ export function parseGoalResult(text: string): GoalResult | null {
 export function GoalResultBlock({ result }: { result: GoalResult }): JSX.Element {
   const [open, setOpen] = useState(false)
   const { ok, reason } = result
-  // Первая содержательная строка — заголовок карточки; остальное под катом.
+  // The first line with text is the title of the card; the rest is collapsed.
   const lines = reason.split('\n').filter(l => l.trim())
   const head = lines[0] ?? (ok ? 'Goal reached' : 'Goal not reached yet')
   const rest = lines.slice(1).join('\n')

@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { engineCatalogs, receiveEngineModels } from '../../signals/agent'
 import { SystemEntry } from './SystemEntry'
-import { systemEntryDraws } from './entry-draws'
+import { systemEntryDraws } from '@kamin/bridge-client/chat-view'
 import { KNOWN_ENGINES } from '@kamin/bridge-contracts/types'
 import { EngineIcon } from '../common/EngineIcon'
 

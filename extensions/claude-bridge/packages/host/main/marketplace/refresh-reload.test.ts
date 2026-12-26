@@ -20,8 +20,8 @@ beforeEach(() => {
   const known = Object.fromEntries(['alpha', 'beta'].map(name => [name, {
     source: { source: 'git', url: 'https://example.invalid/repo.git' }, installLocation: join(home, name),
   }]))
-  mkdirSync(join(home, '.claude', 'plugins'), { recursive: true })
-  writeFileSync(join(home, '.claude', 'plugins', 'known_marketplaces.json'), JSON.stringify(known))
+  mkdirSync(join(home, '.kbridge', 'plugins'), { recursive: true })
+  writeFileSync(join(home, '.kbridge', 'plugins', 'known_marketplaces.json'), JSON.stringify(known))
   sources.update.mockReset().mockResolvedValue([{ pluginName: 'tools', ok: true, revision: 'r2', dir: home }])
   sources.sync.mockReset()
 })

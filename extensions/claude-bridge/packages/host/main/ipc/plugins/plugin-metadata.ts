@@ -1,4 +1,6 @@
-import { findPluginManifest, pluginFileReader } from '../../plugins/manifest-file'
+import { collectPluginHooks } from '../../plugins/hook-declarations'
+import { safeResolve } from '../../sync/plugin-files'
+import { pluginFileReader, pluginManifestObject } from '../../plugins/manifest-file'
 
 type Fields = Record<string, unknown>
 
@@ -6,25 +8,19 @@ function fields(value: unknown): Fields | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : undefined
 }
 
-/** Resolve optional declarations once per scan. No cache survives an install or an edit. */
+/** What a plugin declares, as it runs. No cache survives an install or an edit. */
 export function pluginMetadata(dir: string) {
-  const file = pluginFileReader(dir)
-  const read = (relative: string) => fields(file(relative))
-  const found = findPluginManifest(dir, file)
-  const primary = found && !found.error ? found.manifest : undefined
-  const manifest = primary ?? read('plugin.json')
-  let servers = Object.keys(fields(manifest?.mcpServers) ?? {})
-  if (!servers.length) servers = Object.keys(fields(read('.mcp.json')?.mcpServers) ?? {})
-  let hooks = fields(manifest?.hooks)
-  if (!hooks || !Object.keys(hooks).length) {
-    for (const name of [...(primary ? ['plugin.json'] : []), 'hooks.json', '.claude-plugin/hooks.json', 'hooks/hooks.json']) {
-      hooks = fields(read(name)?.hooks)
-      if (hooks && Object.keys(hooks).length) break
-    }
+  const read = pluginFileReader(dir)
+  const own = pluginManifestObject(dir, read)
+  const manifest = own ?? fields(read('plugin.json'))
+  const servers = new Set<string>()
+  const declared = manifest?.mcpServers
+  for (const item of ['.mcp.json', ...(Array.isArray(declared) ? declared : [declared])]) {
+    const list = fields(typeof item === 'string' ? safeResolve(dir, item) && read(item.replace(/^\.\//, '')) : item)
+    for (const name of Object.keys(fields(list?.mcpServers) ?? list ?? {})) servers.add(name)
   }
-  return { manifest, servers, hooks, primary }
+  return { manifest, servers: [...servers], hooks: collectPluginHooks(dir, manifest ?? {}, read), primary: own }
 }
-
 export function* hookGroups(hooks: Fields | undefined) {
   for (const [event, groups] of Object.entries(hooks ?? {})) {
     if (!Array.isArray(groups)) continue

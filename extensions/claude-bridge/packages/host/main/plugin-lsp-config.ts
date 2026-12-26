@@ -41,29 +41,30 @@ function collectConfigMap(target: Record<string, unknown>, value: unknown): void
   }
 }
 
+/** The language servers a plugin declares, as its files write them. `manifest`: the effective one. */
+export function declaredLanguageServers(root: string, manifest: Record<string, unknown>): Array<[string, Record<string, any>]> {
+  const rawMap: Record<string, unknown> = {}
+  collectConfigMap(rawMap, readJson(path.join(root, '.lsp.json')))
+  const declared = manifest.lspServers
+  for (const item of Array.isArray(declared) ? declared : declared === undefined ? [] : [declared]) {
+    if (typeof item === 'string') {
+      const resolved = path.resolve(root, item)
+      if (isInside(root, resolved)) collectConfigMap(rawMap, readJson(resolved))
+    } else {
+      collectConfigMap(rawMap, item)
+    }
+  }
+  return Object.entries(rawMap as Record<string, Record<string, any>>).filter(([, { command, extensionToLanguage }]) =>
+    typeof command === 'string' && !!command.trim() &&
+    !!extensionToLanguage && typeof extensionToLanguage === 'object' && !Array.isArray(extensionToLanguage))
+}
+
 export async function discoverPluginLspConfigs(): Promise<PluginLspConfig[]> {
   const out: PluginLspConfig[] = []
   for (const plugin of await listEnabledInstalledPlugins()) {
     const manifest = await readEffectivePluginManifest(plugin.installPath, plugin.name, plugin.marketplace)
-    const rawMap: Record<string, unknown> = {}
-    collectConfigMap(rawMap, readJson(path.join(plugin.installPath, '.lsp.json')))
-
-    const declared = manifest.lspServers
-    const declarations = Array.isArray(declared) ? declared : declared === undefined ? [] : [declared]
-    for (const item of declarations) {
-      if (typeof item === 'string') {
-        const resolved = path.resolve(plugin.installPath, item)
-        if (isInside(plugin.installPath, resolved)) collectConfigMap(rawMap, readJson(resolved))
-      } else {
-        collectConfigMap(rawMap, item)
-      }
-    }
-
     const options = loadPluginOptions(plugin.key)
-    for (const [serverKey, raw] of Object.entries(rawMap)) {
-      const config = raw as Record<string, any>
-      if (typeof config.command !== 'string' || !config.command.trim()) continue
-      if (!config.extensionToLanguage || typeof config.extensionToLanguage !== 'object' || Array.isArray(config.extensionToLanguage)) continue
+    for (const [serverKey, config] of declaredLanguageServers(plugin.installPath, manifest)) {
       const subst = (value: string, project = '${CLAUDE_PROJECT_DIR}'): string => substituteUserConfig(value, options)
         .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, plugin.installPath)
         .replace(/\$\{CLAUDE_PLUGIN_DATA\}/g, pluginDataDir(plugin.key))

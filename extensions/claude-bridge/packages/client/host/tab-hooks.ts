@@ -22,7 +22,7 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   /** The registered engines as the server last described them (agent:preferences). */
   engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
   onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null
-  onSessionInfo: ((tabId: string, effort?: string, model?: string) => void) | null = null
+  onSessionInfo: ((tabId: string, effort?: string | null, model?: string | null) => void) | null = null
   // The server told this tab the user's main agent (agent:preferences).
   onAgentPreferences: ((tabId: string, engine: AgentEngine) => void) | null = null
   // Optional callback when session title arrives from server
@@ -77,4 +77,6 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // The tab closed its socket: the host marks it dormant until the user acts in it.
   onNotRunning: ((tabId: string) => void) | null = null
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
+  // A card of the chat waits for the person, who does not see it; false: no more.
+  onAsking: ((tabId: string, asks: boolean) => void) | null = null
 }

@@ -62,13 +62,4 @@
   .terminalWrap {
     margin: 12px;
   }
-  .mainColumn > header pre {
-    font-size: 2px;
-  }
-}
-
-@media (max-width: 1100px) {
-  .shell > aside:last-child {
-    display: none;
-  }
 }

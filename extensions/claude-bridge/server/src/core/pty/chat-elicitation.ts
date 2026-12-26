@@ -6,11 +6,12 @@
 // (`handleElicitationResponse`).
 import { randomUUID } from 'node:crypto'
 import type { PtySession } from '../types/pty'
-import type { ElicitationPermission, ElicitationResult } from '../types/elicitation'
+import type { ConnectorQuestion, ElicitationPermission, ElicitationResult } from '../types/elicitation'
 import { sendToClient } from './session-io'
 import { eventBus } from '../events/bus'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { inputActivity } from './input-activity'
+import { questionLeftOpen } from './questions-left-open'
 
 export interface ChatQuestion {
   toolName: string
@@ -18,6 +19,8 @@ export interface ChatQuestion {
   requestedSchema?: Record<string, unknown>
   /** The card asks for a tool's permission rather than for an answer. */
   permission?: ElicitationPermission
+  /** A connector asks, not the model. */
+  connector?: ConnectorQuestion
 }
 
 /** What the engine waits for while the card is open, as its Notification hook
@@ -45,7 +48,8 @@ export function askInChat(
       signal.removeEventListener('abort', abort)
       // An answer from the chat settled its card already; any other end
       // (aborted, answered elsewhere) withdraws it there.
-      sendToClient(session.ws, { type: 'elicitation:resolved', requestId })
+      if (!questionLeftOpen(session, question.toolName))
+        sendToClient(session.ws, { type: 'elicitation:resolved', requestId })
     }
     const abort = () => {
       cleanup()
@@ -57,6 +61,7 @@ export function askInChat(
       message: question.message,
       requestedSchema: question.requestedSchema,
       ...(question.permission ? { permission: question.permission } : {}),
+      ...(question.connector ? { connector: question.connector } : {}),
       createdAt: askedAt,
       resolve: (result) => {
         cleanup()

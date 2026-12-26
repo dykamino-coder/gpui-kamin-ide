@@ -2,7 +2,7 @@ import type { JSX } from 'preact'
 import { useComputed } from '@preact/signals'
 import { activeTabId } from '../../signals/tabs'
 import { tabWorking } from '../../signals/ui'
-import { jsonlEntriesByTab, getJsonlStructureVersion } from '../../signals/jsonl'
+import { getJsonlEntries, getJsonlStructureVersion } from '../../signals/jsonl'
 import { isMainChatUserEntry } from '../../lib/transcript-roles'
 import type { JsonlEntryData } from '../../types/jsonl'
 
@@ -40,16 +40,16 @@ function computeStats(entries: JsonlEntryData[]): { pending: number; done: numbe
   return { pending: total - done, done, total }
 }
 
-// Мемо по структуре: tool_use/tool_result появляются только со структурным
-// аппендом; текстовые rAF-дельты стрима счётчики не меняют, а computed
-// дёргался на каждый кадр и гнал скан хода (аудит #70 D4).
+// Counted anew only when the structure changes: tool_use/tool_result come with a
+// new record. Streamed text does not change the counters, but the computed runs
+// in every frame and would scan the turn each time.
 const toastCache = { key: '', value: { pending: 0, done: 0, total: 0 } }
 
 export function ToolCounterToast(): JSX.Element | null {
   const stats = useComputed(() => {
     const tabId = activeTabId.value
     if (!tabId || !tabWorking.value.get(tabId)) return { pending: 0, done: 0, total: 0 }
-    const entries = jsonlEntriesByTab.value.get(tabId) ?? []
+    const entries = getJsonlEntries(tabId)
     const key = `${tabId}|${getJsonlStructureVersion(tabId)}`
     if (toastCache.key === key) return toastCache.value
     const out = computeStats(entries)

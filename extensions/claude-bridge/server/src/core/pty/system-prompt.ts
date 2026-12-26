@@ -15,7 +15,7 @@ export function buildSystemPrompt(
 ): string {
   const lines: string[] = []
 
-  lines.push('# Open Claude Bridge — Remote Session')
+  lines.push('# KBridge — Remote Session')
   lines.push('')
 
   if (userCwd) {

@@ -130,6 +130,9 @@ it('reports MCP results once and clears testing state after transport failure', 
   expect(api.toast).not.toHaveBeenCalled()
   api.testMcpServer.mockRejectedValueOnce(new Error('offline'))
   await act(async () => button().click())
-  expect(status).toHaveBeenLastCalledWith('error', 'test failed', 'a')
-  expect(api.toast).toHaveBeenCalledOnce()
+  expect(status).toHaveBeenLastCalledWith('error', 'test failed — offline', 'a')
+  api.testMcpServer.mockResolvedValueOnce({ ok: false, tools: [], error: 'spawn missing ENOENT' } as never)
+  await act(async () => button().click())
+  expect(status).toHaveBeenLastCalledWith('error', 'error — spawn missing ENOENT', 'a')
+  expect(api.toast).not.toHaveBeenCalled() // the row beside the button says it
 })

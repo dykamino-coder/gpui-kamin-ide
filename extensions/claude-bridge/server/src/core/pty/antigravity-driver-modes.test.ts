@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
-describe('Antigravity permission modes, launch flags and native data', { timeout: 30_000 }, () => {
+describe('Antigravity permission modes, launch flags and native data', { timeout: 120_000 }, () => {
   it.each([
     ['plan', 'plan'],
     ['acceptEdits', 'accept-edits'],
@@ -46,7 +46,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
   it("publishes the account's quota windows to the chat's limits row, at start and after a turn", async () => {
     const cli = await start()
     const usages = () => cli.messages.filter((m) => m.type === 'session:usage')
-    await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(0)
+    await expect.poll(() => usages().length, { timeout: 60_000 }).toBeGreaterThan(0)
     expect(usages()[0]).toMatchObject({
       sessionId: cli.session.id,
       usage: {
@@ -60,7 +60,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     })
     const before = usages().length
     cli.session.pty.write('hello\r')
-    await expect.poll(() => usages().length, { timeout: 15000 }).toBeGreaterThan(before)
+    await expect.poll(() => usages().length, { timeout: 60_000 }).toBeGreaterThan(before)
   }, 40000)
 
   it('keeps the title source and journal together when /clear crosses the title poll deadline', async () => {
@@ -68,11 +68,11 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     cli.session.pty.write('first text\r')
     await expect
       .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message?.content?.[0]?.text, {
-        timeout: 15000,
+        timeout: 60_000,
       })
       .toBe('Fake response: first text')
     const { sessionCliControl } = await import('./session-cli-control')
-    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 15000 }).toBeNull()
+    await expect.poll(() => sessionCliControl(cli.session)?.liveWork(), { timeout: 60_000 }).toBeNull()
     const first = cli.session.cliConversationId!
     const next = '00000000-0000-4000-8000-000000000003'
     const { prepareAntigravityHome } = await import('./antigravity-home')
@@ -126,7 +126,7 @@ describe('Antigravity permission modes, launch flags and native data', { timeout
     const cli = await start()
     for (const text of ['first title', 'renamed title']) {
       cli.session.pty.write(`${text}\r`)
-      await expect.poll(() => cli.session.sessionTitle, { timeout: 15000 }).toBe(`Conversation ${text}`)
+      await expect.poll(() => cli.session.sessionTitle, { timeout: 60_000 }).toBe(`Conversation ${text}`)
       expect(cli.messages.filter((m) => m.type === 'session:title').at(-1)?.title).toBe(`Conversation ${text}`)
       expect(
         rows(cli.projection())

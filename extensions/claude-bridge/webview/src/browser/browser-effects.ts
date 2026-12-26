@@ -1,3 +1,4 @@
+import { copyText } from '@kamin/bridge-ui/copy-text'
 import { downloadExport } from './download-export'
 import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 
@@ -102,7 +103,7 @@ export function installBrowserEffects(api: WebviewApi): void {
     return new Promise((resolve, reject) => {
       effectStyles()
       const dialog = document.createElement('dialog')
-      dialog.setAttribute('aria-label', 'Bridge workspace action')
+      dialog.setAttribute('aria-label', 'KBridge action')
       dialog.classList.add('browser-effect')
       if (payload.level === 'error' || payload.level === 'warning') dialog.classList.add(`level-${payload.level}`)
       const title = document.createElement('p')
@@ -153,7 +154,7 @@ export function installBrowserEffects(api: WebviewApi): void {
       } else if (operation === 'clipboard-read') {
         button('Paste', () => navigator.clipboard.readText())
       } else if (operation === 'clipboard-write') {
-        button('Copy', () => navigator.clipboard.writeText(String(payload.text ?? '')))
+        button('Copy', () => copyText(document, String(payload.text ?? '')))
       } else if (operation === 'container-folder') {
         const input = document.createElement('input')
         input.setAttribute('aria-label', 'Absolute container directory')

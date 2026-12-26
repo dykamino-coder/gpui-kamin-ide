@@ -16,6 +16,26 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
 })
 
+test('announces every change of the history list, and nothing else', () => {
+  const store = new ConfigStore(fixture().root)
+  const heard: string[][] = []
+  const stop = store.history.onDidChange(() => heard.push(store.getSavedSessions().map(({ label }) => label)))
+  const chat = (conversationId: string, label: string) =>
+    ({ conversationId, label, cwd: '/w', folderName: 'w', model: '', lastActivity: '2026-12-26' })
+  store.addSavedSession(chat('a', 'First'))
+  store.addSavedSession(chat('b', 'Second'))
+  store.addSavedSession(chat('a', 'Renamed'))
+  store.addSavedSession(chat('c', 'Continued'), 'b')
+  store.setLayout({ sidebarWidth: 300 })
+  store.removeSavedSession('unknown')
+  store.removeSavedSession('a')
+  store.set({ ...store.get(), cwd: '/elsewhere' })
+  store.set({ ...store.get(), token: 'synthetic-other' })
+  stop()
+  store.addSavedSession(chat('d', 'Unheard'))
+  expect(heard).toEqual([['First'], ['Second', 'First'], ['Renamed', 'Second'], ['Continued', 'Renamed'], ['Continued'], []])
+})
+
 test('memory credential survives every store mutation but never enters atomic disk writes', () => {
   const { root, file } = fixture()
   const store = new ConfigStore(root, false)
@@ -24,7 +44,6 @@ test('memory credential survives every store mutation but never enters atomic di
   store.set({ serverUrl: 'ws://fixture.invalid', token: credential, cwd: root })
   store.setLayout({ sidebarWidth: 321 })
   store.setNotifications({ backgroundToasts: false })
-  store.setTerminalPrefs({ useConptyDll: true })
   store.setBasePrompt('standing instruction')
   store.addSavedSession({ conversationId: 'fixture', cwd: root, label: 'Fixture', folderName: 'test',
     model: 'fixture-model', lastActivity: '2026-11-09' })
@@ -32,9 +51,8 @@ test('memory credential survives every store mutation but never enters atomic di
   store.removeSavedSession('fixture')
   expect(store.get().token).toBe(credential)
   expect(store.getBasePrompt()).toBe('standing instruction')
-  expect(writes.mock.calls).toHaveLength(7)
-  for (const [target, content] of writes.mock.calls) {
-    expect(target).toBe(`${file}.tmp`)
+  expect(writes.mock.calls).toHaveLength(6)
+  for (const [, content] of writes.mock.calls) {
     expect(String(content).includes(credential)).toBe(false)
     expect(JSON.parse(String(content)).config.token).toBe('')
   }
@@ -43,7 +61,7 @@ test('memory credential survives every store mutation but never enters atomic di
   expect(reopened.getLayout().sidebarWidth).toBe(321)
   reopened.set({ ...reopened.get(), token: credential })
   expect(reopened.getBasePrompt()).toBe('standing instruction')
-  expect(fs.existsSync(`${file}.tmp`)).toBe(false)
+  expect(fs.readdirSync(root)).toEqual([path.basename(file)])
 })
 
 test('memory mode ignores stale disk credentials and never imports desktop migration data', () => {
@@ -69,12 +87,15 @@ test('a config saved with the removed hideSystemLines setting opens and keeps it
 })
 
 test('failed atomic rename cannot leave a credential in a temporary config', () => {
-  const { root, file } = fixture()
+  const { root } = fixture()
   const store = new ConfigStore(root, false)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('synthetic write failure') })
-  store.set({ serverUrl: 'ws://fixture.invalid', token: 'synthetic-temporary-token' })
+  const connection = { serverUrl: 'ws://fixture.invalid', token: 'synthetic-temporary-token' }
+  expect(() => store.set(connection)).toThrow('synthetic write failure')
+  store.useStarted(connection)
   expect(store.get().token).toBe('synthetic-temporary-token')
-  expect(JSON.parse(fs.readFileSync(`${file}.tmp`, 'utf8')).config.token).toBe('')
+  expect(fs.readdirSync(root)).toEqual([])
 })
 
 test('desktop default retains existing persisted credential behavior', () => {

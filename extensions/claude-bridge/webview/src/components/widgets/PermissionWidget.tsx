@@ -5,6 +5,7 @@ import { WidgetHeader } from './WidgetHeader'
 import { WidgetBody } from './WidgetBody'
 import { WidgetActions } from './WidgetActions'
 import { PermissionInputSummary } from './PermissionInputSummary'
+import { ExtensionReviewCard } from './ExtensionReviewCard'
 import styles from './PermissionWidget.module.css'
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -40,6 +41,11 @@ export function PermissionWidget({ tabId, request, answered }: PermissionWidgetP
   const handleAllowOnce = () => answer('allow_once')
   const handleAllowSession = () => answer('allow_session')
   const handleDeny = () => answer('deny')
+
+  if (request.review) {
+    return <ExtensionReviewCard key={request.requestId} review={request.review} requestId={request.requestId} answered={answered}
+      answer={allow => answer(allow ? 'allow_once' : 'deny')} />
+  }
 
   return (
     <div class={styles.card} role="group" aria-label={`Permission for ${request.toolName}`} data-request-id={request.requestId}>

@@ -6,12 +6,9 @@ import Database from 'better-sqlite3'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { antigravityDriver } from './antigravity-driver'
 import type { LogItem } from '../conversation/log-read'
-import {
-  antigravityDatabase,
-  hasAntigravitySteps,
-  antigravityImports,
-  repairAntigravityJournal,
-} from './antigravity-journal'
+import { antigravityImports } from './antigravity-journal'
+import { antigravityDatabase, hasAntigravitySteps } from './antigravity-database'
+import { repairAntigravityJournal } from './antigravity-journal-repair'
 import { warnLog as warnLogImport } from '../logging'
 import { wire } from '../../../test-support/native-format-map/protobuf'
 

@@ -1,0 +1,59 @@
+import './linux-browser-only.mjs'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { CHATS, openChats, watchFrames } from './long-chats.mjs'
+
+test('no frame of an opening chat shows another place of it, or an empty conversation', { timeout: 90_000 }, async t => {
+  const { page, last } = await openChats(t, {}, watchFrames)
+  const frames = async (chat, what, seen = last(chat).waitFor()) => {
+    await seen
+    await page.waitForTimeout(700)
+    const drawn = await page.evaluate(() => window.__frames.splice(0))
+    assert.ok(drawn.some(frame => frame.chat === chat), `${what}: the chat was drawn`)
+    assert.deepEqual(drawn.filter(frame => frame.text.includes('No messages yet')), [], `${what}: an empty conversation`)
+    return drawn.filter(frame => frame.chat === chat)
+  }
+  const atEnd = (drawn, what) => assert.deepEqual(drawn.filter(frame => Math.abs(frame.gap) > 1), [], `${what}: away from the end`)
+  const open = id => page.evaluate(id => { window.__frames.splice(0); void window.bridgeCmd.switchTab(id) }, id)
+
+  atEnd(await frames(CHATS[0], 'page load'), 'page load')
+  await page.evaluate(id => window.__ended(id), CHATS[2])
+  for (const [chat, what] of [[CHATS[1], 'first opening'], [CHATS[2], 'first opening'], [CHATS[1], 'return'], [CHATS[2], 'return']]) {
+    await open(chat)
+    atEnd(await frames(chat, what), `${what} of ${chat}`)
+  }
+  await page.evaluate(id => { window.__frames.splice(0); window.__again(id) }, CHATS[2])
+  await page.waitForFunction(() => window.__frames.some(frame => !frame.chat))
+  atEnd(await frames(CHATS[2], 'sent again'), 'sent again')
+
+  // The reader leaves the chat above its end, and comes back to the same row.
+  await page.locator('.chat-panel').hover()
+  for (let step = 0; step < 6; step++) { await page.mouse.wheel(0, -300); await page.waitForTimeout(60) }
+  await page.waitForTimeout(500)
+  const place = await page.evaluate(() => {
+    const host = document.querySelector('.chat-panel'), { top } = host.getBoundingClientRect()
+    const row = [...host.querySelectorAll('[data-row-key]')].find(row => row.getBoundingClientRect().bottom > top + 1)
+    window.__mark = row.dataset.rowKey
+    return Math.round(row.getBoundingClientRect().top)
+  })
+  await open(CHATS[1])
+  await frames(CHATS[1], 'another chat')
+  await open(CHATS[2])
+  const back = await frames(CHATS[2], 'return to the place', page.waitForFunction(() => window.__frames.some(frame => frame.mark !== null)))
+  assert.deepEqual(back.filter(frame => frame.mark === null || Math.abs(frame.mark - place) > 1), [], `away from the place at ${place}`)
+})
+
+test('every chat opens at its end, and the ones left behind let their history go', { timeout: 90_000 }, async t => {
+  const { page, last } = await openChats(t)
+  const gaps = {}
+  for (const id of CHATS.slice(1)) {
+    await page.evaluate(id => { void window.bridgeCmd.switchTab(id) }, id)
+    await last(id).waitFor()
+    // The rows take their real heights in the first frames; nothing moves later.
+    await page.waitForTimeout(700)
+    gaps[id] = await page.locator('.chat-panel').evaluate(host => Math.round(host.scrollHeight - host.scrollTop - host.clientHeight))
+  }
+  assert.deepEqual(gaps, Object.fromEntries(CHATS.slice(1).map(id => [id, 0])))
+  await page.waitForFunction(() => Object.values(window.__jsonlEntries).every(rows => rows.length < 300))
+  assert.equal(await page.evaluate(() => Object.keys(window.__jsonlEntries).length), CHATS.length)
+})

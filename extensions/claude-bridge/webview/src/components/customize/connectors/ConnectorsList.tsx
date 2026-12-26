@@ -19,8 +19,8 @@ export function ConnectorsList({ servers, filter, selectedId, onSelect }: Props)
     (s) => (s.status === 'connected' || s.status === 'connecting') && matches(s)
   )
   const rest = servers.filter((s) => s.status !== 'connected' && s.status !== 'connecting' && matches(s))
-  // Ошибки — отдельно от спящих lazy-серверов: красная точка с OAuth/ECONNREFUSED
-  // тонула в списке «disconnected», где остальные просто ждут первого вызова.
+  // Failures stand apart from lazy servers that sleep: a red dot with OAuth or
+  // ECONNREFUSED was lost among those that only wait for their first call.
   const errored = rest.filter((s) => !!s.error || s.status === 'error')
   const idle = rest.filter((s) => !s.error && s.status !== 'error')
   const onDemand = idle.filter(s => s.onDemand)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
-import { WorkspaceAuth, readSessionCookie, serverTokenResolver } from '../src/auth.js'
+import { AuthUnavailable, WorkspaceAuth, readSessionCookie, serverTokenResolver } from '../src/auth.js'
 
 test('token login pins identity, rejects other tokens, expires and fails closed on revocation', async () => {
   let now = 0
@@ -51,8 +51,9 @@ test('upstream resolver exceptions fail closed without exposing error details', 
   const cookie = await auth.login('test-token')
   assert.ok(cookie)
   fail = true
-  assert.equal(await auth.login('test-token'), null)
-  assert.equal(await auth.validate(cookie), false)
+  for (const checked of [auth.login('test-token'), auth.validate(cookie)]) {
+    await assert.rejects(checked, (error) => error instanceof AuthUnavailable && !error.message.includes('Private'))
+  }
 })
 
 test('an upstream that cannot answer fails closed without ending the session; a revocation ends it', async () => {
@@ -64,7 +65,7 @@ test('an upstream that cannot answer fails closed without ending the session; a 
   const cookie = await auth.login('test-token')
   assert.ok(cookie)
   state = 'down'
-  assert.equal(await auth.validate(cookie), false)
+  await assert.rejects(auth.validate(cookie), AuthUnavailable)
   state = 'ok'
   assert.equal(await auth.validate(cookie), true, 'an outage must not sign the browser out')
   state = 'revoked'

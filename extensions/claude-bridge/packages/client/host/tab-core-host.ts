@@ -7,6 +7,7 @@ import type { CoreHost } from '../session/core-host.js'
 import { RESUME_NOT_FOUND } from '../session/resume-not-found.js'
 import { socketError } from '../session/transport-failure.js'
 import { sessionEndpoint } from '../transport/endpoint.js'
+import { SESSION_TAKEN_CLOSE_CODE } from '../transport/policy.js'
 import { SOCKET_OPEN } from '../transport/socket.js'
 import { peerClosedState, retryingState, terminalClose } from './connection-state.js'
 import type { TabSocket } from './session-tab-ports.js'
@@ -34,7 +35,13 @@ export function tabCoreHost<S extends TabSocket>(tab: TabSession<S>): CoreHost<S
     dispatch: (msg) => tab.dispatchMessage(msg),
     socketClosed: () => (tab.turn.dropped(), history.download.dispose()),
     disconnected: () => tab.setState({ status: 'disconnected' }),
-    peerClosed: (code, reason) => tab.setState(peerClosedState(code, reason, connection.state)),
+    peerClosed: (code, reason) => {
+      if (code === SESSION_TAKEN_CLOSE_CODE) {
+        tab.elicitations.taken()
+        tab.tools.mcp.taken()
+      }
+      tab.setState(peerClosedState(code, reason, connection.state))
+    },
     retrying: (plan) => tab.setState(retryingState(plan, connection.state)),
     mayRedial: () => !!tab.config.token,
     terminal: terminalClose,

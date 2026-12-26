@@ -5,7 +5,9 @@
 // call rejects with "Document is not focused". The host bridge routes the
 // write through vscode.env.clipboard → the native KaminIDE clipboard, which has no
 // focus requirement (see memory: reference_kaminide_clipboard).
+import { copyText } from '@kamin/bridge-ui/copy-text'
 import { showToast } from '../signals/toasts'
+import { errorText, ownErrors } from './own-errors'
 
 interface ClipboardBridge {
   writeClipboard?: (text: string) => Promise<void> | void
@@ -16,16 +18,16 @@ export async function copyToClipboard(bridge: ClipboardBridge, text: string): Pr
     await bridge.writeClipboard(text)
     return
   }
-  await navigator.clipboard.writeText(text)
+  await copyText(document, text)
 }
 
 /** Convenience for call sites that don't already hold the bridge (global click
  *  delegates, tool renderers): reads window.kaminBridge and routes through
- *  the host clipboard, falling back to navigator.clipboard only outside the
+ *  the host clipboard (the caller shows a failure), falling back to navigator.clipboard only outside the
  *  webview (dashboard). */
 export async function writeClipboardText(text: string): Promise<void> {
   const bridge = (window as unknown as { kaminBridge?: ClipboardBridge }).kaminBridge
-  await copyToClipboard(bridge ?? {}, text)
+  await copyToClipboard(bridge ? ownErrors(bridge) : {}, text)
 }
 
 /** Copy + HONEST feedback, only after the write actually resolved. Success is
@@ -46,7 +48,7 @@ export async function copyWithFeedback(text: string, successTitle: string, durat
       delete control.dataset.copied
       if (anchored) control.style.position = ''
     }, duration)
-  } catch {
-    showToast({ type: 'error', title: 'Copy failed', message: 'Could not access clipboard' })
+  } catch (error) {
+    showToast({ type: 'error', title: 'Copy failed', message: errorText(error) })
   }
 }

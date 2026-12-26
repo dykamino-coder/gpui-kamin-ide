@@ -1,65 +1,17 @@
-import { fixtureTemp } from './fixtures/temp-env.js'
-import { homeEnvironment } from '../../packages/test-support/home-env.mjs'
-import { endProcessTreeSync } from '@kamin/bridge-host/process-tree'
 import assert from 'node:assert/strict'
-import { fork, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { fork, spawn, spawnSync } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import fs from 'node:fs'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { WebSocket, WebSocketServer } from 'ws'
+import { WebSocket } from 'ws'
+import { freePort, sandbox } from './fixtures/headless-sandbox.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const dist = path.join(here, '../dist')
-
-async function freePort(): Promise<number> {
-  const probe = createServer()
-  await new Promise<void>(resolve => probe.listen(0, '127.0.0.1', resolve))
-  const { port } = probe.address() as AddressInfo
-  await new Promise(resolve => probe.close(resolve))
-  return port
-}
-
-/** Temporary root/HOME and a synthetic Bridge server (token resolve + session socket). */
-async function sandbox(t: TestContext) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-headless-'))
-  const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
-  fs.mkdirSync(home); fs.mkdirSync(tmp)
-  const cleanup: Array<() => void | Promise<void>> = []
-  t.after(async () => {
-    for (const close of cleanup.reverse()) await close()
-    assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
-    assert.ok(path.basename(root).startsWith('bridgeweb-headless-'))
-    fs.rmSync(root, { recursive: true, force: true })
-  })
-  const http: Server = createServer((request, response) => {
-    request.resume()
-    response.setHeader('Content-Type', 'application/json')
-    response.end(request.url === '/api/dashboard/tokens/resolve' ? '{"id":"synthetic-identity"}' : '{"ok":true}')
-  })
-  const upstream = new WebSocketServer({ server: http })
-  await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
-  cleanup.push(async () => {
-    for (const socket of upstream.clients) socket.terminate()
-    await new Promise<void>(resolve => upstream.close(() => resolve()))
-    await new Promise<void>(resolve => http.close(() => resolve()))
-  })
-  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec,
-    ProgramFiles: process.env.ProgramFiles, ...homeEnvironment(home), ...fixtureTemp(tmp),
-    KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' }
-  const stop = (child: ChildProcess) => cleanup.push(async () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      if (process.platform === 'win32') endProcessTreeSync(child.pid)
-      else child.kill()
-      await once(child, 'exit', { signal: AbortSignal.timeout(5000) })
-    }
-  })
-  return { root, tmp, env, stop, cleanup, upstreamUrl: `ws://127.0.0.1:${(http.address() as AddressInfo).port}` }
-}
 
 function frames(socket: WebSocket) {
   const list: any[] = []
@@ -124,6 +76,14 @@ test('headless host starts with an external auth policy, guards /preview/state a
   child.send('shutdown')
   await once(child, 'message', { signal: AbortSignal.timeout(10_000) })
   assert.deepEqual(await Promise.race([exited, new Promise(resolve => setTimeout(() => resolve('timeout'), 10_000))]), [0, null])
+})
+
+test('a file in the place of the workspace folder is named', async t => {
+  const box = await sandbox(t)
+  const root = path.join(box.root, 'notes.txt')
+  fs.writeFileSync(root, '')
+  const { startHeadlessWorkspace } = createRequire(import.meta.url)(path.join(dist, 'headless.cjs'))
+  await assert.rejects(startHeadlessWorkspace({ root, storage: box.tmp, serverUrl: box.upstreamUrl, origin: 'http://127.0.0.1:3460' }), /notes\.txt: this is a file/)
 })
 
 test('cli runs the same dist/headless.cjs composition with Bridge-token sign-in and the bundled UI', async t => {

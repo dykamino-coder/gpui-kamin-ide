@@ -29,3 +29,16 @@ describe('a turn ended by an engine error', () => {
     clearSessionInputState(session)
   })
 })
+
+it.each([
+  ['the answer the turn ended with', 'Done.', { lastMessage: 'Done.' }],
+  ['no answer when the CLI sent none', undefined, {}],
+  ['no answer when it is not text', { text: 'Done.' }, {}],
+])('tells the client %s', (_what, last_assistant_message, sent) => {
+  const send = vi.fn()
+  const session = { id: 'last', state: 'running', ws: { send } } as unknown as PtySession
+  applyDeterministicStatus(session, 'Stop', { last_assistant_message } as never)
+  const { lastMessage } = send.mock.lastCall![0]
+  expect(lastMessage === undefined ? {} : { lastMessage }).toEqual(sent)
+  clearSessionInputState(session)
+})

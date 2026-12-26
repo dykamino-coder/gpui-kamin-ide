@@ -3,6 +3,8 @@ import { useEffect, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { showToast } from '../../../signals/toasts'
 import { Button } from '../../ui/Button'
+import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 /** Mounted only while this token's connection settings are current. */
 export function BasePromptEditor(): JSX.Element {
@@ -10,16 +12,16 @@ export function BasePromptEditor(): JSX.Element {
   const [prompt, setPrompt] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let active = true
-    setFailed(false)
-    bridge.getBasePrompt().then(text => {
-      if (typeof text !== 'string') throw new Error('No response')
+    setFailed(null)
+    ownErrors(bridge).getBasePrompt().then(text => {
+      if (typeof text !== 'string') throw new Error('The host sent no prompt.')
       if (active) setPrompt(text)
-    }).catch(() => { if (active) setFailed(true) })
+    }).catch((error) => { if (active) setFailed(errorText(error)) })
     return () => { active = false }
   }, [bridge, attempt])
 
@@ -28,16 +30,16 @@ export function BasePromptEditor(): JSX.Element {
     setSaving(true)
     setSaved(null)
     try {
-      if (!await bridge.setBasePrompt(prompt)) throw new Error('Unconfirmed')
+      if (!await ownErrors(bridge).setBasePrompt(prompt)) throw new Error('The host did not confirm it.')
       setSaved(prompt)
-    } catch {
-      showToast({ type: 'error', title: 'Base prompt not saved', message: 'Check the connection and try again.' })
+    } catch (error) {
+      showToast({ type: 'error', title: 'Base prompt not saved', message: errorText(error) })
     } finally {
       setSaving(false)
     }
   }
 
-  if (failed) return <div role="alert">Could not load the base prompt. <Button onClick={() => setAttempt(n => n + 1)}>Retry</Button></div>
+  if (failed) return <PanelError message={failed} onRetry={() => setAttempt(n => n + 1)} />
   if (prompt === null) return <span role="status">Loading base prompt…</span>
   return (
     <>
@@ -47,7 +49,7 @@ export function BasePromptEditor(): JSX.Element {
         placeholder="e.g. Always answer in Russian. Prefer podman over docker."
         rows={6}
         onInput={(e) => setPrompt(e.currentTarget.value)}
-        style="width:100%;box-sizing:border-box;background:var(--bg-mantle);color:var(--text-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);padding:8px 10px;font-family:var(--font-mono);font-size:var(--fs-code);resize:vertical"
+        style="width:100%;box-sizing:border-box;background:var(--bg-mantle);color:var(--text-primary);border:1px solid var(--control-border);border-radius:var(--radius-sm);padding:8px 10px;font-family:var(--font-mono);font-size:var(--fs-code);resize:vertical"
       />
       <div style="display:flex;align-items:center;gap:10px;padding-top:8px">
         <Button disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</Button>

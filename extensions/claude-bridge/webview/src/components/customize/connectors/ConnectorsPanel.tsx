@@ -8,10 +8,11 @@ import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { ConnectorsList } from './ConnectorsList'
 import { ConnectorDetail } from './ConnectorDetail'
-import { ConnectorDetailEmpty } from './ConnectorDetailEmpty'
+import { DetailEmpty } from '../shared/DetailEmpty'
 import { AddServerForm } from './AddServerForm'
 import { ListSkeleton } from '../../ui/ListSkeleton'
 import { PanelError } from '../../ui/PanelError'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type DetailView = 'empty' | 'detail' | 'add' | 'edit'
 
@@ -24,13 +25,13 @@ export function ConnectorsPanel(): JSX.Element {
   // Distinguish the initial fetch from a genuinely server-less state (the list
   // otherwise shows only the Built-in group with no "still loading" cue).
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   function loadServers(): void {
-    setLoadError(false)
-    bridge.getMcpServers()
+    setLoadError(null)
+    ownErrors(bridge).getMcpServers()
       .then((s) => { setServers(s ?? []); setLoading(false) })
-      .catch(() => { setLoadError(true); setLoading(false) })
+      .catch((error) => { setLoadError(errorText(error)); setLoading(false) })
   }
 
   useEffect(() => {
@@ -40,7 +41,7 @@ export function ConnectorsPanel(): JSX.Element {
     return bridge.onMcpServersChanged((updated) => {
       setServers(updated ?? [])
       setLoading(false)
-      setLoadError(false) // a fresh push supersedes any earlier fetch failure
+      setLoadError(null) // a fresh push supersedes any earlier fetch failure
     })
   }, [bridge])
 
@@ -68,13 +69,13 @@ export function ConnectorsPanel(): JSX.Element {
     // After an edit, jump back to the (updated) detail view for that server;
     // after an add, return to the empty state.
     setView(view === 'edit' && selectedId ? 'detail' : 'empty')
-    bridge.getMcpServers().then((s) => setServers(s ?? [])).catch(() => {})
+    loadServers()
   }
 
   function handleRemoved(): void {
     setSelectedId(null)
     setView('empty')
-    bridge.getMcpServers().then((s) => setServers(s ?? [])).catch(() => {})
+    loadServers()
   }
 
   const selectedServer = selectedId === '__builtin'
@@ -92,11 +93,10 @@ export function ConnectorsPanel(): JSX.Element {
           <ThreeColumnListFooter label="Add connector" onClick={handleAddClick} />
         }
       >
+        {loadError && <PanelError message={loadError} kept={servers.length > 0} onRetry={() => { setLoading(true); loadServers() }} />}
         {loading && servers.length === 0 ? (
           <ListSkeleton rows={6} />
-        ) : loadError && servers.length === 0 ? (
-          <PanelError message="Could not load connectors." onRetry={() => { setLoading(true); loadServers() }} />
-        ) : (
+        ) : (!loadError || servers.length > 0) && (
           <ConnectorsList
             servers={servers}
             filter={filter}
@@ -107,7 +107,7 @@ export function ConnectorsPanel(): JSX.Element {
       </ThreeColumnList>
 
       <ThreeColumnDetail>
-        {view === 'empty' && <ConnectorDetailEmpty />}
+        {view === 'empty' && <DetailEmpty text="Select a connector to view details" />}
         {view === 'detail' && selectedServer && (
           <ConnectorDetail
             key={selectedServer === '__builtin' ? '__builtin' : selectedServer.id}

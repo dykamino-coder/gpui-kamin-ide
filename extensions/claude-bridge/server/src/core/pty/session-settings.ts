@@ -20,8 +20,9 @@ import type { HostDeclaration } from './host-declaration'
 import { getDisallowedBuiltinTools } from './session-env'
 import { ensureTrustFlags, USER_TOOLS_SERVER } from './claude-trust'
 import { userConfigSnapshot } from './user-config-snapshot'
-import { replaceSyncedBlock } from './synced-instruction-blocks'
-import { replaceSkillsOverlay, type ConfigurationRejection } from './skills-snapshot'
+import { writeSyncedBlocks } from './synced-instruction-blocks'
+import { fileRulesNotice } from './synced-instructions'
+import type { ConfigurationRejection } from './skills-snapshot'
 import { preModelSwitchAllowMatcher } from './live-switch'
 import { writeStatusLineScript } from './session-statusline'
 import { declareUserStatusLine, readUserStatusLine, USER_STATUSLINE_EVENT } from './user-statusline'
@@ -204,44 +205,6 @@ export function writeSessionClaudeMd(settingsDir: string, host?: HostDeclaration
   debugLog('Session CLAUDE.md written')
 }
 
-/**
- * Remove `# User Instructions (synced)` and/or `# Project Instructions (synced)`
- * blocks from a CLAUDE.md so we can re-append fresh copies idempotently.
- *
- * Each block runs from its `# … (synced)` heading until either the next
- * heading of the same form or the end of the file.
- */
-export function stripSyncedBlocks(
-  content: string,
-  opts: { stripUser?: boolean; stripProject?: boolean } = { stripUser: true, stripProject: true },
-): string {
-  const headings: string[] = []
-  if (opts.stripUser !== false) headings.push('# User Instructions (synced)')
-  if (opts.stripProject !== false) headings.push('# Project Instructions (synced)')
-  if (headings.length === 0) return content
-
-  const lines = content.split('\n')
-  const out: string[] = []
-  let skipping = false
-  for (const line of lines) {
-    const trimmed = line.trim()
-    const isOurHeading = headings.includes(trimmed)
-    const isOtherHeading = !isOurHeading && /^# [^\s]/.test(trimmed) && !trimmed.endsWith('(synced)')
-    if (isOurHeading) {
-      skipping = true
-      continue
-    }
-    if (skipping && isOtherHeading) {
-      skipping = false
-      out.push(line)
-      continue
-    }
-    if (skipping) continue
-    out.push(line)
-  }
-  return out.join('\n')
-}
-
 /** Recursively copy directory contents (creates target if needed). */
 export function copyDirRecursive(src: string, dest: string): void {
   fs.mkdirSync(dest, { recursive: true })
@@ -289,9 +252,10 @@ export function pickInstructionFile(
  * Apply per-token synced data (user-level and project-level) to a session's CWD.
  * - User/project skills → exact session-local overlay
  * - User agents/commands → copied into the session-local .claude/
- * - User CLAUDE.md (or AGENTS.md without one) → appended to session CLAUDE.md (idempotent strip+append)
+ * - User CLAUDE.md (or AGENTS.md without one) → the synced part of the session CLAUDE.md
  * - Project CLAUDE.md pair, or the AGENTS.md pair when the project has no CLAUDE.md → CLAUDE.md slots
  * - Project files → copied into settingsDir (except .mcp.json and settings.json)
+ * Plugins are not among them: a CLI keeps the ones it started with (linkSessionPlugins).
  */
 export function applySyncData(
   settingsDir: string,
@@ -315,12 +279,11 @@ export function applySyncData(
     // User instructions: CLAUDE.md, or AGENTS.md without one (the project's
     // rule); no such file, or no snapshot, removes the earlier synced block.
     const user = fs.existsSync(userDir) ? pickInstructionFile(userDir, 'CLAUDE.md', 'AGENTS.md') : null
-    replaceSyncedBlock(settingsDir, 'user', user?.content)
-    // Proxy-plugin roots keep native plugin namespaces and are immutable for
-    // the lifetime of this CLI spawn. Plugin configuration changes require a
-    // session restart (same contract as Claude Code's plugin configuration).
-    // No snapshot (sync turned off) removes the earlier copy.
-    replaceSkillsOverlay(path.join(settingsDir, '.bridge-plugins'), path.join(userDir, 'plugins'), undefined, reject)
+    const synced = {
+      user: user?.content,
+      project: undefined as string | undefined,
+      fileRules: fileRulesNotice(hash, userCwd),
+    }
     // Never mirrored to the global ~/.claude/CLAUDE.md: all tokens of a server share
     // its HOME, and one user's instructions would reach every other session. The
     // CLI reads the synced content from the session's own CLAUDE.md, its cwd.
@@ -357,8 +320,7 @@ export function applySyncData(
 
         // Project instructions replace the earlier synced block, or remove it.
         const projRootFile = path.join(projDir, rootName)
-        const projContent = fs.existsSync(projRootFile) ? fs.readFileSync(projRootFile, 'utf-8') : undefined
-        replaceSyncedBlock(settingsDir, 'project', projContent)
+        synced.project = fs.existsSync(projRootFile) ? fs.readFileSync(projRootFile, 'utf-8') : undefined
 
         // Copy .claude/CLAUDE.md (or, without any project CLAUDE.md,
         // .claude/AGENTS.md) into the session's .claude/CLAUDE.md slot.
@@ -382,8 +344,9 @@ export function applySyncData(
         }
 
         debugLog('[sync] Project sync applied', { tokenId: hash, project: userCwd })
-      } else replaceSyncedBlock(settingsDir, 'project', undefined)
+      }
     }
+    writeSyncedBlocks(settingsDir, synced)
   } catch (err) {
     // Sync failure should never block session creation
     warnLog('[sync] Failed to apply sync data (non-fatal)', { error: String(err), tokenId })

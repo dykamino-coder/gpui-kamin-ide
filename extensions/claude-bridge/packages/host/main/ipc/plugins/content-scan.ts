@@ -1,26 +1,28 @@
-import type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
-import { hookGroups, hookSummary, pluginMetadata } from './plugin-metadata'
-export type { PluginContentCounts, PluginContents as PluginContentList } from '@kamin/bridge-contracts/plugin-contents'
+import type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
+import { hookGroups, pluginMetadata } from './plugin-metadata'
+export type { PluginContentCounts } from '@kamin/bridge-contracts/plugin-contents'
 import path from 'path'
 import fs from 'fs'
-import { frontmatterFields } from '../../frontmatter'
-import { installedPluginsFile } from '../../plugins/installed'
-import { findMarketplaceFile, hasPluginManifest } from '../../plugins/manifest-file'
+import { installedPluginRows } from '../../plugins/installed'
+import { pluginSkillRefs } from '../../plugins/effective-manifest'
+import { hasPluginManifest, marketplaceFiles } from '../../plugins/manifest-file'
+import { readMarketplace } from '../../plugins/marketplace-file'
 import { readPluginJson } from '../../plugins/json-file'
-
+import { skipComponentDirectory } from '../../sync/component-resources'
+import { manifestPathRefs, safeResolve } from '../../sync/plugin-files'
 
 /** Plugin content counts — .md files in commands/agents/skills + LSP count.
  *  Counts top-level only (matches Claude Code CLI's scan behaviour). If a
  *  "plugin" ships `.claude-plugin/marketplace.json` instead of plugin.json,
  *  it's a broken install — a marketplace packaged as a plugin. CLI ignores
  *  it, so we report 0. `declared`: the plugin's marketplace entry, or null when it has none. */
-export function countPluginContents(
+export async function countPluginContents(
   pluginDir: string,
-  { marketplaceRoot, declared }: { marketplaceRoot?: string; declared?: { lspServers?: unknown } | null } = {},
-): PluginContentCounts {
+  { marketplaceRoot, declared: entry }: { marketplaceRoot?: string; declared?: { lspServers?: unknown } | null } = {},
+): Promise<PluginContentCounts> {
   const counts: PluginContentCounts = { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 }
   if (!pluginDir || !fs.existsSync(pluginDir)) {
-    counts.lspServers = countPluginLspServers(declared, '', undefined)
+    counts.lspServers = countPluginLspServers(entry, '', undefined)
     return counts
   }
   try {
@@ -35,117 +37,76 @@ export function countPluginContents(
     // marketplace's own plugin count.
     const isSameAsMarketplaceRoot = !!marketplaceRoot && path.resolve(pluginDir) === path.resolve(marketplaceRoot)
     const hasPluginJson = hasPluginManifest(pluginDir)
-    const hasMarketplaceJson = findMarketplaceFile(pluginDir) !== undefined
+    const hasMarketplaceJson = marketplaceFiles(pluginDir).length > 0
     if (!hasPluginJson && hasMarketplaceJson && !isSameAsMarketplaceRoot) {
       counts.isBrokenMarketplace = true
       // Enumerate the nested marketplace so the UI can show
       // "N sub-plugins · M installed" instead of a bare warning. Child
       // names are matched against `installed_plugins.json` under the
       // nested marketplace's own name — NOT our parent marketplace.
-      try {
-        const raw = fs.readFileSync(findMarketplaceFile(pluginDir) ?? '', 'utf-8')
-        const m = JSON.parse(raw)
-        if (Array.isArray(m?.plugins)) counts.subPluginTotal = m.plugins.length
-        if (typeof m?.name === 'string') counts.nestedMarketplaceName = m.name
-        if (counts.nestedMarketplaceName && counts.subPluginTotal !== undefined) {
-          const installedPath = installedPluginsFile()
-          if (fs.existsSync(installedPath)) {
-            const inst = JSON.parse(fs.readFileSync(installedPath, 'utf-8'))
-            if (inst?.version === 2 && inst?.plugins) {
-              const keys = Object.keys(inst.plugins)
-              const prefix = `@${counts.nestedMarketplaceName}`
-              counts.subPluginInstalled = keys.filter(k => k.endsWith(prefix)).length
-            } else {
-              counts.subPluginInstalled = 0
-            }
-          } else {
-            counts.subPluginInstalled = 0
-          }
-        }
-      } catch { /* malformed marketplace.json — keep just the flag */ }
+      const nested = readMarketplace(pluginDir)
+      if (nested) counts.subPluginTotal = nested.plugins.length
+      if (typeof nested?.name === 'string') {
+        counts.nestedMarketplaceName = nested.name
+        counts.subPluginInstalled = Object.keys(installedPluginRows()).filter(id => id.endsWith(`@${nested.name}`)).length
+      }
       return counts
     }
 
-    function countMdFiles(dir: string): number {
-      let n = 0
-      if (!fs.existsSync(dir)) return 0
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (e.isDirectory()) n += countMdFiles(path.join(dir, e.name))
-        else if (e.name.endsWith('.md')) n++
-      }
-      return n
-    }
-    counts.commands = countMdFiles(path.join(pluginDir, 'commands'))
-    counts.agents = countMdFiles(path.join(pluginDir, 'agents'))
-    if (fs.existsSync(path.join(pluginDir, 'SKILL.md'))) counts.skills = 1
-    // Skills — recursive scan to match CLI behaviour. CLI walks skills/**
-    // and counts every `skill.md` (case-insensitive), with namespace
-    // formed from the path. We previously only walked the top level which
-    // missed nested skills like `skills/auth/multi-factor/SKILL.md`.
-    function countSkillsRecursive(dir: string): number {
-      let n = 0
-      if (!fs.existsSync(dir)) return 0
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, e.name)
-        if (e.isDirectory()) {
-          n += countSkillsRecursive(full)
-        } else if (e.isFile()) {
-          // Canonical: SKILL.md (case-insensitive). Also accept flat
-          // layout `<name>.md` at top-level only (legacy convention used
-          // by Axiom and a few others) — but exclude README files.
-          if (e.name.toLowerCase() === 'skill.md') n++
-        }
-      }
-      return n
-    }
-    const skillsDir = path.join(pluginDir, 'skills')
-    if (fs.existsSync(skillsDir)) {
-      counts.skills += countSkillsRecursive(skillsDir)
-      // Flat-layout fallback at the top level only (siblings of skills/<name>/)
-      // — only include if no SKILL.md was found via recursive walk for that
-      // name.
-      for (const e of fs.readdirSync(skillsDir, { withFileTypes: true })) {
-        if (e.isFile() && e.name.endsWith('.md') && e.name.toUpperCase() !== 'README.MD') {
-          counts.skills++
-        }
-      }
-    }
-    // Manifest-declared content paths (CLI supports `manifest.commands`,
-    // `manifest.agents`, `manifest.skills`). When the manifest declares
-    // extra paths outside the standard directories, also count them.
+    // What the plugin runs, each file once: a folder and the manifest naming it are one place.
     const { manifest: m, primary, servers, hooks } = pluginMetadata(pluginDir)
+    const files = await pluginMarkdown(pluginDir, m)
+    counts.commands = files.commands.size + namedEntries(m?.commands).length
+    counts.agents = files.agents.size
+    counts.skills = files.skills.size
     counts.mcpServers = servers.length
     for (const group of hookGroups(hooks)) counts.hooks += group.handlers.length
-    const spec = primary || typeof m?.lspServers === 'object' ? m?.lspServers : undefined
-    counts.lspServers = countPluginLspServers(declared, pluginDir, spec)
-    try {
-      if (m) {
-        const addPaths = (field: unknown): string[] => {
-          if (!field) return []
-          if (typeof field === 'string') return [field]
-          if (Array.isArray(field)) return field.filter((x): x is string => typeof x === 'string')
-          if (typeof field === 'object') return Object.keys(field) // object form (e.g. commands map)
-          return []
-        }
-        const resolvePath = (rel: string) => path.isAbsolute(rel) ? rel : path.join(pluginDir, rel)
-        for (const rel of addPaths(m?.commands)) {
-          const p = resolvePath(rel)
-          if (fs.existsSync(p)) counts.commands += fs.statSync(p).isDirectory() ? countMdFiles(p) : 1
-        }
-        for (const rel of addPaths(m?.agents)) {
-          const p = resolvePath(rel)
-          if (fs.existsSync(p)) counts.agents += fs.statSync(p).isDirectory() ? countMdFiles(p) : 1
-        }
-        for (const rel of addPaths(m?.skills)) {
-          const p = resolvePath(rel)
-          if (fs.existsSync(p)) counts.skills += fs.statSync(p).isDirectory() ? countSkillsRecursive(p) : 1
-        }
-      }
-    } catch { /* manifest paths optional — silent skip */ }
+    counts.lspServers = countPluginLspServers(entry, pluginDir, primary || typeof m?.lspServers === 'object' ? m?.lspServers : undefined)
   } catch (error) {
     console.warn(`[plugins] the contents of ${pluginDir} were not counted: ${(error as Error).message}`)
   }
   return counts
+}
+
+/** The markdown files of a plugin, each once. The counts on its card and the list behind them read the same places. */
+export async function pluginMarkdown(pluginDir: string, m: any): Promise<Record<'commands' | 'agents' | 'skills', Set<string>>> {
+  const declared = (field: unknown, folder: string): string[] => field === undefined ? [folder] : manifestPathRefs(field)
+  const markdown = (name: string) => name.endsWith('.md')
+  const skillRefs = pluginSkillRefs(pluginDir, m ?? {})
+  const [commands, agents, skills, flat] = await Promise.all([
+    filesOf(pluginDir, declared(m?.commands, 'commands'), markdown),
+    filesOf(pluginDir, declared(m?.agents, 'agents'), markdown),
+    filesOf(pluginDir, skillRefs, name => name.toLowerCase() === 'skill.md'),
+    // An older layout: `skills/<name>.md`.
+    skillRefs.includes('skills') ? filesOf(pluginDir, ['skills'], name => markdown(name) && !/^(?:readme|skill)\.md$/i.test(name), false) : [],
+  ])
+  return { commands, agents, skills: new Set([...skills, ...flat]) }
+}
+
+/** The files under `refs` that `accept` takes, by their path; `deep`: also in the
+ *  folders below. A plugin can have hundreds of folders, so nothing waits for the disk. */
+async function filesOf(root: string, refs: string[], accept: (name: string) => boolean, deep = true): Promise<Set<string>> {
+  const files = new Set<string>()
+  const walk = async (dir: string): Promise<void> => {
+    const below: Promise<void>[] = []
+    for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) { if (deep && !skipComponentDirectory(entry.name)) below.push(walk(path.join(dir, entry.name))) }
+      else if (entry.isFile() && accept(entry.name)) files.add(path.join(dir, entry.name))
+    }
+    await Promise.all(below)
+  }
+  for (const ref of refs) {
+    const place = safeResolve(root, ref)
+    const stat = place ? fs.statSync(place, { throwIfNoEntry: false }) : undefined
+    if (stat?.isDirectory()) await walk(place!)
+    else if (stat?.isFile()) files.add(place!)
+  }
+  return files
+}
+
+/** Commands named in the manifest itself: `{ name: { source | content } }`. */
+export function namedEntries(field: unknown): [string, { description?: unknown } | null][] {
+  return [field].flat().flatMap((item) => (item && typeof item === 'object' ? Object.entries(item) : []))
 }
 
 /** LSP server count — .lsp.json / plugin.json:lspServers / marketplace fallback. */
@@ -164,91 +125,4 @@ function countPluginLspServers(entry: { lspServers?: unknown } | null | undefine
   const declared = entry?.lspServers
   if (Array.isArray(declared)) return declared.length
   return declared && typeof declared === 'object' ? Object.keys(declared).length : 0
-}
-
-/** List the names of skills/agents/commands shipped by a plugin directory.
- *  Powers the marketplace browser's "preview" expander — users see WHAT
- *  they're getting before clicking Install, not just opaque counts.
- *  Reads frontmatter `description:` field as a one-line summary; falls
- *  back to filename if no frontmatter present. Bounded to 50 items per
- *  bucket to keep IPC payloads small on huge marketplaces (some ship
- *  100+ skills). */
-export function listPluginContents(pluginDir: string): PluginContentList {
-  const out: PluginContentList = { skills: [], agents: [], commands: [], mcpServers: [], hooks: [] }
-  if (!pluginDir || !fs.existsSync(pluginDir)) return out
-
-  function readDescription(filePath: string): string | undefined {
-    try {
-      // Cap read at 16KB — frontmatter + a small body cushion. Block
-      // scalars (`description: |` followed by indented lines) need
-      // enough bytes to capture the closing `---` marker, so 8KB cut
-      // it off on long-form skill descriptions.
-      const buf = Buffer.allocUnsafe(16_384)
-      const fd = fs.openSync(filePath, 'r')
-      let n: number
-      try {
-        n = fs.readSync(fd, buf, 0, buf.length, 0)
-      } finally {
-        fs.closeSync(fd)
-      }
-      const head = buf.toString('utf8', 0, n)
-      const text = frontmatterFields(head).text('description')
-      return text?.replace(/\s+/g, ' ').trim().slice(0, 200)
-    } catch { return undefined }
-  }
-
-  function listMd(dir: string, cap: number): { name: string; description?: string }[] {
-    if (!fs.existsSync(dir)) return []
-    const acc: { name: string; description?: string }[] = []
-    try {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (acc.length >= cap) break
-        if (e.isFile() && e.name.endsWith('.md')) {
-          acc.push({ name: e.name.replace(/\.md$/, ''), description: readDescription(path.join(dir, e.name)) })
-        }
-      }
-    } catch { /* permission etc. */ }
-    return acc
-  }
-
-  out.commands = listMd(path.join(pluginDir, 'commands'), 50)
-  out.agents = listMd(path.join(pluginDir, 'agents'), 50)
-
-  // Skills layouts in the wild:
-  //   1. `<pluginDir>/SKILL.md` — single root skill
-  //   2. `<pluginDir>/skills/<name>/SKILL.md` — Anthropic-canonical
-  //   3. `<pluginDir>/skills/<name>.md` — flat layout (Axiom etc.)
-  if (fs.existsSync(path.join(pluginDir, 'SKILL.md'))) {
-    out.skills.push({
-      name: path.basename(pluginDir),
-      description: readDescription(path.join(pluginDir, 'SKILL.md')),
-    })
-  }
-  const skillsDir = path.join(pluginDir, 'skills')
-  if (fs.existsSync(skillsDir)) {
-    try {
-      for (const e of fs.readdirSync(skillsDir, { withFileTypes: true })) {
-        if (out.skills.length >= 50) break
-        if (e.isDirectory()) {
-          const skillMd = path.join(skillsDir, e.name, 'SKILL.md')
-          if (fs.existsSync(skillMd)) {
-            out.skills.push({ name: e.name, description: readDescription(skillMd) })
-          }
-        } else if (e.isFile() && e.name.endsWith('.md') && e.name.toUpperCase() !== 'README.MD') {
-          out.skills.push({
-            name: e.name.replace(/\.md$/i, ''),
-            description: readDescription(path.join(skillsDir, e.name)),
-          })
-        }
-      }
-    } catch { /* permission etc. */ }
-  }
-
-  const { servers, hooks } = pluginMetadata(pluginDir)
-  out.mcpServers = servers.slice(0, 50)
-  for (const { event, matcher, handlers } of hookGroups(hooks)) {
-    for (const handler of handlers) out.hooks.push({ event, matcher, ...hookSummary(handler) })
-  }
-
-  return out
 }

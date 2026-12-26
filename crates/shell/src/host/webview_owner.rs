@@ -1,9 +1,7 @@
 //! Один адрес владения для RPC, памяти, документов и дисковой очереди.
 //! Короткий id — только индекс активного проекта, никогда ключ снимка.
-use crate::events::ShellEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use smol::channel::Sender;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
@@ -152,7 +150,7 @@ pub(super) fn identity(payload: &Value, registration: bool) -> Option<String> {
     Some(ViewOwnerKey(extension.into(), provider.into(), id.into(), project).storage())
 }
 
-pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sender<ShellEvent>) {
+pub(super) fn inventory(descriptors: HashMap<String, (String, String)>) {
     {
         let mut owner = OWNERS.lock().unwrap();
         #[cfg(test)]
@@ -170,7 +168,7 @@ pub(super) fn inventory(descriptors: HashMap<String, (String, String)>, tx: &Sen
         let runtime = owner.runtime.clone();
         owner.descriptors.extend(runtime);
     }
-    switch::refresh(tx, true);
+    switch::refresh(true);
     switch::request_active(true);
 }
 
@@ -188,7 +186,7 @@ pub(super) fn revoke(extension: &str, provider: &str, id: &str) {
 }
 
 pub(super) fn owned_keys(extension: &str, provider: &str, id: &str) -> Vec<String> {
-    // Ключи всех уже посещённых проектов собираются из единственного владельца HTML.
+    // Ключи всех уже посещённых проектов собираются из единственного владельца страниц.
     super::webview_html::keys()
         .into_iter()
         .filter(|key| {

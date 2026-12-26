@@ -4,7 +4,7 @@ import { splitUploads, UploadImage } from './UploadImage'
 import { SubmissionBadge } from './SubmissionBadge'
 import type { JSX } from 'preact'
 import type { JsonlEntryData, ContentBlock } from '../../types/jsonl'
-import { hasCliXmlTags } from './utils'
+import { hasCliXmlTags } from './cli-xml'
 import { CliXmlContent } from './CliXmlContent'
 import { JsonlTimestamp } from './JsonlTimestamp'
 import { MessageActions } from './MessageActions'
@@ -78,8 +78,8 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   const ctxFile = editorCtx?.openedFile
   const ctxRange = rangeLabel(editorCtx?.selectedRange)
 
-  // Результат проверки цели (`/goal`, Stop-хук) приходит одной строкой JSON —
-  // в пузыре это был сырой дамп на пол-экрана. Рисуем карточкой.
+  // The result of a goal check (`/goal`, Stop hook) is one line of JSON that would
+  // fill half of the screen. It is drawn as a card.
   const goal = parseGoalResult(displayText)
   if (goal) {
     return (

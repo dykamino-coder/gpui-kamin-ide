@@ -5,15 +5,15 @@ interface AskUserTextInputProps {
   placeholder: string
   value: string
   onChange: (val: string) => void
-  onSubmit?: () => void
 }
 
-export function AskUserTextInput({ placeholder, value, onChange, onSubmit }: AskUserTextInputProps) {
+export function AskUserTextInput({ placeholder, value, onChange }: AskUserTextInputProps) {
   const focused = useSignal(false)
   const ref = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    if (ref.current) ref.current.focus()
+    // A plan above the field is read from its start.
+    ref.current?.focus({ preventScroll: true })
   }, [])
 
   return (
@@ -28,7 +28,7 @@ export function AskUserTextInput({ placeholder, value, onChange, onSubmit }: Ask
         marginTop: '8px',
         width: '100%',
         background: 'var(--bg-mantle)',
-        border: `1px solid ${focused.value ? 'var(--accent-primary)' : 'var(--bg-surface)'}`,
+        border: `1px solid ${focused.value ? 'var(--accent-primary)' : 'var(--control-border)'}`,
         borderRadius: '6px',
         padding: '8px',
         color: 'var(--text-primary)',

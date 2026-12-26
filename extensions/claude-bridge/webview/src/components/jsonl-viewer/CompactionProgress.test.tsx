@@ -7,7 +7,7 @@ import { forgetCompaction, noteCompactionRows, noteCompactionStream } from '../.
 import { CompactionProgress } from './CompactionProgress'
 import { SystemEntry } from './SystemEntry'
 
-const marker = (streaming: boolean) => ({ type: 'assistant', __compaction: true, __streaming: streaming }) as unknown as JsonlEntryData
+const marker = (streaming: boolean, tokens?: number) => ({ type: 'assistant', __compaction: true, __streaming: streaming, __compactionTokens: tokens }) as unknown as JsonlEntryData
 const boundary = (compactMetadata: object) => ({ type: 'system', subtype: 'compact_boundary', compactMetadata }) as unknown as JsonlEntryData
 let root: HTMLElement
 beforeEach(() => {
@@ -30,6 +30,12 @@ it('stands in the chat while the compaction runs, counts its time, and leaves wi
   // A later snapshot of the same compaction does not restart the clock.
   act(() => { noteCompactionStream('t', marker(true)) })
   expect(root.textContent).toContain('1 min 05 s')
+  expect(root.textContent).not.toContain('tokens')
+  act(() => { noteCompactionStream('t', marker(true, 1_100)) })
+  expect(root.textContent).toContain('1 min 05 s · 1.1K tokens')
+  // The CLI's own report of the same compaction has no count.
+  act(() => { noteCompactionStream('t', marker(true)) })
+  expect(root.textContent).toContain('1.1K tokens')
   act(() => { noteCompactionRows('t', [boundary({})]) })
   expect(root.textContent).toBe('')
 })

@@ -109,8 +109,6 @@ export function registerTokenRoutes(api: Hono): void {
       showSideQuests: typeof body.showSideQuests === 'boolean' ? body.showSideQuests : current.showSideQuests,
       showThinkingStream:
         typeof body.showThinkingStream === 'boolean' ? body.showThinkingStream : current.showThinkingStream,
-      captureRequestBodies:
-        typeof body.captureRequestBodies === 'boolean' ? body.captureRequestBodies : current.captureRequestBodies,
     }
     await setStreamingSettings(tokenId, merged)
     invalidateStreamingSettingsCache(tokenId)

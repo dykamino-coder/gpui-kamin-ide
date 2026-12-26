@@ -3,12 +3,11 @@ import { ActivityStrip } from '../chat-header/ActivityStrip'
 import { EmptyState } from '../ui/EmptyState'
 import { isAssistantRow } from './assistant-runs'
 import { noteChatWindow } from './chat-window-diag'
-import type { RenderModel } from './derived-cache'
+import { type RenderModel, isTurnSteps, type TurnStepsEntry } from '@kamin/bridge-client/chat-view'
 import type { useHistoryProjection } from './history-projection'
 import type { useHistoryWindow } from './history-window'
 import { type ChatRowCache, prepareChatWindow } from './prepare-chat-window'
 import { rowKey } from './scroll-anchor'
-import { isTurnSteps, type TurnStepsEntry } from './turn-steps'
 import styles from './JsonlViewer.module.css'
 
 type Timeline = ReturnType<typeof useHistoryProjection>
@@ -136,8 +135,8 @@ export function chatRows(opts: {
         ? `${styles.entryWrapper} ${styles.liveEntry}`
         : styles.entryWrapper
       out.push(
-        // _ord стабилен в сторе — индексный фолбэк ремаунтил uuid-less строки при
-        // prepend скролл-апа ровно в момент якорения вьюпорта (аудит #70 D8)
+        // _ord is stable in the store. A fallback to the index mounted rows without a
+        // uuid again when older ones came in front, just while the viewport was held.
         <div key={p.entry.uuid ?? (p.entry as { _ord?: number })._ord ?? i} class={wrapCls} data-history-index={p.index} data-history-end={endOf(p.entry)} data-row-key={rowKey(p.entry) ?? undefined}>
           {p.rendered}
         </div>,

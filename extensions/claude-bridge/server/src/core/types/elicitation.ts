@@ -16,9 +16,16 @@ export interface PendingElicitation {
   /** A tool waits for the person's permission: its input, and whether the
    *  engine offers to allow it for the rest of the session. */
   permission?: ElicitationPermission
+  /** A connector asks, not the model: its name, and the question without it. */
+  connector?: ConnectorQuestion
   createdAt: number
   /** JSON-RPC request id for response matching */
   jsonRpcId?: string | number
+}
+
+export interface ConnectorQuestion {
+  name?: string
+  message: string
 }
 
 export interface ElicitationPermission {

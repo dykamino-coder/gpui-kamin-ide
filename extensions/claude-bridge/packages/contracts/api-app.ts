@@ -9,8 +9,6 @@ export interface AppApi {
   setLayout(patch: LayoutState): void
   getNotifications(): Promise<{ backgroundToasts: boolean }>
   setNotifications(patch: { backgroundToasts?: boolean }): void
-  getTerminalPrefs(): Promise<{ useConptyDll: boolean }>
-  setTerminalPrefs(patch: { useConptyDll?: boolean }): Promise<void>
   setTheme(theme: 'dark' | 'light'): void
   testNotification(variant?: 'single' | 'burst' | 'sticky', tabId?: string): Promise<{ ok: boolean }>
   onToastRoute(callback: (payload: { tabId: string; requestId?: string }) => void): () => void
@@ -40,7 +38,8 @@ export interface AppApi {
   saveTextAs(text: string, defaultName?: string): Promise<{ ok: boolean; error?: string; filePath?: string }>
   // ─── Settings ─────────────────────────────────────────
   getConfig(): Promise<ConnectionConfig>
-  setConfig(config: ConnectionConfig): void
+  /** Rejects when the settings were not saved. */
+  setConfig(config: ConnectionConfig): Promise<void>
   forceSync(): Promise<{
     ok: boolean
     error?: string
@@ -86,7 +85,7 @@ export interface AppApi {
   serverFetch(httpBase: string, path: string, init?: Pick<HttpRequest, 'method' | 'headers' | 'body'>): Promise<HttpAnswer>
   /** A message in the host's shared notification UI; 0 keeps it until dismissed. */
   showNotification(severity: 'info' | 'warning' | 'error', message: string, durationMs?: number): void
-  /** Customize → Synced data: what this client uploads of ~/.claude and each project's .claude. */
+  /** Customize → Synced data: what this client uploads of ~/.kbridge and each project's .claude. */
   getHomeSync(): Promise<HomeSyncView>
   setHomeSync(patch: { enabled?: boolean; off?: string[] }): Promise<HomeSyncView>
   /** Open a location in the active tab's project in the host editor; false when it could not. */
@@ -104,7 +103,7 @@ export interface AppApi {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>
 }
 
-/** What this client uploads of ~/.claude: the whole upload and each category. */
+/** What this client uploads of ~/.kbridge: the whole upload and each category. */
 export interface HomeSyncView {
   enabled: boolean
   off: string[]

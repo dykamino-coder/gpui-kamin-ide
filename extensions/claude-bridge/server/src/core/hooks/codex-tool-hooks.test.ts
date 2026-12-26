@@ -200,7 +200,6 @@ describe('workspace tool hook policy', () => {
 
   it.each([
     { type: 'prompt', prompt: 'protect writes' },
-    { ...local, async: true },
     { ...local, host: 'server' },
     { ...local, if: 'unsupported(???' },
     { ...local, command: '' },

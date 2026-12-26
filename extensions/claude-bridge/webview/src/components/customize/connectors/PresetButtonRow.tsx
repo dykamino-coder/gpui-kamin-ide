@@ -1,4 +1,4 @@
-// Preset chip row extracted from AddServerForm.tsx (Sprint 5 / Stage E1).
+// Preset chip row of the connector form.
 // Hides chips whose preset name collides with an already-installed
 // connector — caller passes that filter in via `presets`.
 
@@ -20,7 +20,7 @@ export function PresetButtonRow({ presets, onApply }: Props): JSX.Element | null
           key={p.key}
           type="button"
           onClick={() => onApply(p)}
-          style={`padding:4px 10px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--bg-surface);background:var(--bg-mantle);color:${p.accent};font-weight:500`}
+          style={`padding:4px 10px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer;border:1px solid var(--control-border);background:var(--bg-mantle);color:${p.accent};font-weight:500`}
           data-tooltip={`${p.label} preset — one click to fill all fields`}
         >
           <i class={p.icon} style="margin-right:4px" />{p.label}

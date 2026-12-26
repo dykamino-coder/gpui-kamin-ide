@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { CodexHost, CodexHostRegistry } from './codex-host'
+import { CodexHost } from './codex-host'
+import { CodexHostRegistry } from './codex-host-registry'
 import { FakeCodexProcess } from './fixtures/fake-process'
 
 it('closes even a host replaced before startup resolves', async () => {

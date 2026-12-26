@@ -37,6 +37,7 @@ export function initSessions(dataDir: string, bc: (channel: string, payload: unk
   for (const { metadata } of state.sessions) {
     delete metadata?.bridgeWorking
     delete metadata?.bridgeStatus
+    delete metadata?.bridgeAsks
   }
   // Keep the active session open in both the sidebar and the file panel.
   if (state.activeSessionId) {

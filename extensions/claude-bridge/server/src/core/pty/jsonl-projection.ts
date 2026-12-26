@@ -12,11 +12,14 @@
 //                     An agent call's result keeps its few scalar facts (which
 //                     child, its type, model, status and totals): the Agents
 //                     panel reads them and the tool_result text has none.
-//   thinking.signature — 1-7KB base64 per thinking block; never rendered.
+//   thinking.signature — 1-7KB base64 per thinking block; never rendered. What it
+//                     says of the block's kind stays (thinking-kind.ts).
 //
 // Everything else is preserved untouched — the renderer reads many loose
 // top-level fields, so this is a strip-list (remove only the known-dead), not an
 // allowlist.
+
+import { thinkingKind } from './thinking-kind'
 
 interface JsonlLike {
   toolUseResult?: unknown
@@ -65,8 +68,8 @@ function leanOne(entry: unknown): unknown {
         ...(out.message as object),
         content: content.map((b) => {
           if (b && typeof b === 'object' && 'signature' in (b as object)) {
-            const { signature: _s, ...rb } = b as { signature?: unknown }
-            return rb
+            const { signature, ...rb } = b as { signature?: unknown }
+            return thinkingKind(signature) === 'narration' ? { ...rb, narration: true } : rb
           }
           return b
         }),

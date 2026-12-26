@@ -5,7 +5,7 @@ use crate::file_names::basename_of;
 use crate::host_link::ShellEvent;
 use crate::state::fs_ops::{rename_new, restore_from_trash};
 use crate::state::model::RootView;
-use gpui::{Context, Window};
+use gpui::Context;
 impl RootView {
     /// Персист открытых файлов (открыть заново при старте).
     pub(crate) fn persist_open_files(&self) {
@@ -20,7 +20,7 @@ impl RootView {
 
     /// Сохраняем только полный буфер. Подтверждение привязано и к редактору,
     /// и к версии на диске, которую пользователь разрешил заменить.
-    pub(crate) fn save_editor(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn save_editor(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.ed.editor_tabs.get(self.ed.editor_active) else {
             return;
         };

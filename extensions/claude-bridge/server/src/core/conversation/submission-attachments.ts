@@ -2,10 +2,11 @@
 // only the submitted text; a path-looking line alone is never an attachment.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { withoutPasteWrapper } from '@kamin/bridge-submissions'
 import { withoutContextBlocks } from '../engine/context-block'
+import { replaceFile } from '../utils/replace-file'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const directory = (owner: string) => path.join(process.cwd(), 'data', 'submission-attachments', digest(owner))
@@ -15,13 +16,7 @@ export function rememberAttachments(engine: string, nativeId: string, text: stri
   if (!paths.length) return
   const file = path.join(directory(`${engine}\0${nativeId}`), receiptName(text))
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${randomUUID()}.tmp`
-  try {
-    fs.writeFileSync(temporary, JSON.stringify(paths), { mode: 0o600 })
-    fs.renameSync(temporary, file)
-  } finally {
-    fs.rmSync(temporary, { force: true })
-  }
+  replaceFile(file, JSON.stringify(paths))
 }
 
 /** The conversations are deleted; the files themselves go with their session directory. */

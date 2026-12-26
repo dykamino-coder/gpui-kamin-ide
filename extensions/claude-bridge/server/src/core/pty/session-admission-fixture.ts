@@ -44,6 +44,7 @@ vi.mock('./session-settings', () => ({
 }))
 vi.mock('./session-env', () => ({ buildSessionEnv: h.env, modelForResume: (s: string) => s }))
 vi.mock('./session-plugin-args', () => ({ buildSessionClaudeArgs: () => [] }))
+vi.mock('./session-plugin-generation', () => ({ linkSessionPlugins: vi.fn(async () => undefined) }))
 vi.mock('./session-resume-helpers', () => ({
   findOrRecreateSettingsDir: () => h.root,
   xbasename: (s: string) => path.basename(s),

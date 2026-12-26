@@ -244,8 +244,12 @@ pub fn install_with_progress(dir: &Path, version: &str, progress: impl Fn(u8)) -
     }
     ticking.store(false, std::sync::atomic::Ordering::Relaxed);
     let _ = ticker.join();
-    unpacked?;
+    let shipped = unpacked?;
     klog("files_ok");
+    let retired = crate::retired::remove(dir, &shipped);
+    if retired > 0 {
+        klog(&format!("removed {retired} files of an earlier version"));
+    }
     progress(88);
 
     // Старые скачанные инсталлеры/трамплин-копии в каталоге приложения:

@@ -1,11 +1,65 @@
 # Runtime backlog: что осталось и как продолжать
 
+## KaminIDE 1.1.7 / Bridge 6.3.284 delivery — 2026-12-26
+
+Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.7). It ships [#2302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2302). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: the rest of [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- New: [INC-2026-0230](runtime-issues/INC-2026-0230.md), a short loss of the connection loses the reader's place. The fix is in [#2325](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2325), together with "No messages yet" at the first opening of a disconnected chat.
+- New: [INC-2026-0231](runtime-issues/INC-2026-0231.md), after `/branch` the original chat opens as its branch.
+- Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
+
+## KaminIDE 1.1.6 / Bridge 6.3.283 delivery — 2026-12-26
+
+Release commit `1d029be15`, published in [kaminide-v1.1.6](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.6). It ships [#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292), which joins [#2281](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2281), [#2282](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2282), [#2283](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2283), [#2287](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2287), [#2290](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2290), [#2291](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2291) and [#1149](https://github.com/dykamino-coder/gpui-kamin-ide/pull/1149). The candidate started eight times of eight with its chat loaded.
+
+- Extended by this release: [INC-2026-0183](runtime-issues/INC-2026-0183.md) and [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- Found in the live round, for 1.1.7: a false notice after Ctrl+C in the console, no line for a plan that was passed over, Escape inside the card of a question, no word from an update that found nothing newer, and a web client that comes back up to 25 s after its server ([#2302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2302)).
+- Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
+
+## KaminIDE 1.1.5 / Bridge 6.3.282 delivery — 2026-12-26
+
+Release commit `48b3ea5d2`, published in [kaminide-v1.1.5](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.5). It ships [#2284](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2284), [#2288](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2288) and [#2289](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2289). The candidate started eight times of eight with its chat loaded and its panels drawn.
+
+- Done: [INC-2026-0223](runtime-issues/INC-2026-0223.md), [INC-2026-0224](runtime-issues/INC-2026-0224.md), [INC-2026-0225](runtime-issues/INC-2026-0225.md), [INC-2026-0226](runtime-issues/INC-2026-0226.md), [INC-2026-0227](runtime-issues/INC-2026-0227.md), [INC-2026-0228](runtime-issues/INC-2026-0228.md), [INC-2026-0229](runtime-issues/INC-2026-0229.md).
+- Found in the live round, for 1.1.6: Escape does not close a panel of the CLI, and a question of another chat gives no notice ([#2292](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2292)).
+- Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, a second client on the same chats, and streaming by default on a new profile.
+
+## KaminIDE 1.1.4 / Bridge 6.3.281 delivery — 2026-12-26
+
+Release commit `751e0df2d`, published in [kaminide-v1.1.4](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.4). It ships [#2233](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2233). The candidate started eight times of eight with its chat loaded.
+
+- Done: [INC-2026-0177](runtime-issues/INC-2026-0177.md), [INC-2026-0202](runtime-issues/INC-2026-0202.md), [INC-2026-0208](runtime-issues/INC-2026-0208.md), [INC-2026-0209](runtime-issues/INC-2026-0209.md), [INC-2026-0210](runtime-issues/INC-2026-0210.md), [INC-2026-0211](runtime-issues/INC-2026-0211.md), [INC-2026-0212](runtime-issues/INC-2026-0212.md), [INC-2026-0215](runtime-issues/INC-2026-0215.md), [INC-2026-0217](runtime-issues/INC-2026-0217.md), [INC-2026-0218](runtime-issues/INC-2026-0218.md), [INC-2026-0219](runtime-issues/INC-2026-0219.md), [INC-2026-0220](runtime-issues/INC-2026-0220.md), [INC-2026-0221](runtime-issues/INC-2026-0221.md).
+- Delivered and checked on the published 1.1.4: [INC-2026-0216](runtime-issues/INC-2026-0216.md).
+- Delivered, in verify: [INC-2026-0222](runtime-issues/INC-2026-0222.md), and still [INC-2026-0213](runtime-issues/INC-2026-0213.md) and [INC-2026-0214](runtime-issues/INC-2026-0214.md). Each card names what is missing.
+- Found in the live round, for 1.1.5: questions and plans after an ordinary restart ([#2279](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2279)) and rules for certain files on Claude.
+- Not checked live: ChatGPT, whose limit is used up until 27 December, and Antigravity, which has no sign-in on the test server.
+
+## KaminIDE 1.1.3 / Bridge 6.3.280 delivery — 2026-12-25
+
+Release commit `9b50fe87d`, published in [kaminide-v1.1.3](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.3). It ships [#2247](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2247). The installed release started eight times of eight with its chat loaded.
+
+- Delivered, in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md) and [INC-2026-0214](runtime-issues/INC-2026-0214.md). Each card names what is missing.
+- Done after live runs on 6.3.280: [INC-2026-0042](runtime-issues/INC-2026-0042.md), [INC-2026-0087](runtime-issues/INC-2026-0087.md).
+- Not checked live: the repair of a stuck chat on ChatGPT and on Antigravity.
+
+## KaminIDE 1.1.2 / Bridge 6.3.279 delivery — 2026-12-25
+
+Release commit `d91605df4`, published in [kaminide-v1.1.2](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.2). It ships [#2205](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2205), [#2206](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2206), [#2207](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2207), [#2211](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2211), [#2212](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2212), [#2213](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2213), [#2214](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2214), [#2215](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2215), [#2216](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2216), [#2217](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2217).
+
+- Done: [INC-2026-0205](runtime-issues/INC-2026-0205.md), [INC-2026-0206](runtime-issues/INC-2026-0206.md), [INC-2026-0207](runtime-issues/INC-2026-0207.md).
+- Goes out with 1.1.4: [INC-2026-0208](runtime-issues/INC-2026-0208.md), [INC-2026-0209](runtime-issues/INC-2026-0209.md), [INC-2026-0210](runtime-issues/INC-2026-0210.md).
+- Not checked live: answers from ChatGPT and anything on a real Antigravity CLI.
+
 ## KaminIDE 1.1.1 / Bridge 6.3.278 delivery — 2026-12-25
 
 Release commit `58a597dce`, published in [kaminide-v1.1.1](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.1). It ships [#2182](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2182), [#2191](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2191), [#2195](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2195), [#2196](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2196), [#2198](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2198), [#2200](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2200), [#2201](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2201).
 
 - Done: BR-16, BR-23, [INC-2026-0047](runtime-issues/INC-2026-0047.md), [INC-2026-0201](runtime-issues/INC-2026-0201.md), [INC-2026-0203](runtime-issues/INC-2026-0203.md), [INC-2026-0204](runtime-issues/INC-2026-0204.md).
-- Passed in part and still open: BR-25, [INC-2026-0042](runtime-issues/INC-2026-0042.md), [INC-2026-0087](runtime-issues/INC-2026-0087.md), [INC-2026-0177](runtime-issues/INC-2026-0177.md). Each card names what is missing.
+- Done after a second live round on 1.1.2: [INC-2026-0042](runtime-issues/INC-2026-0042.md), [INC-2026-0087](runtime-issues/INC-2026-0087.md).
+- Passed in part and still open: BR-25, [INC-2026-0177](runtime-issues/INC-2026-0177.md). Each card names what is missing.
 - Not checked live: ChatGPT and Antigravity chats. The Antigravity part of the queue change ran with a stand-in CLI only.
 
 ## Bridge connectors and Windows setup — 2026-12-22
@@ -791,7 +845,7 @@ GPUI/gpui-component и DirectX recovery. Native layout/editor/GPU сценари
 | [INC-0039](runtime-issues/INC-2026-0039.md#maintainer-handoff) | `done` | not reproducible. Live on the published [KaminIDE 1.0.197](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.197) and server 6.3.274, two reports of one helper in a row each caused exactly one answer of the parent, and no extra turn followed within 30 s. Two parents, an inactive tab and a lost connection were not repeated. | — |
 | [INC-0040](runtime-issues/INC-2026-0040.md#maintainer-handoff) | `done` | not reproducible on the current code. Untracked, ignored and installed files survive successful and failed updates; only an explicit removal deletes a checkout. The command that deleted the files was not captured. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
 | [INC-0041](runtime-issues/INC-2026-0041.md#maintainer-handoff) | `done` | [#158](https://github.com/dykamino-coder/gpui-kamin-ide/pull/158), published in [KaminIDE 1.0.61](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.61); the Windows runtime acceptance passed on 2026-10-11. | — |
-| [INC-0042](runtime-issues/INC-2026-0042.md#maintainer-handoff) | `verify` | boundaries (a) and (b) are delivered, see [#302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/302). A plugin update asked for through the client changed the tool in the same chat (live 2026-12-25). | One background update that starts by itself; owner: stand operator |
+| [INC-0042](runtime-issues/INC-2026-0042.md#maintainer-handoff) | `done` | boundaries (a) and (b) are delivered, see [#302](https://github.com/dykamino-coder/gpui-kamin-ide/pull/302). A plugin update asked for through the client and one that started by itself changed the tool in the same chat (live 2026-12-25). | None |
 | [INC-0043](runtime-issues/INC-2026-0043.md#maintainer-handoff) | `done` | not reproducible on the current code. A client killed with messages waiting reads every record once and in order after it returns, on all three engines. The child exit 0xC0000409 stays unattributed: there is no dump. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |
 | [INC-0044](runtime-issues/INC-2026-0044.md#maintainer-handoff) | `done` | [#198](https://github.com/dykamino-coder/gpui-kamin-ide/pull/198), published in [KaminIDE 1.0.65](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.0.65); the Windows runtime acceptance passed on the exact head `aef7fdc`. | — |
 | [INC-0046](runtime-issues/INC-2026-0046.md#maintainer-handoff) | `done` | not reproducible on the current code. Messages sent before the engine has started are read once and in order on all three engines. The tests are in [#2146](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2146). | — |

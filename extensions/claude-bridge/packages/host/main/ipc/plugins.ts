@@ -33,7 +33,7 @@ export function registerPluginsIPC(ctx: PluginsIPCContext = {}): () => Promise<v
   registerOptionsHandlers(reloadRuntime)
   registerBrowseHandlers()
   registerInstallHandlers(reloadRuntime)
-  registerSourceHandlers(reloadRuntime)
+  registerSourceHandlers()
   if (ctx.compatibility) registerCompatibilityIPC(ctx.compatibility)
   return reloadRuntime
 }

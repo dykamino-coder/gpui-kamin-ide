@@ -143,12 +143,12 @@ export function verifiedMessageText(entry: unknown, roots?: readonly string[] | 
 export function restoreHistoryMessage(entry: JsonlEntry, roots?: readonly string[] | string): JsonlEntry {
   const text = verifiedMessageText(entry, roots)
   if (text === undefined) return entry
-  if (entry.type === 'attachment')
-    return { ...entry, sentAsFile: true, attachment: { ...entry.attachment!, prompt: text } }
-  const content = entry.message?.content
+  const delivered = entry.type === 'attachment' ? entry.attachment! : undefined
+  const content = delivered ? delivered.prompt : entry.message?.content
   const visible = Array.isArray(content)
     ? [{ type: 'text' as const, text }, ...content.filter((block) => block?.type !== 'text')]
     : text
+  if (delivered) return { ...entry, sentAsFile: true, attachment: { ...delivered, prompt: visible } }
   return { ...entry, sentAsFile: true, message: { ...entry.message, content: visible } }
 }
 

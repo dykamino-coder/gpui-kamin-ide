@@ -25,9 +25,9 @@ export function deliver(queue: SubmissionQueue, item: Submission, steering: bool
   // A slash command stores no prompt row to match: it stays 'sending' until the terminal accepts it
   // (accepted() moves it to 'fallback' and commits a non-tracked command at once).
   const command = TERMINAL_COMMAND.test(item.userText)
-  queue.dispatching = item.id
+  queue.handOver(item)
   item.state = 'sending'
-  item.cutIn = steering || undefined
+  item.cutIn = (steering && !command) || undefined // a command joins no turn: it runs beside it
   item.warning = undefined
   queue.emit(item)
   if (!steering && queue.busy()) return joinNativeQueue(queue, item, command)
@@ -37,7 +37,15 @@ export function deliver(queue: SubmissionQueue, item: Submission, steering: bool
   if (steering) {
     // The coordinator owns paste + the driver's immediate-submit key as
     // one transaction. Only a native prompt row marks this message read.
-    if (!mod.steer!(item.text, taken, () => dropped(queue, item), item.id))
+    if (
+      !mod.steer!(
+        item.text,
+        taken,
+        () => dropped(queue, item),
+        item.id,
+        () => deferred(queue, item),
+      )
+    )
       dropped(queue, item, 'Not sent: the CLI could not accept the immediate clarification.')
     return
   }
@@ -93,7 +101,7 @@ function joinNativeQueue(queue: SubmissionQueue, item: Submission, command: bool
           queue.emit(item)
           handedOff(queue, item)
         }
-        queue.landed(item)
+        queue.letGo(item)
       },
       undefined,
       () => !queue.dialogEpoch(),
@@ -118,7 +126,7 @@ function fallback(queue: SubmissionQueue, item: Submission): void {
   item.state = 'fallback'
   item.warning = 'Bridge mod unavailable; using native terminal delivery.'
   queue.emit(item)
-  queue.dispatching = item.id
+  queue.handOver(item)
   submitCoordinatedText(queue.session, item.text, (sent, boundary) => {
     if (sent) accepted(queue, item, true, boundary)
     else notTyped(queue, item)

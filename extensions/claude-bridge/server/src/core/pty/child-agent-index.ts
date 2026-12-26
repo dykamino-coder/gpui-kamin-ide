@@ -10,10 +10,9 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { readSubagentMeta } from '../project-sessions/agent-metadata'
-import { AgentHistoryIndex, type AgentLink } from '@kamin/bridge-client/transcript'
+import { AgentHistoryIndex, childJournalModel, type AgentLink } from '@kamin/bridge-client/transcript'
 import { readJsonlLines } from './jsonl-lines'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { childJournalModel } from '@kamin/bridge-agent-journal/model'
 
 /** Journals followed per session; older ones beyond it are retired by id. */
 export const MAX_CHILD_AGENTS = 256

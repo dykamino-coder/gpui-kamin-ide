@@ -1,6 +1,6 @@
 import type { MarketplaceInfo, MarketplacePlugin } from './mcp-types.js'
 import type { CompatibilityAnswer, CompatibilityAsk } from './plugin-compatibility.js'
-import type { PluginContents } from './plugin-contents.js'
+import type { InstalledPluginInfo, PluginContents } from './plugin-contents.js'
 import type { MonitorError, MonitorLine } from './monitor-log.js'
 
 /** Skills, agents and output styles; plugins and marketplaces, with the monitors and LSP servers plugins bring. */
@@ -15,25 +15,16 @@ export interface PluginsApi {
   readSkill(filePath: string): Promise<string | null>
   showSkillInFolder(filePath: string): Promise<void>
   // ─── Plugins ──────────────────────────────────────────
-  listInstalledPlugins(): Promise<
-    {
-      name: string
-      marketplace: string
-      version: string
-      scope: string
-      installPath: string
-      isCached: boolean
-    }[]
-  >
+  listInstalledPlugins(): Promise<InstalledPluginInfo[]>
   getPluginContents(pluginDir: string): Promise<PluginContents | null>
   /** What each plugin gives each engine: the report the host keeps ready. */
   pluginCompatibility(ask: CompatibilityAsk): Promise<CompatibilityAnswer>
   /** The kept report became another one. */
   onPluginCompatibilityChanged(cb: () => void): () => void
-  syncPluginCache(pluginName: string, marketplace: string): Promise<{ version: string; cacheDir: string }>
-  getPluginSourcePath(pluginName: string, marketplace: string): Promise<string | null>
-  openFolder(folderPath: string): void
-  revealInExplorer(filePath: string): void
+  /** The folder the plugin is declared in, or its installed copy. Rejects with the reason when there is neither. */
+  getPluginSourcePath(pluginName: string, marketplace: string): Promise<string>
+  /** Shows a folder, or a file selected in its folder; rejects with the reason. */
+  openFolder(path: string): Promise<void>
   // ─── Marketplace / Plugin Browser ────────────────────
   listMarketplaces(): Promise<MarketplaceInfo[]>
   browseMarketplace(marketplaceName: string): Promise<MarketplacePlugin[]>
@@ -53,8 +44,10 @@ export interface PluginsApi {
     pluginId: string,
     enabled: boolean,
   ): Promise<{ ok: boolean; restartRequired?: boolean; error?: string }>
+  /** `name`: null for the one it gives itself. When that is taken or cannot be a part
+   *  of an id, it rejects with the code `MARKETPLACE_EXISTS` or `MARKETPLACE_NAME`. */
   addMarketplace(
-    name: string,
+    name: string | null,
     gitUrl: string,
     auth?: { username?: string; token?: string } | null,
   ): Promise<MarketplaceInfo>
@@ -128,17 +121,5 @@ export interface PluginsApi {
   /** Событие ЗАВЕРШЕНИЯ, не успеха: `ok` отсутствует у прежних отправителей,
    *  поэтому его отсутствие читается как «исход неизвестен», а не как отказ. */
   onMarketplaceUpdated(cb: (payload: { name: string; ok?: boolean; error?: string }) => void): () => void
-  // ─── Plugin source refresh (marketplace lifecycle) ───────
-  refreshPluginSource(
-    pluginName: string,
-    marketplace: string,
-  ): Promise<{
-    ok: boolean
-    changed?: boolean
-    version?: string
-    skipped?: string
-    error?: string
-    note?: string
-  }>
   retryPluginSource(pluginName: string, marketplace: string): Promise<{ ok: boolean; error?: string }>
 }

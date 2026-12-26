@@ -19,7 +19,7 @@ import { switchChatEngine } from './switch-chat-engine'
 import { isModelSelection } from '@kamin/bridge-contracts/agent-preferences'
 import { LEGACY_ENGINE, type AgentEngine, type KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { activeTabId, tabs, selectChatTab } from '../signals/tabs'
-import { jsonlEntriesByTab } from '../signals/jsonl'
+import { getJsonlEntries } from '../signals/jsonl'
 import { activeSegmentIdx, displaySegments } from '../signals/compact-segments'
 import { formatOpenTimeline, getOpenTimeline, lastEngineSwitch, lastOpenPhase, stalledForMs } from '../signals/open-timeline'
 import { sendMessageToTab } from './send-message'
@@ -167,7 +167,7 @@ export function installCommandApi(bridge: KaminBridgeApi): void {
     entries: (n = 10) => {
       const s = snapshot()
       const id = activeTabId.value
-      const all = id ? (jsonlEntriesByTab.value.get(id) ?? []) : []
+      const all = id ? getJsonlEntries(id) : []
       return { settling: s.settling, items: all.slice(-n).map(previewEntry) }
     },
 

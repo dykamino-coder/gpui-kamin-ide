@@ -2,7 +2,7 @@
 
 import { memo } from 'preact/compat'
 import type { CardData, StatsRange } from '../../signals/users-stats'
-import { fmtNum, shortModel } from './stats-format'
+import { compactNumber, shortModel } from '@kamin/bridge-contracts/number-format'
 
 const WEEKS: Record<StatsRange, number> = { all: 26, '30d': 8, '7d': 5 }
 const CELL = 12
@@ -86,14 +86,14 @@ export const ActivityHeatmap = memo(function ActivityHeatmap({
         const modelsLine = Object.entries(cell.models)
           .sort((a, b) => b[1] - a[1])
           .slice(0, 3)
-          .map(([m, t]) => `${shortModel(m)}: ${fmtNum(t)}`)
+          .map(([m, t]) => `${shortModel(m)}: ${compactNumber(t)}`)
           .join('\n  ')
         const tooltip = [
           cell.date,
           `Sessions: ${cell.sessions}`,
           `User msg: ${cell.userMessages}`,
           `Assistant msg: ${cell.assistantMessages}`,
-          `Tokens: ${fmtNum(cell.tokens)}`,
+          `Tokens: ${compactNumber(cell.tokens)}`,
           modelsLine ? `Models:\n  ${modelsLine}` : null,
         ]
           .filter(Boolean)

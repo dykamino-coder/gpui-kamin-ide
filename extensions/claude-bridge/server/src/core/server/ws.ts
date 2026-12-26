@@ -5,7 +5,6 @@ import type { Duplex } from 'stream'
 import { isDashboardAuthEnabled, validateDashboardSession } from '../auth/dashboard-auth'
 import { commandSnapshot, commandOutput, stopCommand } from '../pty/commands'
 import { eventBus } from '../events/bus'
-import { dashboardClosed, dashboardOpened } from '../dashboard/background-jobs'
 import { getTerminalSessionCount } from './terminal'
 import { getAllSessions } from '../pty/session-manager'
 import { warnLog } from '../logging'
@@ -37,27 +36,6 @@ const commandFeed = new CommandFeed({
 // dashboard as `stats.startedAt` so the Server status card can show
 // Started + live Uptime.
 const SERVER_STARTED_AT = new Date().toISOString()
-
-// Cache latest health check result so new WS connections get it immediately
-let lastHealth: unknown = null
-let lastHealthAt: number | null = null
-let lastAccount: unknown = null
-let lastAccountAt: number | null = null
-eventBus.on('health:updated', (event) => {
-  lastHealth = event.data
-  lastHealthAt = Date.now()
-  // Also cache account data from health updates
-  const h = event.data as { account?: unknown }
-  if (h?.account) {
-    lastAccount = h.account
-    lastAccountAt = Date.now()
-  }
-})
-
-eventBus.on('account:updated', (event) => {
-  lastAccount = event.data
-  lastAccountAt = Date.now()
-})
 
 // ---------------------------------------------------------------------------
 // WebSocket route registry — multiple WSS on a single HTTP server
@@ -144,10 +122,6 @@ export function attachWebSocket(_server: HttpServer): void {
             stats: {
               startedAt: SERVER_STARTED_AT,
             },
-            health: lastHealth,
-            healthCheckedAt: lastHealthAt,
-            account: lastAccount,
-            accountCheckedAt: lastAccountAt,
             terminalSessions: getTerminalSessionCount(),
             ptySessions: data.ptySessions,
           }
@@ -168,11 +142,7 @@ export function attachWebSocket(_server: HttpServer): void {
     resyncs.set(ws, sendInit)
     void sendInit()
 
-    dashboardOpened()
-    ws.once('close', () => {
-      dashboardClosed()
-      commandFeed.unsubscribe(ws)
-    })
+    ws.once('close', () => commandFeed.unsubscribe(ws))
     ws.on('message', (raw) => {
       void (async () => {
         if (Buffer.byteLength(raw.toString()) > 8192) return

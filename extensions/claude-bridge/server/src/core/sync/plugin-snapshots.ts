@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { debugLog } from '../logging'
-import type { SyncUserData } from '../types/pty'
+import type { SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { writePluginModuleTree } from './plugin-modules'
 import { writeFileMap } from './write-file-map'
 

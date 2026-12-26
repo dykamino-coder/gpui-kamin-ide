@@ -57,9 +57,9 @@ function handleFrame(frame: ServerFrame, s: FrameTarget): void {
       return
     }
     if (refused.kind === 'terminal') {
-      if (!refused.retry) core.heldRefusal = refused.error
+      const held = core.refused(refused.error, refused.retry)
       const refusal = readWireRefusal((frame as { wireRefused?: unknown }).wireRefused) ? 'wire' : 'rejected'
-      s.setState(failedState(s.current(), refused.error, refused.retry ? {} : { refusal }))
+      s.setState(failedState(s.current(), refused.error, held ? { refusal } : {}))
       core.link.socket?.close(1011, 'Session error')
       return
     }
@@ -82,9 +82,7 @@ function handleFrame(frame: ServerFrame, s: FrameTarget): void {
     s.setState({ status: 'authenticated', sessionId })
     s.tools.confirmed(sessionId, typeof frame.mcpTaskOwner === 'string' ? frame.mcpTaskOwner : undefined)
     core.link.confirmed()
-    core.link.armStability()
     if (frame.type === 'session:created') {
-      core.identity.created()
       core.confirmed()
       core.reattached()
     } else if (restart) {
@@ -101,9 +99,9 @@ function handleFrame(frame: ServerFrame, s: FrameTarget): void {
   else if (frame.type === 'session:exit') {
     const id = s.current().sessionId
     if (!id || (frame.sessionId ?? id) !== id) return
-    // Not a session this socket replaced. One fast resumed exit too many parks until the shell chooses.
-    core.exited()
-    if (core.identity.parked) s.setState(heldState(RESUME_KEEPS_FAILING, 'parked'))
+    // Not a session this socket replaced. One fast exit too many parks until the shell chooses.
+    core.exited(typeof frame.code === 'number' ? frame.code : undefined)
+    if (core.identity.parked) s.setState(heldState(core.heldRefusal ?? RESUME_KEEPS_FAILING, 'parked'))
     else {
       s.setState({ status: 'disconnected' })
       core.link.scheduleReconnect()

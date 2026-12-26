@@ -354,8 +354,8 @@ describe('project session tools over MCP', () => {
         target: { engine, model: null },
         driver: {
           nativeCapacity: async () => ({
-            windowTokens: 4_000,
-            reserveTokens: 0,
+            windowTokens: 40_000,
+            reserveTokens: 20_000,
             requestInputLimitTokens: null,
             compact: 'unsupported',
             automaticCompaction: 'unproven',

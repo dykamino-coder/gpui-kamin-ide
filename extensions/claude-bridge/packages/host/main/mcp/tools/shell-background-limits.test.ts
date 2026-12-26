@@ -5,7 +5,10 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, expect, it, vi } from 'vitest'
-import { BG_FINISHED_RETAIN_MS, MAX_BG_RUNNING, bashExecute, powerShellExecute, localBackgroundShellSnapshot, readBackgroundOutput } from './shell'
+import { BG_FINISHED_RETAIN_MS, MAX_BG_RUNNING } from './shell-background'
+import { bashExecute, powerShellExecute } from './shell'
+import { localBackgroundShellSnapshot } from './shell-background-panel'
+import { readBackgroundOutput } from './shell-background-tools'
 
 const mock = vi.hoisted(() => ({ spawn: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: mock.spawn }))

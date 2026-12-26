@@ -23,8 +23,9 @@ fn busy_profile_waits_with_growing_steps() {
 #[test]
 fn wait_never_crosses_the_budget() {
     assert_eq!(pre_init_step(true, ms(4_700)), Gate::Wait(ms(300)));
-    assert_eq!(pre_init_step(true, PRE_INIT_BUDGET), Gate::Init);
-    assert_eq!(pre_init_step(true, ms(60_000)), Gate::Init);
+    assert_eq!(pre_init_step(true, PRE_INIT_BUDGET), Gate::Held);
+    assert_eq!(pre_init_step(true, ms(60_000)), Gate::Held);
+    assert_eq!(pre_init_step(false, ms(60_000)), Gate::Init);
 }
 
 #[test]

@@ -84,7 +84,7 @@ pub(crate) fn open_in(
                 let tx = tx.clone();
                 let path = menu.path.clone();
                 move || {
-                    reveal(&path.replace('/', "\\"), is_dir);
+                    crate::os_open::reveal_from(path.clone(), &tx);
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
                 }
             },
@@ -126,17 +126,4 @@ pub(crate) fn open_in(
         layer = layer.child(sub);
     }
     layer
-}
-
-fn reveal(path: &str, is_dir: bool) {
-    let mut cmd = std::process::Command::new("explorer.exe");
-    if is_dir {
-        cmd.arg(path);
-    } else {
-        // Проводник ждёт кавычки вокруг пути, а не вокруг всего аргумента:
-        // иначе файл с запятой или пробелом в имени он не находит.
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::raw_arg(&mut cmd, format!("/select,\"{path}\""));
-    }
-    let _ = cmd.spawn();
 }

@@ -1,7 +1,7 @@
 import type { JsonlEntryData } from '../types/jsonl'
-import { hasCliXmlTags, isCaveatOnlyEntry, isSyntheticUserText } from '../components/jsonl-viewer/utils'
+import { hasCliXmlTags } from '../components/jsonl-viewer/cli-xml'
+import { isCaveatOnlyEntry, isSyntheticUserText, isInterruptUserEntry, isSkippedUserEntry } from '@kamin/bridge-client/chat-view'
 import { isMainChatUserEntry } from '../lib/transcript-roles'
-import { isInterruptUserEntry, isSkippedUserEntry } from '../components/jsonl-viewer/prepare-jsonl-entries'
 
 export interface TurnObservation {
   key: string

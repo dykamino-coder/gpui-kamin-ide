@@ -402,6 +402,7 @@ describe('hybrid message receipts', () => {
       expect.any(Function),
       expect.any(Function),
       'urgent',
+      expect.any(Function),
     )
     expect(f.mod.submit).not.toHaveBeenCalled()
     expect(f.mod.arm).not.toHaveBeenCalled()

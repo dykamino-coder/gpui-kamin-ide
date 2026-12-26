@@ -4,6 +4,9 @@ import { useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { prettifyPluginName } from '../../../utils/prettify-plugin-name'
 import { showToast } from '../../../signals/toasts'
+import { isBrowserHost } from '../../../lib/webview-api'
+import { openFolder } from '../../../lib/open-outside'
+import { AddressLine } from '../shared/AddressLine'
 import { PluginCardHeader } from './PluginCardHeader'
 import { PluginCardInfo } from './PluginCardInfo'
 import { PluginBadges } from './PluginBadges'
@@ -14,6 +17,7 @@ import { PluginCardSubPlugins } from './PluginCardSubPlugins'
 import { PluginCardBrokenActions } from './PluginCardBrokenActions'
 import { PluginCardDependencies } from './PluginCardDependencies'
 import styles from './PluginCard.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 type Counts = Partial<PluginContentCounts>
 
@@ -29,6 +33,8 @@ interface Props {
   version?: string
   description?: string
   marketplace: string
+  /** Without credentials; empty when it is not known. */
+  marketplaceAddress?: string
   author?: string
   isCached?: boolean
   isInstalled?: boolean
@@ -40,7 +46,6 @@ interface Props {
   /** True when marketplace.json declares the plugin source as a git URL —
    *  the Update button then downloads the declared commit before
    *  refreshing the installed cache. */
-  isRemoteSource?: boolean
   /** The files come from a repository and are not here yet: they are
    *  downloaded by Install, or by the preview. */
   isDownloaded?: boolean
@@ -53,13 +58,13 @@ interface Props {
   onOpenAsMarketplace?: (marketplaceName: string) => void
 }
 
-const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export function PluginCard({
   name,
   version,
   description,
   marketplace,
+  marketplaceAddress,
   author,
   isCached = false,
   isInstalled = false,
@@ -68,7 +73,6 @@ export function PluginCard({
   pluginPath,
   counts,
   dependencies,
-  isRemoteSource = false,
   isDownloaded = true,
   cloneFailed = false,
   cloneError,
@@ -82,21 +86,21 @@ export function PluginCard({
   const [confirmUninstall, setConfirmUninstall] = useState(false)
   const [installError, setInstallError] = useState<string | null>(null)
 
-  const previewDir = installPath || pluginPath
+  const previewDir = pluginPath || installPath
   const hasPreview = counts?.skills || counts?.agents || counts?.commands || counts?.mcpServers || counts?.hooks
   const displayName = prettifyPluginName(name)
   const authorDisplay = author || marketplace
   const isBrokenMarketplace = counts?.isBrokenMarketplace === true
-  const iconColor = cloneFailed
+  const iconColor = cloneFailed || isBrokenMarketplace
     ? 'var(--accent-red)'
-    : isBrokenMarketplace
-      ? 'var(--accent-red)'
+    : !enabled
+      ? 'var(--text-disabled)'
       : isInstalled ? (isCached ? 'var(--accent-green)' : 'var(--accent-yellow)') : 'var(--accent-primary)'
 
   async function handleInstall(): Promise<void> {
     setInstalling(true)
     try {
-      await bridge.installPlugin(name, marketplace, pluginPath || '')
+      await ownErrors(bridge).installPlugin(name, marketplace, pluginPath || '')
       setInstallError(null)
       onRefresh()
     } catch (error) {
@@ -113,7 +117,7 @@ export function PluginCard({
     }
     setConfirmUninstall(false)
     setUninstalling(true)
-    bridge.uninstallPlugin(name, marketplace)
+    ownErrors(bridge).uninstallPlugin(name, marketplace)
       .then(() => { onRefresh() })
       // A plugin another enabled one needs is refused: say which.
       .catch((err) => showToast({ type: 'error', title: `${displayName} was not uninstalled`, message: errorText(err) }))
@@ -121,13 +125,10 @@ export function PluginCard({
   }
 
   return (
-    <div class={styles.card}>
+    <div class={`${styles.card}${enabled ? '' : ` ${styles.off}`}`}>
       <PluginCardHeader
         iconColor={iconColor}
         isInstalled={isInstalled}
-        name={name}
-        marketplace={marketplace}
-        pluginPath={pluginPath}
         onInstall={handleInstall}
         onUninstall={handleUninstall}
         installing={installing}
@@ -141,8 +142,14 @@ export function PluginCard({
         version={version}
         isInstalled={isInstalled}
         isCached={isCached}
+        enabled={enabled}
       />
       <div class={styles.author}>{isInstalled ? 'from' : 'by'} {authorDisplay}</div>
+      {(isInstalled && installPath || marketplaceAddress) && <div>
+        {isInstalled && installPath && <AddressLine icon="fa-folder" label="Plugin folder" value={installPath}
+          onOpen={isBrowserHost() ? undefined : () => void openFolder(bridge, installPath)} />}
+        {marketplaceAddress && <AddressLine icon="fa-store" label="Marketplace address" value={marketplaceAddress} />}
+      </div>}
       {isBrokenMarketplace && (
         <PluginCardSubPlugins
           installPath={installPath}
@@ -177,8 +184,6 @@ export function PluginCard({
           name={name}
           marketplace={marketplace}
           isCached={isCached}
-          installPath={installPath}
-          isRemoteSource={isRemoteSource}
           enabled={enabled}
           onRefresh={onRefresh}
         />

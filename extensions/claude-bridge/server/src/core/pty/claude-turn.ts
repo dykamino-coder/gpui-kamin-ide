@@ -26,7 +26,7 @@ export function interruptClaudeTurn(
   // No turn, but a CLI dialog holds the chat (Claude's /mcp, agy's panels):
   // it takes Escape, as from the console, for every engine with a CLI screen.
   if (control?.closeIdleDialog()) return
-  // Между ходами Stop возвращает ещё не отправленную очередь, не трогая PTY.
+  // Between turns Stop gives back the queue that was not sent yet and leaves the PTY alone.
   if (
     control &&
     !control.busy() &&

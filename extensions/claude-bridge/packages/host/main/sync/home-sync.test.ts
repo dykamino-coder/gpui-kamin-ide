@@ -1,4 +1,4 @@
-// The user's choice about the upload of ~/.claude holds on every upload path
+// The user's choice about the upload of ~/.kbridge holds on every upload path
 // (user and project scope), and the user is told what is sent, where, and
 // when it fails.
 import fs from 'node:fs'
@@ -11,9 +11,9 @@ const notices = vi.hoisted(() => ({
   showWarningMessage: vi.fn(async (..._args: unknown[]) => undefined),
 }))
 vi.mock('../../human-window', () => ({ humanWindow: notices }))
-vi.mock('./plugin-snapshot', async (original) => ({
-  ...await original<typeof import('./plugin-snapshot')>(),
-  buildPluginSnapshots: async () => ({ demo: { files: {} } }),
+vi.mock('./plugin-snapshot', () => ({ buildPluginSnapshots: async () => ({ demo: { files: {} } }) }))
+vi.mock('./plugin-hooks', async (original) => ({
+  ...await original<typeof import('./plugin-hooks')>(),
   scopedToolHookPlugins: async () => [{ id: 'demo' }],
 }))
 
@@ -39,11 +39,11 @@ const store: HomeSyncStore & { get: () => { serverUrl: string; token: string } }
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-home-sync-'))
   vi.spyOn(os, 'homedir').mockReturnValue(root)
-  for (const base of [root, path.join(root, 'project')]) {
+  for (const base of [path.join(root, '.kbridge'), path.join(root, 'project/.claude')]) {
     for (const [file, text] of [['agents/a.md', 'agent'], ['commands/c.md', 'command'], ['rules/r.md', 'rule'],
       ['skills/s/SKILL.md', 'skill'], ['CLAUDE.md', 'instructions'], ['settings.json', '{}']]) {
-      fs.mkdirSync(path.dirname(path.join(base, '.claude', file)), { recursive: true })
-      fs.writeFileSync(path.join(base, '.claude', file), text)
+      fs.mkdirSync(path.dirname(path.join(base, file)), { recursive: true })
+      fs.writeFileSync(path.join(base, file), text)
     }
   }
   saved = {}
@@ -74,8 +74,9 @@ it('explains once, before the first upload, what is sent and to which server', a
   expect(notices.showInformationMessage).toHaveBeenCalledTimes(1)
   const [text, action] = notices.showInformationMessage.mock.calls[0]!
   expect(text).toContain('bridge.example:8443')
-  for (const category of ['Agents', 'Skills', 'Commands', 'Rules', 'CLAUDE.md', 'settings.json', 'Plugins'])
+  for (const category of ['Agents', 'Skills', 'Commands', 'Rules', 'CLAUDE.md', 'Hooks', 'Plugins'])
     expect(text).toContain(category)
+  expect(text).toContain('Keys and sign-ins of Bridge stay on this computer')
   expect(text).toContain('Customize → Synced data')
   // No buttons: in the browser host a notice with buttons is a modal dialog.
   expect(action).toBeUndefined()

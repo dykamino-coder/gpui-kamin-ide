@@ -4,6 +4,7 @@
 import type { AppApi } from './api-app.js'
 import type { ChatApi } from './api-chat.js'
 export type { SubmissionApi } from './api-chat.js'
+import type { ExtensionsApi } from './api-extensions.js'
 import type { FilePanelApi } from './api-file-panel.js'
 import type { HistoryApi } from './api-history.js'
 import type { HooksApi } from './api-hooks.js'
@@ -11,10 +12,11 @@ import type { McpServersApi } from './api-mcp-servers.js'
 import type { PluginsApi } from './api-plugins.js'
 import type { PromptsApi } from './api-prompts.js'
 import type { SessionApi } from './api-session.js'
+import type { SourcesApi } from './api-sources.js'
 export type { EngineSwitchProgress, SessionRestarted } from './api-session.js'
 import type { TabsApi } from './api-tabs.js'
 
-export type { AppApi, ChatApi, FilePanelApi, HistoryApi, HooksApi, McpServersApi, PluginsApi, PromptsApi, SessionApi, TabsApi }
+export type { AppApi, ChatApi, FilePanelApi, HistoryApi, HooksApi, McpServersApi, PluginsApi, PromptsApi, SessionApi, SourcesApi, TabsApi }
 export { AGENT_ENGINES, KNOWN_ENGINES, LEGACY_ENGINE, LEGACY_MODEL_REQUESTS, undescribedEngine } from './engine-types.js'
 export type {
   AgentEngine,
@@ -72,4 +74,6 @@ export interface KaminBridgeApi
     HooksApi,
     McpServersApi,
     PluginsApi,
+    SourcesApi,
+    ExtensionsApi,
     FilePanelApi {}

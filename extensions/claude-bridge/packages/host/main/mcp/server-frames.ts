@@ -16,6 +16,7 @@ export function handleServerFrame(
   frame: unknown,
   sendResponse: (response: Record<string, unknown>) => void,
   signal?: AbortSignal,
+  tabId?: string | null,
 ): void {
-  for (const message of mcpFrames(frame)) handleServerMessage(ctx, serverId, message, sendResponse, signal)
+  for (const message of mcpFrames(frame)) handleServerMessage(ctx, serverId, message, sendResponse, signal, tabId)
 }

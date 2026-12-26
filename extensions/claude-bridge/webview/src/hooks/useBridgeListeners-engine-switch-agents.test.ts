@@ -11,9 +11,9 @@ import { projectForTools } from '@kamin/bridge-client/session/tools-projection'
 import { resetConnectionReconciliation } from '../signals/tab-connection-reconcile'
 import { useBridgeListeners } from './useBridgeListeners'
 import { tabJsonlLive, tabAgentTrees, tabAgentHistory } from '../signals/agents'
-import { partitionAgents } from '../signals/agent-partition'
+import { archivedAgents, partitionAgents } from '@kamin/bridge-client/chat-view'
+import { newAgentTree } from '../signals/agent-lifecycle'
 import { segmentIndexByTab } from '../signals/all-segments'
-import { archivedAgents } from './child-agents'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 
 const TAB = 'a'
@@ -77,7 +77,7 @@ const boundaries = async (transcript: any[]) => {
 const panel = () => {
   // What AgentsToolPanel partitions: the live tree, its history and the server index's finished agents.
   const { agentRows, childAgents } = segmentIndexByTab.value.get(TAB) ?? {}
-  const archived = archivedAgents(agentRows, childAgents)
+  const archived = archivedAgents(agentRows, childAgents, newAgentTree())
   const { active, completed } = partitionAgents(tabAgentTrees.value.get(TAB), [...tabAgentHistory.value.get(TAB) ?? [], ...archived])
   return { active: active.count, completed: completed.count, ended: [...completed.solo].map(a => `${a.name}:${a.status}:${a.endReason}`).sort() }
 }

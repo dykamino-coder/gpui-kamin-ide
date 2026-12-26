@@ -83,8 +83,8 @@ export async function handleSessionChangeEffort(
       debugLog('Model or effort changed in place', { sessionId, model: session.model, effort: session.effort })
       return
     }
-    // The client left while the driver decided: nobody waits for a restart.
-    if (ctx.socketGone || ctx.ws.readyState !== WS.OPEN) return
+    // The client left, or the chat ended, while the driver decided: nobody waits for a restart.
+    if (ctx.socketGone || ctx.ws.readyState !== WS.OPEN || ctx.authenticatedSessionId !== sessionId) return
     // A restart ends the CLI process: never in the middle of a turn.
     const work = sessionWork(session)
     if (work === 'turn') {

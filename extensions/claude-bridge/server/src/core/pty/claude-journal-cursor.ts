@@ -3,10 +3,11 @@
 // reading the bytes after the last committed offset, including their UUIDs.
 import fs from 'node:fs'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { isTurnEntry } from '../conversation/turn-entries'
+import { asTurnEntry, isTurnEntry } from '../conversation/turn-entries'
 import { estimateTokens } from './claude-tokens'
 import { repairJsonlTail } from './jsonl-repair'
 import { offChain } from '../conversation/log-read'
+import { replaceFile } from '../utils/replace-file'
 
 export interface JournalCursor {
   version: 1
@@ -26,15 +27,16 @@ function accept(state: JournalCursor, e: JsonlEntry): void {
   const envelope = e as JsonlEntry & { gitBranch?: string; entrypoint?: string }
   for (const key of ['cwd', 'version', 'gitBranch', 'entrypoint'] as const)
     if (typeof envelope[key] === 'string') state.facts[key] = envelope[key]
-  if (!isTurnEntry(e)) return
-  const usage = e.message?.usage
-  if (e.type === 'assistant' && usage && e.message?.model !== '<synthetic>')
+  const turn = asTurnEntry(e)
+  if (!isTurnEntry(turn)) return
+  const usage = turn.message?.usage
+  if (turn.type === 'assistant' && usage && turn.message?.model !== '<synthetic>')
     state.context =
       usage.input_tokens +
       (usage.cache_creation_input_tokens ?? 0) +
       (usage.cache_read_input_tokens ?? 0) +
       usage.output_tokens
-  else state.context += estimateTokens(e.message?.content)
+  else state.context += estimateTokens(turn.message?.content)
 }
 
 export function checkpointJournal(file: string, state: JournalCursor, appended: readonly JsonlEntry[] = []): void {
@@ -42,10 +44,7 @@ export function checkpointJournal(file: string, state: JournalCursor, appended: 
   const stat = fs.statSync(file)
   state.pos = stat.size
   state.mtime = stat.mtimeMs
-  const index = `${file}.bridge-sync.json`
-  const tmp = `${index}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 })
-  fs.renameSync(tmp, index)
+  replaceFile(`${file}.bridge-sync.json`, JSON.stringify(state))
 }
 
 export async function readJournalCursor(file: string): Promise<JournalCursor> {

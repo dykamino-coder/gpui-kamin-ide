@@ -76,4 +76,34 @@ describe('every engine switch gets an answer', () => {
       client.ws.close()
     }
   }, 60_000)
+
+  it('when the chat ends while the sign-in of the joining engine is checked', async () => {
+    const client = await chat('codex')
+    const engineAuth = await import('../engine/engine-auth')
+    let asked!: () => void
+    let answered!: (signedIn: boolean) => void
+    const checking = new Promise<void>((resolve) => (asked = resolve))
+    engineAuth.setClaudeAuthForTests({
+      loggedInWithin: () => {
+        asked()
+        return new Promise<boolean>((resolve) => (answered = resolve))
+      },
+    } as never)
+    try {
+      const from = client.frames.length
+      client.send({ type: 'session:switch-engine', engine: 'claude', model: MODEL.claude })
+      await checking
+      client.send({ type: 'session:end' })
+      client.send({ type: 'session:ping' })
+      await client.next((f) => f.type === 'session:pong', 10_000, from)
+      answered(true)
+      expect(await answer(client, from)).toMatchObject({
+        type: 'session:engine-switch-failed',
+        error: expect.stringContaining('the chat ended'),
+      })
+    } finally {
+      engineAuth.setClaudeAuthForTests(claudeSignedIn)
+      client.ws.close()
+    }
+  }, 60_000)
 })

@@ -1,7 +1,7 @@
-// Панель Tools: тулы активной сессии с числом вызовов и временем последнего
-// вызова (свежие сверху). Клик раскрывает применения ИНЛАЙН в самой панели
-// (аналог панели Agents: Back возвращает к списку) — записи приходят от
-// хоста по запросу.
+// Tools panel: the tools of the active session with the number of calls and the
+// time of the last one, newest first. A click shows the uses INSIDE the panel,
+// as in the Agents panel (Back returns to the list); the host sends the records
+// when asked.
 import type { JSX } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { activeTabId } from '../../signals/tabs'
@@ -32,7 +32,7 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
   const [entries, setEntries] = useState<JsonlEntryData[]>([])
   const [loading, setLoading] = useState(false)
 
-  // Команда claude-bridge.openToolUsage (e2e) открывает тот же инлайн-вид.
+  // The command claude-bridge.openToolUsage (end-to-end tests) opens the same view.
   useEffect(() => bridge.onToolUsageOpen((name) => { setSelected(name) }), [])
   useEffect(() => {
     if (!selected || !tabId) { setEntries([]); return }

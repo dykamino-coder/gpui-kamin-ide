@@ -1,9 +1,10 @@
 // What a plugin declares: its own manifest and its marketplace entry together.
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
+import { knownMarketplaces } from '../marketplace/known-store'
 import type { PluginCatalog } from './catalog'
-import { findMarketplaceFile, pluginManifestObject, pluginManifestObjectAsync } from './manifest-file'
+import { marketplaceFiles, pluginManifestObject, pluginManifestObjectAsync } from './manifest-file'
+import { readMarketplace } from './marketplace-file'
 import { PluginScan } from './scan'
 
 const ownManifest = async (root: string) => (await pluginManifestObjectAsync(root)) ?? null
@@ -86,20 +87,8 @@ export function readEffectivePluginManifestSync(
   const manifest = pluginManifestObject(pluginRoot) ?? null
   let entry: Record<string, any> | null = null
   if (marketplace && marketplace !== 'local') {
-    try {
-      const known = JSON.parse(fs.readFileSync(
-        path.join(os.homedir(), '.claude', 'plugins', 'known_marketplaces.json'),
-        'utf-8',
-      ))
-      const root = known?.[marketplace]?.installLocation
-      if (typeof root === 'string') {
-        const catalog = JSON.parse(fs.readFileSync(findMarketplaceFile(root) ?? '', 'utf-8'))
-        const match = Array.isArray(catalog?.plugins)
-          ? catalog.plugins.find((candidate: any) => candidate?.name === pluginName)
-          : null
-        if (match && typeof match === 'object' && !Array.isArray(match)) entry = match
-      }
-    } catch { /* optional marketplace declaration */ }
+    const plugins = readMarketplace(knownMarketplaces()[marketplace]?.installLocation)?.plugins ?? []
+    entry = plugins.find(row => row.name === pluginName) ?? null
   }
   return mergePluginDeclarations(pluginRoot, pluginName, entry, manifest)
 }
@@ -107,7 +96,7 @@ export function readEffectivePluginManifestSync(
 /** The skills a plugin holds: its folder of them and what it names itself. */
 export function pluginSkillRefs(root: string, manifest: Record<string, unknown>): string[] {
   const defaultSkills = path.join(root, 'skills')
-  const marketplaceRootSource = findMarketplaceFile(root) !== undefined
+  const marketplaceRootSource = marketplaceFiles(root).length > 0
   const declared = typeof manifest.skills === 'string' ? [manifest.skills] : manifest.skills
   const skillsRefs = [
     ...(fs.existsSync(defaultSkills) && !(marketplaceRootSource && manifest.skills !== undefined) ? ['skills'] : []),

@@ -12,15 +12,7 @@ interface ModalProps {
   closeOnOverlay?: boolean
 }
 
-export function Modal({
-  isOpen,
-  onClose,
-  title,
-  children,
-  footer,
-  size = 'md',
-  closeOnOverlay = true,
-}: ModalProps) {
+export function Modal({ isOpen, onClose, title, children, footer, size = 'md', closeOnOverlay = true }: ModalProps) {
   useEffect(() => {
     if (!isOpen) return
     const handleEscape = (e: KeyboardEvent) => {
@@ -38,11 +30,17 @@ export function Modal({
 
   return (
     <div class={styles.overlay} onClick={closeOnOverlay ? onClose : undefined}>
-      <div class={`${styles.modal} ${styles[size]}`} onClick={(e) => e.stopPropagation()}>
+      <div
+        class={`${styles.modal} ${styles[size]}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+      >
         {title && (
           <div class={styles.header}>
             <h3 class={styles.title}>{title}</h3>
-            <button class={styles.closeBtn} onClick={onClose}>
+            <button type="button" class={styles.closeBtn} aria-label="Close" onClick={onClose}>
               <i class="fa-solid fa-xmark" />
             </button>
           </div>

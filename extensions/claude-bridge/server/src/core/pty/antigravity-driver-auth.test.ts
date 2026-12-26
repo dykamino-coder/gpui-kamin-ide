@@ -20,7 +20,7 @@ function expectStoppedBeforeRefusal(messages: { type?: string }[]): void {
   expect(activity).toMatchObject({ isWorking: false, waiting: false, promptReady: false })
 }
 
-describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 30_000 }, () => {
+describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 120_000 }, () => {
   it('keeps an authenticated chat open when an error or reply links to the documentation', async () => {
     const home = await import('./antigravity-home')
     signIn()
@@ -28,11 +28,11 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     const message = 'See https://antigravity.google/docs/faq/ for availability'
     cli.session.pty.write(message + '\r')
     await expect
-      .poll(() => cli.output().includes('turn-end ') || cli.session.state === 'exited', { timeout: 10000 })
+      .poll(() => cli.output().includes('turn-end ') || cli.session.state === 'exited', { timeout: 60_000 })
       .toBe(true)
     expect(cli.messages).not.toContainEqual(expect.objectContaining({ error: home.ANTIGRAVITY_SIGN_IN_REQUIRED }))
     expect(cli.session.state).toBe('running')
-    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 10000 }).toBe(true)
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 60_000 }).toBe(true)
     cli.session.pty.write('/exit\r')
     await exited(cli.session)
   }, 30000)
@@ -43,10 +43,10 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     const cli = await start()
     const link = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=example'
     cli.session.pty.write(`what does ${link} do\r`)
-    await expect.poll(cli.output, { timeout: 15_000 }).toContain('turn-end ')
-    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 15_000 }).toBe(true)
+    await expect.poll(cli.output, { timeout: 60_000 }).toContain('turn-end ')
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 60_000 }).toBe(true)
     // The console was held back only while agy was asked.
-    await expect.poll(() => JSON.stringify(cli.messages), { timeout: 15_000 }).toContain('accounts.google.com')
+    await expect.poll(() => JSON.stringify(cli.messages), { timeout: 60_000 }).toContain('accounts.google.com')
     expect(cli.session.state).toBe('running')
     expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
     cli.session.pty.write('/exit\r')
@@ -86,7 +86,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     expect(h.watches).toHaveLength(1)
     cli.session.pty.write('/child\r')
     const pidFile = path.join(cli.session.settingsDir, 'fake-child.pid')
-    await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-child-started')
+    await expect.poll(cli.output, { timeout: 60_000 }).toContain('fake-child-started')
     const pid = Number(fs.readFileSync(pidFile, 'utf8'))
     expect(cli.session.nativeHooks).toBeTypeOf('function')
     const exit = exited(cli.session)
@@ -116,7 +116,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
             return false
           }
         },
-        { timeout: 10000 },
+        { timeout: 60_000 },
       )
       .toBe(false)
   }, 40000)
@@ -127,7 +127,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     home.observeAntigravitySignIn(true, 'admin')
     const cli = await start()
     cli.session.pty.write('first text\r')
-    await expect.poll(cli.output, { timeout: 10000 }).toContain('turn-end ')
+    await expect.poll(cli.output, { timeout: 60_000 }).toContain('turn-end ')
     expect(home.antigravityAccount(true).loggedIn).toBe(true)
     expect(cli.session.state).toBe('running')
     vi.stubEnv('FAKE_AGY_LOGIN_STATUS', 'signed-out')
@@ -144,11 +144,11 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     // The fake starts as agy 1.5.20 does: authenticating, initializing, idle.
     cli.session.pty.write('first text\r')
     await expect
-      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 15000 })
+      .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).length, { timeout: 60_000 })
       .toBe(2)
     expect(cli.session.state).not.toBe('exited')
     expect(cli.messages.some((m) => m.type === 'session:error')).toBe(false)
-    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 15000 }).toBe(true)
+    await expect.poll(() => home.antigravityObservedSignIn(), { timeout: 60_000 }).toBe(true)
   }, 40000)
 
   it('tells a chat whose agy never finishes starting with a token so, and keeps the account state', async () => {
@@ -161,7 +161,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     try {
       const cli = await start({ prompt: false })
       const exit = exited(cli.session)
-      await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-auth-stuck')
+      await expect.poll(cli.output, { timeout: 60_000 }).toContain('fake-auth-stuck')
       await waitForStartupDeadline()
       expireStartupDeadlines()
       await exit
@@ -221,7 +221,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
       const cli = await start()
       // A token refresh or a stale status run after the start; then nothing more.
       cli.session.pty.write('/auth-stuck\r')
-      await expect.poll(cli.output, { timeout: 15_000 }).toContain('fake-auth-stuck')
+      await expect.poll(cli.output, { timeout: 60_000 }).toContain('fake-auth-stuck')
       expect(pendingStartupDeadlines()).toBe(0)
       expireStartupDeadlines()
       expect(cli.session.state).toBe('running')

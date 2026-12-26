@@ -75,7 +75,7 @@ export function Dropdown({ trigger, open, onToggle, children, align = 'left', pl
         {trigger}
       </div>
       <DropdownMenu anchorRef={triggerRef as RefObject<HTMLElement>} open={open} align={align} placement={placement}>
-        {children}
+        {open && children}
       </DropdownMenu>
     </div>
   )

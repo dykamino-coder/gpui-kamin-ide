@@ -12,8 +12,8 @@ function makeTempDir(): string {
   return dir
 }
 
-function writeSettings(dir: string, fileName: string, deny: string[]): string {
-  const claudeDir = path.join(dir, '.claude')
+function writeSettings(dir: string, fileName: string, deny: string[], folder = '.claude'): string {
+  const claudeDir = path.join(dir, folder)
   fs.mkdirSync(claudeDir, { recursive: true })
   const file = path.join(claudeDir, fileName)
   fs.writeFileSync(file, JSON.stringify({ permissions: { deny } }), 'utf8')
@@ -25,7 +25,7 @@ function project(deny: string[], userDeny: string[] = []) {
   const home = makeTempDir()
   const cwd = makeTempDir()
   writeSettings(cwd, 'settings.json', deny)
-  if (userDeny.length > 0) writeSettings(home, 'settings.json', userDeny)
+  if (userDeny.length > 0) writeSettings(home, 'settings.json', userDeny, '.kbridge')
   const check = (tool: string, input: Record<string, unknown>) =>
     findMatchingUserDenyRule(tool, input, cwd, { homeDir: home })
   return { home, cwd, check }
@@ -50,7 +50,7 @@ describe('user-deny-rules: settings sources and path forms', () => {
   it('matches relative, nested, home, and absolute Read/Edit deny rules', () => {
     const home = makeTempDir()
     const cwd = makeTempDir()
-    writeSettings(home, 'settings.json', ['Read(~/private/*)', 'Read(secret.txt)'])
+    writeSettings(home, 'settings.json', ['Read(~/private/*)', 'Read(secret.txt)'], '.kbridge')
     writeSettings(cwd, 'settings.json', ['Read(**/restricted.txt)', 'Edit(./.env)'])
     writeSettings(cwd, 'settings.local.json', ['Write(secrets/**)'])
 
@@ -93,9 +93,9 @@ describe('user-deny-rules: settings sources and path forms', () => {
     ).toBeNull()
   })
 
-  it('anchors /path at the settings source: ~/.claude for user settings, the working directory for project settings', () => {
+  it('anchors /path at the settings source: ~/.kbridge for user settings, the working directory for project settings', () => {
     const { home, cwd, check } = project(['Edit(/build/**)'], ['Read(/secrets/**)'])
-    expect(check('Read', { file_path: path.join(home, '.claude', 'secrets', 'k') })).toBe('Read(/secrets/**)')
+    expect(check('Read', { file_path: path.join(home, '.kbridge', 'secrets', 'k') })).toBe('Read(/secrets/**)')
     expect(check('Read', { file_path: path.join(cwd, 'secrets', 'k') })).toBeNull()
     expect(check('Write', { file_path: path.join(cwd, 'build', 'out.js') })).toBe('Edit(/build/**)')
     expect(check('Write', { file_path: path.join(cwd, 'pkg', 'build', 'out.js') })).toBeNull()

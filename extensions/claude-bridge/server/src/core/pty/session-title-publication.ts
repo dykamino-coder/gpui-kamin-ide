@@ -30,3 +30,9 @@ export function publishSessionTitle(session: PtySession, rawTitle: string, sourc
     lastActivityAt: (session.lastActivityAt ?? new Date()).toISOString(),
   })
 }
+
+/** Re-send the session's current title to the attached client (e.g. on reattach or after session:created). */
+export function resendSessionTitle(session: PtySession): void {
+  if (!session.sessionTitle) return
+  sendToClient(session.ws, { type: 'session:title', sessionId: session.id, title: session.sessionTitle })
+}

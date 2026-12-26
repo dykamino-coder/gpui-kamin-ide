@@ -18,6 +18,7 @@ import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-typ
 import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import { gatewayToolFor } from '../engine/engines'
 import { withoutContextBlocks } from '../engine/context-block'
+import { compactionSummary, formatCompaction, isCompactBoundary, withoutSummary } from './compaction-notice'
 import { isTurnEntry } from './turn-entries'
 import { formatSwitchNotice, isSwitchEntry, updateTrackedAgent, type AgentIdentity } from './switch-record'
 import type { LogItem } from './log-read'
@@ -62,9 +63,13 @@ export function portableTurns(
 ): PortableTurn[] {
   const callId = options.callId ?? ((id: string) => id)
   const results = new Set<string>()
-  for (const { entry } of items)
-    if (isTurnEntry(entry) && Array.isArray(entry.message?.content))
+  const prompts = new Set<string>()
+  for (const { entry } of items) {
+    if (!isTurnEntry(entry)) continue
+    if (entry.type === 'user' && !entry.attachment) prompts.add(entry.uuid)
+    if (Array.isArray(entry.message?.content))
       for (const b of entry.message.content) if (b.type === 'tool_result') results.add(b.tool_use_id)
+  }
   const answered = new Set<string>()
   const asText = new Map<string, string>()
   const out: PortableTurn[] = []
@@ -74,14 +79,20 @@ export function portableTurns(
     out.push({ entry: first, key: `earlier:${digest}`, role: 'user', meta: true, content: options.earlier })
   }
   let tracked: AgentIdentity | null = null
-  for (const { entry } of items) {
+  for (const [at, { entry }] of items.entries()) {
     if (isSwitchEntry(entry)) {
       const text = formatSwitchNotice(entry, tracked)
       out.push({ entry, key: entry.uuid, role: 'user', meta: true, content: text })
       tracked = updateTrackedAgent(tracked, entry)
       continue
     }
-    if (!isTurnEntry(entry) || (entry.isMeta && !entry.isCompactSummary)) continue
+    if (compactionSummary(entry) || (isCompactBoundary(entry) && withoutSummary(items, at))) {
+      out.push({ entry, key: entry.uuid, role: 'user', meta: true, content: formatCompaction(entry, tracked) })
+      continue
+    }
+    if (!isTurnEntry(entry) || entry.isMeta || entry.isCompactSummary) continue
+    // Said to a turn that was stopped, then given again as a prompt of its own.
+    if (prompts.has(String(entry.attachment?.source_uuid))) continue
     const content = entry.message?.content
     if (content === undefined) continue
     let k = 0

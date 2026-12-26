@@ -10,7 +10,7 @@ import { waitFrame } from './runtime-protocol.js'
 export async function assertPermissionHook(
   peer: WebSocket, frames: unknown[], events: EventEmitter, home: string, root: string,
 ) {
-  const settings = path.join(home, '.claude', 'settings.json')
+  const settings = path.join(home, '.kbridge', 'settings.json')
   fs.mkdirSync(path.dirname(settings), { recursive: true })
   const log = path.join(root, 'permission-audit.jsonl')
   const script = path.join(root, 'permission-audit.cjs')

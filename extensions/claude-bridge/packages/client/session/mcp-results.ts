@@ -7,8 +7,9 @@ export type McpOutcome =
   | { type: 'mcp:response'; requestId: string; result: unknown; taskOwner?: string; executorId?: string | undefined }
   | { type: 'mcp:denied'; requestId: string; reason: string; taskOwner?: string; executorId?: string | undefined }
 
-/** Shared by admission, durable storage and the WebSocket outbox. */
-export const MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 120_000, retryMs: 1000 }
+/** Shared by admission, durable storage and the WebSocket outbox. A result lives
+ *  longer than the server keeps the session of an absent client (10 minutes). */
+export const MCP_RESULT_LIMITS = { count: 64, bytes: 16 * 1024 * 1024, frameBytes: 4 * 1024 * 1024, lifetimeMs: 11 * 60_000, retryMs: 1000 }
 
 /** Opt-in correlation metadata only: never tool arguments or output. */
 export type McpResultDiagnostic = (

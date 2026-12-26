@@ -6,6 +6,7 @@ import { EngineIcon } from '../../components/common/EngineIcon'
 import { activeTabId, tabs, pinnedTabs } from '../../signals/tabs'
 import { togglePinTab } from '../../lib/tabs-persist'
 import { shellState, updateShell } from './state'
+import { WaitingMark } from './WaitingMark'
 import { activateSession, newSession, renameSession, resumeSession } from './session-actions'
 
 function SessionAge({ createdAt }: { createdAt: string }) {
@@ -55,7 +56,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
           </button>
           {sessions.map(tab => <div class={'ws-session-row' + (activeTabId.value === tab.id ? ' selected' : '')} key={tab.id}>
             <button class="ws-session-open" onClick={() => { activateSession(tab.id); onOpen?.() }} onDblClick={() => renameSession(tab.id)} title={tab.sessionTitle || tab.label}>
-              <i class={'ws-status ' + (tab.status === 'connected' ? 'connected' : '')} />
+              {tab.asks ? <WaitingMark tab={tab} /> : <i class={'ws-status ' + (tab.status === 'connected' ? 'connected' : '')} />}
               <EngineIcon engine={tab.engine} muted={tab.status !== 'connected'} />
               <span>{tab.sessionTitle || tab.label || 'Session'}</span><SessionAge createdAt={tab.createdAt} />
             </button>
@@ -64,7 +65,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
           </div>)}
           {expanded && history.map(session => <div class="ws-session-row ws-saved" key={session.conversationId}>
             <button class="ws-session-open" title={session.label}
-              onClick={() => { void resumeSession(session.conversationId, cwd, session.label); onOpen?.() }}>
+              onClick={() => { void resumeSession(session.conversationId, cwd); onOpen?.() }}>
               <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
               <SessionAge createdAt={session.lastActivity} />
             </button>

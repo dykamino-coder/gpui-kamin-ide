@@ -17,8 +17,8 @@ beforeEach(() => {
   source = path.join(root, 'market', 'plugins', 'synthetic')
   fs.mkdirSync(path.join(source, '.claude-plugin'), { recursive: true })
   fs.writeFileSync(path.join(source, 'payload.txt'), 'new payload')
-  installed = path.join(root, '.claude', 'plugins', 'installed_plugins.json')
-  parent = path.join(root, '.claude', 'plugins', 'cache', 'fixture', 'synthetic')
+  installed = path.join(root, '.kbridge', 'plugins', 'installed_plugins.json')
+  parent = path.join(root, '.kbridge', 'plugins', 'cache', 'fixture', 'synthetic')
   oldCache = path.join(parent, '1.0.0')
   fs.mkdirSync(oldCache, { recursive: true })
   fs.writeFileSync(path.join(oldCache, 'payload.txt'), 'working payload')
@@ -46,13 +46,13 @@ it.each(['1.0.0', '2.0.0'].flatMap(version =>
     await copy(from, to, mode)
     throw new Error('Synthetic partial copy failure')
   })
-  if (failure === 'metadata write') vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
+  if (failure === 'metadata write') vi.spyOn(fs, 'writeFileSync').mockImplementation((file, _data, options) => {
     write(file, '{', options)
     throw new Error('Synthetic partial metadata write failure')
   })
-  if (failure.endsWith('rename')) vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-    const metadata = String(to) === installed
-    if (metadata === (failure === 'metadata rename')) throw new Error('Synthetic Windows rename lock')
+  if (failure === 'payload rename') vi.spyOn(fs.promises, 'rename').mockRejectedValue(new Error('Synthetic Windows rename lock'))
+  if (failure === 'metadata rename') vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (String(to) === installed) throw new Error('Synthetic Windows rename lock')
     rename(from, to)
   })
   const result = await syncPluginCacheFromSubClone('synthetic', 'fixture', path.join(root, 'market'), revision)

@@ -19,11 +19,11 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
         if let (Some(provider), Some(extension)) =
             (provider, payload.get("extensionId").and_then(Value::as_str))
         {
-            let (cache, jobs) = owner();
+            let (pages, jobs) = owner();
             host::webview_owner::revoke(extension, provider, id);
             for key in host::webview_owner::owned_keys(extension, provider, id) {
-                cache.forget(&key, provider, || {
-                    jobs.forget(&key, provider);
+                pages.forget(&key, provider, || {
+                    jobs.forget(&key);
                     crate::host_link::view_resolution()
                         .lock()
                         .unwrap()
@@ -59,7 +59,6 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
     };
     let id = key.as_str();
     let generation = payload.get("generation").and_then(Value::as_str);
-    let installation = payload.get("installation").and_then(Value::as_str);
     if channel == "kamin:webviewView:identity" {
         if let (Some(provider), Some(generation)) = (provider, generation) {
             host::webview_state::bind_project(
@@ -67,11 +66,11 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
                 provider,
                 payload.get("project").cloned().unwrap_or(Value::Null),
             );
-            let (cache, jobs) = owner();
-            if let Some(stamp) = cache.begin_installation(id, provider, generation, installation) {
-                if let Err(error) = jobs.send(Job::Load(id.into(), stamp, tx.clone())) {
-                    crate::web::startup_log(error);
-                }
+            let (pages, jobs) = owner();
+            if pages.begin(id, provider, generation).is_some()
+                && let Err(error) = jobs.send(Job::Restore(id.into()))
+            {
+                crate::web::startup_log(error);
             }
         }
         return true;
@@ -85,16 +84,14 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
         generation,
         payload.get("revision").and_then(Value::as_u64),
     ) {
-        let (cache, jobs) = owner();
         let stamp = Stamp {
             provider: provider.into(),
             generation: generation.into(),
-            installation: installation.map(str::to_owned),
             revision,
         };
         let shared: Arc<str> = Arc::from(html);
         let publication = prepare(id, html);
-        cache.accept_shared(id, &stamp, shared.clone(), || {
+        owner().0.accept(id, &stamp, || {
             // Адрес документа меняется атомарно с принятой публикацией.
             let document = payload
                 .get("document")
@@ -113,9 +110,6 @@ pub(crate) fn handle(tx: &Sender<ShellEvent>, channel: &str, payload: &Value) ->
                 })
                 .unwrap_or_default();
             host::webview_page::publish(id, &document, roots);
-            if let Err(error) = jobs.send(Job::Save(id.into())) {
-                crate::web::startup_log(error);
-            }
             if crate::host_link::view_resolution()
                 .lock()
                 .unwrap()

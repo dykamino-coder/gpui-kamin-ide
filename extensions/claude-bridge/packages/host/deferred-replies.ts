@@ -5,6 +5,8 @@ import { InvokeDeadline, INVOKE_DEADLINE_MS, MAX_PENDING_INVOKES } from '@kamin/
 export interface InvokeTicket {
   readonly document: object
   readonly id: number
+  /** What it asks for, for the log. */
+  channel?: string
   deadline?: InvokeDeadline
   bytes: number
   phase?: Record<string, unknown>
@@ -89,11 +91,6 @@ export class DeferredReplies<V extends object> {
     ticket.bytes = 0
   }
 
-  releaseRequest(view: V, generation: unknown, id: unknown): void {
-    const ticket = this.request(view, generation, id)
-    if (ticket) this.release(view, ticket)
-  }
-
   request(view: V, generation: unknown, id: unknown): InvokeTicket | undefined {
     const state = this.byView.get(view)
     if (!state || state.generation !== generation || typeof id !== 'number') return
@@ -112,7 +109,7 @@ export class DeferredReplies<V extends object> {
     catch { bytes = MAX_DEFERRED_BYTES }
     if (state.bytes + bytes > PAYLOAD_BYTES) {
       entry.frame = { kind: 'invoke-reply', id: entry.ticket.id, generation: state.generation, ok: false,
-        errorCode: 'REPLY_CAPACITY', error: 'Deferred response capacity exceeded; operation outcome may be unknown' }
+        errorCode: 'REPLY_CAPACITY', error: 'KBridge could not keep the answer while the page was hidden; the outcome may be unknown' }
       bytes = Buffer.byteLength(JSON.stringify(entry.frame))
     }
     entry.ticket.bytes = bytes

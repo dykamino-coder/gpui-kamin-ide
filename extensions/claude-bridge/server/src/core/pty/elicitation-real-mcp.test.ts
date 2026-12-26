@@ -212,7 +212,10 @@ describe.each(['appServer', 'gateway', 'client'] as const)(
       ;(await s.card()).resolve({ action: 'accept', content: { env: 'staging' } })
       expect(await answer).toEqual({ action: 'accept', content: { env: 'staging' } })
       expect(s.socket.cards()).toHaveLength(1)
-      expect(s.socket.cards()[0]).toMatchObject({ requestedSchema: schema })
+      expect(s.socket.cards()[0]).toMatchObject({
+        requestedSchema: schema,
+        connector: { message: 'Which environment?' },
+      })
       expect(s.logs.runs('before')).toEqual([
         expect.objectContaining({
           hook_event_name: 'Elicitation',

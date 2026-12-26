@@ -1,7 +1,7 @@
-// Проекция transcript.jsonl agy (одна строка — один шаг траектории, схема в
-// antigravity-steps.ts) в единый журнал. Запись шага ключуется его step_index:
-// повтор строки, перечитывание укороченного файла и возобновление не дают
-// дублей. Битые строки и неизвестные статусы — в диагностике.
+// Turns agy's transcript.jsonl (one line is one step, see antigravity-steps.ts)
+// into the common journal. A step's record is keyed by its step_index, so a
+// repeated line, a shortened file that is read again and a resume give no
+// duplicates. Broken lines and unknown statuses go to diagnostics.
 import fs from 'node:fs'
 import { hash } from 'node:crypto'
 import type { AntigravityImports } from './antigravity-import-reader'

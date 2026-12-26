@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AGENT_PLUGIN_SCHEMAS } from '@kamin/bridge-contracts/plugin-manifest'
-import { findMarketplaceFile, findPluginManifest, hasPluginManifest, pluginManifestObject } from './manifest-file'
+import { findPluginManifest, hasPluginManifest, pluginManifestObject } from './manifest-file'
+import { readMarketplace, requireMarketplace } from './marketplace-file'
 import { readEffectivePluginManifestSync } from './effective-manifest'
 import { pluginMetadata } from '../ipc/plugins/plugin-metadata'
 
@@ -18,7 +19,7 @@ function plugin(files: Record<string, unknown>): string {
   }
   return root
 }
-afterEach(() => { for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks(); for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true }) })
 
 describe('plugin manifest formats', () => {
   it('reads a Codex-only plugin with its own MCP servers and hooks', () => {
@@ -35,15 +36,15 @@ describe('plugin manifest formats', () => {
     expect(readEffectivePluginManifestSync(root, 'codex-only', 'local').version).toBe('1.2.0')
   })
 
-  it('loads in Codex order: Agent Plugins root, .codex-plugin, .claude-plugin, .cursor-plugin', () => {
+  it('reads the manifest for Claude first, then Agent Plugins, .codex-plugin and .cursor-plugin', () => {
     const both = plugin({
       '.claude-plugin/plugin.json': { name: 'from-claude' },
       '.codex-plugin/plugin.json': { name: 'from-codex' },
     })
-    expect(pluginManifestObject(both)?.name).toBe('from-codex')
+    expect(pluginManifestObject(both)?.name).toBe('from-claude')
     const agent = plugin({
       'plugin.json': { $schema: AGENT_PLUGIN_SCHEMAS[0], name: 'agent-plugin', version: '0.1.0' },
-      '.claude-plugin/plugin.json': { name: 'from-claude' },
+      '.codex-plugin/plugin.json': { name: 'from-codex' },
     })
     expect(findPluginManifest(agent)).toMatchObject({ format: 'agent-plugins', manifest: { name: 'agent-plugin' } })
     expect(findPluginManifest(plugin({ '.cursor-plugin/plugin.json': { name: 'c' } }))?.format).toBe('cursor')
@@ -61,9 +62,25 @@ describe('plugin manifest formats', () => {
     expect(pluginManifestObject(root)).toBeUndefined()
   })
 
-  it('finds an OpenAI marketplace catalogue', () => {
-    const root = plugin({ '.agents/plugins/marketplace.json': { name: 'm', plugins: [] }, '.claude-plugin/marketplace.json': { name: 'c', plugins: [] } })
-    expect(findMarketplaceFile(root)).toBe(path.join(root, '.agents/plugins/marketplace.json'))
-    expect(findMarketplaceFile(plugin({}))).toBeUndefined()
+  it('lists every plugin of a marketplace once, whichever catalogue names it', () => {
+    const row = (name: string, description: string, source: unknown) => ({ name, description, source })
+    const root = plugin({
+      '.agents/plugins/marketplace.json': { name: 'm', plugins: [
+        row('both', 'for Codex', { source: 'local', path: './both' }), row('codex-only', 'only there', { source: 'local', path: './codex-only' }),
+      ] },
+      '.claude-plugin/marketplace.json': { name: 'c', metadata: { pluginRoot: './plugins' }, plugins: [row('both', 'for Claude', 'both')] },
+    })
+    expect(readMarketplace(root)).toMatchObject({ name: 'c', plugins: [
+      row('both', 'for Claude', './plugins/both'), row('codex-only', 'only there', { source: 'local', path: './codex-only' }),
+    ] })
+    expect(readMarketplace(plugin({ '.agents/plugins/marketplace.json': { name: 'm', plugins: [] } }))).toEqual({ name: 'm', plugins: [] })
+    expect(readMarketplace(plugin({}))).toBeNull()
+  })
+
+  it('reads the other catalogue when one is broken, and refuses a change when none can be read', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const root = plugin({ '.claude-plugin/marketplace.json': '{', '.agents/plugins/marketplace.json': { plugins: [{ name: 'a' }] } })
+    expect(requireMarketplace(root).plugins).toEqual([{ name: 'a' }])
+    expect(() => requireMarketplace(plugin({ '.claude-plugin/marketplace.json': '{' }))).toThrow('Expected a JSON object')
   })
 })

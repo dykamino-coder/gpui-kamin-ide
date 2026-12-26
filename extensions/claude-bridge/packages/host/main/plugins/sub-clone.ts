@@ -9,10 +9,10 @@ import fs from 'fs'
 import path from 'path'
 import { runGit } from '../lib/git-async'
 import { publishPlugin } from './publish'
-import { readJsonObject } from '../json-settings'
-import { findMarketplaceFile, pluginManifestObject } from './manifest-file'
+import { pluginManifestObject } from './manifest-file'
+import { requireMarketplace } from './marketplace-file'
 import { installedPluginRows } from './installed'
-import { marketplaceEntries, pluginSource, resolvePluginSource } from './source'
+import { pluginSource, resolvePluginSource } from './source'
 
 export interface SourceUpdate {
   pluginName: string
@@ -20,14 +20,7 @@ export interface SourceUpdate {
   dir?: string
   revision?: string
   error?: string
-  skipped?: 'no-git' | 'not-listed' | 'current'
-}
-
-/** Brings one plugin's files to what the marketplace declares now. */
-export async function updatePluginSource(baseDir: string, marketplace: string, pluginName: string): Promise<SourceUpdate> {
-  const entry = marketplaceEntries(readJsonObject(findMarketplaceFile(baseDir) ?? '')).find(row => row.name === pluginName)
-  if (!entry) return { pluginName, ok: true, skipped: 'not-listed' }
-  return updateEntry(baseDir, marketplace, entry)
+  skipped?: 'no-git' | 'current'
 }
 
 /** Changes exactly when Git has another version of the folder. */
@@ -38,6 +31,7 @@ async function folderRevision(baseDir: string, dir: string): Promise<string | un
     .then(result => result.stdout.trim(), () => undefined)
 }
 
+/** Brings one plugin's files to what the marketplace declares now. */
 async function updateEntry(baseDir: string, marketplace: string, entry: any): Promise<SourceUpdate> {
   const pluginName: string = entry.name
   const source = pluginSource(entry, baseDir)
@@ -56,7 +50,7 @@ async function updateEntry(baseDir: string, marketplace: string, entry: any): Pr
 export async function updateInstalledSources(baseDir: string, marketplace: string): Promise<SourceUpdate[]> {
   const installed = installedPluginRows()
   const results: SourceUpdate[] = []
-  for (const entry of marketplaceEntries(readJsonObject(findMarketplaceFile(baseDir) ?? ''))) {
+  for (const entry of requireMarketplace(baseDir).plugins) {
     const copy = installed[`${entry.name}@${marketplace}`]?.[0]
     if (!copy) continue
     const source = pluginSource(entry, baseDir)
@@ -76,8 +70,8 @@ export async function syncPluginCacheFromSubClone(
   try {
     if (!revision) throw new Error('Missing plugin revision')
     const manifest = pluginManifestObject(source) ?? {}
-    const market = manifest.version ? undefined : readJsonObject(findMarketplaceFile(baseDir) ?? '')
-    const entry = market?.plugins?.find((p: { name: string }) => p.name === pluginName)
+    const market = manifest.version ? undefined : requireMarketplace(baseDir)
+    const entry = market?.plugins.find((p: { name: string }) => p.name === pluginName)
     const version = String(manifest.version ?? entry?.version ?? '1.0.0')
     const publication = await publishPlugin({ name: pluginName, marketplace, version, source, preserveEnabled: true, update: { revision, manifest } })
     return { ok: true as const, changed: !!publication, version, publication }

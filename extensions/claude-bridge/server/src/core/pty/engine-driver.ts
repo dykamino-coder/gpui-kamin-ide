@@ -1,13 +1,12 @@
-// Session core owns admission, settings, the transcript chain and switching.
-// Each driver starts its own process, repairs native history and supplies
-// resume parameters. Its PtySession owns the process through the pty handle.
+// The core owns admission, settings, the transcript chain and switching. A driver starts its
+// process, repairs native history and gives resume parameters; its PtySession owns the process.
 import type { WebSocket as WS } from 'ws'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { ConversationContinuation } from '../conversation/continuation'
 import type { NativeCapacity } from '../engine/native-capacity'
 import type { ConversationManifest, ConversationSegment } from '../conversation/manifest'
 import type { PtySession, SessionConfig } from '../types/pty'
-import type { UserConfigRoots } from './user-config-snapshot'
+import type { ResumeSettings, SettingsChange, SettingsOutcome } from './engine-settings'
 import type { TerminalInputGrammar } from './terminal-input-screen'
 
 /** Configuration refusal is recoverable without discarding the transport. */
@@ -29,8 +28,7 @@ export interface EngineLaunch {
   ws: WS
   userName: string
   tokenId: string
-  /** The chat's launch config; `resumeConversationId` is the native id to
-   *  continue (only for a driver with native resume). */
+  /** The chat's launch config; `resumeConversationId`: the native id to continue (native resume only). */
   config: SessionConfig
   /** Id for a session the core placed (its fresh directory is named by it). */
   sessionId: string
@@ -48,17 +46,7 @@ export interface EngineLaunch {
   signal?: AbortSignal
 }
 
-/** A model or effort the user picked in a running chat. `exact`: the user named
- *  this very model, so its own effort variant wins over the chat's effort. */
-export type SettingsChange = { model: string; exact?: boolean } | { effort: string }
-
-export type SettingsOutcome =
-  /** Applied in place: `session.model` and `session.effort` hold the new values. */
-  | { kind: 'applied' }
-  /** The engine takes these only at launch: the core restarts it with them. */
-  | { kind: 'restart'; model: string | null; effort: string | null }
-  /** Not applied; the reason is shown to the user. */
-  | { kind: 'refused'; reason: string }
+export type { ResumeSettings, SettingsChange, SettingsOutcome }
 
 export interface EngineDriver {
   readonly id: AgentEngineId
@@ -78,10 +66,15 @@ export interface EngineDriver {
   readonly inputGrammar?: TerminalInputGrammar
   /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
   toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
+  /** The model context a Bridge tool call came from: its name (one per agent and
+   *  compaction), or the ids of the rules it already has. */
+  callContext?(params: unknown, session: PtySession): string | Set<string> | undefined
   /** Gateway-owned plan approval, for engines without a native plan review tool. */
   planModeGateway?(session: PtySession, mode: string, signal: AbortSignal): Promise<void>
   /** Only commands with a driver-owned completion signal may wait for it. */
   readonly terminalCommands?: Readonly<Record<string, 'resume' | 'clear' | 'compact' | 'rewind'>>
+  /** Commands the CLI runs at once while a turn goes on; it keeps every other one until the turn ends. */
+  readonly turnCommands?: ReadonlySet<string>
   /** With no argument these commands open a picker, without a completion event. */
   readonly terminalCommandRequiresArgument?: readonly string[]
   /** A fresh ready prompt without a completion closes these commands as refused. */
@@ -102,7 +95,6 @@ export interface EngineDriver {
   >
   /** Files and reload syntax belong to the engine, never to the sync route. */
   readonly userConfiguration?: {
-    validate?(tokenHash: string, cwd: string, roots: UserConfigRoots): void
     invalidate?(session: PtySession): void
     /** Capture under the source lock. Undefined keeps an identical queued generation. */
     prepare?(
@@ -138,9 +130,11 @@ export interface EngineDriver {
   readonly firstPrompt: import('./launch-phase').FirstPromptContract | null
   /** Whether `launch` continues a native conversation id. */
   readonly resume: 'native' | 'unsupported'
-  /** Источник живого потока выбирает драйвер; журнал остаётся историей. */
+  /** The driver chooses where the live stream comes from; the journal stays the history. */
   readonly liveSource?: 'proxy' | 'transcript'
-  /** Подготовка родного сеанса без манифеста; ремонт формата принадлежит движку. */
+  /** The model and effort a stopped chat goes on with, as its next start resolves them; absent: nothing says. */
+  resumeSettings?(settingsDir: string, nativeId: string): ResumeSettings
+  /** Prepares a native session that has no manifest; repairing its format is up to the engine. */
   prepareNativeResume?(settingsDir: string, nativeId: string): Promise<unknown>
   /** Start the session. The driver must, as both current drivers do:
    *  - call `host.register(session)` once the session exists (the core then

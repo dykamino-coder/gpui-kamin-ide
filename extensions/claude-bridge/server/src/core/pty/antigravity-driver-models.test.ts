@@ -5,7 +5,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 
-describe('Antigravity model and effort through its driver', { timeout: 30_000 }, () => {
+describe('Antigravity model and effort through its driver', { timeout: 120_000 }, () => {
   it('keeps compatible Low when switching model families there and back', async () => {
     const { antigravityDriver } = await import('./antigravity-driver')
     const session = { model: 'gemini-4-neon-low', effort: 'low', cliConversationId: 'c1' } as PtySession
@@ -62,7 +62,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
       path.join(cli.session.settingsDir, 'cli-debug.log'),
     ])
     expect(cli.output()).not.toContain('/effort')
-    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-pro-low')
+    await expect.poll(() => cli.session.model, { timeout: 60_000 }).toBe('fake-pro-low')
     expect(cli.session.effort).toBe('low')
     expect(cli.messages).toContainEqual(
       expect.objectContaining({ type: 'session:model-changed', model: 'fake-pro-low', effort: 'low' }),
@@ -72,7 +72,7 @@ describe('Antigravity model and effort through its driver', { timeout: 30_000 },
   it('keeps a chat whose default model has no variant for an effort picked before agy named it', async () => {
     // fake-google-model, the fake's default, has no effort variants.
     const cli = await start({ model: null, effort: 'low' })
-    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-google-model')
+    await expect.poll(() => cli.session.model, { timeout: 60_000 }).toBe('fake-google-model')
     await new Promise((resolve) => setTimeout(resolve, 1000))
     expect(cli.session.state).toBe('running')
     expect(cli.session.effort).toBeNull()

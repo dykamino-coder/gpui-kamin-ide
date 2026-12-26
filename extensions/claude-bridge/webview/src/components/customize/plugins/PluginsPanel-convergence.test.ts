@@ -27,8 +27,8 @@ const card = () => nodes(render()).find(v=>v.type===PluginCard)
 const next = async () => {await Promise.resolve();await Promise.resolve();await Promise.resolve()}
 beforeEach(() => {fixture.states=[];fixture.refs=[];fixture.effects=[];fixture.loads=[];fixture.onUpdated=null;fixture.write.mockClear();fixture.off.mockClear();bridge.listInstalledPlugins.mockClear()})
 afterEach(() => {for(const effect of fixture.effects)effect?.off?.()})
-describe('Active plugin listing convergence (INC-2026-0044)', () => {
- it('revalidates Active when a startup sweep completes while the marketplace chips are hidden', async () => {
+describe('Installed plugin listing convergence (INC-2026-0044)', () => {
+ it('revalidates Installed when a startup sweep completes while the marketplace chips are hidden', async () => {
   render();fixture.loads[0]([{name:'synthetic',marketplace:'fixture',version:'1.0.0'}]);await next()
   expect(fixture.onUpdated).toBeTypeOf('function');fixture.onUpdated({name:'fixture',ok:true})
   expect(bridge.listInstalledPlugins).toHaveBeenCalledTimes(2)
@@ -44,7 +44,7 @@ describe('Active plugin listing convergence (INC-2026-0044)', () => {
   fixture.loads[0]([{name:'synthetic',marketplace:'fixture',version:'2.0.0'}]);await next()
   expect(fixture.write).not.toHaveBeenCalled()
  })
- it('does not apply an Active listing after changing to another tab', async () => {
+ it('does not apply an Installed listing after changing to another tab', async () => {
   render();nodes(render()).find(v=>v.type===PluginsTabs).props.onTabChange('personal');render();await next()
   fixture.loads[0]([{name:'synthetic',marketplace:'fixture',version:'2.0.0'}]);await next();expect(fixture.write).not.toHaveBeenCalled()
  })

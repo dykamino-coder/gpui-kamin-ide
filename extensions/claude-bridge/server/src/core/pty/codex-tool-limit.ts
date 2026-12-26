@@ -13,6 +13,13 @@ import { codexBinding } from './codex-bindings'
 const UNPLACED =
   'Bridge cannot tell which agent made this call, and an agent of this chat may use only some tools, so the call is refused.'
 
+/** codex names the calling thread and its context window in each MCP call: `thread:number`,
+ *  where the number grows with every compaction (refs codex session/mod.rs current_window_id). */
+export function codexCallContext(params: unknown): string | undefined {
+  const windowId = (params as { _meta?: { windowId?: unknown } } | null | undefined)?._meta?.windowId
+  return typeof windowId === 'string' && windowId ? windowId : undefined
+}
+
 type Roles = Map<string, Promise<string | null>>
 /** Roles do not change for a thread: one read each while the session lives. */
 const sessionRoles = new WeakMap<PtySession, Roles>()

@@ -5,7 +5,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PluginCard } from './PluginCard'
 import { toasts } from '../../../signals/toasts'
 
-const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), syncPluginCache: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn() }))
+const bridge = vi.hoisted(() => ({ getPluginContents: vi.fn(), installPlugin: vi.fn(), uninstallPlugin: vi.fn(), updateExtension: vi.fn(), disableExtension: vi.fn(), getPluginOptionsSchema: vi.fn(async () => null), retryPluginSource: vi.fn(), getPluginSourcePath: vi.fn(), openFolder: vi.fn(), writeClipboard: vi.fn() }))
+const host = vi.hoisted(() => ({ browser: false }))
+vi.mock('../../../lib/webview-api', () => ({ isBrowserHost: () => host.browser }))
 vi.mock('../../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 const root = document.createElement('div')
 const preview = (server: string) => ({ skills: [], commands: [], agents: [], hooks: [], mcpServers: [server] })
@@ -80,7 +82,7 @@ it('explains a plugin that cannot be installed and offers no install', () => {
 it('says why a plugin was not uninstalled or updated', async () => {
   bridge.getPluginOptionsSchema.mockResolvedValue(null)
   bridge.uninstallPlugin.mockRejectedValueOnce(new Error('required by enabled plugin(s): other@demo'))
-  bridge.syncPluginCache.mockRejectedValueOnce(new Error('disk is full'))
+  bridge.updateExtension.mockRejectedValueOnce(new Error('disk is full'))
   const refreshed = vi.fn()
   await act(async () => render(<PluginCard name="sample" marketplace="demo" isInstalled isCached onRefresh={refreshed} />, root))
   act(() => button('Uninstall').click())
@@ -89,4 +91,55 @@ it('says why a plugin was not uninstalled or updated', async () => {
   expect(toasts.value.map(t => t.message)).toEqual(['required by enabled plugin(s): other@demo', 'disk is full'])
   expect(button('Update').disabled).toBe(false)
   expect(refreshed).not.toHaveBeenCalled()
+})
+
+it.each([
+  [{ item: { version: '1.4.0' }, unchanged: true }, 'This is the latest version, 1.4.0.'],
+  [{ item: { version: '2.0.0' } }, 'Updated: 2.0.0.'],
+])('says on the card what an update came to: %j', async (change, line) => {
+  bridge.getPluginOptionsSchema.mockResolvedValue(null)
+  bridge.updateExtension.mockResolvedValueOnce({ server: { state: 'accepted' }, version: '1', ...change })
+  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled isCached onRefresh={vi.fn()} />, root))
+  await act(async () => button('Update').click())
+  expect(root.querySelector('[role=status]')!.textContent).toBe(line)
+  expect(toasts.value).toEqual([])
+})
+
+it('updates and turns off an installed plugin wherever it came from, and says when the server did not take it', async () => {
+  bridge.getPluginOptionsSchema.mockResolvedValue(null)
+  bridge.updateExtension.mockResolvedValueOnce({ item: null, server: { state: 'accepted' }, version: '1' })
+  bridge.disableExtension.mockResolvedValueOnce({ item: null, server: { state: 'failed', reason: 'User sync error: timed out' }, version: '2' })
+  const refreshed = vi.fn()
+  await act(async () => render(<PluginCard name="sample" marketplace="local" isInstalled isCached onRefresh={refreshed} />, root))
+  await act(async () => button('Update').click())
+  expect(bridge.updateExtension).toHaveBeenCalledWith('plugin/sample@local')
+  expect(toasts.value).toEqual([])
+  await act(async () => button('Enabled').click())
+  expect(bridge.disableExtension).toHaveBeenCalledWith('plugin/sample@local')
+  expect(toasts.value.map(t => [t.title, t.message])).toEqual([['sample: the server did not take the change', 'User sync error: timed out']])
+  expect(refreshed).toHaveBeenCalledTimes(2)
+})
+
+it('shows the folder and the marketplace of an installed plugin: a click copies, the folder also opens', async () => {
+  Object.assign(window, { kaminBridge: bridge })
+  const folder = '/home/me/.kbridge/plugins/cache/demo/sample/1.4.0'
+  const show = (props: object) => act(() => render(<PluginCard name="sample" marketplace="demo" onRefresh={vi.fn()} {...props} />, root))
+  const line = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)
+  show({ isInstalled: true, isCached: true, installPath: folder, marketplaceAddress: 'owner/repo' })
+  expect(line('Copy plugin folder')!.textContent).toBe(folder)
+  expect(line('Copy plugin folder')!.title).toContain(folder)
+  await act(async () => line('Copy plugin folder')!.click())
+  await act(async () => line('Copy marketplace address')!.click())
+  expect(bridge.writeClipboard.mock.calls).toEqual([[folder], ['owner/repo']])
+  bridge.openFolder.mockRejectedValueOnce(new Error('It is not there any more'))
+  await act(async () => line('Open plugin folder')!.click())
+  expect(bridge.openFolder).toHaveBeenCalledWith(folder)
+  expect(toasts.value.map(t => t.message)).toEqual(['It is not there any more'])
+
+  host.browser = true
+  show({ isInstalled: true, isCached: true, installPath: folder, marketplaceAddress: '' })
+  host.browser = false
+  expect([line('Copy plugin folder'), line('Open plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([true, false, false])
+  show({ installPath: folder, marketplaceAddress: 'owner/repo' })
+  expect([line('Copy plugin folder'), line('Copy marketplace address')].map(Boolean)).toEqual([false, true])
 })

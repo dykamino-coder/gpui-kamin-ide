@@ -8,6 +8,16 @@ export function onPageShown(read: () => void, hidden?: () => void): () => void {
   return () => document.removeEventListener('visibilitychange', changed)
 }
 
+/** Reads host state as the view appears and again each time its page is shown.
+ *  The subscription ends with the view: Preact ends a passive effect only after
+ *  the next frame, and a view that is gone would still read. */
+export function useShownRead(read: () => unknown, inputs: readonly unknown[]): void {
+  useLayoutEffect(() => {
+    if (!document.hidden) void read()
+    return onPageShown(() => void read())
+  }, inputs)
+}
+
 /** Host state that is shown only while it is known to be current. `known` turns
  *  false as the page is hidden, so the first frame after it is shown has nothing
  *  outdated, and true when the read made on showing has finished. Reads overlap:

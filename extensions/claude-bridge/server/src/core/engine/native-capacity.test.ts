@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   catalogCapacity,
+  keptSessionLimit,
   nativePortionLimit,
   observedCapacity,
   observeNativeWindow,
@@ -19,10 +20,20 @@ describe('native model capacity', () => {
     expect(capacity.windowTokens).toBe(475_000)
     expect(capacity.source).toBe('catalog')
     expect(capacity.automaticCompaction).toBe('unproven')
-    expect(nativePortionLimit(capacity)).toBe(455_000)
-    expect(nativePortionLimit({ ...capacity, reserveTokens: 0 })).toBe(475_000)
-    expect(nativePortionLimit({ ...capacity, requestInputLimitTokens: 300_000 })).toBe(280_000)
-    expect(nativePortionLimit({ ...capacity, windowTokens: null, requestInputLimitTokens: 1_048_576 })).toBe(1_028_576)
+  })
+
+  it.each([
+    ['a million tokens', { windowTokens: 1_000_000 }, 500_000],
+    ['only a limit of one request', { windowTokens: null, requestInputLimitTokens: 1_048_576 }, 500_000],
+    ['a window below the common compaction point', { windowTokens: 258_400 }, 205_517],
+    ['nothing known: the common setting', {}, 500_000],
+    ['a window that has room for the answer alone', { windowTokens: 10_000 }, 0],
+    ['a window too small for the common setting', { windowTokens: 28_000 }, 8_000],
+    ['a request limit below the window', { windowTokens: 475_000, requestInputLimitTokens: 300_000 }, 241_379],
+  ])('starts and keeps a session well below the compaction point: %s', (_, facts, point) => {
+    const capacity = { ...unknownCapacity('command'), ...facts }
+    expect(nativePortionLimit(capacity)).toBe(Math.floor(point * 0.5))
+    expect(keptSessionLimit(capacity)).toBe(Math.floor(point * 0.8))
   })
 
   it.each([
@@ -35,7 +46,7 @@ describe('native model capacity', () => {
     { context_window: 500_000, effective_context_window_percent: NaN },
   ])('does not invent capacity from incomplete or invalid metadata: %j', (model) => {
     expect(catalogCapacity(model).windowTokens).toBeNull()
-    expect(nativePortionLimit(catalogCapacity(model))).toBeNull()
+    expect(nativePortionLimit(catalogCapacity(model))).toBe(250_000)
   })
 
   it.each(['claude', 'codex', 'antigravity'] as const)(
@@ -59,9 +70,5 @@ describe('native model capacity', () => {
       observeNativeWindow('antigravity', 'invalid-window', window)
       expect(observedCapacity('antigravity', 'invalid-window', 'command').windowTokens).toBeNull()
     }
-    expect(nativePortionLimit({ ...unknownCapacity('unsupported'), windowTokens: 10_000 })).toBeNull()
-    expect(
-      nativePortionLimit({ ...unknownCapacity('command'), windowTokens: 100_000, requestInputLimitTokens: -1 }),
-    ).toBeNull()
   })
 })

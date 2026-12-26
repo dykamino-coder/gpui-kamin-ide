@@ -1,6 +1,7 @@
 import type { ClientToolName } from '@kamin/bridge-contracts/client-tools'
 import { readFile, writeFile, editFile, globSearch, grepSearch } from './tools/file-system'
-import { bashExecute, powerShellExecute, readBackgroundOutput, killBackgroundShell } from './tools/shell'
+import { bashExecute, powerShellExecute } from './tools/shell'
+import { readBackgroundOutput, killBackgroundShell } from './tools/shell-background-tools'
 import { notebookEdit } from './tools/notebook'
 import { webFetch } from './tools/web'
 import { enterWorktree, exitWorktree } from './tools/git'
@@ -10,6 +11,8 @@ import { showWidget } from './tools/widget'
 import { previewMount, previewUpdate, previewUnmount } from './tools/preview'
 import { listWorkspaceSkills } from './tools/workspace-skills'
 import { toolSearch } from './tools/search-tools'
+import { bridgeExtensions } from './tools/extensions'
+import { manageBridgeExtension } from './tools/manage-extension'
 import { lspDiagnostics, lspHover, lspDefinition, lspReferences } from './tools/lsp'
 
 import type { McpResult } from './tool-result'
@@ -72,6 +75,10 @@ export const toolRegistry: Map<string, ToolHandler> = new Map<ClientToolName, To
   ['LspHover', lspHover],
   ['LspDefinition', lspDefinition],
   ['LspReferences', lspReferences],
+
+  // ── What extends the agents ─────────────────────────
+  ['BridgeExtensions', bridgeExtensions],
+  ['ManageBridgeExtension', manageBridgeExtension],
 ])
 
 /**

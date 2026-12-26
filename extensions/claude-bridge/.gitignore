@@ -12,3 +12,6 @@ extension/node_modules/
 # under the server's working directory; it is never source.
 server/data/
 server/logs/lifecycle/lifecycle.jsonl.[0-9]*
+
+# Transformed test modules kept between runs (packages/test-support/module-cache.mjs).
+.test-cache/

@@ -238,15 +238,15 @@ function appendClientPlugins(
   for (const plugin of loadSyncedPluginHooks(syncedPluginsFile, strict)) {
     pushAll(merged, plugin.hooks)
     for (const matchers of Object.values(plugin.hooks)) {
-      if (Array.isArray(matchers))
-        for (const m of matchers) {
-          sourceByMatcher.set(m, {
-            kind: 'plugin',
-            pluginId: plugin.id,
-            client: true,
-            manifestPath: path.join(plugin.sourceRoot, '.claude-plugin', 'plugin.json'),
-          })
-        }
+      for (const m of Array.isArray(matchers) ? matchers : []) {
+        sourceByMatcher.set(m, {
+          kind: 'plugin',
+          pluginId: plugin.id,
+          client: true,
+          manifestPath: path.join(plugin.sourceRoot, '.claude-plugin', 'plugin.json'),
+          engines: m?.engines,
+        })
+      }
     }
   }
 }

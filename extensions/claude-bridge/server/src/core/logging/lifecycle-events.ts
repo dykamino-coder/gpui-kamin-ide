@@ -47,6 +47,8 @@ export const EVENTS = [
   'cli_mod_not_connected',
   'cli_mod_not_loaded',
   'cli_mod_unconfirmed',
+  // Whether a chat takes the next message, and what holds it (pty/chat-readiness.ts).
+  'chat_readiness',
   // Claude's screen did not show the permission mode the person picked.
   'mode_not_confirmed',
 ] as const

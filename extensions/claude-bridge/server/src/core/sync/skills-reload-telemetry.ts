@@ -5,6 +5,8 @@ const key = crypto.randomBytes(32)
 const boot = crypto.randomBytes(8).toString('hex')
 const MAX_EVENTS = 256
 const events: SkillsReloadEvent[] = []
+// The skills each scope published last, by its pseudonym. An upload that names none keeps them.
+const published = new Map<string, SkillsReloadContext>()
 
 export interface SkillsReloadContext {
   token: string
@@ -15,12 +17,7 @@ export interface SkillsReloadContext {
   count: number
 }
 export type ReloadReason =
-  | 'sync-ready'
-  | 'prompt-ready'
-  | 'reattach'
-  | 'raw-input-cleared'
-  | 'queue-drained'
-  | 'teardown'
+  'sync-ready' | 'prompt-ready' | 'reattach' | 'raw-input-cleared' | 'queue-drained' | 'teardown'
 export interface SkillsReloadEvent extends SkillsReloadContext {
   boot: string
   at: number
@@ -75,6 +72,21 @@ export function recordSkillsSnapshot(
     changed,
     count: Object.keys(snapshot).length,
   }
+  published.set(scope, context)
+  if (published.size > 4096) published.delete(published.keys().next().value!)
+  append({ ...context, boot, at: Date.now(), stage: 'snapshot' })
+  return context
+}
+
+/** The same skills published again: nothing in them changed. */
+export function repeatSkillsSnapshot(
+  tokenId: string,
+  source: 'user' | 'project',
+  projectPath: string | undefined,
+): SkillsReloadContext | undefined {
+  const last = published.get(pseudonym('scope', pseudonym('token', tokenId), source, projectPath ?? ''))
+  if (!last) return
+  const context = { ...last, changed: false }
   append({ ...context, boot, at: Date.now(), stage: 'snapshot' })
   return context
 }

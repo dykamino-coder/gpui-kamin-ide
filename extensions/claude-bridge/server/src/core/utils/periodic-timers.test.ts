@@ -12,7 +12,6 @@ const SRC = path.resolve(__dirname, '../..')
 const PROCESS_WIDE: Record<string, string> = {
   '../../packages/runtime/registered-timers.ts': 'the attributed native timer factory',
   'core/utils/periodic-timers.ts': 'the shared interval of each kind',
-  'core/dashboard/background-jobs.ts': 'one health check while a dashboard is open',
   'core/pty/credential-leftovers.ts': 'one daily removal of leftover credentials files',
   'core/pty/history-lock.ts': 'lives only while one history rewrite holds the lock',
   'core/stats/database/flush.ts': 'one check of unwritten statistics',

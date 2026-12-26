@@ -4,6 +4,7 @@ import { isAgentEngine } from '@kamin/bridge-contracts/agent-preferences'
 import { isCollaborationState } from '@kamin/bridge-contracts/collaboration'
 import { switchTimingFields, type EngineSwitchTiming } from '@kamin/bridge-contracts/engine-switch-timing'
 import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
+import { turnBounds } from '../session/stopped-turn.js'
 import type { CoreCtx, HandlerCtxHost, HandlerEvents } from './handler-ctx.js'
 import type { FrameRules, HandlerCtx, ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
 import { handleServerMessage } from './server-frames.js'
@@ -52,13 +53,10 @@ function coreCtx<S extends TabSocket>(tab: TabSession<S>): CoreCtx {
     },
     adoptConversationId: (id, revision, sessionId) => core.adopt(id, revision, sessionId),
     scheduleReconnect: () => link.scheduleReconnect(),
-    resetReconnectAttempt: () => {
-      link.armStability()
+    noteRefusal: (error, retry) => {
+      core.refused(error, retry)
     },
-    identityCreated: () => {
-      core.identity.created()
-    },
-    noteSessionExit: () => core.exited(),
+    noteSessionExit: (code) => core.exited(code),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {
@@ -95,7 +93,14 @@ function events<S extends TabSocket>(tab: TabSession<S>): HandlerEvents {
       if (engines.length) tabHooks.engines = engines
     },
     trackActivityForIdle: (rawTitle, isWorking, hookDriven) => idle.track(rawTitle, isWorking, hookDriven),
-    noteReplayCompleteForIdle: () => idle.noteReplayComplete(),
+    noteReplayComplete: () => {
+      idle.noteReplayComplete()
+      tab.left.read()
+    },
+    noteLiveRows: (rows) => {
+      idle.read(turnBounds(rows))
+      tab.left.read(rows)
+    },
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven)
     },

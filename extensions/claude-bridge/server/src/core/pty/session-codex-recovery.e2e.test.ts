@@ -10,7 +10,7 @@ describe('codex chat survives the app-server and reports a stalled turn', () => 
     e.type === 'system' && typeof e.content === 'string' && e.content.includes(needle)
 
   // Each case gets a fresh crash history; the storm case keeps the defaults.
-  async function freshRuntime(policy?: import('../codex/codex-host').RestartPolicy) {
+  async function freshRuntime(policy?: import('../codex/codex-restart-history').RestartPolicy) {
     await runtimeMod.codexRuntime().close()
     runtimeMod.setCodexRuntimeForTests(newRuntime({}, policy))
   }

@@ -10,16 +10,19 @@ import { readPanelCache, writePanelCache } from '../../../lib/panel-cache'
 import { EmptyState } from '../../ui/EmptyState'
 import { PanelError } from '../../ui/PanelError'
 import { HookEditor } from './HookEditor'
+import type { EditedHook } from './hook-fields'
 import { HookTestRunner } from './HookTestRunner'
 import { ThreeColumnPanel } from '../shared/ThreeColumnPanel'
 import { ThreeColumnList } from '../shared/ThreeColumnList'
 import { ThreeColumnDetail } from '../shared/ThreeColumnDetail'
 import { ThreeColumnListFooter } from '../shared/ThreeColumnListFooter'
 import { showToast } from '../../../signals/toasts'
+import { askToConfirm } from '../../../signals/confirm'
 import { HookDetail } from './HookDetail'
 import type { FlatHook } from './HookDetail'
 import { ProjectHooksReview } from './ProjectHooksReview'
 import { hookKey, filterHooks, groupHooks, HookListRow } from './hooks-list-builder'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface HookHandler {
   type: string
@@ -37,19 +40,6 @@ interface HookMatcher {
 }
 type HooksByEvent = Record<string, HookMatcher[]>
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
-}
-
-async function customConfirm(title: string, message: string, opts?: { confirmLabel?: string; isDanger?: boolean }): Promise<boolean> {
-  const show = (window as any).__showConfirmModal as ((o: { title: string; bodyHtml: string; confirmLabel?: string; isDanger?: boolean }) => Promise<boolean>) | undefined
-  if (typeof show === 'function') {
-    const result = await show({ title, bodyHtml: `<p>${escapeHtml(message)}</p>`, confirmLabel: opts?.confirmLabel ?? 'Delete', isDanger: opts?.isDanger ?? true })
-    return !!result
-  }
-  return false
-}
-
 export function ActiveHooks(): JSX.Element {
   const tab = tabs.value.find(row => row.id === activeTabId.value)
   const sessionId = tab?.status === 'connected' ? tab.sessionId : undefined
@@ -62,8 +52,8 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   const [flatHooks, setFlatHooks] = useState<FlatHook[]>([])
   const [userHooks, setUserHooks] = useState<HooksByEvent>({})
   const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
-  const [editor, setEditor] = useState<{ event: string; matcher?: string; handler: any; index?: { matcherIdx: number; handlerIdx: number } } | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [editor, setEditor] = useState<EditedHook | null>(null)
   const [showTest, setShowTest] = useState(false)
   const [filter, setFilter] = useState('')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -73,23 +63,23 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
   async function refresh(showSpinner = true): Promise<void> {
     const request = ++generation.current
     if (showSpinner) setLoading(true)
-    setLoadError(false)
+    setLoadError(null)
     try {
       const [settingsList, active] = await Promise.all([
-        bridge.hooksList(),
-        sessionId ? bridge.hooksActive(sessionId) : { hooks: [] },
+        ownErrors(bridge).hooksList(),
+        sessionId ? ownErrors(bridge).hooksActive(sessionId) : { hooks: [] },
       ])
       if (request !== generation.current) return
-      if (!Array.isArray(active?.hooks)) throw new Error("Missing active hooks")
+      if (!Array.isArray(active?.hooks)) throw new Error("The host sent no hooks.")
       const flat = (active?.hooks ?? []) as unknown as FlatHook[]
       const user = (settingsList?.hooks ?? {}) as unknown as HooksByEvent
       setFlatHooks(flat)
       setUserHooks(user)
       if (sessionId) writePanelCache('hooks.active.v2', { sessionId, flat, user })
-    } catch {
+    } catch (error) {
       // Surface the failure so a broken load reads as "couldn't load" (PanelError
       // + Retry) instead of silently falling through to the "No hooks" empty state.
-      if (request === generation.current) setLoadError(true)
+      if (request === generation.current) setLoadError(errorText(error))
     } finally {
       if (request === generation.current) setLoading(false)
     }
@@ -143,7 +133,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
         {folder && <ProjectHooksReview folder={folder} />}
         {loading && <div style="padding:var(--space-3);color:var(--text-muted);font-size:var(--fs-sm)">Loading…</div>}
         {!loading && loadError && (
-          <PanelError message="Could not load hooks." onRetry={() => { setLoading(true); void refresh() }} />
+          <PanelError message={loadError} kept={flatHooks.length > 0} onRetry={() => { setLoading(true); void refresh() }} />
         )}
         {!loading && !loadError && filtered.length === 0 && (
           <EmptyState
@@ -185,18 +175,14 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
               onDelete={async () => {
                 const idx = findUserIndex(selected)
                 if (!idx) return
-                const ok = await customConfirm(
-                  'Delete hook?',
-                  `Delete this ${selected.event} hook from your user settings? This cannot be undone.`,
-                  { confirmLabel: 'Delete', isDanger: true },
-                )
+                const ok = await askToConfirm({ title: 'Delete hook?', text: `Delete this ${selected.event} hook from your user settings? This cannot be undone.` })
                 if (!ok) return
                 try {
-                  const result = await bridge.hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
+                  const result = await ownErrors(bridge).hooksDelete(selected.event, idx.matcherIdx, idx.handlerIdx)
                   if (!result.ok) throw new Error(result.error ?? 'Hook not found')
                   setSelectedKey(current => current === selectedKey ? null : current)
                 } catch (error) {
-                  showToast({ type: 'error', title: 'Delete failed', message: String(error), duration: 5000 })
+                  showToast({ type: 'error', title: 'Delete failed', message: errorText(error), duration: 5000 })
                 }
                 refresh()
               }}

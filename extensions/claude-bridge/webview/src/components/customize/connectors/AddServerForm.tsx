@@ -12,6 +12,7 @@ import type { PresetDefinition, PresetContext, ServerType } from './add-server-p
 import { Field } from '../../ui/Field'
 import { Button } from '../../ui/Button'
 import styles from './AddServerForm.module.css'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface Props {
   onCancel: () => void
@@ -72,7 +73,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
   async function handleSave(): Promise<void> {
     setError(null)
     if (!name) { setError('Name is required'); return }
-    // Block a name that collides with a DIFFERENT connector — ~/.claude.json is
+    // Block a name that collides with a DIFFERENT connector — mcp.json is
     // keyed by name, so a duplicate would silently overwrite the other on disk.
     // (existingNames is lowercased; exclude our own name when editing.)
     const nameLc = name.trim().toLowerCase()
@@ -85,10 +86,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
     // this over the existing config, so an unset key would leave the old value
     // behind — explicitly nulling the other transport's fields makes switching
     // type / turning OAuth off actually take effect.
-    // `any` because the same object feeds two different channel shapes —
-    // addMcpServer wants Omit<Config,'id'> (all required), updateMcpServer wants
-    // Partial — and neither alone types the incremental builder below cleanly.
-    const config: any = {
+    const config: Omit<ExternalMcpServerConfig, 'id'> = {
       name, type, enabled: initial?.enabled ?? true,
       url: undefined, headers: undefined, command: undefined, args: undefined, env: undefined, oauth: undefined,
     }
@@ -137,8 +135,8 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
     setSaving(true)
     try {
       const saved = isEdit
-        ? await bridge.updateMcpServer(initial!.id, config)
-        : await bridge.addMcpServer(config)
+        ? await ownErrors(bridge).updateMcpServer(initial!.id, config)
+        : await ownErrors(bridge).addMcpServer(config)
       // Unimplemented host channel resolves null — don't report a fake success
       // (clear the form + onSaved) when nothing was actually saved.
       if (!saved) {
@@ -149,7 +147,7 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       // user re-runs it explicitly via the "Connect OAuth" button in the detail
       // view (re-authorizing on every config tweak would be intrusive).
       if (!isEdit && useOAuth && saved.id) {
-        const result = await bridge.oauthConnectMcpServer(saved.id)
+        const result = await ownErrors(bridge).oauthConnectMcpServer(saved.id)
         if (!result?.ok) {
           setError(result?.error || 'OAuth authorization failed')
           return
@@ -159,8 +157,8 @@ export function AddServerForm({ onCancel, onSaved, initial }: Props): JSX.Elemen
       setName(''); setUrl(''); setHeaders(''); setCommand(''); setArgs(''); setEnv('')
       setUseOAuth(false); setAuthServerUrl(''); setClientId(''); setClientSecret(''); setScope('')
       onSaved()
-    } catch (err: any) {
-      setError(err?.message || String(err))
+    } catch (err) {
+      setError(errorText(err))
     } finally {
       setSaving(false)
     }

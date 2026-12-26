@@ -46,6 +46,14 @@ it.each(['..', '.', 'a/b', 'a\\b', '', '\0', '../escape'])('rejects an unsafe se
   expect(await fs.readdir(path.join(root, 'chat-folders'))).toEqual([])
 })
 
+it('stops at its limits and keeps nothing of what was over them', async () => {
+  const limited = folderReceiver(root, { limits: { maxFiles: 2, maxBytes: 3 } })
+  const write = async (...items: Array<{ path: string[]; data: string }>) => limited({ op: 'write', id: await limited({ op: 'begin', name: 'root' }), items })
+  await expect(write({ path: ['a'], data: 'YQ==' }, { path: ['b'], data: 'YQ==' }, { path: ['c'], data: '' })).rejects.toThrow('more than 2 files')
+  await expect(write({ path: ['a'], data: 'YWFhYQ==' })).rejects.toThrow('larger than')
+  expect(await fs.readdir(path.join(root, 'chat-folders'))).toEqual([])
+})
+
 it('cancels only the requested transfer and rejects invalid chunks', async () => {
   const begin = () => receive({ op: 'begin', name: 'same' })
   const first = await begin(), second = await begin()

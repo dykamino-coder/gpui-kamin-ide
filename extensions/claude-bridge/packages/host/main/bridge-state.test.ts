@@ -25,10 +25,11 @@ vi.mock('./sync/sync-client', () => ({ resetSyncTimers: vi.fn(), syncUserData: v
 
 import { initBridgeState, bridgeStatePath } from './bridge-state'
 import { saveTabsState, loadTabsState, type PersistedTab } from './tabs-state-store'
-import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache } from './mcp/state-persistence'
+import { getMcpStore, loadToolSchemaCache, saveToolSchemaCache, toolSchemaKey } from './mcp/state-persistence'
 import { registerHooksIPC } from './ipc/hooks'
 import { getPendingHookApproval } from './sync/hook-approvals'
-import { buildPluginSnapshots, hashPluginHook } from './sync/plugin-snapshot'
+import { hashPluginHook } from './sync/plugin-hooks'
+import { buildPluginSnapshots } from './sync/plugin-snapshot'
 import { ConfigStore } from './config/store'
 
 const legacy = path.join(fixture.home, '.claude', 'open-claude-bridge')
@@ -71,7 +72,7 @@ describe('INC-2026-0111 profile-owned Bridge state', () => {
     saveToolSchemaCache({ b: [] })
     initBridgeState(profile('a'))
     expect(getMcpStore().get('mcpServers')[0]).toMatchObject({ id: 'a' })
-    expect(loadToolSchemaCache()).toHaveProperty('a')
+    expect(loadToolSchemaCache()).toHaveProperty(toolSchemaKey('a'))
     expect(fs.readdirSync(legacy)).toEqual([])
   })
 

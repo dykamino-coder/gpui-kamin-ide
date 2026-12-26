@@ -79,7 +79,6 @@ pub fn tree(
     div().flex().flex_col().children(out).into_any_element()
 }
 
-#[allow(clippy::too_many_arguments)]
 fn push_row(
     out: &mut Vec<AnyElement>,
     node: &TreeNode,

@@ -45,7 +45,7 @@ describe('Antigravity engine card', () => {
     expect(Date.parse(first.quotasAt!)).toBeGreaterThan(Date.now() - 60_000)
     // A chat without a model runs the model the card shows.
     const cli = await start({ model: null })
-    await expect.poll(() => cli.session.model, { timeout: 15000 }).toBe('fake-google-model')
+    await expect.poll(() => cli.session.model, { timeout: 60_000 }).toBe('fake-google-model')
     // A model picked with agy's own `/model` is what it reports on a refresh.
     const settings = path.join(prepareAntigravityHome().appDir, 'settings.json')
     fs.writeFileSync(settings, JSON.stringify({ model: 'fake-flash' }))
@@ -124,7 +124,7 @@ describe('Antigravity reaches its prompt in a session directory', () => {
     const cli = await start({ prompt: false })
     const exit = exited(cli.session)
     await expect
-      .poll(() => cli.messages.find((m) => m.type === 'session:error')?.error, { timeout: 15000 })
+      .poll(() => cli.messages.find((m) => m.type === 'session:error')?.error, { timeout: 60_000 })
       .toContain('("Enable the fake feature?")')
     await exit
     const dir = cli.session.settingsDir

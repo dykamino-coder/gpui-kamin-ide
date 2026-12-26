@@ -1,7 +1,1 @@
-[
-  "[\"src/main/mcp/tools/ripgrep-path.ts\",\"exports\",\"resetRipgrepPathForTests\"]",
-  "[\"src/main/notifications/toast-window.ts\",\"exports\",\"configureToastGate\"]",
-  "[\"src/shared/voice.ts\",\"exports\",\"VOICE_DURATION_MS\"]",
-  "[\"src/shared/voice.ts\",\"exports\",\"VOICE_RATE\"]",
-  "[\"src/shared/voice.ts\",\"exports\",\"WAV_HEADER_BYTES\"]"
-]
+[]

@@ -5,20 +5,16 @@ import { HookSummaryLine } from './HookSummaryLine'
 import { hookOwner, useHookApprovalQueue, waitingHooks } from './hook-approval-queue'
 import { useBridge } from '../../../hooks/useBridge'
 import styles from './PluginHookApprovalModal.module.css'
+import { tellUploaded } from './review-notices'
 import { withSaveTimeout } from './save-timeout'
 import { useDialogFocus } from '../../../lib/dialog-focus'
 import { escapePriority, useEscapeLayer } from '../../../lib/escape-router'
 import { showToast } from '../../../signals/toasts'
 import {
-  approvalSelectionKey,
-  eventHint,
-  formatHookDeclaration,
-  formatReviewText,
-  handlerTimeout,
-  initiallySelectedHookHashes,
-  isReviewableHandler,
-  looksDangerous,
+  approvalSelectionKey, eventHint, formatHookDeclaration, formatReviewText,
+  handlerTimeout, initiallySelectedHookHashes, isReviewableHandler, looksDangerous,
 } from './hook-approval-display'
+import { errorText, ownErrors } from '../../../lib/own-errors'
 
 interface SelectionState {
   approvalKey: string
@@ -26,14 +22,6 @@ interface SelectionState {
 }
 
 const EMPTY_SELECTION = new Set<string>()
-
-function showSavedNotice(name: string, allowed: number): void {
-  showToast({
-    type: 'info',
-    title: `${name}: ${allowed ? 'hooks allowed' : 'no hooks allowed'}`,
-    message: allowed ? 'Open chats start using them within a second, a busy Antigravity chat after its turn.' : 'They do not run in any chat.',
-  })
-}
 
 /** Modal that pops when a freshly installed plugin or an opened project declares hooks. User
  *  must explicitly approve each (or all) before they can fire. Approved
@@ -83,14 +71,14 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
     const saved = () => setSavingId(id => (id === pluginId ? null : id))
     setSavingId(pluginId)
     try {
-      const result = await withSaveTimeout(bridge.hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
+      const result = await withSaveTimeout(ownErrors(bridge).hooksSetPluginApproval(pluginId, hashes, { hooks: hooks.map(h => h.hash), approved: approvedHashes }))
       if (!result?.ok) throw new Error(result?.error || failure)
-      if (result.live) showSavedNotice(owner.name, hashes.length)
+      void tellUploaded(ownErrors(bridge).hooksPluginApprovalUpload(pluginId), owner.name, hashes.length)
       setQueue(current => current.filter(item => item.pluginId !== pluginId))
       saved()
     } catch (err) {
       saved() // not after the recovery read below: it may take a second timeout
-      showToast({ type: 'error', title: owner.name, message: err instanceof Error ? err.message : String(err) })
+      showToast({ type: 'error', title: owner.name, message: errorText(err) })
       // The host may have written the store even though we never saw the reply.
       // Re-read the pending set so a save that did land still closes the modal
       // instead of asking the user to redo a decision the bridge already has.
@@ -192,7 +180,7 @@ export function PluginHookApprovalModal({ requestedOnly = false }: { requestedOn
                     type="checkbox"
                     checked={selected.has(h.hash)}
                     disabled={saving || !reviewable}
-                    onChange={(e: any) => { toggle(h.hash, e.target.checked) }}
+                    onChange={(e) => { toggle(h.hash, e.currentTarget.checked) }}
                     style="grid-column:1;grid-row:1;margin:3px 0 0;width:15px;height:15px;cursor:pointer;accent-color:var(--accent-action)"
                   />
                   <label

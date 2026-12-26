@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/compat'
+import { copyText } from '@kamin/bridge-ui/copy-text'
 import { api, EngineAccountApiError } from '../../services/api-client'
+import { ask, tell } from '../../signals/ask'
 import { codexAccountEventAt } from '../../signals/server'
 import {
   CODEX_POLL_INTERVAL_MS,
@@ -11,6 +13,7 @@ import {
   type CodexErrorInfo,
 } from './codex-account-model'
 import styles from './CodexAccountCard.module.css'
+import { pollWhileShown } from '../../services/shown-poll'
 
 function actionError(error: unknown): CodexErrorInfo {
   return error instanceof EngineAccountApiError
@@ -20,13 +23,15 @@ function actionError(error: unknown): CodexErrorInfo {
 
 /** Every engine's Sign out asks first: the account is the server's, shared by
  *  every chat, and the button sits where Sign in was a moment ago. */
-export function confirmSignOut(displayName: string): boolean {
-  return confirm(
-    `Sign out of the ${displayName} account?\nChats using this engine will stop working until an administrator signs in again.`,
-  )
+export function confirmSignOut(displayName: string): Promise<boolean> {
+  return ask({
+    title: `Sign out of ${displayName}?`,
+    text: 'Chats using this engine will stop working until an administrator signs in again.',
+    action: 'Sign out',
+  })
 }
 
-/** Общий контроллер device-code входа; представление карточки находится в EngineCard. */
+/** The controller of the sign-in by device code; EngineCard draws the card. */
 export function useDeviceAccount(
   active: boolean,
   engine: { id: string; displayName: string },
@@ -81,8 +86,7 @@ export function useDeviceAccount(
   const polling = shouldPollCodexAccount(status)
   useEffect(() => {
     if (!active || (!polling && !status?.loggedIn)) return
-    const timer = setInterval(() => void refresh(), polling ? CODEX_POLL_INTERVAL_MS : 60_000)
-    return () => clearInterval(timer)
+    return pollWhileShown(() => refresh(), polling ? CODEX_POLL_INTERVAL_MS : 60_000)
   }, [active, polling, status?.loggedIn, engine.id])
 
   const run = async (action: () => Promise<unknown>, after?: (result: unknown) => void) => {
@@ -111,19 +115,19 @@ export function useDeviceAccount(
       },
     )
   const cancel = () => run(() => api.cancelEngineLogin(engine.id))
-  const signOut = () => {
-    if (!confirmSignOut(engine.displayName)) return
-    void run(() => api.logoutEngine(engine.id))
+  const signOut = async () => {
+    if (!(await confirmSignOut(engine.displayName))) return
+    await run(() => api.logoutEngine(engine.id))
   }
 
-  const copyCode = (code: string) => {
-    void navigator.clipboard
-      ?.writeText(code)
-      .then(() => {
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
-      })
-      .catch(() => undefined)
+  const copyCode = async (code: string) => {
+    try {
+      await copyText(document, code)
+    } catch (error) {
+      return tell('The code was not copied', (error as Error).message)
+    }
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
   }
 
   // The inventory owns account state. This controller owns only the pending

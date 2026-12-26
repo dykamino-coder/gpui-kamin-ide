@@ -1,50 +1,23 @@
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
 import { randomUUID } from 'node:crypto'
+import { moveFolder } from '../../move-folder'
+import { bridgeHome } from '../bridge-home'
+import { readOwn, writeOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
-import { installedPluginsFile } from './installed'
+import { pluginSwitches, type InstalledRow } from './installed'
+import { copyTree } from './plugin-files'
 import { pluginStateChanged } from './plugin-state'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
-
-const skip = new Set(['node_modules', '.git', '__pycache__', '.venv'])
-
-// Limit in-flight copies and wait for every open file before rollback.
-// Copy linked files as regular files, never descend into linked directories.
-async function copyTree(source: string, destination: string): Promise<void> {
-  const pending = [{ source, destination }]
-  const batch: Array<{ from: string; to: string }> = []
-  async function flush() {
-    const results = await Promise.allSettled(batch.map(file => fs.promises.copyFile(file.from, file.to)))
-    const failure = results.find(result => result.status === 'rejected')
-    if (failure) throw failure.reason
-    batch.length = 0
-  }
-  while (pending.length) {
-    const dir = pending.pop()!
-    if (dir.destination !== destination) await fs.promises.mkdir(dir.destination)
-    for (const entry of await fs.promises.readdir(dir.source, { withFileTypes: true })) {
-      if (skip.has(entry.name)) continue
-      const from = path.join(dir.source, entry.name)
-      const to = path.join(dir.destination, entry.name)
-      if (entry.isDirectory()) pending.push({ source: from, destination: to })
-      else if (entry.isFile() || (entry.isSymbolicLink() && (await fs.promises.stat(from)).isFile())) {
-        batch.push({ from, to })
-        if (batch.length === 16) await flush()
-      }
-    }
-  }
-  if (batch.length) await flush()
-}
 
 function revision(installed: string): string {
   const stat = fs.statSync(installed, { bigint: true, throwIfNoEntry: false })
   return stat ? [stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':') : ''
 }
 
-function settings(settingsFile: string) {
-  const data = readJsonObject(settingsFile)
+/** Bridge's settings with the switches of plugins in them. */
+function settings() {
+  const data = readOwn('settings')
   data.enabledPlugins ??= {}
   if (typeof data.enabledPlugins !== 'object' || Array.isArray(data.enabledPlugins)) throw new Error('Invalid enabledPlugins')
   return data
@@ -53,24 +26,37 @@ function settings(settingsFile: string) {
 // One metadata snapshot per mutation. New payloads are private until publication.
 // Other readers (including running Windows sessions) keep their previous paths.
 export class PluginRegistry {
-  readonly catalog = new PluginCatalog()
-  private readonly home = path.join(os.homedir(), '.claude')
-  private readonly installed = installedPluginsFile()
-  private readonly settingsFile = path.join(this.home, 'settings.json')
-  private readonly before = revision(this.installed)
-  private readonly initial = readJsonObject(this.installed)
+  private readonly installed = bridgeHome().installedPlugins
+  private readonly revision: string
+  private readonly initial: Record<string, any>
   readonly enabled: Readonly<Record<string, boolean>>
-  readonly plugins: Record<string, any[]>
+  readonly plugins: Record<string, InstalledRow[]>
+  private readonly known: ReadonlySet<string>
+  private readonly staged = new Set<string>()
   private readonly pending: string[] = []
 
-  constructor() {
+  constructor(readonly catalog = new PluginCatalog()) {
+    this.revision = revision(this.installed)
+    this.initial = readOwn('installedPlugins')
     const plugins = this.initial.plugins === undefined ? {} : this.initial.plugins
     if (!plugins || typeof plugins !== 'object' || Array.isArray(plugins)) throw new Error('Invalid plugin registry')
     this.plugins = { ...plugins }
-    this.enabled = settings(this.settingsFile).enabledPlugins
+    this.known = new Set(Object.keys(plugins))
+    settings()
+    this.enabled = Object.fromEntries(pluginSwitches())
   }
 
-  async stage(name: string, marketplace: string, version: string, source: string, sourceRevision?: string): Promise<string> {
+  /** Its files were put aside by this change. */
+  isStaged(id: string): boolean {
+    return this.staged.has(id)
+  }
+
+  /** What was installed before this change. */
+  before(id: string): InstalledRow | undefined {
+    return (this.initial.plugins as Record<string, InstalledRow[]> | undefined)?.[id]?.[0]
+  }
+
+  async stage(name: string, marketplace: string, version: string, source: string, { revision: sourceRevision, repository }: Pick<InstalledRow, 'repository'> & { revision?: string } = {}): Promise<string> {
     const parent = cacheParent(name, marketplace)
     const from = await fs.promises.realpath(source)
     if (!(await fs.promises.stat(from)).isDirectory()) throw new Error('Expected a plugin directory')
@@ -83,17 +69,33 @@ export class PluginRegistry {
     const slot = this.pending.push(staging) - 1
     await copyTree(from, staging)
     const dir = path.join(parent, 'cache-' + randomUUID())
-    fs.renameSync(staging, dir)
+    await moveFolder(staging, dir)
     this.pending[slot] = dir
     const now = new Date().toISOString()
     const key = name + '@' + marketplace
     const previous = this.plugins[key]?.[0]
     this.plugins[key] = [{
       scope: previous?.scope ?? 'user', installPath: dir, version,
+      ...(previous?.projectPath ? { projectPath: previous.projectPath } : {}),
       ...(sourceRevision ? { sourceRevision } : {}),
-      installedAt: previous?.installedAt ?? now, lastUpdated: now,
+      ...(repository ? { repository } : {}),
+      installedAt: previous?.installedAt || now, lastUpdated: now,
     }]
+    this.staged.add(key)
     return dir
+  }
+
+  /** The installed copy is what `sourceRevision` holds: only the record of it changes. */
+  noteRevision(key: string, sourceRevision: string): void {
+    this.assertCurrent()
+    const [row, ...rest] = this.plugins[key] ?? []
+    if (!row) return
+    this.plugins[key] = [{ ...row, sourceRevision }, ...rest]
+    writeOwn('installedPlugins', { ...this.initial, version: 2, plugins: this.plugins })
+  }
+
+  private assertCurrent(): void {
+    if (revision(this.installed) !== this.revision) throw new Error('Installed plugins changed. Retry the operation.')
   }
 
   commit({ dependencies = [], key, enabled, activate = true }: {
@@ -102,31 +104,34 @@ export class PluginRegistry {
     enabled?: boolean | null // null removes the plugin and its setting
     activate?: boolean
   }): void {
-    if (revision(this.installed) !== this.before) throw new Error('Installed plugins changed. Retry the operation.')
+    this.assertCurrent()
     // Re-read after asynchronous discovery so unrelated settings changes survive.
-    const data = settings(this.settingsFile)
-    const flags = data.enabledPlugins
-    if (enabled === undefined && flags[key] !== this.enabled[key]) {
+    const data = settings()
+    const own = data.enabledPlugins
+    const flags = pluginSwitches()
+    if (enabled === undefined && flags.get(key) !== this.enabled[key]) {
       throw new Error('Plugin state changed. Retry the update.')
     }
     let dirty = false
-    for (const id of dependencies) {
-      if (!activate && (this.initial.plugins?.[id]?.length || Object.hasOwn(flags, id))) continue
-      if (flags[id] !== activate) { flags[id] = activate; dirty = true }
-    }
-    if (key && enabled !== undefined && (enabled === null ? Object.hasOwn(flags, key) : flags[key] !== enabled)) {
-      if (enabled === null) delete flags[key]
-      else flags[key] = enabled
+    const turn = (id: string, on: boolean | undefined) => {
+      if (on === undefined || own[id] === on) return
+      own[id] = on
       dirty = true
     }
-    const publish = enabled === null || this.pending.length > 0
-    if (publish) writeJsonAtomic(this.installed, { ...this.initial, version: 2, plugins: this.plugins })
+    for (const id of dependencies) {
+      if (!activate && (this.known.has(id) || flags.has(id))) continue
+      turn(id, activate)
+    }
+    if (enabled !== null) turn(key, enabled ?? flags.get(key))
+    else if (Object.hasOwn(own, key)) { delete own[key]; dirty = true }
+    const publish = enabled === null || this.staged.size > 0
+    if (publish) writeOwn('installedPlugins', { ...this.initial, version: 2, plugins: this.plugins })
     try {
-      if (dirty) writeJsonAtomic(this.settingsFile, data)
+      if (dirty) writeOwn('settings', data)
     } catch (error) {
       if (publish) {
         try {
-          if (this.before) writeJsonAtomic(this.installed, this.initial)
+          if (this.revision) writeOwn('installedPlugins', this.initial)
           else fs.unlinkSync(this.installed)
         } catch (rollback) {
           this.pending.length = 0 // published registry may still point to these files
@@ -158,9 +163,9 @@ export class PluginRegistry {
 
 // Serialize only registry work. File pickers and runtime reloads stay outside.
 let tail = Promise.resolve()
-export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>): Promise<T> {
+export function changePlugins<T>(run: (registry: PluginRegistry) => Promise<T>, catalog?: PluginCatalog): Promise<T> {
   const result = tail.then(async () => {
-    const registry = new PluginRegistry()
+    const registry = new PluginRegistry(catalog)
     try { return await run(registry) } finally {
       await registry.discard()
       pluginStateChanged('changed')

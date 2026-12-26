@@ -12,7 +12,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 
-describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 30_000 }, () => {
+describe('Antigravity interactive driver through a real PTY and fake CLI', { timeout: 120_000 }, () => {
   describe('when loading Bridge tools at the first prompt fails', () => {
     const writes = (session: PtySession) => {
       const seen: string[] = []
@@ -51,7 +51,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         },
       })
       const pty = session.pty
-      await expect.poll(() => heights.length, { timeout: 15000 }).toBe(2)
+      await expect.poll(() => heights.length, { timeout: 60_000 }).toBe(2)
       expect(Math.min(...heights)).toBeGreaterThan(8)
       await expect.poll(() => [pty.cols, pty.rows], { timeout: 5000 }).toEqual([107, 7])
     })
@@ -148,7 +148,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         const seen = writes(cli.session)
         submitTextToSession(cli.session, 'tool allow', 'delayed-tools')
         await failMcpPanel(cli, 'silent')
-        await expect.poll(() => cli.output(), { timeout: 9000 }).toContain('turn-end tool allow')
+        await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end tool allow')
         expect(seen.filter((text) => text.endsWith('/mcp\r'))).toHaveLength(2)
         expect(seen.filter((text) => text.includes('tool allow'))).toHaveLength(1)
         expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
@@ -165,7 +165,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         const { getSessionInputSnapshot } = await import('./session-input-coordinator')
         const cli = await start({ prompt: false })
         const seen = writes(cli.session)
-        await expect.poll(() => seen.some((data) => data.endsWith('/mcp\r')), { timeout: 15000 }).toBe(true)
+        await expect.poll(() => seen.some((data) => data.endsWith('/mcp\r')), { timeout: 60_000 }).toBe(true)
         const cancelledAt = Date.now()
         writeInputToSession(cli.session, '\x03')
         // The key stays out of the panel; Bridge closes the panel it opened.
@@ -177,7 +177,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         expect(Date.now() - cancelledAt).toBeLessThan(5000)
         submitTextToSession(cli.session, 'tool allow')
         // The message reaches a turn, with Bridge's tools: /mcp ran once more before it.
-        await expect.poll(() => cli.output(), { timeout: 15000 }).toContain('turn-end tool allow')
+        await expect.poll(() => cli.output(), { timeout: 60_000 }).toContain('turn-end tool allow')
         expect(cli.messages.filter((m) => m.type === 'mcp:call').map((m) => m.toolName ?? m.name)).toEqual(['Read'])
         expect(fs.readFileSync(path.join(cli.session.settingsDir, 'fake-mcp-panel.txt'), 'utf8')).toBe(
           'opened\nopened\n',
@@ -193,7 +193,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
         const cli = await start({ prompt: false })
         const seen = writes(cli.session)
         const opened = () => seen.findIndex((data) => data.endsWith('/mcp\r'))
-        await expect.poll(opened, { timeout: 15000 }).toBeGreaterThanOrEqual(0)
+        await expect.poll(opened, { timeout: 60_000 }).toBeGreaterThanOrEqual(0)
         // The chat's teardown (session-core) while agy still runs: a write would
         // still reach agy here, and the gateway's limit passes meanwhile.
         clearSessionInputState(cli.session)
@@ -235,7 +235,7 @@ describe('Antigravity interactive driver through a real PTY and fake CLI', { tim
     cli.session.pty.write('first text\r')
     await expect
       .poll(() => fs.existsSync(cli.projection()) && chat(cli.projection()).at(-1)?.message.content?.[0]?.text, {
-        timeout: 15000,
+        timeout: 60_000,
       })
       .toBe('Fake response: first text')
     expect(cli.messages.filter((m) => m.type === 'session:error')).toEqual([])

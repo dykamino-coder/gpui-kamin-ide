@@ -54,7 +54,7 @@ export interface DashboardSessionRow extends ReturnType<typeof ptySessionCounter
   duplicateSessionIds: string[]
 }
 
-function sessionRow(
+export function sessionRow(
   s: PtySession,
   persisted: ReadonlyMap<string, number>,
   all: readonly PtySession[],

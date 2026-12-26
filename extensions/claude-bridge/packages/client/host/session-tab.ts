@@ -8,17 +8,20 @@ import type {
   AgentEngine,
   ConnectionConfig,
   ConnectionState,
+  ElicitationRequest,
   PermissionDecision,
   WorkspacePermissionMode,
 } from '@kamin/bridge-contracts/types'
 import { RETURNED_BY_ESCAPE, type SubmissionAction } from '../session/desk.js'
 import type { HistoryCursor } from '../session/history.js'
 import { CLOSED_WARNING } from '../session/outbox.js'
+import type { SentRecord } from '../session/sent-record.js'
 import type { TabEngine } from '../session/tab-engine.js'
 import type { PermissionSelection, TabPermissions } from '../session/tab-permissions.js'
+import type { ViewSnapshot } from './chat-history-replay.js'
 import type { HistoryRange } from './chat-history-store.js'
+import type { LeftCards } from './left-cards.js'
 import { DELETION_TIMEOUT_MS, type DeletionResult } from './deletion.js'
-import type { LiveStreamCache } from './live-stream-cache.js'
 import type { RefusalRestore } from './refusal-restores.js'
 import type { SessionTabPorts, TabSocket, TabView } from './session-tab-ports.js'
 import type { ExtendedConnectionState } from './tab-connection.js'
@@ -123,7 +126,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   // ── What the person sends ───────────────────────────────
 
   /** False when the input could not be handed to an open session socket. */
-  sendInput(data: string): boolean { return this.session.send({ type: 'session:input', data }) }
+  sendInput(data: string): boolean { this.session.idle.typed(data); return this.session.send({ type: 'session:input', data }) }
 
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. */
@@ -144,13 +147,14 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   keepRestore(id: string, draft: RefusalRestore['draft']): void { this.session.restores.note(id, { draft, unrestored: [] }) }
 
   /** Stop: abort the in-flight upstream stream on the server AND SIGINT the CLI. */
-  interruptSession(): void { this.session.send({ type: 'session:interrupt' }) }
+  interruptSession(): void { this.session.idle.stopped(); this.session.send({ type: 'session:interrupt' }) }
 
   /** Escape: stop the turn and take back every message no engine has taken
    *  yet. What waits here for the chat to reconnect never reached the server:
    *  it comes back from here; the server returns what it holds itself. */
   escapeSession(): void {
     this.session.core.desk.returnHeld(RETURNED_BY_ESCAPE)
+    this.session.idle.stopped()
     this.session.send({ type: 'session:interrupt', returnQueue: true })
   }
 
@@ -171,6 +175,10 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   denyMcp(requestId: string, reason: string): void { this.session.tools.deny(requestId, reason) }
 
   hasPendingElicitation(requestId: string): boolean { return this.session.elicitations.has(requestId) }
+
+  /** Shows again the card of a plan that was open when the chat's last tab closed. */
+  reopenPlan(card: ElicitationRequest): void { this.session.elicitations.reopen(card) }
+  get leftCards(): LeftCards { return this.session.left }
   /** Answer a question this session asked ('unknown' otherwise); an answer the
    *  socket cannot carry now keeps it open and offers its card again. */
   respondElicitation(
@@ -227,14 +235,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   replayFromMirror(maxRecords?: number, to?: (channel: string, ...args: unknown[]) => void): Promise<number> { return this.session.history.replayFromMirror(maxRecords, to) }
   replayJsonlToRenderer(opts: { mirrorPainted?: boolean; to?: (channel: string, ...args: unknown[]) => void } = {}): void { this.session.history.replayJsonlToRenderer(opts) }
-  getChatEntries(maxRecords = 200): any[] { return this.session.history.getChatEntries(maxRecords) }
-  getViewSnapshot(maxRecords = 200): {
-    entries: any[]
-    streams: ReturnType<LiveStreamCache['snapshot']>
-    status: any
-    subagents: { agentName: string; agentId: string; entries: any[] }[]
-    boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
-  } { return this.session.history.getViewSnapshot(maxRecords) }
+  getChatEntries(maxRecords = 200): SentRecord[] { return this.session.history.getChatEntries(maxRecords) }
+  getViewSnapshot(maxRecords = 200): ViewSnapshot { return this.session.history.getViewSnapshot(maxRecords) }
   toolUsageEntries(toolName: string, max = 60): unknown[] { return this.session.history.toolUsageEntries(toolName, max) }
   toolUsageHistory(toolName: string, max = 60): Promise<unknown[]> { return this.session.history.toolUsageHistory(toolName, max) }
   resendUsage(to?: (channel: string, ...args: unknown[]) => void): void { this.session.history.resendUsage(to) }

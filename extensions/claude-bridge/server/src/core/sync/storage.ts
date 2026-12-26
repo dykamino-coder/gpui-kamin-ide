@@ -98,12 +98,26 @@ function recoverSnapshot(destination: string, legacy: string[] = [], base = reso
   return destination
 }
 
+/** A replaced tree on its way out: no reader takes it for a backup. */
+export const retiredSnapshot = (destination: string) => `${destination}.retired-${crypto.randomUUID()}`
+
+/** What an upload stopped by the end of the server left beside the published
+ * trees: an unfinished candidate, or a replaced tree not yet removed. */
+function removeLeftovers(parent: string): void {
+  for (const name of fs.readdirSync(parent))
+    if (/^[a-f0-9]{16}\.(?:retired-|candidate-(?!.*\.previous$))/.test(name))
+      void fs.promises
+        .rm(path.join(parent, name), { recursive: true, force: true })
+        .catch((error) => warnLog('Upload leftovers stay', { directory: name, error: String(error) }))
+}
+
 /** Discover old random backup names once at startup, never on an addressed
  * request. New transactions use the deterministic .previous sibling. */
 function migrateSnapshotBackups(base: string): void {
   const recoverChildren = (parent: string) => {
     validateDirectory(parent, base)
     if (!fs.existsSync(parent)) return
+    removeLeftovers(parent)
     const backups = new Map<string, string[]>()
     for (const name of fs.readdirSync(parent)) {
       const key = name.slice(0, 16)
@@ -222,7 +236,7 @@ export function syncTurnedOff(hash: string | undefined): boolean {
   return !!hash && fs.existsSync(syncOffMarker(hash)) && !fs.existsSync(getUserSyncDir(hash))
 }
 
-/** A project snapshot file a protocol-v1 chat needs is missing, and the owner did not turn synchronisation off. */
-export function projectSnapshotMissing(hash: string, cwd: string, file: string): boolean {
-  return !fs.existsSync(path.join(getProjectSyncDir(hash, cwd), file)) && !syncTurnedOff(hash)
+/** The project was never uploaded, and the owner did not turn synchronisation off. */
+export function projectSnapshotMissing(hash: string, cwd: string): boolean {
+  return !fs.existsSync(path.join(getProjectSyncDir(hash, cwd), '_projectPath.txt')) && !syncTurnedOff(hash)
 }

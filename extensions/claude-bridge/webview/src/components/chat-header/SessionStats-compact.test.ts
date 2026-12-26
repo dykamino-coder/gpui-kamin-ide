@@ -17,24 +17,24 @@ const add=(entries:any[],tab='a')=>appendJsonlEntries(tab,entries)
 beforeEach(()=>{clearJsonlEntries('a');clearJsonlEntries('b');activeSegmentTsByTab.value=new Map();activeTabId.value='a';tabs.value=[{id:'a',model},{id:'b',model}] as never})
 describe('compact boundary → context meter (INC-2026-0045)',()=>{
  it('shows post-compact occupancy before another model usage arrives, then fresh usage supersedes it',()=>{
-  add([turn(1,978010)]);expect(text(SessionStats())).toContain('978.0K')
-  add([boundary(2,15098),summary(3)]);let display=text(SessionStats());expect(display).toContain('15.1K');expect(display).not.toContain('978.0K')
-  expect(display).toContain('≈');add([turn(4,18000)]);display=text(SessionStats());expect(display).toContain('18.0K');expect(display).not.toContain('≈')
+  add([turn(1,978010)]);expect(text(SessionStats())).toContain('978K')
+  add([boundary(2,15098),summary(3)]);let display=text(SessionStats());expect(display).toContain('15.1K');expect(display).not.toContain('978K')
+  expect(display).toContain('≈');add([turn(4,18000)]);display=text(SessionStats());expect(display).toContain('18K');expect(display).not.toContain('≈')
  })
  it('shows explicit pending context when a completed compact has no usable post-token metadata',()=>{
-  add([turn(1,978010),boundary(2),summary(3)]);const display=text(SessionStats());expect(display).toContain('Context pending');expect(display).not.toContain('978.0K');expect(display).not.toContain('0%')
+  add([turn(1,978010),boundary(2),summary(3)]);const display=text(SessionStats());expect(display).toContain('Context pending');expect(display).not.toContain('978K');expect(display).not.toContain('0%')
  })
  it('preserves archived peak/cost while Current reflects the compact boundary',()=>{
   add([turn(1,978010),boundary(2,15098),summary(3)]);activeSegmentTsByTab.value=new Map([['a',time(2)]])
-  expect(text(SessionStats())).toContain('978.0K');activeSegmentTsByTab.value=new Map();expect(text(SessionStats())).toContain('15.1K')
+  expect(text(SessionStats())).toContain('978K');activeSegmentTsByTab.value=new Map();expect(text(SessionStats())).toContain('15.1K')
  })
  it('reverse replay/prepended old usage cannot restore pre-compact pressure',()=>{
   setReplayProgress('a',10);add([boundary(2,15098),summary(3)]);expect(text(SessionStats())).toContain('15.1K')
   add([turn(1,978010)]);expect(text(SessionStats())).toContain('15.1K');setReplayProgress('a',null);expect(text(SessionStats())).toContain('15.1K')
  })
  it('is isolated between tabs and repeated compacts, including a non-blocking hook error',()=>{
-  add([turn(1,978010),boundary(2,15098),summary(3)]);add([turn(1,250000)],'b');activeTabId.value='b';expect(text(SessionStats())).toContain('250.0K')
-  activeTabId.value='a';expect(text(SessionStats())).toContain('15.1K');add([boundary(4,8000),{type:'system',subtype:'hook_error',uuid:'hook',timestamp:time(5)}]);expect(text(SessionStats())).toContain('8.0K')
+  add([turn(1,978010),boundary(2,15098),summary(3)]);add([turn(1,250000)],'b');activeTabId.value='b';expect(text(SessionStats())).toContain('250K')
+  activeTabId.value='a';expect(text(SessionStats())).toContain('15.1K');add([boundary(4,8000),{type:'system',subtype:'hook_error',uuid:'hook',timestamp:time(5)}]);expect(text(SessionStats())).toContain('8K')
  })
  it('does not let sidechain boundaries or synthetic usage replace parent usage',()=>{
   expect(computeContextStats([turn(1,100000),{...boundary(2,100),isSidechain:true},summary(3)],true,model)?.used).toBe(100000)
@@ -44,7 +44,7 @@ describe('compact boundary → context meter (INC-2026-0045)',()=>{
   expect(stats?.used).toBeNull();expect(stats?.pct).toBeNull()
  })
  it('keeps pre-compact pressure on failure/cancellation without a successful boundary',()=>{
-  add([turn(1,978010),{type:'system',subtype:'api_error',uuid:'failed',timestamp:time(2)}]);expect(text(SessionStats())).toContain('978.0K')
+  add([turn(1,978010),{type:'system',subtype:'api_error',uuid:'failed',timestamp:time(2)}]);expect(text(SessionStats())).toContain('978K')
  })
  it('hydrates a fresh/new-file store from compact metadata without an old usage fallback',()=>{
   add([boundary(2,15098),summary(3)]);expect(text(SessionStats())).toContain('15.1K')

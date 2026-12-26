@@ -4,9 +4,6 @@ import styles from './PluginCardHeader.module.css'
 interface Props {
   iconColor: string
   isInstalled: boolean
-  name: string
-  marketplace: string
-  pluginPath?: string
   onInstall: () => void
   onUninstall: () => void
   installing: boolean
@@ -21,7 +18,6 @@ interface Props {
 export function PluginCardHeader({
   iconColor,
   isInstalled,
-  name,
   onInstall,
   onUninstall,
   installing,

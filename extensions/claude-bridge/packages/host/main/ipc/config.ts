@@ -27,18 +27,13 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
     }
     return true
   })
-  ipcMain.on('set-config', (_event: IpcMainEvent, config: ConnectionConfig) => {
-    const prev = ctx.configStore.get()
-    ctx.configStore.set(config)
-    // Token change — the in-memory tabs belong to the previous token's
-    // server-side sessions. Close them so the sidebar reflects the new
-    // scope (its own per-token `savedSessions` + whatever the server can
-    // restore).
-    const tm = ctx.getTabManager()
-    if (prev?.token && config?.token && prev.token !== config.token && tm) {
-      tm.closeAllTabs()
-    }
+  // Token change: the in-memory tabs belong to the previous token's server-side
+  // sessions. Close them so the sidebar reflects the new scope (its own
+  // `savedSessions` and whatever the server can restore).
+  ctx.configStore.onDidChange((config, previous) => {
+    if (previous?.token && config?.token && previous.token !== config.token) ctx.getTabManager()?.closeAllTabs()
   })
+  ipcMain.handle('set-config', (_event: unknown, config: ConnectionConfig) => ctx.configStore.set(config))
 
   // Layout persistence (sidebar width, etc.) — written through ConfigStore.
   ipcMain.handle('layout:get', () => ctx.configStore.getLayout())

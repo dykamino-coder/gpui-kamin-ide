@@ -13,6 +13,7 @@ import { INPUT_BUDGET } from './session-input-budget'
 import { previewHistory, type HistoryPreview } from './session-history-preview'
 import type { SessionOpening, SessionPlacement } from './session-core'
 import type { SessionConfig } from '../types/pty'
+import type { ResumeSettings } from './engine-driver'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.session-ws-opening')
@@ -112,8 +113,8 @@ export function configPendingOpening(options: {
    *  session's watcher continues from are written into it before the start. */
   config: SessionConfig
   requestedId: string
-  /** The chat stays asleep after this: its segment index is sent here, not by a session. */
-  asleep?: boolean
+  /** The chat stays asleep after this: its settings and its segment index are sent here, not by a session. */
+  asleep?: ResumeSettings
   /** Asked at the start; absent: the config already has the upload's result. */
   configReady?: () => Promise<ConfigResult | undefined>
   onPlaced?(placement: SessionPlacement): void
@@ -131,6 +132,7 @@ export function configPendingOpening(options: {
         sessionId: placement.sessionId,
         engine: placement.engine,
         cliPending: true,
+        ...options.asleep,
         resumeNotFound: placement.resumeNotFound || undefined,
       })
       if (!placement.transcript) {
@@ -153,7 +155,7 @@ export function configPendingOpening(options: {
         transcript: placement.transcript,
         settingsDir: placement.settingsDir,
         history: clientHistory,
-        index: options.asleep,
+        index: !!options.asleep,
       })
     },
     async ready() {

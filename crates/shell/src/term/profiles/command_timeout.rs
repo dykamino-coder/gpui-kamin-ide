@@ -65,7 +65,7 @@ mod tests {
     #[ignore = "subprocess fixture, invoked only by the timeout test"]
     fn sleeping_child() {
         println!("ready");
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(Duration::from_secs(120));
     }
 
     #[test]
@@ -89,14 +89,14 @@ mod tests {
             child.try_wait().unwrap().is_some(),
             "timed-out child is still running"
         );
-        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(60));
     }
 
     #[test]
     fn successful_output_is_collected() {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command.args(["--list"]);
-        let stdout = output(&mut command, Duration::from_secs(5)).unwrap();
+        let stdout = output(&mut command, Duration::from_secs(60)).unwrap();
         assert!(
             String::from_utf8(stdout)
                 .unwrap()

@@ -23,6 +23,7 @@ import path from 'path'
 
 import { getDataDir } from '../stats/database/lifecycle'
 import { warnLog } from '../logging'
+import { replaceFile } from '../utils/replace-file'
 
 export interface LimitWindow {
   id: string
@@ -88,9 +89,7 @@ function persist(value: AccountLimits): void {
   try {
     const p = storePath()
     fs.mkdirSync(path.dirname(p), { recursive: true })
-    const tmp = `${p}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 })
-    fs.renameSync(tmp, p)
+    replaceFile(p, JSON.stringify(value))
     needsRetry = false
   } catch (error) {
     needsRetry = true

@@ -1,6 +1,8 @@
 import type { JSX } from 'preact'
 import { useState } from 'preact/hooks'
 import { showToast } from '../../signals/toasts'
+import { writeClipboardText } from '../../lib/clipboard'
+import { errorText } from '../../lib/own-errors'
 
 /** Compact "Copy / Save" button group rendered in the top-right of a
  *  message entry header. Visibility is driven by the parent's `:hover`
@@ -19,22 +21,18 @@ export function MessageActions({
 
   async function handleCopy(e: MouseEvent): Promise<void> {
     e.stopPropagation()
-    // Clipboard via the host — the sandboxed webview (opaque origin) can't use
-    // navigator.clipboard, so route through vscode.env.clipboard (bridge).
-    const bridge = (window as any).kaminBridge
     try {
-      if (bridge?.writeClipboard) await bridge.writeClipboard(resolveText())
-      else await navigator.clipboard.writeText(resolveText())
+      await writeClipboardText(resolveText())
       setCopied(true)
       setTimeout(() => setCopied(false), 1200)
-    } catch {
-      showToast({ type: 'error', title: 'Copy failed', message: 'Could not access clipboard' })
+    } catch (error) {
+      showToast({ type: 'error', title: 'Copy failed', message: errorText(error) })
     }
   }
 
   async function handleSave(e: MouseEvent): Promise<void> {
     e.stopPropagation()
-    const bridge = (window as any).kaminBridge
+    const bridge = window.kaminBridge
     if (bridge?.saveTextAs) {
       const r = await bridge.saveTextAs(resolveText(), defaultName ?? `message-${Date.now()}.md`)
       if (r?.ok) {

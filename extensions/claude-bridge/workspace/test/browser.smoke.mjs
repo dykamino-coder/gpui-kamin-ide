@@ -39,10 +39,10 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
     ['skills:list', []], ['session:get-saved', []], ['tab:list', []], ['tab:list-snapshot', { revision: 1, tabs: [] }], ['tabs:restore-state', []],
     ['vscode:is-available', false], ['mcp:status', []],
     ['get-editor-selection', null], ['bridge:server-version', null],
-    ['get-machine-id', 'browser-fixture-machine'], ['hooks:list-pending-plugin-approvals', []],
+    ['get-machine-id', 'browser-fixture-machine'], ['sources:found', []], ['hooks:list-pending-plugin-approvals', []],
     ['base-prompt:get', ''], ['base-prompt:set', true],
     ['bridge:server-fetch', { ok: false, status: 404, data: null }],
-    ['notifications:get', {}], ['terminal:get-prefs', {}],
+    ['notifications:get', {}],
     ['view:start', { config, tabs: [], persisted: [], activeTabId: null }],
   ])
   const effects = createBrowserEnvironment({ root: '/workspace' })
@@ -146,7 +146,8 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   assert.equal(calls.filter(frame => frame.channel === 'base-prompt:set').length, 1)
   assert.equal(calls.filter(frame => frame.channel === 'read-clipboard').length, 1)
   assert.equal(calls.filter(frame => frame.channel === 'set-config').length, 0)
-  await page.getByText('Settings could not be confirmed. Check the connection and try again.', { exact: true }).waitFor()
+  // The read was cut off, so the save itself met a closed connection: it never went out.
+  await page.getByText(/Settings could not be confirmed: KBridge is disconnected; the request was not sent/).waitFor()
   assert.ok(calls.filter(frame => frame.channel === 'tab:list-snapshot').length > listsBefore)
   await reportHeap('after-socket-reattach')
 
@@ -155,6 +156,7 @@ test('browser signs in, mounts current tools, rejects forged replies and resyncs
   assert.equal(await page.locator('#root').getAttribute('inert'), '')
   valid = true
   await signIn()
+  await page.getByRole('button', { name: 'More workspace actions' }).click()
   // Revoking the cookie can expose the old document's login before logout's
   // explicit reload completes. Inspect the fresh document, not that transient gate.
   await Promise.all([

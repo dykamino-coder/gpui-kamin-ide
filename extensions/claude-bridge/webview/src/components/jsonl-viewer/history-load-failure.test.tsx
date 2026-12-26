@@ -80,6 +80,8 @@ it('leaves recovery to the composer when the server cannot resume the chat', () 
 })
 
 it('keeps the sender visible through Codex acceptance, reply and delayed transcript delivery', () => {
+  const sent = Date.UTC(2026, 11, 25, 12)
+  vi.setSystemTime(sent) // a slow first render must not make the prompt newer than its answer
   tabs.value = [{ id: TAB, engine: 'codex', status: 'connected' } as never]
   activeTabId.value = TAB
   act(() => render(<JsonlViewer />, root))
@@ -91,13 +93,13 @@ it('keeps the sender visible through Codex acceptance, reply and delayed transcr
   act(() => receiveSubmission(TAB, { id, state: 'read' }))
   once()
   act(() => { appendJsonlEntries(TAB, [{
-    uuid: 'answer', type: 'assistant', timestamp: new Date(Date.now() + 1000).toISOString(),
+    uuid: 'answer', type: 'assistant', timestamp: new Date(sent + 1000).toISOString(),
     message: { role: 'assistant', content: [{ type: 'text', text: 'ответ' }] }, _ord: 41,
   }]) })
   expect(root.textContent).toMatch(/привет.*ответ/s)
   act(() => receiveSubmission(TAB, { id, state: 'read', committed: true, uuid: 'stored' }))
   once()
-  const row = { uuid: 'stored', type: 'user', timestamp: new Date().toISOString(),
+  const row = { uuid: 'stored', type: 'user', timestamp: new Date(sent).toISOString(),
     message: { role: 'user', content: 'привет' }, _ord: 40 } as const
   act(() => {
     appendJsonlEntries(TAB, [row])

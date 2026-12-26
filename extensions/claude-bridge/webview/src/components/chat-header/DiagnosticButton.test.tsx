@@ -17,7 +17,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-it('keeps cancellation silent and reports actual save failures without private details', async () => {
+it('keeps cancellation silent and says why a save failed', async () => {
   act(() => render(<DiagnosticButton tabId="one" />, root))
   const button = root.querySelector('button')!
   save.mockResolvedValueOnce({ success: false, error: 'Cancelled' })
@@ -29,7 +29,7 @@ it('keeps cancellation silent and reports actual save failures without private d
   await click()
   expect(notice).not.toHaveBeenCalled()
   await click()
-  expect(notice).toHaveBeenCalledExactlyOnceWith({ type: 'error', title: 'Could not save session diagnostic' })
+  expect(notice).toHaveBeenCalledExactlyOnceWith({ type: 'error', title: 'Could not save session diagnostic', message: 'write failed on private path' })
   expect(button.textContent).toBe('Save session diagnostic')
   await click()
   expect(button.textContent).toBe('Diagnostic saved')

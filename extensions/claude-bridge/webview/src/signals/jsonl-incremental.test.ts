@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { appendJsonlEntries, prependJsonlEntries, applyStreamingEntry, applyStreamingDelta, clearJsonlEntries, getJsonlEntries } from './jsonl'
 import { activeTabId } from './tabs'
 import { getJsonlStructureVersion } from './jsonl-structure'
-import { getToolResults } from '../lib/tool-result-cache'
+import { getToolResults } from './render-models'
 import { orderEntries } from '@kamin/bridge-client/session/order-entries'
 import type { JsonlEntryData } from '../types/jsonl'
 
