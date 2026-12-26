@@ -98,6 +98,9 @@ export interface ExtensionChange {
   server: ExtensionDelivery
   /** The version of the list with the change in it. */
   version: string
+  /** An update found nothing newer: the plugin is what its source holds. An older
+   *  host leaves it out. */
+  unchanged?: true
 }
 
 export interface ExtensionAsk {

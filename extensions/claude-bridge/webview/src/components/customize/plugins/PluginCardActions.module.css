@@ -30,6 +30,13 @@
   cursor: not-allowed;
 }
 
+.outcome:not(:empty) {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-base);
+}
+
 .btn i {
   margin-right: 4px;
 }

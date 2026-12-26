@@ -268,6 +268,7 @@ embedding deployment decides what persists by what it mounts.
   out of the repository are left out. `onProgress` tells percent here. A plugin
   shows its `repository` with the commit in the list, and `update(id)` takes the
   newest commit of the same `ref`; a skill is only replaced by another install.
+  An update that found nothing newer answers with `unchanged: true`.
 
   Changes run one after another and answer with the extension as it is then.
   `server` says whether the Bridge server took it: `accepted`, `failed` with the reason,

@@ -22,6 +22,7 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
   const [showOptions, setShowOptions] = useState(false)
   const [toggling, setToggling] = useState(false)
   const [restartNotice, setRestartNotice] = useState(false)
+  const [updated, setUpdated] = useState('')
 
   const pluginId = `${name}@${marketplace}`
   const extension = `plugin/${pluginId}`
@@ -48,8 +49,12 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
 
   async function handleCache(): Promise<void> {
     setUpdating(true)
+    setUpdated('')
     try {
-      tellUnsent(await ownErrors(bridge).updateExtension(extension))
+      const change = await ownErrors(bridge).updateExtension(extension)
+      tellUnsent(change)
+      const version = change.item?.version
+      setUpdated(change.unchanged ? `This is the latest version${version ? `, ${version}` : ''}.` : version ? `Updated: ${version}.` : 'Updated.')
       onRefresh()
     } catch (err) {
       showToast({ type: 'error', title: `${name} was not updated`, message: errorText(err) })
@@ -92,6 +97,7 @@ export function PluginCardActions({ name, marketplace, isCached, enabled, onRefr
           </button>
         )}
       </div>
+      <div class={styles.outcome} role="status">{updated}</div>
       {restartNotice && (
         <div style="margin-top:6px;color:var(--accent-yellow);font-size:var(--fs-xs);line-height:var(--lh-base)">
           Existing chats still have the previous plugin commands and hooks. Close and reopen them to apply this change.

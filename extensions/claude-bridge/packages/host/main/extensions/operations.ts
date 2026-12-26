@@ -70,8 +70,10 @@ export class ExtensionOperations {
     const { repository } = rowOf(plugin) ?? {}
     if (repository) return this.updateFromRepository(plugin, repositoryOf(repository), onDownload)
     return this.next(async () => {
-      await updatePlugin(plugin)
-      return this.pluginChanged(plugin)
+      const newer = await updatePlugin(plugin)
+      // Others of its marketplace can be newer now.
+      const change = await this.pluginChanged(plugin)
+      return newer ? change : { ...change, unchanged: true }
     })
   }
 
@@ -149,7 +151,7 @@ export class ExtensionOperations {
     return this.fetched(repository, onDownload, async ({ folder, commit }) => {
       const row = rowOf(plugin)
       if (!row) throw missing(`plugin/${plugin}`)
-      if (row.sourceRevision === commit && row.installPath && fs.existsSync(row.installPath)) return this.done('plugin', `plugin/${plugin}`)
+      if (row.sourceRevision === commit && row.installPath && fs.existsSync(row.installPath)) return { ...await this.done('plugin', `plugin/${plugin}`), unchanged: true }
       const found = await recognize(folder)
       if (found.kind !== 'plugin') throw new Error('The repository holds no plugin any more.')
       // Under the name it has, also when the new manifest gives another one.
