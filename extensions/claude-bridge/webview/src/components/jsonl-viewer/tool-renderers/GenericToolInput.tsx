@@ -2,11 +2,10 @@ import type { JSX } from 'preact'
 
 const LONG_STRING = 120
 
-/** Красивый generic-рендер входа тула вместо сырого `JSON.stringify`:
- *  таблица ключ-значение — строки как текст (длинные — pre-wrap блоком),
- *  примитивы значением, вложенные объекты — свёрнутым JSON. Закрывает все
- *  тулы без спец-виджета (Read, Grep, LspDiagnostics, browser-тулы, ToolSearch…) —
- *  аудит транскрипта: «неизвестных» форм в чате остаться не должно. */
+/** The input of a tool as a table of keys and values instead of a raw
+ *  `JSON.stringify`: strings as text (long ones as a pre-wrap block), primitives
+ *  as they are, nested objects as collapsed JSON. It serves every tool without
+ *  a view of its own (Read, Grep, LspDiagnostics, browser tools, ToolSearch…). */
 export function GenericToolInput({ input }: { input: any }): JSX.Element {
   if (input === null || input === undefined) return <></>
   if (typeof input !== 'object' || Array.isArray(input)) {

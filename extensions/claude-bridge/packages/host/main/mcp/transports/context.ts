@@ -87,10 +87,10 @@ export interface McpServerState {
   connectedAt?: number
   reconnectTimer?: ReturnType<typeof setTimeout>
   expectedDisconnect?: boolean
-  /** Диагноз перманентной поломки процесса (MODULE_NOT_FOUND: файл сервера
-   *  удалён/переехал — плагин снесли, а запись о нём осталась).
-   *  Реконнект бессмыслен — exit-хендлер его пропускает и ставит error.
-   *  Сбрасывается на явном connect (юзер мог починить путь). */
+  /** Why the process can never start (MODULE_NOT_FOUND: the server's file was
+   *  deleted or moved, and the entry about it stayed). A reconnect is useless,
+   *  so the exit handler sets the error instead. An explicit connect clears
+   *  it: the person may have repaired the path. */
   permanentFailure?: string
 }
 

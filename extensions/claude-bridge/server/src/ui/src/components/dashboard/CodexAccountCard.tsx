@@ -30,7 +30,7 @@ export function confirmSignOut(displayName: string): Promise<boolean> {
   })
 }
 
-/** Общий контроллер device-code входа; представление карточки находится в EngineCard. */
+/** The controller of the sign-in by device code; EngineCard draws the card. */
 export function useDeviceAccount(
   active: boolean,
   engine: { id: string; displayName: string },

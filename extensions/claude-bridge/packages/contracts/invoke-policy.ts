@@ -4,8 +4,8 @@
 export const MAX_PENDING_INVOKES = 2048
 export const INVOKE_DEADLINE_MS = 300_000
 
-// Считаем только машинное время. Состояние ожидания задаёт владелец UI,
-// независимо от канала вызова; повторные кадры не продлевают срок.
+// Only the machine's time counts. The owner of the UI says when it waits for a
+// person, whatever channel made the call; repeated frames do not extend the time.
 export class InvokeDeadline {
   private timer?: ReturnType<typeof setTimeout>
   private started = 0

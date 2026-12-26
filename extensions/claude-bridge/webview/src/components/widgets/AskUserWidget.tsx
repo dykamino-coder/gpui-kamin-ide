@@ -16,7 +16,7 @@ interface MultiQuestion {
   header?: string
   question: string
   options?: string[]
-  /** true → выбор нескольких опций (чекбоксы вместо радио). */
+  /** true: several options can be chosen (checkboxes, not radio buttons). */
   multiSelect?: boolean
 }
 

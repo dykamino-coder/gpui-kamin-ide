@@ -8,10 +8,10 @@ import type { Stats } from 'node:fs'
 import { decodeText, detectEncoding, looksBinary, type TextEncoding } from '../mcp/tools/text-codec'
 
 const CACHE_CAP = 1024
-// Суммарный бюджет — как у CLI 2.1.208.
+// The budget for all entries, the same as in CLI 2.1.208.
 const CACHE_BYTES_BUDGET = 16 * 1024 * 1024
-// Файл крупнее порога кэшировать бессмысленно: одна запись вытеснит пол-кэша,
-// а перечитывание больших файлов редкое.
+// A larger file is not worth keeping: one entry would push out half of the cache,
+// and large files are rarely read again.
 export const MAX_CACHEABLE_FILE_BYTES = 2 * 1024 * 1024
 // The stream threshold measures file bytes. LRU accounting uses decoded
 // UTF-16 bytes, up to twice the input for ASCII. Keep both bounds explicit.
@@ -77,7 +77,7 @@ export function rememberStreamPage(path: string, stat: Stats, page: StreamPage, 
 interface CachedFile extends CachedText, Revision {
   range?: CachedRange
   rendered: boolean
-  /** UTF-16 длина строки ×2 ≈ байты в куче — дешёвая оценка без Buffer. */
+  /** The UTF-16 length × 2 ≈ bytes on the heap: a cheap estimate without a Buffer. */
   bytes: number
 }
 
@@ -170,7 +170,7 @@ function remember(filePath: string, entry: CachedFile): void {
   dropCached(filePath)
   if (!entry.rendered && entry.size > MAX_CACHEABLE_FILE_BYTES) return
   if (entry.bytes > (entry.rendered ? MAX_CACHEABLE_FILE_BYTES : MAX_DECODED_BYTES)) return
-  // Evict до влезания: по числу записей И по байтовому бюджету.
+  // Drop entries until it fits, by the number of entries AND by bytes.
   while (cache.size >= CACHE_CAP || (cache.size > 0 && cacheBytes + entry.bytes > CACHE_BYTES_BUDGET)) {
     evictOldest()
   }

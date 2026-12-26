@@ -2,8 +2,8 @@ export const USER_TEXT_PREVIEW_CHARS = 4096
 // Bound a single synchronous text layout, even for multi-megabyte lines.
 const MEASURE_CHARS = 1536
 
-/** Измеряем тем же шрифтом и шириной. Большая вставка никогда не попадает
- * целиком в скрытый DOM: считаем абзацы порциями, повторяющиеся кэшируем. */
+/** Measures with the same font and width. A large paste never gets into the hidden
+ * DOM as a whole: its paragraphs are counted in portions, and repeated ones are kept. */
 export function measureUserLines(
   source: HTMLElement,
   text: string,
@@ -52,7 +52,7 @@ export function measureUserLines(
       let lines = cache.get(part)
       if (lines === undefined) { lines = count(part); if (cache.size < 256) cache.set(part, lines) }
       if (!complete && lines > 1) {
-        // Последняя визуальная строка переносится в следующую порцию.
+        // The last visual line moves to the next portion.
         if (mirror.textContent !== part) mirror.textContent = part
         const node = mirror.firstChild!
         const top = (at: number) => {

@@ -59,8 +59,8 @@ export const ANTIGRAVITY_RUNTIME_TEXT: EngineRuntimeText = {
   ask: '`mcp_bridge_AskUserQuestion`',
 }
 
-// Модель может меняться после установки промпта; не фиксируем её имя в тексте.
-// `place` — объявленное хостом место исполнения; без него текст прежний.
+// The model can change after the prompt is set, so its name is not in the text.
+// `place`: where the host says things run; without it the text is the former one.
 export function runtimeSettingsContext(place?: string, runtime: EngineRuntimeText = CLAUDE_RUNTIME_TEXT): string {
   const where = place
     ? `not ${place}. The \`${runtime.settingsHome}\` on ${place} is a different place and edits there reach this session only through Bridge synchronization.`

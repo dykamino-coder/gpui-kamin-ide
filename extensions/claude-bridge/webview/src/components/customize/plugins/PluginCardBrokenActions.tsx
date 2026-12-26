@@ -1,7 +1,5 @@
-// Extracted from PluginCard.tsx (Sprint 5 / Stage E1) — action row for an
-// installed-but-broken-marketplace card: "Open as Marketplace" + double-
-// click-confirm Uninstall. Lives next to the dependencies warning so the
-// parent PluginCard becomes a thin layout container.
+// Action row for an installed-but-broken-marketplace card: "Open as
+// Marketplace" + double-click-confirm Uninstall.
 
 import type { JSX } from 'preact'
 import styles from './PluginCard.module.css'

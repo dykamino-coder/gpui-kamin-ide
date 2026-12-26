@@ -1,4 +1,4 @@
-// File tree extracted from SyncedDataPanel.tsx (Sprint 5 / Stage E1).
+// File tree of the synced data panel.
 // Recursive, depth-aware row renderer with file/dir icons + size labels;
 // click on a file row reports the absolute server path back to the parent.
 

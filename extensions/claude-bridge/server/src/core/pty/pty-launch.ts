@@ -1,4 +1,4 @@
-// Общая механика интерактивных CLI; настройки и источник потока принадлежат драйверу.
+// What all interactive CLIs share at a start; the settings and the source of the stream belong to the driver.
 import { startupStep } from './session-startup'
 import type { IPty } from 'node-pty'
 import type { EngineLaunch } from './engine-driver'

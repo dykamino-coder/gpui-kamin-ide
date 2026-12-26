@@ -1,7 +1,5 @@
 // Atomic chip primitives + the host-resolution helper used across the Hooks
-// tab (active hook detail, library card, log row). Extracted from
-// `HooksPanel.tsx` (Sprint 2 / Stage C, C10) — these were 6 tiny components
-// jammed at the bottom of the 658-LOC monolith.
+// tab (active hook detail, library card, log row).
 
 import type { JSX } from 'preact'
 
