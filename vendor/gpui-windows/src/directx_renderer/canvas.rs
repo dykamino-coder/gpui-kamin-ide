@@ -107,6 +107,8 @@ impl DirectXRenderer {
     /// rectangles copied (x, y, width, height), the whole target when unknown,
     /// none when it lacks nothing. Every pixel outside them is the frame the
     /// buffer showed, so they hold what this present changes (dirty rects).
+    /// The buffer owes them until a present takes it (`presented`): a refused
+    /// one showed nothing, and the next has to name them again.
     pub(super) fn copy_to_back_buffer(&mut self) -> Result<Vec<[u32; 4]>> {
         let Some(back) = self.res().back_buffer.clone() else {
             return Ok(Vec::new());
@@ -121,8 +123,7 @@ impl DirectXRenderer {
             .context("render target missing")?;
         let ctx = self.dev().device_context.clone();
         let (w, h) = (self.width, self.height);
-        let lacks = std::mem::replace(&mut self.retained.pending[slot], DamageRegion::unchanged());
-        let rects = match lacks {
+        let rects = match &self.retained.pending[slot] {
             DamageRegion::Unknown => vec![[0, 0, w, h]],
             DamageRegion::Known(set) => set.within((w, h)).pixels(),
         };
@@ -142,5 +143,31 @@ impl DirectXRenderer {
             unsafe { ctx.CopySubresourceRegion(&back, 0, x, y, 0, &canvas, 0, Some(&b)) };
         }
         Ok(rects)
+    }
+
+    /// What the swap chain made of the present of this frame.
+    pub(super) fn presented(&mut self, result: windows::core::HRESULT) -> Result<()> {
+        let shown = present_gate::frame_shown(result)?;
+        if shown {
+            if let Some(slot) = self.buffer_slot() {
+                self.retained.pending[slot] = DamageRegion::unchanged();
+            }
+            // The next frame draws into the next buffer.
+            self.retained.presents = self.retained.presents.wrapping_add(1);
+            // The queued frame will signal the gate again; a dropped one
+            // keeps the count it took for the next attempt.
+            if let Some(gate) = &self.res().frame_gate {
+                gate.spend();
+            }
+        } else {
+            self.drop_frame();
+        }
+        if result == windows::Win32::Foundation::DXGI_STATUS_OCCLUDED {
+            // Whether the chain took a buffer is unknown; the canvas still
+            // holds the frame.
+            self.forget_buffers();
+        }
+        self.unpresented = !shown;
+        Ok(())
     }
 }

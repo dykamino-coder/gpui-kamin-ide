@@ -3,7 +3,7 @@
 //! last frame moved and redrawn within a few rectangles (`Scene::frame_shift`).
 //!
 //! The canvas (`canvas`) carries the damage since it was last drawn, every
-//! back buffer the damage since it last received the canvas, both as a few
+//! back buffer the damage since it was last presented, both as a few
 //! disjoint rectangles (`gpui::RectSet`): two small edits far apart cost their
 //! own pixels. A frame adds its own to all of them and redraws the canvas only
 //! within them; present copies the current buffer's from the canvas.
@@ -36,7 +36,7 @@ pub(super) struct Retained {
     last: Option<(u64, Target)>,
     /// Damage since the canvas was last drawn.
     pub(super) canvas: DamageRegion,
-    /// Damage since each back buffer last received the canvas, by index.
+    /// Damage since each back buffer was last presented, by index.
     pub(super) pending: [DamageRegion; BUFFER_COUNT],
     /// Staging texture of frame capture, kept while the size is the same.
     pub(super) staging: Option<(u32, u32, ID3D11Texture2D)>,

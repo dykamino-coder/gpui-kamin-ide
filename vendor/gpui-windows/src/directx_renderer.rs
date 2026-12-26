@@ -753,25 +753,7 @@ impl DirectXRenderer {
         let started = std::time::Instant::now();
         let result = present_gate::present_dirty(&swap_chain, &copied, (self.width, self.height));
         present_gate::count_present_call(started.elapsed());
-        let shown = present_gate::frame_shown(result)?;
-        if result == windows::Win32::Foundation::DXGI_STATUS_OCCLUDED {
-            // KaminIDE patch: whether the chain took a buffer is unknown; the
-            // canvas still holds the frame.
-            self.forget_buffers();
-        }
-        if shown {
-            // KaminIDE patch (retained.rs): the next frame draws into the next buffer.
-            self.retained.presents = self.retained.presents.wrapping_add(1);
-            // The queued frame will signal the gate again; a dropped one
-            // keeps the count it took for the next attempt.
-            if let Some(gate) = &self.res().frame_gate {
-                gate.spend();
-            }
-        } else {
-            self.drop_frame();
-        }
-        self.unpresented = !shown;
-        Ok(())
+        self.presented(result)
     }
 
     /// KaminIDE patch (BR-31A): the frame was not handed to the compositor;
