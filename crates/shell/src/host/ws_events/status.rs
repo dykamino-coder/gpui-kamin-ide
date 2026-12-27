@@ -44,7 +44,11 @@ pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &
                 .get("indexing")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let _ = on_event_tx.try_send(ShellEvent::Cz(CzEvent::IndexStatus(ind)));
+            let recovered = payload
+                .get("recoveredRoot")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let _ = on_event_tx.try_send(ShellEvent::Cz(CzEvent::IndexStatus(ind, recovered)));
         }
         "kamin:diag:set" => {
             let _ = on_event_tx.try_send(ShellEvent::Cz(CzEvent::DiagSet(payload.clone())));

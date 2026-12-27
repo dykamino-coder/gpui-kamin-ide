@@ -10,6 +10,7 @@ import { runInNewContext } from "node:vm"
 import { CACHE_FILE, cacheDirFor, loadCache, saveCache } from "./index-cache.js"
 import { indexable, inspectFile, toPosix, walk } from "./index-walk.js"
 import type { IndexEvent } from "./watch-batch.js"
+import type { FsEvent } from "./watcher.js"
 
 export { initIndexCacheDir } from "./index-cache.js"
 
@@ -123,8 +124,13 @@ export function clearIndex(): void {
 let indexQueue: Promise<void> = Promise.resolve()
 
 export function applyFsEventBatch(batch: readonly IndexEvent[]): Promise<void> {
+  if (!batch.length) return indexQueue
+  return enqueue((root, current) => applyBatch(root, batch, current))
+}
+
+function enqueue(work: (root: string, current: () => boolean) => Promise<void>): Promise<void> {
   const root = currentRoot
-  if (!root || !batch.length) return indexQueue
+  if (!root) return indexQueue
   const gen = indexGeneration
   const current = (): boolean => gen === indexGeneration
   indexQueue = indexQueue.then(async () => {
@@ -132,9 +138,40 @@ export function applyFsEventBatch(batch: readonly IndexEvent[]): Promise<void> {
     await initial
     if (!current()) return
     await refresh
-    if (current()) await applyBatch(root, batch, current)
+    if (current()) await work(root, current)
   }).catch((err: unknown) => { console.error("File index update failed", err) })
   return indexQueue
+}
+
+/** Reconcile a lost batch behind startup, cache refresh and earlier named events.
+ * The watcher publishes only the differences, after the complete index is visible. */
+export async function recoverIndex(folder: string, active: () => boolean): Promise<FsEvent[] | undefined> {
+  let recovered: FsEvent[] | undefined
+  await enqueue(async (root, current) => {
+    const valid = () => current() && active()
+    if (root !== folder || !valid()) return
+    const next = await walk(root, valid, root, files)
+    if (!valid()) return
+    await saveCache(root, next, valid).catch(() => { /* The disk cache is optional. */ })
+    if (!valid()) return
+    const changes: FsEvent[] = []
+    for (const file of next) {
+      const i = byRel.get(file.rel)
+      const old = i === undefined ? undefined : files[i]
+      if (!old) changes.push({ kind: "add", path: file.abs })
+      else if (file === old || file.size !== old.size || file.mtimeMs !== old.mtimeMs) {
+        changes.push({ kind: "change", path: file.abs })
+      }
+    }
+    const previous = files
+    files = next
+    rebuildKey()
+    for (const file of previous) {
+      if (!byRel.has(file.rel)) changes.push({ kind: "unlink", path: file.abs })
+    }
+    recovered = changes
+  })
+  return recovered
 }
 
 // Windows reports an unlinkDir alongside each unlink. Check ancestors in

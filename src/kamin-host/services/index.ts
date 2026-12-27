@@ -94,7 +94,11 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   setStoreReporter(broadcast)
   initAppPrefs(opts.dataDir, broadcast)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
-  watcher.addEventSink((_events, index) => {
+  watcher.addEventSink((_events, index, recoveredRoot) => {
+    if (recoveredRoot) {
+      broadcast("kamin:index:status", { indexing: false, recoveredRoot })
+      return
+    }
     // One rebuild per batch — a `rm -rf`-sized flood of unlink events used to
     // trigger a full O(n) key rebuild PER event (O(n²)) and freeze the host.
     void fileIndex.applyFsEventBatch(index)

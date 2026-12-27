@@ -96,7 +96,24 @@ impl RootView {
                 };
                 host_link::request_decorations(self.tx.clone(), paths);
             }
-            ShellEvent::Cz(CzEvent::IndexStatus(indexing)) => {
+            ShellEvent::Cz(CzEvent::IndexStatus(indexing, recovered)) => {
+                if let Some(folder) = recovered {
+                    if !self
+                        .workspace
+                        .as_deref()
+                        .is_some_and(|root| crate::ui::file_list::same_path(root, &folder))
+                    {
+                        return;
+                    }
+                    self.refresh_open_searches(cx);
+                    let paths = self
+                        .ed
+                        .editor_tabs
+                        .iter()
+                        .map(|tab| tab.path.clone())
+                        .collect();
+                    self.apply_editor(ShellEvent::Ed(EdEvent::FilesChanged(paths)), cx);
+                }
                 self.tree_mut(cx, |tree| tree.indexing = indexing);
             }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
