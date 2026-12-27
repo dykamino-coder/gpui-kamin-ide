@@ -1,13 +1,12 @@
 import fs from 'fs'
 import path from 'path'
-import { randomUUID } from 'node:crypto'
 import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { changeOwn, readOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
 import { pluginSwitches, type InstalledRow } from './installed'
-import { copyTree } from './plugin-files'
+import { cacheName, copyTree, sameTree } from './plugin-files'
 import { pluginStateChanged } from './plugin-state'
 
 function revision(installed: string): string {
@@ -67,9 +66,27 @@ export class PluginRegistry {
     const staging = await fs.promises.mkdtemp(path.join(parent, '.staging-'))
     const slot = this.pending.push(staging) - 1
     await copyTree(from, staging)
-    const dir = path.join(parent, 'cache-' + randomUUID())
-    await moveFolder(staging, dir)
-    this.pending[slot] = dir
+    const base = path.join(parent, await cacheName(staging))
+    let dir = base
+    for (let suffix = 1; ; suffix++) {
+      const existing = await fs.promises.lstat(dir).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+        return undefined
+      })
+      if (!existing) {
+        await moveFolder(staging, dir)
+        this.pending[slot] = dir
+        break
+      }
+      if (existing.isDirectory() && await sameTree(staging, dir)) {
+        // Only the private staging directory belongs to this transaction.
+        // A failed check must never discard a copy another chat still uses.
+        await fs.promises.rm(staging, { recursive: true, force: true })
+        this.pending.splice(slot, 1)
+        break
+      }
+      dir = base + '-' + suffix
+    }
     const now = new Date().toISOString()
     const key = name + '@' + marketplace
     const previous = this.plugins[key]?.[0]

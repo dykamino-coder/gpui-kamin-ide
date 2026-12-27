@@ -1,6 +1,5 @@
 // The history a joining engine gets, and the log rows it is made from.
 
-import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
@@ -16,13 +15,7 @@ import { readLogEntriesWithSwitches } from './switched-log'
 import { type ConversationRef, unifiedLogPath } from './conversation-ref'
 import type { SwitchFrom, SwitchPlan } from './switch-types'
 
-export function fileSize(file: string): number {
-  try {
-    return fs.statSync(file).size
-  } catch {
-    return 0
-  }
-}
+export { fileSize } from '../utils/file-state'
 
 export function withMarker(items: readonly LogItem[], marker: SwitchMarkerEntry | undefined, at: number): LogItem[] {
   if (!marker || items.some((i) => i.entry.uuid === marker.uuid)) return [...items]

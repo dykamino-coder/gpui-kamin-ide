@@ -5,18 +5,26 @@ import type { PtySession } from '../types/pty'
 
 /** Calls come within seconds after the answer; the rest are answers of agents that work side by side. */
 const KEPT = 512
-const contexts = new WeakMap<PtySession, Map<string, Set<string>>>()
+const contexts = new WeakMap<PtySession, Map<string, { rules: Set<string>; caller: string }>>()
 
 /** `rules`: the ids of the rules that the request behind this answer carried. */
-export function noteToolContext(session: PtySession, toolUseId: string, rules: Set<string>): void {
-  const calls = contexts.get(session) ?? new Map<string, Set<string>>()
+export function noteToolContext(session: PtySession, toolUseId: string, rules: Set<string>, agent?: string): void {
+  const calls = contexts.get(session) ?? new Map<string, { rules: Set<string>; caller: string }>()
   contexts.set(session, calls)
-  calls.set(toolUseId, rules)
+  calls.set(toolUseId, { rules, caller: agent ? 'child:' + agent : 'main' })
   if (calls.size > KEPT) calls.delete(calls.keys().next().value!)
 }
 
 /** Undefined without the proxy (live answers are off): the context is then not known. */
 export function claudeCallContext(params: unknown, session: PtySession): Set<string> | undefined {
+  return toolContext(session, params)?.rules
+}
+
+export function claudeFileCaller(session: PtySession, params: unknown) {
+  return toolContext(session, params)?.caller
+}
+
+function toolContext(session: PtySession, params: unknown) {
   const id = (params as { _meta?: Record<string, unknown> } | null | undefined)?._meta?.['claudecode/toolUseId']
   return typeof id === 'string' ? contexts.get(session)?.get(id) : undefined
 }

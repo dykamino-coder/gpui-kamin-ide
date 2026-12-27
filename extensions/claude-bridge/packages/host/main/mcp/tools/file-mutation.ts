@@ -1,4 +1,8 @@
-import { readVersion, writeRange } from '../../../bounded-file'
+import { fileVersion, requireViewed, viewed, wasViewed } from './file-versions'
+import type { ToolCallContext } from '../tool-context'
+import { invalidUnicode } from './file-input'
+import { replaceBytes, writeNew } from './file-recovery'
+import { readVersion } from '../../../bounded-file'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import type { Stats } from 'node:fs'
@@ -28,7 +32,8 @@ function literalEdit(raw: Buffer, start: number, before: string, after: string, 
     if (!all || Buffer.byteLength(after) !== needle.length) return
     const replacement = Buffer.from(after)
     // Equal byte widths leave every subsequent match at its original offset.
-    // Mutate the private snapshot only and write through the last match.
+    // Preserve the old bytes for rollback.
+    raw = Buffer.from(raw)
     raw.set(replacement, index)
     let last = next
     if (needle.length === 1) {
@@ -56,47 +61,66 @@ function literalEdit(raw: Buffer, start: number, before: string, after: string, 
 
 const changed = () => new Error('File changed during edit. Read it again and retry.')
 
+function invalidText(raw: Buffer, file: string) {
+  const encoding = detectEncoding(raw)
+  const remedy = ' File unchanged. Convert the encoding with a command, or delete the file first if replacing it entirely.'
+  if (looksBinary(raw, encoding)) return 'Cannot edit a binary file: ' + file + remedy
+  if (encoding === 'utf8' || encoding === 'utf8bom' ? !isUtf8(raw) : raw.length % 2 !== 0 || invalidUnicode(decodeText(raw).text))
+    return 'Invalid ' + encoding + ' content.' + remedy
+}
+
 // Never reopen by path after checking identity. Do not abandon a partial
 // write on cancellation. Shorten the file only after the last byte is written.
 export async function commitFileChange(
-  file: string, handle: FileHandle, stat: Stats, change: Change, signal?: AbortSignal,
+  file: string, handle: FileHandle, stat: Stats, raw: Buffer, change: Change, signal?: AbortSignal,
 ): Promise<void> {
   if (!sameRevision(stat, await fs.stat(file))) throw changed()
   signal?.throwIfAborted()
   try {
-    await writeRange(handle, stat.size, change)
+    await replaceBytes(handle, raw, change)
   } finally {
     invalidateFileCache(file)
   }
 }
 
-export async function createFile(file: string, text: string, signal?: AbortSignal): Promise<void> {
+export async function createFile(file: string, text: string, context?: ToolCallContext): Promise<void> {
+  const signal = context?.signal
   await fs.mkdir(path.dirname(file), { recursive: true })
   signal?.throwIfAborted()
+  const bytes = Buffer.from(text)
+  const handle = await fs.open(file, 'wx+')
   try {
-    await fs.writeFile(file, text, { flag: 'wx' })
+    await writeNew(file, handle, bytes)
+    if (context?.fileOwner) await viewed(context, file, fileVersion(bytes))
   } finally {
     invalidateFileCache(file)
+    await handle.close()
   }
 }
 
 /** Write preserves an existing file's encoding, including an empty UTF-16 BOM. */
-export async function writeContents(file: string, text: string, signal?: AbortSignal): Promise<number> {
+export async function writeContents(file: string, text: string, context?: ToolCallContext): Promise<number> {
+  const signal = context?.signal
   let handle: FileHandle
   try {
     handle = await fs.open(file, 'r+')
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
-    await createFile(file, text, signal)
+    await createFile(file, text, context)
     return Buffer.byteLength(text)
   }
   try {
     const stat = await handle.stat()
     if (!stat.isFile()) throw new Error('Not a file: ' + file)
-    const head = await readVersion(handle, Math.min(stat.size, 3), signal)
-    if (!head) throw changed()
-    const bytes = encodeText(text, detectEncoding(head))
-    await commitFileChange(file, handle, stat, { bytes, offset: 0, size: bytes.length }, signal)
+    if (stat.size > MAX_READ_BYTES) throw new Error('File too large to verify. Use a targeted change instead.')
+    const raw = await readVersion(handle, stat.size, signal)
+    if (!raw) throw changed()
+    const problem = invalidText(raw, file)
+    if (problem) throw new Error(problem)
+    await requireViewed(context, file, raw)
+    const bytes = encodeText(text, detectEncoding(raw))
+    await commitFileChange(file, handle, stat, raw, { bytes, offset: 0, size: bytes.length }, signal)
+    if (context?.fileOwner) await viewed(context, file, fileVersion(bytes))
     return bytes.length
   } finally {
     await handle.close()
@@ -104,8 +128,9 @@ export async function writeContents(file: string, text: string, signal?: AbortSi
 }
 
 export async function editExistingFile(
-  file: string, stat: Stats, before: string, after: string, all: boolean, signal?: AbortSignal,
+  file: string, stat: Stats, before: string, after: string, all: boolean, context?: ToolCallContext,
 ): Promise<McpResult> {
+  const signal = context?.signal
   if (!stat.isFile()) return errorResult('Not a file: ' + file)
   signal?.throwIfAborted()
   const handle = await fs.open(file, 'r+')
@@ -115,11 +140,10 @@ export async function editExistingFile(
     if (!raw) throw changed()
     signal?.throwIfAborted()
     const encoding = detectEncoding(raw)
-    if (looksBinary(raw, encoding)) return errorResult('Cannot edit a binary file: ' + file)
+    const problem = invalidText(raw, file)
+    if (problem) return errorResult(problem)
     const utf8 = encoding === 'utf8' || encoding === 'utf8bom'
-    if (utf8 ? !isUtf8(raw) : raw.length % 2 !== 0) {
-      return errorResult('Invalid ' + encoding + ' content. Edit would change bytes outside the selected text.')
-    }
+    const advance = await wasViewed(context, file, raw)
     let change = utf8 ? literalEdit(raw, encoding === 'utf8bom' ? 3 : 0, before, after, all) : undefined
     if (!change) {
       const result = editText(decodeText(raw).text, before, after, all, utf8 ? 'utf8' : 'utf16le', MAX_READ_BYTES - raw.length)
@@ -128,7 +152,10 @@ export async function editExistingFile(
       if (bytes.length > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR)
       change = { bytes, offset: 0, size: bytes.length }
     }
-    await commitFileChange(file, handle, stat, change, signal)
+    await commitFileChange(file, handle, stat, raw, change, signal)
+    if (advance) await viewed(context, file, fileVersion(
+      raw.subarray(0, change.offset), change.bytes, raw.subarray(change.offset + change.bytes.length, change.size),
+    ))
     return textResult('The file ' + file + ' has been updated successfully.')
   } finally {
     await handle.close()

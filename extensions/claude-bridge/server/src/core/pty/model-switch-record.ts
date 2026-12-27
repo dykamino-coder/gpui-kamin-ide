@@ -1,3 +1,4 @@
+import { rollbackRestart } from './restart-rollback'
 // In-engine model switch recording across Claude, ChatGPT-Codex and Antigravity.
 //
 // Writes one canonical `system/engine_switch` record for every model change
@@ -19,7 +20,7 @@ import { formatSwitchNotice, type SwitchMarkerEntry } from '../conversation/swit
 import { UnifiedLog } from '../conversation/unified-log'
 import { scheduleConversationSync } from './conversation-sync'
 import { noteLiveModelSwitch } from './model-switch-note'
-import { deliverSwitchNative, type SwitchContext } from './model-switch-native'
+import { deliverSwitchNative, type ConversationSwitchStep, type SwitchContext } from './model-switch-native'
 
 export { forgetLiveModelSwitch, noteLiveModelSwitch, peekModelSwitchNote } from './model-switch-note'
 
@@ -61,67 +62,67 @@ export async function appendMultiEngineSwitch(
   op: 'sync' | 'syncOpen',
 ): Promise<{ marker: SwitchMarkerEntry; delivered: boolean; undo: () => void }> {
   const conv = session.conversation!
-  const log = UnifiedLog.of(unifiedLogPath(conv))
-  const before = log.size()
-  const marker = log.appendSwitchMarker(
-    { engine, model: toModel, label: engineLabel(engine, toModel), fromEngine: engine, fromModel },
-    conv.id,
-  ) as SwitchMarkerEntry
-  const after = log.size()
+  const { driver, switched } = await switchContext(engine, fromModel, toModel)
   const manifest = loadManifest(conv.dir)
   const seg = manifest ? activeSegment(manifest) : null
   const prevSyncedTo = seg?.syncedTo
   const prevOwnRanges = seg?.ownRanges ? seg.ownRanges.map((r) => ({ ...r })) : undefined
   const prevPump = seg?.pump ? { ...seg.pump } : undefined
-  const { driver, switched } = await switchContext(engine, fromModel, toModel)
-  const step = seg ? driver.modelSwitch?.conversation?.(seg, op, marker) : undefined
-  const delivered = seg?.nativeId
-    ? await deliverSwitchNative(
-        switched.continuation,
-        {
-          engine,
-          nativeId: seg.nativeId,
-          previousNativeIds: seg.previousNativeIds,
-          settingsDir: seg.settingsDir,
-          model: toModel,
-        },
-        { entry: marker, offset: before, end: after },
-        { conversationId: conv.id, conversationDir: conv.dir, log: log.file },
-        op,
-      )
-    : false
-  if (delivered && seg && manifest) {
-    // The active native session now holds this switch marker: record it in
-    // ownRanges and advance syncedTo so returning to this engine later never
-    // re-injects the same notice.
-    seg.ownRanges = addOwnRange(seg.ownRanges, before, after)
-    if (seg.syncedTo === undefined || seg.syncedTo >= before) seg.syncedTo = after
-    step?.delivered?.(seg)
-    saveManifest(manifest)
-  }
-  scheduleConversationSync(conv)
-  return {
-    marker,
-    delivered,
-    undo: () => {
-      try {
-        log.rollback(before)
-        forgetDigest(log.file)
-      } catch {
-        /* best effort */
-      }
-      if (delivered && seg && manifest) {
-        try {
-          seg.ownRanges = prevOwnRanges
-          seg.syncedTo = prevSyncedTo
-          if (prevPump) seg.pump = prevPump
-          saveManifest(manifest)
-        } catch {
-          /* best effort */
-        }
-        step?.undo?.()
-      }
+  let step: ConversationSwitchStep | undefined
+  const log = UnifiedLog.of(unifiedLogPath(conv))
+  const before = log.size()
+  const marker = log.appendSwitchMarker(
+    { engine, model: toModel, label: engineLabel(engine, toModel), fromEngine: engine, fromModel },
+    conv.id,
+    (entry) => {
+      if (seg) step = driver.modelSwitch?.conversation?.(seg, op, entry as SwitchMarkerEntry)
     },
+  ) as SwitchMarkerEntry
+  let delivered = false
+  const undo = () =>
+    rollbackRestart({
+      log: () => log.rollback(before),
+      digest: () => forgetDigest(log.file),
+      manifest: () => {
+        if (!delivered || !seg || !manifest) return
+        seg.ownRanges = prevOwnRanges
+        seg.syncedTo = prevSyncedTo
+        if (prevPump) seg.pump = prevPump
+        saveManifest(manifest)
+      },
+      native: () => step?.undo?.(),
+    })
+  try {
+    const after = log.size()
+    delivered = seg?.nativeId
+      ? await deliverSwitchNative(
+          switched.continuation,
+          {
+            engine,
+            nativeId: seg.nativeId,
+            previousNativeIds: seg.previousNativeIds,
+            settingsDir: seg.settingsDir,
+            model: toModel,
+          },
+          { entry: marker, offset: before, end: after },
+          { conversationId: conv.id, conversationDir: conv.dir, log: log.file },
+          op,
+        )
+      : false
+    if (delivered && seg && manifest) {
+      // The active native session now holds this switch marker: record it in
+      // ownRanges and advance syncedTo so returning to this engine later never
+      // re-injects the same notice.
+      seg.ownRanges = addOwnRange(seg.ownRanges, before, after)
+      if (seg.syncedTo === undefined || seg.syncedTo >= before) seg.syncedTo = after
+      step?.delivered?.(seg)
+      saveManifest(manifest)
+    }
+    scheduleConversationSync(conv)
+    return { marker, delivered, undo }
+  } catch (error) {
+    undo()
+    throw error
   }
 }
 

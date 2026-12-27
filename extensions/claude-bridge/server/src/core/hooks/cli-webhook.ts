@@ -55,9 +55,14 @@ function ownAnswer(c: Context, relay: string | undefined, output?: object): Resp
 }
 
 /** SessionStart names the conversation the CLI runs. */
-function noteSessionStart(c: Context, session: PtySession, payload: HookInputPayload, relay: string | undefined): void {
+async function noteSessionStart(
+  c: Context,
+  session: PtySession,
+  payload: HookInputPayload,
+  relay: string | undefined,
+): Promise<void> {
   // Independent of the session's status, and of whether a client is attached.
-  followReportedChat(session, payload.source, payload.session_id)
+  await followReportedChat(session, payload.source, payload.session_id)
   // The same report completes the /resume, /clear or /compact that caused it.
   // Arrival time cannot distinguish a buffered hook of an earlier command
   // from a second request for the same native conversation.
@@ -124,7 +129,7 @@ async function answerClaudeHook(
   // without running user hooks or clobbering prompt state. Engine switches
   // are NOT continuity stops and still run SessionEnd for the leaving engine.
   if (event === 'SessionEnd' && isProcessContinuityStop(session)) return ownAnswer(c, relay)
-  if (event === 'SessionStart') noteSessionStart(c, session, payload, relay)
+  if (event === 'SessionStart') await noteSessionStart(c, session, payload, relay)
 
   const registered = listSession(session.id).find((hook) => hook.id === hookId)
   const own = registered?.source.kind === 'bridge' ? registered : undefined

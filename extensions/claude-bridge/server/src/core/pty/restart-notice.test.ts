@@ -12,7 +12,7 @@ import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { readLogEntriesWithSwitches } from '../conversation/switched-log'
 import { TURN_INTERRUPTED, interruptedTurn } from './restart-notice'
 import { transcriptFrames } from './session-jsonl-wiring'
-import { publishSubmission, recordSubmissionRow, registerSubmission } from './submission-receipts'
+import { forgetQueueReceipt, publishSubmission, recordSubmissionRow, registerSubmission } from './submission-receipts'
 
 let dir: string
 let file: string
@@ -103,6 +103,9 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
         ...more,
       } as never)
     }
+    receipt('orphan', 'missing parent', 'read', { cutIn: true })
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toBeUndefined()
     receipt('m0', 'earlier', 'read')
     receipt('m1', 'run the build\n/tmp/a.png', 'read')
     receipt('m2', 'and then test', 'queued')
@@ -115,5 +118,30 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     receipt('m3', 'with coverage', 'read', { cutIn: true })
     interruptedTurn(live)?.()
     expect(retryOf(frames)).toEqual({ uuids: ['row-m1', 'row-m3'], text: 'run the build\n/tmp/a.png\n\nwith coverage' })
+    receipt('m2', 'and then test', 'read')
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toEqual({ uuids: ['row-m2'], text: 'and then test' })
+    receipt('m3', 'with coverage', 'read', { cutIn: true })
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toEqual({ uuids: ['row-m2'], text: 'and then test' })
+    publishSubmission(live, { id: 'unsettled', state: 'sending', text: 'maybe next' })
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toBeUndefined()
+    publishSubmission(live, { id: 'unsettled', state: 'uncertain' })
+    forgetQueueReceipt(live, 'unsettled')
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toBeUndefined()
+    receipt('confirmed', 'confirmed', 'read')
+    publishSubmission(live, { id: 'terminal', state: 'fallback', committed: true, text: 'newer terminal turn' })
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toBeUndefined()
+    receipt('history', 'unseen old receipt', 'read', { snapshot: true })
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toBeUndefined()
+    receipt('base', 'continue', 'read')
+    receipt('m4', 'one more thing', 'read', { cutIn: true })
+    forgetQueueReceipt(live, 'base')
+    interruptedTurn(live)?.()
+    expect.soft(retryOf(frames)).toBeUndefined()
   },
 )

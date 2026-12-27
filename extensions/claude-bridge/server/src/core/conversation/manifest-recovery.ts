@@ -4,7 +4,7 @@
 // the chat would open as a chat of the engine that wrote the log's first line,
 // on the shared log itself, and no engine would get the conversation.
 import { randomUUID } from 'node:crypto'
-import fs from 'node:fs'
+import { present } from '../utils/file-state'
 import path from 'node:path'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { engineOrLegacy } from '../engine/engines'
@@ -30,7 +30,7 @@ export async function recoverManifest(
   signal?: AbortSignal,
 ): Promise<ConversationManifest | null> {
   const log = unifiedLogPath(ref)
-  if (!isConversationDir(ref.dir, ref.id) || !fs.existsSync(log)) return null
+  if (!isConversationDir(ref.dir, ref.id) || !present(log)) return null
   return serialized(ref.id, async () => {
     // Another opening of the same chat came first.
     if (hasManifest(ref.dir)) return loadManifest(ref.dir)

@@ -137,7 +137,7 @@ export async function startLiveStream(launch: EngineLaunch, source: LiveStreamSo
           // Without it the side-quest heuristic hides every Haiku turn of the main thread.
           mainModel: config.model,
           compaction: source.compaction,
-          onToolUse: (id, rules) => noteToolContext(source.session(), id, rules),
+          onToolUse: (id, rules, agent) => noteToolContext(source.session(), id, rules, agent),
           ...new LiveAnswerFrames(sessionId, source.session, settings).handlers,
         }),
       (started) => started.stop(),

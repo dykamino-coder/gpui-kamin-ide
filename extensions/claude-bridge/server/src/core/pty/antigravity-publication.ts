@@ -1,3 +1,4 @@
+import { forgetToolRules } from '../hooks/antigravity-rules'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -88,6 +89,7 @@ export function applyGeneration(
       if (needsBackup) fs.renameSync(legacy, pointer)
       throw error
     }
+    forgetToolRules(settingsDir)
     published = true
     // Publication creates reload debt before hooks or reclamation can fail.
     if (session.state === 'running') {

@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { forgetDigest } from '../engine/transcript-digest'
-import { dropArchivedTranscript } from '../pty/transcript-archive'
 import { unifiedLogPath } from './conversation-ref'
 import { forgetManifest, manifestLayout } from './manifest'
 import { slugDirOf, transcriptIdOf, transcriptPathOf } from './native-paths'
@@ -36,14 +35,15 @@ export function conversationFiles(layout: Layout): Native[] {
 export function deleteConversationFiles(
   dir: string,
   owned: (settingsDir: string) => boolean,
-  files?: readonly Native[],
-  skippedDirs: ReadonlySet<string> = new Set(),
+  files: readonly Native[],
+  skippedDirs: ReadonlySet<string>,
+  drop: (id: string) => boolean,
 ): void {
   const manifest = manifestLayout(dir)
   if (!manifest) return
-  for (const { dir: folder, id } of files ?? conversationFiles(manifest)) {
+  for (const { dir: folder, id } of files) {
     if (!owned(folder) || (id === manifest.id && folder === path.resolve(dir))) continue
-    dropArchivedTranscript(id)
+    drop(id)
     const file = transcriptPathOf(folder, id)
     fs.rmSync(file, { force: true })
     forgetDigest(file)
@@ -61,7 +61,7 @@ export function deleteConversationFiles(
   fs.rmSync(skippedLinesPath(unifiedLogPath(manifest)), { force: true })
   UnifiedLog.invalidate(unifiedLogPath(manifest))
   forgetDigest(unifiedLogPath(manifest))
-  dropArchivedTranscript(manifest.id)
+  if (owned(dir)) drop(manifest.id)
   forgetManifest(dir)
 }
 

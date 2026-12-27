@@ -18,11 +18,15 @@ export function startSegmentPump(
   ref: ConversationRef,
   onCopied?: () => void,
   index?: number,
-  accepts?: (nativeId: string) => boolean,
+  accepts?: (nativeId: string) => boolean | undefined,
 ): SegmentPump | null {
   const manifest = loadManifest(ref.dir)
   if (!manifest) return null
   const segment = index === undefined ? activeSegment(manifest) : manifest.segments[index]!
+  // A fork or /clear shares a directory with other chats, including when
+  // we return to it in a later segment. File order cannot prove ownership.
+  // Only a live engine can identify a rotation away from the recorded ID.
+  const shared = manifest.segments.some((s) => s.otherChats && s.settingsDir === segment.settingsDir)
   let saveTimer: ReturnType<typeof setTimeout> | null = null
   const save = () => {
     if (saveTimer) return
@@ -41,7 +45,7 @@ export function startSegmentPump(
     log: UnifiedLog.of(unifiedLogPath(ref)),
     from: segment.pump,
     since: segment.pump.file ? 0 : Date.parse(segment.startedAt) - 5_000,
-    accepts,
+    accepts: (id) => accepts?.(id) ?? (!shared || id === segment.nativeId),
     onProgress: (at) => {
       segment.pump = at
       save()

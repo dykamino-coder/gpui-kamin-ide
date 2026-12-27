@@ -3,7 +3,7 @@ import { forgetCompaction } from '../../signals/compaction'
 import { tabs, activeTabId } from '../../signals/tabs'
 import { markOpen } from '../../signals/open-timeline'
 import { tabPromptReady, lastSendAt } from '../../signals/connection'
-import { tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
+import { notePendingPlugins, tabActivity, tabWaiting, setTabHibernation } from '../../signals/ui'
 import { clearStreamRetry } from '../../signals/stream-retry'
 import { noteCliLink } from '../../signals/cli-link'
 import { isClosedTab } from '../../signals/tab-connection-reconcile'
@@ -44,6 +44,7 @@ export function listenToActivity({ bridge, promptDebounceTimers }: ListenerPage,
     if (hasTabSnapshot() && !tabs.peek().some(tab => tab.id === tabId) && activeTabId.peek() !== tabId) return
     setTabHibernation(tabId, d.hibernation === 'asleep' || d.hibernation === 'waking' ? d.hibernation : null)
     noteCliLink(tabId, d.cliLink)
+    notePendingPlugins(tabId, d.pluginsPending)
 
     // Deterministic path — the CLI's own lifecycle hooks (UserPromptSubmit /
     // Stop / SessionStart / Notification). These beat the OSC-spinner + prompt-
