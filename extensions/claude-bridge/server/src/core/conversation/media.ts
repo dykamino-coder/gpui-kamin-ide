@@ -13,7 +13,8 @@ import type { LogItem } from './log-read'
 import { remoteMedia } from './remote-media'
 import { LEGACY_AGENT_ENGINE } from '../engine/engines'
 import { containsMedia, uploadBlocks } from './upload-blocks'
-import { uploadFile, attachmentLookup, claimUploads, type Uploads } from './submission-attachments'
+import { historyUploads } from './history-uploads'
+import { uploadFile, type Uploads } from './submission-attachments'
 
 type UploadCache = (file: Uploads[number]) => string[]
 
@@ -121,7 +122,7 @@ export async function nativeMedia(
       const stored = await cachedMedia(file)
       if (stored) return stored
     }
-    if (upload?.uploadId) throw new Error('Original upload is unavailable')
+    if (upload?.uploadId || upload?.snapshotOnly) throw new Error('Original upload is unavailable')
     const cache = files[0]
     const source =
       upload && url && readAttachment
@@ -171,7 +172,7 @@ export async function nativeMedia(
     }
     return resolved
   }
-  const submittedAttachments = attachmentLookup()
+  const submittedAttachments = historyUploads(log, conversationId)
   const result: LogItem[] = []
   for (const item of items) {
     const { entry } = item
@@ -182,15 +183,7 @@ export async function nativeMedia(
     }
     const engine = entry.engine ?? LEGACY_AGENT_ENGINE
     const uuid = entry.type === 'user' && entry.uuid
-    const signed = item.uploads
-    const manifest = uuid
-      ? (submittedAttachments(engine, entry.sessionId ?? '', uuid, conversationId) ??
-        (signed &&
-        [entry.sessionId, conversationId].includes(signed.owner) &&
-        claimUploads(engine, signed.cacheOwner ?? signed.owner, uuid, signed.attachments)
-          ? signed
-          : undefined))
-      : undefined
+    const manifest = submittedAttachments(engine, item)
     const uploads = manifest?.attachments ?? []
     // The journal is immutable. Only rebuild messages whose media needs conversion.
     if (!uploads.length && !containsMedia(content)) {
@@ -201,7 +194,8 @@ export async function nativeMedia(
       manifest && uuid
         ? (file) => {
             const id = manifest.id ?? uuid
-            if (file.uploadId) return [uploadFile(engine, manifest.cacheOwner ?? manifest.owner, id, file.uploadId)]
+            if (file.uploadId || file.snapshotOnly)
+              return [uploadFile(engine, manifest.cacheOwner ?? manifest.owner, id, file.uploadId ?? file.path)]
             // UUID-bound receipts from the transition release used the shared
             // conversation before the native journal id was known.
             const owners = new Set([conversationId ?? manifest.owner, manifest.owner])
