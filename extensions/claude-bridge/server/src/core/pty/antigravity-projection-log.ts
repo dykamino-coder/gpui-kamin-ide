@@ -16,6 +16,7 @@ import { StepLedger } from './antigravity-step-ledger'
 import { replaceFile } from '../utils/replace-file'
 
 export abstract class AntigravityProjectionLog {
+  protected damagedCursor = false
   protected cursor: Cursor = { input: 0, output: 0, parent: null }
   /** Projected steps on disk in `${output}.steps`, read in pages: step_index →
    *  digest of its line and the chat's last entry before it (its parent; null:
@@ -33,8 +34,13 @@ export abstract class AntigravityProjectionLog {
     fs.rmSync(`${steps}.next`, { force: true })
     this.ledger = StepLedger.fresh(steps)
     try {
-      const saved: unknown = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
-      this.cursor = checkedCursor(saved)
+      const saved = fs.readFileSync(`${output}.cursor`, 'utf8')
+      try {
+        this.cursor = checkedCursor(JSON.parse(saved))
+      } catch {
+        this.damagedCursor = true
+        return
+      }
       const prior = steps + '.prev'
       if (this.cursor.rewindUntil !== undefined && !this.sourceChanged()) {
         if (!present(prior)) throw new Error('Missing step ledger for pending rewind')
