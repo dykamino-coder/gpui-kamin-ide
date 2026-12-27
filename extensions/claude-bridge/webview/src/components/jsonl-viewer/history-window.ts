@@ -35,7 +35,9 @@ export function useHistoryWindow(
   rows: JsonlEntryData[],
   cap: number,
   atBottom: boolean,
+  leadingPage = false,
 ) {
+  const previousLeading = useRef(leadingPage)
   const scope = JSON.stringify([tab, view])
   const [limit, setLimit] = useState(MIN_ROWS)
   const needsWindow = cap > MIN_ROWS
@@ -155,6 +157,8 @@ export function useHistoryWindow(
   }, [scope])
 
   useLayoutEffect(() => {
+    const changed = previousLeading.current !== leadingPage
+    previousLeading.current = leadingPage
     if (atBottom) return
     const el = ref.current
     const host = el?.closest<HTMLElement>('.chat-panel')
@@ -185,8 +189,8 @@ export function useHistoryWindow(
     const row = place && drawnPlace(el, place)?.row
     if (!place || !row) return recoverTop()
     // While the row being read stays in the page the browser holds it, and keeps
-    // a wheel step going. At zero, or for a row drawn anew, it does not.
-    const held = anchorRow.current?.deref() === row && host.scrollTop > 1
+    // a wheel step going. At zero or when the leading status row comes or goes, restore it here.
+    const held = !changed && anchorRow.current?.deref() === row && host.scrollTop > 1
     if (!held) restoreAnchor(host, el, place)
     // Off-screen rows first use intrinsic heights. Re-anchor after Chromium
     // measures the newly visible rows, unless the reader has moved again.
@@ -205,7 +209,7 @@ export function useHistoryWindow(
       cancel()
       for (const name of input) host.removeEventListener(name, cancel)
     }
-  }, [end, scope, cap, limit, atBottom, total, successor])
+  }, [end, scope, cap, limit, atBottom, total, successor, leadingPage])
 
   return {
     end,
