@@ -74,7 +74,7 @@ export class HiddenCompactions {
   note(source: HandoffSource, end = Infinity): string {
     const places = this.places.filter((p) => p.index < end)
     if (!places.length) return ''
-    const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
+    const tool = engineDescriptor(source.target ?? source.engine).mcpTool.name
     const runs: Array<{ who: string; times: Array<string | null> }> = []
     for (const { who, at } of places) {
       if (runs.at(-1)?.who === who) runs.at(-1)!.times.push(at)
@@ -88,8 +88,8 @@ export class HiddenCompactions {
       `[Bridge system note: in the part that is not loaded the context was compacted ${places.length} time(s) and no summary ` +
       `is available to you: ${said.join(', ')}. You do not know what was decided there. ` +
       `Before you continue work begun in that part, restore a short summary of it for yourself: ` +
-      `${prefix}project_session_outline (session_id: "${source.conversationId}") lists these places as compact_segments ` +
-      `together with the requests of the user; read the messages around them with ${prefix}project_session_read.]`
+      `${tool('project_session_outline')} (session_id: "${source.conversationId}") lists these places as compact_segments ` +
+      `together with the requests of the user; read the messages around them with ${tool('project_session_read')}.]`
     )
   }
 }

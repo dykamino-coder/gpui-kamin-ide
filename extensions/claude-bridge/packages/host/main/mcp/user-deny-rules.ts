@@ -10,6 +10,7 @@
 // NotebookEdit and files named by shell commands) and `Edit(path)` every
 // change. Bash/PowerShell rules see every part of a compound command.
 
+import { bareToolName, engineToolNames } from './bridge-tool-name'
 import { readDenyRulesFromFile } from './user-deny-settings'
 export { clearUserDenyRuleCache } from './user-deny-settings'
 import os from 'node:os'
@@ -47,7 +48,6 @@ interface FileAccess {
   kind: FileAccessKind
 }
 
-const BRIDGE_PREFIX = 'mcp__bridge__'
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LspDiagnostics', 'LspHover', 'LspDefinition', 'LspReferences'])
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
 const SHELL_TOOLS: Readonly<Record<string, ShellDialect>> = { Bash: 'bash', PowerShell: 'powershell' }
@@ -56,11 +56,6 @@ const TOOL_FAMILIES: Readonly<Record<string, ReadonlySet<string>>> = { Read: REA
 /** Primary content fields cannot be matched with `Tool(param:value)` (Claude Code ignores such rules). */
 const PRIMARY_FIELDS = new Set(['command', 'file_path', 'path', 'notebook_path', 'url'])
 const PARAMETER_RULE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([\s\S]*)$/
-
-/** Strip the Bridge MCP namespace so `Read` and `mcp__bridge__Read` match identically. */
-function normalizeToolName(name: string): string {
-  return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name
-}
 
 /** `/path` anchor per Claude Code: user settings -> their folder, project settings -> cwd, other files -> their folder. */
 function anchorFor(file: string, cwd: string | undefined, homeDir: string): string {
@@ -71,9 +66,9 @@ function anchorFor(file: string, cwd: string | undefined, homeDir: string): stri
 
 function parseRule(raw: string, anchorDir: string): DenyRule | null {
   const open = raw.indexOf('(')
-  if (open === -1) return { raw, tool: normalizeToolName(raw), anchorDir }
+  if (open === -1) return { raw, tool: bareToolName(raw), anchorDir }
   if (!raw.endsWith(')')) return null
-  return { raw, tool: normalizeToolName(raw.slice(0, open).trim()), specifier: raw.slice(open + 1, -1), anchorDir }
+  return { raw, tool: bareToolName(raw.slice(0, open).trim()), specifier: raw.slice(open + 1, -1), anchorDir }
 }
 
 function collectDenyRules(cwd: string | undefined, homeDir: string, options?: UserDenyOptions): DenyRule[] {
@@ -147,7 +142,7 @@ function toolNameMatches(ruleTool: string, tool: string): boolean {
   if (ruleTool === tool) return true
   if (!/[*?]/.test(ruleTool)) return false
   const re = globRegex(ruleTool)
-  return re.test(tool) || re.test(BRIDGE_PREFIX + tool)
+  return re.test(tool) || engineToolNames(tool).some((name) => re.test(name))
 }
 
 function stringInput(input: Record<string, unknown>, key: string): string | undefined {
@@ -254,7 +249,7 @@ export function findMatchingUserDenyRule(
   const homeDir = options?.homeDir ?? os.homedir()
   const rules = collectDenyRules(cwd, homeDir, options)
   if (rules.length === 0) return null
-  const tool = normalizeToolName(toolName)
+  const tool = bareToolName(toolName)
   // Windows file names compare case-insensitively and lose trailing dots,
   // spaces and stream suffixes; the same rules hold for a Windows-style path.
   const ignoreCase =
