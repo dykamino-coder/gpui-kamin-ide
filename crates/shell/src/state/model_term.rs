@@ -7,6 +7,7 @@ pub struct TerminalState {
     pub terminals: Vec<crate::term::TermSession>,
     pub term_active: usize,
     pub term_menu_open: bool,
+    pub skip_paste_warning: bool,
     /// Persist-дефолтный шелл («звёздочка» в пикере, им открываются новые).
     pub term_default_shell: Option<String>,
     /// Open-in-terminal requested before the first profile snapshot arrived.

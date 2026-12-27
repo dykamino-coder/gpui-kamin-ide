@@ -1,0 +1,1 @@
+INC-2026-0331: Treat Entered, Pending and Submit as mouse input before hit testing an external file drag. Exited and Ended are cleanup events and preserve the current input modality.

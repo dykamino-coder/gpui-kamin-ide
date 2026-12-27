@@ -197,7 +197,7 @@ impl RootView {
             },
             ed: Default::default(),
             term: crate::state::model_term::TerminalState {
-                // Persist-дефолтный шелл («звёздочка» в пикере)
+                skip_paste_warning: crate::state::term_paste::skip_warning(),
                 term_default_shell: crate::layout_store::load_raw_key("defaultShellId")
                     .and_then(|v| v.as_str().map(str::to_string)),
                 ..Default::default()

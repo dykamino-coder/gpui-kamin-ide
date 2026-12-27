@@ -100,7 +100,9 @@ mod tests {
 
     #[test]
     fn кнопки_без_опций_ждут_решения() {
-        let (t, deferred) = toast_for(3, &params(json!(["info", "Approve?", ["Yes", "No"]])));
+        let (t, deferred) = toast_for(3, &params(json!(["warning", "Approve?", ["Yes", "No"]])));
+        let timer = crate::ui::toasts::ToastTimer::new(t.sticky, &t.severity, 15_000);
+        assert!(timer.persistent());
         assert!(t.sticky);
         assert!(deferred);
         assert_eq!(t.duration_ms, None);
