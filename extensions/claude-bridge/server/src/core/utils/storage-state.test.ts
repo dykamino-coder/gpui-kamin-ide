@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { acquireCodexHomeLock, CODEX_HOME_LOCK_FILE } from '../codex/codex-home-lock'
 import { prepareAntigravityHome, releaseAntigravityHomeForTests } from '../pty/antigravity-home'
-import { choiceFile, loadCodexChoice } from '../pty/codex-choice'
+import { choiceFile, loadCodexChoice, writeCodexChoice } from '../pty/codex-choice'
 import { compactionFiles, swapIn, putOriginalBack, recoverSwap } from '../stats/database/compaction-files'
 import { prepareSyncStorage } from '../sync/storage'
 import { readJsonStore } from './json-store'
@@ -104,4 +104,31 @@ it('does not copy a legacy tree over an unreadable target', () => {
   fault(target, 'statSync')
   expect(() => prepareSyncStorage(target, legacy)).toThrow('EIO')
   expect(fs.readFileSync(path.join(target, 'marker'), 'utf8')).toBe('new')
+})
+
+it.each([
+  '.gemini/config/hooks.json',
+  '.bridge/trusted-sessions.json',
+  '.gemini/antigravity-cli/settings.json',
+  'choice',
+  'store',
+])('keeps broken %s and lets a second launch succeed', (name) => {
+  const file = name === 'choice' ? choiceFile(root, 't1') : path.join(root, name)
+  seed(path.join(root, '.gemini/antigravity-cli/settings.json'))
+  seed(file, '{torn')
+  if (name === 'choice') {
+    expect(loadCodexChoice(root, 't1')).toBeNull()
+    writeCodexChoice(root, 't1', { model: 'chosen' })
+    expect(loadCodexChoice(root, 't1')?.model).toBe('chosen')
+  } else if (name === 'store') {
+    expect(readJsonStore(file)).toEqual({})
+    expect(readJsonStore(file)).toEqual({})
+  } else {
+    prepareAntigravityHome(root)
+    releaseAntigravityHomeForTests()
+    prepareAntigravityHome(root)
+  }
+  const kept = fs.readdirSync(path.dirname(file)).filter((x) => x.startsWith(path.basename(file) + '.unreadable-'))
+  expect(kept).toHaveLength(1)
+  expect(fs.readFileSync(path.join(path.dirname(file), kept[0]!), 'utf8')).toBe('{torn')
 })

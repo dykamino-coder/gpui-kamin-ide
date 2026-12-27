@@ -2,20 +2,16 @@ import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engine
 import { getSetting, primeSettingsCache, setSetting } from '../config/settings'
 import { ADMIN_ENGINES, engineDescriptor } from './engines'
 
-function preferences(strict = false): Partial<Record<DashboardEngineId, boolean>> {
+import { decodeSetting, isObject } from '../utils/json-store'
+
+function preferences() {
   const raw = getSetting('engineEnablement')
-  if (raw) {
-    try {
-      const value: unknown = JSON.parse(raw)
-      if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return Object.fromEntries(Object.entries(value).filter(([, enabled]) => typeof enabled === 'boolean'))
-      }
-    } catch {
-      /* Invalid stored preference uses the registry default. */
-    }
-    if (strict) throw new Error('Invalid engine settings')
-  }
-  return {}
+  const value = raw === null ? {} : decodeSetting(raw)
+  const values: Partial<Record<DashboardEngineId, boolean>> = isObject(value)
+    ? Object.fromEntries(Object.entries(value).filter(([, enabled]) => typeof enabled === 'boolean'))
+    : {}
+  const damaged = raw !== null && (!isObject(value) || Object.keys(values).length !== Object.keys(value).length)
+  return { values, damaged: damaged ? raw : undefined }
 }
 
 /** Before an administrator chooses: runnable engines, except one awaiting live verification. */
@@ -25,7 +21,7 @@ function enabledByDefault(engine: DashboardEngineId): boolean {
 }
 
 export function engineEnabled(engine: DashboardEngineId): boolean {
-  return preferences()[engine] ?? enabledByDefault(engine)
+  return preferences().values[engine] ?? enabledByDefault(engine)
 }
 
 export class LastEnabledEngineError extends Error {
@@ -50,12 +46,12 @@ let writes = Promise.resolve()
 export function setEngineEnabled(engine: DashboardEngineId, enabled: boolean): Promise<void> {
   const write = writes.then(async () => {
     await primeSettingsCache()
-    const values = preferences(true)
+    const { values, damaged } = preferences()
     values[engine] = enabled
     if (!ADMIN_ENGINES.some((e) => e.runnable && (values[e.id] ?? enabledByDefault(e.id)))) {
       throw new LastEnabledEngineError(engine)
     }
-    await setSetting('engineEnablement', JSON.stringify(values))
+    await setSetting('engineEnablement', JSON.stringify(values), damaged)
   })
   writes = write.catch(() => undefined)
   return write

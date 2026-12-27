@@ -19,3 +19,16 @@ it('retries SELECT after EIO before editing one engine preference', async () => 
   await setEngineEnabled('antigravity', true)
   expect(JSON.parse(db.run.mock.calls[0]![1][1])).toEqual({ claude: false, antigravity: true })
 })
+
+it('keeps the broken engine setting in DuckDB before replacing it with editable defaults', async () => {
+  vi.resetModules()
+  db.run.mockClear()
+  db.runAndReadAll.mockResolvedValue({ getRowObjects: () => [{ key: 'engineEnablement', value: '{broken' }] })
+  const { setEngineEnabled: toggle } = await import('../engine/engine-enablement')
+  await toggle('codex', false)
+  await toggle('claude', true)
+  expect(
+    db.run.mock.calls.filter(([, args]) => args.some((v: string) => v.startsWith('engineEnablement.unreadable-'))),
+  ).toHaveLength(1)
+  expect(JSON.parse(db.run.mock.calls.at(-1)![1][1])).toEqual({ codex: false, claude: true })
+})

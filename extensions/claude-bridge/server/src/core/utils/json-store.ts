@@ -6,23 +6,42 @@ import path from 'node:path'
 import { warnLog } from '../logging'
 import { replaceFile } from './replace-file'
 
-export function readJsonStore<T>(file: string): Record<string, T> {
-  const raw = readIfPresent(() => fs.readFileSync(file, 'utf8'))
-  if (raw === undefined) return {}
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Only parsing happens here. A failed read must never enter recovery. */
+export function decodeSetting(raw: string): unknown {
   try {
-    const value: unknown = JSON.parse(raw)
-    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, T>
-    throw new Error('not an object')
-  } catch (error) {
-    return setAside(file, error)
+    return JSON.parse(raw)
+  } catch {
+    return undefined
   }
 }
 
-function setAside(file: string, error: unknown): Record<string, never> {
+export function readSettingFile<T>(
+  file: string,
+  valid: (value: unknown) => value is T,
+  salvage?: (value: unknown) => T | undefined,
+): T | undefined {
+  const raw = readIfPresent(() => fs.readFileSync(file, 'utf8'))
+  if (raw === undefined) return
+  const value = decodeSetting(raw)
+  if (valid(value)) return value
   const kept = file + '.unreadable-' + randomUUID()
-  fs.renameSync(file, kept)
-  warnLog('Damaged store set aside', { file: path.basename(kept), error: String(error) })
-  return {}
+  const recovered = salvage?.(value)
+  if (recovered === undefined) fs.renameSync(file, kept)
+  else {
+    // A failed repair must leave a readable queue for the next attempt.
+    fs.copyFileSync(file, kept, fs.constants.COPYFILE_EXCL)
+    replaceFile(file, JSON.stringify(recovered))
+  }
+  warnLog('Damaged settings set aside', { file: path.basename(kept) })
+  return recovered
+}
+
+export function readJsonStore<T>(file: string): Record<string, T> {
+  return (readSettingFile(file, isObject) ?? {}) as Record<string, T>
 }
 
 /** Whole or not at all; a failure is logged and leaves the previous file. */

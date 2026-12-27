@@ -1,5 +1,5 @@
 // The model, effort and mode chosen in a ChatGPT chat, on disk per thread.
-import { readIfPresent } from '../utils/file-state'
+import { isObject, readSettingFile } from '../utils/json-store'
 import fs from 'node:fs'
 import path from 'node:path'
 import { replaceFile } from '../utils/replace-file'
@@ -28,10 +28,8 @@ export function choiceFile(settingsDir: string, threadId: string): string {
 }
 
 export function loadCodexChoice(settingsDir: string, threadId: string): CodexChoice | null {
-  const data = readIfPresent(() => fs.readFileSync(choiceFile(settingsDir, threadId), 'utf8'))
-  if (data === undefined) return null
-  const raw = JSON.parse(data) as Record<string, unknown>
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid Codex choice')
+  const raw = readSettingFile(choiceFile(settingsDir, threadId), isObject)
+  if (!raw) return null
   return {
     ...(isCollaborationMode(raw.collaborationMode) ? { collaborationMode: raw.collaborationMode } : {}),
     ...(typeof raw.model === 'string' && raw.model ? { model: raw.model } : {}),

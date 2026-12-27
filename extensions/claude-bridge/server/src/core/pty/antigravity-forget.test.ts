@@ -115,3 +115,17 @@ it.each(['enqueue', 'cache', 'dequeue'])('retains pending deletion after %s EIO'
   await flushAntigravityForgets()
   expectSharedCleaned()
 })
+
+it.each([false, true])('recovers a broken deletion queue, partial=%s', async (partial) => {
+  seed()
+  const queue = path.join(holder.dataDir, 'antigravity-forget-pending.json')
+  const before = partial ? JSON.stringify([null, { appDir, workspace, id: ID }, {}]) : '{broken'
+  write(queue, before)
+  if (partial) await flushAntigravityForgets()
+  else await forgetAntigravityTraces(appDir, workspace, ID)
+  expectSharedCleaned()
+  expect(fs.existsSync(queue)).toBe(false)
+  const kept = fs.readdirSync(holder.dataDir).filter((x) => x.startsWith(path.basename(queue) + '.unreadable-'))
+  expect(kept).toHaveLength(1)
+  expect(fs.readFileSync(path.join(holder.dataDir, kept[0]!), 'utf8')).toBe(before)
+})
