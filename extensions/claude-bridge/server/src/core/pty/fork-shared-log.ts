@@ -9,25 +9,65 @@ import { slugDirOf, transcriptPathOf } from '../conversation/native-paths'
 import { UnifiedLog } from '../conversation/unified-log'
 import type { PtySession } from '../types/pty'
 import { copyRowReceipts } from './attachment-storage'
-import { copyRanges, journalRows } from './journal-rewrite'
+import { copyRanges, journalRows, mapJournal } from './journal-rewrite'
 import { prepareMessageFile, verifiedMessageText } from './message-file'
 import { uploadDirectory, uploadRoots } from './session-uploads'
 
 interface CopiedRow {
   uuid?: string
+  bridgeForkUuid?: string
   forkedFrom?: { messageUuid?: string }
 }
 
-// The CLI may have assigned new UUIDs, or copied only a prefix for a rewind.
-// Use the original row's position in the shared log, never a count of turns.
-async function forkEnd(file: string, log: string): Promise<number> {
+// The inherited range in the new native journal can end before SessionStart.
+// A prompt or reply already written past it still belongs to the pump.
+async function forkPrefix(file: string, log: string, until: number) {
   const offsetOf = (await UnifiedLog.ready(log)).rowPositions()
-  let last: number | undefined
-  for await (const { row } of journalRows<CopiedRow>(file)) {
-    const uuid = row.forkedFrom?.messageUuid ?? row.uuid
-    if (typeof uuid === 'string') last = offsetOf(uuid) ?? last
+  const aliases = new Map<number, string>()
+  let previous: Map<string, number> | undefined
+  let pos = 0
+  let end = 0
+  for await (const { row, end: nativeEnd } of journalRows<CopiedRow>(file, until)) {
+    const origin = row.forkedFrom?.messageUuid ?? row.uuid
+    if (!origin) continue
+    let offset = offsetOf(origin)
+    if (offset === undefined && row.forkedFrom) {
+      // In a fork of a fork the CLI names the first copy, whose shared row
+      // still carries the original ID. Read its aliases once, only on a miss.
+      if (!previous) {
+        previous = new Map()
+        for await (const item of logRows(log)) {
+          const alias = (item.entry as CopiedRow).bridgeForkUuid
+          if (alias) previous.set(alias, item.offset)
+        }
+      }
+      offset = previous.get(origin)
+    }
+    if (offset === undefined) {
+      if (row.forkedFrom) continue
+      break
+    }
+    if (row.uuid && row.uuid !== origin) aliases.set(offset, row.uuid)
+    pos = nativeEnd
+    end = offset
   }
-  return last === undefined ? wholeLinesEnd(log, true) : nextLineStart(log, last)
+  return { pos, end: pos ? nextLineStart(log, end) : 0, aliases }
+}
+
+async function copyPrefix(log: string, target: string, end: number, aliases?: Map<number, string>) {
+  if (!aliases?.size) return copyRanges(log, target, [{ start: 0, end }])
+  // Keep canonical IDs for receipts, compaction and ancestry. One alias per
+  // copied row survives restart and replaces the previous generation's ID.
+  await mapJournal<CopiedRow>(
+    log,
+    target,
+    (row, at) => {
+      const alias = aliases.get(at)
+      return alias ? { ...row, bridgeForkUuid: alias } : row
+    },
+    end,
+  )
+  return (await fs.stat(target)).size
 }
 
 // A long composer message can live in the source's upload directory. Bring
@@ -72,16 +112,18 @@ export async function forkSharedLog(
   session.segmentPump?.flush()
   const { engine, settingsDir, model, effort } = activeSegment(manifest)
   const file = transcriptPathOf(settingsDir, nativeId)
-  const pos = wholeLinesEnd(file, true)
+  const until = wholeLinesEnd(file, true)
   const log = unifiedLogPath(source)
-  const end = partial ? await forkEnd(file, log) : wholeLinesEnd(log, true)
+  const prefix = partial ? await forkPrefix(file, log, until) : undefined
+  const pos = prefix?.pos ?? until
+  const end = prefix?.end ?? wholeLinesEnd(log, true)
   const id = randomUUID()
   const dir = path.join(path.dirname(source.dir), id)
   const ref = { id, dir }
   await fs.mkdir(dir)
   try {
     await fs.mkdir(slugDirOf(dir), { recursive: true })
-    const syncedTo = await copyRanges(log, unifiedLogPath(ref), [{ start: 0, end }])
+    const syncedTo = await copyPrefix(log, unifiedLogPath(ref), end, prefix?.aliases)
     await copyUploads(source.dir, ref)
     if (session.conversation !== source || session.state !== 'running')
       throw new Error('The source chat changed during the fork')
