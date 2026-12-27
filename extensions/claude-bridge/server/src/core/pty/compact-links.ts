@@ -43,20 +43,22 @@ export function createCompactLinkStore(file: string) {
         }
         if (size > MAX_FILE_BYTES) throw new Error('Compact map exceeds read budget')
         const value: unknown = JSON.parse(buffer.toString('utf8', 0, size))
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid compact map')
         // Records made while the first read was in flight take precedence.
         const recent = [...links]
         links.clear()
         for (const [oldId, newId] of Object.entries(value)) if (validId(oldId) && validId(newId)) insert(oldId, newId)
         for (const [oldId, newId] of recent) insert(oldId, newId)
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
           warnLog('Compact map read failed', { err: String(error) })
+          return
+        }
       } finally {
         await handle?.close().catch((error) => warnLog('Compact map close failed', { err: String(error) }))
-        loaded = true
         loading = undefined
       }
+      loaded = true
     })()
     return loading
   }
@@ -64,6 +66,7 @@ export function createCompactLinkStore(file: string) {
     if (writing) return writing
     writing = (async () => {
       await load()
+      if (!loaded) return
       while (dirty) {
         dirty = false
         const snapshot = JSON.stringify(Object.fromEntries(links))
@@ -82,7 +85,7 @@ export function createCompactLinkStore(file: string) {
       })
       .finally(() => {
         writing = undefined
-        if (dirty) return flush()
+        if (dirty && loaded) return flush()
       })
     return writing
   }

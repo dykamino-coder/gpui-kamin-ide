@@ -7,6 +7,7 @@
 // transcript and go with the next user message; when other turns are delivered
 // first, they are written before those turns, in their place.
 
+import { readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import type { PtySession } from '../types/pty'
@@ -23,17 +24,15 @@ export interface HeldNotice {
 export const heldNoticesPath = (transcript: string): string => `${transcript}.bridge-notices.json`
 
 export function readHeldNotices(transcript: string): HeldNotice[] {
-  try {
-    const saved = JSON.parse(fs.readFileSync(heldNoticesPath(transcript), 'utf8')) as unknown
-    if (!Array.isArray(saved)) return []
-    return (saved as Partial<HeldNotice>[]).flatMap(({ uuid, timestamp, content }) =>
-      typeof uuid === 'string' && typeof timestamp === 'string' && typeof content === 'string'
-        ? [{ uuid, timestamp, role: 'user', meta: true, content }]
-        : [],
-    )
-  } catch {
-    return [] // None held.
-  }
+  const bytes = readIfPresent(() => fs.readFileSync(heldNoticesPath(transcript), 'utf8'))
+  if (bytes === undefined) return []
+  const saved: unknown = JSON.parse(bytes)
+  if (!Array.isArray(saved)) throw new Error('Invalid held notices')
+  return saved.map(({ uuid, timestamp, content }: Partial<HeldNotice>) => {
+    if (typeof uuid !== 'string' || typeof timestamp !== 'string' || typeof content !== 'string')
+      throw new Error('Invalid held notice')
+    return { uuid, timestamp, role: 'user', meta: true, content }
+  })
 }
 
 export function writeHeldNotices(transcript: string, notices: readonly HeldNotice[]): void {

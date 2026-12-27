@@ -109,3 +109,13 @@ it('releases pending IO and temporary files on write failure, then accepts anoth
   await store.flush()
   expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ old: 'middle', middle: 'tip' })
 })
+
+it('retries a failed cold read before replacing the map', async () => {
+  const { store, file } = await fixture('{"old":"tip"}')
+  vi.spyOn(fs, 'open').mockRejectedValueOnce(Object.assign(new Error('EIO'), { code: 'EIO' }))
+  store.record('new', 'end')
+  await store.flush()
+  expect(await fs.readFile(file, 'utf8')).toBe('{"old":"tip"}')
+  await store.flush()
+  expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ old: 'tip', new: 'end' })
+})

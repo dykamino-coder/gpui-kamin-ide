@@ -738,3 +738,26 @@ it('gives an engine back the effort it had in this chat, not the level another e
   const codex = await core.switchSessionEngine(back.session.id, { engine: 'codex', model: null }, ws, 'tester', 'tid')
   expect(codex.session.effort).toBe('high')
 })
+
+it('restores the running chat after EIO recording its new model and accepts a retry', async () => {
+  const { source } = await start('claude', false)
+  const { session } = await core.switchSessionEngine(
+    source.id,
+    { engine: 'antigravity', model: null },
+    ws,
+    'tester',
+    'tid',
+  )
+  const switching = await import('./model-switch-record')
+  const failure = vi
+    .spyOn(switching, 'recordRestartModelSwitch')
+    .mockRejectedValueOnce(Object.assign(new Error('EIO'), { code: 'EIO' }))
+  const chosen = { model: 'claude-opus-5-5-low', effort: null }
+  const err = await core.restartWithSettings(session.id, chosen, ws, 'tester', 'tid').catch((error) => error)
+  failure.mockRestore()
+  expect(err.message).toMatch(/retry/i)
+  expect(err.restored).toBeTruthy()
+  expect(core.getSession(err.restored.id)).toBe(err.restored)
+  const next = await core.restartWithSettings(err.restored.id, chosen, ws, 'tester', 'tid')
+  expect(core.getSession(next.id)).toBe(next)
+})

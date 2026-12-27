@@ -3,6 +3,7 @@
 // beside it with the byte they follow (switch-record.ts). The first engine
 // switch writes them into the log, which moves every row behind them.
 
+import { present } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -19,7 +20,7 @@ const STAGE_CHUNK = 1024 * 1024
  *  moves the later rows: a mark that then points into a row goes before it. */
 function switchesIn(file: string, switchesSource: string): SingleEngineSwitchRecord[] {
   const switches = readSingleEngineSwitches(switchesSource)
-  if (!switches.length || !fs.existsSync(file)) return switches
+  if (!switches.length || !present(file)) return switches
   const fd = fs.openSync(file, 'r')
   try {
     const size = fs.fstatSync(fd).size
@@ -203,7 +204,7 @@ export function seedUnifiedLog(
   // (unreadable source, full disk) refuses the switch.
   const staged = `${file}.${process.pid}.seed`
   try {
-    if (switches.length > 0 && fs.existsSync(source)) {
+    if (switches.length > 0 && present(source)) {
       const inserted = writeSeedWithSwitches(staged, source, switches)
       fs.renameSync(staged, file)
       return inserted
@@ -212,7 +213,7 @@ export function seedUnifiedLog(
       // A bounded file copy (its CLI may still write it), not a read into memory: hundreds of MB.
       copyBoundedSync(source, staged)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || present(source)) throw error
       /* an empty chat has no transcript yet */
       fs.writeFileSync(staged, '', { mode: 0o600 })
     }

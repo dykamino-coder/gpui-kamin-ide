@@ -108,3 +108,22 @@ describe('Antigravity step ledger of a long history', () => {
     expect(rows()).toHaveLength(STEPS + 1)
   })
 })
+
+it('keeps the offset and pending records after EIO in ledger flush', async () => {
+  const { StepLedger } = await import('./antigravity-step-ledger')
+  const file = output + '.steps'
+  fs.writeFileSync(file, '0 a\n1 b\n')
+  const ledger = StepLedger.load(file)
+  ledger.set(2, { digest: 'c' })
+  const spy = vi.spyOn(fs, 'statSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('EIO'), { code: 'EIO' })
+  })
+  try {
+    expect(() => ledger.flush()).toThrow('EIO')
+    expect(fs.readFileSync(file, 'utf8')).toBe('0 a\n1 b\n')
+  } finally {
+    spy.mockRestore()
+  }
+  ledger.flush()
+  expect(fs.readFileSync(file, 'utf8')).toBe('0 a\n1 b\n2 c\n')
+})

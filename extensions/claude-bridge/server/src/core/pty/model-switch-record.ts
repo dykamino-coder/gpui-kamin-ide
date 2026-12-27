@@ -19,7 +19,7 @@ import { formatSwitchNotice, type SwitchMarkerEntry } from '../conversation/swit
 import { UnifiedLog } from '../conversation/unified-log'
 import { scheduleConversationSync } from './conversation-sync'
 import { noteLiveModelSwitch } from './model-switch-note'
-import { deliverSwitchNative, type SwitchContext } from './model-switch-native'
+import { deliverSwitchNative, type ConversationSwitchStep, type SwitchContext } from './model-switch-native'
 
 export { forgetLiveModelSwitch, noteLiveModelSwitch, peekModelSwitchNote } from './model-switch-note'
 
@@ -61,20 +61,23 @@ export async function appendMultiEngineSwitch(
   op: 'sync' | 'syncOpen',
 ): Promise<{ marker: SwitchMarkerEntry; delivered: boolean; undo: () => void }> {
   const conv = session.conversation!
-  const log = UnifiedLog.of(unifiedLogPath(conv))
-  const before = log.size()
-  const marker = log.appendSwitchMarker(
-    { engine, model: toModel, label: engineLabel(engine, toModel), fromEngine: engine, fromModel },
-    conv.id,
-  ) as SwitchMarkerEntry
-  const after = log.size()
+  const { driver, switched } = await switchContext(engine, fromModel, toModel)
   const manifest = loadManifest(conv.dir)
   const seg = manifest ? activeSegment(manifest) : null
   const prevSyncedTo = seg?.syncedTo
   const prevOwnRanges = seg?.ownRanges ? seg.ownRanges.map((r) => ({ ...r })) : undefined
   const prevPump = seg?.pump ? { ...seg.pump } : undefined
-  const { driver, switched } = await switchContext(engine, fromModel, toModel)
-  const step = seg ? driver.modelSwitch?.conversation?.(seg, op, marker) : undefined
+  let step: ConversationSwitchStep | undefined
+  const log = UnifiedLog.of(unifiedLogPath(conv))
+  const before = log.size()
+  const marker = log.appendSwitchMarker(
+    { engine, model: toModel, label: engineLabel(engine, toModel), fromEngine: engine, fromModel },
+    conv.id,
+    (entry) => {
+      if (seg) step = driver.modelSwitch?.conversation?.(seg, op, entry as SwitchMarkerEntry)
+    },
+  ) as SwitchMarkerEntry
+  const after = log.size()
   const delivered = seg?.nativeId
     ? await deliverSwitchNative(
         switched.continuation,

@@ -2,6 +2,7 @@
 // own file, so a single-engine chat keeps the marker in a sidecar next to it,
 // and a delivery into it is undone by truncating it back.
 
+import { present, readIfPresent, sizeIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { appendSingleEngineSwitch, formatSwitchNotice, singleEngineSwitchesPath } from '../conversation/switch-record'
@@ -19,21 +20,20 @@ interface FileSnapshot {
 }
 
 function snapshotFile(nativeFile: string | null): FileSnapshot | null {
-  if (!nativeFile || !fs.existsSync(nativeFile)) return null
-  const sidecars = [`${nativeFile}.bridge-sync.json`, heldNoticesPath(nativeFile)].map((file) => {
-    try {
-      return { file, raw: fs.readFileSync(file) }
-    } catch {
-      return { file, raw: null }
-    }
-  })
-  return { size: fileSize(nativeFile), sidecars }
+  if (!nativeFile) return null
+  const size = sizeIfPresent(nativeFile)
+  if (size === undefined) return null
+  const sidecars = [`${nativeFile}.bridge-sync.json`, heldNoticesPath(nativeFile)].map((file) => ({
+    file,
+    raw: readIfPresent(() => fs.readFileSync(file)) ?? null,
+  }))
+  return { size, sidecars }
 }
 
 function restoreFile(nativeFile: string | null, snap: FileSnapshot | null): void {
   if (!nativeFile || !snap) return
   try {
-    if (fs.existsSync(nativeFile)) fs.truncateSync(nativeFile, snap.size)
+    if (present(nativeFile)) fs.truncateSync(nativeFile, snap.size)
     for (const { file, raw } of snap.sidecars) {
       if (raw !== null) fs.writeFileSync(file, raw, { mode: 0o600 })
       else fs.rmSync(file, { force: true })
@@ -60,7 +60,7 @@ export const claudeModelSwitch: ModelSwitchRecording = {
 
   async inPlace(session, nativeId, switched) {
     const nativeFile = nativeTranscriptPath({ settingsDir: session.settingsDir, nativeId })
-    if (!nativeFile || !fs.existsSync(nativeFile)) return
+    if (!nativeFile || !present(nativeFile)) return
     const marker = makeSwitch(switched, nativeId, lastUuidIn(nativeFile))
     appendSingleEngineSwitch(nativeFile, wholeLinesEnd(nativeFile), marker)
     trySendToClient(session.ws, { type: 'jsonl:entries', ...conversationIdentityStamp(session), entries: [marker] })
@@ -69,12 +69,13 @@ export const claudeModelSwitch: ModelSwitchRecording = {
 
   async restart(session, nativeId, switched) {
     const nativeFile = nativeTranscriptPath({ settingsDir: session.settingsDir, nativeId })
-    if (!nativeFile || !fs.existsSync(nativeFile)) return () => {}
+    if (!nativeFile || !present(nativeFile)) return () => {}
     const afterByte = wholeLinesEnd(nativeFile)
     const marker = makeSwitch(switched, nativeId, lastUuidIn(nativeFile))
     const sidecarPath = singleEngineSwitchesPath(nativeFile)
     const sidecarBefore = fileSize(sidecarPath)
     const snap = snapshotFile(nativeFile)
+    if (!snap) throw new Error('Claude transcript disappeared before the model switch')
     appendSingleEngineSwitch(nativeFile, afterByte, marker)
     const delivered = await deliverSwitchNative(
       switched.continuation,
@@ -85,7 +86,7 @@ export const claudeModelSwitch: ModelSwitchRecording = {
     )
     return () => {
       try {
-        if (fs.existsSync(sidecarPath)) fs.truncateSync(sidecarPath, sidecarBefore)
+        if (present(sidecarPath)) fs.truncateSync(sidecarPath, sidecarBefore)
       } catch {
         /* best effort */
       }

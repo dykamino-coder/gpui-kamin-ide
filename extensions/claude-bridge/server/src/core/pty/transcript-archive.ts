@@ -19,6 +19,7 @@
 // stale archive replacing a newer live file would be exactly the data loss this
 // module exists to prevent.
 
+import { absent, present, readIfPresent } from '../utils/file-state'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
@@ -116,7 +117,7 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
   const target = path.join(dir, 'transcript.jsonl')
   try {
     const meta = readArchiveMeta(conversationId)
-    const existing = await fsp.stat(target).catch(() => null)
+    const existing = await fsp.stat(target).catch(absent)
     const fp = await fingerprintTranscript(jsonlPath)
     const verified = existing && meta?.sha256 && (await verifiedPrefix(target, meta, existing))
     if (existing && meta?.sha256 && !verified)
@@ -171,19 +172,17 @@ export function archivedVersions(conversationId: string): string[] {
 export function readArchiveMeta(conversationId: string): ArchiveMeta | null {
   const dir = entryDir(conversationId)
   if (dir === null) return null
-  try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')) as Partial<ArchiveMeta>
-    if (typeof raw.slug !== 'string' || raw.slug.length === 0) return null
-    return {
-      slug: raw.slug,
-      bytes: Number(raw.bytes) || 0,
-      archivedAt: String(raw.archivedAt ?? ''),
-      ...(typeof raw.head === 'string' ? { head: raw.head } : {}),
-      ...(typeof raw.mtimeMs === 'number' ? { mtimeMs: raw.mtimeMs } : {}),
-      ...(raw.sha256 === undefined ? {} : { sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '' }),
-    }
-  } catch {
-    return null
+  const text = readIfPresent(() => fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
+  if (text === undefined) return null
+  const raw = JSON.parse(text) as Partial<ArchiveMeta>
+  if (typeof raw.slug !== 'string' || !raw.slug) throw new Error('Invalid archive metadata')
+  return {
+    slug: raw.slug,
+    bytes: Number(raw.bytes) || 0,
+    archivedAt: String(raw.archivedAt ?? ''),
+    ...(typeof raw.head === 'string' ? { head: raw.head } : {}),
+    ...(typeof raw.mtimeMs === 'number' ? { mtimeMs: raw.mtimeMs } : {}),
+    ...(raw.sha256 === undefined ? {} : { sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '' }),
   }
 }
 
@@ -202,11 +201,11 @@ async function restoreGeneration(projectsDir: string, conversationId: string): P
   const source = archivedTranscriptPath(conversationId)
   const meta = readArchiveMeta(conversationId)
   if (source === null || meta === null) return null
-  if (!fs.existsSync(source)) return null
+  if (!present(source)) return null
   const targetDir = path.join(projectsDir, meta.slug)
   const target = path.join(targetDir, `${conversationId}.jsonl`)
   try {
-    if (fs.existsSync(target)) return null
+    if (present(target)) return null
     await fsp.mkdir(targetDir, { recursive: true })
     await restoreCopy(source, target, meta)
     debugLog('Transcript restored from the Bridge archive', { conversationId, slug: meta.slug })

@@ -2,7 +2,6 @@
 // neutral part lives in model-switch-record.ts; each engine's driver says, in
 // a ModelSwitchRecording, where its marker goes and how it is undone.
 
-import fs from 'node:fs'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { engineLabel } from '../conversation/engine-label'
 import { syncNative, type ConversationContinuation, type NativeSession } from '../conversation/continuation'
@@ -42,14 +41,7 @@ export interface ModelSwitchRecording {
   restart?(session: PtySession, nativeId: string, switched: SwitchContext): Promise<() => void>
 }
 
-export function fileSize(file: string | null): number {
-  if (!file) return 0
-  try {
-    return fs.statSync(file).size
-  } catch {
-    return 0
-  }
-}
+export { fileSize } from '../utils/file-state'
 
 export async function deliverSwitchNative(
   continuation: ConversationContinuation | undefined,
