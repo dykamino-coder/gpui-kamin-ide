@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
+import { noteLiveWrite, watchLiveWrites } from './subagent-writes'
 import { JournalFile } from './journal-file'
 import { warnLog } from '../logging'
 
@@ -82,6 +83,10 @@ export class CodexSubagentTranscripts {
     return path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents', `agent-${agentId}.jsonl`)
   }
 
+  watchLive() {
+    return watchLiveWrites(this.transcript(), this.over)
+  }
+
   /** Only an exit actually written to disk confirms completion. */
   has(agentId: string): boolean {
     const file = this.file(agentId)
@@ -151,6 +156,7 @@ export class CodexSubagentTranscripts {
   write(agentId: string, event: AgentEvent, agentType?: string | null): void {
     const file = this.file(agentId)
     if (!file) return
+    noteLiveWrite(this.transcript(), agentId)
     restoring.delete(file)
     let agent = this.agents.get(agentId)
     if (!agent) {
