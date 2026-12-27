@@ -97,3 +97,25 @@ fn extension_documents_retry_failed_publication_without_typing() {
     sender.send(&client, "A", "owner", open());
     server.join().unwrap();
 }
+
+#[test]
+fn extension_documents_handoff_does_not_forget_the_survivor_on_old_close() {
+    let (client, server) = fixture(|ws| {
+        for method in [
+            "kamin:doc:open",
+            "kamin:doc:close",
+            "kamin:doc:save",
+            "kamin:doc:close",
+        ] {
+            let id = read(ws, method);
+            answer(ws, id, true);
+        }
+        0
+    });
+    let sender = Outbox::default();
+    sender.send(&client, "A", "owner", open());
+    sender.send(&client, "A", "former", Work::Close);
+    sender.send(&client, "A", "owner", Work::Save(1));
+    sender.send(&client, "A", "owner", Work::Close);
+    server.join().unwrap();
+}

@@ -99,26 +99,15 @@ impl RootView {
         let mut prior = std::mem::take(&mut self.ed.owners.mirrors);
         let mut next = Mirrors::new();
         let tabs = self.published_tabs();
-        for (uri, old) in &prior {
-            if tabs
-                .get(uri.as_str())
-                .is_none_or(|tab| tab.document_owner != old.owner)
-            {
-                self.ed
-                    .owners
-                    .sender
-                    .send(client, uri, &old.owner, Work::Close);
-            }
-        }
         for (uri, tab) in tabs {
-            if let Some(old) = prior.remove(uri)
-                && old.owner == tab.document_owner
-                && old.version == tab.edit_revision
-                && old.dirty == tab.dirty
-            {
-                next.insert(uri.into(), old);
-                continue;
-            }
+            let retiring = match prior.remove(uri) {
+                Some(old) if old.owner != tab.document_owner => Some(old.owner),
+                Some(old) if old.version == tab.edit_revision && old.dirty == tab.dirty => {
+                    next.insert(uri.into(), old);
+                    continue;
+                }
+                _ => None,
+            };
             let stamp = Stamp {
                 owner: tab.document_owner.clone(),
                 version: tab.edit_revision,
@@ -134,7 +123,17 @@ impl RootView {
                     text: tab.input.read(cx).text().clone(),
                 },
             );
+            // Keep the URI open across an owner change in the extension host.
+            if let Some(owner) = retiring {
+                self.ed.owners.sender.send(client, uri, &owner, Work::Close);
+            }
             next.insert(uri.into(), stamp);
+        }
+        for (uri, old) in prior {
+            self.ed
+                .owners
+                .sender
+                .send(client, &uri, &old.owner, Work::Close);
         }
         self.ed.owners.mirrors = next;
     }
