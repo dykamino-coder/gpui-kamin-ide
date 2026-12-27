@@ -38,8 +38,8 @@ pub enum ShellEvent {
     InitialSessionList(Value),
     SessionListRetry(u64, Option<u64>),
     SessionMutationFailed(&'static str, String, u64),
-    /// Ответ kamin:workspace:get / событие workspace:changed: {path|null}.
-    Workspace(Option<String>),
+    /// First snapshot or change. Only a failed lookup or exhausted supervisor reports Err.
+    Workspace(Result<Option<String>, String>),
     /// События домена `tree` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Tree(TreeEvent),

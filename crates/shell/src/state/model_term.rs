@@ -11,6 +11,9 @@ pub struct TerminalState {
     pub term_default_shell: Option<String>,
     /// Open-in-terminal requested before the first profile snapshot arrived.
     pub pending_cwd: Option<String>,
+    /// A reported no-folder workspace is ready. Startup before any report is not.
+    pub workspace_ready: bool,
+    pub requested_profiles: Vec<crate::term::ShellProfile>,
     /// Coalesce shell requests until the event pump handles them.
     pub spawn_pending: bool,
     /// Клавиатура сейчас у терминала, и окно активно.
@@ -88,5 +91,11 @@ mod tests {
         scroll.set_offset(gpui::point(px(-30.), px(0.)));
         cx.update(|w, cx| w.draw(cx).clear(cx));
         assert_eq!(scroll.offset().x, px(-30.), "manual scrolling should stick");
+    }
+}
+
+impl TerminalState {
+    pub(crate) fn wants_shell(&self, shown: bool) -> bool {
+        shown && self.terminals.is_empty() && (self.workspace_ready || self.pending_cwd.is_some())
     }
 }
