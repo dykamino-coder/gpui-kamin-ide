@@ -279,12 +279,12 @@ export class SessionsBridge {
   /** Mark the ACTIVE session as showing-or-not (display-gap.ts). Only it can be in the gap:
    *  a stale flag left on an off-screen session would be a spinner nothing clears. */
   private publishDisplayGap(): void {
-    const tm = this.host.getTabManager()
-    const activeTab = tm.getActiveTabId()
-    if (!activeTab) return
-    const kid = this.pairs.sessions.get(activeTab)
-    if (!kid) return
-    this.displayGap.changed(kid, getDisplayedTab() === activeTab)
+    // Without a token no session gets a tab: the page shows the setup form for all of them.
+    const unset = !this.host.getConfigStore().get().token && kaminide.sessions.active
+    if (unset) return this.displayGap.changed(unset.id, true)
+    const activeTab = this.host.getTabManager().getActiveTabId()
+    const kid = activeTab && this.pairs.sessions.get(activeTab)
+    if (kid) this.displayGap.changed(kid, getDisplayedTab() === activeTab)
   }
 
   private readonly displayGap = new DisplayGap((kid, showing) => {
@@ -322,17 +322,13 @@ export class SessionsBridge {
   }
 
   private onActive(s: KaminSession | undefined, userOpened = false): void {
-    if (s) this.show(s, userOpened)
+    if (s && !this.adoption.deferSelection(() => this.show(s, userOpened))) this.show(s, userOpened)
   }
 
   private show(s: KaminSession, userOpened: boolean): void {
     const tm = this.host.getTabManager()
     if (userOpened) this.closedSessions.delete(s.id)
-    const created = this.adoption.creatingFor(s.id)
-    if (created) {
-      this.bind(s.id, created)
-      tm.switchTab(created)
-    } else if (!this.closedSessions.has(s.id)) {
+    if (!this.closedSessions.has(s.id)) {
       const existing = this.pairs.tabs.get(s.id)
       if (existing && tm.getTab(existing)) {
         if (userOpened) tm.attachDormant(existing, true)

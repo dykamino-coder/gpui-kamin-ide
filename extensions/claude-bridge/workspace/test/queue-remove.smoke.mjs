@@ -18,8 +18,9 @@ test('Remove dismisses one host queue item across pages and reconnect without in
       constructor(...args) {
         super(...args)
         this.addEventListener('message', event => {
-          const frame = JSON.parse(event.data)
-          if (frame.channel === 'session:submission') window.queueReceipts.push(frame.args[1])
+          const message = JSON.parse(event.data)
+          for (const frame of message.kind === 'pack' ? message.frames : [message])
+            if (frame.channel === 'session:submission') window.queueReceipts.push(frame.args[1])
         })
       }
     }

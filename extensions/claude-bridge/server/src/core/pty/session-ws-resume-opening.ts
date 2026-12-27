@@ -28,9 +28,17 @@ export async function createOpeningSession(
           ctx.startLost = null
           const gate = new Promise<void>((resolve) => (openGate = resolve))
           ctx.engineSwitch = gate
+          // Its history is on the screen: older pages do not wait for the engine.
+          const transcript = {
+            reader: () => opening?.reader(),
+            root: placement.settingsDir,
+            aliases: [requestedId, placement.conversationId].filter((id) => id !== undefined),
+          }
+          ctx.openingTranscript = transcript
           ctx.openingAgent.begin(placement, (frame) => ctx.engineSwitch === gate && sendToClient(ctx.ws, frame))
           void gate.then(() => {
             ctx.openingAgent.stop()
+            if (ctx.openingTranscript === transcript) ctx.openingTranscript = undefined
             if (ctx.engineSwitch === gate) ctx.engineSwitch = null
             if (ctx.cliPending === placement.sessionId) ctx.cliPending = null
           })

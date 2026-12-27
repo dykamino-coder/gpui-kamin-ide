@@ -138,6 +138,9 @@ impl Journal {
         let lock = acquire(&path);
         Self::connect(tx, path, lock)
     }
+    pub fn unavailable(&self) -> bool {
+        self.failed
+    }
     pub fn last_write(&self) -> Duration {
         Duration::from_nanos(self.elapsed.load(Ordering::Relaxed))
     }

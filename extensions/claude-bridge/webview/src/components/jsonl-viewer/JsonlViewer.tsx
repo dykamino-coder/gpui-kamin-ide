@@ -133,11 +133,14 @@ export function JsonlViewer(): JSX.Element {
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
   const load = historyLoad(bridge, currentTabId, setReplayingTab)
   const loadingUnderway = replayPct !== undefined || replayingTab === currentTabId
-  const empty = onScreen.length === 0 && !hasPending
+  // A chat can end with hundreds of rows that draw nothing (a mode, a queue
+  // operation). It is not empty while the older ones are still being read.
+  const unread = !missing && timeline.rows.length === 0 && older.above()
+  const empty = (onScreen.length === 0 || unread) && !hasPending
   // ONE loading rule: the cover shows only when there is NOTHING to paint. Rows
   // held here or in the disk mirror always win, and the network replay tops them
   // up silently: a painted conversation is never hidden behind a loader again.
-  const showCover = empty && !missing && (loadingUnderway || first.preparing)
+  const showCover = empty && !missing && (loadingUnderway || first.preparing || (unread && !load.reason))
   first.note(showCover, timeline.rows, viewport)
   const silentTopUpPct = held > 0 ? replayPct : undefined
   // A stuck cover is read from outside through the shell's wvjs probe.
@@ -166,6 +169,7 @@ export function JsonlViewer(): JSX.Element {
     rows.hidden.current = drawn.hidden || Number(timeline.earlier)
     rows.drawn.current = drawn.drawn
   } else {
+    rows.hidden.current = rows.drawn.current = 0 // not those of the chat before
     if (!missing && (showCover || (currentTabId && load.reason))) {
       list.push(<HistoryLoadState key={currentTabId ?? ''} tabId={currentTabId} pct={replayPct} calm={!!currentTabId && completedReplays.has(currentTabId)}
         reason={showCover ? undefined : load.reason} kind={load.kind} onAction={load.retry} />)

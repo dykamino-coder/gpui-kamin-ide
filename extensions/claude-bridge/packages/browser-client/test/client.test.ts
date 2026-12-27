@@ -109,7 +109,7 @@ test('connect, sync snapshot, typed sends and event facade use the existing fram
   client.onJsonlEntries((tab, list) => entries.push([tab, list.length]))
   const synced = client.sync()
   // The connection's first command names the page's workspace wire.
-  assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }], wire: WIRE.workspace })
+  assert.deepEqual(host.sockets[0].sent.at(-1), { kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1, waiting: [] }], wire: WIRE.workspace })
   host.sockets[0].push(event('workspace:snapshot-start', [{ id: 'tab-1' }], 'tab-1'))
   host.sockets[0].push(event('jsonl-entries', 'tab-1', [{ type: 'user' }, { type: 'assistant' }]))
   host.sockets[0].push(event('workspace:snapshot-end'))
@@ -525,7 +525,7 @@ test('preview state is pushed, replayed to late subscribers and survives reconne
   assert.equal(host.sockets[1].sent.filter((frame) => frame.kind === 'invoke').length, 0)
   assert.deepEqual(
     host.sockets[1].sent.filter((frame) => frame.kind === 'send'),
-    [{ kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1 }], wire: WIRE.workspace }],
+    [{ kind: 'send', channel: 'workspace:sync', args: [{ syncId: 1, waiting: [] }], wire: WIRE.workspace }],
   )
   host.sockets[1].push(event('workspace:preview-state', { ...state, build: 'b2' }))
   assert.deepEqual(seen, ['b1', 'b2'])

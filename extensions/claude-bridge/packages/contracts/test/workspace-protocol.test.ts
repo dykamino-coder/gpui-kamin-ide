@@ -14,6 +14,12 @@ it('declares and reads workspace:sync as the browser sends it', () => {
   expect(withFileView(undefined, 'view-1')).toEqual([{ fileViewId: 'view-1' }])
 })
 
+it('reads the messages a page waits for; a list of an older page is absent, not empty', () => {
+  expect(readWorkspaceSync([{ waiting: [] }])).toEqual({ waiting: [] })
+  expect(readWorkspaceSync([{ waiting: [['tab', 'm1', 'more'], ['tab'], 'm2', ['tab', ''], null] }])).toEqual({ waiting: [['tab', 'm1']] })
+  expect(readWorkspaceSync([{ waiting: 'm1' }])).toEqual({})
+})
+
 it('drops a sync field of the wrong kind', () => {
   expect(readWorkspaceSync([{ syncId: '3', fileViewId: 7 }])).toEqual({})
   expect(readWorkspaceSync([{ syncId: 0 }])).toEqual({})

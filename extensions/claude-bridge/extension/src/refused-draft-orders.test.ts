@@ -59,7 +59,7 @@ async function run(steps: Step[], choices: number[], drops: boolean): Promise<Ou
   const page = (): void => {
     const step = todo.shift()!
     if (step === 'send') toHost.push(() => {
-      refusable = reached = acceptSent({ accept: () => true, submissionDraft: () => undefined }, drafts, 'pty-submit-text', [tab, TEXT, 'm1'])
+      refusable = reached = acceptSent({ accept: () => true, submissionDraft: () => undefined }, drafts, 'pty-submit-text', [tab, TEXT, 'm1']) === true
     })
     input = step === 'send' ? '' : 'add' in step ? input + step.add : step.type
     client.save(tab, draft(input))

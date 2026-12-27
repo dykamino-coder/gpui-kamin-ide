@@ -22,6 +22,7 @@ export interface StartOptions {
   onHostReady?: () => void
   /** The extensions that start with the host are active, or failed. */
   onStarted?: () => void
+  requestRestart?: () => void
   /** Promise-returning UX hooks. Host implements them by routing
    *  through IPC into the renderer's overlay system. We require them
    *  rather than synthesising fallbacks so a missing wiring fails
@@ -61,6 +62,7 @@ export interface StartOptions {
 }
 
 export interface ExtHost extends Disposable {
+  shutdown(): Promise<void>
   snapshot(): RegistrySnapshot
   executeCommand(id: string, ...args: unknown[]): Promise<unknown>
   listExtensions(): ExtensionDescriptor[]
