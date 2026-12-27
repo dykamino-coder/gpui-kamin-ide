@@ -117,6 +117,10 @@ mod tests {
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Real socket timeout on smol::block_on outside GPUI"
+    )]
     #[test]
     fn menu_completion_follows_a_failed_rpc_response() {
         let _serial = super::super::view_resolution::serial_test();
