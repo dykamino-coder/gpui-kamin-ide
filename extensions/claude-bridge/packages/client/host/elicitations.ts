@@ -31,6 +31,8 @@ export interface ElicitationPort {
 }
 
 export interface PlanPort {
+  /** The engine can start implementation as soon as it receives approval. */
+  previousPermission?(): string | undefined
   /** The chat the plans are about. */
   conversation(): string | null | undefined
   /** Leaves Plan (for `mode`, when the person picked one) and tells the chat that
@@ -150,6 +152,10 @@ export class TabElicitations {
     if (question.kept) {
       this.late(requestId, action, content)
       return 'answered'
+    }
+    if (question.toolName === PLAN_TOOL && action === 'accept') {
+      const previous = this.port.plans?.previousPermission?.()
+      if (previous) content = { ...content, workspacePermission: previous }
     }
     this.answers.set(requestId, { frame: { type: 'elicitation:response', requestId, action, ...(content ? { content } : {}) }, sent: false })
     this.deliver(requestId)

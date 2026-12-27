@@ -10,7 +10,6 @@ import { PermissionGroupRow } from "./PermissionGroupRow";
 import { useBridge } from "../../hooks/useBridge";
 import { activeTabId, tabs } from "../../signals/tabs";
 import { engineInfo } from "../../signals/agent";
-import { canChooseCollaboration } from "@kamin/bridge-contracts/collaboration";
 import { PERMISSION_OPTIONS } from "@kamin/bridge-contracts/permission-policy";
 import {
   BRIDGE_TOOLS_DESCRIPTIONS,
@@ -48,8 +47,6 @@ export function PermissionsDropdown(): JSX.Element {
     toolsPolicy,
     pendingPolicy,
   );
-  const collaboration =
-    info.modes === "collaboration" ? tab?.codexCollaboration : undefined;
   const inline = submenuInline();
 
   const close = (): void => {
@@ -161,50 +158,6 @@ export function PermissionsDropdown(): JSX.Element {
                 if (tab) bridge.openPermissionConsole(tab.id);
               }}
             />
-          )}
-          {info.modes === "collaboration" && (
-            <>
-              <div class={styles.groupLabel}>Task mode</div>
-              {(["default", "plan"] as const)
-                .filter(
-                  (mode) =>
-                    mode === "default" ||
-                    collaboration?.available.includes(mode) ||
-                    (collaboration?.selected ?? "default") === mode,
-                )
-                .map((mode) => (
-                  <DropdownOption
-                    key={mode}
-                    icon={mode === "plan" ? "fa-clipboard-list" : "fa-comment"}
-                    name={mode === "plan" ? "Plan next turn" : "Work on task"}
-                    description={
-                      mode === "plan"
-                        ? "Plan the task on the next turn."
-                        : "Work on the task on the next turn."
-                    }
-                    selected={(collaboration?.selected ?? "default") === mode}
-                    disabled={
-                      !tab?.sessionId || tab.status !== "connected" ||
-                      !canChooseCollaboration(collaboration, mode)
-                    }
-                    onClick={() => {
-                      close();
-                      if (tab?.sessionId)
-                        bridge.changeCodexCollaboration(
-                          tab.id,
-                          tab.sessionId,
-                          mode,
-                        );
-                    }}
-                  />
-                ))}
-              {!collaboration?.available.length && (
-                <div class={styles.notice}>
-                  The engine has not offered other task modes. Permissions
-                  remain selectable above.
-                </div>
-              )}
-            </>
           )}
         </PermissionGroupRow>
 
