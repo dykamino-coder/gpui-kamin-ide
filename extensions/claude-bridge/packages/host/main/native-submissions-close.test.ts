@@ -24,7 +24,9 @@ it.each([true, false])('returns only withdrawn and local prompts to a new native
       { source: { text: id, attachments: [attachment] }, draft: undefined, accepted() {} })
   try {
     const ledger = open('old')
-    for (const id of ['first', 'unknown', 'last']) await submit(ledger, id)
+    for (const id of ['first', 'committed', 'unknown', 'last']) await submit(ledger, id)
+    ledger.observe({ kind: 'event', channel: 'session:submission',
+      args: ['old', { id: 'committed', state: 'read', committed: true }] })
     target.session = undefined
     await submit(ledger, 'local')
     target.session = 'session'
@@ -35,7 +37,7 @@ it.each([true, false])('returns only withdrawn and local prompts to a new native
       await ledger.flush()
       expect(restore).not.toHaveBeenCalled()
     }
-    transfer(['last', 'first'])
+    transfer(['last', 'committed', 'first'])
     await ledger.flush()
 
     const reopened = restart ? open('reopened') : ledger
@@ -45,7 +47,7 @@ it.each([true, false])('returns only withdrawn and local prompts to a new native
     expect(reopened.submissionDraft('reopened', 'unknown')).toEqual({ text: 'unknown', attachments: [attachment] })
     await reopened.flush()
     expect(restore).toHaveBeenCalledOnce()
-    expect(send).toHaveBeenCalledTimes(3)
+    expect(send).toHaveBeenCalledTimes(4)
   } finally {
     await flushStateWrites()
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6 })

@@ -98,14 +98,26 @@ export async function fixture(t: TestContext) {
     }
     const reattached = () => wait(f => f.channel === 'session:submission' && f.args[1].known &&
       f.args[1].known.includes('inventory-barrier'), 'inventory after reconnect')
-    return { page, peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
+    function legacy() {
+      resume.peer.send(JSON.stringify({ type: 'session:created', sessionId: 'session' }))
+      resume.peer.send(JSON.stringify({ type: 'session:conversation-id', conversationId: resume.conversationId }))
+    }
+    return { page, legacy, peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
   }
+  const ledger = () => JSON.parse(fs.readFileSync(path.join(storage, 'workspace-submissions.json'), 'utf8')).submissions
   return { root, start, sent, wire,
     end: () => waitFrame(wires, events, frame => frame.type === 'session:end', 'session end'),
+    async committed() {
+      const deadline = AbortSignal.timeout(5000)
+      while (!ledger().some((item: any) => item.receipt.committed)) {
+        deadline.throwIfAborted()
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+    },
     reconnect: (peer: WebSocket) => waitFrame(wires, events,
       frame => frame.type === 'session:resume' && wires.indexOf(frame) > wires.findIndex(w => w.peer === peer) &&
         frame.peer !== peer, 'reconnect'),
-    ledger: () => JSON.parse(fs.readFileSync(path.join(storage, 'workspace-submissions.json'), 'utf8')).submissions,
+    ledger,
     control: () => waitFrame(wires, events, f => f.action === 'steer', 'steer'),
     remove: () => state.save([{ ...record, id: 'other' }], 'other'),
     switchEngine: () => state.save([{ ...record, engine: 'codex' }], tab),

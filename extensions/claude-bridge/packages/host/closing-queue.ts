@@ -21,6 +21,7 @@ function settled(receipt: Held['receipt']) {
 export function parkClosed(journal: SubmissionJournal, tab: string) {
   for (const h of journal.submissions.of(tab)) {
     const attempt = h.delivery?.attempt
+    if (h.delivery && journal.writing.has(h.receipt)) h.delivery.returning = true
     // Explicit termination ends retries even if the socket has gone away.
     if (attempt?.sent || h.receipt.state !== 'queued' || h.delivery?.returning) {
       if (attempt) attempt.answered = true

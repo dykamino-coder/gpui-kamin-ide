@@ -94,11 +94,9 @@ export class HostDelivery {
   closed(tab: string): void {
     this.windows.delete(tab)
     this.waiting.delete(tab)
-    parkClosed(this.journal, tab)
     void this.rescue(tab, this.local(tab))
     this.owners.delete(tab)
   }
-
   private rescue(tab: string, rows: Local[]): Promise<void> | undefined {
     const owner = this.owners.get(tab)
     if (!rows.length || owner?.() === false) return
@@ -107,7 +105,7 @@ export class HostDelivery {
     const moved = rows.map(h => {
       const copy = this.journal.submissions.add(next, h.id, { ...h.receipt }, h.digest, h.bytes, undefined, h.source)
       copy.delivery = { ...this.capture(next)!, returning: true }
-      this.journal.submissions.remove(h)
+      this.journal.submissions.returned(h)
       return copy as Local
     })
     return this.restore(next, moved)
@@ -116,7 +114,10 @@ export class HostDelivery {
   observe(channel: string, args: any[]): void {
     const [tab, item] = args
     if (typeof tab !== 'string') return
-    if (channel === 'tab:closed') return this.closed(tab)
+    if (channel === 'tab:closed') {
+      parkClosed(this.journal, tab)
+      return this.closed(tab)
+    }
     if (channel === 'session:submission') {
       if (Array.isArray(item?.known)) {
         // A server snapshot must not mark messages still on this host as lost.
