@@ -19,7 +19,11 @@ pub(crate) struct Metrics {
 }
 
 impl RootView {
-    pub(crate) fn frame_metrics(&mut self, window: &mut Window) -> Metrics {
+    pub(crate) fn frame_metrics(
+        &mut self,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Metrics {
         let viewport_w = f32::from(window.viewport_size().width);
         let viewport_h = f32::from(window.viewport_size().height);
         self.main_viewport = (viewport_w, viewport_h);
@@ -43,68 +47,48 @@ impl RootView {
                 self.sidebar_activity = id;
             }
         }
-        // Контентные ширины из persist-снапшота (ratio-математика 1:1).
-        // .round(): дробные px из ratio дают субпиксельное «дёрганье» соседних
-        // грипов при драге.
-        let sidebar_w = (self.layout.sidebar_width_px as f32).round();
         // Ресайз ОКНА → viewport adapter (`layout-autosave.ts:176-206`).
         // Пол вьюпорта: свёрнутое окно рапортует крошечные размеры,
         // и обработка такого кадра схлопывает размеры из
         // ratio и ОТРАВЛЯЕТ базу фактора — на восстановлении колонки
         // взрываются. Ниже пола адаптер не работает вовсе
-        let settled = match self.viewport_settle {
-            // Ширина ещё меняется — перезапускаем отсчёт
-            Some((w, _)) if (w - viewport_w).abs() > 0.5 => {
-                self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
-                crate::web::diag_why::tick("frame-request/metrics");
-                window.request_animation_frame();
-                false
-            }
-            Some((_, at)) => {
-                let done = at.elapsed() >= m::RESIZE_SETTLE;
-                if !done {
-                    // Кадров после остановки ресайза может не быть вовсе —
-                    // сами просим следующий, иначе «устоявшийся» размер
-                    // никогда не наступит
+        let ready = self.restored_window(window, cx);
+        if !ready {
+            self.viewport_settle = None;
+        }
+        let settled = ready
+            && match self.viewport_settle {
+                // Ширина ещё меняется — перезапускаем отсчёт
+                Some((w, _)) if (w - viewport_w).abs() > 0.5 => {
+                    self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
                     crate::web::diag_why::tick("frame-request/metrics");
                     window.request_animation_frame();
+                    false
                 }
-                done
-            }
-            None => {
-                self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
-                crate::web::diag_why::tick("frame-request/metrics");
-                window.request_animation_frame();
-                false
-            }
-        };
+                Some((_, at)) => {
+                    let done = at.elapsed() >= m::RESIZE_SETTLE;
+                    if !done {
+                        // Кадров после остановки ресайза может не быть вовсе —
+                        // сами просим следующий, иначе «устоявшийся» размер
+                        // никогда не наступит
+                        crate::web::diag_why::tick("frame-request/metrics");
+                        window.request_animation_frame();
+                    }
+                    done
+                }
+                None => {
+                    self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
+                    crate::web::diag_why::tick("frame-request/metrics");
+                    window.request_animation_frame();
+                    false
+                }
+            };
         if settled
             && viewport_w >= m::VIEWPORT_MIN_FLOOR_W
             && viewport_h >= m::VIEWPORT_MIN_FLOOR_H
-            && (viewport_w - self.last_viewport_w).abs() > 0.5
+            && (viewport_w - self.panel_scale.current).abs() > 0.5
         {
-            // Сайдбар И правая колонка масштабируются фактором окна
-            // (`max(min, round(px · factor))`); клампа «0.6 вьюпорта» у
-            // оригинала нет ни у одной из них
-            if self.last_viewport_w > 1.0 {
-                let factor = viewport_w / self.last_viewport_w;
-                let sb = (self.layout.sidebar_width_px as f32 * factor)
-                    .round()
-                    .max(m::SIDEBAR_MIN_WIDTH);
-                self.layout.sidebar_width_px = f64::from(sb);
-                let rp = (self.layout.right_panel_width_px as f32 * factor)
-                    .round()
-                    .max(m::PANEL_MIN_SIZE);
-                self.layout.right_panel_width_px = f64::from(rp);
-                // Масштаб — ТОЛЬКО в памяти. Персист масштабированных ширин
-                // (бывшая «находка A») хратил их с полами/округлением и на
-                // каждом цикле бут→максимизация дожимал пропорции («лейаут
-                // сбросился/плющит» — жалобы юзера). Диск хранит канонические
-                // значения (end_drag), а бут теперь открывается в прежних
-                // габаритах окна (`window_place`) — рассинхрона нет.
-            }
-            self.last_viewport_w = viewport_w;
-            self.file_w_live = None;
+            self.settle_panel_widths(viewport_w);
         }
         let file_w = self
             .file_w_live
@@ -116,7 +100,7 @@ impl RootView {
                 )
             })
             .round();
-        let right_w = (self.layout.right_panel_width_px as f32).round();
+        let (sidebar_w, right_w) = self.panel_widths();
         let main_split =
             (self.layout.main_split as f32).clamp(m::MAIN_SPLIT_MIN, m::MAIN_SPLIT_MAX);
         let bottom_ratio = (self.layout.file_panel_bottom_height_ratio as f32)
@@ -148,3 +132,73 @@ impl RootView {
         }
     }
 }
+
+#[derive(Default)]
+pub(crate) struct PanelScale {
+    waiting: bool,
+    posted: bool,
+    dispatched: bool,
+    initial: f32,
+    current: f32,
+}
+
+impl RootView {
+    fn settle_panel_widths(&mut self, width: f32) {
+        if self.panel_scale.initial == 0.0 {
+            self.panel_scale.initial = width;
+        }
+        self.panel_scale.current = width;
+        self.remember_panel_origin();
+        self.file_w_live = None;
+    }
+
+    pub(super) fn remember_panel_origin(&mut self) {
+        // Old snapshots have no reference width. Every legacy session in
+        // this window starts from its first stable, non-minimized size.
+        if self.panel_scale.initial > 0.0
+            && !self
+                .layout
+                .panel_viewport_width_px
+                .is_some_and(|w| w.is_finite() && w > 1.0)
+        {
+            self.layout.panel_viewport_width_px = Some(f64::from(self.panel_scale.initial));
+        }
+    }
+
+    fn panel_factor(&self) -> f64 {
+        let from = self
+            .layout
+            .panel_viewport_width_px
+            .filter(|w| w.is_finite() && *w > 1.0)
+            .unwrap_or(f64::from(self.panel_scale.initial));
+        let current = f64::from(self.panel_scale.current);
+        if current > 0.0 && from > 0.0 {
+            current / from
+        } else {
+            1.
+        }
+    }
+    pub(crate) fn panel_widths(&self) -> (f32, f32) {
+        let factor = self.panel_factor();
+        let px = |saved: f64, min: f32| ((saved * factor).round() as f32).max(min);
+        (
+            px(self.layout.sidebar_width_px, m::SIDEBAR_MIN_WIDTH),
+            px(self.layout.right_panel_width_px, m::PANEL_MIN_SIZE),
+        )
+    }
+
+    pub(super) fn begin_panel_resize(&mut self, width: f32) {
+        if self.panel_scale.initial == 0.0 || width < m::VIEWPORT_MIN_FLOOR_W {
+            return;
+        }
+        self.panel_scale.current = width;
+        // Keep the other panel proportional even if it currently hits its floor.
+        let factor = self.panel_factor();
+        self.layout.sidebar_width_px *= factor;
+        self.layout.right_panel_width_px *= factor;
+        self.layout.panel_viewport_width_px = Some(f64::from(width));
+    }
+}
+mod placement;
+#[cfg(test)]
+mod tests;

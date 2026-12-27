@@ -224,9 +224,8 @@ pub struct RootView {
     /// кламп FILE_RATIO_MAX=0.6 НЕ душит драг (юзер: «не могу сильнее
     /// уменьшить чат»). None → derive из ratio (после ресайза окна).
     pub(crate) file_w_live: Option<f32>,
-    /// Ширина вьюпорта прошлого кадра — смена = пересчёт live-ширин из ratio
-    /// (viewport adapter оригинала).
-    pub(crate) last_viewport_w: f32,
+    /// Reference size for legacy layouts and the last settled window width.
+    pub(crate) panel_scale: super::metrics::PanelScale,
     /// Дебаунс адаптера (`RESIZE_SETTLE_MS`): свёртывание/восстановление
     /// сыплют очередью промежуточных размеров, реагировать надо на
     /// УСТОЯВШИЙСЯ — иначе накопительный фактор уезжает.

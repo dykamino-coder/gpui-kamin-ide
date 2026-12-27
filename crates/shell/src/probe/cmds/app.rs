@@ -14,7 +14,7 @@ pub(crate) fn handle_app(cmd: &str, req: &Value) -> Option<Value> {
             let path = path.to_string();
             // Тот же путь, что «New session» в папке из UI: host создаёт/
             // активирует сессию, workspace:changed прилетит штатно.
-            crate::host::rpc::fire("kamin:sessions:newSessionInFolder", vec![json!(path)]);
+            super::folders::enqueue(path);
             focus_main_window();
             Some(json!({"ok": true}))
         }
