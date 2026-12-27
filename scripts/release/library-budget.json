@@ -1,7 +1,7 @@
 {
  "workspace-host": {
   "packed": 490496,
-  "jsGzip": 484352,
+  "jsGzip": 485376,
   "modules": {
    "packages/client/composer/attachment-formats.ts": 1019,
    "packages/client/composer/draft.ts": 1716,
@@ -15,7 +15,7 @@
    "packages/client/host/connection-state.ts": 2108,
    "packages/client/host/deletion.ts": 1157,
    "packages/client/host/elicitation-relay.ts": 3973,
-   "packages/client/host/elicitations.ts": 4344,
+   "packages/client/host/elicitations.ts": 4583,
    "packages/client/host/frame-identity.ts": 616,
    "packages/client/host/handler-ctx.ts": 2823,
    "packages/client/host/info-frames.ts": 5456,
@@ -55,7 +55,7 @@
    "packages/client/host/tab-end.ts": 1856,
    "packages/client/host/tab-frame-host.ts": 3141,
    "packages/client/host/tab-hooks.ts": 3175,
-   "packages/client/host/tab-parts.ts": 4616,
+   "packages/client/host/tab-parts.ts": 4780,
    "packages/client/host/tab-session.ts": 6655,
    "packages/client/host/tab-start.ts": 4501,
    "packages/client/host/tab-tools.ts": 5272,
@@ -113,8 +113,8 @@
    "packages/client/session/stopped-turn.ts": 1295,
    "packages/client/session/streaming-delta.ts": 932,
    "packages/client/session/tab-engine.ts": 5601,
-   "packages/client/session/tab-permission-events.ts": 3000,
-   "packages/client/session/tab-permissions.ts": 7626,
+   "packages/client/session/tab-permission-events.ts": 3094,
+   "packages/client/session/tab-permissions.ts": 7681,
    "packages/client/session/task-notification.ts": 1857,
    "packages/client/session/todo-list.ts": 1249,
    "packages/client/session/tools-projection.ts": 3221,
