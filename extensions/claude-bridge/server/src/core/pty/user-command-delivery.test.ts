@@ -24,6 +24,9 @@ describe.each(['claude', 'codex', 'antigravity'] as const)('%s command delivery'
   it.each([
     ['audit-user.md', 'audit-user'],
     ['audit.v2.md', 'audit.v2'],
+    ['обзор.md', 'обзор'],
+    ['C++.md', 'C++'],
+    ['check[1].md', 'check[1]'],
     ['Review.MD', 'Review'],
     ['sub/Fix.v3.Md', 'sub/Fix.v3'],
   ])('runs the menu command for %s', (file, name) => {
