@@ -1,0 +1,136 @@
+//! Inject mutations at the copy/cleanup boundary without requiring a second drive.
+use super::cross_volume;
+use std::{fs, path::PathBuf};
+
+fn fixture(name: &str) -> (PathBuf, PathBuf) {
+    let root = crate::test_temp::dir(name);
+    let src = root.join("from");
+    fs::create_dir_all(&src).unwrap();
+    (src, root.join("to"))
+}
+
+#[test]
+fn cross_volume_retains_new_and_modified_entries() {
+    let (src, dst) = fixture("cut-change");
+    fs::write(src.join("changed"), "original").unwrap();
+    fs::write(src.join("same"), "same").unwrap();
+    let result = cross_volume(&src, &dst, || {
+        fs::write(src.join("changed"), "revision").unwrap();
+        fs::write(src.join("new"), "new").unwrap();
+    });
+    assert_eq!(fs::read(src.join("changed")).unwrap(), b"revision");
+    assert_eq!(fs::read(src.join("new")).unwrap(), b"new");
+    assert!(!src.join("same").exists());
+    assert_eq!(fs::read(dst.join("same")).unwrap(), b"same");
+    assert_eq!(fs::read(dst.join("changed")).unwrap(), b"original");
+    assert!(result.unwrap_err().to_string().contains("kept"));
+}
+
+#[test]
+fn cross_volume_retains_source_if_copy_disappears() {
+    let (src, dst) = fixture("cut-lost-copy");
+    fs::write(src.join("keep"), "keep").unwrap();
+    let result = cross_volume(&src, &dst, || fs::remove_file(dst.join("keep")).unwrap());
+    assert_eq!(fs::read(src.join("keep")).unwrap(), b"keep");
+    assert!(result.is_err());
+}
+
+#[test]
+fn cross_volume_preserves_links() {
+    let (src, dst) = fixture("cut-link");
+    let external = src.with_file_name("external");
+    fs::create_dir(&external).unwrap();
+    fs::write(external.join("outside"), "safe").unwrap();
+    let link = src.join("link");
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd.exe")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&external)
+            .status()
+            .unwrap()
+            .success()
+    );
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&external, &link).unwrap();
+    let target = fs::read_link(&link).unwrap();
+    cross_volume(&src, &dst, || {}).unwrap();
+    assert_eq!(fs::read_link(dst.join("link")).unwrap(), target);
+    assert_eq!(fs::read(external.join("outside")).unwrap(), b"safe");
+    assert!(!src.exists());
+}
+
+#[test]
+fn cross_volume_keeps_replaced_subtrees() {
+    let (src, dst) = fixture("cut-swapped");
+    let sub = src.join("sub");
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join("item"), "initial").unwrap();
+    let result = cross_volume(&src, &dst, || {
+        fs::rename(&sub, src.join("other")).unwrap();
+        fs::create_dir(&sub).unwrap();
+        fs::write(sub.join("item"), "changed").unwrap();
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(sub.join("item")).unwrap(), b"changed");
+    assert_eq!(fs::read(src.join("other/item")).unwrap(), b"initial");
+    assert_eq!(fs::read(dst.join("sub/item")).unwrap(), b"initial");
+}
+
+#[test]
+fn cross_volume_normal_move_removes_only_the_source() {
+    let (src, dst) = fixture("cut-folder");
+    fs::create_dir(src.join("sub")).unwrap();
+    fs::write(src.join("sub/original"), "abc").unwrap();
+    cross_volume(&src, &dst, || {}).unwrap();
+    assert_eq!(fs::read(dst.join("sub/original")).unwrap(), b"abc");
+    assert!(!src.exists());
+}
+
+#[test]
+fn cross_volume_new_child_blocks_empty_directory_removal() {
+    let (src, dst) = fixture("cut-added");
+    let result = cross_volume(&src, &dst, || fs::write(src.join("new"), "new").unwrap());
+    assert!(result.is_err());
+    assert_eq!(fs::read(src.join("new")).unwrap(), b"new");
+    assert!(dst.is_dir());
+}
+
+#[cfg(windows)]
+#[test]
+fn cut_review_readonly_entries() {
+    let (src, dst) = fixture("readonly-cut");
+    fs::create_dir(src.join("sub")).unwrap();
+    for name in ["root", "sub/child"] {
+        let path = src.join(name);
+        fs::write(&path, "data").unwrap();
+        let mut permissions = path.metadata().unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+    }
+    cross_volume(&src, &dst, || {}).unwrap();
+    assert!(!src.exists());
+    for name in ["root", "sub/child"] {
+        let path = dst.join(name);
+        assert_eq!(fs::read(&path).unwrap(), b"data");
+        assert!(path.metadata().unwrap().permissions().readonly());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn cut_review_copy_with_writer() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (src, dst) = fixture("shared-copy");
+    fs::create_dir(&dst).unwrap();
+    let log = src.join("active.log");
+    fs::write(&log, "line").unwrap();
+    let _writer = fs::File::options()
+        .write(true)
+        .share_mode(7)
+        .open(&log)
+        .unwrap();
+    let pasted = super::fs_paste(log.to_str().unwrap(), dst.to_str().unwrap(), false).unwrap();
+    assert_eq!(fs::read(&pasted).unwrap(), b"line");
+}
