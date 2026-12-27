@@ -2,6 +2,7 @@
 // CLI is stopped (nativeSerialized). A crash after append is recovered by
 // reading the bytes after the last committed offset, including their UUIDs.
 import fs from 'node:fs'
+import { readIfPresent } from '../utils/file-state'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import { writeFully } from '../utils/bounded-copy'
@@ -55,27 +56,29 @@ export function checkpointJournal(file: string, state: JournalCursor, appended: 
 export async function readJournalCursor(file: string): Promise<JournalCursor> {
   let stat = fs.statSync(file)
   let state: JournalCursor | undefined
-  try {
-    const saved = JSON.parse(fs.readFileSync(`${file}.bridge-sync.json`, 'utf8')) as JournalCursor
-    if (
-      saved.version === 1 &&
-      saved.dev === stat.dev &&
-      saved.ino === stat.ino &&
-      saved.pos <= stat.size &&
-      (saved.pos !== stat.size || saved.mtime === stat.mtimeMs) &&
-      Array.isArray(saved.uuids) &&
-      saved.uuids.every((id) => typeof id === 'string') &&
-      saved.facts &&
-      (saved.parent === null || typeof saved.parent === 'string') &&
-      Number.isFinite(saved.context) &&
-      saved.context >= 0 &&
-      Number.isSafeInteger(saved.pos) &&
-      saved.pos >= 0
-    )
-      state = saved
-  } catch {
-    /* no checkpoint yet, or a replaced transcript */
-  }
+  const raw = readIfPresent(() => fs.readFileSync(`${file}.bridge-sync.json`, 'utf8'))
+  if (raw !== undefined)
+    try {
+      const saved = JSON.parse(raw) as JournalCursor
+      if (
+        saved.version === 1 &&
+        saved.dev === stat.dev &&
+        saved.ino === stat.ino &&
+        saved.pos <= stat.size &&
+        (saved.pos !== stat.size || saved.mtime === stat.mtimeMs) &&
+        Array.isArray(saved.uuids) &&
+        saved.uuids.every((id) => typeof id === 'string') &&
+        saved.facts &&
+        (saved.parent === null || typeof saved.parent === 'string') &&
+        Number.isFinite(saved.context) &&
+        saved.context >= 0 &&
+        Number.isSafeInteger(saved.pos) &&
+        saved.pos >= 0
+      )
+        state = saved
+    } catch {
+      /* no checkpoint yet, or a replaced transcript */
+    }
   if (!state) {
     await repairJsonlTail(file)
     stat = fs.statSync(file)

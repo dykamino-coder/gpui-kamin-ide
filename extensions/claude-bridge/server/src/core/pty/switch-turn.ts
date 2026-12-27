@@ -1,5 +1,5 @@
 import type { ServerMessage } from '@kamin/bridge-contracts/mcp-protocol'
-import fs from 'node:fs'
+import { fileSize } from '../utils/file-state'
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { visitLinesBackwards } from '../conversation/log-read'
@@ -57,11 +57,7 @@ export function forgetSwitchTurn(id: string): void {
 }
 
 function size(file: string | null): number {
-  try {
-    return file ? fs.statSync(file).size : 0
-  } catch {
-    return 0
-  }
+  return file ? fileSize(file) : 0
 }
 
 function missingText(

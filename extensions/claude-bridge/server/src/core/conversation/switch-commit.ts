@@ -5,7 +5,7 @@ import path from 'node:path'
 import { copyDigest, forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from './native-paths'
 import { infoLog } from '../logging'
-import { loadManifest, replaceManifest, type ConversationManifest } from './manifest'
+import { loadManifest, replaceManifest, UnreadableManifestError, type ConversationManifest } from './manifest'
 import { UnifiedLog } from './unified-log'
 import { wholeLinesEnd } from './log-read'
 import { positionInLog, seedUnifiedLog, stageUnifiedLog } from './switched-log'
@@ -31,6 +31,7 @@ export async function stageSwitchLog(plan: SwitchPlan): Promise<void> {
 /** The joining engine runs: move the conversation to its segment. */
 export function commitSwitch(plan: SwitchPlan): ConversationManifest {
   let manifest = plan.existing ? loadManifest(plan.ref.dir) : null
+  if (plan.existing && !manifest) throw new UnreadableManifestError()
   if (!manifest) {
     // First switch: the chat becomes a conversation whose first segment is
     // the chat so far; the unified log starts as a copy of its transcript.

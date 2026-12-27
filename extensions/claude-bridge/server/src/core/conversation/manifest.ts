@@ -25,6 +25,7 @@
 // (`conversation.json`), on the same persistent volume as the sessions.
 // ============================================================================
 
+import { present, readIfPresent } from '../utils/file-state'
 import type { PumpPosition } from './pump-options'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -131,7 +132,7 @@ export class UnreadableManifestError extends Error {
 
 /** A manifest is there, whether or not it can be read. */
 export function hasManifest(dir: string): boolean {
-  return fs.existsSync(manifestPath(dir))
+  return present(manifestPath(dir))
 }
 
 /** Whether `dir` (a settings directory or its project folder) is that of a chat
@@ -142,8 +143,10 @@ export function isConversationDir(dir: string, id: string): boolean {
 }
 /** The manifest's structure, segments' engines not yet read. */
 function readManifestFile(dir: string): ConversationManifest | null {
+  const raw = readIfPresent(() => fs.readFileSync(manifestPath(dir), 'utf8'))
+  if (raw === undefined) return null
   try {
-    const m = JSON.parse(fs.readFileSync(manifestPath(dir), 'utf8')) as ConversationManifest
+    const m = JSON.parse(raw) as ConversationManifest
     if (m?.version !== 1 || typeof m.id !== 'string' || !Array.isArray(m.segments) || m.segments.length === 0)
       return null
     if (!(m.active >= 0 && m.active < m.segments.length)) return null

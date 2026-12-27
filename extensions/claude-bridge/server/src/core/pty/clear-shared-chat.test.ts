@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { promptProjection, recordAttachmentRow } from './attachment-rows'
 import { unifiedLogPath } from '../conversation/conversation-ref'
-import { deleteConversationFiles } from '../conversation/delete-conversation'
+import { deleteFromLayout } from '../conversation/delete-conversation.test-support'
 import { activeSegment, loadManifest, saveManifest, type ConversationSegment } from '../conversation/manifest'
 import { slugDirOf, transcriptPathOf } from '../conversation/native-paths'
 import type { PtySession } from '../types/pty'
@@ -152,14 +152,14 @@ it('takes back a transcript copied before the engine reported the clear', () => 
   expect(segment).toMatchObject({ nativeId: chat.native, previousNativeIds: [], pump: { file: chat.file } })
 })
 
-it('deletes the chat left and keeps the new one', () => {
+it('deletes the chat left and keeps the new one', async () => {
   const chat = sharedChat()
   const { session } = open(chat)
   const next = randomUUID()
   clear(session, next)
   const file = transcriptPathOf(chat.settingsDir, next)
   fs.writeFileSync(file, cleared())
-  deleteConversationFiles(chat.ref.dir, () => true)
+  await deleteFromLayout(chat.ref.dir, () => true)
   expect(fs.existsSync(chat.file)).toBe(false)
   expect(fs.existsSync(chat.log)).toBe(false)
   expect(fs.existsSync(file)).toBe(true)

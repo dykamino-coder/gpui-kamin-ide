@@ -4,6 +4,7 @@
 // whose parent the log does not hold) is re-parented onto the log's last entry: the client
 // walks one chain back from the newest entry; a segment on its own chain would vanish.
 
+import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
@@ -34,9 +35,9 @@ export class UnifiedLog {
   private readonly index: LogIndex
 
   constructor(readonly file: string) {
-    cutTornTail(file)
-    this.last = lastUuidIn(file)
-    this.segmentStart = this.size()
+    const { last, size } = cutTornTail(file)
+    this.last = last
+    this.segmentStart = size
     this.index = new LogIndex(file)
     collected.register(this, this.index)
   }
@@ -80,11 +81,7 @@ export class UnifiedLog {
 
   /** Byte length of a log, without building its writer. */
   static sizeOf(file: string): number {
-    try {
-      return fs.statSync(file).size
-    } catch {
-      return 0
-    }
+    return fileSize(file)
   }
 
   /** Byte length of the log: where the next entry starts. */
@@ -143,8 +140,9 @@ export class UnifiedLog {
   /** Undo an unpublished switch marker if persisting its manifest failed.
    * Keep this shared writer alive: a source pump may still hold it. */
   rollback(size: number): void {
+    const parent = lastUuidIn(this.file, size)
     fs.truncateSync(this.file, size)
-    this.last = lastUuidIn(this.file)
+    this.last = parent
     this.segmentStart = size
     this.index.cut(size)
   }
@@ -190,6 +188,7 @@ export class UnifiedLog {
       timestamp?: string
     },
     sessionId: string,
+    prepare?: (entry: JsonlEntry) => void,
   ): JsonlEntry {
     const marker = buildSwitchEntry({
       ...(to.fromEngine ? { from: { engine: to.fromEngine, model: to.fromModel ?? null } } : {}),
@@ -199,6 +198,7 @@ export class UnifiedLog {
       ...(to.uuid ? { uuid: to.uuid } : {}),
       ...(to.timestamp ? { timestamp: to.timestamp } : {}),
     })
+    prepare?.(marker)
     this.beginSegment()
     this.append([marker], true)
     return marker

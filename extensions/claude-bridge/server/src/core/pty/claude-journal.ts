@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { recordUuid } from '../conversation/record-uuid'
+import { present as filePresent } from '../utils/file-state'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -164,13 +165,14 @@ export const claudeContinuation: ConversationContinuation = {
   budget: CLAUDE_DELIVERY_BUDGET,
   async sync(target, items, context: ContinuationContext) {
     const file = nativeTranscriptPath(target)!
-    if (!fs.existsSync(file)) return { kind: 'fallback', reason: 'native_sync_failed', detail: 'transcript missing' }
+    if (!filePresent(file)) return { kind: 'fallback', reason: 'native_sync_failed', detail: 'transcript missing' }
     // The tail is made whole first, as for a resume: the records chain onto
     // the last real entry.
+    const notices = readHeldNotices(file)
     const state = await readJournalCursor(file)
     const turns = claudeTurns(await nativeMedia(items, context), context.earlier)
     const present = new Set(state.uuids)
-    const before = readHeldNotices(file).filter((t) => !present.has(t.uuid))
+    const before = notices.filter((t) => !present.has(t.uuid))
     for (const { uuid } of before) present.add(uuid)
     const fresh = turns.filter((t) => !present.has(t.uuid))
     if (fresh.length === 0) return { kind: 'delivered' }

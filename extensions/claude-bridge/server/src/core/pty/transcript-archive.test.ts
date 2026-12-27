@@ -217,7 +217,7 @@ describe('INC-2026-0054: беседа резюмируется, пока её н
     const archive = await freshArchive()
     expect(archive.archivedTranscriptPath('../../etc/passwd')).toBeNull()
     expect(await archive.restoreArchivedTranscript(projectsDir(), '../../etc/passwd')).toBeNull()
-    expect(archive.dropArchivedTranscript('../../etc/passwd')).toBe(false)
+    expect(archive.dropArchivedTranscript('../../etc/passwd', new Set())).toBe(false)
   })
 })
 
@@ -423,3 +423,97 @@ describe('AB-01 delete namespace isolation', () => {
     },
   )
 })
+
+it.each(['delete', 'resume'])(
+  'allows %s using the live transcript despite damaged archive metadata',
+  async (action) => {
+    const { jsonl, settingsDir } = seedConversation()
+    const helpers = await freshHelpers()
+    await helpers.findOrRecreateSettingsDir(CONV, TOKEN)
+    const archive = await import('./transcript-archive')
+    const tip = archive.archivedTranscriptPath(CONV)!
+    const old = fs.readFileSync(tip)
+    fs.writeFileSync(path.join(path.dirname(tip), 'meta.json'), '{broken')
+    if (action === 'delete') {
+      const { deleteSessionByConversationId } = await import('./session-core')
+      await deleteSessionByConversationId(CONV, 'test', TOKEN)
+      // The live transcript is owned, but damaged metadata cannot prove who owns the archive.
+      expect(fs.readFileSync(tip)).toEqual(old)
+      expect(fs.existsSync(jsonl)).toBe(false)
+    } else {
+      expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
+      const versions = archive.archivedVersions(CONV)
+      expect(versions).toHaveLength(1)
+      const { zstdDecompressSync } = await import('node:zlib')
+      expect(zstdDecompressSync(fs.readFileSync(versions[0]!))).toEqual(old)
+    }
+  },
+)
+
+it.each(['before', 'during', 'after verification'])('concurrent archive publication %s folder scan', async (phase) => {
+  const { jsonl } = seedConversation()
+  await freshHelpers()
+  const ar = await import('./transcript-archive')
+  const { deleteSessionByConversationId } = await import('./session-core')
+  const file = ar.archivedTranscriptPath(CONV)!
+  expect(file.startsWith(home + path.sep)).toBe(true)
+  const previous = path.join(home, 'staged')
+  fs.mkdirSync(previous)
+  const row = '{"type":"user","uuid":"other-generation"}\n'
+  fs.writeFileSync(path.join(previous, path.basename(file)), row)
+  fs.writeFileSync(
+    path.join(previous, 'meta.json'),
+    JSON.stringify({ slug: 'another-project', bytes: Buffer.byteLength(row), archivedAt: new Date().toISOString() }),
+  )
+  fs.mkdirSync(path.dirname(path.dirname(file)), { recursive: true })
+  const publish = () => fs.renameSync(previous, path.dirname(file))
+  if (phase === 'before') publish()
+  if (phase === 'after verification') {
+    const write = fs.writeFileSync
+    vi.spyOn(fs, 'writeFileSync').mockImplementation(
+      new Proxy(write, {
+        apply(target, self, args) {
+          const done = Reflect.apply(target, self, args)
+          if (String(args[0]).includes('.bridge-deleting-')) publish()
+          return done
+        },
+      }),
+    )
+  }
+  const removing = deleteSessionByConversationId(CONV, 'test', TOKEN)
+  if (phase === 'during') publish()
+  await removing.catch(() => {})
+  expect({ present: fs.existsSync(file), live: fs.existsSync(jsonl) }).toEqual({ present: true, live: true })
+})
+
+it.each(['published', 'publishing', 'different', 'publishing foreign'])(
+  'orphan removal with archive %s',
+  async (phase) => {
+    const { jsonl, settingsDir } = seedConversation()
+    fs.rmdirSync(settingsDir) // the dashboard has the journal path but the session folder has gone
+    await freshHelpers()
+    const ar = await import('./transcript-archive')
+    const { removeOrphanTranscript } = await import('./conversation-removal')
+    const tip = ar.archivedTranscriptPath(CONV)!
+    expect(tip.startsWith(home + path.sep)).toBe(true)
+    expect(os.homedir()).toBe(home)
+    let source = jsonl
+    if (phase === 'different' || phase === 'publishing foreign') {
+      source = path.join(projectsDir(), 'second-project', CONV + '.jsonl')
+      fs.mkdirSync(path.dirname(source))
+      fs.writeFileSync(source, '{"type":"user","uuid":"foreign"}\n')
+    }
+    const publishing = ar.archiveTranscript(source, CONV)
+    if (!phase.startsWith('publishing')) expect(await publishing).toBe(true)
+    const removing = removeOrphanTranscript(TOKEN, CONV, jsonl)
+    const [copied, removed] = await Promise.all([publishing, removing])
+    expect({ copied, removed, live: fs.existsSync(jsonl) }).toEqual({ copied: true, removed: true, live: false })
+    if (phase === 'different' || phase === 'publishing foreign') {
+      expect(fs.readFileSync(tip, 'utf8')).toContain('foreign')
+      return
+    }
+    const saved = fs.existsSync(tip)
+    const revived = await ar.restoreArchivedTranscript(projectsDir(), CONV)
+    expect({ saved, revived, live: fs.existsSync(jsonl) }).toEqual({ saved: false, revived: null, live: false })
+  },
+)
