@@ -17,7 +17,11 @@ impl RootView {
 
     pub(crate) fn frame_panels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Render only queues a request. Detection and PTY creation run elsewhere.
-        if self.terminal_shown() && self.term.terminals.is_empty() && !self.term.spawn_pending {
+        let shown = self.terminal_shown();
+        for (index, term) in self.term.terminals.iter().enumerate() {
+            term.show(shown && index == self.term.term_active);
+        }
+        if shown && self.term.terminals.is_empty() && !self.term.spawn_pending {
             let id = self.term.term_default_shell.as_deref().unwrap_or_default();
             if crate::term::profile_by_id(id).is_some() {
                 self.term.spawn_pending = self

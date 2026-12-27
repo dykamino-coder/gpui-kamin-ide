@@ -1,0 +1,173 @@
+//! A launch waits for a closing profile before probing or initializing CEF.
+//! The OS releases the exclusive handle at process exit, including on a crash.
+use std::{
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
+
+fn path() -> PathBuf {
+    crate::host_link::data_dirs().1.join("closing.lock")
+}
+
+fn prepare(path: &Path) -> io::Result<File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(path)
+}
+
+static GATE: OnceLock<Option<File>> = OnceLock::new();
+
+/// Open the handle at startup. The UI only takes the lock at final removal.
+pub(super) fn prepare_exit() {
+    GATE.get_or_init(|| match prepare(&path()) {
+        Ok(file) => Some(file),
+        Err(e) => {
+            eprintln!("[launch] cannot prepare relaunch guard: {e}");
+            None
+        }
+    });
+}
+
+pub(crate) fn closing() {
+    static LOCKED: OnceLock<()> = OnceLock::new();
+    // A probe may hold a short shared lock. Retry at window-closed and
+    // shutdown if it raced the first attempt, without blocking the UI.
+    if LOCKED.get().is_some() {
+        return;
+    }
+    let Some(Some(file)) = GATE.get() else { return };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = LOCKED.set(());
+            crate::web::startup_log("[exit] main window closing".into());
+        }
+        Err(e) => crate::web::startup_log(format!("[exit] relaunch guard unavailable: {e}")),
+    }
+}
+use std::time::{Duration, Instant};
+// Layout 1.5s + page worker 5s + browsers 2s + CEF log 0.5s +
+// page state 1s + host 8s + final log 0.5s = 18.5s. CefShutdown has
+// no bound (observed up to 4.4s), so allow 6.5s more including scheduling.
+const LIMIT: Duration = Duration::from_secs(25);
+const POLL: Duration = Duration::from_millis(25);
+
+fn retry(
+    deadline: Instant,
+    mut attempt: impl FnMut() -> Result<(), std::fs::TryLockError>,
+    busy: impl FnOnce(),
+) -> io::Result<bool> {
+    let mut notify = Some(busy);
+    loop {
+        match attempt() {
+            Ok(()) => return Ok(notify.is_none()),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                if let Some(notify) = notify.take() {
+                    notify();
+                }
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                std::thread::sleep(POLL.min(left));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+#[cfg(test)]
+fn wait(path: &Path, busy: impl FnOnce()) -> io::Result<bool> {
+    bounded(path, Instant::now() + LIMIT, busy)
+}
+
+fn bounded(path: &Path, deadline: Instant, busy: impl FnOnce()) -> io::Result<bool> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    retry(deadline, || file.try_lock_shared(), busy)
+}
+
+fn turn(path: &Path, deadline: Instant) -> io::Result<File> {
+    let guard = prepare(&path.with_file_name("starting.lock"))?;
+    retry(deadline, || guard.try_lock(), || {})?;
+    Ok(guard)
+}
+
+// The first contender must keep the launch lock beyond the port check.
+// Release it only when the server can accept the next folder or focus.
+static STARTING: std::sync::Mutex<Option<File>> = std::sync::Mutex::new(None);
+pub(crate) fn listening() {
+    STARTING.lock().unwrap().take();
+}
+
+pub(crate) fn forward(probe: impl FnOnce() -> bool) -> bool {
+    let deadline = Instant::now() + LIMIT;
+    crate::web::wait_for_predecessor();
+    let closing = path();
+    let start = (|| -> io::Result<_> {
+        bounded(&closing, deadline, || {})?;
+        let ticket = turn(&closing, deadline)?;
+        bounded(&closing, deadline, || {})?;
+        Ok(ticket)
+    })();
+    let ticket = match start {
+        Ok(guard) => guard,
+        Err(e) => {
+            crate::web::startup_log(format!(
+                "[launch] previous shutdown or launch wait ended ({e}), using normal profile check"
+            ));
+            return false;
+        }
+    };
+    let sent = probe();
+    match bounded(&closing, deadline, || {}) {
+        Ok(false) if sent => return true,
+        Err(e) => crate::web::startup_log(format!(
+            "[launch] closing profile after probe ({e}), using normal profile check"
+        )),
+        _ => {}
+    }
+    *STARTING.lock().unwrap() = Some(ticket);
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn host_grace_waits_only_for_the_closing_profile() {
+        let dir = crate::test_temp::dir("exit-lock");
+        let path = dir.join("closing.lock");
+        assert!(!wait(&path, || {}).unwrap());
+        let guard = prepare(&path).unwrap();
+        guard.try_lock().unwrap();
+        let next = path.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (blocked, waiting) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            tx.send(wait(&next, || blocked.send(()).unwrap()).unwrap())
+                .unwrap();
+        });
+        waiting
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(rx.try_recv().is_err());
+        drop(guard);
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap());
+        thread.join().unwrap();
+        assert!(!wait(&path, || {}).unwrap());
+    }
+}
+
+#[cfg(test)]
+mod launch_tests;
