@@ -57,18 +57,17 @@ impl RootView {
     pub(super) fn finish_editor_close(&mut self, closing: &[(gpui::EntityId, u64)]) {
         // Вкладки могли поменять порядок, сессию или содержимое после показа диалога.
         let ed = &mut self.ed;
-        let mut paths = Vec::new();
+        let mut removed = false;
         let suppress = &mut ed.reload_suppress;
         ed.editor_active = retain_tabs(&mut ed.editor_tabs, ed.editor_active, |tab| {
             if !closing.contains(&tab.revision()) {
                 return true;
             }
             suppress.remove(&tab.input.entity_id());
-            paths.push(tab.path.clone());
+            removed = true;
             false
         });
-        if !paths.is_empty() {
-            crate::editor_lsp::HostLsp::close(paths);
+        if removed {
             ed.tabs_reveal_active = true;
             ed.editor_tab_menu = None;
             self.ed.owners.changed = true;

@@ -123,6 +123,10 @@ export interface StorageHost {
 /** One mirrored open document (B5) — content is the live, possibly-dirty
  *  editor buffer, not the on-disk file. */
 export interface HostDocument {
+  editorVersion?: number
+  owner?: string
+  complete?: boolean | undefined
+  dirty?: boolean
   /** Absolute fsPath. */
   uri: string
   languageId: string
@@ -142,6 +146,7 @@ export interface HostDocChange {
 /** Open-document surface backing `vscode.workspace.textDocuments` (B5). Fed by
  *  the renderer's Monaco doc-sync; the host never reads disk for this. */
 export interface DocumentHost {
+  requestEditor?(method: string, payload: unknown): Promise<unknown>
   list(): readonly HostDocument[]
   get(uri: string): HostDocument | undefined
   /** Register a document in the mirror (e.g. `openTextDocument` of a file not

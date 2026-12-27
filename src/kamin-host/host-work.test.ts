@@ -25,7 +25,10 @@ function bridge() {
   const table = new Map(Object.entries(buildInvokeTable({} as ExtHost, x => x)))
   const invoke = async <T,>(method: string, ...args: unknown[]) => await handler(table, method)(...args) as T
   const methods = new Map(exthostMethods({ invoke, dispose: vi.fn() }, tmp()))
-  return { open: handler(methods, "kamin:doc:open"), close: handler(methods, "kamin:doc:close") }
+  return {
+    open: handler(methods, "kamin:doc:open"), close: handler(methods, "kamin:doc:close"),
+    save: handler(methods, "kamin:doc:save"),
+  }
 }
 
 it("releases the text of discarded tabs when the shell reports their removal", async () => {
@@ -122,4 +125,17 @@ it("keeps broadcasts and legacy replies but bounds opt-in session replies", () =
   expect(() => pin(id, true, "ack")).toThrow()
   expect(error).toHaveBeenCalledTimes(2)
   expect(JSON.stringify(save(id, {}))).not.toContain(id)
+})
+
+it("preserves owner and version through both sides of the save relay", async () => {
+  const { open, save, close } = bridge()
+  const doc = { uri: "/relay", languageId: "txt", content: "test", dirty: true, complete: true, version: 3 }
+  await open(doc, "tab")
+  try {
+    await save(doc.uri, "tab", 2)
+    await save(doc.uri, "other", 3)
+    expect(listDocs()).toEqual([{ ...doc, owner: "tab" }])
+    await save(doc.uri, "tab", 3)
+    expect(listDocs()).toEqual([{ ...doc, owner: "tab", dirty: false }])
+  } finally { await close(doc.uri, "tab") }
 })

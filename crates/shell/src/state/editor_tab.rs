@@ -6,6 +6,7 @@ use gpui_component::input::EditorState as CodeEditorState;
 /// Таб редактора: файл + его code_editor-буфер.
 pub struct EditorTab {
     pub path: String,
+    pub(crate) document_owner: String,
     pub(crate) ticket: u64,
     pub input: Entity<CodeEditorState>,
     /// Зеркало минимапы ЭТОГО таба (Zed: `minimap_editor` на редактор).
