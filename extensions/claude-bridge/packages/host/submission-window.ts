@@ -1,4 +1,5 @@
-import { deliveryKey, type Settled } from './submission-state.js'
+import { durable, Identities, observation, owner, proof, type Proof } from './submission-lifetime.js'
+import type { DurableSubmission, Settled } from './submission-state.js'
 import { unresolvedReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
 
 /** How much the host holds. Unfinished messages are what it must deliver;
@@ -20,7 +21,7 @@ export const DEFAULT_WINDOW_LIMITS: WindowLimits = {
   open: 1000, openBytes: 16 * 1024 * 1024, retained: 8000, retainedBytes: 16 * 1024 * 1024, identities: 4096, identitiesTotal: 20000,
 }
 
-export type Receipt = SubmissionUpdate & { text?: string }
+export type Receipt = SubmissionUpdate & { text?: string; sessionId?: string }
 /** The composer draft a message was sent from, as the draft store held it at
  *  acceptance: its revision and a digest of its text and attachments. */
 export interface DraftRef { revision: number; digest: string }
@@ -82,16 +83,15 @@ export class SubmissionWindow {
   // separate from the delivery budget: even a 'read' or uncertain receipt
   // can still be waiting for a row. A dismissed fallback can claim one too.
   private matching = new Map<string, Set<Held>>()
-  private dropped = new Map<string, Map<string, Settled>>()
-  /** Every dropped identity, oldest first, for the overall bound and saving. */
-  private droppedOrder = new Map<string, Settled>()
+  private history: Identities
+  private inactive = new Set<DurableSubmission>()
   private finishedOrder = new Set<Held>()
   private openCount = 0
   private openBytes = 0
   private retainedBytes = 0
 
   constructor(private limits: WindowLimits = DEFAULT_WINDOW_LIMITS,
-    private onEvictedUuid?: (tabId: string, uuid: string) => void) {}
+    private onEvictedUuid?: (tabId: string, uuid: string) => void) { this.history = new Identities(limits) }
 
   get(tabId: string, id: string): Held | undefined {
     return this.tabs.get(tabId)?.get(id)
@@ -110,15 +110,20 @@ export class SubmissionWindow {
     return this.get(tabId, id)?.digest ?? this.settled(tabId, id)?.[2]
   }
 
-  hasRoom(bytes: number): boolean {
-    return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes
+  hasRoom(bytes: number, reserved = 0): boolean {
+    return this.openCount + reserved < this.limits.open && this.openBytes + bytes <= this.limits.openBytes
   }
 
+  add(tabId: string, id: string, receipt: Receipt): Held & { digest?: undefined }
+  add(tabId: string, id: string, receipt: Receipt, digest: string, bytes?: number, draft?: DraftRef, source?: SentDraft, delivery?: Held['delivery']): Held
   add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0, draft?: DraftRef, source?: SentDraft, delivery?: Held['delivery']): Held {
     const storedBytes = bytes + (source ? Buffer.byteLength(source.text) : 0)
     const held: Held = { delivery, tabId, id, receipt, digest, bytes, storedBytes, ...(draft ? { draft } : {}), ...(source ? { source } : {}), open: false }
-    let tab = this.tabs.get(tabId)
-    if (!tab) this.tabs.set(tabId, tab = new Map())
+    const tab = this.tabs.get(tabId) ?? new Map<string, Held>()
+    const prior = tab.get(id)
+    if (prior && !observation(prior)) throw new Error('Submission is already owned')
+    if (prior) this.remove(prior)
+    this.tabs.set(tabId, tab)
     tab.set(id, held)
     this.retainedBytes += storedBytes
     this.finishedOrder.add(held)
@@ -149,7 +154,7 @@ export class SubmissionWindow {
       if (!pending) this.matching.set(held.tabId, pending = new Set())
       pending.add(held)
     } else this.stopMatching(held)
-    const open = !finished(receipt) || !!(held.digest && receipt.kept)
+    const open = held.delivery ? !proof(receipt) : !finished(receipt) || !!(held.digest && receipt.kept)
     if (open !== held.open) {
       held.open = open
       const sign = open ? 1 : -1
@@ -162,48 +167,68 @@ export class SubmissionWindow {
     this.evict()
   }
 
-  /** A refused first acceptance leaves nothing behind. */
-  remove(held: Held): void {
-    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return
-    this.detach(held)
+  /** Observations have no acceptance or durable identity of their own. */
+  remove(held: Held & { digest?: undefined }): void {
+    if (!held.digest && this.get(held.tabId, held.id) === held) this.unindex(held)
   }
 
-  /** The draft can move. The original delivery address never moves with it. */
-  returned(held: Held): void {
-    if (this.get(held.tabId, held.id) !== held) return
-    this.detach(held)
-    this.remember({ ...held, receipt: { ...held.receipt, state: 'cancelled' } })
+  get parked(): ReadonlySet<DurableSubmission> { return this.inactive }
+
+  /** The only transition that replaces a durable record with a bare identity. */
+  private finish(row: Held | DurableSubmission, evidence: Proof): void {
+    if ('open' in row) {
+      if (this.get(row.tabId, row.id) !== row) return
+      this.unindex(row)
+    } else this.inactive.delete(row)
+    if (row.digest) this.history.remember([owner(row), row.receipt.id, row.digest, evidence.outcome])
   }
 
-  forgetTab(tabId: string, durable = false): void {
-    for (const held of this.of(tabId)) { this.detach(held); if (durable) this.remember(held) }
-    if (durable) return
-    for (const id of this.dropped.get(tabId)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tabId, id))
-    this.dropped.delete(tabId)
+  retire(row: Held | DurableSubmission): boolean {
+    const evidence = proof(row.receipt)
+    if (!evidence) return false
+    this.finish(row, evidence)
+    return true
   }
 
-  settled(owner: string, id: string) { return this.dropped.get(owner)?.get(id) }
-  droppedIdentities() { return [...this.droppedOrder.values()] }
+  park(row: Held | DurableSubmission): void {
+    if (this.retire(row)) return
+    if ('open' in row) {
+      if (this.get(row.tabId, row.id) !== row) return
+      this.unindex(row)
+      if (!row.digest) return
+      row = durable(row)
+    }
+    row.tabId = owner(row)
+    this.inactive.add(row)
+  }
+
+  takeFor(owners: ReadonlyMap<string, string>, target: DurableSubmission[]) {
+    for (const item of this.inactive) if (owners.has(item.tabId)) {
+      target.push(item)
+      this.inactive.delete(item)
+    }
+  }
+
+  forgetTab(tabId: string, persistent = false): void {
+    for (const h of this.of(tabId)) {
+      if (persistent || h.delivery) this.park(h)
+      else this.unindex(h)
+    }
+    if (!persistent) this.history.forget(tabId)
+  }
+
+  settled(tab: string, id: string) { return this.history.get(tab, id) }
+  droppedIdentities() { return this.history.entries() }
   restoreDropped(identities: Iterable<Settled>): void {
-    for (const entry of identities) if (!this.get(entry[0], entry[1])) this.drop(entry)
+    for (const entry of identities) if (!this.get(entry[0], entry[1])) this.history.remember(entry)
   }
 
-  remember({ delivery, tabId, receipt, digest }: Pick<Held, 'delivery' | 'tabId' | 'receipt' | 'digest'>): void {
-    if (!digest) return
-    const key = delivery?.conversation ? deliveryKey(delivery) : tabId
-    this.drop([key, receipt.id, digest, receipt.committed ? 'committed' : receipt.state === 'cancelled' ? 'cancelled' : 'uncertain'])
+  clear(persistent = false): void {
+    for (const tab of this.tabs.keys()) this.forgetTab(tab, persistent)
+    if (!persistent) this.history.clear()
   }
 
-  clear(): void {
-    this.tabs.clear()
-    this.matching.clear()
-    this.dropped.clear()
-    this.droppedOrder.clear()
-    this.finishedOrder.clear()
-    this.openCount = this.openBytes = this.retainedBytes = 0
-  }
-
-  private detach(held: Held): void {
+  private unindex(held: Held): void {
     this.stopMatching(held)
     const tab = this.tabs.get(held.tabId)!
     tab.delete(held.id)
@@ -212,38 +237,11 @@ export class SubmissionWindow {
     else { this.retainedBytes -= held.storedBytes; this.finishedOrder.delete(held) }
   }
 
-  /** Oldest finished receipts leave memory first; their identity stays a
-   *  duplicate barrier, bounded per tab. Unfinished ones are never dropped. */
   private evict(): void {
     while (this.finishedOrder.size > this.limits.retained || this.retainedBytes > this.limits.retainedBytes) {
       const oldest = this.finishedOrder.values().next().value as Held
-      this.detach(oldest)
       if (oldest.receipt.uuid) this.onEvictedUuid?.(oldest.tabId, oldest.receipt.uuid)
-      this.remember(oldest)
+      this.park(oldest)
     }
-  }
-
-  private drop(entry: Settled): void {
-    const [tabId, id] = entry
-    let ids = this.dropped.get(tabId)
-    if (!ids) this.dropped.set(tabId, ids = new Map())
-    ids.delete(id)
-    ids.set(id, entry)
-    this.droppedOrder.delete(droppedKey(tabId, id))
-    this.droppedOrder.set(droppedKey(tabId, id), entry)
-    if (ids.size > this.limits.identities) this.undrop(tabId, ids.keys().next().value as string)
-    while (this.droppedOrder.size > this.limits.identitiesTotal) {
-      const [oldTab, oldId] = this.droppedOrder.values().next().value as Settled
-      this.undrop(oldTab, oldId)
-    }
-  }
-
-  private undrop(tabId: string, id: string): void {
-    const ids = this.dropped.get(tabId)
-    ids?.delete(id)
-    if (ids && !ids.size) this.dropped.delete(tabId)
-    this.droppedOrder.delete(droppedKey(tabId, id))
   }
 }
-
-const droppedKey = (tabId: string, id: string): string => JSON.stringify([tabId, id])

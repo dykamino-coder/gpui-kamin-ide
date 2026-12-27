@@ -12,6 +12,7 @@ export interface Delivery {
   cwd: string
   steer?: boolean
   returning?: boolean
+  returnTo?: string
   /** Absent until the write-ahead barrier for the first socket attempt. */
   attempt?: { session: string; window?: string; sent?: boolean; answered?: boolean }
 }
@@ -19,10 +20,11 @@ export interface Delivery {
 function deliverySnapshot(value: Delivery): Delivery {
   const { conversation, engine, cwd, steer, attempt } = value
   if (typeof conversation !== 'string' || conversation.length > 1024 || !text(engine, 128) || typeof cwd !== 'string' || cwd.length > 32768 ||
-      !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
+      (value.returnTo !== undefined && !text(value.returnTo, 128)) || !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
         (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
     throw new Error('Invalid submission delivery')
   return { conversation, engine, cwd, ...(steer ? { steer } : {}),
+    ...(value.returnTo ? { returnTo: value.returnTo } : {}),
     ...(value.returning ? { returning: true } : {}),
     ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),
       ...(attempt.sent ? { sent: true } : {}), ...(attempt.answered ? { answered: true } : {}) } } : {}) }

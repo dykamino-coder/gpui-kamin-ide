@@ -1,6 +1,7 @@
 import { canReturn, closingQueue, parkClosed } from './closing-queue.js'
+import { confirmReturns } from './submission-lifetime.js'
 import { canReplay } from '@kamin/bridge-client/session/handoff'
-import { endSubmission, withoutBridgeContext } from '@kamin/bridge-submissions'
+import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { DeliveryPort, Target, SubmissionJournal } from './submission-journal.js'
 import { matches, sameChat, submissionAddress, type Address, type Held } from './submission-window.js'
 import { deliveryKey, type Delivery } from './submission-state.js'
@@ -13,7 +14,7 @@ type Local = Held & { delivery: Delivery }
 export class HostDelivery {
   private readonly windows = new Map<string, { session: string; generation: string }>()
   private readonly running = new Map<string, Promise<void>>()
-  private readonly returning = new Set<Held>()
+  private readonly returning = new WeakSet<Delivery>()
   private readonly preparing = new Set<Held>()
   private readonly waiting = new Set<string>()
   private readonly owners = new Map<string, () => boolean>()
@@ -31,13 +32,14 @@ export class HostDelivery {
     const target = this.port.target(tab)
     return target && matches(route, target)
   }
+
   belongs(tab: string, route: Address) { return sameChat(route, this.port.target(tab)) }
 
   key(tab: string, target: Address | undefined = this.port.target(tab)): string | undefined {
     return target?.conversation ? deliveryKey(target) : undefined
   }
 
-  address(held: Held, target = this.capture(held.tabId)): void {
+  address(held: Pick<Held, 'tabId' | 'receipt' | 'delivery'>, target = this.capture(held.tabId)): void {
     if (!target) return
     if (this.port.owner) this.owners.set(held.tabId, this.port.owner())
     held.delivery = target
@@ -48,7 +50,7 @@ export class HostDelivery {
   private local(tab: string): Local[] {
     return this.journal.submissions.of(tab).filter((h): h is Local =>
       !!h.delivery && canReturn(h.delivery) && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed &&
-      h.receipt.state === 'queued' && !this.returning.has(h) && !this.journal.writing.has(h.receipt))
+      h.receipt.state === 'queued' && !this.returning.has(h.delivery))
   }
 
   async dispatch(tab: string, id: string): Promise<void> {
@@ -81,15 +83,9 @@ export class HostDelivery {
     this.journal.changed(held)
   }
 
-  settled(tab: string): void {
-    this.waiting.delete(tab)
-    void this.pump(tab)
-  }
+  settled(tab: string): void { this.waiting.delete(tab); void this.pump(tab) }
 
-  disconnected(tab: string): void {
-    this.windows.delete(tab)
-    this.waiting.add(tab)
-  }
+  disconnected(tab: string): void { this.windows.delete(tab); this.waiting.add(tab) }
 
   closed(tab: string): void {
     this.windows.delete(tab)
@@ -97,18 +93,13 @@ export class HostDelivery {
     void this.rescue(tab, this.local(tab))
     this.owners.delete(tab)
   }
+
   private rescue(tab: string, rows: Local[]): Promise<void> | undefined {
     const owner = this.owners.get(tab)
     if (!rows.length || owner?.() === false) return
     const next = this.port.rescue(rows[0]!.delivery.cwd)
     if (this.port.owner) this.owners.set(next, this.port.owner())
-    const moved = rows.map(h => {
-      const copy = this.journal.submissions.add(next, h.id, { ...h.receipt }, h.digest, h.bytes, undefined, h.source)
-      copy.delivery = { ...this.capture(next)!, returning: true }
-      this.journal.submissions.returned(h)
-      return copy as Local
-    })
-    return this.restore(next, moved)
+    return this.restore(next, rows, true)
   }
 
   observe(channel: string, args: any[]): void {
@@ -168,33 +159,37 @@ export class HostDelivery {
     return Promise.resolve(false)
   }
 
-  private async restore(tab: string, rows: Local[]): Promise<void> {
+  private async restore(tab: string, rows: Local[], separate = false): Promise<void> {
+    const destination = this.capture(tab)
+    const owner = this.owners.get(tab)
+    if (!destination) return
+    if (!separate && rows.some(h => !sameChat(h.delivery, destination))) return this.rescue(tab, rows)
+    // The original row owns the source throughout the operation. Only
+    // the destination for the draft changes when we open a recovery tab.
     for (const h of rows) {
-      this.returning.add(h)
+      this.returning.add(h.delivery)
       h.delivery.returning = true
+      h.delivery.returnTo = this.port.draftOwner?.(tab) ?? tab
       delete h.delivery.attempt
+      if (separate) this.journal.detach(h)
     }
     try {
-      // A stop before the draft write must resume the return, never the send.
-      if (!await this.journal.save()) return
-      if (this.owners.get(tab)?.() === false || rows.some(h => this.journal.submissions.get(tab, h.id) !== h)) return
-      const target = this.port.target(tab)
-      if (!target || rows.some(h => !sameChat(h.delivery, target))) return this.rescue(tab, rows)
+      if (!await this.journal.save() || owner?.() === false) return
+      if (!this.belongs(tab, destination)) {
+        if (!separate) await this.rescue(tab, rows)
+        return
+      }
       const drafts = rows.map(h => h.source ?? { text: withoutBridgeContext(h.receipt.text!), attachments: [] })
       if (!await this.port.restore(tab, drafts, rows.map(h => h.id))) return
-      const current = sameChat(target, this.port.target(tab))
-      if (current && rows.some(h => h.delivery.engine !== target.engine))
-        this.port.notice?.(tab, 'The engine changed. Your queued messages are back in the input.')
-      if (current) this.journal.returns.track(tab)
-      for (const h of rows) {
-        if (this.journal.submissions.get(h.tabId, h.id) !== h) continue
-        Object.assign(h.receipt, endSubmission(h.receipt, { end: 'withdrawn' }))
-        if (current) this.journal.changed(h)
-        else this.journal.detach(h)
+      if (owner?.() !== false && this.belongs(tab, destination)) {
+        if (!separate && rows.some(h => h.delivery.engine !== destination.engine))
+          this.port.notice?.(tab, 'The engine changed. Your queued messages are back in the input.')
+        this.journal.returns.track(tab)
       }
+      confirmReturns(this.journal, new Set(rows.map(h => h.delivery)))
       await this.journal.save()
     } finally {
-      for (const h of rows) this.returning.delete(h)
+      for (const h of rows) this.returning.delete(h.delivery)
     }
   }
 
@@ -231,7 +226,7 @@ export class HostDelivery {
       this.preparing.delete(h)
       const current = this.port.target(tab)
       if (!saved || disconnected || !current || h.delivery.returning || current.session !== session || !matches(h.delivery, current) ||
-          this.returning.has(h) || h.receipt.state !== 'queued' || this.journal.submissions.get(tab, h.id) !== h) {
+          this.returning.has(h.delivery) || h.receipt.state !== 'queued' || this.journal.submissions.get(tab, h.id) !== h) {
         delete h.delivery.attempt
         if (!saved) this.journal.giveBack(h, 'Not sent. Could not save the delivery attempt.')
         continue
