@@ -952,8 +952,8 @@ async function onlyAdoptedZombies(group, until) {
     let found = false;
     for (let i = 0; i < pids.length; i += 16) {
       if (Date.now() >= until) return false;
-      const rows2 = await Promise.all(pids.slice(i, i + 16).map((id) => (0, import_promises5.readFile)(`/proc/${id}/stat`, "utf8")));
-      for (const row of rows2) {
+      const rows3 = await Promise.all(pids.slice(i, i + 16).map((id) => (0, import_promises5.readFile)(`/proc/${id}/stat`, "utf8")));
+      for (const row of rows3) {
         const end = row.lastIndexOf(") ");
         const fields4 = row.slice(end + 2).split(" ", 19);
         if (end < 0 || fields4.length < 18 || !/^\d+$/.test(fields4[2])) return false;
@@ -2407,14 +2407,14 @@ var init_effective_manifest = __esm({
 });
 
 // ../packages/host/main/plugins/enabled.ts
-function installFor(rows2, cwd) {
-  const present3 = rows2.filter((row) => row.installPath);
+function installFor(rows3, cwd) {
+  const present3 = rows3.filter((row) => row.installPath);
   return present3.find((row) => cwd && typeof row.projectPath === "string" && import_path10.default.relative(cwd, row.projectPath) === "") ?? present3.find((row) => !row.projectPath && (!row.scope || row.scope === "user" || row.scope === "managed"));
 }
 function installedPluginPaths(workspace4) {
   const out = /* @__PURE__ */ new Map();
-  for (const [key2, rows2] of Object.entries(installedPluginRows())) {
-    const row = workspace4 ? installFor(rows2, workspace4.cwd) : rows2[0];
+  for (const [key2, rows3] of Object.entries(installedPluginRows())) {
+    const row = workspace4 ? installFor(rows3, workspace4.cwd) : rows3[0];
     if (typeof row?.installPath === "string") out.set(key2, row.installPath);
   }
   return out;
@@ -3102,15 +3102,15 @@ function recordedCommand(text8) {
   if (!name) return void 0;
   return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text8)?.[1] ?? "")}`;
 }
-function firstEligible(rows2, cursor, item2, used) {
-  let lo = 0, hi = rows2.length;
+function firstEligible(rows3, cursor, item2, used) {
+  let lo = 0, hi = rows3.length;
   while (lo < hi) {
     const mid = lo + hi >>> 1;
-    if (rows2[mid].position < cursor) lo = mid + 1;
+    if (rows3[mid].position < cursor) lo = mid + 1;
     else hi = mid;
   }
-  for (; lo < rows2.length; lo++) {
-    const row = rows2[lo];
+  for (; lo < rows3.length; lo++) {
+    const row = rows3[lo];
     if (used.has(row.position)) continue;
     if (!(row.ord > item2.afterOrd) || item2.requireOrdinal && typeof row.entry._ord !== "number") continue;
     if (item2.requireUuid && !row.entry.uuid) continue;
@@ -3124,17 +3124,17 @@ function firstEligible(rows2, cursor, item2, used) {
 function matchSubmissionQueue(items2, entries3, consumed) {
   if (!items2.length) return [];
   const oldest = items2.reduce((min, item2) => Math.min(min, item2.afterOrd), Infinity);
-  const rows2 = /* @__PURE__ */ new Map();
+  const rows3 = /* @__PURE__ */ new Map();
   const commands8 = /* @__PURE__ */ new Map();
   const attachments = [];
   const pending6 = items2.map((item2) => {
     const text8 = item2.uuid ? "" : normalizePrompt(item2.content);
     const command = item2.uuid ? void 0 : typedCommand(item2.content);
-    rows2.set(text8, []);
+    rows3.set(text8, []);
     if (command !== void 0) commands8.set(command, []);
     return { item: item2, text: text8, command };
   });
-  const textLengths = new Set([...rows2.keys()].map((text8) => text8.length));
+  const textLengths = new Set([...rows3.keys()].map((text8) => text8.length));
   const identities = /* @__PURE__ */ new Map();
   for (const { item: item2 } of pending6) identities.set(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`, []);
   const textFallback = items2.some((item2) => !item2.uuid);
@@ -3178,9 +3178,9 @@ function matchSubmissionQueue(items2, entries3, consumed) {
         repeated = normalizePrompt(content[0].text);
       }
     } else continue;
-    const exact = textLengths.has(text8.length) ? rows2.get(text8) : void 0;
+    const exact = textLengths.has(text8.length) ? rows3.get(text8) : void 0;
     const echo = command && commands8.get(command);
-    const duplicate = repeated && textLengths.has(repeated.length) && rows2.get(repeated);
+    const duplicate = repeated && textLengths.has(repeated.length) && rows3.get(repeated);
     const image = !command && IMAGE_PLACEHOLDER.test(text8);
     if (!exact && !echo && !duplicate && !image) continue;
     const row = { entry, ended, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
@@ -3203,7 +3203,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   }
   for (const { item: item2, text: text8, command } of pending6) {
     let match = directMatches.get(item2);
-    if (!match && !item2.uuid) match = firstEligible(rows2.get(text8), cursor, item2, used);
+    if (!match && !item2.uuid) match = firstEligible(rows3.get(text8), cursor, item2, used);
     if (!match && !item2.uuid && command !== void 0) {
       const echo = firstEligible(commands8.get(command), cursor, item2, used);
       if (echo) match = echo;
@@ -3819,8 +3819,8 @@ function compareAgentRows(a, b) {
   if (a?.timestamp && b?.timestamp) return String(a.timestamp).localeCompare(String(b.timestamp));
   return 0;
 }
-function agentReplayFloor(rows2, limit) {
-  return rows2.length >= limit ? rows2[0]?._pos ?? -Infinity : -Infinity;
+function agentReplayFloor(rows3, limit) {
+  return rows3.length >= limit ? rows3[0]?._pos ?? -Infinity : -Infinity;
 }
 var AGENT_RETENTION;
 var init_agent_retention = __esm({
@@ -4069,10 +4069,10 @@ function askedBy(block) {
 function movesOn(row) {
   return conversationRecordKind(row) === "human" && !lateAnswerKind(userText(conversationContent(row)));
 }
-function wentOn(rows2, { kind, text: text8 }) {
+function wentOn(rows3, { kind, text: text8 }) {
   let moved2 = false;
-  for (let i = rows2.length - 1; i >= 0; i--) {
-    const row = rows2[i];
+  for (let i = rows3.length - 1; i >= 0; i--) {
+    const row = rows3[i];
     if (row.type !== "assistant") {
       moved2 ||= movesOn(row);
       continue;
@@ -4233,9 +4233,9 @@ function trimClaims(sizes2, discard2) {
 }
 function boundClaims(groups) {
   const recent = groups.slice(-MAX_CLAIM_TABS);
-  trimClaims(recent.map(([, rows2]) => rows2.length), (index, count) => {
-    const [tab, rows2] = recent[index];
-    recent[index] = [tab, rows2.slice(count)];
+  trimClaims(recent.map(([, rows3]) => rows3.length), (index, count) => {
+    const [tab, rows3] = recent[index];
+    recent[index] = [tab, rows3.slice(count)];
   });
   return recent;
 }
@@ -4251,14 +4251,14 @@ var init_transcript_claims = __esm({
         this.rememberIdentities(tab, matches2.map(({ entry }) => queueRowIdentity(entry)));
       }
       rememberIdentities(tab, identities) {
-        const rows2 = this.get(tab) ?? /* @__PURE__ */ new Set();
-        for (const id of identities) if (id) rows2.add(id);
-        if (rows2.size) this.set(tab, rows2);
+        const rows3 = this.get(tab) ?? /* @__PURE__ */ new Set();
+        for (const id of identities) if (id) rows3.add(id);
+        if (rows3.size) this.set(tab, rows3);
       }
       // Native tabs are restored individually, interleaved with new submissions.
-      set(tab, rows2) {
+      set(tab, rows3) {
         this.delete(tab);
-        super.set(tab, rows2);
+        super.set(tab, rows3);
         if (this.size > MAX_CLAIM_TABS) this.delete(this.keys().next().value);
         const groups = [...this.values()];
         trimClaims(groups.map((group) => group.size), (index, count) => {
@@ -4271,7 +4271,7 @@ var init_transcript_claims = __esm({
         return this;
       }
       snapshot() {
-        return Array.from(this, ([id, rows2]) => [id, [...rows2]]);
+        return Array.from(this, ([id, rows3]) => [id, [...rows3]]);
       }
     };
   }
@@ -7115,8 +7115,8 @@ async function monitorDeclarations(pluginRoot, manifest) {
   };
   const declared4 = fields2(manifest.experimental).monitors ?? manifest.monitors ?? "monitors/monitors.json";
   const listed = Array.isArray(declared4) ? declared4 : typeof declared4 === "string" ? [declared4] : [];
-  const rows2 = await Promise.all(listed.map((item2) => typeof item2 === "string" ? readFile4(item2) : [item2]));
-  return rows2.flat().flatMap((row) => declaration(row) ?? []);
+  const rows3 = await Promise.all(listed.map((item2) => typeof item2 === "string" ? readFile4(item2) : [item2]));
+  return rows3.flat().flatMap((row) => declaration(row) ?? []);
 }
 async function buildMonitorTriggerHooks(pluginRoot, manifest, pluginId) {
   const hooks = [];
@@ -22654,49 +22654,98 @@ ${body2}` }];
   return [...plain ? text8("[Output]", plain) : [], ...image ? [image] : []];
 }
 function renderNotebook(notebookPath, notebook) {
+  return {
+    header: `Notebook: ${notebookPath}
+Format: ${notebook.nbformat}.${notebook.nbformat_minor}
+Cells: ${notebook.cells.length}
+`,
+    cells: notebook.cells.map((cell, i) => {
+      const count = cell.execution_count != null ? ` [${cell.execution_count}]` : "";
+      const id = cell.id ? " id=" + cell.id : "";
+      const outputs = cell.cell_type === "code" && Array.isArray(cell.outputs) ? cell.outputs : [];
+      return {
+        title: `--- Cell ${i} (${cell.cell_type})${count}${id} ---`,
+        source: joined(cell.source),
+        outputs: outputs.flatMap((output) => outputParts(output))
+      };
+    })
+  };
+}
+function* rows2(text8) {
+  if (!text8) yield "";
+  for (let i = 0; i < text8.length; ) {
+    const newline2 = text8.indexOf("\n", i);
+    const stop = newline2 < 0 ? text8.length : newline2;
+    do {
+      let end = Math.min(stop, i + 4096);
+      if (end < stop && /[\uD800-\uDBFF]/.test(text8[end - 1])) end--;
+      yield text8.slice(i, end);
+      i = end;
+    } while (i < stop);
+    i++;
+  }
+}
+function* cellRows(cell) {
+  yield* rows2(cell.source);
+  for (const output of cell.outputs) {
+    if (output.type === "text") yield* rows2(output.text ?? "");
+    else yield output;
+  }
+}
+function notebookPage(view, input, byteLimit) {
+  const first = Math.max(1, Number(input.offset) || 1);
+  const limit = Number(input.limit) || READ_LINE_LIMIT;
+  const budget = (byteLimit ?? 4 * 1024 * 1024) - 512;
+  const header = Buffer.byteLength(JSON.stringify(view.header));
+  let bytes = header;
+  let images = 0;
+  let lines2 = [view.header];
   const blocks2 = [];
-  let lines2 = [
-    `Notebook: ${notebookPath}`,
-    `Format: ${notebook.nbformat}.${notebook.nbformat_minor}`,
-    `Cells: ${notebook.cells.length}`,
-    ""
-  ];
   const flush = () => {
     if (lines2.length) blocks2.push({ type: "text", text: lines2.join("\n") });
     lines2 = [];
   };
-  notebook.cells.forEach((cell, i) => {
-    const count = cell.execution_count != null ? ` [${cell.execution_count}]` : "";
-    const id = cell.id ? " id=" + cell.id : "";
-    lines2.push(`--- Cell ${i} (${cell.cell_type})${count}${id} ---`, joined(cell.source));
-    const outputs = cell.cell_type === "code" && Array.isArray(cell.outputs) ? cell.outputs : [];
-    for (const part of outputs.flatMap((output) => outputParts(output))) {
-      if (part.type === "text") {
-        lines2.push(part.text);
-        continue;
+  let n = 0;
+  let more = false;
+  outer: for (const cell of view.cells) {
+    const title = Buffer.byteLength(JSON.stringify(cell.title)) + 6;
+    let started2 = false;
+    for (const row of cellRows(cell)) {
+      if (++n < first) continue;
+      const size = typeof row === "string" ? 0 : Buffer.byteLength(JSON.stringify(row)) + 1;
+      const omit = size > 0 && header + title + size + 128 > budget;
+      const pictureBytes = omit ? 0 : size;
+      const cost = (started2 ? 0 : title) + (typeof row === "string" ? Buffer.byteLength(JSON.stringify(row)) + 2 : 128);
+      const full = bytes + cost > 48e4 || bytes + cost + images + pictureBytes > budget;
+      if (full && n === first) throw new RangeError("Notebook row exceeds the reply size limit.");
+      if (n >= first + limit || full) {
+        more = true;
+        break outer;
       }
-      flush();
-      blocks2.push(part);
+      bytes += cost;
+      images += pictureBytes;
+      if (!started2) lines2.push(cell.title);
+      started2 = true;
+      if (typeof row === "string") lines2.push(row);
+      else {
+        flush();
+        blocks2.push(
+          omit ? { type: "text", text: `[Image omitted: ${formatKb(size)} does not fit in one answer]` } : row
+        );
+      }
     }
-    lines2.push("");
-  });
+    if (started2) lines2.push("");
+  }
+  if (more) lines2.push(`[Partial notebook. Continue with Read offset=${n}.]`);
+  else if (first > 1 && first > n) throw new RangeError(`End of notebook: ${n} rows. Use a smaller offset.`);
   flush();
   return blocks2;
-}
-function withinLimit(blocks2, limit = Infinity) {
-  let room = limit - Buffer.byteLength(JSON.stringify(blocks2.filter((block) => block.type === "text")));
-  return blocks2.map((block) => {
-    if (block.type === "text") return block;
-    const size = JSON.stringify(block).length + 1;
-    if (size > room) return { type: "text", text: `[Image omitted: ${formatKb(size)} does not fit in one answer]` };
-    room -= size;
-    return block;
-  });
 }
 var import_node_util6, joined;
 var init_notebook_render = __esm({
   "../packages/host/main/mcp/tools/notebook-render.ts"() {
     "use strict";
+    init_file_tool_contract();
     import_node_util6 = require("node:util");
     init_read_format();
     joined = (value2) => Array.isArray(value2) ? value2.join("") : typeof value2 === "string" ? value2 : "";
@@ -22763,7 +22812,7 @@ async function notebookRead(input, context3) {
       }
     });
     signal?.throwIfAborted();
-    return { content: withinLimit(JSON.parse(rendered), context3?.resultByteLimit) };
+    return { content: notebookPage(JSON.parse(rendered), input, context3?.resultByteLimit) };
   } catch (err) {
     return failure2(err, notebookPath);
   }
@@ -30997,7 +31046,7 @@ async function readFile3(input, context3) {
       );
     }
     if (ext === ".ipynb") {
-      return notebookRead({ file_path: filePath }, context3);
+      return notebookRead({ file_path: filePath, offset: input.offset, limit: input.limit }, context3);
     }
     const stat2 = await readStat(filePath);
     if (!stat2.isFile()) return errorResult(`Not a file: ${filePath}`);
@@ -49979,12 +50028,12 @@ function listText(list2, view) {
   const asked2 = list2.items.filter((item2) => (!kind || item2.kind === kind) && (id === void 0 || item2.id === id || item2.id.startsWith(`${id}/`)));
   const shown2 = (kind || id !== void 0 ? asked2 : asked2.filter((item2) => !isPart(item2))).sort((a, b) => Number(b.problems.length > 0) - Number(a.problems.length > 0));
   const broken = shown2.filter(({ problems }) => problems.length).length;
-  const rows2 = shown2.slice(0, ROWS);
+  const rows3 = shown2.slice(0, ROWS);
   return [
     shown2.length ? `${shown2.length} found, ${broken || "none"} with a problem.` : "Nothing found.",
     ...list2.unreadable.map(({ kinds, error }) => `Not in the list, because they could not be read: ${kinds.join(", ")}. ${error}`),
-    ...rows2.map((item2) => itemText(item2, view)),
-    ...shown2.length > rows2.length ? [`${shown2.length - rows2.length} more are not shown. Ask with kind or id.`] : []
+    ...rows3.map((item2) => itemText(item2, view)),
+    ...shown2.length > rows3.length ? [`${shown2.length - rows3.length} more are not shown. Ask with kind or id.`] : []
   ].join("\n");
 }
 var ROWS, PARTS, isPart;
@@ -50183,14 +50232,14 @@ async function lspDiagnostics(input, context3) {
   let nativeCount = 0;
   const { values: combined, errors, served } = await queryProviders([
     async () => {
-      const rows2 = vscode4.languages.getDiagnostics(vscode4.Uri.file(file));
-      nativeCount = rows2.length;
-      return rows2.length ? rows2 : void 0;
+      const rows3 = vscode4.languages.getDiagnostics(vscode4.Uri.file(file));
+      nativeCount = rows3.length;
+      return rows3.length ? rows3 : void 0;
     },
     async (signal) => {
-      const rows2 = await pluginLspManager.getDiagnostics(file, context3?.tabId, signal);
-      if (rows2?.some((row) => !row || typeof row !== "object")) throw new Error("Invalid plugin diagnostic");
-      return rows2;
+      const rows3 = await pluginLspManager.getDiagnostics(file, context3?.tabId, signal);
+      if (rows3?.some((row) => !row || typeof row !== "object")) throw new Error("Invalid plugin diagnostic");
+      return rows3;
     }
   ], context3?.signal, true);
   if (!combined.length && errors.length) return errorResult(errors.join("\n"));
@@ -58210,9 +58259,9 @@ var ChatReplayWindow = class {
   rows = [];
   unordered = false;
   append(entries3) {
-    const rows2 = this.rows;
-    const floor = rows2.length >= REPLAY_TAIL_MAX && !this.unordered && rows2[rows2.length - 1]._pos !== void 0 ? position2(rows2[0]) : -Infinity;
-    let last = rows2.length ? position2(rows2[rows2.length - 1]) : -Infinity;
+    const rows3 = this.rows;
+    const floor = rows3.length >= REPLAY_TAIL_MAX && !this.unordered && rows3[rows3.length - 1]._pos !== void 0 ? position2(rows3[0]) : -Infinity;
+    let last = rows3.length ? position2(rows3[rows3.length - 1]) : -Infinity;
     let replaced = false;
     for (const row of entries3) {
       if (!isChatStoredEntry(row)) continue;
@@ -58226,19 +58275,19 @@ var ChatReplayWindow = class {
       if (key2 !== void 0) this.index.set(key2, row);
       if (rank < last) this.unordered = true;
       last = rank;
-      rows2.push(row);
+      rows3.push(row);
     }
     if (replaced) {
       let kept2 = 0;
-      for (const row of rows2) {
+      for (const row of rows3) {
         const key2 = keyOf(row);
-        if (key2 === void 0 || this.index.get(key2) === row) rows2[kept2++] = row;
+        if (key2 === void 0 || this.index.get(key2) === row) rows3[kept2++] = row;
       }
-      rows2.length = kept2;
+      rows3.length = kept2;
     }
-    if (rows2.length > REPLAY_TAIL_MAX) {
+    if (rows3.length > REPLAY_TAIL_MAX) {
       this.order();
-      for (const row of rows2.splice(0, rows2.length - REPLAY_TAIL_MAX)) {
+      for (const row of rows3.splice(0, rows3.length - REPLAY_TAIL_MAX)) {
         const key2 = keyOf(row);
         if (key2 !== void 0) this.index.delete(key2);
       }
@@ -58438,15 +58487,15 @@ var SubagentCache = class {
       this.bytes -= existing.bytes;
     }
     const held2 = this.slots.get(key2) ?? { slot: { agentName: agentName2, agentId, entries: [] }, index: new EntryKeyIndex(), sizes: [], bytes: 0 };
-    const rows2 = held2.slot.entries;
-    const before = rows2.length;
-    const floor = agentReplayFloor(rows2, limit);
-    let last = rows2[before - 1];
+    const rows3 = held2.slot.entries;
+    const before = rows3.length;
+    const floor = agentReplayFloor(rows3, limit);
+    let last = rows3[before - 1];
     let unordered = false;
     const previous = held2.bytes;
     const total2 = this.limits.totalBytes ?? AGENT_RETENTION.totalBytes;
     const budget = Math.min(total2, this.limits.slotBytes ?? AGENT_RETENTION.slotBytes);
-    const added = held2.index.appendNew(rows2, entries3, Infinity, (row) => {
+    const added = held2.index.appendNew(rows3, entries3, Infinity, (row) => {
       if (typeof row?._pos === "number" && row._pos < floor) return false;
       const size = byteLength(JSON.stringify(row) ?? "");
       if (size > budget) return false;
@@ -58457,13 +58506,13 @@ var SubagentCache = class {
       return true;
     });
     if (!added.length) return;
-    let lastNew = rows2.length - 1;
+    let lastNew = rows3.length - 1;
     if (unordered) {
-      const ordered2 = rows2.map((row, i) => ({ row, size: held2.sizes[i], fresh: i >= before }));
+      const ordered2 = rows3.map((row, i) => ({ row, size: held2.sizes[i], fresh: i >= before }));
       ordered2.sort((a, b) => compareAgentRows(a.row, b.row));
       for (let i = 0; i < ordered2.length; i++) {
         if (ordered2[i].fresh) lastNew = i;
-        rows2[i] = ordered2[i].row;
+        rows3[i] = ordered2[i].row;
         held2.sizes[i] = ordered2[i].size;
       }
     }
@@ -59192,10 +59241,10 @@ init_chat_stored_entries();
 init_jsonl_cache_order();
 var TRANSCRIPT_ROWS = 2e4;
 var TRANSCRIPT_ROWS_SLACK = 1e3;
-function trimJsonlCache(cached3, rows2 = cached3.length - TRANSCRIPT_ROWS < TRANSCRIPT_ROWS_SLACK ? Infinity : TRANSCRIPT_ROWS, bytes = Infinity, sizeOf2 = () => 0) {
+function trimJsonlCache(cached3, rows3 = cached3.length - TRANSCRIPT_ROWS < TRANSCRIPT_ROWS_SLACK ? Infinity : TRANSCRIPT_ROWS, bytes = Infinity, sizeOf2 = () => 0) {
   const dropped = /* @__PURE__ */ new Set();
   let held2 = bytes === Infinity ? 0 : cached3.reduce((sum, row) => sum + sizeOf2(row), 0);
-  const over = () => cached3.length - dropped.size > rows2 || held2 > bytes;
+  const over = () => cached3.length - dropped.size > rows3 || held2 > bytes;
   if (!over()) return dropped;
   const order = cacheReorderIfNeeded(cached3);
   const at2 = (i) => cached3[order?.[i] ?? i];
@@ -59861,8 +59910,8 @@ init_page_events();
 init_asked_calls();
 var LeftCards = class {
   /** `rows`: what the tab has of its chat, in the order of the chat. */
-  constructor(rows2) {
-    this.rows = rows2;
+  constructor(rows3) {
+    this.rows = rows3;
   }
   rows;
   cards = /* @__PURE__ */ new Map();
@@ -59876,10 +59925,10 @@ var LeftCards = class {
   /** The chat's history came, or these rows were just written. */
   read(live = []) {
     if (!this.cards.size) return;
-    const rows2 = this.rows();
+    const rows3 = this.rows();
     const now = live.some(movesOn);
     for (const [requestId, { asked: asked2, withdraw }] of [...this.cards]) {
-      if (!(wentOn(rows2, asked2) ?? now)) continue;
+      if (!(wentOn(rows3, asked2) ?? now)) continue;
       this.cards.delete(requestId);
       withdraw();
     }
@@ -60225,10 +60274,10 @@ function lastAnswer(row) {
   const reason2 = row.message?.stop_reason;
   return typeof reason2 === "string" && reason2 !== "" && reason2 !== "tool_use" && reason2 !== "pause_turn";
 }
-function turnBounds(rows2) {
+function turnBounds(rows3) {
   let asked2 = false, answered = false, finished3 = false;
-  for (let i = rows2.length - 1; i >= 0; i--) {
-    const row = rows2[i];
+  for (let i = rows3.length - 1; i >= 0; i--) {
+    const row = rows3[i];
     if (row.isSidechain) continue;
     if (saysStopped(row)) return { stopped: true, started: asked2 || answered, finished: finished3 };
     if (row.type === "assistant") {
@@ -60312,9 +60361,9 @@ function events(tab) {
       idle.noteReplayComplete();
       tab.left.read();
     },
-    noteLiveRows: (rows2) => {
-      idle.read(turnBounds(rows2));
-      tab.left.read(rows2);
+    noteLiveRows: (rows3) => {
+      idle.read(turnBounds(rows3));
+      tab.left.read(rows3);
     },
     notifyActivity: (working, hookDriven) => {
       tabHooks.onActivity?.(tabId, working, hookDriven);
@@ -60766,11 +60815,11 @@ function readMirrorTail(file, limit, writing, keep) {
   if (!keep || writing) return scan(file, limit, keep);
   const current3 = pending2.get(file);
   if (current3 && current3.limit === limit && current3.keep === keep) return current3.rows;
-  const rows2 = scan(file, limit, keep).finally(() => {
-    if (pending2.get(file)?.rows === rows2) pending2.delete(file);
+  const rows3 = scan(file, limit, keep).finally(() => {
+    if (pending2.get(file)?.rows === rows3) pending2.delete(file);
   });
-  pending2.set(file, { limit, keep, rows: rows2 });
-  return rows2;
+  pending2.set(file, { limit, keep, rows: rows3 });
+  return rows3;
 }
 async function scan(file, maxRecords, keep) {
   if (!Number.isSafeInteger(maxRecords) || maxRecords <= 0) return [];
@@ -61002,8 +61051,8 @@ var TranscriptMirrorIO = class {
   async readTail(maxRecords, keep) {
     if (this.resetting) return [];
     const epoch = this.resetEpoch;
-    const rows2 = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
-    return epoch === this.resetEpoch ? rows2 : [];
+    const rows3 = await readMirrorTail(this.file, maxRecords, fileQueues.has(this.file), keep);
+    return epoch === this.resetEpoch ? rows3 : [];
   }
   /** The server says its file is a different one (compaction rewrote it). Start
    *  over rather than extend something that is no longer a prefix. */
@@ -61207,8 +61256,8 @@ async function readMirrorTail2(maxRecords) {
   this.ensureMirror();
   const { mirror, conversationId } = this;
   if (!mirror || !await mirror.readCursor() || mirror !== this.mirror) return [];
-  const rows2 = await mirror.readTail(maxRecords);
-  return mirror === this.mirror && conversationId === this.conversationId ? rows2 : [];
+  const rows3 = await mirror.readTail(maxRecords);
+  return mirror === this.mirror && conversationId === this.conversationId ? rows3 : [];
 }
 async function loadOlderPage(beforePos, count, range) {
   const fromTs = range?.fromTs ?? "", toTs = range?.toTs ?? "";
@@ -61286,9 +61335,9 @@ async function shrink(chat, target) {
   chat.shrinking = void 0;
   if (cache2 === chat.cachedJsonlEntries && !chat.replaying) letGo(chat, Infinity, target);
 }
-function letGo(chat, rows2, bytes) {
+function letGo(chat, rows3, bytes) {
   chat.todos.settle?.();
-  const dropped = trimJsonlCache(chat.cachedJsonlEntries, rows2, bytes, sizeOf);
+  const dropped = trimJsonlCache(chat.cachedJsonlEntries, rows3, bytes, sizeOf);
   if (!dropped.size) return;
   chat.chatWindow.forget(dropped);
   chat.toolOrder = void 0;
@@ -61296,7 +61345,7 @@ function letGo(chat, rows2, bytes) {
   hold(chat, [...dropped].reduce((left, row) => left - sizeOf(row), heldTranscript(chat)));
 }
 var PAGE = 500;
-var calls = (rows2) => rows2.reduce((n, { type, message }) => n + (type === "assistant" ? message.content.length : 0), 0);
+var calls = (rows3) => rows3.reduce((n, { type, message }) => n + (type === "assistant" ? message.content.length : 0), 0);
 async function toolUsageHistory(toolName, max = 60) {
   const cache2 = this.cachedJsonlEntries;
   let found = this.toolUsageEntries(toolName, max);
@@ -61630,8 +61679,8 @@ var ChatHistoryStore = class {
   }
   /** What the host has of the chat, in the order of the chat. */
   orderedEntries() {
-    const rows2 = this.cachedJsonlEntries;
-    return cacheReorderIfNeeded(rows2)?.map((at2) => rows2[at2]) ?? rows2;
+    const rows3 = this.cachedJsonlEntries;
+    return cacheReorderIfNeeded(rows3)?.map((at2) => rows3[at2]) ?? rows3;
   }
   toolUsageEntries(toolName, max = 60) {
     if (this.toolOrder === void 0) this.toolOrder = cacheReorderIfNeeded(this.cachedJsonlEntries) ?? null;
@@ -62558,8 +62607,8 @@ var SessionTab = class {
   setRendererMuted(muted) {
     this.session.setMuted(muted);
   }
-  resize(cols, rows2) {
-    this.session.send({ type: "session:resize", cols, rows: rows2 });
+  resize(cols, rows3) {
+    this.session.send({ type: "session:resize", cols, rows: rows3 });
   }
   terminalDrawn(view, mark) {
     this.session.console.drawn(view, mark);
@@ -65877,7 +65926,7 @@ var PluginRegistry = class {
     delete this.plugins[key2];
     await this.commit({ key: key2, enabled: null });
     if (!ownedCache(name, marketplace, target)) return;
-    if (Object.values(this.plugins).some((rows2) => rows2.some((row) => row.installPath === target))) return;
+    if (Object.values(this.plugins).some((rows3) => rows3.some((row) => row.installPath === target))) return;
     await import_fs17.default.promises.rm(target, { recursive: true, force: true });
   }
   async discard() {
@@ -66637,9 +66686,9 @@ async function removeMarketplace(name) {
   if (!entry) return false;
   const { plugins: root, marketplaces, pluginSources } = bridgeHome();
   const data = readOwn("installedPlugins");
-  const rows2 = data.plugins === void 0 ? {} : data.plugins;
-  if (!rows2 || typeof rows2 !== "object" || Array.isArray(rows2)) throw new Error("Invalid plugin registry");
-  const keep = { ...rows2 };
+  const rows3 = data.plugins === void 0 ? {} : data.plugins;
+  if (!rows3 || typeof rows3 !== "object" || Array.isArray(rows3)) throw new Error("Invalid plugin registry");
+  const keep = { ...rows3 };
   const candidates = /* @__PURE__ */ new Set();
   const retained = /* @__PURE__ */ new Set();
   const identity2 = (dir) => process.platform === "win32" ? dir.toLowerCase() : dir;
@@ -66648,7 +66697,7 @@ async function removeMarketplace(name) {
       retained.add(identity2(current3));
     }
   }
-  for (const [id, plugins] of Object.entries(rows2)) {
+  for (const [id, plugins] of Object.entries(rows3)) {
     if (!Array.isArray(plugins)) throw new Error("Invalid plugin entries");
     const remove = id.endsWith("@" + name);
     if (remove) delete keep[id];
@@ -66667,7 +66716,7 @@ async function removeMarketplace(name) {
     candidates.add(clone2);
   }
   candidates.add(import_path26.default.join(pluginSources, name));
-  const changed2 = Object.keys(keep).length !== Object.keys(rows2).length;
+  const changed2 = Object.keys(keep).length !== Object.keys(rows3).length;
   const unregister = () => updateOwnMarketplaces((own) => {
     if (!own[name] || own[name].installLocation !== entry.installLocation)
       throw new Error("Marketplace changed. Retry the operation.");
@@ -66675,11 +66724,11 @@ async function removeMarketplace(name) {
   });
   if (changed2) {
     await changeOwn("installedPlugins", (current3) => {
-      if (JSON.stringify(current3.plugins) !== JSON.stringify(rows2)) throw new Error("Installed plugins changed. Retry the operation.");
+      if (JSON.stringify(current3.plugins) !== JSON.stringify(rows3)) throw new Error("Installed plugins changed. Retry the operation.");
       current3.plugins = keep;
     }, unregister);
   } else await unregister();
-  await forgetApprovals(Object.keys(rows2).filter((id) => !(id in keep)));
+  await forgetApprovals(Object.keys(rows3).filter((id) => !(id in keep)));
   for (const dir of candidates) {
     if (!retained.has(identity2(import_path26.default.resolve(dir)))) await import_fs23.default.promises.rm(dir, { recursive: true, force: true });
   }
@@ -67871,10 +67920,10 @@ function findMarketplaces({ mark }, { root, marketplaces: theirs }) {
   });
 }
 var rowsOf = (installed3, id) => {
-  const rows2 = field(objectOf(installed3.plugins), id);
-  return Array.isArray(rows2) ? rows2.filter((row) => isObject(row) && typeof row.installPath === "string") : [];
+  const rows3 = field(objectOf(installed3.plugins), id);
+  return Array.isArray(rows3) ? rows3.filter((row) => isObject(row) && typeof row.installPath === "string") : [];
 };
-var versions = (rows2) => rows2.map((row) => [row.projectPath ?? "", row.version && row.version !== "unknown" ? row.version : row.gitCommitSha ?? ""]).sort();
+var versions = (rows3) => rows3.map((row) => [row.projectPath ?? "", row.version && row.version !== "unknown" ? row.version : row.gitCommitSha ?? ""]).sort();
 async function copyFiles(id, from, { root, form }) {
   const { name, marketplace } = splitPluginId(id);
   const parent = cacheParent(name, marketplace);
@@ -67905,16 +67954,16 @@ async function bringValues(id, { settings: settings3, credentials }) {
     if (typeof on === "boolean" && field(objectOf(own.enabledPlugins), id) === void 0) add(own, "enabledPlugins", on);
   });
 }
-async function onePlugin({ mark }, files3, id, rows2, own) {
+async function onePlugin({ mark }, files3, id, rows3, own) {
   const { name, marketplace } = splitPluginId(id);
-  const { installPath: from } = rows2[0];
+  const { installPath: from } = rows3[0];
   const manifest = files3.form ? files3.form.manifest(from) : objectOf(await pluginManifestObjectAsync(from));
   const wanted = [
     ...isObject(field(files3.marketplaces, marketplace)) ? [`marketplace/${marketplace}`] : [],
     ...pluginDependencies(manifest, marketplace).filter((one) => rowsOf(files3.installed, one.id).length).map((one) => `plugin/${one.id}`)
   ];
   const hooks = Object.keys(collectPluginHooks(from, manifest));
-  const [here2, there] = [own[0]?.version, rows2[0].version];
+  const [here2, there] = [own[0]?.version, rows3[0].version];
   return {
     kind: "plugin",
     id,
@@ -67924,12 +67973,12 @@ async function onePlugin({ mark }, files3, id, rows2, own) {
     ...hooks.length ? { hooks } : {},
     ...here2 && there && here2 !== there ? { change: `${here2} \u2192 ${there}` } : {},
     off: field(objectOf(files3.settings.enabledPlugins), id) === false || void 0,
-    description: [marketplace, rows2[0].version, manifest.description].filter((part) => typeof part === "string" && part).join(" \xB7 "),
-    theirs: mark(versions(rows2)),
+    description: [marketplace, rows3[0].version, manifest.description].filter((part) => typeof part === "string" && part).join(" \xB7 "),
+    theirs: mark(versions(rows3)),
     ours: own.length ? mark(versions(own)) : void 0,
     async take() {
       const moved2 = /* @__PURE__ */ new Map();
-      for (const { installPath } of rows2)
+      for (const { installPath } of rows3)
         if (!moved2.has(installPath)) moved2.set(installPath, await copyFiles(id, installPath, files3));
       const data = pluginDataDir(id);
       const theirData = files3.data && import_node_path42.default.join(files3.data, import_node_path42.default.basename(data));
@@ -67937,10 +67986,10 @@ async function onePlugin({ mark }, files3, id, rows2, own) {
       await bringValues(id, files3);
       await changeOwn("installedPlugins", (installed3) => {
         const plugins = { ...objectOf(installed3.plugins) };
-        put(plugins, id, rows2.map((row) => ({ ...row, installPath: moved2.get(row.installPath) })));
+        put(plugins, id, rows3.map((row) => ({ ...row, installPath: moved2.get(row.installPath) })));
         Object.assign(installed3, { version: 2, plugins });
       });
-      return mark(versions(rows2));
+      return mark(versions(rows3));
     }
   };
 }
@@ -67949,12 +67998,12 @@ async function findPlugins(context3, files3, failed2) {
   const own = readOwn("installedPlugins");
   const plugins = [];
   for (const id of ids) {
-    const rows2 = rowsOf(files3.installed, id);
-    if (!rows2.length) continue;
+    const rows3 = rowsOf(files3.installed, id);
+    if (!rows3.length) continue;
     try {
-      plugins.push(await onePlugin(context3, files3, id, rows2, rowsOf(own, id)));
+      plugins.push(await onePlugin(context3, files3, id, rows3, rowsOf(own, id)));
     } catch (error) {
-      failed2(rows2[0].installPath, error);
+      failed2(rows3[0].installPath, error);
     }
   }
   return [...findMarketplaces(context3, files3), ...plugins];
@@ -70023,13 +70072,13 @@ function parseAgent(file, source, content, named2) {
   });
 }
 async function readAgents(files3, source) {
-  const rows2 = await Promise.all(
+  const rows3 = await Promise.all(
     [...files3].map(async (file) => {
       const content = await readCatalogText(file);
       return content === null ? null : parseAgent(file, source, content);
     })
   );
-  return rows2.filter((row) => row !== null);
+  return rows3.filter((row) => row !== null);
 }
 var agentsIn = async (dir, source) => readAgents(await markdownFiles(dir), source);
 async function pluginAgents({ name, marketplace, installPath: root }) {
@@ -70040,14 +70089,14 @@ async function pluginAgents({ name, marketplace, installPath: root }) {
   const files3 = /* @__PURE__ */ new Set();
   for (const { path: at2, folder } of await declaredPaths(root, items2))
     for (const file of folder ? await markdownFiles(at2) : [at2]) files3.add(file);
-  const rows2 = await readAgents(files3, source);
+  const rows3 = await readAgents(files3, source);
   for (const entry of declaredEntries(root, items2)) {
     const content = await entryText(entry);
     if (content === null) continue;
     const row = parseAgent(entry.source ?? import_node_path60.default.join(root, `${entry.name}.md`), source, content, entry.name);
-    rows2.push({ ...row, ...stated(entry.meta, { description: "description", model: "model", color: "color" }) });
+    rows3.push({ ...row, ...stated(entry.meta, { description: "description", model: "model", color: "color" }) });
   }
-  return rows2;
+  return rows3;
 }
 var agentPlace = ({ path: file }) => import_node_path60.default.basename(file).replace(/\.md$/i, "");
 async function scanAgentRows(cwd, projects) {
@@ -70199,7 +70248,7 @@ async function installedPlugins() {
     const enabled = installed3 && switches.get(id) !== false && (ids.has(id) || switches.get(name) !== false);
     return { name, requested, installed: installed3, enabled };
   });
-  const rows2 = [];
+  const rows3 = [];
   for (const [id, entries3] of Object.entries(plugins)) {
     await (0, import_promises18.setImmediate)();
     const [name = "", marketplace = ""] = id.split("@");
@@ -70217,7 +70266,7 @@ async function installedPlugins() {
     const market = marketplace && known2[marketplace]?.installLocation;
     const offered = market ? [["plugins"], ["plugins", "mcp"], ["external_plugins"]].map((folder) => import_path32.default.join(market, ...folder, name)) : [];
     const contentDir = isCached ? installPath : offered.find((place) => import_fs30.default.existsSync(place)) ?? "";
-    rows2.push({
+    rows3.push({
       name,
       marketplace,
       marketplaceAddress: marketplaceAddress(known2[marketplace]?.source),
@@ -70233,7 +70282,7 @@ async function installedPlugins() {
       ...entry?.repository ? { repository: { ...entry.repository, commit: entry.sourceRevision ?? "" } } : {}
     });
   }
-  return rows2;
+  return rows3;
 }
 
 // ../packages/host/main/extensions/plugin-items.ts
@@ -70293,9 +70342,9 @@ function pluginItems(files3, around) {
 // ../packages/host/main/extensions/list.ts
 async function readExtensionFiles(cwd) {
   const unreadable = [];
-  const read = async (kinds, rows2) => {
+  const read = async (kinds, rows3) => {
     try {
-      return await rows2;
+      return await rows3;
     } catch (error) {
       unreadable.push({ kinds, error: error instanceof Error ? error.message : String(error) });
       return [];
@@ -70577,13 +70626,13 @@ async function descriptionOf(file) {
   return content === null ? null : frontmatterFields(content).text("description") ?? firstBodyLine(content, "");
 }
 async function readStyles(files3, source) {
-  const rows2 = await Promise.all(
+  const rows3 = await Promise.all(
     files3.map(async (file) => {
       const description = await descriptionOf(file);
       return description === null ? null : { name: import_node_path63.default.basename(file, ".md"), description, path: file, source };
     })
   );
-  return rows2.filter((row) => row !== null);
+  return rows3.filter((row) => row !== null);
 }
 async function pluginStyles({ name, marketplace, installPath: root }) {
   const { outputStyles: field2 } = await readEffectivePluginManifest(root, name, marketplace);
@@ -70592,16 +70641,16 @@ async function pluginStyles({ name, marketplace, installPath: root }) {
   const items2 = declarations3(field2);
   const files3 = [];
   for (const { path: at2, folder } of await declaredPaths(root, items2)) files3.push(...folder ? await markdownFiles(at2) : [at2]);
-  const rows2 = await readStyles(files3, source);
+  const rows3 = await readStyles(files3, source);
   for (const entry of declaredEntries(root, items2)) {
     const description = stated(entry.meta, { description: "description" }).description ?? (entry.source && await descriptionOf(entry.source)) ?? "";
-    rows2.push({ name: entry.name, description, path: entry.source ?? import_node_path63.default.join(root, `${entry.name}.md`), source });
+    rows3.push({ name: entry.name, description, path: entry.source ?? import_node_path63.default.join(root, `${entry.name}.md`), source });
   }
-  return rows2;
+  return rows3;
 }
 async function scanOutputStyles() {
   const installed3 = await listEnabledInstalledPlugins();
-  const rows2 = await Promise.all(
+  const rows3 = await Promise.all(
     installed3.map(
       (plugin) => pluginStyles(plugin).catch((error) => {
         console.warn(`[plugins] the output styles of ${plugin.key} were not read: ${error.message}`);
@@ -70609,7 +70658,7 @@ async function scanOutputStyles() {
       })
     )
   );
-  return rows2.flat();
+  return rows3.flat();
 }
 
 // ../packages/host/main/ipc/skills-agents.ts
@@ -70631,9 +70680,9 @@ function skillRoots(cwd) {
 function cachedSkills(cwd) {
   if (skillsCache && skillsCache.cwd === cwd && Date.now() < skillsCache.expires) return skillsCache.request;
   const request2 = scanSkills(cwd, skillRoots(cwd)).then(
-    (rows2) => {
+    (rows3) => {
       if (skillsCache?.request === request2) skillsCache.expires = Date.now() + 3e4;
-      return rows2;
+      return rows3;
     },
     (error) => {
       if (skillsCache?.request === request2) invalidateSkillsCache();
@@ -71512,8 +71561,8 @@ function registerSessionInputIpc(ctx) {
       tm()?.acts.submissionAction(tabId, id, action, dialogEpoch);
     }
   );
-  ipcMain.on("pty-resize", (_event, tabId, cols, rows2) => {
-    tm()?.acts.resize(tabId, cols, rows2);
+  ipcMain.on("pty-resize", (_event, tabId, cols, rows3) => {
+    tm()?.acts.resize(tabId, cols, rows3);
   });
   ipcMain.on("permission-response", (_event, requestId, decision, tabId) => {
     tm()?.questions.respondPermission(requestId, decision, typeof tabId === "string" ? tabId : void 0);
@@ -71980,31 +72029,31 @@ init_todo_view();
 function todoCall(block) {
   return block?.type === "tool_use" && typeof block.name === "string" && stripMcpPrefix(block.name) === "TodoWrite";
 }
-function replayRows(rows2) {
+function replayRows(rows3) {
   const ids = /* @__PURE__ */ new Set();
-  for (const row of rows2) {
+  for (const row of rows3) {
     if (row.type !== "assistant") continue;
     const blocks2 = row.message?.content;
     if (!Array.isArray(blocks2)) continue;
     for (const block of blocks2) if (todoCall(block) && block.id) ids.add(block.id);
   }
   if (!ids.size) return [];
-  return rows2.filter((row) => {
+  return rows3.filter((row) => {
     const blocks2 = row.message?.content;
     if (!Array.isArray(blocks2)) return false;
     if (row.type === "assistant") return blocks2.some((block) => ids.has(block?.id) && todoCall(block));
     return row.type === "user" && blocks2.some((b) => b?.type === "tool_result" && ids.has(b.tool_use_id));
   });
 }
-function confirmedTodos(rows2) {
+function confirmedTodos(rows3) {
   let order;
-  if (!inCacheFileOrder(rows2)) {
-    rows2 = replayRows(rows2);
-    order = cacheReorderIfNeeded(rows2);
+  if (!inCacheFileOrder(rows3)) {
+    rows3 = replayRows(rows3);
+    order = cacheReorderIfNeeded(rows3);
   }
   const results = /* @__PURE__ */ new Map();
-  for (let i = rows2.length - 1; i >= 0; i--) {
-    const row = rows2[order?.[i] ?? i];
+  for (let i = rows3.length - 1; i >= 0; i--) {
+    const row = rows3[order?.[i] ?? i];
     const blocks2 = row.message?.content;
     if (!Array.isArray(blocks2)) continue;
     for (let j = blocks2.length - 1; j >= 0; j--) {
@@ -72037,9 +72086,9 @@ var SessionTodos = class _SessionTodos {
     return new _SessionTodos();
   }
   mirror;
-  restoreMirror(rows2) {
+  restoreMirror(rows3) {
     if (!this.history) return;
-    const snapshot2 = confirmedTodos(rows2);
+    const snapshot2 = confirmedTodos(rows3);
     this.mirror = snapshot2 && serializeTodos(snapshot2);
     this.dirty = true;
   }
@@ -72559,8 +72608,8 @@ var TabActs = class {
     own.requestEngineModels(engine, preferences, true);
     wakeTab(this.open, tabId);
   }
-  resize(tabId, cols, rows2) {
-    this.connection(tabId)?.resize(cols, rows2);
+  resize(tabId, cols, rows3) {
+    this.connection(tabId)?.resize(cols, rows3);
   }
   /** `view` draws no console any more (gone, hidden or refusing delivery). */
   forgetTerminalView(view) {
@@ -73713,7 +73762,7 @@ var RestoredSubmissions = class {
   /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
   load(tabIds, options) {
     const state = this.journal.load();
-    for (const [tabId, rows2] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows2));
+    for (const [tabId, rows3] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows3));
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id);
     const sent = [];
     for (const item2 of state?.submissions ?? []) {
@@ -74187,15 +74236,15 @@ var TranscriptReceipts = class {
     this.byText(tabId, entries3);
   }
   byUuid(tabId, entries3) {
-    const { submissions, rows: rows2 } = this.journal;
+    const { submissions, rows: rows3 } = this.journal;
     if (!submissions.waitingForRows(tabId) || !entries3.length) return;
-    const confirmed = confirmedReceiptIds(entries3, this.journal.receipts(tabId), rows2.get(tabId));
+    const confirmed = confirmedReceiptIds(entries3, this.journal.receipts(tabId), rows3.get(tabId));
     if (!confirmed.size) return;
     for (const held2 of submissions.of(tabId)) {
       const receipt = held2.receipt;
       if (!confirmed.has(receipt.id)) continue;
       if (submissions.get(tabId, held2.id) !== held2) continue;
-      rows2.rememberIdentities(tabId, [`uuid:${receipt.uuid}`]);
+      rows3.rememberIdentities(tabId, [`uuid:${receipt.uuid}`]);
       receipt.committed = true;
       this.journal.changed(held2);
     }
@@ -74205,12 +74254,12 @@ var TranscriptReceipts = class {
    *  would have said so is gone, or lost its connection meanwhile. */
   byText(tabId, entries3) {
     if (!entries3.length || !this.awaitsText(tabId)) return;
-    const { submissions, rows: rows2 } = this.journal;
+    const { submissions, rows: rows3 } = this.journal;
     const receipts = this.journal.receipts(tabId);
-    const claimed = claimedRows(receipts, rows2.get(tabId) ?? /* @__PURE__ */ new Set());
+    const claimed = claimedRows(receipts, rows3.get(tabId) ?? /* @__PURE__ */ new Set());
     const matches2 = matchReceiptsToTranscript(receipts, entries3, claimed, "host");
     if (!matches2.length) return;
-    rows2.remember(tabId, matches2);
+    rows3.remember(tabId, matches2);
     let returned = false;
     for (const { id, ended } of matches2) {
       const held2 = submissions.get(tabId, id);
@@ -74571,9 +74620,9 @@ var WorkspaceSubmissionState = class {
       };
     });
     const tabs2 = /* @__PURE__ */ new Set();
-    let rows2 = 0;
+    let rows3 = 0;
     const consumedRows = state.consumedRows.map((item2) => {
-      if (!Array.isArray(item2) || item2.length !== 2 || !text7(item2[0], 128) || tabs2.has(item2[0]) || !Array.isArray(item2[1]) || item2[1].some((row) => !text7(row, 2048)) || new Set(item2[1]).size !== item2[1].length || (rows2 += item2[1].length) > MAX_CLAIM_ROWS) throw new Error("Invalid consumed rows");
+      if (!Array.isArray(item2) || item2.length !== 2 || !text7(item2[0], 128) || tabs2.has(item2[0]) || !Array.isArray(item2[1]) || item2[1].some((row) => !text7(row, 2048)) || new Set(item2[1]).size !== item2[1].length || (rows3 += item2[1].length) > MAX_CLAIM_ROWS) throw new Error("Invalid consumed rows");
       tabs2.add(item2[0]);
       return [item2[0], [...item2[1]]];
     });
@@ -74637,7 +74686,7 @@ var ChatFiledStorage = class {
     const mine = (chat) => tabOf.has(chat);
     const out = {
       submissions: dormant.submissions.filter((item2) => mine(item2.tabId)).map((item2) => ({ ...item2, tabId: tabOf.get(item2.tabId) })),
-      consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows2]) => [tabOf.get(chat), rows2]),
+      consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows3]) => [tabOf.get(chat), rows3]),
       settled: (dormant.settled ?? []).filter(([chat]) => mine(chat)).map(([chat, id, digest2]) => [tabOf.get(chat), id, digest2])
     };
     this.dormant = {
@@ -74655,7 +74704,7 @@ var ChatFiledStorage = class {
       return keys.get(tabId);
     };
     const submissions = state.submissions.map((item2) => ({ ...item2, tabId: chat(item2.tabId) }));
-    const consumedRows = state.consumedRows.map(([tabId, rows2]) => [chat(tabId), rows2]);
+    const consumedRows = state.consumedRows.map(([tabId, rows3]) => [chat(tabId), rows3]);
     const settled = (state.settled ?? []).map(([tabId, id, digest2]) => [chat(tabId), id, digest2]);
     const held2 = new Set(keys.values());
     const other = (key2) => !held2.has(key2);
@@ -74981,13 +75030,13 @@ function chatPreview(row) {
   }
   return copy ? { ...row, message: { ...message, content: copy } } : row;
 }
-function projectForChat(rows2) {
+function projectForChat(rows3) {
   let copy;
-  for (let i = 0; i < rows2.length; i++) {
-    const row = chatPreview(rows2[i]);
-    if (row !== rows2[i]) (copy ??= rows2.slice())[i] = row;
+  for (let i = 0; i < rows3.length; i++) {
+    const row = chatPreview(rows3[i]);
+    if (row !== rows3[i]) (copy ??= rows3.slice())[i] = row;
   }
-  return copy ?? rows2;
+  return copy ?? rows3;
 }
 
 // ../packages/host/attached-views.ts
@@ -75091,9 +75140,9 @@ var AttachedViews = class {
     const made = this.projected[role] ??= /* @__PURE__ */ new WeakMap();
     const known2 = made.get(frame);
     if (known2) return known2;
-    const [id, rows2, ...rest] = frame.args;
-    const entries3 = role === "tools" ? projectForTools(rows2) : projectForChat(rows2);
-    const shown2 = entries3 === rows2 ? frame : { ...frame, args: [id, entries3, ...rest] };
+    const [id, rows3, ...rest] = frame.args;
+    const entries3 = role === "tools" ? projectForTools(rows3) : projectForChat(rows3);
+    const shown2 = entries3 === rows3 ? frame : { ...frame, args: [id, entries3, ...rest] };
     made.set(frame, shown2);
     return shown2;
   }

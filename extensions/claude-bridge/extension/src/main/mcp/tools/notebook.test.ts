@@ -166,3 +166,46 @@ it('names a picture that does not fit in the answer and keeps the text', async (
   expect(blocks[1]!.text).toContain('[Image omitted: ')
   expect(blocks[2]!.text).toContain('second source')
 })
+it('pages by source lines across cells even with a warm cache', async () => {
+  const first = { cell_type: 'markdown', id: 'start', source: ('a'.repeat(1000) + '\n').repeat(600) }
+  const last = { cell_type: 'markdown', id: 'end', source: 'END_MARKER' }
+  fs.writeFileSync(file, JSON.stringify({ cells: [first, last], nbformat: 4, nbformat_minor: 5, metadata: {} }))
+  const page = async (offset: number) => (await readFile({ file_path: file, offset, limit: 20 })).content[0]!.text!
+  expect(await page(1)).not.toContain('END_MARKER')
+  expect(await page(1)).toContain('offset=21')
+  expect(await page(601)).toContain('id=end')
+  expect(await page(601)).toContain('END_MARKER')
+  expect((await readFile({ file_path: file, offset: 602 })).isError).toBe(true)
+})
+
+it('continues through one oversized stream until its last character', async () => {
+  withOutputs([{ output_type: 'stream', name: 'stdout', text: 'X'.repeat(650000) + 'DONE' }])
+  let offset = 1,
+    collected = 0
+  for (let i = 0; i < 20; i++) {
+    const r = await readFile({ file_path: file, offset })
+    const text = r.content.map((b) => b.text ?? '').join('')
+    expect(text.length).toBeLessThan(497952)
+    collected += [...text.matchAll(/^X+/gm)].reduce((sum, match) => sum + match[0].length, 0)
+    if (text.includes('DONE')) {
+      expect(collected).toBe(650000)
+      return
+    }
+    const next = Number(/offset=(\d+)/.exec(text)?.[1])
+    expect(next).toBeGreaterThan(offset)
+    offset = next
+  }
+  throw new Error('Missing notebook tail')
+})
+
+it('continues with the next picture when each picture fits on its own', async () => {
+  withOutputs(['A', 'B'].map((letter) => ({ output_type: 'display_data', data: { 'image/png': letter.repeat(2600) } })))
+  const page = (offset: number) => readFile({ file_path: file, offset }, { resultByteLimit: 4000 })
+  const first = await page(1)
+  expect(first.content[1]?.data).toBe('A'.repeat(2600))
+  expect(first.content.at(-1)?.text).toContain('offset=3')
+  const next = await page(3)
+  expect(next.content[0]?.text).toContain('id=first')
+  expect(next.content[1]?.data).toBe('B'.repeat(2600))
+  expect(next.content.at(-1)?.text).toContain('second source')
+})
