@@ -11,14 +11,16 @@ import { DraftMoves, DraftSizes, isActive, removeUnusedManifests, setAside } fro
 import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { workspaceScope } from './workspace-credentials.js'
 
+const TOO_LARGE = 'This draft exceeds 8 MiB. Shorten the text or send some files separately.'
 const MAX_STORE = 32 * 1024 * 1024
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id)
 
 function value(input: unknown, cold = true): WorkspaceDraft {
   if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES ||
-      !Array.isArray(input.attachments) || input.attachments.length > 32 ||
+      !Array.isArray(input.attachments) ||
       Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
+  if (input.attachments.length > 32) throw new Error('A message can include up to 32 files. Remove some files and send them separately.')
   const attachments = input.attachments.map(item => {
     // The library's attachment contract, plus what the store bounds.
     if (!object(item) || !validAttachment(item) || ![item.path, item.name, item.ext].every(field => field.length <= 4096) ||
@@ -28,14 +30,13 @@ function value(input: unknown, cold = true): WorkspaceDraft {
   const draft: WorkspaceDraft = { text: input.text, attachments }
   for (const item of attachments) Object.freeze(item)
   Object.freeze(attachments)
-  if (cold && Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
+  if (cold && Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
   return draft
 }
 
 type StoredDraft = WorkspaceDraftState & { returned?: ReturnMarker }
 
 export class WorkspaceDrafts {
-  /** The single-file store of earlier versions; read once, removed by the first write. */
   private readonly legacy: string
   private legacyPresent: boolean
   private readonly scope: string
@@ -61,7 +62,7 @@ export class WorkspaceDrafts {
       let attachments = loaded.get(hash)
       if (!attachments) {
         const file = path.join(this.manifests, hash + '.json')
-        if (fs.statSync(file).size > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
+        if (fs.statSync(file).size > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
         const json = fs.readFileSync(file, 'utf8')
         if (createHash('sha256').update(json).digest('hex') !== hash) throw new Error('Invalid draft manifest digest')
         attachments = value({ text: '', attachments: JSON.parse(json) }).attachments
@@ -82,7 +83,7 @@ export class WorkspaceDrafts {
         draft = { text: state.text, attachments }
       }
       const size = this.bytes(draft)
-      if (size > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
+      if (size > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
       this.states[id] = { revision: state.revision as number, value: draft, returned: ReturnMarker.read(state.returned) }
       this.sizes.set(id, { bytes: isActive(draft) ? size + 128 : 0, physical })
     }
@@ -137,16 +138,17 @@ export class WorkspaceDrafts {
   async update(id: string, revision: unknown, input: unknown, batch?: DraftReturn) {
     if (!idValid(id)) throw new Error('Invalid draft session')
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
-    if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES ||
+    if (!object(input) || typeof input.text !== 'string' ||
         Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
     const text = input.text
+    if (Buffer.byteLength(text) > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
     const items = 'attachments' in input ? value({ text: '', attachments: input.attachments }, false).attachments : undefined
     const returned = batch && { kind: batch.kind, ids: [...batch.ids] }
     return this.edit(id, async key => {
       const before = this.states[key] ?? { revision: 0, value: emptyDraft() }
       const next = { text, attachments: items ?? before.value.attachments }
       const manifest = await this.files.prepare(next.attachments)
-      if (Math.max(Buffer.byteLength(text), items ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
+      if (Math.max(Buffer.byteLength(text), items ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT_BYTES) throw new Error(TOO_LARGE)
       if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
       if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
       const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned }
@@ -193,10 +195,8 @@ export class WorkspaceDrafts {
       if (this.states[id] && !this.pending.has(id) && ![...this.pending.values()].includes(id)) await this.drop(id)
     })))
   }
-  /** Files `from`'s draft under `to`, a lasting name of the same chat, and
-   *  forgets `from`. With nothing under `to` the revision is kept, so a client
-   *  holding it saves on. When both exist the typed text wins (else the kept
-   *  one) under a revision newer than both: the returned state tells clients. */
+  /** A move keeps the revision unless both names have drafts. Then the
+   * typed text wins and the new revision supersedes both drafts. */
   async move(from: string, to: string) {
     if (!idValid(from) || !idValid(to)) throw new Error('Invalid draft session')
     if (from === to || (!this.states[from] && !this.busy(from))) return

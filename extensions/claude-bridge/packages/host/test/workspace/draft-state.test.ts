@@ -119,9 +119,9 @@ test('invalid and oversized drafts reject before changing accepted memory or dis
   const host = store()
   await host.update('first', 0, draft)
   const before = fs.readFileSync(file, 'utf8')
-  for (const input of [null, { text: 42, attachments: [] }, { ...empty, extra: true },
-    { text: 'x'.repeat(MAX_DRAFT_BYTES + 1), attachments: [] }, { ...empty, attachments: Array(33).fill(draft.attachments[0]) },
-    { ...empty, attachments: [{ path: '/proof', name: 'proof', ext: '', dataUri: 'http://remote' }] },
+  await assert.rejects(host.update('first', 1, { text: 'x'.repeat(MAX_DRAFT_BYTES + 1) }), /8 MiB.*Shorten/)
+  await assert.rejects(host.update('first', 1, { ...empty, attachments: Array(33).fill(draft.attachments[0]) }), /32 files.*separately/)
+  for (const input of [null, { text: 42, attachments: [] }, { ...empty, extra: true }, { ...empty, attachments: [{ path: '/proof', name: 'proof', ext: '', dataUri: 'http://remote' }] },
     { ...empty, attachments: [{ path: '/proof', name: 'proof', ext: '', dataUri: 'data:image/png;base64,' + 'a'.repeat(8 * 1024 * 1024) }] }]) {
     await assert.rejects(() => host.update('first', 1, input), /Invalid|exceeds/)
     assert.equal(fs.readFileSync(file, 'utf8'), before)
