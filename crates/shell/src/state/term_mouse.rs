@@ -60,7 +60,7 @@ impl RootView {
                 }
                 None => {
                     if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                        term.paste(&text);
+                        self.terminal_paste(text);
                     }
                 }
             },

@@ -51,6 +51,26 @@ pub fn render_modal(
                 .child(modal.body.clone())
                 .child(question.render(*ticket, p))
                 .into_any_element(),
+            ModalAction::TerminalPaste(..) => div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child("New lines can run commands immediately. Review the text before pasting.")
+                .child(
+                    div()
+                        .id("terminal-paste-preview")
+                        .font_family(crate::ui::term_canvas::FONT)
+                        .text_color(rgba(p.text_primary))
+                        .bg(rgba(p.editor_bg))
+                        .border_1()
+                        .border_color(rgba(p.bg_surface))
+                        .rounded(px(m::RADIUS_SM))
+                        .p(px(m::SPACE_2))
+                        .max_h(px(176.))
+                        .overflow_y_scroll()
+                        .child(modal.body.clone()),
+                )
+                .into_any_element(),
             _ => body_text(&modal.body, p, base_font),
         })
         .into_any_element();
