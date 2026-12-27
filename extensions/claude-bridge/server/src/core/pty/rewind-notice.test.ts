@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { createState } from '../../cli-mod/hooks/exchange.js'
 import { registerTransport } from '../../cli-mod/hooks/transport.js'
 
+const CHAT = ['one', 'a1', 'two', 'a2']
 type Load = { id?: string; messages?: object[] }
 
 async function swap(load: Load, answer: object = { id: 'chat' }, active = true) {
@@ -14,7 +15,7 @@ async function swap(load: Load, answer: object = { id: 'chat' }, active = true) 
   const order: string[] = []
   const messages = vi.fn(async () => {
     order.push('read')
-    return ['one', 'a1', 'two', 'a2'].map((handle) => ({ handle }))
+    return CHAT.map((handle) => ({ handle }))
   })
   const next = vi.fn(async () => {
     order.push('swapped')
@@ -25,7 +26,8 @@ async function swap(load: Load, answer: object = { id: 'chat' }, active = true) 
   expect(next).toHaveBeenCalledExactlyOnceWith(load)
   return { append, order }
 }
-const kept = (count: number) => Array.from({ length: count }, () => ({}))
+const rows = (...handles: string[]) => handles.map((handle) => ({ handle }))
+const kept = (count: number) => rows(...CHAT.slice(0, count))
 
 it.each([
   [2, 'two'],
@@ -43,6 +45,10 @@ it.each<[string, Load, object?, boolean?]>([
   ['/clear', { messages: [] }, { id: 'new' }],
   ['/branch', { messages: kept(4) }, { id: 'new' }],
   ['a rewind that drops nothing', { id: 'chat', messages: kept(4) }],
+  ['a summary in place of the first messages', { id: 'chat', messages: rows('summary', 'two', 'a2') }],
+  ['a summary in place of the last messages', { id: 'chat', messages: rows('one', 'a1', 'summary') }],
+  ['a list with a gap', { id: 'chat', messages: rows('one', 'two') }],
+  ['a row the chat did not have', { id: 'chat', messages: [...kept(2), {}] }],
   ['a refused rewind', { id: 'chat', messages: kept(2) }, { skip: 'on hold' }],
   ['a CLI without Bridge', { id: 'chat', messages: kept(2) }, { id: 'chat' }, false],
 ])('stores nothing for %s', async (_name, load, answer, active) => {
