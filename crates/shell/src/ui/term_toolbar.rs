@@ -23,7 +23,6 @@ pub fn term_toolbar(
     active: usize,
     menu_open: bool,
     default_shell: Option<&str>,
-    skip_paste_warning: bool,
     // Горизонтальный скролл полосы табов (`.tabs { overflow-x: auto }`)
     tab_scroll: &gpui::ScrollHandle,
     reveal: bool,
@@ -85,15 +84,8 @@ pub fn term_toolbar(
         .items_center()
         .child(add_btn);
     if menu_open {
-        let menu = crate::ui::term_shell_menu::shell_menu(
-            default_shell,
-            terminals.get(active).map(|t| t.id),
-            skip_paste_warning,
-            viewport_w,
-            viewport_h,
-            p,
-            tx,
-        );
+        let menu =
+            crate::ui::term_shell_menu::shell_menu(default_shell, viewport_w, viewport_h, p, tx);
         add = add.child(crate::ui::overlay_cover::window_overlay(menu, 60));
     }
 

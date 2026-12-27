@@ -40,7 +40,6 @@ impl RootView {
                 self.term.term_active,
                 self.term.term_menu_open,
                 self.term.term_default_shell.as_deref(),
-                self.term.skip_paste_warning,
                 &self.term.term_tab_scroll,
                 std::mem::take(&mut self.term.reveal_active),
                 crate::probe::registry::bounds_of("terminal")
@@ -104,7 +103,6 @@ impl RootView {
             self.term.term_active,
             self.term.term_menu_open,
             self.term.term_default_shell.as_deref(),
-            self.term.skip_paste_warning,
             &self.term.term_tab_scroll,
             std::mem::take(&mut self.term.reveal_active),
             panel_w,

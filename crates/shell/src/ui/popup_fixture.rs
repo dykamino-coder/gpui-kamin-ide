@@ -112,7 +112,7 @@ impl Render for Fixture {
                 .w(px(30.))
                 .h(px(30.))
                 .child(overlay_cover::window_overlay(
-                    term_shell_menu::shell_menu(None, None, false, vw, vh, p, tx),
+                    term_shell_menu::shell_menu(None, vw, vh, p, tx),
                     60,
                 ))
                 .into_any_element(),

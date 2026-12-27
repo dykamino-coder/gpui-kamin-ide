@@ -70,21 +70,6 @@ impl RootView {
                     .term_tab_scroll
                     .set_offset(gpui::point(px(-next), self.term.term_tab_scroll.offset().y));
             }
-            ShellEvent::Term(TermEvent::TermPaste(id)) => {
-                self.term.term_menu_open = false;
-                if self.active_terminal().is_some_and(|term| term.id == id)
-                    && let Some(text) = cx.read_from_clipboard().and_then(|item| item.text())
-                {
-                    self.terminal_paste(text);
-                }
-            }
-            ShellEvent::Term(TermEvent::TermSkipPasteWarning(skip)) => {
-                self.term.term_menu_open = false;
-                self.term.skip_paste_warning = skip;
-                crate::layout_store::save_patch(
-                    serde_json::json!({"skipTerminalPasteWarning":skip}),
-                );
-            }
             ShellEvent::Term(TermEvent::TermSetDefaultShell(id)) => {
                 crate::layout_store::save_patch(serde_json::json!({ "defaultShellId": &id }));
                 self.term.term_default_shell = Some(id);
