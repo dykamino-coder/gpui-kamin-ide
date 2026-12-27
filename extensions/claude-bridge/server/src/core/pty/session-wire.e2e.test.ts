@@ -70,13 +70,14 @@ it('serves a 1.0.179/1.0.180 client, which states no format, in the format it re
   expect(receipts.some((frame) => Array.isArray(frame.actions))).toBe(true)
   for (const frame of receipts) {
     // These clients ignore extra optional keys; keep their frozen fields/states unchanged.
-    const { actions, ...legacyFrame } = frame
+    const { actions, receiptWindow, ...legacyFrame } = frame
     for (const key of Object.keys(legacyFrame)) expect(legacyReceiptKeys).toContain(key)
     if (actions !== undefined) {
       expect(Array.isArray(actions)).toBe(true)
       for (const action of actions)
         expect(['cancel', 'push', 'interrupt', 'steer', 'close-dialog', 'dismiss']).toContain(action)
     }
+    if (receiptWindow !== undefined) expect(typeof receiptWindow).toBe('string')
     if (frame.state !== undefined) expect(legacyStates).toContain(frame.state)
   }
   expect(closed()).toBeNull()
