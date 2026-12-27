@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { matchesRange, type HistoryRange } from '@kamin/bridge-contracts/history-range'
+import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
 import { isChatStoredEntry } from '@kamin/bridge-client/transcript'
 import { useBridge } from '../../hooks/useBridge'
 import { trimHeavyToolResults } from '../../signals/heavy-tool-result'
 import { buildToolResultMap, joinAnswers, toolUses, type ToolResultMap } from '@kamin/bridge-client/chat-view'
 import { segmentIndexByTab } from '../../signals/all-segments'
 import { leftRows } from '../../signals/compact-segments'
-import { pageStart } from './fill-viewport'
+import { olderPageRequest, type OlderPage } from './older-page-request'
+import { HistoryPageStatus } from './HistoryPageStatus'
+import styles from './JsonlViewer.module.css'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ArchiveContent } from './ArchiveContent'
 
@@ -14,7 +16,7 @@ type Page = {
   before: number
   /** Where the page before this one ends, once this one is read. */
   older?: number
-  failed?: boolean
+  notice?: 'loading' | 'failed'
   height: number
   entries?: JsonlEntryData[]
   /** The reader is below the page. */
@@ -24,7 +26,7 @@ type Page = {
 }
 type Props = { tab: string; before: number; range?: HistoryRange }
 
-/** Space of a page not read yet: enough for the observer to see it come near. */
+/** The first read reserves the status row via CSS. Evicted pages use their measured height. */
 const UNREAD_PX = 1
 
 /** A page not drawn yet keeps its height. Its rows may stand at its end, as far as
@@ -73,32 +75,40 @@ export function ArchivePages({ tab, before, range }: Props) {
   shown.current = pages
   const arrival = useRef<{ cursor: number; top: number; height: number } | null>(null)
   const root = useRef<HTMLDivElement>(null)
+  const retry = useRef<(cursor: number) => void>(() => {})
   const watcher = useRef<IntersectionObserver | null>(null)
   useEffect(() => {
     const el = root.current!
     const host = el.closest<HTMLElement>('.chat-panel')!
     type Read = { before: number; chunks: JsonlEntryData[][] }
-    const pending = new Map<number, { timer: number; read: Read }>()
+    const pending = new Map<number, { cancel: () => void; read: Read }>()
     const failed = (cursor: number) => {
-      // A synchronous send failure must not let its timer cancel a later retry.
       const request = pending.get(cursor)
       if (!request) return
-      window.clearTimeout(request.timer)
       pending.delete(cursor)
-      setPages((old) => old.map((p) => (p.before === request.read.before ? { ...p, failed: true } : p)))
+      setPages((old) => old.map((p) => (p.before === request.read.before ? { ...p, notice: 'failed' } : p)))
     }
     const ask = (cursor: number, read: Read = { before: cursor, chunks: [] }) => {
       if (pending.has(cursor)) return
       if ([...pending.values()].some(item => item.read.before === read.before)) return
-      pending.set(cursor, { timer: window.setTimeout(() => failed(cursor), 15000), read })
-      try {
-        bridge.loadOlderPage(tab, cursor, 64, range)
-      } catch {
-        failed(cursor)
-      }
+      const page = olderPageRequest(bridge, {
+        tab, before: cursor, count: 64, range,
+        current: () => nearby.has(read.before),
+        failed: () => failed(cursor),
+        received,
+      })
+      pending.set(cursor, { cancel: page.cancel, read })
+      page.send()
     }
     // Ignore a late response after its spacer leaves the preload zone.
     const nearby = new Set<number>()
+    retry.current = cursor => {
+      if (!nearby.has(cursor)) return
+      pending.get(cursor)?.cancel()
+      pending.delete(cursor)
+      setPages(old => old.map(p => p.before === cursor ? { ...p, notice: 'loading' } : p))
+      ask(cursor)
+    }
     const observer = new IntersectionObserver(
       (events) => {
         for (const event of events) {
@@ -106,9 +116,17 @@ export function ArchivePages({ tab, before, range }: Props) {
           const cursor = Number(node.dataset.cursor)
           if (event.isIntersecting) {
             nearby.add(cursor)
-            if (!node.dataset.loaded && !node.dataset.failed) ask(cursor)
+            if (!node.dataset.loaded && !node.dataset.notice) ask(cursor)
           } else {
             nearby.delete(cursor)
+            for (const [key, request] of pending) {
+              if (request.read.before !== cursor) continue
+              request.cancel()
+              pending.delete(key)
+            }
+            if (node.dataset.notice) {
+              setPages(old => old.map(p => p.before === cursor ? { ...p, notice: undefined } : p))
+            }
             if (!node.dataset.loaded) continue
             const height = node.getBoundingClientRect().height
             setPages((old) => old.map((p) => (p.before === cursor ? { ...p, entries: undefined, ready: false, height } : p)))
@@ -119,16 +137,15 @@ export function ArchivePages({ tab, before, range }: Props) {
     )
     watcher.current = observer
     for (const child of el.children) observer.observe(child)
-    const unsubscribe = bridge.onOlderPage((id, p) => {
+    function received(p: OlderPage) {
       const request = pending.get(p.beforePos)
-      if (id !== tab || !request || !matchesRange(range, p)) return
+      if (!request) return
       const { read } = request
-      const start = pageStart(p, p.beforePos)
+      const start = p.nextPos
       const saved = shown.current.find(page => page.before === read.before)?.older
       const overlap = saved !== undefined && start !== undefined && start < saved
-      if (p.unavailable || (saved !== undefined && start === undefined)
+      if ((saved !== undefined && start === undefined)
         || (overlap && p.records.some(row => !Number.isSafeInteger(row._pos)))) return failed(p.beforePos)
-      window.clearTimeout(request.timer)
       pending.delete(p.beforePos)
       if (!nearby.has(read.before)) return
       // The mirror and the server can return different row counts for the
@@ -143,19 +160,14 @@ export function ArchivePages({ tab, before, range }: Props) {
       const older = saved ?? start
       const above = isAbove(el.querySelector(`[data-cursor="${read.before}"]`), host)
       setPages((old) =>
-        old.map((page) => (page.before !== read.before ? page : { ...page, entries: records, failed: false, older, above })),
+        old.map((page) => (page.before !== read.before ? page : { ...page, entries: records, notice: undefined, older, above })),
       )
-    })
-    const retry = (e: MouseEvent) => {
-      if (e.target instanceof HTMLButtonElement && e.target.dataset.retry) ask(Number(e.target.dataset.retry))
     }
-    el.addEventListener('click', retry)
     return () => {
-      el.removeEventListener('click', retry)
+      retry.current = () => {}
       observer.disconnect()
       watcher.current = null
-      for (const { timer } of pending.values()) window.clearTimeout(timer)
-      unsubscribe()
+      for (const request of pending.values()) request.cancel()
     }
   }, [tab, before, range?.fromTs, range?.toTs])
   // A drawn page takes its real height at once. Only a page read for the first time
@@ -198,18 +210,15 @@ export function ArchivePages({ tab, before, range }: Props) {
           key={page.before}
           data-cursor={page.before}
           data-loaded={page.entries ? 'yes' : undefined}
-          data-failed={page.failed ? 'yes' : undefined}
-          style={page.ready || page.failed ? undefined : reserved(page)}
+          data-notice={page.notice}
+          class={!page.ready && (page.height === UNREAD_PX || page.notice) ? styles.archiveHead : undefined}
+          style={page.ready || (!page.entries && page.height === UNREAD_PX) ? undefined : reserved(page)}
         >
           {page.entries ? (
             <ArchiveContent results={results} entries={page.entries} tab={tab} cursor={page.before} ready={!!page.ready} above={!!page.above} onDrawn={drawn} />
-          ) : (
-            page.failed && (
-              <button type="button" data-retry={page.before}>
-                Retry loading history
-              </button>
-            )
-          )}
+          ) : page.height === UNREAD_PX || page.notice ? (
+            <HistoryPageStatus tab={tab} older failed={page.notice === 'failed'} retry={() => retry.current(page.before)} />
+          ) : null}
         </div>
       ))}
     </div>

@@ -6,24 +6,17 @@ import { useBridge } from '../../hooks/useBridge'
 import { advanceGap, currentGap, type HistoryGap } from '../../signals/history-gaps'
 import { archivedRange, getJsonlGeneration, prependJsonlEntries } from '../../signals/jsonl'
 import { heldRows, showRows } from '../../signals/jsonl-store'
-import { activeTabId, tabs } from '../../signals/tabs'
-import { LoadingCue } from '../common/LoadingCue'
-import { Button } from '../ui/Button'
+import { activeTabId } from '../../signals/tabs'
 import { markdownOf, prepareMarkdown } from './first-rows'
 import { MOUNT_LIMIT } from './history-window'
 import { olderPageRequest } from './older-page-request'
-import styles from './JsonlViewer.module.css'
+import { HistoryPageStatus } from './HistoryPageStatus'
 
 export function HistoryGapRow({ gap }: { gap: HistoryGap }) {
   const bridge = useBridge()
   const [failed, setFailed] = useState<HistoryGap | null>(null)
   const { tab, before, lower } = gap
   const generation = getJsonlGeneration(tab)
-  // The host lost its server and found it again: no new snapshot comes then.
-  const online = tabs.value.some(({ id, status }) => id === tab && status === 'connected')
-
-  useEffect(() => { if (online) setFailed(null) }, [online])
-
   useEffect(() => {
     if (failed === gap) return
     let cancelPreparation: (() => void) | undefined
@@ -55,16 +48,5 @@ export function HistoryGapRow({ gap }: { gap: HistoryGap }) {
     }
   }, [gap, failed, generation])
 
-  const retry = failed === gap
-  return (
-    <div class={styles.empty + ' ' + styles.gap} role={retry ? 'alert' : 'status'}>
-      {retry ? (
-        <>
-          <i class="fas fa-triangle-exclamation" aria-hidden="true" />
-          <span>Missing messages could not be loaded.</span>
-          <Button variant="secondary" icon="fa-rotate" onClick={() => setFailed(null)}>Retry</Button>
-        </>
-      ) : <LoadingCue compact title="Loading missing messages…" />}
-    </div>
-  )
+  return <HistoryPageStatus tab={tab} failed={failed === gap} retry={() => setFailed(null)} />
 }

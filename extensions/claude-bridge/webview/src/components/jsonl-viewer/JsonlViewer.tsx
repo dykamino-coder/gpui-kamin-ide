@@ -25,6 +25,7 @@ import { turnBoundaryContext } from './turn-boundary-context'
 import { shortAbove } from './fill-viewport'
 import { useFirstRows } from './first-rows'
 import { historyLoad } from './history-load'
+import { HistoryPageStatus } from './HistoryPageStatus'
 import { HistoryLoadState } from './HistoryLoadState'
 import { useHistoryProjection } from './history-projection'
 import { useHistoryWindow } from './history-window'
@@ -128,7 +129,7 @@ export function JsonlViewer(): JSX.Element {
     currentTabId ?? '', currentEntries, segs, segIdx, structureVersion, display, rows.cap, readingScope, shownRange?.toTs,
   )
   rows.projected.current = timeline.cap
-  const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, timeline.rows, timeline.cap, atBottom)
+  const viewport = useHistoryWindow(containerRef, reader, currentTabId ?? '', shownSegment, timeline.rows, timeline.cap, atBottom, !!older.status || !!older.deep)
 
   const replayPct = currentTabId ? replayProgressByTab.value.get(currentTabId) : undefined
   const load = historyLoad(bridge, currentTabId, setReplayingTab)
@@ -190,6 +191,9 @@ export function JsonlViewer(): JSX.Element {
         </div>
       )}
       <div ref={containerRef} class={styles.container}>
+        {older.status && rows.drawn.current > 0 && !rows.hidden.current && !older.deep && (
+          <HistoryPageStatus {...older.status} older />
+        )}
         {older.deep && (
           <ArchivePages key={older.deep.before} tab={older.deep.tab} before={older.deep.before} range={pageRange(segment)} />
         )}
