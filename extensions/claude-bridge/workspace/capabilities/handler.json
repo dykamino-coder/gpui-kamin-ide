@@ -21,6 +21,7 @@
   {"id":"handler:manageBridgeExtension","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/manage-extension.ts":1}},
   {"id":"handler:bridgeExtensions","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/extensions.ts":1}},
   {"id":"handler:notebookEdit","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/notebook.ts":1}},
+  {"id":"handler:notebookPage","status":"explicitly-not-applicable-with-reason","reason":"Internal page selector for the shared Read tool. It is not a separate registered MCP handler.","evidence":"packages/host/main/mcp/tool-registry.ts","sources":{"packages/host/main/mcp/tools/notebook-render.ts":1}},
   {"id":"handler:notebookRead","status":"explicitly-not-applicable-with-reason","reason":"Unregistered legacy NotebookRead handler. The advertised Read tool already reads notebooks.","evidence":"packages/host/main/mcp/tool-registry.ts","sources":{"packages/host/main/mcp/tools/notebook.ts":1}},
   {"id":"handler:powerShellExecute","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/host/main/mcp/tools/shell.ts":1}},
   {"id":"handler:pushNotification","status":"supported-in-browser-host","provider":"shared-host","requires":["finished-toast-route"],"sources":{"packages/host/main/mcp/tools/notifications.ts":1}},
