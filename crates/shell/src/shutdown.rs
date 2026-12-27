@@ -10,7 +10,7 @@ use kamin_sidecar::HostState;
 // signal wakes HostState::stop early on a normal shutdown.
 const HOST_LIMIT: Duration = Duration::from_secs(8);
 mod relaunch;
-pub(crate) use relaunch::{closing, wait_for_exit};
+pub(crate) use relaunch::{closing, forward, listening};
 pub(crate) fn prepare_exit() {
     relaunch::prepare_exit();
 }

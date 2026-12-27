@@ -41,12 +41,14 @@ pub fn start() {
         for attempt in 1..=20 {
             match ProbeServer::start(port, token.clone(), Arc::new(ShellProbe)) {
                 Ok(srv) => {
+                    crate::shutdown::listening();
                     // Сервер живёт в своих потоках, хендл — только номер порта.
                     println!("kamin-probe: listening on 127.0.0.1:{}", srv.port);
                     return;
                 }
                 Err(e) => {
                     if attempt == 20 {
+                        crate::shutdown::listening();
                         eprintln!("kamin-probe: failed to start on {port}: {e}");
                     }
                     std::thread::sleep(std::time::Duration::from_millis(500));

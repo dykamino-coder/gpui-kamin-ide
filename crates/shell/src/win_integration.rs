@@ -213,19 +213,17 @@ pub fn reduce_motion() -> bool {
 
 /// Offer the launch only to a window that is staying open.
 pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
-    crate::web::wait_for_predecessor();
-    crate::shutdown::wait_for_exit();
     let port: u16 = std::env::var("KAMIN_PROBE_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(9333);
-    let sent = forward_to(std::net::SocketAddr::from(([127, 0, 0, 1], port)), folder);
-    // Closing can begin while the old probe is answering.
-    !crate::shutdown::wait_for_exit() && sent
+    crate::shutdown::forward(|| {
+        forward_to(std::net::SocketAddr::from(([127, 0, 0, 1], port)), folder)
+    })
 }
 
 mod forward;
-use forward::forward_to;
+pub(crate) use forward::forward_to;
 
 #[cfg(test)]
 #[path = "win_integration_tests.rs"]

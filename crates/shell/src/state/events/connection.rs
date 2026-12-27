@@ -51,6 +51,8 @@ impl RootView {
             }
             ShellEvent::WsConnected => {
                 self.ws_connected = true;
+                #[cfg(feature = "probe")]
+                crate::probe::cmds::folders::connected();
                 self.push_syslog("info", "shell", "Connected to kamin-host");
                 // Префы нужны ДО Customize: `skipDeleteConfirm` спрашивают на
                 // первом же удалении сессии, а панель могут не открыть вовсе.

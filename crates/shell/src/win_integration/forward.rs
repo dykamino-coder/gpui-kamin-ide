@@ -1,6 +1,6 @@
 //! Send a folder or a focus request to a running instance.
 use std::path::Path;
-pub(super) fn forward_to(addr: std::net::SocketAddr, folder: Option<&Path>) -> bool {
+pub(crate) fn forward_to(addr: std::net::SocketAddr, folder: Option<&Path>) -> bool {
     use std::io::{BufRead as _, BufReader, Write as _};
     let timeout = std::time::Duration::from_millis(700);
     // Порт свободен — живого инстанса нет. Соединением это не узнать быстро:
