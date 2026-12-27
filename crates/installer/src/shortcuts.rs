@@ -87,6 +87,7 @@ mod tests {
         let create_other = creation_script_for_folders(&other, &folders);
         // Use one private PowerShell process for the entire fixture. Its budget
         // includes startup and five operations. Production still gets 30 s.
+        let report = root.join("shortcut.txt");
         let check = format!(
             r#"
             $ErrorActionPreference='Stop'
@@ -99,13 +100,12 @@ mod tests {
             {script}
             {script}
             $s=(New-Object -ComObject WScript.Shell).CreateShortcut($file)
-            if ($s.TargetPath -ne {exe}) {{throw 'unexpected shortcut target'}}
-            if ($s.WorkingDirectory -ne {dir}) {{throw 'unexpected working directory'}}
+            [IO.File]::WriteAllLines({report}, [string[]]@($s.TargetPath, $s.WorkingDirectory),
+                [Text.UTF8Encoding]::new($false))
         "#,
             link = powershell_literal(&shortcut_dir.join("KaminIDE.lnk").display().to_string()),
             other = powershell_literal(&foreign.display().to_string()),
-            exe = powershell_literal(&install_dir.join("kaminide-gpui.exe").display().to_string()),
-            dir = powershell_literal(&install_dir.display().to_string())
+            report = powershell_literal(&report.display().to_string())
         );
         let mut cmd = crate::steps::quiet_cmd(
             "powershell",
@@ -116,5 +116,11 @@ mod tests {
                 .unwrap()
                 .success()
         );
+        // WScript may expand an 8.3 TEMP prefix. Compare the actual objects.
+        let found = std::fs::read_to_string(report).unwrap();
+        let mut paths = found.lines().map(|p| Path::new(p).canonicalize().unwrap());
+        for expected in [install_dir.join("kaminide-gpui.exe"), install_dir] {
+            assert_eq!(paths.next().unwrap(), expected.canonicalize().unwrap());
+        }
     }
 }
