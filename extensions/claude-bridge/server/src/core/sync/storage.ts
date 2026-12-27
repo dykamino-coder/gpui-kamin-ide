@@ -1,3 +1,4 @@
+import { invalidateRules } from './rule-index'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -85,6 +86,7 @@ function recoverSnapshot(destination: string, legacy: string[] = [], base = reso
     if (backup) {
       validateDirectory(backup, base)
       fs.renameSync(backup, destination)
+      invalidateRules(destination)
     } else if (legacy.length > 1) throw new Error(`Ambiguous configuration backups: ${destination}`)
   }
   if (fs.existsSync(destination))

@@ -37,7 +37,7 @@ export class LiveView {
 
   constructor(
     private readonly opts: NativeMitmOptions,
-    subagentId: string | undefined,
+    private readonly subagentId: string | undefined,
     compacting: boolean,
     private readonly rules = new Set<string>(),
   ) {
@@ -93,7 +93,7 @@ export class LiveView {
         this.events += events.length
         for (const event of events)
           if (event.type === 'content_block_start' && event.content_block.type === 'tool_use')
-            this.opts.onToolUse?.(event.content_block.id, this.rules)
+            this.opts.onToolUse?.(event.content_block.id, this.rules, this.subagentId)
         this.synth.feed(events)
       }
       if (this.parser.overflowed) {

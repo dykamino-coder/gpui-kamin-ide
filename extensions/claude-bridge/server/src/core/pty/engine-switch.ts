@@ -9,7 +9,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { unifiedLogPath } from '../conversation/conversation-ref'
-import { activeSegment, loadManifest } from '../conversation/manifest'
+import { activeSegment, loadManifest, UnreadableManifestError } from '../conversation/manifest'
 import { UnifiedLog } from '../conversation/unified-log'
 import { abandonHookSummary, holdHookSummary } from '../hooks/hook-notices'
 import { keepSessionHooks, rememberSessionHooks } from '../hooks/session-end'
@@ -46,6 +46,7 @@ export async function switchSessionEngine(
   if (engineDriver(fromEngine).navigationBusy?.(old))
     throw new Error('History navigation must be reconciled before switching engines')
   const known = old.conversation ? loadManifest(old.conversation.dir) : null
+  if (old.conversation && !known) throw new UnreadableManifestError()
   debugLog('Switching engine', { sessionId, from: fromEngine, to: target.engine, model: target.model })
 
   const folderSuffix = old.cwd ? '-' + sanitizeDirName(old.cwd) : ''

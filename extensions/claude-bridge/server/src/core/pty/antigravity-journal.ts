@@ -5,6 +5,7 @@
 // conversation. This is a native store, not its lossy transcript projection.
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { present as filePresent } from '../utils/file-state'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import Database from 'better-sqlite3'
@@ -112,7 +113,7 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
  *  Antigravity SQLite store on restart rollback. */
 export function rollbackAntigravityImport(id: string, key: string): void {
   const file = antigravityDatabase(id)
-  if (!file || !fs.existsSync(file)) return
+  if (!file || !filePresent(file)) return
   const db = new Database(file, { fileMustExist: true })
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_imports'").get()) return
@@ -170,7 +171,7 @@ export const antigravityContinuation: ConversationContinuation = {
   },
   async sync(target, items, context) {
     const file = antigravityDatabase(target.nativeId)
-    if (!file || !fs.existsSync(file))
+    if (!file || !filePresent(file))
       return { kind: 'fallback', reason: 'native_sync_failed', detail: 'native database missing' }
     write(file, await nativeMedia(items, context), context.earlier)
     return { kind: 'delivered' }

@@ -3,6 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { config as serverConfig } from '../config'
+import { treeFingerprint } from '../sync/content-identity'
+import { userConfigSnapshot } from './user-config-snapshot'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { PtySession } from '../types/pty'
 import { AGY_MCP_SERVER, type AntigravityChat } from './antigravity-chat'
@@ -42,7 +44,11 @@ export async function prepareAntigravityWorkspace(
   const { bearerHash } = config
   if (bearerHash)
     await startupStep(signal, 'Syncing Antigravity settings', () =>
-      withSyncSnapshotLock(bearerHash, () => {
+      withSyncSnapshotLock(bearerHash, async () => {
+        if (chat.launch.pluginsLinked) {
+          const { pluginRoot } = userConfigSnapshot(bearerHash, config.cwd)
+          chat.launch.pluginsLinked(await treeFingerprint(pluginRoot))
+        }
         signal?.throwIfAborted()
         return refreshAntigravityUserConfiguration({
           id: sessionId,

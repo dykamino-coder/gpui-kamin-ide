@@ -165,7 +165,7 @@ export function captureComponents(session: PtySession): ComponentSnapshot {
         // Like Claude and the menu, a skill is named by its own folder, at any depth.
         const defaultName = directory
           ? path.posix.basename(path.posix.dirname(relative))
-          : relative.replace(/\.md$/, '')
+          : relative.replace(/\.md$/i, '')
         const key = `${source.namespace}${kind}/${defaultName}`
         if (claimed.has(key)) continue
         claimed.add(key) // A project opt-out shadows its user fallback as well.

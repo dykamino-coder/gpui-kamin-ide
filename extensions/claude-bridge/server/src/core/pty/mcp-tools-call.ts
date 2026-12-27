@@ -1,3 +1,4 @@
+import { nameFileCaller } from './file-caller'
 // `tools/call`: which part of Bridge runs the tool, and what of the call is
 // checked before it.
 import { GATEWAY_PLAN_TOOLS } from '@kamin/bridge-contracts/mcp-tools-plan'
@@ -75,6 +76,8 @@ export async function handleToolsCall(context: McpRequestContext): Promise<Respo
   const hooks = codexToolCall(session, name, input)
   const denied = (await driver.toolLimit?.(session, name, params)) || (hooks && (await context.beforeTool(hooks)))
   if (denied) return jsonResponse(jsonRpcResponse(body.id, hookToolError(denied)))
+  if (['Read', 'Write', 'Edit', 'NotebookEdit'].includes(name))
+    nameFileCaller(session, input, driver.fileCaller?.(session, params, name, input))
   const call: ToolCall = {
     name,
     input,

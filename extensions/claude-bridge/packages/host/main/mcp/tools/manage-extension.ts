@@ -12,7 +12,7 @@ import { errorResult, textResult, type McpResult } from '../tool-result'
 const DONE: Record<ExtensionAction, string> = { install: 'Installed', update: 'Updated', enable: 'Turned on', disable: 'Turned off', remove: 'Removed' }
 const PICKUP: Record<ExtensionPickup, string> = {
   'at-once': 'This chat has the change now.',
-  'after-turn': 'This chat takes the change once this turn has ended.',
+  'after-turn': 'Changes apply when this chat is idle.',
   'next-start': 'This chat takes the change after the user presses "Reconnect session" in its header; the conversation stays. New chats have it.',
   unverified: 'New chats have the change. It is not known whether this chat takes it before the user presses "Reconnect session" in its header.',
 }
@@ -29,11 +29,10 @@ function pickup(id: string, item: ExtensionItem | null, engine: string | undefin
   const own = facts[kind as keyof typeof facts]
   const contents = kind === 'plugin' ? item?.contents : undefined
   if (!contents) return PICKUP[own]
-  const agents = contents.agents && facts.agent !== own ? ' Its agents come after "Reconnect session" in the header of the chat.' : ''
-  if (own !== 'next-start' || !(contents.hooks || contents.mcpServers)) return PICKUP[own] + agents
+  const agents = contents.agents && facts.agent === 'next-start' ? ' Its agents come after "Reconnect session" in the header of the chat.' : ''
+  if (own === 'at-once' || !(contents.hooks || contents.mcpServers)) return PICKUP[own] + agents
   if (!(contents.skills || contents.commands || contents.agents || contents.lspServers)) return PICKUP[contents.hooks ? facts.hook : 'at-once']
-  const early = [contents.hooks && 'hooks', contents.mcpServers && 'connectors'].filter(Boolean).join(' and ')
-  return `${PICKUP[own]} Its ${early} do not wait for that.`
+  return PICKUP[own] + agents
 }
 
 function answer(action: ExtensionAction, id: string, { item, server }: ExtensionChange, engine: string | undefined): string {

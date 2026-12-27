@@ -1,5 +1,5 @@
 // Same polyfill the entry point loads (the archive module pulls in the proxy).
-import { deleteConversationFiles } from './delete-conversation'
+import { deleteFromLayout } from './delete-conversation.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
@@ -376,7 +376,7 @@ describe('engine switch: plan and commit', () => {
     expect(() => loadManifest(plan.ref.dir)).toThrow('Unknown agent engine "future-engine"')
     expect(fs.readFileSync(file, 'utf8')).toBe(before)
     // Deleting needs no engine: the conversation's files still go.
-    deleteConversationFiles(plan.ref.dir, () => true)
+    await deleteFromLayout(plan.ref.dir, () => true)
     expect(fs.existsSync(unifiedLogPath(plan.ref))).toBe(false)
   })
 
@@ -925,7 +925,7 @@ describe('engine switch: segment files', () => {
     await archiveConversation(plan.ref)
 
     const owned = (dir: string) => dir.startsWith(chat.sessionsDir)
-    deleteConversationFiles(plan.ref.dir, owned)
+    await deleteFromLayout(plan.ref.dir, owned)
     expect(fs.existsSync(chat.native)).toBe(false)
     expect(fs.existsSync(unifiedLogPath(plan.ref))).toBe(false)
     expect(fs.existsSync(nativeB)).toBe(false)
@@ -943,7 +943,63 @@ describe('engine switch: segment files', () => {
     const { plan } = await planFirst()
     commitSwitch(plan)
     fs.mkdirSync(plan.segment.settingsDir, { recursive: true })
-    deleteConversationFiles(plan.ref.dir, () => false)
+    await deleteFromLayout(plan.ref.dir, () => false)
     expect(fs.existsSync(plan.segment.settingsDir)).toBe(true)
   })
+})
+
+it('stops before committing a return switch if the unified size is unknown', async () => {
+  const { back } = await planReturn()
+  const file = unifiedLogPath(back.ref)
+  const before = fs.readFileSync(file)
+  const stat = fs.statSync
+  const spy = vi.spyOn(fs, 'statSync').mockImplementation(
+    new Proxy(stat, {
+      apply(target, self, args) {
+        if (String(args[0]) === file) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(() => commitSwitch(back)).toThrow('EIO')
+    expect(fs.readFileSync(file)).toEqual(before)
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+it('never seeds an existing log again after losing the manifest between plan and commit', async () => {
+  const { back } = await planReturn()
+  const { manifestPath, forgetManifest, UnreadableManifestError } = await import('./manifest')
+  const log = unifiedLogPath(back.ref)
+  const before = fs.readFileSync(log)
+  forgetManifest(back.ref.dir)
+  fs.writeFileSync(manifestPath(back.ref.dir), '{')
+  expect(() => commitSwitch(back)).toThrow(UnreadableManifestError)
+  expect(fs.readFileSync(log)).toEqual(before)
+})
+
+it('refuses to seed a unified log if its single-engine switch history is unreadable', async () => {
+  const { plan } = await planFirst()
+  const { singleEngineSwitchesPath } = await import('./switch-record')
+  const { slugDirOf } = await import('./native-paths')
+  const source = path.join(slugDirOf(plan.from.settingsDir), plan.from.nativeId + '.jsonl')
+  const file = singleEngineSwitchesPath(source)
+  fs.writeFileSync(file, 'keep')
+  const read = fs.readFileSync
+  const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(
+    new Proxy(read, {
+      apply(target, self, args) {
+        if (String(args[0]) === file) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(() => commitSwitch(plan)).toThrow('EIO')
+    expect(fs.existsSync(unifiedLogPath(plan.ref))).toBe(false)
+  } finally {
+    spy.mockRestore()
+  }
 })

@@ -103,7 +103,7 @@ impl RootView {
             }
             Some(Shortcut::Paste) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    term.paste(&text);
+                    self.terminal_paste(text);
                 }
             }
             Some(Shortcut::Find) => self.term_find_open(window, cx),

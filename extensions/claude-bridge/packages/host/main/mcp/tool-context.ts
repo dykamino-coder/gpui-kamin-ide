@@ -2,6 +2,10 @@ import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
 
 /** Trusted runtime metadata for a tool, separate from model-supplied input. */
 export interface ToolCallContext {
+  /** A chat is also the owner when the engine cannot distinguish callers. */
+  fileChat?: string
+  fileOwner?: string
+  afterRead?: ((commit: () => void) => void) | undefined
   /** Owned by one live connection session, never supplied by the model. */
   todos?: { json?: string; readonly revision?: number }
   checkTaskChanges?: (ids: string[], createdIds: string[]) => Promise<string | undefined>

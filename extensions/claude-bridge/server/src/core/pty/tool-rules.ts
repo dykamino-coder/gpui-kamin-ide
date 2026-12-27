@@ -53,7 +53,7 @@ export function withToolRules(
   call: { name: string; input: unknown; context?: string | Set<string> },
   result: unknown,
 ): unknown {
-  const file = fileOfCall(call.name, call.input)
+  const file = fileOfCall(call.name, call.input, result)
   if (!file || !session.cwd || !getsRulesFromBridge(session)) return result
   const output = record(result)
   if (!output || output.isError === true || !Array.isArray(output.content)) return result

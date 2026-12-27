@@ -1,3 +1,4 @@
+import { projectionOutput } from './antigravity-output'
 // Turns agy's transcript.jsonl (one line is one step, see antigravity-steps.ts)
 // into the common journal. A step's record is keyed by its step_index, so a
 // repeated line, a shortened file that is read again and a resume give no
@@ -9,6 +10,7 @@ import { StepMediaReader } from './antigravity-media'
 import { NativeTranscriptFile } from './antigravity-native-file'
 import { nativeStep, type NativeStep } from './antigravity-native-step'
 import { AntigravityProjectionLog } from './antigravity-projection-log'
+import { repairProjection } from './antigravity-projection-repair'
 import { migrateSource, type Replay } from './antigravity-source-migration'
 import { projectStep, type AntigravityEntry, type StepContext } from './antigravity-step-entries'
 import { StepLedger } from './antigravity-step-ledger'
@@ -39,7 +41,12 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     super(input, output, nativeId)
     // Offsets and step digests belong to one representation of native history:
     // never carry those of one file into another on resume.
-    if (!replay && this.cursor.output && this.sourceChanged()) {
+    if (this.damagedCursor) {
+      const repaired = repairProjection(input, output, (...args) => this.projected(...args))
+      this.cursor = repaired.cursor
+      this.ledger = repaired.ledger
+      this.damagedCursor = false
+    } else if (!replay && this.cursor.output && this.sourceChanged()) {
       const migrated = migrateSource({ input, output, cursor: this.cursor, project: (...of) => this.projected(...of) })
       this.ledger = migrated.ledger
       this.cursor = migrated.cursor
@@ -93,19 +100,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
       if (this.native.rewritten(fd, size, this.cursor)) this.restart(size)
       else if (this.native.readTo(size)) return
       output = fs.openSync(this.output, 'a')
-      let chunks: string[] = []
-      let chunkBytes = 0
-      const flush = () => {
-        if (!chunkBytes) return
-        fs.writeFileSync(output!, chunks.join(''))
-        chunks = []
-        chunkBytes = 0
-      }
-      const emit = (encoded: string) => {
-        chunks.push(encoded)
-        chunkBytes += Buffer.byteLength(encoded)
-        if (chunkBytes >= 65536) flush()
-      }
+      const { emit, flush } = projectionOutput(output)
       this.native.read(fd, this.cursor, (line, end) => this.consume(line, end, emit))
       flush()
       this.cursor.seal = this.native.sealAt(fd, this.cursor.input)

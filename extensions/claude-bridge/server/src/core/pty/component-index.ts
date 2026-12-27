@@ -13,7 +13,7 @@ export function componentIndex(root: string, files: string[], kind: 'commands' |
   const allowed = (base: string, file: string) =>
     isPublishableResource(path.relative(base, file).split(path.sep).join('/'))
   if (kind === 'commands') {
-    for (const file of files) if (file.endsWith('.md') && allowed(root, file)) candidates.push(file)
+    for (const file of files) if (/\.md$/i.test(file) && allowed(root, file)) candidates.push(file)
     return { candidates, resourcesByFolder }
   }
 
@@ -30,7 +30,7 @@ export function componentIndex(root: string, files: string[], kind: 'commands' |
   for (const file of files) {
     const dir = path.dirname(file)
     const folder = owner(dir)
-    if ((isSkill(file) && dir === folder) || (dir === root && file.endsWith('.md'))) candidates.push(file)
+    if ((isSkill(file) && dir === folder) || (dir === root && /\.md$/i.test(file))) candidates.push(file)
     if (!folder || !allowed(folder, file)) continue
     const group = resourcesByFolder.get(folder)
     if (group) group.push(file)

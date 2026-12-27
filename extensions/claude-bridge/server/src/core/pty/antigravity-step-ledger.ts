@@ -5,6 +5,7 @@
 // newest records and a sparse page index, so a long history is read in pages
 // instead of whole. Records reach the file only through flush(), which the
 // projection calls after its cursor: the file never runs ahead of the cursor.
+import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
 import { LedgerPages } from './antigravity-ledger-pages'
 
@@ -155,7 +156,7 @@ export class StepLedger {
     if (!this.rewrite) {
       if (!this.pending.size) return
       const encoded = Array.from(this.pending, ([index, record]) => stepRecordLine(index, record))
-      let offset = this.size()
+      let offset = fileSize(this.file)
       fs.appendFileSync(this.file, encoded.join(''), { mode: 0o600 })
       let i = 0
       for (const [index, record] of this.pending) {
@@ -201,14 +202,6 @@ export class StepLedger {
     this.pending.clear()
     this.cutoff = Infinity
     this.rewrite = false
-  }
-
-  private size(): number {
-    try {
-      return fs.statSync(this.file).size
-    } catch {
-      return 0
-    }
   }
 
   /** Every record, page by page, in file order (pending ones last). */

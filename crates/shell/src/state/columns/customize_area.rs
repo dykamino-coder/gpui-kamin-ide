@@ -119,6 +119,7 @@ impl RootView {
                             crate::ui::customize::customize_panel(
                                 self.cz.customize_panel,
                                 self.cz.app_prefs,
+                                self.term.skip_paste_warning,
                                 self.cz.extensions.as_ref(),
                                 &self.cz.ext_icons,
                                 &self.output,
