@@ -88,14 +88,13 @@ impl Receipt {
         validate_root(dir)?;
         let file = existing(dir, LIST.as_ref())?.context("Missing installation inventory")?;
         let bytes = fs::read(file)?;
+        let digest = format!("{:x}", Sha256::digest(&bytes));
         ensure!(
-            expected
-                .split('|')
-                .any(|h| h == format!("{:x}", Sha256::digest(&bytes))),
+            expected.split('|').any(|h| h.eq_ignore_ascii_case(&digest)),
             "Changed installation inventory"
         );
         let mut list: Self = serde_json::from_slice(&bytes)?;
-        list.binding = Some(format!("{:x}", Sha256::digest(&bytes)));
+        list.binding = Some(digest);
         ensure!(
             list.root == dir.canonicalize()?,
             "Installation directory changed"

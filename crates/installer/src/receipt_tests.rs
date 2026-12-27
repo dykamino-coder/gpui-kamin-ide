@@ -120,6 +120,22 @@ fn location_distinguishes_first_install_and_registered_legacy() {
     assert_eq!(fs::read(dir.join("notes.txt")).unwrap(), b"old");
 }
 #[test]
+fn powershell_digest_recognizes_previous_payload() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let old = install(&fresh(dir), &[], false);
+    let digest = old.binding.unwrap().to_ascii_uppercase();
+    let current = crate::recovery::inventory(dir, Some(&digest), true).unwrap();
+    assert!(!current.legacy);
+    fs::write(dir.join("version.txt"), "mine").unwrap();
+    install(&current, &["version.txt"], current.legacy);
+    assert_eq!(
+        fs::read(dir.join("version.txt.before-KaminIDE-1")).unwrap(),
+        b"mine"
+    );
+}
+
+#[test]
 fn changed_inventory_never_grants_ownership() {
     let temp = tempfile::tempdir().unwrap();
     fs::write(temp.path().join(LIST), "{}").unwrap();
