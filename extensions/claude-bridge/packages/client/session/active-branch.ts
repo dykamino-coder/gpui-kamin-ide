@@ -36,12 +36,20 @@ export function activeBranchIds(entries: readonly BranchRow[]): Set<string> | nu
 export function branchView(entries: readonly BranchRow[], left: ReadonlySet<string> = new Set()): BranchView {
   const byId = new Map<string, BranchRow>()
   const parents = new Set<string>()
+  // Parents with several children ('' is the start of the chat): only there
+  // can a rewind have left something.
+  const forks = new Set<string>()
+  let started = false
   for (const row of entries) {
     if (!row.uuid || row.__streaming !== undefined) continue
     byId.set(row.uuid, row)
     // A link can name a row that was folded into another one.
     for (const uuid of row.__uuids ?? []) if (!byId.has(uuid)) byId.set(uuid, row)
-    if (row.parentUuid) parents.add(row.parentUuid)
+    if (!row.parentUuid) {
+      if (started) forks.add('')
+      started = true
+    } else if (parents.has(row.parentUuid)) forks.add(row.parentUuid)
+    else parents.add(row.parentUuid)
   }
   // Synthetic events can fork the latest reply. Walk every main leaf so
   // these events never displace the person's question or the assistant.
@@ -56,7 +64,7 @@ export function branchView(entries: readonly BranchRow[], left: ReadonlySet<stri
   }
   // Flat journals have no ancestry to prove a rewind. Still apply the
   // membership set above, which keeps child prompts out of the main chat.
-  const abandoned = parents.size ? abandonedBranches(entries, byId, left) : new Set<string>()
+  const abandoned = parents.size ? abandonedBranches(entries, byId, left, forks) : new Set<string>()
   for (const uuid of abandoned) chain.delete(uuid)
   // If the segment was torn across pages, prefer a visible human prompt
   // over filtering on incomplete ancestry.
@@ -76,8 +84,10 @@ function abandonedBranches(
   entries: readonly BranchRow[],
   byUuid: Map<string, BranchRow>,
   left: ReadonlySet<string>,
+  forks: ReadonlySet<string>,
 ): Set<string> {
   const out = new Set<string>()
+  if (!forks.size && !left.size) return out
   function add(map: Map<string, string[]>, key: string, id: string): void {
     const bucket = map.get(key)
     if (bucket) bucket.push(id)
@@ -88,7 +98,7 @@ function abandonedBranches(
   entries.forEach((e) => {
     if (e.__streaming !== undefined || typeof e.uuid !== 'string' || !byUuid.has(e.uuid)) return
     // A prompt that names no parent proves nothing; null is the start of the chat.
-    if (e.parentUuid !== undefined && isMainChatUserEntry(e)) add(promptsByParent, e.parentUuid ?? '', e.uuid)
+    if (e.parentUuid !== undefined && forks.has(e.parentUuid ?? '') && isMainChatUserEntry(e)) add(promptsByParent, e.parentUuid ?? '', e.uuid)
     // A helper may finish on an abandoned branch after the user rewound.
     if ((e.type === 'user' || e.type === 'assistant') && !isSubagentRecord(e)) leaf = e
   })

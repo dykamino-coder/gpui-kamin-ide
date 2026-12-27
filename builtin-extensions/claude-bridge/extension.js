@@ -4050,9 +4050,6 @@ function userText(content) {
   if (!Array.isArray(content)) return "";
   return content.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
 }
-function isPeerMessage(entry) {
-  return entry.type === "user" && isPeerEnvelope(userText(entry.message?.content));
-}
 function isSubagentRecord(row2) {
   return !!(row2.isSidechain || row2.agentId || row2.subagentId);
 }
@@ -4063,10 +4060,11 @@ function isMainChatUserEntry(entry) {
   if (origin?.kind !== void 0 && origin.kind !== "human" && origin.kind !== "user" && origin.asUser !== true)
     return false;
   const content = entry.message?.content;
-  if (taskNotificationContent(content) !== null) return false;
   if (Array.isArray(content) && content.length > 0 && content.every((b) => b?.type === "tool_result"))
     return false;
-  return !isPeerMessage(entry) && !isServiceEnvelope(userText(content));
+  if (taskNotificationContent(content) !== null) return false;
+  const text8 = userText(content);
+  return !isPeerEnvelope(text8) && !isServiceEnvelope(text8);
 }
 var PEER_PREFIX, PEER_TAGS, SERVICE, MONITOR;
 var init_transcript_roles = __esm({
