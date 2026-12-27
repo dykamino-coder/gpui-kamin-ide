@@ -45,22 +45,16 @@ export function configureTerminalClipboard(
     terminal.clearSelection()
     return true
   }
-  const clipboardText = async (): Promise<string> => {
-    try {
-      if (options.readText) return await options.readText()
-      // Inspecting a menu must not trigger a browser permission prompt. The
-      // native console supplies the host reader; browser clients can still
-      // paste with the trusted clipboard event when permission is unavailable.
-      const permission = await document.defaultView?.navigator.permissions?.query({
-        name: 'clipboard-read' as PermissionName,
-      })
-      return permission?.state === 'granted' ? ((await clipboard?.readText()) ?? '') : ''
-    } catch {
-      return ''
-    }
-  }
+  // Permission and clipboard contents can change while the menu is open.
+  const read = options.readText ?? clipboard?.readText?.bind(clipboard)
   const readClipboard = async (): Promise<void> => {
-    const text = await clipboardText()
+    if (!read || disposed) return
+    let text: string
+    try {
+      text = await read()
+    } catch {
+      return
+    }
     if (text && !disposed) terminal.paste(text)
   }
   let disposed = false
@@ -146,20 +140,7 @@ export function configureTerminalClipboard(
       },
       !selection,
     )
-    let pasteText = ''
-    const pasteItem = item(
-      'Paste',
-      'paste',
-      () => {
-        if (pasteText) terminal.paste(pasteText)
-      },
-      true,
-    )
-    void clipboardText().then((text) => {
-      if (closed || disposed) return
-      pasteText = text
-      pasteItem.disabled = !text
-    })
+    item('Paste', 'paste', () => void readClipboard(), !read)
     item('Select All', 'check-double', () => terminal.selectAll())
     document.body.appendChild(menu)
     const bounds = menu.getBoundingClientRect()

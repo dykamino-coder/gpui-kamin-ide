@@ -1,4 +1,5 @@
 import { copyText } from '@kamin/bridge-ui/copy-text'
+import { keyboardPasteHint } from '../lib/clipboard'
 import { downloadExport } from './download-export'
 import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 
@@ -82,6 +83,7 @@ export function installBrowserEffects(api: WebviewApi): void {
     catch { /* A detached view cannot complete an effect. Host rejects on detach. */ }
   }
   async function render({ id, operation, payload }: Effect): Promise<unknown> {
+    if (operation === 'clipboard-read' && !navigator.clipboard?.readText) throw new Error(keyboardPasteHint)
     const notice = operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)
     const ms = payload.durationMs
     const duration = operation === 'message' && typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : 0
