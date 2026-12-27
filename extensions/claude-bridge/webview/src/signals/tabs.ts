@@ -44,6 +44,14 @@ let localIntentAt = 0
 // click the stuck tab. This bounds any such wedge to the TTL.
 const INTENT_TTL_MS = 4000
 
+/** A browser page has a new connection. Nothing of the old one can still arrive, and a
+ *  restarted host counts its switches from the start: judged by the old numbers, the page
+ *  would refuse every one of them. */
+export function restartSwitchOrder(): void {
+  lastSwitchSeq = -1
+  lastSwitchGeneration = 0
+}
+
 /** The user picked this tab locally (optimistic) — record it as the intent AND
  *  move the view now, so a stale extension switch can't overtake it. */
 export function switchTabLocal(tabId: string | null): void {
