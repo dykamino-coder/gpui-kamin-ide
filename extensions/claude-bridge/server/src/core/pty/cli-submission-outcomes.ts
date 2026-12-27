@@ -11,18 +11,19 @@ export function dropped(
   queue: SubmissionQueue,
   item: Submission,
   reason = 'Not sent: the turn was stopped before this message reached the CLI.',
+  states = ['sending', 'fallback'],
 ): void {
-  if (
-    item.committed ||
-    item.rejected ||
-    queue.items.get(item.id) !== item ||
-    !['sending', 'fallback'].includes(item.state)
-  )
-    return
+  if (item.committed || item.rejected || queue.items.get(item.id) !== item || !states.includes(item.state)) return
   queue.takenBack(item)
   releasePrepared(item)
   queue.refuse(item, reason)
   queue.changed()
+}
+
+/** The CLI's own word, by the message's id, that it never read it: that settles also one
+ *  called unconfirmed meanwhile. */
+export function unread(queue: SubmissionQueue, item: Submission): void {
+  dropped(queue, item, undefined, ['sending', 'fallback', 'uncertain'])
 }
 
 /** The post-arm screen changed before any PTY write. Keep this very ID. */

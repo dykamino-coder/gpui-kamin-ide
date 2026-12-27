@@ -98,15 +98,87 @@ it('ends the turn of a message that was past its hooks, and only that turn', asy
   expect(f.control!.interrupt()).toBe(true)
   await settle(f)
   expect(abort).not.toHaveBeenCalled()
-  await f.turn('turn-one')
+  await f.turn('turn-one', 'look at\n/work/a.txt')
   await settle(f)
   expect(abort.mock.calls.map(([turn]) => turn)).toEqual(['turn-one'])
   await f.run('turn.complete', { turnId: 'turn-one', isAborted: true })
   await settle(f)
-  await f.turn('turn-two')
+  await f.turn('turn-two', 'something else')
   await settle(f)
   expect(abort).toHaveBeenCalledOnce()
   expect(states(f, 'one').some(({ rejected }) => rejected)).toBe(false)
+})
+
+it('returns a message with its file that Escape in the console put back, and sends the next one', async () => {
+  const f = await typed()
+  const send = vi.spyOn(f.transport.terminalDelivery!, 'send')
+  await expect(enter(f, () => Promise.reject(new Error('user-cancel')))).rejects.toThrow('user-cancel')
+  await f.run('prompt.change', { text: 'look at\n/work/a.txt', cursor: 0, origin: { kind: 'engine' } })
+  await settle(f)
+  expect(states(f, 'one').at(-1)).toMatchObject({ state: 'cancelled', rejected: true })
+  f.control!.submit('next', 'two')
+  await queued()
+  await settle(f)
+  expect(send.mock.calls.map(([text]) => text)).toEqual(['next'])
+})
+
+it('leaves alone what the person sends from the console while a stopped message waits', async () => {
+  const f = await typed()
+  const abort = vi.spyOn(f.transport, 'abort').mockReturnValue(true)
+  f.control!.interrupt()
+  await settle(f)
+  for (const text of ['??', 'look at', 'an unrelated question']) {
+    const next = vi.fn(() => ({ text }))
+    expect(await f.run('prompt.submit', { text, origin: { kind: 'composer' } }, next)).toEqual({ text })
+    expect(next).toHaveBeenCalledOnce()
+    await f.turn(`console ${text}`, text)
+    await settle(f)
+    await f.run('turn.complete', { turnId: `console ${text}` })
+  }
+  expect(abort).not.toHaveBeenCalled()
+  expect(states(f, 'one').at(-1)?.state).toBe('sending')
+})
+
+it('does not end the turn that begins in the same poll as the answer to a stop', async () => {
+  const f = await typed()
+  const abort = vi.spyOn(f.transport, 'abort').mockReturnValue(true)
+  f.control!.interrupt()
+  await settle(f)
+  expect(await enter(f)).toHaveProperty('drop')
+  await f.run('prompt.submit', { text: 'question B', origin: { kind: 'composer' } }, () => ({ text: 'question B' }))
+  await f.turn('B', 'question B')
+  await settle(f)
+  expect(states(f, 'one').at(-1)).toMatchObject({ state: 'cancelled', rejected: true })
+  expect(abort).not.toHaveBeenCalled()
+})
+
+it("ends no turn when the person's own prompt has the same words", async () => {
+  const f = await typed()
+  await enter(f)
+  await enter(f)
+  const abort = vi.spyOn(f.transport, 'abort').mockReturnValue(true)
+  f.control!.interrupt()
+  await settle(f)
+  for (const turn of ['one', 'two']) {
+    await f.turn(turn, 'look at\n/work/a.txt')
+    await settle(f)
+  }
+  expect(abort).not.toHaveBeenCalled()
+})
+
+it('returns a message the CLI dropped after it was called unconfirmed', async () => {
+  const f = await typed()
+  f.control!.interrupt()
+  await settle(f)
+  for (let i = 0; i < 3; i++) {
+    f.pass(1900)
+    await f.tick()
+    ;(f.control as unknown as { submissions: { changed(): void } }).submissions.changed()
+  }
+  expect(states(f, 'one').at(-1)?.state).toBe('uncertain')
+  expect(await enter(f)).toHaveProperty('drop')
+  await settle(f)
+  expect(states(f, 'one').at(-1)).toMatchObject({ state: 'cancelled', rejected: true })
 })
 
 it("gives the CLI the reason by which the chat knows the person's own stop", () => {

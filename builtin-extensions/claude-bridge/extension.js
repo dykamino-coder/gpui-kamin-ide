@@ -2983,7 +2983,10 @@ var init_bridge_context = __esm({
 // ../packages/submission-contract/prompt-text.ts
 function withoutPasteWrapper(text8) {
   if (!text8.includes("<pasted_content")) return text8;
-  const unwrapped = text8.replace(WRAPPED, (_all, _id, inner) => inner);
+  const unwrapped = text8.replace(
+    WRAPPED,
+    (_all, _id, inner) => inner
+  );
   return unwrapped === text8 ? text8 : unwrapped.trim();
 }
 function normalizePrompt(text8) {
@@ -2991,9 +2994,15 @@ function normalizePrompt(text8) {
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
 }
 function picturedPrompt(text8) {
-  let pictures = 0;
-  const words = withoutBridgeContext(text8).replace(PICTURE, () => (pictures++, ""));
-  return pictures ? `${pictures} ${normalizePrompt(words)}` : void 0;
+  const seen = [];
+  const words = withoutBridgeContext(text8).replace(
+    PICTURE,
+    (at2) => (seen.push(at2.trim()), "")
+  );
+  return seen.length ? {
+    key: `${seen.length} ${normalizePrompt(words)}`,
+    paths: seen.filter((at2) => at2[0] !== "[")
+  } : void 0;
 }
 function isMainTranscriptRow(row) {
   return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
@@ -3008,7 +3017,8 @@ function mainPromptText(row) {
   const texts = [];
   for (const block of content) {
     if (block?.type === "tool_result") return;
-    if (block?.type === "text" && typeof block.text === "string") texts.push(block.text);
+    if (block?.type === "text" && typeof block.text === "string")
+      texts.push(block.text);
   }
   if (texts.length) return texts.join("\n");
 }
@@ -3102,11 +3112,13 @@ function typedCommand(text8) {
   return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
 }
 function recordedCommand(text8) {
-  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(text8)?.[1];
+  const name = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/i.exec(
+    text8
+  )?.[1];
   if (!name) return void 0;
   return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text8)?.[1] ?? "")}`;
 }
-function firstEligible(rows2, cursor, item2, used) {
+function firstEligible(rows2, cursor, item2, used, paths2) {
   let lo = 0, hi = rows2.length;
   while (lo < hi) {
     const mid = lo + hi >>> 1;
@@ -3115,19 +3127,26 @@ function firstEligible(rows2, cursor, item2, used) {
   }
   for (; lo < rows2.length; lo++) {
     const row = rows2[lo];
-    if (used.has(row.position)) continue;
-    if (!(row.ord > item2.afterOrd) || item2.requireOrdinal && typeof row.entry._ord !== "number") continue;
+    if (used.has(row.position) || paths2 && row.paths?.some((path131) => !paths2.includes(path131)))
+      continue;
+    if (!(row.ord > item2.afterOrd) || item2.requireOrdinal && typeof row.entry._ord !== "number")
+      continue;
     if (item2.requireUuid && !row.entry.uuid) continue;
     if (item2.uuid && row.entry.uuid !== item2.uuid) continue;
     if (row.entry.submissionId && row.entry.submissionId !== item2.id) continue;
-    if (item2.engine && row.entry.engine && row.entry.engine !== item2.engine) continue;
-    if (item2.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item2.notBefore - 2e3) continue;
+    if (item2.engine && row.entry.engine && row.entry.engine !== item2.engine)
+      continue;
+    if (item2.notBefore !== void 0 && Number.isFinite(row.ts) && row.ts < item2.notBefore - 2e3)
+      continue;
     return row;
   }
 }
 function matchSubmissionQueue(items2, entries3, consumed) {
   if (!items2.length) return [];
-  const oldest = items2.reduce((min, item2) => Math.min(min, item2.afterOrd), Infinity);
+  const oldest = items2.reduce(
+    (min, item2) => Math.min(min, item2.afterOrd),
+    Infinity
+  );
   const rows2 = /* @__PURE__ */ new Map();
   const commands8 = /* @__PURE__ */ new Map();
   const pictured = /* @__PURE__ */ new Map();
@@ -3137,12 +3156,13 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     rows2.set(text8, []);
     const pictures = item2.uuid ? void 0 : picturedPrompt(item2.content);
     if (command !== void 0) commands8.set(command, []);
-    if (pictures !== void 0) pictured.set(pictures, []);
+    if (pictures !== void 0) pictured.set(pictures.key, []);
     return { item: item2, text: text8, command, pictures };
   });
   const textLengths = new Set([...rows2.keys()].map((text8) => text8.length));
   const identities = /* @__PURE__ */ new Map();
-  for (const { item: item2 } of pending6) identities.set(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`, []);
+  for (const { item: item2 } of pending6)
+    identities.set(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`, []);
   const textFallback = items2.some((item2) => !item2.uuid);
   const seen = /* @__PURE__ */ new Set();
   for (const [position3, entry] of entries3.entries()) {
@@ -3154,7 +3174,12 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     const key2 = entry.submissionId ? `id:${entry.submissionId}` : `uuid:${entry.uuid}`;
     const direct = identities.get(key2) ?? (entry.submissionId ? identities.get(`uuid:${entry.uuid}`) : void 0);
     if (direct && mainPromptText(entry) !== void 0) {
-      direct.push({ entry, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN });
+      direct.push({
+        entry,
+        position: position3,
+        ord,
+        ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN
+      });
       continue;
     }
     if (entry.submissionId || !textFallback) continue;
@@ -3181,7 +3206,9 @@ function matchSubmissionQueue(items2, entries3, consumed) {
       if (COMMAND_OUTPUT.test(visible)) continue;
       command = recordedCommand(visible);
       text8 = normalizePrompt(sent = visible);
-      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
+      if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every(
+        (block) => block?.type === "text" && block.text === content[0].text
+      )) {
         repeated = normalizePrompt(content[0].text);
       }
     } else continue;
@@ -3189,9 +3216,16 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     const echo = command && commands8.get(command);
     const duplicate = repeated && textLengths.has(repeated.length) && rows2.get(repeated);
     const pictures = pictured.size && !command && sent !== void 0 ? picturedPrompt(sent) : void 0;
-    const shown2 = pictures === void 0 ? void 0 : pictured.get(pictures);
+    const shown2 = pictures === void 0 ? void 0 : pictured.get(pictures.key);
     if (!exact && !echo && !duplicate && !shown2) continue;
-    const row = { entry, ended, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    const row = {
+      entry,
+      ended,
+      position: position3,
+      ord,
+      paths: pictures?.paths,
+      ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN
+    };
     exact?.push(row);
     if (echo) echo.push(row);
     if (duplicate && duplicate !== exact) duplicate.push(row);
@@ -3211,14 +3245,26 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   }
   for (const { item: item2, text: text8, command, pictures } of pending6) {
     let match = directMatches.get(item2);
-    if (!match && !item2.uuid) match = firstEligible(rows2.get(text8), cursor, item2, used);
+    if (!match && !item2.uuid)
+      match = firstEligible(rows2.get(text8), cursor, item2, used);
     if (!match && !item2.uuid && command !== void 0) {
       const echo = firstEligible(commands8.get(command), cursor, item2, used);
       if (echo) match = echo;
     }
-    if (!match && pictures !== void 0) match = firstEligible(pictured.get(pictures), cursor, item2, used);
+    if (!match && pictures !== void 0)
+      match = firstEligible(
+        pictured.get(pictures.key),
+        cursor,
+        item2,
+        used,
+        pictures.paths
+      );
     if (match) {
-      matches2.push({ item: item2, entry: match.entry, ...match.ended ? { ended: match.ended } : {} });
+      matches2.push({
+        item: item2,
+        entry: match.entry,
+        ...match.ended ? { ended: match.ended } : {}
+      });
       used.add(match.position);
       if (!directMatches.has(item2)) cursor = match.position + 1;
     }

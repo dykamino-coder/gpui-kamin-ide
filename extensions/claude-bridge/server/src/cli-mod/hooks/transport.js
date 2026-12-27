@@ -3,19 +3,24 @@
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
 import { createInputDelivery, enqueueInput, advanceInput, stopInput } from './input-delivery.js'
+import { boxChanged, stoppedAt } from './composer.js'
 import {
+  answeredAt,
   answerOrStop,
   deliveredPrompt,
+  hooksCut,
   hooksStarted,
   leftComposer,
+  otherDropped,
   promptAnswered,
   turnEnded,
   turnStarted,
 } from './returned-text.js'
 import { CLI_MOD_VERSION } from './version.js'
 import { moduleRequest, readModuleAnswer, STOPPED_BEFORE_RUN } from './protocol.js'
-/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean} | {returned: string}} Ack */
-/** @typedef {{turnId: string | null}} Turn */
+/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, returned?: string} | {returned: string}} Ack */
+/** `submissionId`: the message the turn belongs to, when Bridge sent it.
+ * @typedef {{turnId: string | null, submissionId?: string}} Turn */
 /** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
 /** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] @param {boolean} [recover] */
@@ -195,30 +200,44 @@ export function registerTransport(on, state) {
   })
   // The prompts the server typed into the composer: the CLI can give them back there.
   on('prompt.submit', async ($, e, next) => {
-    const delivered = state.active ? deliveredPrompt(state.inputDelivery.returned, e) : undefined
-    if (!delivered) return next(e)
-    void $.clock.now().then((now) => hooksStarted(delivered, now))
-    let dropped = true
-    try {
-      const result = await answerOrStop(state.inputDelivery.returned, delivered, () => next(e), STOPPED_BEFORE_RUN)
-      dropped = result?.drop !== undefined
+    if (!state.active) return next(e)
+    const { returned } = state.inputDelivery
+    const delivered = deliveredPrompt(returned, e)
+    if (!delivered) {
+      const result = await next(e)
+      if (result?.drop !== undefined) otherDropped(returned, e.text)
       return result
-    } finally {
-      const ended = dropped
-      delivered.stop = undefined
-      void $.clock.now().then((now) => promptAnswered(delivered, ended, now))
     }
+    void $.clock.now().then((now) => hooksStarted(delivered, now))
+    try {
+      const result = await answerOrStop(returned, delivered, () => next(e), STOPPED_BEFORE_RUN)
+      promptAnswered(delivered, result?.drop !== undefined)
+      void $.clock.now().then((now) => answeredAt(delivered, now))
+      return result
+    } catch (error) {
+      void $.clock.now().then((now) => hooksCut(delivered, now))
+      throw error
+    }
+  })
+  on('prompt.change', ($, e, next) => {
+    if (state.active) boxChanged(state.inputDelivery.returned, e)
+    return next(e)
   })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {
       state.turnId = e.turnId
-      turnStarted(state.inputDelivery.returned, e.turnId)
-      if (state.active) state.turns.push({ turnId: state.turnId })
+      const submissionId = turnStarted(state.inputDelivery.returned, e.turnId, e.text)
+      if (state.active) state.turns.push({ turnId: e.turnId, ...(submissionId ? { submissionId } : {}) })
     }
     return next(e)
   })
   on('turn.complete', ($, e, next) => {
-    if (!e.agentId) void $.clock.now().then((now) => turnEnded(state.inputDelivery.returned, e, now))
+    const stopped = e.agentId ? [] : turnEnded(state.inputDelivery.returned, e)
+    if (stopped.length)
+      void Promise.all([$.prompt.read(), $.clock.now()]).then(
+        ([{ text }, now]) => stoppedAt(stopped, text, now),
+        () => stoppedAt(stopped, '?', 0),
+      )
     if (!e.agentId && state.turnId === e.turnId) {
       state.turnId = null
       state.compacting = false

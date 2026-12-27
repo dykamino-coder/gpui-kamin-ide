@@ -38,7 +38,8 @@ export class CliModTransport extends CliModCommands {
   private turnId: string | null = null
   private held: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined
   private timer?: ReturnType<typeof setTimeout>
-  onTurn: (turnId: string | null) => void = () => {}
+  /** `submissionId`: the message whose turn it is, when the module knows. */
+  onTurn: (turnId: string | null, submissionId?: string) => void = () => {}
   onUnavailable: (since?: number) => void = () => {}
   /** `rejected`: the CLI's own answer; otherwise nothing more is known of the message. */
   onUncertain: (submissionId?: string, rejected?: true) => void = () => {}
@@ -108,7 +109,7 @@ export class CliModTransport extends CliModCommands {
           if (Array.isArray(data.turns)) {
             for (const turn of data.turns.slice(0, 256)) {
               if (turn.turnId === null || (typeof turn.turnId === 'string' && turn.turnId.length < 256)) {
-                this.recordTurn(turn.turnId)
+                this.recordTurn(turn.turnId, typeof turn.submissionId === 'string' ? turn.submissionId : undefined)
               }
             }
           }
@@ -260,13 +261,13 @@ export class CliModTransport extends CliModCommands {
     this.armHealthDeadline()
   }
 
-  private recordTurn(turnId: string | null): void {
+  private recordTurn(turnId: string | null, submissionId?: string): void {
     if (this.turnId !== null && turnId === null) {
       this.resetHookConditions()
       this.compaction.close()
     }
     this.turnId = turnId
-    this.onTurn(turnId)
+    this.onTurn(turnId, submissionId)
   }
 
   private resetHookConditions(): void {

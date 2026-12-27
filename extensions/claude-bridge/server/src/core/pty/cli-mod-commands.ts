@@ -11,7 +11,7 @@ export abstract class CliModCommands {
   }
   protected readonly pending = new Map<number, Pending>()
   private sequence = 0
-  private unsent?: string
+  private unsent: { unsent?: string; untyped?: true } = {}
   terminalDelivery?: {
     needs(text: string): boolean
     /** `stopped`: the interrupted line is back in the composer. */
@@ -94,7 +94,9 @@ export abstract class CliModCommands {
     return this.enqueue({ ...command, stopped, dropped })
   }
 
-  private entered = (submissionId: string) => (sent: boolean) => void (this.unsent = sent ? undefined : submissionId)
+  private entered = (submissionId: string) => (sent: boolean | 'waiting') => {
+    this.unsent = sent === true ? {} : { unsent: submissionId, ...(sent ? { untyped: true } : {}) }
+  }
 
   private enqueue(pending: Pending): true {
     this.pending.set(pending.command.id, pending)
@@ -104,7 +106,7 @@ export abstract class CliModCommands {
 
   arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string, duringTurn?: true): boolean {
     if (!this.healthy() || this.pending.size >= 64) return false
-    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text, unsent: this.unsent }
+    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text, ...this.unsent }
     return this.enqueue({ command, claimed: false, fallback, accepted })
   }
 
@@ -134,7 +136,7 @@ export abstract class CliModCommands {
       if (command.kind === 'abort' || command.kind === 'stop' || command.submissionId !== submissionId) continue
       if (command.kind !== 'arm' && pending.claimed) return false
       this.pending.delete(id)
-      this.unsent = submissionId
+      if (command.kind === 'arm') this.unsent = { unsent: submissionId, untyped: true }
       return true
     }
     return false

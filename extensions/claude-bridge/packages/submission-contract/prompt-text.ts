@@ -52,11 +52,11 @@ const PICTURE = /\[Image #\d+\]|^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)\s*
 
 /** A prompt with pictures, the same for the text that was sent and for the row the CLI
  * stored: Claude Code takes every line that is a picture's path out of the text and puts
- * `[Image #n]` in front instead. Undefined when there is no picture. */
-export function picturedPrompt(text: string): string | undefined {
-  let pictures = 0
-  const words = withoutBridgeContext(text).replace(PICTURE, () => (pictures++, ''))
-  return pictures ? `${pictures} ${normalizePrompt(words)}` : undefined
+ * `[Image #n]` in front instead. `paths`: the pictures still named. Undefined without a picture. */
+export function picturedPrompt(text: string): { key: string; paths: string[] } | undefined {
+  const seen: string[] = []
+  const words = withoutBridgeContext(text).replace(PICTURE, (at) => (seen.push(at.trim()), ''))
+  return seen.length ? { key: `${seen.length} ${normalizePrompt(words)}`, paths: seen.filter((at) => at[0] !== '[') } : undefined
 }
 
 export interface TranscriptScope {

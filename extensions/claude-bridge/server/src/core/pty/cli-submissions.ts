@@ -242,7 +242,6 @@ export class CliSubmissions {
     if (refusal) return queue.refuse(item, refusal)
     const way = this.holds.admit(item)
     if (way === 'held') return
-    if (way !== 'steer') this.halt.forget()
     deliver(queue, item, way === 'steer')
     // The next one may go into the same turn.
     if (way === 'steer') this.owed = true

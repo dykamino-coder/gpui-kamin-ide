@@ -2,13 +2,15 @@
 // to end yet, and what the CLI makes of Ctrl+C then depends on the moment: it empties
 // its composer, gives the text back or answers that it did not take it. The message
 // ends one way here: it goes back to its sender, or its turn is ended as it begins.
-import { dropped } from './cli-submission-outcomes'
+import { unread } from './cli-submission-outcomes'
 import type { SubmissionQueue } from './cli-submission-queue'
 import { final, type Submission } from './cli-submission-state'
 
 export class SubmissionStop {
-  /** Stopped, and the CLI may still begin its turn. */
-  private wanted?: Submission
+  /** Stopped, and the CLI may still begin their turns. */
+  private readonly wanted = new Set<string>()
+  /** The running turn, and the message it belongs to. */
+  private running: { turnId?: string; submissionId?: string } = {}
 
   constructor(
     private readonly queue: SubmissionQueue,
@@ -16,7 +18,8 @@ export class SubmissionStop {
   ) {
     queue.mod.onReturned = (id) => {
       const item = queue.items.get(id)
-      if (item) dropped(queue, item)
+      this.wanted.delete(id)
+      if (item) unread(queue, item)
     }
   }
 
@@ -33,28 +36,23 @@ export class SubmissionStop {
 
   private stop(item: Submission): boolean {
     const { queue } = this
-    const back = () => dropped(queue, item)
+    const back = () => unread(queue, item)
     if (item.acceptedAt === undefined && queue.mod.withdrawSubmission(item.id)) {
       back()
       return true
     }
-    this.wanted = item
-    const taken = queue.mod.stop!(item.id, back, () => {
-      if (queue.busy()) this.turnStarted()
-      else if (final(item)) this.wanted = undefined
-    })
-    return taken
+    this.wanted.add(item.id)
+    return queue.mod.stop!(item.id, back, () => this.end(this.running.submissionId))
   }
 
-  /** Its turn begins after all. */
-  turnStarted(): void {
-    const item = this.wanted
-    this.wanted = undefined
-    if (item && !item.rejected) this.abort()
+  /** The module names the message whose turn begins: that of a stopped one ends, any other goes on. */
+  turn(turnId: string | null, submissionId?: string): void {
+    if (turnId === null) this.running = {}
+    else if (submissionId || turnId !== this.running.turnId) this.running = { turnId, submissionId }
+    this.end(submissionId)
   }
 
-  /** The next message goes: a turn that begins now is not the stopped one's. */
-  forget(): void {
-    this.wanted = undefined
+  private end(submissionId?: string): void {
+    if (submissionId && this.wanted.delete(submissionId)) this.abort()
   }
 }

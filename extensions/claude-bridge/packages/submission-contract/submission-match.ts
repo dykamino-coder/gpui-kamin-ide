@@ -70,6 +70,7 @@ type QueueRow = {
   ord: number
   ts: number
   position: number
+  paths?: string[] | undefined
 }
 
 // Positions are sorted, but timestamps and ordinal cutoffs can differ for
@@ -84,7 +85,7 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, u
   }
   for (; lo < rows.length; lo++) {
     const row = rows[lo]!
-    if (used.has(row.position)) continue
+    if (used.has(row.position) || row.paths?.some((path) => !`\n${item.content}\n`.includes(`\n${path}\n`))) continue
     if (!(row.ord > item.afterOrd) || (item.requireOrdinal && typeof row.entry._ord !== 'number')) continue
     if (item.requireUuid && !row.entry.uuid) continue
     if (item.uuid && row.entry.uuid !== item.uuid) continue
@@ -121,7 +122,7 @@ export function matchSubmissionQueue(
     rows.set(text, [])
     const pictures = item.uuid ? undefined : picturedPrompt(item.content)
     if (command !== undefined) commands.set(command, [])
-    if (pictures !== undefined) pictured.set(pictures, [])
+    if (pictures !== undefined) pictured.set(pictures.key, [])
     return { item, text, command, pictures }
   })
   // Hashing an unrelated trimmed history string can copy its entire backing text.
@@ -188,9 +189,9 @@ export function matchSubmissionQueue(
     const echo = command && commands.get(command)
     const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
     const pictures = pictured.size && !command && sent !== undefined ? picturedPrompt(sent) : undefined
-    const shown = pictures === undefined ? undefined : pictured.get(pictures)
+    const shown = pictures === undefined ? undefined : pictured.get(pictures.key)
     if (!exact && !echo && !duplicate && !shown) continue
-    const row = { entry, ended, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
+    const row = { entry, ended, position, ord, paths: pictures?.paths, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
     exact?.push(row)
     if (echo) echo.push(row)
     if (duplicate && duplicate !== exact) duplicate.push(row)
@@ -216,7 +217,7 @@ export function matchSubmissionQueue(
       const echo = firstEligible(commands.get(command)!, cursor, item, used)
       if (echo) match = echo
     }
-    if (!match && pictures !== undefined) match = firstEligible(pictured.get(pictures)!, cursor, item, used)
+    if (!match && pictures !== undefined) match = firstEligible(pictured.get(pictures.key)!, cursor, item, used)
     if (match) {
       matches.push({ item, entry: match.entry, ...(match.ended ? { ended: match.ended } : {}) })
       used.add(match.position)

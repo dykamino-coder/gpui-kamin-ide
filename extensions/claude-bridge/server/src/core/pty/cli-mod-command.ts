@@ -6,8 +6,17 @@ export type Command =
   /** Enter was pressed and no turn has begun: the module drops the prompt, or rejects as too late. */
   | { id: number; kind: 'stop'; submissionId: string }
   /** `text`: what will be typed once the composer is free, so that the module knows it when it comes back;
-   * `unsent`: the submission whose text before got no Enter, so that the CLI never takes it. */
-  | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true; text?: string; unsent?: string }
+   * `unsent`: the submission whose text before got no Enter, so that the CLI never takes it, and
+   * `untyped`: nor was it typed. */
+  | {
+      id: number
+      kind: 'arm'
+      submissionId: string
+      duringTurn?: true
+      text?: string
+      unsent?: string
+      untyped?: true
+    }
 export type Pending = {
   command: Command
   claimed: boolean
@@ -46,7 +55,7 @@ export function settleAcks(
   pending: Map<number, Pending>,
   acks: unknown,
   uncertain: (id?: string) => void,
-  /** The text of this submission stood in the composer again and was taken out: it was never read. */
+  /** The CLI never read this submission, whatever became of the command that carried it. */
   returned: (submissionId: string) => void = () => {},
 ): void {
   for (const ack of Array.isArray(acks) ? acks.slice(0, 128) : []) {
@@ -79,15 +88,15 @@ export function typing(
   terminal: { send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void },
   text: string,
   ends: { accepted?: () => void; dropped?: () => void; deferred?: () => void },
-  /** Whether Enter was pressed, before anyone acts on it. */
-  entered: (sent: boolean) => void,
+  /** Whether Enter was pressed, before anyone acts on it; `waiting`: nothing was typed. */
+  entered: (sent: boolean | 'waiting') => void,
   stopped?: boolean,
 ): () => void {
   return () =>
     terminal.send(
       text,
       (sent) => {
-        entered(sent === true)
+        entered(sent)
         if (sent === 'waiting') ends.deferred?.()
         else if (sent) ends.accepted?.()
         else ends.dropped?.()

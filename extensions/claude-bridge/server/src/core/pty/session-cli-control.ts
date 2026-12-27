@@ -152,7 +152,7 @@ export class SessionCliControl {
       }
       this.link = new CliModLink(session, ownsTerminal)
       this.submissions = new CliSubmissions(session, mod, ...turns)
-      mod.onTurn = (turnId) => {
+      mod.onTurn = (turnId, submissionId) => {
         if (!ownsTerminal()) return
         this.link!.contact()
         const changed = turnId !== this.turnId
@@ -170,7 +170,7 @@ export class SessionCliControl {
           }
           this.snapshot()
         }
-        if (changed && turnId !== null) this.submissions!.halt.turnStarted()
+        this.submissions!.halt.turn(turnId, submissionId)
       }
       mod.onUnavailable = (since) => {
         if (!ownsTerminal()) return

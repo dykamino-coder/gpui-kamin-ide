@@ -43,6 +43,8 @@ const pictureCases: ReceiptCase[] = [
         row('more', 2, '', {
           message: { content: [{ type: 'text', text: '[Image #1] [Image #2] [Image #3] look' }, picture, picture, picture] },
         }),
+        row('elsewhere', 2.5, '', { message: { content: 'look\n/elsewhere/p.png' } }),
+        row('elsewhere two', 2.6, '', { message: { content: '[Image #1] look\n/elsewhere/q.png' } }),
       ],
       confirmed: [],
     },
