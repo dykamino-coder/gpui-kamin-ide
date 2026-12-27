@@ -93,10 +93,21 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
     this.scope = workspaceScope(root, serverUrl, token)
   }
 
-  load(): SubmissionState {
+  private preserve?: (file: string) => Promise<unknown>
+
+  load(preserveInvalidJson?: (file: string) => Promise<unknown>): SubmissionState {
     try {
       if (fs.statSync(this.file).size > MAX_FILE) throw new Error('oversized')
-      const state = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      const raw = fs.readFileSync(this.file, 'utf8')
+      let state
+      try { state = JSON.parse(raw.replace(/^\uFEFF/, '')) }
+      catch {
+        // Native recovery may set aside torn JSON. A read failure or a
+        // different schema never grants permission to replace the file.
+        if (!preserveInvalidJson) throw new Error('invalid JSON')
+        this.preserve = preserveInvalidJson
+        return { submissions: [], consumedRows: [] }
+      }
       if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error('invalid scope')
       if (state.scope !== this.scope) return { submissions: [], consumedRows: [] }
       return this.validate(state)
@@ -116,6 +127,10 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       // predecessor. Never resurrect it on disk. The next fresh save retries.
       if (this.failures !== generation) throw new Error('Previous submission write failed')
       try {
+        if (this.preserve) {
+          await this.preserve(this.file)
+          this.preserve = undefined
+        }
         // Short ledgers are the common case. Keep native encoding for bounded
         // receipts and stream large prompts, attachments and transcript claims.
         const small = snapshot.submissions.length <= 64 && !snapshot.settled?.length &&

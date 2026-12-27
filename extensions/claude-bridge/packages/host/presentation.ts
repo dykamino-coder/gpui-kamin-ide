@@ -199,7 +199,7 @@ export class WorkspacePresentation {
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.journal.returns.delete(String(tabId))
     this.questions.forgetTab(tabId)
-    this.submissions.forgetTab(String(tabId))
+    this.submissions.forgetTab(String(tabId), !!this.journal.delivery)
     this.journal.persist()
   }
 

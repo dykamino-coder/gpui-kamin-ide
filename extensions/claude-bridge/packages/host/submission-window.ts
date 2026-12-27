@@ -168,17 +168,16 @@ export class SubmissionWindow {
     this.detach(held)
   }
 
-  /** A message that is over leaves memory now; its identity stays a
-   *  duplicate barrier, as for an evicted one. */
-  retire(held: Held): void {
-    if (this.tabs.get(held.tabId)?.get(held.id) !== held) return
+  /** The draft can move. The original delivery address never moves with it. */
+  returned(held: Held): void {
+    if (this.get(held.tabId, held.id) !== held) return
     this.detach(held)
-    this.remember(held)
+    this.remember({ ...held, receipt: { ...held.receipt, state: 'cancelled' } })
   }
 
-  forgetTab(tabId: string): void {
-    for (const held of this.of(tabId)) this.detach(held)
-    this.tabs.delete(tabId)
+  forgetTab(tabId: string, durable = false): void {
+    for (const held of this.of(tabId)) { this.detach(held); if (durable) this.remember(held) }
+    if (durable) return
     for (const id of this.dropped.get(tabId)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tabId, id))
     this.dropped.delete(tabId)
   }

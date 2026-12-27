@@ -1,10 +1,6 @@
-// Both hosts keep the delivery journal. Pages only draw its receipts.
-//
-// The browser files receipts by tab; a KaminIDE tab gets a new id at every
-// start while its chat (the session in the strip) stays. So on disk they are
-// filed by chat, and a chat's receipts come back when a tab is bound to it.
-import fs from 'node:fs'
-import path from 'node:path'
+// Browser tabs survive a restart. Native tabs get new ids, so their
+// receipts are filed by chat and restored when a tab binds to that chat.
+import { keepUnreadable } from './durable-file'
 import type { DeliveryScope, HostFrame, ClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { boundClaims } from '@kamin/bridge-client/transcript'
 import { WorkspacePresentation } from '../presentation'
@@ -18,8 +14,6 @@ import type { Address, DraftRef } from '../submission-window'
 
 /** Same scope as the drafts: the profile's server and token. */
 const NATIVE_ROOT = 'kaminide-native'
-/** WorkspaceSubmissionState's file in the storage directory. */
-const STATE_FILE = 'workspace-submissions.json'
 
 export interface NativeSubmissionsContext {
   delivery?: DeliveryPort
@@ -37,8 +31,7 @@ export interface NativeSubmissionsContext {
    *  browser host, whose tab ids outlive a restart. Without it the state is
    *  filed by chat and a chat's comes back when a tab is bound to it. */
   storage?: SubmissionStorage
-  /** The transcript the host already keeps on disk for a tab (its mirror):
-   *  restored receipts are settled against it before any view is shown them. */
+  /** Settle restored receipts against the local mirror before showing them. */
   transcriptOnDisk?: (tabId: string) => Promise<readonly QueueEntry[]>
   /** Attaches a dormant tab to its conversation, as the user's first act in
    *  it does: restored unconfirmed messages are settled by the server's list. */
@@ -68,28 +61,25 @@ class ChatFiledStorage implements SubmissionStorage {
     return this.store
   }
 
+  blocked = false
+
   private stored(): SubmissionState {
     const file = this.file()
     if (!this.dormant) {
-      try {
-        this.dormant = file.load()
-        // Older attempts were filed by the tab's chat key. Index their actual owner once.
-        for (const item of this.dormant.submissions) if (item.delivery?.conversation && (item.delivery.attempt || item.receipt.committed || item.receipt.state === 'cancelled'))
+      this.dormant = file.load(keepUnreadable)
+      // Older attempts were filed by the tab's chat key.
+      for (const item of this.dormant.submissions) {
+        if (item.delivery?.conversation && (item.delivery.attempt || item.receipt.committed || item.receipt.state === 'cancelled'))
           item.tabId = deliveryKey(item.delivery)
-      } catch (error) {
-        // An unreadable file is kept aside, not overwritten: the chat stays
-        // usable and what it held can still be looked at.
-        const kept = `${path.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`
-        try {
-          fs.renameSync(path.join(this.ctx.storageDir(), STATE_FILE), kept)
-        } catch {
-          /* nothing to keep */
-        }
-        console.warn('[bridge] Could not read the message delivery state; kept aside as', kept, error)
-        this.dormant = empty()
       }
     }
     return this.dormant
+  }
+
+  readable(): boolean {
+    try { this.stored(); this.blocked = false }
+    catch { this.blocked = true }
+    return !this.blocked
   }
 
   /** The records of the chats being restored, under their tab ids; they leave
@@ -99,24 +89,26 @@ class ChatFiledStorage implements SubmissionStorage {
     const tabOf = this.restoring
     if (!tabOf?.size) return empty()
     const mine = (chat: string) => tabOf.has(chat)
+    const barrier = (key: string) => mine(key) || key.startsWith('conversation-')
     const out: SubmissionState = {
       submissions: dormant.submissions
         .filter((item) => mine(item.tabId))
         .map((item) => ({ ...item, tabId: tabOf.get(item.tabId)! })),
       consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows]) => [tabOf.get(chat)!, rows]),
       settled: (dormant.settled ?? [])
-        .filter(([chat]) => mine(chat))
+        .filter(([chat]) => barrier(chat))
         .map(([chat, ...entry]): Settled => [chat.startsWith('conversation-') ? chat : tabOf.get(chat)!, ...entry]),
     }
     this.dormant = {
       submissions: dormant.submissions.filter((item) => !mine(item.tabId)),
       consumedRows: dormant.consumedRows.filter(([chat]) => !mine(chat)),
-      settled: (dormant.settled ?? []).filter(([chat]) => !mine(chat)),
+      settled: (dormant.settled ?? []).filter(([chat]) => !barrier(chat)),
     }
     return out
   }
 
   save(state: SubmissionState): Promise<void> {
+    if (this.blocked) throw new Error('Waiting to read the submission journal')
     const dormant = this.stored()
     // Session keys are hashed. Resolve once per tab, only for this write.
     const keys = new Map<string, string>()
@@ -128,22 +120,22 @@ class ChatFiledStorage implements SubmissionStorage {
     const submissions = state.submissions.map(item => ({ ...item, tabId: item.delivery?.attempt && item.delivery.conversation ? item.tabId : chat(item.tabId) }))
     const consumedRows = state.consumedRows.map(([tabId, rows]): [string, string[]] => [chat(tabId), rows])
     const settled = (state.settled ?? []).map(([tabId, ...entry]): Settled => [chat(tabId), ...entry])
+    // Only load() can transfer dormant identities to the active ledger.
     const held = new Set(keys.values())
-    const other = (key: string) => !held.has(key)
     return this.file().save({
-      submissions: [...submissions, ...dormant.submissions.filter((item) => other(item.tabId))],
-      consumedRows: boundClaims([...dormant.consumedRows.filter(([key]) => other(key)), ...consumedRows]),
-      settled: [...settled, ...(dormant.settled ?? []).filter(([key]) => other(key))],
+      submissions: [...submissions, ...dormant.submissions],
+      consumedRows: boundClaims([...dormant.consumedRows.filter(([key]) => !held.has(key)), ...consumedRows]),
+      settled: [...settled, ...(dormant.settled ?? [])],
     })
   }
 }
 
-/** The host's one ledger of what views are shown besides transcripts, for
- *  every embedder: message receipts, the duplicate barrier, the terminal queue
- *  and the question cards still waiting for an answer. */
+/** The host's receipts, duplicate barrier, terminal queue and open questions. */
 export class NativeSubmissions {
   private readonly storage: ChatFiledStorage | undefined
   private readonly presentation: WorkspacePresentation
+  recoverBinding?: (tab: string) => void
+  get blocked() { return !!this.storage?.blocked }
   private readonly restored = new Set<string>()
   readonly delivery?: HostDelivery
 
@@ -193,9 +185,9 @@ export class NativeSubmissions {
     return this.presentation.observe(frame, drafts)
   }
 
-  /** A frame a view sends, before it is handled: false when it must not go on
-   *  (a message already accepted, or one refused with its text given back). */
+  /** False stops a duplicate or refused frame before dispatch. */
   accept(frame: ClientFrame | { kind: string; channel: string; args: unknown[] }, draft?: DraftRef): boolean | Promise<boolean> {
+    if (frame.kind === 'send' && frame.channel === 'pty-submit-text' && typeof frame.args?.[0] === 'string' && !this.ready(frame.args[0])) return false
     return this.presentation.accept(frame as ClientFrame, draft)
   }
 
@@ -214,7 +206,7 @@ export class NativeSubmissions {
   /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
   async submitMessage(tab: string, text: string, id: string,
     composer?: { source: unknown; address?: Address; draft: DraftRef | undefined; accepted(): void; card?: import('../submission-state').Delivery['card'] }): Promise<boolean> {
-    if (!this.delivery || !this.ctx.delivery?.target(tab)) return false
+    if (!this.delivery || !this.ctx.delivery?.target(tab) || !this.ready(tab)) return false
     const args = [tab, text, id, composer?.source, composer?.address]
     if (!await this.presentation.acceptSubmission(args, composer?.draft, composer?.card)) return false
     composer?.accepted()
@@ -222,10 +214,16 @@ export class NativeSubmissions {
     return true
   }
 
+  private ready(tab: string) {
+    if (this.storage && (this.delivery || this.blocked)) (this.recoverBinding ?? this.bound).call(this, tab)
+    return !this.blocked
+  }
+
   /** The chat owns its accepted drafts even when the tab changes. */
   bound(tabId: string): DraftRef[] {
     if (this.presentation.restored.rebind(tabId, !!this.ctx.transcriptOnDisk)) this.settleFromDisk(tabId)
     if (!this.storage) return []
+    if (!this.storage.readable()) return []
     const chat = this.ctx.chat(tabId)
     const key = this.delivery?.key(tabId)
     if (this.restored.has(key ?? chat)) return []

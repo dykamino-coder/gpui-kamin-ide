@@ -10,7 +10,7 @@ import { WorkspaceRefusalRestores } from '../../packages/host/refusal-restores.j
 import { WorkspaceSubmissionState } from '../../packages/host/submission-state.js'
 import { flushStateWrites } from '../../packages/host/state-writer.js'
 import type { DeliveryPort } from '../../packages/host/host-delivery.js'
-import { fixture as workspace, tab as chat, original } from './fixtures/delivery.js'
+import { fixture as workspace, tab as chat, original, native as nativeHost } from './fixtures/delivery.js'
 
 const tab = 'tab-a', url = 'ws://synthetic.invalid', credential = 'fixture', root = '/project'
 function fixture(t: TestContext, native = false) {
@@ -27,9 +27,9 @@ function fixture(t: TestContext, native = false) {
         if (channel === 'session:submission') replies.push(args[1])
         ledger.observe({ kind: 'event', channel, args })
       },
-      chat: () => target.conversation, entries: () => [], transcriptOnDisk: async () => [],
+      chat: (id: string) => id === tab ? target.conversation : 'rescue-draft', entries: () => [], transcriptOnDisk: async () => [],
       delivery: {
-        target: id => id === tab ? { ...target } : { ...target, conversation: 'rescue', session: undefined },
+        target: id => id === tab ? { ...target } : { ...target, conversation: '', session: undefined },
         wake() {}, rescue: () => 'new', steer() {},
         send: (_tab, _text, id) => { sent.push([id, target.session]); return true }, restore,
       } satisfies DeliveryPort,
@@ -132,25 +132,17 @@ for (const native of [false, true]) {
 test('a peer without an inventory cannot block new sends after a restart', async t => {
   const f = await workspace(t)
   const first = await f.start()
-  const created = (page: typeof first) => {
-    page.peer.send(JSON.stringify({ type: 'session:created', sessionId: 'session' }))
-    page.peer.send(JSON.stringify({ type: 'session:conversation-id', conversationId: page.conversation }))
-  }
-  created(first)
+  first.legacy()
   first.message('pending')
   await f.wire('pending')
   first.message('committed')
   await f.wire('committed')
   first.reply({ id: 'committed', state: 'read', committed: true })
   await first.receipt('committed', 'read')
-  const deadline = AbortSignal.timeout(5000)
-  while (!f.ledger().some((item: any) => item.receipt.committed)) {
-    deadline.throwIfAborted()
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
+  await f.committed()
   await first.kill()
   const next = await f.start()
-  created(next)
+  next.legacy()
   await next.receipt('pending', 'uncertain')
   const before = next.frames.length
   next.message('pending')
@@ -162,8 +154,7 @@ test('a peer without an inventory cannot block new sends after a restart', async
 })
 
 test('queued native frames retain the original address before entering the draft queue', async t => {
-  const { native } = await import('./fixtures/delivery.js')
-  const { ledger, change } = await native(t)
+  const { ledger, change } = await nativeHost(t)
   const { SubmissionOrder } = await import(new URL('../../packages/host/main/sent-draft.ts', import.meta.url).href)
   const order = new SubmissionOrder(() => ledger.delivery)
   let release!: () => void
@@ -176,4 +167,84 @@ test('queued native frames retain the original address before entering the draft
   release()
   await Promise.all([first, second, stop, assert.rejects(read, /chat changed/)])
   assert.deepEqual(args[4], { conversationId: 'chat-a', engine: 'claude', cwd: '/project' })
+})
+
+for (const native of [false, true]) {
+  for (const close of [false, true]) test('repeat after rescue, native=' + native + ', close=' + close, async t => {
+    const f = fixture(t, native)
+    f.target.session = undefined
+    let returned!: () => void
+    const done = new Promise<void>(resolve => { returned = resolve })
+    const first = f.create((id, items) => {
+      assert.equal(id, 'new')
+      f.restored.push(...items)
+      returned()
+      return true
+    })
+    const send = (ledger: typeof first) => ledger.submitMessage(tab, 'wire', 'one', { source: original,
+      address: { conversation: 'chat-a', engine: 'claude', cwd: root }, draft: undefined, accepted() {} })
+    assert.ok(await send(first))
+    if (close) first.observe({ kind: 'event', channel: 'tab:closed', args: [tab] })
+    else { f.target.conversation = 'chat-b'; f.change(first, 'claude', 's2') }
+    await done
+    await first.flush()
+    Object.assign(f.target, { conversation: 'chat-a', session: 's3' })
+    if (!close) f.change(first, 'claude', 's3')
+    for (const instance of close ? [f.create()] : [first, f.create()]) {
+      f.replies.length = 0
+      assert.equal(await send(instance), false)
+      assert.equal(f.replies.at(-1)?.state, 'cancelled')
+      await instance.flush()
+    }
+    assert.deepEqual(f.sent, [])
+    assert.deepEqual(f.restored, [original])
+  })
+
+  test('close during acceptance, native=' + native, async t => {
+    const f = fixture(t, native)
+    f.target.session = undefined
+    const first = f.create(), accepted = f.submit(first)
+    first.observe({ kind: 'event', channel: 'tab:closed', args: [tab] })
+    await accepted
+    await first.flush()
+    assert.ok(f.store().load().submissions.some(s => s.receipt.id === 'one') || f.restored.length)
+  })
+}
+
+for (const fault of [false, true]) test('native startup with a lost ack, read failure=' + fault, async t => {
+  const f = fixture(t, true), first = f.create()
+  await f.submit(first)
+  first.observe({ kind: 'event', channel: 'session:submission', args: [tab, { id: 'one', state: 'read', committed: true }] })
+  await first.flush()
+  const file = path.join(f.dir, 'workspace-submissions.json')
+  const raw = fs.readFileSync
+  let hits = 0, next
+  if (fault) fs.readFileSync = ((...args: any[]) => {
+    if (args[0] === file) { hits++; throw Object.assign(new Error('storage read failed'), { code: 'EIO' }) }
+    return (raw as any)(...args)
+  }) as any
+  f.target.session = 's2'
+  try {
+    next = f.create()
+    if (fault) assert.equal(await f.submit(next), false)
+  } finally { fs.readFileSync = raw }
+  assert.equal(hits > 0, fault)
+  assert.equal(await f.submit(next), false)
+  await next.flush()
+  assert.deepEqual(f.sent, [['one', 's1']])
+  assert.equal(f.replies.at(-1)?.committed, true)
+  assert.ok(!fs.readdirSync(f.dir).some(name => name.includes('unreadable')))
+})
+
+test('a changed chat key on a later save cannot erase a dormant send', async t => {
+  const f = fixture(t, true)
+  f.target.session = undefined
+  await f.submit(f.create())
+  f.target.conversation = 'chat-b'
+  const b = f.create()
+  await b.submitMessage(tab, 'other', 'two')
+  f.target.conversation = 'chat-a'
+  b.observe({ kind: 'event', channel: 'session:submission', args: [tab, { id: 'two', state: 'cancelled' }] })
+  await b.flush()
+  assert.ok(f.store().load().submissions.some(item => item.receipt.id === 'one'))
 })
