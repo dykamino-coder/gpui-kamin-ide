@@ -1,6 +1,8 @@
 import type { JSX } from 'preact'
-import { useState, useEffect, useRef } from 'preact/hooks'
-import { MarketplaceAddDropdown } from './MarketplaceAddDropdown'
+import { useState } from 'preact/hooks'
+import { isBrowserHost } from '../../../lib/webview-api'
+import { ActionItem, ActionMenu } from '../../dropdown/ActionMenu'
+import { Dropdown } from '../../dropdown/Dropdown'
 import styles from './MarketplaceAddButton.module.css'
 
 interface Props {
@@ -8,56 +10,28 @@ interface Props {
   onLocal: () => void
 }
 
+const LABEL = 'Add plugin or marketplace'
+
 export function MarketplaceAddButton({ onGithubOrUrl, onLocal }: Props): JSX.Element {
-  const [visible, setVisible] = useState(false)
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null)
-  const btnRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    function handler(): void { setVisible(false) }
-    document.addEventListener('click', handler)
-    return () => document.removeEventListener('click', handler)
-  }, [])
-
-  // Re-measure button position on each open AND on window resize while open.
-  // The dropdown lives in the document root (via position: fixed) so nothing
-  // up the tree can clip it — absolute positioning inside an `.overflow:hidden`
-  // sidebar sibling was hiding the menu when no marketplaces had been added.
-  useEffect(() => {
-    if (!visible) return
-    const measure = (): void => {
-      const el = btnRef.current
-      if (!el) return
-      const r = el.getBoundingClientRect()
-      setAnchor({ top: r.bottom + 4, right: window.innerWidth - r.right })
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    window.addEventListener('scroll', measure, true)
-    return () => {
-      window.removeEventListener('resize', measure)
-      window.removeEventListener('scroll', measure, true)
-    }
-  }, [visible])
-
+  const [open, setOpen] = useState(false)
+  const pick = (act: () => void) => () => { setOpen(false); act() }
+  const browser = isBrowserHost()
+  const trigger = (
+    <button type="button" class={styles.btn} aria-label={LABEL} title={LABEL} aria-haspopup="menu" aria-expanded={open}>
+      <i class="fas fa-plus" aria-hidden="true" />
+    </button>
+  )
   return (
-    <div class={styles.wrapper}>
-      <button
-        ref={btnRef}
-        class={styles.btn}
-        aria-label="Add plugin or marketplace"
-        title="Add plugin or marketplace"
-        onClick={(e) => { e.stopPropagation(); setVisible((v) => !v) }}
-      >
-        <i class="fas fa-plus" />
-      </button>
-      <MarketplaceAddDropdown
-        visible={visible}
-        anchor={anchor}
-        onGithub={() => { setVisible(false); onGithubOrUrl() }}
-        onUrl={() => { setVisible(false); onGithubOrUrl() }}
-        onLocal={() => { setVisible(false); onLocal() }}
-      />
-    </div>
+    <Dropdown trigger={trigger} open={open} onToggle={() => setOpen(!open)} placement="auto">
+      <ActionMenu label={LABEL}>
+        {!browser && <ActionItem icon="fab fa-github" onPick={pick(onGithubOrUrl)}>Add marketplace from GitHub</ActionItem>}
+        <ActionItem icon="fas fa-link" onPick={pick(onGithubOrUrl)}>
+          {browser ? 'Add marketplace from GitHub or Git URL' : 'Add marketplace by URL'}
+        </ActionItem>
+        <ActionItem icon="fas fa-folder-open" onPick={pick(onLocal)}>
+          {browser ? 'Add plugin from container directory' : 'Add plugin from local folder'}
+        </ActionItem>
+      </ActionMenu>
+    </Dropdown>
   )
 }
