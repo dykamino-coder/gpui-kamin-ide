@@ -27,8 +27,27 @@ export function choiceFile(settingsDir: string, threadId: string): string {
   return path.join(settingsDir, `codex-choice-${threadId.replace(/[^\w.-]/g, '_')}.json`)
 }
 
+const nonempty = (value: unknown) => typeof value === 'string' && !!value.trim()
+const fields: Record<string, (value: unknown) => boolean> = {
+  collaborationMode: isCollaborationMode,
+  model: nonempty,
+  effort: nonempty,
+  nativeEffort: (v) => typeof v === 'boolean',
+  context: isContextRecord,
+}
+
+function usable([name, value]: [string, unknown]): boolean {
+  return !Object.hasOwn(fields, name) || fields[name]!(value)
+}
+
+function validChoice(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && Object.entries(value).every(usable)
+}
+
 export function loadCodexChoice(settingsDir: string, threadId: string): CodexChoice | null {
-  const raw = readSettingFile(choiceFile(settingsDir, threadId), isObject)
+  const raw = readSettingFile(choiceFile(settingsDir, threadId), validChoice, (value) =>
+    isObject(value) ? Object.fromEntries(Object.entries(value).filter(usable)) : undefined,
+  )
   if (!raw) return null
   return {
     ...(isCollaborationMode(raw.collaborationMode) ? { collaborationMode: raw.collaborationMode } : {}),

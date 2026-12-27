@@ -24,7 +24,15 @@ export function prepareSyncStorage(target = resolveSyncBase(), legacy = resolveL
   if (!present(target)) {
     if (target !== legacy && present(legacy)) {
       fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.cpSync(legacy, target, { recursive: true })
+      const stage = fs.mkdtempSync(target + '.migration-')
+      try {
+        fs.cpSync(legacy, stage, { recursive: true })
+        if (present(target)) throw new Error('Sync destination changed during migration')
+        fs.renameSync(stage, target)
+      } catch (error) {
+        fs.rmSync(stage, { recursive: true, force: true })
+        throw error
+      }
       debugLog('[sync] Migrated legacy sync storage', { from: legacy, to: target })
     } else fs.mkdirSync(target, { recursive: true })
   }
