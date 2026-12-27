@@ -77925,6 +77925,8 @@ function noteHttpSession(state, method, response, headers) {
   if (state.httpSessionId) state.httpSessionHeaders = headers;
 }
 function endHttpSession(state) {
+  renewing.get(state)?.cancel.abort();
+  renewing.delete(state);
   const session = state.httpSessionId;
   const headers = { ...state.httpSessionHeaders, ...httpSessionHeaders(state, { method: "DELETE" }) };
   state.httpSessionId = void 0;
@@ -77933,8 +77935,33 @@ function endHttpSession(state) {
   void fetch(state.config.url, { method: "DELETE", headers: { ...headers, "Mcp-Session-Id": session }, signal: AbortSignal.timeout(5e3) }).then((res) => res.body?.cancel()).catch(() => {
   });
 }
-function httpSessionExpired(state, method, status) {
-  return status === 404 && method !== "initialize" && !!state.httpSessionId;
+var renewing = /* @__PURE__ */ new WeakMap();
+function currentRenewal(state, ctx) {
+  const current3 = renewing.get(state);
+  if (!current3 || current3.owner === ctx) return;
+  const signal = ctx.shutdownSignal;
+  if (!signal) return current3.done;
+  return new Promise((resolve2, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    current3.done.then(resolve2, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+function renewHttpSession(ctx, id, state, sent, connect) {
+  const active4 = currentRenewal(state, ctx);
+  if (active4) return active4;
+  if (renewing.has(state) || ctx.servers.get(id) !== state || !state.httpSessionId)
+    throw new Error("MCP session ended during renewal");
+  if (sent !== state.httpSessionId) return Promise.resolve();
+  const cancel = new AbortController();
+  const owner2 = { ...ctx, shutdownSignal: cancel.signal };
+  ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
+  const done = connect(owner2, id).finally(() => {
+    if (renewing.get(state)?.owner === owner2) renewing.delete(state);
+  });
+  renewing.set(state, { owner: owner2, cancel, done });
+  return currentRenewal(state, ctx);
 }
 async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
   await new Promise((resolve2, reject) => {
@@ -78020,8 +78047,12 @@ async function callHttpTool(ctx, id, toolName, input) {
   });
   return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName));
 }
-function httpJsonRpcAuth(ctx, id, body2, renewed = false) {
-  return statelessRounds(ctx, ctx.servers.get(id), body2, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
+async function httpJsonRpcAuth(ctx, id, body2, renewed = false) {
+  const state = ctx.servers.get(id);
+  const pending6 = currentRenewal(state, ctx);
+  if (pending6) await pending6;
+  ctx.shutdownSignal?.throwIfAborted();
+  return statelessRounds(ctx, state, body2, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
 }
 async function httpJsonRpcOnce(ctx, id, request2, renewed) {
   const state = ctx.servers.get(id);
@@ -78052,11 +78083,13 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
       throw new Error("OAuth authorization expired \u2014 please reconnect this server");
     }
   }
-  if (httpSessionExpired(state, method, res.status) && !renewed) {
+  const sent = headers["Mcp-Session-Id"];
+  if (res.status === 404 && method !== "initialize" && sent && !renewed) {
     void res.body?.cancel().catch(() => {
     });
-    ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
-    await connectHttp(ctx, id);
+    signal.throwIfAborted();
+    await renewHttpSession(ctx, id, state, sent, connectHttp);
+    signal.throwIfAborted();
     return httpJsonRpcOnce(ctx, id, request2, true);
   }
   noteHttpSession(state, method, res, headers);
