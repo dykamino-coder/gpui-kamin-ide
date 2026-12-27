@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { enqueueState, jsonChunks, replaceFile } from './state-writer.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { SubmissionUpdate } from '@kamin/bridge-submissions'
@@ -26,12 +27,21 @@ export interface SubmissionState {
 }
 export interface SubmissionStorage {
   load(): SubmissionState
-  save(state: SubmissionState): void
+  save(state: SubmissionState): void | Promise<void>
 }
 
 const MAX_TEXT = 32 * 1024 * 1024
 const MAX_SETTLED = 20000
 const MAX_FILE = 256 * 1024 * 1024 // JSON escaping can expand retained text sixfold.
+async function* ledgerChunks(snapshot: unknown) {
+  let bytes = 0
+  for await (const chunk of jsonChunks(snapshot)) {
+    bytes += Buffer.byteLength(chunk)
+    if (bytes > MAX_FILE) throw new Error('Workspace submission state limit reached')
+    yield chunk
+  }
+}
+
 const STATES = new Set(['queued', 'sending', 'native', 'read', 'cancelled', 'uncertain', 'fallback'])
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max
 const boolean = (value: unknown) => value === undefined || typeof value === 'boolean'
@@ -61,19 +71,26 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
     }
   }
 
-  save(state: SubmissionState): void {
-    const value = JSON.stringify({ version: 1, scope: this.scope, ...this.validate(state) })
-    if (Buffer.byteLength(value) > MAX_FILE) throw new Error('Workspace submission state limit reached')
-    const temporary = `${this.file}.tmp`
-    const descriptor = fs.openSync(temporary, 'w', 0o600)
-    try { fs.writeFileSync(descriptor, value); fs.fsyncSync(descriptor) }
-    finally { fs.closeSync(descriptor) }
-    fs.renameSync(temporary, this.file)
-    // Linux container durability includes the directory entry after rename.
-    if (process.platform !== 'win32') {
-      const directory = fs.openSync(path.dirname(this.file), 'r')
-      try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
-    }
+  private failures = 0
+
+  save(state: SubmissionState): Promise<void> {
+    const snapshot = { version: 1, scope: this.scope, ...this.validate(state) }
+    const generation = this.failures
+    return enqueueState(this.file, async () => {
+      // A queued snapshot may include a reservation refused by a failed
+      // predecessor. Never resurrect it on disk. The next fresh save retries.
+      if (this.failures !== generation) throw new Error('Previous submission write failed')
+      try {
+        // Short ledgers are the common case. Keep native encoding for bounded
+        // receipts and stream large prompts, attachments and transcript claims.
+        const small = snapshot.submissions.length <= 64 && !snapshot.settled?.length &&
+          snapshot.consumedRows.length === 0 && snapshot.submissions.every(item =>
+            !item.source && item.bytes <= 2048 && !item.receipt.warning && item.receipt.id.length <= 128)
+        const data = small ? JSON.stringify(snapshot) : ledgerChunks(snapshot)
+        await replaceFile(this.file, data, true, false)
+      }
+      catch (error) { this.failures++; throw error }
+    }, this)
   }
 
   private validContent({ receipt, bytes, digest }: DurableSubmission): boolean {

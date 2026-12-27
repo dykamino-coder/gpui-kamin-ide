@@ -172,3 +172,22 @@ it.each(['/clear', '/branch'])(
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ [before]: compacted })
   },
 )
+
+// Live, 9efc796f2: a reopened branch was linked to the chat it was made of, and
+// after a server restart its tab opened that chat.
+it('opens a branch although a server linked it to the chat it was made of', async () => {
+  const slug = path.join(projectsDir(), `links-${randomUUID()}`)
+  fs.mkdirSync(slug, { recursive: true })
+  cleanups.push(() => fs.rmSync(slug, { recursive: true, force: true }))
+  const [original, branch] = [randomUUID(), randomUUID()]
+  const question = row(randomUUID(), null, 'Fix the parser')
+  fs.writeFileSync(path.join(slug, `${original}.jsonl`), journal(question))
+  fs.writeFileSync(path.join(slug, `${branch}.jsonl`), branchedJournal(branch, original, [question]))
+  const file = path.join(slug, 'links.json')
+  fs.writeFileSync(file, JSON.stringify({ [branch]: original }))
+  const store = createCompactLinkStore(file)
+  await store.loadFor(branch)
+  expect(store.follow(branch)).toBe(branch)
+  await store.flush()
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({})
+})
