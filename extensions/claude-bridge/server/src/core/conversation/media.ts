@@ -12,7 +12,7 @@ import type { ContinuationContext } from './continuation'
 import type { LogItem } from './log-read'
 import { remoteMedia } from './remote-media'
 import { LEGACY_AGENT_ENGINE } from '../engine/engines'
-import { containsMedia, uploadBlocks } from './upload-blocks'
+import { containsMedia, reconcileEchoes, uploadBlocks } from './upload-blocks'
 import { historyUploads } from './history-uploads'
 import { uploadFile, type Uploads } from './submission-attachments'
 
@@ -135,6 +135,7 @@ export async function nativeMedia(
     content: string | ContentBlock[],
     uploads: Uploads,
     cacheFor?: UploadCache,
+    echoRemoved = false,
   ): Promise<string | ContentBlock[]> => {
     const slots = new Map<ContentBlock, Uploads[number]>()
     const expanded = uploadBlocks(content, uploads, slots)
@@ -170,7 +171,7 @@ export async function nativeMedia(
       }
       resolved.push(await resolve())
     }
-    return resolved
+    return !echoRemoved && slots.size ? reconcileEchoes(expanded, resolved, slots) : resolved
   }
   const submittedAttachments = historyUploads(log, conversationId)
   const result: LogItem[] = []
@@ -202,7 +203,12 @@ export async function nativeMedia(
             return [...owners].map((owner) => uploadFile(engine, owner, id, file.path))
           }
         : undefined
-    const resolved = await blocks(content, uploads, cacheFor)
+    const resolved = await blocks(
+      content,
+      uploads,
+      cacheFor,
+      'uploadEchoRemoved' in entry && entry.uploadEchoRemoved === true,
+    )
     result.push({ ...item, entry: { ...entry, message: { ...entry.message!, content: resolved } } })
   }
   return result

@@ -35,7 +35,7 @@ export class SubmissionUploads {
     return uploadContext(this.owner, undefined, this.id, this.files)
   }
 
-  record(nativeId: string | undefined | null, receipt?: SubmissionReceiptFields) {
+  record(identity: string | (() => string | undefined | null) | undefined | null, receipt?: SubmissionReceiptFields) {
     if (this.saved || this.cancelled) return
     if (receipt?.rejected || receipt?.state === 'cancelled') {
       this.cancelled = true
@@ -49,7 +49,10 @@ export class SubmissionUploads {
         .catch(() => {})
       return
     }
-    if (!nativeId || receipt?.state !== 'read' || !receipt.uuid) return
+    // Rejecting a delivery must not access a closed or unavailable conversation.
+    if (receipt?.state !== 'read' || !receipt.uuid) return
+    const nativeId = typeof identity === 'function' ? identity() : identity
+    if (!nativeId) return
     rememberAttachments(this.engine, nativeId, receipt.uuid, this.files, this.id, this.owner)
     this.saved = true
   }

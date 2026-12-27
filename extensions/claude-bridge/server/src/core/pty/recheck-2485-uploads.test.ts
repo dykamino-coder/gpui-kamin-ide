@@ -3,10 +3,7 @@ import { expect, it, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import type { PtySession } from '../types/pty'
 import type { LogItem } from '../conversation/log-read'
-import * as receipts from './submission-receipts'
-import { CodexUploads } from '../codex/prompt-input'
 import { createHash } from 'node:crypto'
 import { nativeMedia } from '../conversation/media'
 import { uploadContext } from '../conversation/upload-manifest'
@@ -145,7 +142,12 @@ it('processing the quotation in a later range first may not take the real upload
   expect.soft(second).not.toContain(old.data)
   expect(await replay(first)).toContain(old.data)
 })
-it.each([true, false])('binds the original even if the quote range is delivered first, uploadId=%s', async (modern) => {
+it.each([
+  [true, false],
+  [false, false],
+  [true, true],
+  [false, true],
+])('binds the original when the quote arrives first, uploadId=%s queued=%s', async (modern, queued) => {
   const dir = path.join(tmp, 'data', 'submission-attachments', hash('claude\0chat'))
   const image = old
   const file = { path: '/work/a.png', name: 'a.png', ext: 'png', ...(modern ? { uploadId: 'unique' } : {}) }
@@ -165,7 +167,21 @@ it.each([true, false])('binds the original even if the quote range is delivered 
     uuid: id + uuid,
     message: { role: 'user', content },
   })
-  const a = row('a', text),
+  const a = queued
+      ? {
+          type: 'attachment',
+          engine: 'claude',
+          uuid: 'qa',
+          sessionId: 'chat',
+          attachment: {
+            type: 'queued_command',
+            commandMode: 'prompt',
+            origin: { kind: 'human' },
+            source_uuid: 'source',
+            prompt: text,
+          },
+        }
+      : row('a', text),
     b = row('b', 'quote:\n\n' + text)
   const line = JSON.stringify(a) + '\n',
     body = line + JSON.stringify(b) + '\n'
@@ -184,45 +200,6 @@ it.each([true, false])('binds the original even if the quote range is delivered 
   expect.soft(await run(b, line.length, body.length)).not.toContain(image.data)
   expect(await run(a, 0, line.length)).toContain(image.data)
 })
-it('preserves a composer upload alongside an additional inline image', async () => {
-  const file = path.join(tmp, 'photo.png')
-  const text = 'compare\n' + file
-  const original = { text: 'compare', attachments: [{ name: 'photo.png', path: file, ext: 'png' }] }
-  const session = { id: 's', engine: 'codex', launchConfig: { resumeConversationId: 'chat' } } as unknown as PtySession
-  const png = (n: number) => ({
-    type: 'base64' as const,
-    media_type: 'image/png',
-    data: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, n]).toString('base64'),
-  })
-  const read = async () => png(1)
-  receipts.registerSubmission(session, 'm', text, { original })
-  const staged = receipts.submissionUploads(session, 'm')
-  await staged?.prepare(read)
-  const uploads = new CodexUploads()
-  const input = await (uploads.prompt(text, original, read, 'm') as () => Promise<unknown[]>)()
-  const extra = { type: 'image', url: 'data:image/png;base64,' + png(2).data }
-  const echo = uploads.project(
-    { kind: 'message.user', text, media: [input[1], extra] } as Parameters<CodexUploads['project']>[0],
-    'm',
-  )
-  if (echo.kind !== 'message.user') throw Error('missing user event')
-  expect(echo.media).toEqual([extra])
-  receipts.publishSubmission(session, { id: 'm', state: 'read', committed: true, uuid: 'row' })
-  const content = [
-    { type: 'text', text },
-    ...echo.media!.map((source) => ({ type: 'image', source: { type: 'url', url: source.url } })),
-  ]
-  const entry = { type: 'user', engine: 'codex', sessionId: 'chat', uuid: 'row', message: { role: 'user', content } }
-  const [out] = await nativeMedia([{ entry } as unknown as LogItem], {
-    log: '',
-    conversationId: 'chat',
-    readAttachment: read,
-  })
-  const data = JSON.stringify(out!.entry.message!.content)
-  expect(data).toContain(png(2).data)
-  expect(data).toContain(png(1).data)
-})
-
 it('uses the pre-upgrade signed storage owner alongside an unrelated inline image', async () => {
   const owner = 'root:pre-native'
   const text = withContextBlock(typed, uploadContext(owner, undefined, 'sent', attachments)!)

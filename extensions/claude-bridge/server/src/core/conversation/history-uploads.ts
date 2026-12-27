@@ -1,4 +1,5 @@
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { asTurnEntry } from './turn-entries'
 import { LEGACY_AGENT_ENGINE } from '../engine/engines'
 import { visitLinesBackwards, type LogItem } from './log-read'
 import { promptManifest, type UploadManifest } from './upload-manifest'
@@ -17,7 +18,7 @@ function firstRows(log: string) {
       log,
       (line) => {
         if (!line.includes('Bridge uploads v1')) return false
-        const row = JSON.parse(line) as JsonlEntry
+        const row = asTurnEntry(JSON.parse(line) as JsonlEntry)
         if (row.type !== 'user') return false
         const manifest = promptManifest(row)
         if (manifest) rows.set(key(row.engine ?? LEGACY_AGENT_ENGINE, manifest), row.uuid)

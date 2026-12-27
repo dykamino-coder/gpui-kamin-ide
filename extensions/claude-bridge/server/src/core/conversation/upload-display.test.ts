@@ -8,6 +8,7 @@ import { recentConsoleMessages } from '../codex/console-history'
 import { withContextBlock, withLeadingContextBlock } from '../engine/context-block'
 import { entryPieces } from '../engine/transcript-pieces'
 import { renderBody, searchableText } from '../project-sessions/render'
+import { promptProjection } from '../pty/attachment-rows'
 import { promptTitle } from '../pty/session-title'
 import { uploadContext } from './upload-manifest'
 
@@ -33,6 +34,11 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
             timestamp: new Date().toISOString(),
             message: { role: 'user' as const, content },
           }
+          const visible = promptProjection(dir)(row)
+          expect(visible.message?.content).toEqual(
+            typeof content === 'string' ? typed : [{ type: 'text', text: typed }],
+          )
+          expect(row.message.content).toEqual(content)
           expect(promptDisplayText(text)).toBe(typed)
           expect(promptTitle(row)).toBe(typed)
           expect(searchableText(row, 'user').trim()).toBe(typed)

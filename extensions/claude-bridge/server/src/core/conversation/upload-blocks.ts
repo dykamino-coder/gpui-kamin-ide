@@ -44,6 +44,36 @@ export function uploadBlocks(
   return expanded
 }
 
+/** An early native echo could not be removed by the driver until the
+ * submission acquired its row. Pair only within that proven row, in order.
+ * Each slot consumes one inline occurrence, including equal originals. */
+export function reconcileEchoes(
+  expanded: ContentBlock[],
+  resolved: ContentBlock[],
+  slots: ReadonlyMap<ContentBlock, Uploads[number]>,
+) {
+  const echoes: number[] = []
+  const omitted = new Set<number>()
+  for (const [index, block] of expanded.entries()) {
+    if (block.type !== 'image' && block.type !== 'attachment') continue
+    if (!slots.has(block)) {
+      if (block.source.type === 'base64' || block.source.url.startsWith('data:')) echoes.push(index)
+      continue
+    }
+    const original = resolved[index]
+    const echo = resolved[echoes.shift() ?? -1]
+    if (
+      original?.type === 'image' &&
+      original.source.type === 'base64' &&
+      echo?.type === 'image' &&
+      echo.source.type === 'base64' &&
+      echo.source.data === original.source.data
+    )
+      omitted.add(index)
+  }
+  return omitted.size ? resolved.filter((_, i) => !omitted.has(i)) : resolved
+}
+
 export function containsMedia(content: string | ContentBlock[]): boolean {
   return (
     Array.isArray(content) &&

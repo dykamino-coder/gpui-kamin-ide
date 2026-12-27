@@ -98,8 +98,8 @@ export function submissionNativeId(session: PtySession): string | undefined {
 }
 
 function rememberSubmissionAttachments(session: PtySession, entry: Entry): void {
-  const nativeId = submissionNativeId(session) ?? (!session.conversation ? session.cliConversationId : undefined)
-  entry.uploads?.record(nativeId, entry.receipt)
+  const identity = () => submissionNativeId(session) ?? (session.conversation ? undefined : session.cliConversationId)
+  entry.uploads?.record(identity, entry.receipt)
 }
 export function submissionUploads(session: PtySession, id: string) {
   return receipts.get(session)?.get(id)?.uploads
