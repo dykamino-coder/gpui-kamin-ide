@@ -3,6 +3,10 @@ import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { browserMcp } from './browser-mcp.mjs'
 
+// Keep the listener below the Linux CI runner's ephemeral port range.
+const callbackPort = 28976
+const callbackOrigin = `http://localhost:${callbackPort}`
+
 // Both the browser and Bridge run on the isolated fixture loopback.
 export async function checkBrowserOAuth(cleanup, root, page, api) {
   const peer = await browserMcp(cleanup, root, 'oauth')
@@ -14,7 +18,7 @@ export async function checkBrowserOAuth(cleanup, root, page, api) {
       res.end(JSON.stringify({ issuer: origin, authorization_endpoint: origin + '/authorize', token_endpoint: origin + '/token' }))
     } else if (url.pathname === '/authorize') {
       const target = new URL(url.searchParams.get('redirect_uri'))
-      if (target.origin !== 'http://localhost:38976' || target.pathname !== '/callback') return res.writeHead(400).end()
+      if (target.origin !== callbackOrigin || target.pathname !== '/callback') return res.writeHead(400).end()
       challenge = url.searchParams.get('code_challenge')
       target.searchParams.set('code', 'fixture-code')
       target.searchParams.set('state', url.searchParams.get('state'))
@@ -37,9 +41,9 @@ export async function checkBrowserOAuth(cleanup, root, page, api) {
   const origin = 'http://127.0.0.1:' + issuer.address().port
   const context = page.context()
   await context.route(origin + '/authorize*', route => route.continue())
-  await context.route('http://localhost:38976/callback*', route => route.continue())
+  await context.route(callbackOrigin + '/callback*', route => route.continue())
   const { id } = await api('addMcpServer', { name: 'oauth_fixture', type: 'http', url: peer.url, enabled: false,
-    oauth: { authServerUrl: origin, clientId: 'fixture-client' } })
+    oauth: { authServerUrl: origin, clientId: 'fixture-client', callbackPort } })
   const status = () => api('oauthMcpStatus', id)
   assert.deepEqual(await status(), { connected: false })
   const cancelled = api('oauthConnectMcpServer', id)
