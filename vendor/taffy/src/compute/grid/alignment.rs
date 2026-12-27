@@ -621,7 +621,13 @@ pub(super) fn align_and_position_item(
     );
 
     // Resolve final size
-    let Size { width, height } = size.unwrap_or(layout_output.size).maybe_clamp(min_size, max_size);
+    // KaminIDE patch: a measured replaced leaf also resolves intrinsic
+    // limits. Position the box using that result even on definite axes.
+    let Size { width, height } = if is_replaced {
+        layout_output.size
+    } else {
+        size.unwrap_or(layout_output.size).maybe_clamp(min_size, max_size)
+    };
 
     // Baseline x groups are physical: writing-mode projection supplies x_end.
     // Ordinary positional keywords still use native inline Direction.

@@ -84,3 +84,44 @@ fn css_only_ratio_uses_available_inline_space() {
     );
     assert_eq!(rect.size, size(px(400.), px(400.)));
 }
+
+const TRACK: &str = "display:grid;grid-template-columns:300px;grid-template-rows:200px";
+
+#[test]
+fn grid_max_content_limit_uses_the_opposite_preferred_size() {
+    let rect = bounds(
+        TRACK,
+        VIEW,
+        "width:200px;height:40px;max-width:max-content",
+        "",
+    );
+    assert_eq!(rect.size, size(px(80.), px(40.)));
+}
+
+#[test]
+fn flex_auto_base_ignores_the_main_axis_maximum() {
+    let rect = bounds(
+        "display:flex;width:300px;align-items:start",
+        "",
+        "flex:0 1 auto;min-width:0;max-width:100px;height:40px",
+        "<div style='flex:0 1 300px;min-width:0'></div>",
+    );
+    assert_eq!(rect.size, size(px(100.), px(40.)));
+}
+
+#[test]
+fn border_ratio_transfers_from_the_only_natural_dimension() {
+    let rect = bounds(
+        TRACK,
+        "height='50'",
+        "height:auto;width:auto;aspect-ratio:2;box-sizing:border-box;padding:10px",
+        "",
+    );
+    assert_eq!(rect.size, size(px(140.), px(70.)));
+}
+
+#[test]
+fn viewbox_requires_a_number_after_a_comma() {
+    let rect = bounds("", "width='100' viewBox='0 0&#9;2 1,'", "display:block", "");
+    assert_eq!(rect.size, size(px(100.), px(150.)));
+}

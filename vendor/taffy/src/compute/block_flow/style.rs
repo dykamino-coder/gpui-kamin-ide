@@ -23,7 +23,6 @@ impl<S: CoreStyle> CoreStyle for Logical<S> {
         box_generation_mode -> BoxGenerationMode,
         is_compressible_replaced -> bool,
         is_replaced -> bool,
-        replaced_ratio_only -> bool,
         replaced_ratio_uses_content_box -> bool,
         is_containing_block -> ContainingBlockClaims,
         box_sizing -> BoxSizing,
@@ -63,6 +62,15 @@ impl<S: CoreStyle> CoreStyle for Logical<S> {
     }
     fn max_size(&self) -> Size<LengthPercentageAuto> {
         self.flow.size(self.style.max_size())
+    }
+    fn replaced_natural_axes(&self) -> Size<bool> {
+        self.flow.size(self.style.replaced_natural_axes())
+    }
+    fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
+        self.flow.size(self.style.min_size_keywords())
+    }
+    fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
+        self.flow.size(self.style.max_size_keywords())
     }
     fn aspect_ratio_preferred_size(&self) -> Size<Option<f32>> {
         self.flow.size(self.style.aspect_ratio_preferred_size())

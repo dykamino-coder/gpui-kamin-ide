@@ -4,7 +4,7 @@ use crate::geometry::{AbsoluteAxis, Line, Size};
 use crate::style::{AlignItemsKeyword, AvailableSpace};
 use crate::tree::{LayoutFlexboxContainer, LayoutPartialTreeExt, SizingMode};
 use crate::util::MaybeMath;
-use crate::FlexboxItemStyle;
+use crate::CoreStyle;
 
 /// KaminIDE patch: Resolve intrinsic flex-item min/max constraints.
 pub(super) fn resolve(

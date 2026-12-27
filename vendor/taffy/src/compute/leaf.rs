@@ -10,6 +10,7 @@ use crate::util::debug::debug_log;
 use crate::util::MaybeMath;
 use crate::util::ResolveOrZero;
 use crate::{BoxSizing, CoreStyle};
+use crate::tree::RequestedAxis;
 use core::unreachable;
 
 #[path = "leaf_baselines.rs"]
@@ -56,7 +57,7 @@ where
             (node_size, node_min_size, node_max_size, ratio)
         }
         // KaminIDE patch: the determining axis must be clamped before transfer.
-        SizingMode::InherentSize if style.is_replaced() => {
+        SizingMode::FlexBasis | SizingMode::InherentSize if style.is_replaced() => {
             use crate::MaybeResolve;
             (
                 known_dimensions.or(style.size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment)),
@@ -65,7 +66,7 @@ where
                 style.replaced_ratio(),
             )
         }
-        SizingMode::InherentSize => ratio_constraints::resolve(
+        SizingMode::FlexBasis | SizingMode::InherentSize => ratio_constraints::resolve(
             style,
             parent_size,
             known_dimensions,
@@ -73,6 +74,19 @@ where
             &resolve_calc_value,
         ),
     };
+
+    // KaminIDE patch: CSS Flexbox 9.2 ignores main-axis constraints when
+    // computing the base. The hypothetical size is constrained afterwards.
+    let mut limits = replaced::Limits::new(style, sizing_mode, node_min_size, node_max_size);
+    if sizing_mode == SizingMode::FlexBasis {
+        match inputs.axis {
+            RequestedAxis::Horizontal => limits.clear_width(),
+            RequestedAxis::Vertical => limits.clear_height(),
+            RequestedAxis::Both => {}
+        }
+    }
+    let node_min_size = limits.minimum;
+    let node_max_size = limits.maximum;
 
     // Scrollbar gutters are reserved when the `overflow` property is set to `Overflow::Scroll`.
     // However, the axis are switched (transposed) because a node that scrolls vertically needs
@@ -104,7 +118,7 @@ where
     debug_log!("max_size ", dbg:node_max_size);
 
     // Return early if both width and height are known
-    if run_mode == RunMode::ComputeSize && has_styles_preventing_being_collapsed_through {
+    if run_mode == RunMode::ComputeSize && has_styles_preventing_being_collapsed_through && !limits.intrinsic() {
         if let Size { width: Some(width), height: Some(height) } = node_size {
             let size = Size { width, height }
                 .maybe_clamp(node_min_size, node_max_size)
@@ -158,30 +172,26 @@ where
     )
     .into();
     let measured_size = measured.size;
-    let clamped_size = known_dimensions
-        .or(node_size)
-        .unwrap_or(measured_size + content_box_inset.sum_axes())
-        .maybe_clamp(node_min_size, node_max_size);
-    let size = if let (true, Some(ratio)) = (style.is_replaced(), aspect_ratio) {
+    let size = if style.is_replaced() {
         let inset = if style.replaced_ratio_uses_content_box() { pb_sum } else { box_sizing_adjustment };
+        let axes = style.replaced_natural_axes();
         let mut natural = measured_size + pb_sum;
-        if style.replaced_ratio_only() && node_size == Size::NONE {
+        if !axes.width && !axes.height && aspect_ratio.is_some() && node_size == Size::NONE {
             if let AvailableSpace::Definite(width) = available_space.width {
                 natural.width = width.max(0.0) + pb_sum.width;
             } else if let Some(width) = parent_size.width {
                 let margin = style.margin().resolve_or_zero(parent_size.width, &resolve_calc_value);
                 natural.width = (width - margin.horizontal_axis_sum()).max(pb_sum.width);
+            } else if let Some(ratio) = aspect_ratio {
+                natural.width = natural.width.min((natural.height - inset.height).max(0.0) * ratio + inset.width);
             }
         }
-        replaced::size(
-            node_size,
-            natural,
-            ratio,
-            inset,
-            node_min_size,
-            node_max_size,
-        )
+        replaced::size(node_size, natural, axes, aspect_ratio, inset, limits)
     } else {
+        let clamped_size = known_dimensions
+            .or(node_size)
+            .unwrap_or(measured_size + content_box_inset.sum_axes())
+            .maybe_clamp(node_min_size, node_max_size);
         ratio_size::size(
             clamped_size,
             node_size.height,

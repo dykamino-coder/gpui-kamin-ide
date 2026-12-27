@@ -174,6 +174,8 @@ impl CacheMode {
     const INHERENT_SIZE_BIT: u8 = 0b001;
     /// Set for a probe that ignores own min/max constraints.
     const INTRINSIC_SIZE_BIT: u8 = 0b1000;
+    /// KaminIDE patch: cross-axis constraints still apply in a base probe.
+    const FLEX_BASIS_BIT: u8 = 0b10000;
     /// Set if the node's top margin is collapsible
     const COLLAPSIBLE_START_MARGIN_BIT: u8 = 0b010;
     /// Set if the node's bottom margin is collapsible
@@ -189,6 +191,7 @@ impl From<&LayoutInput> for CacheMode {
         Self(
             (inherent_size * Self::INHERENT_SIZE_BIT)
                 | (intrinsic_size * Self::INTRINSIC_SIZE_BIT)
+                | (u8::from(input.sizing_mode == SizingMode::FlexBasis) * Self::FLEX_BASIS_BIT)
                 | (collapsible.start as u8 * Self::COLLAPSIBLE_START_MARGIN_BIT)
                 | (collapsible.end as u8 * Self::COLLAPSIBLE_END_MARGIN_BIT),
         )

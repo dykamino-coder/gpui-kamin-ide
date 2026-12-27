@@ -2,7 +2,7 @@
 //! Natural dimensions are content dimensions, independent of box-sizing.
 
 use super::measured::{ControlMeasure, MeasuredReplaced, decoration};
-use super::natural::{Intrinsic, default_size};
+use super::natural::Intrinsic;
 use crate::defaults::DEFAULT_REPLACED_SIZE_PX;
 use crate::hooks::IntoHooked;
 use crate::style::computed::BoxStyle;
@@ -46,14 +46,12 @@ pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyEle
     // The native style can express content-box lengths as compensated
     // border-box lengths. Transfer a content ratio only after removing edges.
     let content = explicit.is_none() || css.reset_border.border_box != Some(true);
-    let stretch = facts.w.is_none()
-        && facts.h.is_none()
-        && ratio.is_some()
-        && native.size.width == gpui::Length::Auto
-        && native.size.height == gpui::Length::Auto;
-    facts.ratio = ratio;
-    let (w, h) = default_size(facts, DEFAULT_REPLACED_SIZE_PX);
-    let natural = size(px(w), px(h));
+    // The fallback is not a natural dimension. Only the solver can complete
+    // a missing axis, once it knows the ratio box and the resolved edges.
+    let natural = size(
+        px(facts.w.unwrap_or(DEFAULT_REPLACED_SIZE_PX.0)),
+        px(facts.h.unwrap_or(DEFAULT_REPLACED_SIZE_PX.1)),
+    );
     let flex_item = css.reset_flex.flex_item;
     let native = Style {
         item_is_replaced: true,
@@ -63,7 +61,7 @@ pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyEle
         aspect_ratio: ratio,
         replaced_ratio_uses_content_box: content,
         flex_shrink: if flex_item { native.flex_shrink } else { 0. },
-        replaced_ratio_only: stretch,
+        replaced_natural_axes: [facts.w.is_some(), facts.h.is_some()],
         ..native
     };
     let cyclic = css

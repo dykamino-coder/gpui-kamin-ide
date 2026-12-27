@@ -1,18 +1,91 @@
 //! KaminIDE patch: CSS 2 sections 10.3.2, 10.4 and 10.6.2 for measured replaced leaves.
 //! The sizing box of a natural ratio may differ from that of CSS lengths.
 
-use crate::{MaybeMath, Size};
+use crate::{CoreStyle, MaybeMath, Size};
+use crate::tree::SizingMode;
+
+pub(super) struct Limits {
+    pub minimum: Size<Option<f32>>,
+    pub maximum: Size<Option<f32>>,
+    intrinsic_min: Size<bool>,
+    intrinsic_max: Size<bool>,
+}
+
+impl Limits {
+    pub fn new(
+        style: &impl CoreStyle,
+        mode: SizingMode,
+        minimum: Size<Option<f32>>,
+        maximum: Size<Option<f32>>,
+    ) -> Self {
+        let mut limits = Self {
+            minimum,
+            maximum,
+            intrinsic_min: Size { width: false, height: false },
+            intrinsic_max: Size { width: false, height: false },
+        };
+        if style.is_replaced() && matches!(mode, SizingMode::InherentSize | SizingMode::FlexBasis) {
+            limits.intrinsic_min = style.min_size_keywords().map(|v| v.is_some());
+            limits.intrinsic_max = style.max_size_keywords().map(|v| v.is_some());
+        }
+        limits
+    }
+
+    pub fn intrinsic(&self) -> bool {
+        self.intrinsic_min.width || self.intrinsic_min.height
+            || self.intrinsic_max.width || self.intrinsic_max.height
+    }
+
+    pub fn clear_width(&mut self) {
+        self.minimum.width = None;
+        self.maximum.width = None;
+        self.intrinsic_min.width = false;
+        self.intrinsic_max.width = false;
+    }
+
+    pub fn clear_height(&mut self) {
+        self.minimum.height = None;
+        self.maximum.height = None;
+        self.intrinsic_min.height = false;
+        self.intrinsic_max.height = false;
+    }
+
+    fn apply(&mut self, intrinsic: Size<f32>) {
+        if self.intrinsic_min.width { self.minimum.width = Some(intrinsic.width); }
+        if self.intrinsic_min.height { self.minimum.height = Some(intrinsic.height); }
+        if self.intrinsic_max.width { self.maximum.width = Some(intrinsic.width); }
+        if self.intrinsic_max.height { self.maximum.height = Some(intrinsic.height); }
+    }
+}
 
 pub(super) fn size(
     preferred: Size<Option<f32>>,
-    natural: Size<f32>,
-    ratio: f32,
+    mut natural: Size<f32>,
+    axes: Size<bool>,
+    ratio: Option<f32>,
     inset: Size<f32>,
-    minimum: Size<Option<f32>>,
-    maximum: Size<Option<f32>>,
+    mut limits: Limits,
 ) -> Size<f32> {
+    let Some(ratio) = ratio else {
+        limits.apply(natural);
+        return preferred.unwrap_or(natural).maybe_clamp(limits.minimum, limits.maximum);
+    };
     let width = |h: f32| (h - inset.height).max(0.0) * ratio + inset.width;
     let height = |w: f32| (w - inset.width).max(0.0) / ratio + inset.height;
+    // Complete a single natural dimension only in the selected ratio box.
+    if !axes.width && axes.height {
+        natural.width = width(natural.height);
+    }
+    if limits.intrinsic() {
+        // Intrinsic contributions ignore the preferred size in the probed
+        // axis. A definite opposite dimension transfers through the ratio.
+        let opposite = preferred.maybe_clamp(limits.minimum, limits.maximum);
+        limits.apply(Size {
+            width: opposite.height.map_or(natural.width, width),
+            height: opposite.width.map_or_else(|| height(natural.width), height),
+        });
+    }
+    let Limits { minimum, maximum, .. } = limits;
     let clamped = preferred.maybe_clamp(minimum, maximum);
     let tentative = match (clamped.width, clamped.height) {
         (Some(w), Some(h)) => Size { width: w, height: h },
@@ -36,12 +109,26 @@ pub(super) fn size(
 mod tests {
     use super::*;
 
+    fn resolve_size(
+        preferred: Size<Option<f32>>,
+        natural: Size<f32>,
+        ratio: f32,
+        inset: Size<f32>,
+        minimum: Size<Option<f32>>,
+        maximum: Size<Option<f32>>,
+    ) -> Size<f32> {
+        let axes = Size { width: true, height: true };
+        let no = Size { width: false, height: false };
+        let limits = Limits { minimum, maximum, intrinsic_min: no, intrinsic_max: no };
+        size(preferred, natural, axes, Some(ratio), inset, limits)
+    }
+
     #[test]
     fn natural_ratio_uses_content_and_only_auto_axes_transfer() {
         let edges = Size { width: 10., height: 20. };
         let preferred = Size { width: Some(140.), height: None };
         let max = Size { width: Some(110.), height: None };
-        let resolve = |s, inset| size(s, Size::ZERO, 2., inset, Size::NONE, max);
+        let resolve = |s, inset| resolve_size(s, Size::ZERO, 2., inset, Size::NONE, max);
         assert_eq!(resolve(preferred, edges).height, 70.);
         assert_eq!(resolve(preferred, Size::ZERO).height, 55.);
         assert_eq!(resolve(Size { height: Some(45.), ..preferred }, edges).height, 45.);
@@ -51,7 +138,7 @@ mod tests {
     fn both_limits_constrain_the_same_auto_pair() {
         let natural = Size { width: 300., height: 150. };
         let max = Size { width: Some(200.), height: Some(75.) };
-        let resolve = |min| size(Size::NONE, natural, 2., Size::ZERO, min, max);
+        let resolve = |min| resolve_size(Size::NONE, natural, 2., Size::ZERO, min, max);
         assert_eq!(resolve(Size::NONE), Size { width: 150., height: 75. });
         let min = Size { width: Some(180.), height: None };
         assert_eq!(resolve(min), Size { width: 180., height: 75. });

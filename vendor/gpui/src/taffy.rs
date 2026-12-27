@@ -1338,7 +1338,10 @@ impl ToTaffy<taffy::style::Style> for Style {
             item_is_table: self.item_is_table,
             // KaminIDE patch: carry replaced semantics into every formatting context.
             item_is_replaced: self.item_is_replaced,
-            replaced_ratio_only: self.replaced_ratio_only,
+            replaced_natural_axes: taffy::Size {
+                width: self.replaced_natural_axes[0],
+                height: self.replaced_natural_axes[1],
+            },
             replaced_ratio_uses_content_box: self.replaced_ratio_uses_content_box,
             item_fit_content_inline: self.fit_content_inline,
             flex_grow: self.flex_grow,

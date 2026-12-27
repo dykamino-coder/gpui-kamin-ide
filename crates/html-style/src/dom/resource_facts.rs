@@ -61,17 +61,20 @@ impl SvgFacts {
 
 /// Природное соотношение сторон, выраженное двумя сторонами viewport.
 pub fn view_box_ratio(e: &Element) -> Option<(f32, f32)> {
-    e.attr("viewBox").and_then(|vb| {
-        let mut parts = vb
-            .split(|ch: char| ch == ',' || ch.is_ascii_whitespace())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.parse::<f32>().ok().filter(|v| v.is_finite()));
-        let (_, _, width, height) = (
-            parts.next()??,
-            parts.next()??,
-            parts.next()??,
-            parts.next()??,
-        );
-        (parts.next().is_none() && width > 0. && height > 0.).then_some((width, height))
-    })
+    let ws = |c: char| matches!(c, ' ' | '\t' | '\r' | '\n');
+    let mut rest = e.attr("viewBox")?.trim_matches(ws);
+    let mut values = [0.; 4];
+    for (i, value) in values.iter_mut().enumerate() {
+        if i != 0 {
+            rest = rest.trim_start_matches(ws);
+            if let Some(tail) = rest.strip_prefix(',') {
+                rest = tail.trim_start_matches(ws);
+            }
+        }
+        let end = rest.find(|c| c == ',' || ws(c)).unwrap_or(rest.len());
+        *value = rest[..end].parse::<f32>().ok().filter(|n| n.is_finite())?;
+        rest = &rest[end..];
+    }
+    let [_, _, w, h] = values;
+    (rest.is_empty() && w > 0. && h > 0.).then_some((w, h))
 }

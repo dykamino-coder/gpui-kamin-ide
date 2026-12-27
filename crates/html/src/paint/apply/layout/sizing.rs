@@ -78,7 +78,7 @@ pub(super) fn layout_sizing(
     }
     // Explicit flex constraints must preserve the preferred size / flex basis.
     // Native layout measures their intrinsic border-box sizes independently.
-    if c.reset_flex.flex_item {
+    if c.reset_flex.flex_item || sizes.measured_replaced {
         let kw = |l: Option<Len>| match l {
             Some(Len::MinContent) => Some(gpui::CssSizingKeyword::MinContent),
             Some(Len::MaxContent) => Some(gpui::CssSizingKeyword::MaxContent),
@@ -130,9 +130,10 @@ pub(super) fn layout_sizing(
                 Some(Len::MinContent) | Some(Len::MaxContent) | Some(Len::FitContent)
             )
         };
-        if (!c.reset_flex.flex_item
-            || matches!(sizes.minimum[1], Some(Len::FitContent))
-            || matches!(sizes.maximum[1], Some(Len::FitContent)))
+        if !sizes.measured_replaced
+            && (!c.reset_flex.flex_item
+                || matches!(sizes.minimum[1], Some(Len::FitContent))
+                || matches!(sizes.maximum[1], Some(Len::FitContent)))
             && f == 1
             && let Len::Px(h) = l
         {

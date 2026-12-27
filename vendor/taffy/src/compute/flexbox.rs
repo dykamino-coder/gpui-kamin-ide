@@ -1784,7 +1784,7 @@ fn determine_flex_base_size(
                 // for line formation and aspect-ratio transfers. Restrict the
                 // unconstrained basis probe to a single-line inline axis.
                 if replaced_auto {
-                    SizingMode::InherentSize
+                    SizingMode::FlexBasis
                 } else if dir.is_row()
                     && child.aspect_ratio.is_none()
                     && tree.get_flexbox_container_style(child.node).flex_wrap() == crate::style::FlexWrap::NoWrap

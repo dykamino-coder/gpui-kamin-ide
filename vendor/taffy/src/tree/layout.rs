@@ -27,6 +27,8 @@ pub enum SizingMode {
     ContentSize,
     /// Content probe ignoring own min/max only in the requested axis.
     IntrinsicSize,
+    /// KaminIDE patch: measure a replaced flex base without main-axis limits.
+    FlexBasis,
     /// Inherent size styles should be taken into account in addition to content contributions
     InherentSize,
 }

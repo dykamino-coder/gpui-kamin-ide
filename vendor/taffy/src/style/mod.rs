@@ -134,9 +134,26 @@ pub trait CoreStyle {
     fn is_replaced(&self) -> bool {
         false
     }
-    /// KaminIDE patch: size the auto pair against actual available space.
-    fn replaced_ratio_only(&self) -> bool {
-        false
+    /// KaminIDE patch: `max-width`/`max-height: min-content | max-content`
+    /// (css-sizing-3 §3.2), measured before clamping preferred dimensions.
+    #[inline(always)]
+    fn max_size_keywords(&self) -> crate::geometry::Size<Option<crate::style::AvailableSpace>> {
+        crate::geometry::Size {
+            width: None,
+            height: None,
+        }
+    }
+    /// Explicit intrinsic minima, independently measured by flex layout.
+    #[inline(always)]
+    fn min_size_keywords(&self) -> crate::geometry::Size<Option<crate::style::AvailableSpace>> {
+        crate::geometry::Size {
+            width: None,
+            height: None,
+        }
+    }
+    /// KaminIDE patch: axes with a natural dimension before fallback.
+    fn replaced_natural_axes(&self) -> Size<bool> {
+        Size { width: false, height: false }
     }
     /// Which box do size styles apply to
     #[inline(always)]
@@ -965,8 +982,8 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
     /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
     pub item_is_replaced: bool,
-    /// KaminIDE patch: no natural dimensions, only a ratio.
-    pub replaced_ratio_only: bool,
+    /// KaminIDE patch: axes with a natural dimension before fallback.
+    pub replaced_natural_axes: Size<bool>,
     /// KaminIDE patch: a natural ratio transfers between content sizes even
     /// when preferred lengths and limits use the border box (CSS Sizing 4).
     pub replaced_ratio_uses_content_box: bool,
@@ -1245,7 +1262,7 @@ impl<S: CheapCloneStr> Style<S> {
         item_is_table: false,
         item_fit_content_inline: false,
         item_is_replaced: false,
-        replaced_ratio_only: false,
+        replaced_natural_axes: Size { width: false, height: false },
         replaced_ratio_uses_content_box: false,
         item_max_size_keywords: Size {
             width: None,
@@ -1409,9 +1426,18 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     fn is_replaced(&self) -> bool {
         self.item_is_replaced
     }
-    /// KaminIDE patch: size the auto pair against actual available space.
-    fn replaced_ratio_only(&self) -> bool {
-        self.replaced_ratio_only
+    #[inline(always)]
+    fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
+        self.item_max_size_keywords
+    }
+    /// Explicit intrinsic minima, independently measured by flex layout.
+    #[inline(always)]
+    fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
+        self.item_min_size_keywords
+    }
+    /// KaminIDE patch: axes with a natural dimension before fallback.
+    fn replaced_natural_axes(&self) -> Size<bool> {
+        self.replaced_natural_axes
     }
     #[inline(always)]
     fn box_sizing(&self) -> BoxSizing {
@@ -1585,9 +1611,18 @@ impl<T: CoreStyle> CoreStyle for &'_ T {
     fn is_replaced(&self) -> bool {
         (*self).is_replaced()
     }
-    /// KaminIDE patch: size the auto pair against actual available space.
-    fn replaced_ratio_only(&self) -> bool {
-        (*self).replaced_ratio_only()
+    #[inline(always)]
+    fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
+        (*self).max_size_keywords()
+    }
+    /// Explicit intrinsic minima, independently measured by flex layout.
+    #[inline(always)]
+    fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
+        (*self).min_size_keywords()
+    }
+    /// KaminIDE patch: axes with a natural dimension before fallback.
+    fn replaced_natural_axes(&self) -> Size<bool> {
+        (*self).replaced_natural_axes()
     }
     #[inline(always)]
     fn box_sizing(&self) -> BoxSizing {
@@ -1983,15 +2018,6 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     fn fit_content_inline(&self) -> bool {
         self.item_fit_content_inline
     }
-    #[inline(always)]
-    fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        self.item_max_size_keywords
-    }
-    /// Explicit intrinsic minima, independently measured by flex layout.
-    #[inline(always)]
-    fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        self.item_min_size_keywords
-    }
 }
 
 #[cfg(feature = "flexbox")]
@@ -2023,15 +2049,6 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn fit_content_inline(&self) -> bool {
         (*self).fit_content_inline()
-    }
-    #[inline(always)]
-    fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        (*self).max_size_keywords()
-    }
-    /// Explicit intrinsic minima, independently measured by flex layout.
-    #[inline(always)]
-    fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        (*self).min_size_keywords()
     }
 }
 
@@ -2343,7 +2360,7 @@ mod tests {
             item_is_table: false,
             item_fit_content_inline: false,
             item_is_replaced: false,
-            replaced_ratio_only: false,
+            replaced_natural_axes: Size { width: false, height: false },
             replaced_ratio_uses_content_box: false,
             item_max_size_keywords: Size {
                 width: None,

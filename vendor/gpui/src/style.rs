@@ -401,8 +401,8 @@ pub struct Style {
     pub item_is_table: bool,
     /// KaminIDE patch: preserve replaced sizing through the native layout adapter.
     pub item_is_replaced: bool,
-    /// KaminIDE patch: a ratio without natural dimensions uses the available width.
-    pub replaced_ratio_only: bool,
+    /// KaminIDE patch: which intrinsic dimensions actually exist before fallback.
+    pub replaced_natural_axes: [bool; 2],
     /// Transfer the ratio between content sizes independently of box-sizing.
     pub replaced_ratio_uses_content_box: bool,
     /// KaminIDE patch: a block-level box whose kind or orthogonal flow keeps its automatic
@@ -1350,7 +1350,7 @@ impl Default for Style {
             flex_shrink: 1.0,
             item_is_table: false,
             item_is_replaced: false,
-            replaced_ratio_only: false,
+            replaced_natural_axes: [false; 2],
             replaced_ratio_uses_content_box: false,
             fit_content_inline: false,
             flex_basis: Length::Auto,
