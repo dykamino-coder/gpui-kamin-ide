@@ -114,6 +114,8 @@ fn main() {
 
     #[cfg(feature = "probe")]
     probe::host::start();
+    #[cfg(not(feature = "probe"))]
+    shutdown::listening();
 
     // Подтяжка данных прод-KaminIDE (host-сессии + bridge-конфиг/чаты) — ДО
     // старта host: он читает сторы один раз при подъёме.
