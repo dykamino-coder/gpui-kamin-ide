@@ -91,13 +91,20 @@ pub fn sessions_sidebar(
             // Порядок, подписи и иконки — как в меню «+» титлбара
             // (`overlay/layers/menus_session.rs`): сессия В ПАПКЕ (нативный
             // пикер) первой, без папки — второй
-            .child(action_row("New session (folder…)", "\u{eaf7}", p, {
-                let tx = tx.clone();
-                move || {
-                    let _ = tx.try_send(ShellEvent::NewSessionInFolderPrompt);
-                }
-            }))
             .child(action_row(
+                sidebar_w,
+                "New session (folder…)",
+                "\u{eaf7}",
+                p,
+                {
+                    let tx = tx.clone();
+                    move || {
+                        let _ = tx.try_send(ShellEvent::NewSessionInFolderPrompt);
+                    }
+                },
+            ))
+            .child(action_row(
+                sidebar_w,
                 "No folder session",
                 "\u{ebb5}",
                 p,

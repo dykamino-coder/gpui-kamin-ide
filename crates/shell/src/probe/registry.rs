@@ -23,6 +23,8 @@ static PAINTED: LazyLock<Mutex<HashMap<String, std::time::Instant>>> =
 static PREPAINTED: LazyLock<Mutex<HashMap<String, std::time::Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+static NEW_PAINT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn record(id: &str, bounds: Bounds<Pixels>) {
     let rect = [
         f32::from(bounds.origin.x),
@@ -35,6 +37,7 @@ fn record(id: &str, bounds: Bounds<Pixels>) {
         .lock()
         .unwrap()
         .insert(id.to_owned(), std::time::Instant::now());
+    NEW_PAINT.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// Сторож «место есть — краски нет»: карта прошла prepaint только что, а
@@ -44,6 +47,10 @@ fn record(id: &str, bounds: Bounds<Pixels>) {
 pub fn paint_watchdog() {
     use std::sync::atomic::{AtomicBool, Ordering};
     static IN_EPISODE: AtomicBool = AtomicBool::new(false);
+    if !NEW_PAINT.swap(false, Ordering::Acquire) {
+        IN_EPISODE.store(false, Ordering::Relaxed);
+        return;
+    }
     const CARDS: [&str; 5] = [
         "central-bottom",
         "right-top",

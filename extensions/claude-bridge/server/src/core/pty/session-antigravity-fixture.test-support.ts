@@ -12,6 +12,11 @@ vi.mock('../engine/engine-enablement', async (original) => ({
   engineEnabled: () => true,
 }))
 
+// A reconnect can deliver a receipt to a different socket in the same test.
+// Count only the first receipt. Existing assertions still check read/commit.
+const awaitingReceipt = new Map<string, number>()
+const firstReceiptMs: number[] = []
+
 class Client extends SessionClient {
   readonly hookCalls: Frame[] = []
   hookResponse?: (frame: Frame) => Record<string, unknown> | Promise<Record<string, unknown>>
@@ -21,7 +26,21 @@ class Client extends SessionClient {
     return new Client(await this.connect(port), 20_000)
   }
 
+  override send(frame: Frame) {
+    if (process.env.BRIDGE_LOAD_RUN && frame.type === 'session:submitText' && frame.submissionId) {
+      awaitingReceipt.set(frame.submissionId, performance.now())
+    }
+    super.send(frame)
+  }
+
   protected override respond(frame: Frame) {
+    if (process.env.BRIDGE_LOAD_RUN && frame.type === 'session:submission') {
+      const start = awaitingReceipt.get(frame.id)
+      if (start !== undefined) {
+        firstReceiptMs.push(Math.round(performance.now() - start))
+        awaitingReceipt.delete(frame.id)
+      }
+    }
     if (frame.type === 'mcp:call') {
       void Promise.resolve(this.mcpResponse?.(frame)).then(() => super.respond(frame))
       return
@@ -78,6 +97,11 @@ async function finishChats() {
 afterEach(async () => {
   await finishChats()
   await Client.closeAll()
+  if (process.env.BRIDGE_LOAD_RUN) {
+    console.log(JSON.stringify({ firstReceiptMs, missingReceipts: awaitingReceipt.size }))
+    firstReceiptMs.length = 0
+    awaitingReceipt.clear()
+  }
 }, 30_000)
 afterAll(async () => {
   try {
