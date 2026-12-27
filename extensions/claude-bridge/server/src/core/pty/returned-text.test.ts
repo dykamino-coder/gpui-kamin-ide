@@ -15,6 +15,7 @@ async function cli() {
   let composer = ''
   let pasted = ''
   let ids = 0
+  let unsent: string | undefined
   let inTurn = false
   let queued: Prompt[] = []
   const commands: object[] = []
@@ -60,7 +61,7 @@ async function cli() {
     await tick()
   }
   const armed = async (text: string, duringTurn = false) => {
-    commands.push({ id: ++ids, kind: 'arm', submissionId: `m${ids}`, text, duringTurn })
+    commands.push({ id: ++ids, kind: 'arm', submissionId: `m${ids}`, text, duringTurn, unsent })
     return answered()
   }
   const answered = async () => {
@@ -77,6 +78,8 @@ async function cli() {
     composer: () => composer,
     key: (text: string) => (composer += text),
     clear: () => (composer = ''),
+    /** The server gave the armed text up before Enter. */
+    giveUp: () => (unsent = `m${ids}`),
     paste(text: string) {
       const image = /\n(\S+\.png)/.exec(text)
       if (text.split('\n').length > 4) {
@@ -193,12 +196,21 @@ it('types nothing while the CLI has not taken the message before from its compos
   expect(await f.answered()).toBe(true)
 })
 
-it('types the next message when the one before never reached the CLI', async () => {
+it('waits no longer than five seconds for a text the CLI never takes', async () => {
   const f = await cli()
-  await f.armed('taken back')
+  await f.armed('swallowed')
   expect(await f.armed('next')).toBe(false)
   await f.pass(5000)
   expect(await f.answered()).toBe(true)
+})
+
+it('types the next message at once when the one before got no Enter', async () => {
+  const f = await cli()
+  await f.armed('taken\nback')
+  f.paste('taken\nback')
+  f.giveUp()
+  expect(await f.armed('next')).toBe(true)
+  expect(f.composer()).toBe('')
 })
 
 it('leaves a refused prompt that was typed in the console', async () => {

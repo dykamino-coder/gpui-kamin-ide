@@ -48,6 +48,7 @@ export class CliModTransport {
   private pending = new Map<number, Pending>()
   private closed = false
   private turnId: string | null = null
+  private unsent?: string
   private held: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined
   private timer?: ReturnType<typeof setTimeout>
   onTurn: (turnId: string | null) => void = () => {}
@@ -312,7 +313,12 @@ export class CliModTransport {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
     const ends = { accepted, dropped, deferred }
     const typed = (stopped = false) =>
-      this.arm(submissionId!, typing(this.terminalDelivery!, text, ends, stopped), fallback, text)
+      this.arm(
+        submissionId!,
+        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), stopped),
+        fallback,
+        text,
+      )
     if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
     const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
     return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped)
@@ -321,7 +327,13 @@ export class CliModTransport {
   steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string, deferred?: () => void) {
     const ends = { accepted, dropped, deferred }
     if (submissionId && this.terminalDelivery && TERMINAL_COMMAND.test(text))
-      return this.arm(submissionId, typing(this.terminalDelivery, text, ends), dropped, text, true)
+      return this.arm(
+        submissionId,
+        typing(this.terminalDelivery, text, ends, this.entered(submissionId)),
+        dropped,
+        text,
+        true,
+      )
     return this.enqueuePrompt('steer', text, dropped, accepted, submissionId)
   }
 
@@ -337,6 +349,8 @@ export class CliModTransport {
     return this.enqueue({ ...promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId), stopped })
   }
 
+  private entered = (submissionId: string) => (sent: boolean) => void (this.unsent = sent ? undefined : submissionId)
+
   private enqueue(pending: Pending): true {
     this.pending.set(pending.command.id, pending)
     this.answerHeld()
@@ -345,7 +359,7 @@ export class CliModTransport {
 
   arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string, duringTurn?: true): boolean {
     if (!this.healthy() || this.pending.size >= 64) return false
-    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text }
+    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text, unsent: this.unsent }
     return this.enqueue({ command, claimed: false, fallback, accepted })
   }
 
@@ -362,6 +376,7 @@ export class CliModTransport {
       if (command.kind === 'abort' || command.submissionId !== submissionId) continue
       if (command.kind !== 'arm' && pending.claimed) return false
       this.pending.delete(id)
+      this.unsent = submissionId
       return true
     }
     return false

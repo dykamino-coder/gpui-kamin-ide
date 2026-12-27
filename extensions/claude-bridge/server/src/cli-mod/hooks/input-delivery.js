@@ -4,6 +4,7 @@ import {
   armed,
   createReturned,
   expected,
+  neverSent,
   noteDelivered,
   promptAnswered,
   returning,
@@ -114,6 +115,7 @@ export async function advanceInput($, delivery, state) {
       job.since = undefined
       // The server types into the composer after this: whatever stands there would go with the text.
       if (job.command.kind === 'arm') {
+        neverSent(delivery.returned, job.command.unsent)
         if (returning(delivery.returned, job.command.submissionId, now)) {
           if (job.waitingAt !== undefined && now - job.waitingAt < 1000) return
           // Not silence: the CLI is at work on the prompt before.

@@ -45,6 +45,14 @@ export function expected(returned, now) {
   return returned.armed === undefined && returned.delivered.some((item) => mayReturn(item, now))
 }
 
+/** The server never pressed Enter on the text it was about to type: nothing will take it from the
+ * composer, and what of it stands there is Bridge's. @param {Returned} returned @param {string} [submissionId] */
+export function neverSent(returned, submissionId) {
+  if (returned.armed === undefined || !submissionId || returned.submission !== submissionId) return
+  returned.delivered.push({ text: returned.armed })
+  returned.armed = undefined
+}
+
 /** The next text must wait: the CLI has not taken the one before from the composer yet (it says so
  * some time after Enter, an image later still), its hooks have not answered, or it is on its way
  * back. @param {Returned} returned @param {string} submissionId @param {number} now */

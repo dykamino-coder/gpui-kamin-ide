@@ -3,8 +3,9 @@ import type { InputState } from './cli-mod-transport'
 export type Command =
   | { id: number; kind: 'submit' | 'steer'; text: string; submissionId?: string }
   | { id: number; kind: 'abort'; turnId: string }
-  /** `text`: what will be typed once the composer is free, so that the module knows it when it comes back. */
-  | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true; text?: string }
+  /** `text`: what will be typed once the composer is free, so that the module knows it when it comes back;
+   * `unsent`: the submission whose text before got no Enter, so that the CLI never takes it. */
+  | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true; text?: string; unsent?: string }
 export type Pending = {
   command: Command
   claimed: boolean
@@ -66,12 +67,19 @@ export function typing(
   terminal: { send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void },
   text: string,
   ends: { accepted?: () => void; dropped?: () => void; deferred?: () => void },
+  /** Whether Enter was pressed, before anyone acts on it. */
+  entered: (sent: boolean) => void,
   stopped?: boolean,
 ): () => void {
   return () =>
     terminal.send(
       text,
-      (sent) => (sent === 'waiting' ? ends.deferred?.() : sent ? ends.accepted?.() : ends.dropped?.()),
+      (sent) => {
+        entered(sent === true)
+        if (sent === 'waiting') ends.deferred?.()
+        else if (sent) ends.accepted?.()
+        else ends.dropped?.()
+      },
       stopped,
     )
 }
