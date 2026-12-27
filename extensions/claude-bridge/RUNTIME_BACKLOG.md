@@ -1,4 +1,9 @@
 # Runtime backlog: что осталось и как продолжать
+## ChatGPT verification — 2026-12-27
+
+- [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.
+- The stand owner checks recall after compaction for [INC-0127](runtime-issues/INC-2026-0127.md) (#1067), application of a discovered skill for [INC-0146](runtime-issues/INC-2026-0146.md) (#1245), a native folder drop for [INC-0176](runtime-issues/INC-2026-0176.md) (#1793) and recall across engines for [INC-0222](runtime-issues/INC-2026-0222.md) (#2233). The source checks passed.
+- [INC-0131](runtime-issues/INC-2026-0131.md) needs a trace on recurrence. #1244 addressed the stale warning only.
 
 ## KaminIDE 1.1.7 / Bridge 6.3.284 delivery — 2026-12-26
 
