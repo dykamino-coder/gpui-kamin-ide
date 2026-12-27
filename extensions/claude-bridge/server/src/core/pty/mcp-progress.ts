@@ -1,3 +1,4 @@
+import { componentAuthorization } from './component-authorization'
 import { fileCaller } from './file-caller'
 import type { PendingMcpCall } from '../types/mcp'
 
@@ -28,6 +29,7 @@ export function mcpCallFrame(
     requestId,
     toolName,
     input,
+    ...(componentAuthorization.has(input) && { authorizeComponent: true }),
     ...(fileCaller(input) && { fileOwner: fileCaller(input) }),
     ...(onProgress && { progress: true }),
     ...(toolName === 'ListWorkspaceSkills' && { serverSkillCatalog: true }),

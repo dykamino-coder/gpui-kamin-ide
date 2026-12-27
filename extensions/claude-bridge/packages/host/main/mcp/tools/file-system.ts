@@ -19,13 +19,7 @@ import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-di
 import type { ToolCallContext } from '../executor'
 import { userReadDenyFilter } from '../user-deny-rules'
 import {
-  type McpResult,
-  textResult,
-  errorResult,
-  MAX_READ_BYTES,
-  WARN_READ_BYTES,
-  IMAGE_EXTENSIONS,
-  isBlockedDevicePath,
+  type McpResult, textResult, errorResult, MAX_READ_BYTES, WARN_READ_BYTES, IMAGE_EXTENSIONS, isBlockedDevicePath,
 } from './fs-shared'
 
 export type { McpResult } from './fs-shared'
@@ -98,8 +92,9 @@ export async function readFile(input: Record<string, unknown>, context?: ToolCal
     const showTotal = input.limit === undefined
     if (ranged && stat.size > MAX_CACHEABLE_FILE_BYTES) {
       context?.signal?.throwIfAborted()
-      const pageResult = async (result: McpResult) => {
-        if (context?.fileOwner && !result.isError && stat.size <= MAX_READ_BYTES)
+      const pageResult = async (page: ReturnType<typeof lineWindow>) => {
+        const result = formatRead(page, offset, showTotal)
+        if (page.lines.length && context?.fileOwner && !result.isError && stat.size <= MAX_READ_BYTES)
           await viewedRange(context, filePath, stat)
         return result
       }
@@ -107,29 +102,29 @@ export async function readFile(input: Record<string, unknown>, context?: ToolCal
       if (tail && offset >= tail.line) {
         const cached = lineWindow(tail.text, offset - tail.line, limit)
         // Only a terminating LF proves that the last requested line is complete.
-        if (cached.more) return pageResult(formatRead(cached, offset, false))
+        if (cached.more) return pageResult(cached)
       }
       const view = await readLineWindow(filePath, offset, limit, showTotal, context?.signal, stat)
-      return view ? pageResult(formatRead(view, offset, showTotal)) : binaryReadError(filePath)
+      return view ? pageResult(view) : binaryReadError(filePath)
     }
     const file = await readTextCached(filePath, stat)
     context?.signal?.throwIfAborted()
     const hit = file.range
     if (hit && hit.offset === offset && hit.limit === limit && hit.showTotal === showTotal) {
-      if (file.version) viewed(context, filePath, file.version)
+      if (file.version) await viewed(context, filePath, file.version)
       return textResult(hit.text)
     }
     if (file.binary) return binaryReadError(filePath)
     const raw = file.content
-    if (raw.length === 0 || raw.trim().length === 0) {
-      if (file.version) viewed(context, filePath, file.version)
+    if (!offset && !raw.trim().length) {
+      if (file.version) await viewed(context, filePath, file.version)
       return textResult('<system-reminder>Warning: File exists but has empty contents.</system-reminder>')
     }
     const page = lineWindow(file, offset, limit)
     const result = formatRead(page, offset, showTotal)
-    if (!result.isError && file.version) viewed(context, filePath, file.version)
+    if (page.lines.length && !result.isError && file.version) await viewed(context, filePath, file.version)
     const text = result.content[0]?.text
-    if (!result.isError && text) rememberRange(filePath, file, { offset, limit, showTotal, text })
+    if (page.lines.length && !result.isError && text) rememberRange(filePath, file, { offset, limit, showTotal, text })
     return result
   }).catch(err => fsError(err, filePath))
 }

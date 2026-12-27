@@ -18,18 +18,25 @@ function remember<K, V>(lru: Map<K, V>, key: K, value: V) {
   if (lru.size > 256) lru.delete(lru.keys().next().value!)
 }
 
-export function viewed(context: ToolCallContext | undefined, file: string, version: string) {
+async function canonical(file: string) {
+  const real = await fs.realpath(file).catch(() => undefined)
+  return process.platform === 'win32' ? real?.toLowerCase() : real
+}
+
+export async function viewed(context: ToolCallContext | undefined, file: string, version: string) {
   const owner = context?.fileOwner
   if (!owner) return
   const chat = context?.fileChat
-  if (context?.afterRead) {
-    context.afterRead(() => viewed({ fileOwner: owner, ...(chat && { fileChat: chat }) }, file, version))
-    return
+  const key = await canonical(file)
+  if (!key) return
+  const record = () => {
+    // Ambiguous callers can use the aggregate. Identified callers only use
+    // their own reads and those without an identified caller.
+    if (chat) store('any:' + chat, key, version)
+    store(owner, key, version)
   }
-  // Keep an aggregate for ambiguous calls. An identified caller consults
-  // only its own reads and reads for which no identity was available.
-  if (chat) store('any:' + chat, file, version)
-  store(owner, file, version)
+  if (context?.afterRead) context.afterRead(record)
+  else record()
 }
 function store(owner: string, file: string, version: string) {
   const files = readers.get(owner) ?? new Map<string, string>()
@@ -37,18 +44,20 @@ function store(owner: string, file: string, version: string) {
   remember(files, file, version)
 }
 
-export function wasViewed(context: ToolCallContext | undefined, file: string, raw: Buffer) {
+export async function wasViewed(context: ToolCallContext | undefined, file: string, raw: Buffer) {
   const owner = context?.fileOwner
   if (!owner) return false
   const chat = context?.fileChat
+  const key = await canonical(file)
+  if (!key) return false
   const hash = fileVersion(raw)
-  if (chat === owner) return readers.get('any:' + chat)?.get(file) === hash
-  return readers.get(owner)?.get(file) === hash || (!!chat && readers.get(chat)?.get(file) === hash)
+  if (chat === owner) return readers.get('any:' + chat)?.get(key) === hash
+  return readers.get(owner)?.get(key) === hash || (!!chat && readers.get(chat)?.get(key) === hash)
 }
 
-export function requireViewed(context: ToolCallContext | undefined, file: string, raw: Buffer) {
+export async function requireViewed(context: ToolCallContext | undefined, file: string, raw: Buffer) {
   if (context?.fileOwner === undefined) return
-  if (!wasViewed(context, file, raw))
+  if (!(await wasViewed(context, file, raw)))
     throw new Error('File unread or changed. Use Read on the current file in this conversation, then retry.')
 }
 
@@ -72,7 +81,7 @@ export async function viewedRange(context: ToolCallContext, file: string, stat: 
     if (!sameRevision(stat, await handle.stat())) return
     const version = hash.digest('hex')
     remember(streamed, file, { stat, hash: version })
-    viewed(context, file, version)
+    await viewed(context, file, version)
   } finally {
     await handle.close()
   }

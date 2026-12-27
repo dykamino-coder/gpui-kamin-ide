@@ -1,6 +1,8 @@
 import { fileVersion, requireViewed, viewed, wasViewed } from './file-versions'
 import type { ToolCallContext } from '../tool-context'
-import { readVersion, writeRange } from '../../../bounded-file'
+import { invalidUnicode } from './file-input'
+import { replaceBytes, writeNew } from './file-recovery'
+import { readVersion } from '../../../bounded-file'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import type { Stats } from 'node:fs'
@@ -59,38 +61,11 @@ function literalEdit(raw: Buffer, start: number, before: string, after: string, 
 
 const changed = () => new Error('File changed during edit. Read it again and retry.')
 
-// Allocate growth with real writes first. Setting the length alone can
-// leave a sparse hole, with the allocation failure still ahead.
-async function replaceBytes(handle: FileHandle, old: Buffer, change: Change) {
-  const { bytes, offset, size } = change
-  const overlap = Math.min(bytes.length, old.length - offset)
-  let started = false
-  try {
-    if (size > old.length)
-      await writeRange(handle, old.length, { bytes: bytes.subarray(overlap), offset: old.length, size })
-    started = true
-    await writeRange(handle, old.length, { bytes: bytes.subarray(0, overlap), offset, size })
-  } catch (cause) {
-    try {
-      if (size > old.length) await handle.truncate(old.length)
-      if (started) {
-        const end = size < old.length ? old.length : offset + overlap
-        await writeRange(handle, old.length, { bytes: old.subarray(offset, end), offset, size: old.length })
-      }
-      if ((await handle.stat()).size !== old.length || !(await readVersion(handle, old.length))?.equals(old))
-        throw new Error('original bytes could not be verified')
-    } catch (failure) {
-      throw new Error(`Write failed (${String(cause)}). Restoration could not be confirmed (${String(failure)}). Stop and check the file.`)
-    }
-    throw new Error(`Write failed (${String(cause)}). Original bytes restored. Resolve the error and retry.`)
-  }
-}
-
 function invalidText(raw: Buffer, file: string) {
   const encoding = detectEncoding(raw)
   const remedy = ' File unchanged. Convert the encoding with a command, or delete the file first if replacing it entirely.'
   if (looksBinary(raw, encoding)) return 'Cannot edit a binary file: ' + file + remedy
-  if (encoding === 'utf8' || encoding === 'utf8bom' ? !isUtf8(raw) : raw.length % 2 !== 0)
+  if (encoding === 'utf8' || encoding === 'utf8bom' ? !isUtf8(raw) : raw.length % 2 !== 0 || invalidUnicode(decodeText(raw).text))
     return 'Invalid ' + encoding + ' content.' + remedy
 }
 
@@ -112,23 +87,12 @@ export async function createFile(file: string, text: string, context?: ToolCallC
   const signal = context?.signal
   await fs.mkdir(path.dirname(file), { recursive: true })
   signal?.throwIfAborted()
-  const handle = await fs.open(file, 'wx')
+  const handle = await fs.open(file, 'wx+')
   try {
     const original = await handle.stat()
-    try {
-      await handle.writeFile(text)
-    } catch (cause) {
-      try {
-        const current = await fs.lstat(file)
-        if (!original.ino || original.dev !== current.dev || original.ino !== current.ino)
-          throw new Error('path changed')
-        await fs.unlink(file)
-      } catch (cleanup) {
-        throw new Error(`Creation failed (${String(cause)}). Check for a partial file (${String(cleanup)}).`)
-      }
-      throw new Error(`Creation failed (${String(cause)}). Partial file removed. Resolve the error and retry.`)
-    }
-    if (context?.fileOwner) viewed(context, file, fileVersion(Buffer.from(text)))
+    const bytes = Buffer.from(text)
+    await writeNew(file, handle, original, bytes)
+    if (context?.fileOwner) await viewed(context, file, fileVersion(bytes))
   } finally {
     invalidateFileCache(file)
     await handle.close()
@@ -154,10 +118,10 @@ export async function writeContents(file: string, text: string, context?: ToolCa
     if (!raw) throw changed()
     const problem = invalidText(raw, file)
     if (problem) throw new Error(problem)
-    requireViewed(context, file, raw)
+    await requireViewed(context, file, raw)
     const bytes = encodeText(text, detectEncoding(raw))
     await commitFileChange(file, handle, stat, raw, { bytes, offset: 0, size: bytes.length }, signal)
-    if (context?.fileOwner) viewed(context, file, fileVersion(bytes))
+    if (context?.fileOwner) await viewed(context, file, fileVersion(bytes))
     return bytes.length
   } finally {
     await handle.close()
@@ -180,7 +144,7 @@ export async function editExistingFile(
     const problem = invalidText(raw, file)
     if (problem) return errorResult(problem)
     const utf8 = encoding === 'utf8' || encoding === 'utf8bom'
-    const advance = wasViewed(context, file, raw)
+    const advance = await wasViewed(context, file, raw)
     let change = utf8 ? literalEdit(raw, encoding === 'utf8bom' ? 3 : 0, before, after, all) : undefined
     if (!change) {
       const result = editText(decodeText(raw).text, before, after, all, utf8 ? 'utf8' : 'utf16le', MAX_READ_BYTES - raw.length)
@@ -190,7 +154,7 @@ export async function editExistingFile(
       change = { bytes, offset: 0, size: bytes.length }
     }
     await commitFileChange(file, handle, stat, raw, change, signal)
-    if (advance) viewed(context, file, fileVersion(
+    if (advance) await viewed(context, file, fileVersion(
       raw.subarray(0, change.offset), change.bytes, raw.subarray(change.offset + change.bytes.length, change.size),
     ))
     return textResult('The file ' + file + ' has been updated successfully.')

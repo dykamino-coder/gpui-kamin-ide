@@ -42,7 +42,7 @@ async function mutateNotebook(
   const handle = await fsp.open(file, 'r+')
   try {
     const { notebook, raw, encoding } = await parseNotebook(handle, stat, signal)
-    requireViewed(context, file, raw)
+    await requireViewed(context, file, raw)
     const result = visit(notebook)
     if (result.isError) return result
 
@@ -53,7 +53,7 @@ async function mutateNotebook(
     const bytes = Buffer.allocUnsafe(size - offset)
     if (bytes.write(serialized) !== bytes.length) throw new Error('Incomplete notebook encoding')
     await commitFileChange(file, handle, stat, raw, { bytes, offset, size }, signal)
-    if (context?.fileOwner) viewed(context, file, fileVersion(raw.subarray(0, offset), bytes))
+    if (context?.fileOwner) await viewed(context, file, fileVersion(raw.subarray(0, offset), bytes))
     return result
   } finally {
     await handle.close()
@@ -90,7 +90,7 @@ export async function notebookRead(input: Record<string, unknown>, context?: Too
     })
     signal?.throwIfAborted()
     const content = withinLimit(JSON.parse(rendered.content) as McpResult['content'], context?.resultByteLimit)
-    if (rendered.version) viewed(context, notebookPath, rendered.version)
+    if (rendered.version) await viewed(context, notebookPath, rendered.version)
     return { content }
   } catch (err) {
     return failure(err, notebookPath)

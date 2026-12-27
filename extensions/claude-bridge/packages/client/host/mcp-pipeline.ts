@@ -65,6 +65,7 @@ export interface McpCallOffer {
   taskDeadlineMs?: number
   fileOwner?: string
   serverSkillCatalog?: boolean
+  authorizeComponent?: boolean
   progress?: boolean
   /** Post hooks this host runs on the result before sending it (post-tool-hooks.ts). */
   postHooks?: PostHookCall[]
@@ -161,7 +162,7 @@ export async function handleMcpCall<D extends string>(
       // The server moves the deadline by the time the card was open; so does this copy of it.
       taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== undefined ? msg.taskDeadlineMs + Math.round(waitedMs) : undefined,
       shellOwner: ctx.commandOwner?.(),
-      fileOwner: msg.fileOwner || fileChat, fileChat,
+      fileOwner: msg.authorizeComponent && msg.toolName === 'Read' ? '' : msg.fileOwner || fileChat, fileChat,
       afterRead: msg.toolName === 'Read' ? commit => { commitRead = commit } : undefined,
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,
@@ -191,7 +192,6 @@ export async function handleMcpCall<D extends string>(
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   }
   try {
-    if (!controller.signal.aborted && !(result as { isError?: boolean })?.isError) commitRead?.()
     const delivery = ctx.deliverResult({
       type: 'mcp:response',
       requestId: msg.requestId,
@@ -204,6 +204,7 @@ export async function handleMcpCall<D extends string>(
     result = undefined
     const delivered = await delivery
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
+    if (!controller.signal.aborted && delivered.type === 'mcp:response' && !(delivered.result as { isError?: boolean })?.isError) commitRead?.()
     activity({ ...correlation, input: msg.input, timestamp: Date.now(), ...outcomeActivity(delivered), durationMs: Date.now() - start })
   } catch (error) {
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
