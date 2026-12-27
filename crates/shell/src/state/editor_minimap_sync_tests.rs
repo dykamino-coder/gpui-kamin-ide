@@ -1,6 +1,8 @@
 //! Регрессия: зеркало минимапы принадлежит табу и догоняет его
 //! буфер, а не остаётся текстом последнего открытого файла.
 
+#[path = "editor_delete_tests.rs"]
+mod deletion;
 use super::{new_mirror, sync_mirror};
 use crate::state::editor_tab::EditorTab;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -22,9 +24,12 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
         input,
         minimap,
         minimap_stale: false,
+        reload_error: None,
         dirty: false,
         base: None,
         edit_revision: 0,
+        reported_edit: None,
+        document_owner: crate::state::extension_documents::owner(),
         eol: "LF",
         last_used: std::time::Instant::now(),
         pinned: false,
@@ -174,8 +179,55 @@ fn session_batch_opens_stashed_drafts_block_removal_and_update(cx: &mut TestAppC
     });
 }
 
+#[path = "extension_document_tests.rs"]
+mod extension_document_tests;
+
 #[path = "editor_batch_tests.rs"]
 mod batches;
 
 #[path = "editor_recovery_tests.rs"]
 mod recovery;
+
+#[path = "editor_move_tests.rs"]
+mod moved;
+
+#[path = "editor_move_race.rs"]
+mod race;
+
+#[gpui::test]
+fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
+    use crate::{
+        host_link::{FsUndo, ShellEvent},
+        state::model::RootView,
+    };
+    cx.update(gpui_component::init);
+    let (tx, _rx) = smol::channel::unbounded();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    view.update(cx, |root, cx| {
+        let snap = |active: &str| {
+            ShellEvent::Sessions(serde_json::json!({
+                "projects":[],"sessions":(["a","b"].map(|id|serde_json::json!({
+                    "id":id,"name":id,"projectId":id,"open":true,"createdAt":1,"lastOpened":1
+                }))),"activeSessionId":active
+            }))
+        };
+        root.apply(snap("a"), cx);
+        let path = crate::test_temp::dir("test-project-a");
+        std::fs::create_dir_all(&path).unwrap();
+        let action = FsUndo::Create(path.display().to_string());
+        root.fs_undo
+            .push(crate::file_undo::Record::capture(root.undo_project().unwrap(), action).unwrap());
+        root.apply(snap("b"), cx);
+        assert!(root.take_undo().is_none());
+        root.apply(snap("a"), cx);
+        assert!(root.take_undo().is_some());
+    });
+}
+
+#[path = "editor_fallback_tests.rs"]
+mod fallback;
+
+#[path = "editor_mirror_tests.rs"]
+mod mirror;
+#[path = "editor_reload_tests.rs"]
+mod reload;
