@@ -17,21 +17,21 @@ export async function offerFrom(source: SourceId, firstUse = false): Promise<Sou
   const offer = await toChoose(source)
   if (offer.left) {
     // The next start will see this use.
-    if (firstUse && !fresh) changeLedger(source, (ledger) => { ledger.fresh = true })
+    if (firstUse && !fresh) await changeLedger(source, (ledger) => { ledger.fresh = true })
     return { ...offer, ...first }
   }
   // Nothing there. What could not be read is looked at again.
-  if (!offer.list?.unreadable.length) changeLedger(source, (ledger) => { ledger.offered = true })
+  if (!offer.list?.unreadable.length) await changeLedger(source, (ledger) => { ledger.offered = true })
   return { left: 0 }
 }
 
 export async function putOff(source: SourceId): Promise<void> {
   const { left } = await toChoose(source)
-  changeLedger(source, (ledger) => { Object.assign(ledger, { offered: true, left }) })
+  await changeLedger(source, (ledger) => { Object.assign(ledger, { offered: true, left }) })
 }
 
 /** The person does without these. A chosen hook that is missing stops the
  *  tools of every chat (hooks/user-hooks.ts); one that was given up does not. */
-export function giveUp(source: SourceId, keys: readonly string[]): void {
-  changeLedger(source, ({ failed }) => { for (const key of keys) delete failed[key] })
+export async function giveUp(source: SourceId, keys: readonly string[]): Promise<void> {
+  await changeLedger(source, ({ failed }) => { for (const key of keys) delete failed[key] })
 }
