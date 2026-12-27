@@ -113,3 +113,24 @@ describe('the original database during a compaction', () => {
     expect(await kept()).toEqual([7])
   })
 })
+
+it('does not initiate migration or swap after a failed database probe', async () => {
+  await lc.closeDb()
+  const legacy = join(dir, 'data', 'proxy.db')
+  fs.writeFileSync(legacy, 'old sqlite')
+  const before = fs.readFileSync(main)
+  const stat = fs.statSync
+  let probes = 0
+  vi.spyOn(fs, 'statSync').mockImplementation(
+    new Proxy(stat, {
+      apply(target, self, args) {
+        if (String(args[0]) === main && ++probes === 2) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  await expect(lc.getDb()).rejects.toThrow('EIO')
+  expect(fs.readFileSync(main)).toEqual(before)
+  expect(fs.readFileSync(legacy, 'utf8')).toBe('old sqlite')
+  expect(await kept()).toEqual([7])
+})

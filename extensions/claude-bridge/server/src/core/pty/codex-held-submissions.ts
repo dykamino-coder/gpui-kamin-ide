@@ -6,7 +6,7 @@
 // By default (submission-cut-in.ts) a waiting message goes in without a click
 // the moment the running turn can take it.
 import { publishSubmission } from './submission-receipts'
-import { RETURNED_BY_ESCAPE } from './cli-submissions'
+import { RETURNED_BY_CANCEL, RETURNED_BY_ESCAPE } from './cli-submission-requests'
 import { SESSION_ENDED, type CarriedSubmission, type PrepareSubmission } from './cli-submission-state'
 import { CodexSteers } from './codex-steered-submissions'
 import type { PtySession } from '../types/pty'
@@ -192,7 +192,7 @@ export class CodexHeldSubmissions {
     const item = this.held.get(id)
     if (!item) return
     this.held.delete(id)
-    this.publish(item, 'cancelled')
+    this.publish(item, 'cancelled', RETURNED_BY_CANCEL, true)
   }
 
   /** Escape: every waiting message goes back to its sender, none is sent. */

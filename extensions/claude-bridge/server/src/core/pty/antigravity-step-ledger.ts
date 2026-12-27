@@ -4,7 +4,7 @@
 // ("<step_index> <digest> [<parent>|-]"); memory holds only a window of the
 // newest records and a sparse page index, so a long history is read in pages
 // instead of whole. Records reach the file only through flush(), which the
-// projection calls after its cursor: the file never runs ahead of the cursor.
+// projection commits together with its cursor (antigravity-step-commit.ts).
 import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
 import { LedgerPages } from './antigravity-ledger-pages'
@@ -151,10 +151,10 @@ export class StepLedger {
   }
 
   /** Write what was set since the last flush; a rewound or new ledger is
-   *  rewritten whole, page by page. */
-  flush(): void {
+   *  rewritten whole, page by page. Returns true when the old file was moved to backup. */
+  flush(backup?: string): boolean {
     if (!this.rewrite) {
-      if (!this.pending.size) return
+      if (!this.pending.size) return false
       const encoded = Array.from(this.pending, ([index, record]) => stepRecordLine(index, record))
       let offset = fileSize(this.file)
       fs.appendFileSync(this.file, encoded.join(''), { mode: 0o600 })
@@ -165,7 +165,7 @@ export class StepLedger {
         offset += length
       }
       this.pending.clear()
-      return
+      return false
     }
     const next = `${this.file}.next`
     const replacement = new StepLedger(this.file)
@@ -192,6 +192,7 @@ export class StepLedger {
     } finally {
       fs.closeSync(fd)
     }
+    if (backup) fs.renameSync(this.file, backup)
     fs.renameSync(next, this.file)
     // Publish the new index only after the atomic rename succeeds.
     this.window = replacement.window
@@ -202,6 +203,7 @@ export class StepLedger {
     this.pending.clear()
     this.cutoff = Infinity
     this.rewrite = false
+    return !!backup
   }
 
   /** Every record, page by page, in file order (pending ones last). */

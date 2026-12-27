@@ -8,6 +8,13 @@ const ECHO_QUIET_MS = 80
 /** The longest pause between two notices of one paste that stays unseen. */
 const LATE_MAX_GAP_MS = 30_000
 
+/** How long the composer may take to show a pasted text, with the pictures the CLI reads first. */
+const SHOWN_MAX_MS = 10_000
+export const NOT_SHOWN = 'Not sent: the CLI did not show the message in its composer in time.'
+
+/** Calls `seen` once the composer shows the typed text with its pictures; answers how to stop waiting. */
+export type WhenShown = (seen: () => void) => () => void
+
 /** Whether the composer's row is this text: the text itself, however it is
  *  wrapped, or agy's placeholder that counts its lines. */
 export function showsPaste(row: string, body: string): boolean {
@@ -72,5 +79,22 @@ export function waitForPaste(
     if (quiet) clearTimeout(quiet)
     clearTimeout(hard)
     subscription.dispose()
+  }
+}
+
+/** Waits for the word of the CLI's module that the composer holds the text. */
+export function waitUntilShown(
+  whenShown: WhenShown,
+  finish: (shown: boolean) => void,
+  notShown?: () => void,
+): () => void {
+  const late = setTimeout(() => {
+    notShown?.()
+    finish(false)
+  }, SHOWN_MAX_MS)
+  const forget = whenShown(() => finish(true))
+  return () => {
+    clearTimeout(late)
+    forget()
   }
 }

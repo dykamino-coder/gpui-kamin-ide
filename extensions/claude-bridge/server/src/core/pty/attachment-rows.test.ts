@@ -2,6 +2,8 @@ import { expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { SubmissionUploads } from './submission-uploads'
+import { withContextBlock } from '../engine/context-block'
 import { flushRowReceipts } from './attachment-storage'
 import type { PtySession } from '../types/pty'
 import {
@@ -55,6 +57,33 @@ it('binds a terminal drop to the new bytes even if an older identical prompt is 
     ).toEqual(['folder'])
   } finally {
     await flushRowReceipts(root)
+    close()
+  }
+})
+
+it('projects queued prompts without the signed upload list while the journal retains it', async () => {
+  const { session, root, close } = fixture()
+  try {
+    const attachments = ['png', 'pdf'].map((ext, i) => {
+      const name = 'sample.' + ext
+      return { ext, name, path: '/work/.bridge-uploads/bridge-upload-' + String(i).repeat(64) + '/payload/' + name }
+    })
+    const text = ['Read', ...attachments.map((a) => a.path)].join('\n')
+    const uploads = new SubmissionUploads(session, 'chat', 'm', attachments)
+    const signed = withContextBlock(text, uploads.context()!)
+    const origin = { kind: 'plugin', name: 'kamin-bridge', asUser: true }
+    const attachment = { type: 'queued_command', commandMode: 'prompt', source_uuid: 'm', origin }
+    const display = attachmentDisplay(session, text, { text: 'Read', attachments })
+    recordAttachmentRow(session, { text, attachmentDisplay: display }, 'q')
+    await flushRowReceipts(root)
+    for (const prompt of [signed, [{ type: 'text' as const, text: signed }]]) {
+      const row = { type: 'attachment' as const, uuid: 'q', attachment: { ...attachment, prompt } }
+      const visible = promptProjection(root)(row)
+      expect(visible.attachmentKinds).toEqual(['file', 'file'])
+      expect(visible.attachment?.prompt).toEqual(typeof prompt === 'string' ? text : [{ type: 'text', text }])
+      expect(JSON.stringify(row).includes('Bridge uploads v1')).toBe(true)
+    }
+  } finally {
     close()
   }
 })

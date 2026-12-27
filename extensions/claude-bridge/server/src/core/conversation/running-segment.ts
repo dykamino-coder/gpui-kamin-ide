@@ -1,15 +1,44 @@
 // The segment that runs now: its transcript, model and effort.
 
+import fs from 'node:fs'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { slugDirOf } from './native-paths'
 import { warnLog } from '../logging'
-import { activeSegment, loadManifest, saveManifest, type ConversationManifest } from './manifest'
+import {
+  activeSegment,
+  loadManifest,
+  saveManifest,
+  type ConversationManifest,
+  type ConversationSegment,
+} from './manifest'
+import { lastUuidIn, nextLineStart, readLogEntries } from './log-read'
+import { isSwitchEntry } from './switch-record'
 import { SegmentPump } from './segment-pump'
 import { UnifiedLog } from './unified-log'
 import { type ConversationRef, unifiedLogPath } from './conversation-ref'
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.conversation.running-segment')
+
+/** Before the first copied turn an older manifest still has the original
+ * native cursor. Recover just that link. Never treat a later cursor as
+ * the join: a replacement would then erase the segment's other turns. */
+function legacyMarker(segment: ConversationSegment, log: UnifiedLog): string | undefined {
+  const { file, pos } = segment.pump
+  const at = segment.logStart
+  if (segment.join || !at || segment.ownRanges?.length || at >= log.size()) return
+  const end = nextLineStart(log.file, at)
+  // Some old writers did not save ownRanges. Their cursor may already
+  // follow a new prompt. Only the switch itself proves an unused segment.
+  if (end !== log.size()) return
+  const marker = readLogEntries(log.file, at, end)[0]?.entry
+  if (!marker || !isSwitchEntry(marker)) return
+  if (file && pos && (fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) >= pos) {
+    const native = lastUuidIn(file, pos)
+    if (native) segment.join = { native, shared: marker.uuid }
+  }
+  return marker.uuid
+}
 
 /** Copy the running segment's native transcript into the unified log.
  *  `onCopied`: entries reached the log (the other engines' sessions can be
@@ -40,9 +69,28 @@ export function startSegmentPump(
     }, 200)
     saveTimer.unref?.()
   }
+  const log = UnifiedLog.of(unifiedLogPath(ref))
+  const legacy = !segment.join && manifest.segments[0] !== segment ? legacyMarker(segment, log) : undefined
+  const joins = new Map<string, string>()
+  for (const prior of manifest.segments) {
+    const sameSession =
+      prior.nativeId === segment.nativeId || (prior.nativeId && segment.previousNativeIds?.includes(prior.nativeId))
+    if (sameSession && prior.settingsDir === segment.settingsDir && prior.join?.native)
+      joins.set(prior.join.native, prior.join.shared)
+    if (prior === segment) break
+  }
   const pump = new SegmentPump({
+    joinFor: (key) => {
+      // If even the initial cursor is gone, the first new link out of a
+      // resumed journal is ambiguous. Keep the intervening turns visible.
+      if (legacy && !segment.join) {
+        segment.join = { native: key, shared: legacy }
+        joins.set(key, legacy)
+      }
+      return joins.get(key)
+    },
     dir: slugDirOf(segment.settingsDir),
-    log: UnifiedLog.of(unifiedLogPath(ref)),
+    log,
     from: segment.pump,
     since: segment.pump.file ? 0 : Date.parse(segment.startedAt) - 5_000,
     accepts: (id) => accepts?.(id) ?? (!shared || id === segment.nativeId),

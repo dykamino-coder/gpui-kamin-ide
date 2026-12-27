@@ -84,6 +84,8 @@ it("writes a subagent's transcript beside the thread's, as its side chain", () =
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
+  expect(transcripts.has('c1')).toBe(true)
+  expect(entries.at(-1)).toMatchObject({ type: 'system', subtype: 'session_exited', agentId: 'c1' })
   expect(entries.length).toBeGreaterThanOrEqual(2)
   expect(entries.every((e) => e.isSidechain === true && e.agentId === 'c1')).toBe(true)
   expect(JSON.stringify(entries)).toContain('Intro, Usage.')

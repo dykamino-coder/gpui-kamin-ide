@@ -2,11 +2,26 @@
 // The session transport: prompts in, turn lifecycle out. Read receipts need no
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
-import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
+import { createInputDelivery, enqueueInput, advanceInput, stopInput } from './input-delivery.js'
+import { boxChanged } from './composer.js'
+import {
+  answeredAt,
+  answerOrStop,
+  deliveredPrompt,
+  hooksCut,
+  hooksStarted,
+  leftComposer,
+  otherDropped,
+  promptAnswered,
+  stopRead,
+  turnEnded,
+  turnStarted,
+} from './returned-text.js'
 import { CLI_MOD_VERSION } from './version.js'
-import { moduleRequest, readModuleAnswer } from './protocol.js'
-/** @typedef {{id: number, rejected?: boolean, stopped?: boolean}} Ack */
-/** @typedef {{turnId: string | null}} Turn */
+import { moduleRequest, readModuleAnswer, STOPPED_BEFORE_RUN } from './protocol.js'
+/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, returned?: string} | {returned: string} | {stood: string}} Ack */
+/** `submissionId`: the message the turn belongs to, when Bridge sent it.
+ * @typedef {{turnId: string | null, submissionId?: string}} Turn */
 /** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
 /** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] @param {boolean} [recover] */
@@ -58,11 +73,16 @@ const IDLE_POLLS = 5
  * Acks and turns raised while that poll is held go out at once on a
  * second request instead of waiting behind it.
  * @param {import('claude-code').EngineInterface} $ @param {State} state */
-function tick($, state) {
+async function tick($, state) {
   if (!state.active) return
-  void advanceInput($, state.inputDelivery, state).catch(() => {
+  await advanceInput($, state.inputDelivery, state).catch(() => {
     /* A missing signal never grants delivery. */
   })
+  return report($, state)
+}
+
+/** @param {import('claude-code').EngineInterface} $ @param {State} state */
+function report($, state) {
   const news = state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 0
   if (state.polling) {
     if (!state.waiting || state.reporting || !news) return
@@ -89,6 +109,8 @@ async function poll($, state, wait) {
     for (const command of commands) {
       if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
         enqueueInput(state.inputDelivery, command, state)
+      } else if (command.kind === 'stop') {
+        stopInput(state.inputDelivery, command, state)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
           () => state.acks.push({ id: command.id }),
@@ -162,6 +184,7 @@ export function registerTransport(on, state) {
   // Compaction and other local commands have no turn: this is their only start and end.
   on('command.run', async ($, e, next) => {
     state.commands++
+    leftComposer(state.inputDelivery.returned)
     try {
       return await next(e)
     } finally {
@@ -181,14 +204,49 @@ export function registerTransport(on, state) {
     await reportCompaction($, state, e.agent_id, false)
     return next(e)
   })
+  // The prompts the server typed into the composer: the CLI can give them back there.
+  on('prompt.submit', async ($, e, next) => {
+    if (!state.active) return next(e)
+    const { returned } = state.inputDelivery
+    const delivered = deliveredPrompt(returned, e)
+    if (!delivered) {
+      const result = await next(e)
+      if (result?.drop !== undefined) otherDropped(returned, e.text)
+      return result
+    }
+    void $.clock.now().then((now) => hooksStarted(delivered, now))
+    try {
+      const result = await answerOrStop(returned, delivered, () => next(e), STOPPED_BEFORE_RUN)
+      promptAnswered(delivered, result?.drop !== undefined)
+      void $.clock.now().then((now) => answeredAt(delivered, now))
+      return result
+    } catch (error) {
+      void $.clock.now().then((now) => hooksCut(delivered, now))
+      throw error
+    }
+  })
+  on('prompt.change', ($, e, next) => {
+    if (state.active) {
+      boxChanged(state.inputDelivery.returned, e)
+      // The server waits for this one to press Enter. A dialog that has come meanwhile is told first.
+      if (state.inputDelivery.returned.stood) void tick($, state)
+    }
+    return next(e)
+  })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {
       state.turnId = e.turnId
-      if (state.active) state.turns.push({ turnId: state.turnId })
+      const submissionId = turnStarted(state.inputDelivery.returned, e.turnId, e.text)
+      if (state.active) state.turns.push({ turnId: e.turnId, ...(submissionId ? { submissionId } : {}) })
     }
     return next(e)
   })
   on('turn.complete', ($, e, next) => {
+    const { returned } = state.inputDelivery
+    if (!e.agentId && turnEnded(returned, e)) {
+      const read = () => stopRead(returned)
+      void $.prompt.read().then(read, read)
+    }
     if (!e.agentId && state.turnId === e.turnId) {
       state.turnId = null
       state.compacting = false

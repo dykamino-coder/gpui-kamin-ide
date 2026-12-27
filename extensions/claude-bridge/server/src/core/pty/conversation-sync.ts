@@ -3,10 +3,8 @@
 // for it are brought up to the unified log, so switching back to one of them
 // is an immediate continuation with nothing left to deliver.
 //
-// It runs after the running engine's entries settle (a quiet moment, whole
-// turns only), one conversation step at a time, and only into sessions whose
-// process is not running: never the running segment's own session, and a
-// session that is still being stopped after a switch only once it has exited.
+// Sync whole turns after a quiet moment, only to idle native sessions.
+// A session still stopping after a switch must exit first.
 // No model turn is spent: a driver writes its session's store, it does not
 // prompt the engine. A driver without the operation is skipped — what its
 // session missed reaches it as a hidden block when the chat returns to it.
@@ -17,7 +15,7 @@ import { unifiedLogPath, type ConversationRef } from '../conversation/conversati
 import { syncNative } from '../conversation/continuation'
 import { overfilled } from '../conversation/held-context'
 import { keptSessionLimit } from '../engine/native-capacity'
-import { idleNativeSessions, nativeDeltaRows } from '../conversation/native-segments'
+import { idleNativeSessions, nativeDeltaRows, needsNewContext } from '../conversation/native-segments'
 import { prepareSegmentDelivery } from '../conversation/prepare-delivery'
 import { hasTurns, isTurnEntry } from '../conversation/turn-entries'
 import { nativeSerialized, serialized } from '../conversation/write-queue'
@@ -152,6 +150,7 @@ export function syncConversation(ref: ConversationRef, allowBatch = false): Prom
           (await overfilled({ log, manifest, index, to: snapshotEnd, source, estimate }, limit))
         )
           continue
+        if (await needsNewContext(log, segment, initialFrom)) continue
         while (from < snapshotEnd) {
           const to = Math.min(segment.syncDelivery?.to ?? snapshotEnd, snapshotEnd)
           const start = segment.syncDelivery?.from ?? from

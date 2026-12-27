@@ -24,14 +24,19 @@ it('sends client pixels at start and steer in submission order, without a second
   const gate = Promise.withResolvers<void>()
   try {
     const first = session.send(
-      uploads.prompt(text, original, async () => {
-        await gate.promise
-        return read()
-      }),
+      uploads.prompt(
+        text,
+        original,
+        async () => {
+          await gate.promise
+          return read()
+        },
+        'one',
+      ),
       'one',
       () => ({ text: 'context', delivered: vi.fn() }),
     )
-    const second = session.send(uploads.prompt(text, original, read), 'two')
+    const second = session.send(uploads.prompt(text, original, read, 'two'), 'two')
     await Promise.resolve()
     expect(proc.requests('turn/start')).toHaveLength(0)
     gate.resolve()
@@ -50,8 +55,8 @@ it('sends client pixels at start and steer in submission order, without a second
       text,
       media: [image, { type: 'image' as const, url: 'https://other.invalid' }],
     }
-    expect(uploads.project(echo)).toMatchObject({ media: [echo.media[1]] })
-    expect(uploads.project({ ...echo, text: 'other' })).toMatchObject({ media: echo.media })
+    expect(uploads.project({ ...echo, text: 'envelope' }, 'one')).toMatchObject({ media: [echo.media[1]] })
+    expect(uploads.project(echo, 'unrelated')).toMatchObject({ media: echo.media })
   } finally {
     gate.resolve()
     await session.stop()
@@ -59,10 +64,26 @@ it('sends client pixels at start and steer in submission order, without a second
   }
 })
 
-it('ignores plain paths and unsubmitted draft files', () => {
+it('ignores plain paths', () => {
   const uploads = new CodexUploads()
   expect(uploads.prompt(text, undefined, read)).toBe(text)
-  expect(uploads.prompt('unrelated', original, read)).toBe('unrelated')
+})
+
+it('delivers the manifest even when a message file replaced the text', async () => {
+  const readFile = vi.fn(async () => read())
+  const draft = {
+    text: 'a'.repeat(20481),
+    attachments: [
+      ...original.attachments,
+      { path: '/docs.png', name: 'docs.png', ext: '/' },
+      { path: '/notes.txt', name: 'notes.txt', ext: 'txt' },
+      { path: '/b.jpg', name: 'b.jpg', ext: 'jpg' },
+    ],
+  }
+  const prompt = new CodexUploads().prompt('read the message file', draft, readFile)
+  if (typeof prompt === 'string') throw Error('lost images')
+  expect(await prompt()).toMatchObject([{ text: 'read the message file' }, image, image])
+  expect(readFile.mock.calls).toEqual([[file], ['/b.jpg']])
 })
 it('does not silently deliver only text if the submitted image cannot be read', async () => {
   const prompt = new CodexUploads().prompt(text, original, async () => {

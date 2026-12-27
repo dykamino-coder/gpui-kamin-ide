@@ -6,6 +6,8 @@ export interface StreamingTextDelta {
   msgId: string
   blockIdx: number
   appendText: string
+  /** UTF-16 length of the preceding block on the server. */
+  offset?: number
   kind: 'text' | 'thinking'
 }
 
@@ -18,11 +20,14 @@ export function appendStreamingText(frame: unknown, delta: StreamingTextDelta): 
   const content = entry.message?.content
   if (typeof content === 'string') {
     if (delta.blockIdx !== 0 || delta.kind !== 'text') return false
+    if (delta.offset !== undefined && delta.offset !== content.length) return false
     entry.message = { ...entry.message, content: content + delta.appendText }
     return true
   }
   if (!Array.isArray(content)) return false
   const block = content[delta.blockIdx]
+  if (delta.kind !== 'text' && delta.kind !== 'thinking') return false
+  if (delta.offset !== undefined && delta.offset !== (block?.[delta.kind] ?? '').length) return false
   if (delta.kind === 'text' && block?.type === 'text') block.text = (block.text ?? '') + delta.appendText
   else if (delta.kind === 'thinking' && block?.type === 'thinking') block.thinking = (block.thinking ?? '') + delta.appendText
   else return false

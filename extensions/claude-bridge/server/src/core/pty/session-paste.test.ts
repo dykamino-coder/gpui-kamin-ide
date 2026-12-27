@@ -97,8 +97,27 @@ it.each([
   expect(t.result.mock.calls[0]?.[0]).toBe(true)
 })
 
+it('pastes over words of the CLI that no key takes away', () => {
+  const t = terminal('hello', 'Try "fix the test"')
+  vi.advanceTimersByTime(2200)
+  expect(t.write.mock.calls.at(-1)).toEqual(['\x1b[200~hello\x1b[201~'])
+  t.paint('hello')
+  vi.advanceTimersByTime(81)
+  expect(t.enter()).toHaveLength(1)
+})
+
+it('does not paste onto a text that only partly went away', () => {
+  const t = terminal('hello', 'first row second row')
+  t.paint('first row')
+  vi.advanceTimersByTime(2200)
+  expect(t.write.mock.calls.flat().filter((data) => data.includes('hello'))).toEqual([])
+  expect(t.enter()).toHaveLength(0)
+  expect(t.result).toHaveBeenCalledExactlyOnceWith(false)
+})
+
 it('takes the same text as the one the composer showed before', () => {
   const t = terminal('hello', 'hello')
+  t.paint('') // Ctrl+U
   vi.advanceTimersByTime(60)
   t.paint('hello')
   vi.advanceTimersByTime(81)

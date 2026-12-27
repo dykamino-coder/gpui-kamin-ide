@@ -11,7 +11,7 @@ import { readVersion } from '../../../bounded-file'
 import { commitFileChange } from './file-mutation'
 import { errorResult, textResult, type McpResult, MAX_READ_BYTES, isBlockedDevicePath } from './fs-shared'
 import { decodeText } from './text-codec'
-import { renderNotebook, withinLimit, type Notebook, type NotebookCell } from './notebook-render'
+import { renderNotebook, notebookPage, type Notebook, type NotebookCell } from './notebook-render'
 
 async function notebookStat(file: string) {
   const stat = await fsp.stat(file)
@@ -89,7 +89,7 @@ export async function notebookRead(input: Record<string, unknown>, context?: Too
       }
     })
     signal?.throwIfAborted()
-    const content = withinLimit(JSON.parse(rendered.content) as McpResult['content'], context?.resultByteLimit)
+    const content = notebookPage(JSON.parse(rendered.content), input, context?.resultByteLimit)
     if (rendered.version) await viewed(context, notebookPath, rendered.version)
     return { content }
   } catch (err) {

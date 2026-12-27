@@ -8,6 +8,9 @@ const CONDITION_MODULES = [
   'conditions.js',
   'transport.js',
   'input-delivery.js',
+  'returned-text.js',
+  'composer.js',
+  'own-text.js',
   'protocol.js',
   'version.js',
 ]

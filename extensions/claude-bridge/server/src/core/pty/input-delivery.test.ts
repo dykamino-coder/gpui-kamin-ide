@@ -20,6 +20,7 @@ function fixture() {
     clock: { now: async () => now },
     prompt: {
       fill: vi.fn(async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true })),
+      read: async () => ({ text: '', cursor: 0 }),
       submit: vi.fn(async (prompt: { text: string; wait?: boolean }) => {
         ;(state.turnId && prompt.wait !== false ? nextTurn : currentTurn).push(prompt.text)
         return {}

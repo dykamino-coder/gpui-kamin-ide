@@ -14,6 +14,7 @@ it.each([false, true])('replays a completed receipt without submitting again, re
     clock: { now: async () => 1 },
     prompt: {
       fill: async () => ({ isFilled: true }),
+      read: async () => ({ text: '', cursor: 0 }),
       submit: vi.fn(
         () =>
           new Promise<object>((resolve) => {

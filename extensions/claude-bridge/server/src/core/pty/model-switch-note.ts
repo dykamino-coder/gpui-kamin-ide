@@ -70,11 +70,10 @@ export function noteLiveModelSwitch(session: PtySession, notice: string): void {
 
 /** Forget pending live notices (e.g., on model-changing process respawn). */
 export function forgetLiveModelSwitch(session: PtySession): void {
-  pendingNotes.delete(session)
   const key = noteKey(session)
-  if (!key) return
-  const store = getStore()
-  if (!(key in store)) return
+  const store = key ? getStore() : undefined
+  pendingNotes.delete(session)
+  if (!key || !store || !(key in store)) return
   delete store[key]
   writeStore(store)
 }

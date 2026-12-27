@@ -13,7 +13,7 @@
 // unconditional per-row UPDATE, now fixed) inflated proxy.duckdb to ~1.7 GB.
 // Retention + CHECKPOINT stops growth; a full COPY-FROM-DATABASE rewrite is
 // the only way to reclaim the existing high-water mark.
-
+import { present } from '../../utils/file-state'
 import fs from 'fs'
 import { getDb, getDbForMaintenance, withExclusiveDb, getDuckDbPath } from './lifecycle'
 import {
@@ -147,7 +147,7 @@ export async function compactDatabase(): Promise<CompactResult> {
       //    the original back when that fails (compaction-files.ts).
       swapIn(p.main)
       await getDbForMaintenance()
-      if (fs.existsSync(p.rejected)) {
+      if (present(p.rejected)) {
         removeQuietly(p.rejected) // a copy nothing was written to
         throw new Error('The compacted database did not open; the original is back')
       }
@@ -166,7 +166,7 @@ export async function compactDatabase(): Promise<CompactResult> {
     errorLog('[db-maint] compaction FAILED — rolling back', { error: String(err) })
     // Roll back: restore the original if the swap didn't complete.
     try {
-      if (!fs.existsSync(p.main)) putOriginalBack(p.main)
+      if (!present(p.main)) putOriginalBack(p.main)
     } catch (e) {
       errorLog('[db-maint] rollback rename failed', { error: String(e) })
     }

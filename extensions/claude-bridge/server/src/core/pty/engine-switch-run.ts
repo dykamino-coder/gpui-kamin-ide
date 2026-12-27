@@ -24,6 +24,7 @@ import { SwitchTarget } from './engine-switch-target'
 import type { holdConversationIdentity } from './session-conversation-identity'
 import type { RetiredSubmissions } from './session-exit-queue'
 import { sendToClient } from './session-io'
+import { replayStreams } from './stream-delivery'
 import { holdSessionPublication } from './session-publication'
 import { retireSwitchedSession } from './session-retire'
 import { destroySession } from './session-teardown'
@@ -191,6 +192,8 @@ export async function runEngineSwitch(step: EngineSwitchStep): Promise<EngineSwi
       target.session.isRestarting = true
       destroySession(target.session.id, 'engine_switch')
       publication?.finish(false)
+      // Deferred writes replay through the socket guards and can be dropped.
+      replayStreams(old)
       return target.discard(err)
     }
     engineNotice = await target.keepPending(err)

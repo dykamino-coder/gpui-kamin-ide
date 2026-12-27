@@ -50,7 +50,7 @@ it.each(['codex', 'antigravity'] as const)(
 )
 
 it.each(['codex', 'antigravity'] as const)(
-  '%s checks the original path before consuming a one-time permission hook',
+  '%s checks the original path on every settings hook call even with once',
   async (engine) => {
     const alias = engine === 'codex' ? 'mcp__bridge__Write' : 'mcp_bridge_Write'
     const { session, frames } = setup(engine, '', 0, alias, 'Write(./private/**)')
@@ -60,7 +60,10 @@ it.each(['codex', 'antigravity'] as const)(
     expect(await permissionCheck(session, 'Write', { file_path: 'private/a' }, 'match')).toBeUndefined()
     expect(frames).toHaveLength(1)
     expect(frames[0].payload).toMatchObject({ tool_name: alias, tool_use_id: 'match' })
-    expect(permissionOffer(session, 'Write')).toEqual({})
+    expect(permissionOffer(session, 'Write')).toEqual({ permissionHook: true })
+    expect(await permissionCheck(session, 'Write', { file_path: 'private/b' }, 'again')).toBeUndefined()
+    expect(frames).toHaveLength(2)
+    expect(frames[1].payload).toMatchObject({ tool_name: alias, tool_use_id: 'again' })
   },
 )
 
@@ -78,19 +81,18 @@ it.each(['codex', 'antigravity'] as const)(
   },
 )
 
-it('serializes competing one-time requests and consumes the hook only after success', async () => {
+it('dispatches both concurrent settings checks with once and keeps the hook available', async () => {
   const { session, frames } = setup('codex', '', 0, 'mcp__bridge__Write')
   listSession(sid)[0]!.handler.once = true
   const first = permissionCheck(session, 'Write', {}, 'one')
   const next = permissionCheck(session, 'Write', {}, 'two')
-  expect(await next).toContain('already running')
-  expect(await first).toBeUndefined()
-  expect(permissionOffer(session, 'Write')).toEqual({})
-  expect(frames).toHaveLength(1)
+  expect(await Promise.all([first, next])).toEqual([undefined, undefined])
+  expect(permissionOffer(session, 'Write')).toEqual({ permissionHook: true })
+  expect(frames.map((frame) => frame.payload.tool_use_id).sort()).toEqual(['one', 'two'])
   expect(frames[0].payload.tool_name).toBe('mcp__bridge__Write')
 })
 
-it('does not consume a failed one-time check', async () => {
+it('keeps a settings check with once available after denial', async () => {
   const { session } = setup('antigravity', '', 2)
   listSession(sid)[0]!.handler.once = true
   expect(await permissionCheck(session, 'Write', {}, 'one')).toContain('denied')

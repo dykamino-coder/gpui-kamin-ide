@@ -16,7 +16,7 @@ import {
 } from '@kamin/bridge-contracts/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { projectActivity, toolCards } from './agent-activity'
-import { codexImageBlock } from './codex-media'
+import { codexImageBlock, userContent } from './codex-media'
 import { setupNotice } from './setup-notice'
 import { noteRowFields } from '../hooks/turn-end'
 
@@ -40,6 +40,7 @@ export interface CodexUsage {
 
 export type CodexTranscriptEntry = JsonlEntry & {
   engine: 'codex'
+  uploadEchoRemoved?: boolean
   /** System entry kind, as in Claude transcripts (`compact_boundary`, …). */
   subtype?: string
   level?: 'info' | 'warning' | 'error'
@@ -121,13 +122,9 @@ export class CodexTranscriptProjector {
       case 'model.rerouted':
         return [this.system(event, `Model rerouted from ${event.from} to ${event.to} (${event.reason})`, 'info')]
       case 'message.user': {
-        const content: string | ContentBlock[] = event.media?.length
-          ? [
-              ...(event.text ? [{ type: 'text' as const, text: event.text }] : []),
-              ...event.media.map((m) => codexImageBlock(m.url)),
-            ]
-          : event.text
-        return [this.entry(event, event.id, 'user', { role: 'user', content })]
+        const row = this.entry(event, event.id, 'user', { role: 'user', content: userContent(event) })
+        if ('uploadEchoRemoved' in event && event.uploadEchoRemoved === true) row.uploadEchoRemoved = true
+        return [row]
       }
       case 'message.assistant':
         return [this.assistant(event, event.id, event.image ? [event.image] : [{ type: 'text', text: event.text }])]
