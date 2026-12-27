@@ -10161,105 +10161,87 @@ var init_download_mirrors = __esm({
   }
 });
 
-// ../packages/host/main/mcp/oauth-flow.ts
-var oauth_flow_exports = {};
-__export(oauth_flow_exports, {
-  authorize: () => authorize,
-  buildAuthorizationUrl: () => buildAuthorizationUrl,
-  discoverAuthorizationServerMetadata: () => discoverAuthorizationServerMetadata,
-  exchangeCodeForTokens: () => exchangeCodeForTokens,
-  generatePkce: () => generatePkce,
-  refreshAccessToken: () => refreshAccessToken,
-  registerOAuthClient: () => registerOAuthClient
-});
-function generatePkce() {
-  const verifier = base64UrlEncode((0, import_crypto4.randomBytes)(32));
-  const challenge = base64UrlEncode((0, import_crypto4.createHash)("sha256").update(verifier).digest());
-  return { codeVerifier: verifier, codeChallenge: challenge, method: "S256" };
-}
-function base64UrlEncode(buf) {
-  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-async function discoverAuthorizationServerMetadata(metadataOrIssuerUrl, fetchImpl = fetch) {
-  let failure3 = "";
-  for (const url of metadataCandidates(metadataOrIssuerUrl)) {
-    const res = await fetchImpl(url);
-    if (!res.ok) {
-      failure3 = `OAuth metadata fetch failed: HTTP ${res.status} for ${url}`;
-      continue;
-    }
-    const data = await res.json();
-    if (!data.authorization_endpoint || !data.token_endpoint) throw new Error(`OAuth metadata missing required fields from ${url}`);
-    return data;
-  }
-  throw new Error(failure3);
-}
-async function authorize(params, fetchImpl = fetch) {
-  const { metadata, clientId, clientSecret, scope, openAuthorizationUrl, signal } = params;
-  const pkce = generatePkce();
-  const stateSuffix = params.serverId ? "." + base64UrlEncode(Buffer.from(params.serverId, "utf-8")) : "";
-  const state = base64UrlEncode((0, import_crypto4.randomBytes)(16)) + stateSuffix;
-  const { server, port, codePromise } = await startCallbackServer(params.callbackPort ?? 0, state, signal);
-  try {
-    const redirectUri = `http://localhost:${port}/callback`;
-    const authUrl = buildAuthorizationUrl(metadata.authorization_endpoint, {
-      response_type: "code",
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      code_challenge: pkce.codeChallenge,
-      code_challenge_method: pkce.method,
-      state,
-      ...scope ? { scope } : {},
-      ...params.resource ? { resource: params.resource } : {}
+// ../packages/host/main/mcp/oauth-callback.ts
+function startCallbackServer(port, expectedState) {
+  return new Promise((resolveOuter, rejectOuter) => {
+    let codeResolve;
+    let codeReject;
+    const codePromise = new Promise((res, rej) => {
+      codeResolve = res;
+      codeReject = rej;
     });
-    await openAuthorizationUrl(authUrl);
-    const { code } = await codePromise;
-    const tokens = await exchangeCodeForTokens(metadata.token_endpoint, {
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirectUri,
-      client_id: clientId,
-      code_verifier: pkce.codeVerifier,
-      ...clientSecret ? { client_secret: clientSecret } : {},
-      ...params.resource ? { resource: params.resource } : {}
-    }, fetchImpl);
-    return tokens;
-  } finally {
-    server.close();
-  }
-}
-function buildAuthorizationUrl(authorizeEndpoint, params) {
-  const u = new URL(authorizeEndpoint);
-  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  return u.toString();
-}
-async function exchangeCodeForTokens(tokenEndpoint, body2, fetchImpl = fetch) {
-  const form = new URLSearchParams();
-  for (const [k, v] of Object.entries(body2)) form.set(k, v);
-  const res = await fetchImpl(tokenEndpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Accept": "application/json"
-    },
-    body: form.toString()
+    const server = (0, import_http8.createServer)((req, res) => {
+      try {
+        if (!req.url || !req.url.startsWith("/callback")) {
+          res.writeHead(404).end("Not found");
+          return;
+        }
+        const u = new URL(req.url, "http://localhost");
+        const code = u.searchParams.get("code");
+        const state = u.searchParams.get("state");
+        const error = u.searchParams.get("error");
+        if (error) {
+          res.writeHead(400, { "Content-Type": "text/html" });
+          res.end(renderCallbackHtml(`Authorization failed: ${error}`));
+          codeReject(new Error(`OAuth error: ${error}`));
+          return;
+        }
+        if (!code || !state) {
+          res.writeHead(400, { "Content-Type": "text/html" });
+          res.end(renderCallbackHtml("Missing code or state parameter"));
+          codeReject(new Error("Missing code or state in callback"));
+          return;
+        }
+        if (state !== expectedState) {
+          res.writeHead(400, { "Content-Type": "text/html" });
+          res.end(renderCallbackHtml("State mismatch \u2014 request rejected"));
+          codeReject(new Error("State mismatch"));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "text/html" });
+        res.end(renderCallbackHtml("Authorization complete. You can close this window."));
+        codeResolve({ code, state });
+      } catch (err) {
+        res.writeHead(500).end("Server error");
+        codeReject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+    server.on("error", (err) => {
+      rejectOuter(err);
+      codeReject(err);
+    });
+    codePromise.catch(() => {
+    });
+    server.listen(port, "127.0.0.1", () => {
+      const addr = server.address();
+      const actualPort = typeof addr === "object" && addr ? addr.port : port;
+      resolveOuter({ server, port: actualPort, codePromise });
+    });
   });
-  if (!res.ok) {
-    const text8 = await res.text().catch(() => "");
-    throw new Error(`Token exchange failed: HTTP ${res.status} \u2014 ${text8.slice(0, 200)}`);
-  }
-  const data = await res.json();
-  if (typeof data.access_token !== "string" || data.access_token.length === 0) {
-    throw new Error("Token response missing or empty access_token");
-  }
-  if (data.refresh_token !== void 0 && typeof data.refresh_token !== "string") {
-    throw new Error("Token response has non-string refresh_token");
-  }
-  if (data.expires_in) {
-    data.expires_at = Date.now() + data.expires_in * 1e3;
-  }
-  return data;
 }
+function renderCallbackHtml(message) {
+  const safe = message.replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[c]);
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>KBridge</title>
+<style>body{font-family:system-ui,-apple-system,sans-serif;background:#1e1e2e;color:#cdd6f4;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.card{background:#181825;border:1px solid #313244;border-radius:12px;padding:32px;max-width:420px;text-align:center}
+h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
+</head><body><div class="card"><h1>KBridge</h1><p>${safe}</p></div></body></html>`;
+}
+var import_http8;
+var init_oauth_callback = __esm({
+  "../packages/host/main/mcp/oauth-callback.ts"() {
+    "use strict";
+    import_http8 = require("http");
+  }
+});
+
+// ../packages/host/main/mcp/oauth-registration.ts
 async function registerOAuthClient(registrationEndpoint, metadata, fetchImpl = fetch) {
   const attempts = [
     {
@@ -10333,6 +10315,125 @@ async function registerOAuthClient(registrationEndpoint, metadata, fetchImpl = f
   }
   throw new Error(`DCR failed at ${registrationEndpoint}: HTTP ${lastStatus} \u2014 ${lastError.slice(0, 500)}`);
 }
+var init_oauth_registration = __esm({
+  "../packages/host/main/mcp/oauth-registration.ts"() {
+    "use strict";
+  }
+});
+
+// ../packages/host/main/mcp/oauth-flow.ts
+var oauth_flow_exports = {};
+__export(oauth_flow_exports, {
+  authorize: () => authorize,
+  buildAuthorizationUrl: () => buildAuthorizationUrl,
+  discoverAuthorizationServerMetadata: () => discoverAuthorizationServerMetadata,
+  exchangeCodeForTokens: () => exchangeCodeForTokens,
+  generatePkce: () => generatePkce,
+  refreshAccessToken: () => refreshAccessToken,
+  registerOAuthClient: () => registerOAuthClient
+});
+function generatePkce() {
+  const verifier = base64UrlEncode((0, import_crypto4.randomBytes)(32));
+  const challenge = base64UrlEncode((0, import_crypto4.createHash)("sha256").update(verifier).digest());
+  return { codeVerifier: verifier, codeChallenge: challenge, method: "S256" };
+}
+function base64UrlEncode(buf) {
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function discoverAuthorizationServerMetadata(metadataOrIssuerUrl, fetchImpl = fetch) {
+  let failure3 = "";
+  for (const url of metadataCandidates(metadataOrIssuerUrl)) {
+    const res = await fetchImpl(url);
+    if (!res.ok) {
+      failure3 = `OAuth metadata fetch failed: HTTP ${res.status} for ${url}`;
+      continue;
+    }
+    const data = await res.json();
+    if (!data.authorization_endpoint || !data.token_endpoint) throw new Error(`OAuth metadata missing required fields from ${url}`);
+    return data;
+  }
+  throw new Error(failure3);
+}
+async function authorize(params, fetchImpl = fetch) {
+  const { metadata, clientId, clientSecret, scope, openAuthorizationUrl, signal } = params;
+  signal?.throwIfAborted();
+  const pkce = generatePkce();
+  const stateSuffix = params.serverId ? "." + base64UrlEncode(Buffer.from(params.serverId, "utf-8")) : "";
+  const state = base64UrlEncode((0, import_crypto4.randomBytes)(16)) + stateSuffix;
+  const { server, port, codePromise } = await startCallbackServer(params.callbackPort ?? 0, state);
+  let abort;
+  const stopped = new Promise((_, reject) => {
+    abort = () => reject(signal?.reason);
+  });
+  try {
+    const redirectUri = `http://localhost:${port}/callback`;
+    const authUrl = buildAuthorizationUrl(metadata.authorization_endpoint, {
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      code_challenge: pkce.codeChallenge,
+      code_challenge_method: pkce.method,
+      state,
+      ...scope ? { scope } : {},
+      ...params.resource ? { resource: params.resource } : {}
+    });
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", abort, { once: true });
+    const opening = Promise.resolve().then(() => {
+      signal?.throwIfAborted();
+      return openAuthorizationUrl(authUrl);
+    });
+    const [{ code }] = await Promise.race([Promise.all([codePromise, opening]), stopped]);
+    signal?.throwIfAborted();
+    const tokens = await exchangeCodeForTokens(metadata.token_endpoint, {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      client_id: clientId,
+      code_verifier: pkce.codeVerifier,
+      ...clientSecret ? { client_secret: clientSecret } : {},
+      ...params.resource ? { resource: params.resource } : {}
+    }, fetchImpl, signal);
+    signal?.throwIfAborted();
+    return tokens;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    server.close();
+  }
+}
+function buildAuthorizationUrl(authorizeEndpoint, params) {
+  const u = new URL(authorizeEndpoint);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  return u.toString();
+}
+async function exchangeCodeForTokens(tokenEndpoint, body2, fetchImpl = fetch, signal) {
+  const form = new URLSearchParams();
+  for (const [k, v] of Object.entries(body2)) form.set(k, v);
+  const res = await fetchImpl(tokenEndpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Accept": "application/json"
+    },
+    body: form.toString(),
+    signal
+  });
+  if (!res.ok) {
+    const text8 = await res.text().catch(() => "");
+    throw new Error(`Token exchange failed: HTTP ${res.status} \u2014 ${text8.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  if (typeof data.access_token !== "string" || data.access_token.length === 0) {
+    throw new Error("Token response missing or empty access_token");
+  }
+  if (data.refresh_token !== void 0 && typeof data.refresh_token !== "string") {
+    throw new Error("Token response has non-string refresh_token");
+  }
+  if (data.expires_in) {
+    data.expires_at = Date.now() + data.expires_in * 1e3;
+  }
+  return data;
+}
 async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientSecret, fetchImpl = fetch, resource2) {
   const tokens = await exchangeCodeForTokens(tokenEndpoint, {
     grant_type: "refresh_token",
@@ -10344,90 +10445,14 @@ async function refreshAccessToken(tokenEndpoint, clientId, refreshToken, clientS
   if (!tokens.refresh_token) tokens.refresh_token = refreshToken;
   return tokens;
 }
-function startCallbackServer(port, expectedState, signal) {
-  return new Promise((resolveOuter, rejectOuter) => {
-    let codeResolve;
-    let codeReject;
-    const codePromise = new Promise((res, rej) => {
-      codeResolve = res;
-      codeReject = rej;
-    });
-    const server = (0, import_http8.createServer)((req, res) => {
-      try {
-        if (!req.url || !req.url.startsWith("/callback")) {
-          res.writeHead(404).end("Not found");
-          return;
-        }
-        const u = new URL(req.url, "http://localhost");
-        const code = u.searchParams.get("code");
-        const state = u.searchParams.get("state");
-        const error = u.searchParams.get("error");
-        if (error) {
-          res.writeHead(400, { "Content-Type": "text/html" });
-          res.end(renderCallbackHtml(`Authorization failed: ${error}`));
-          codeReject(new Error(`OAuth error: ${error}`));
-          return;
-        }
-        if (!code || !state) {
-          res.writeHead(400, { "Content-Type": "text/html" });
-          res.end(renderCallbackHtml("Missing code or state parameter"));
-          codeReject(new Error("Missing code or state in callback"));
-          return;
-        }
-        if (state !== expectedState) {
-          res.writeHead(400, { "Content-Type": "text/html" });
-          res.end(renderCallbackHtml("State mismatch \u2014 request rejected"));
-          codeReject(new Error("State mismatch"));
-          return;
-        }
-        res.writeHead(200, { "Content-Type": "text/html" });
-        res.end(renderCallbackHtml("Authorization complete. You can close this window."));
-        codeResolve({ code, state });
-      } catch (err) {
-        res.writeHead(500).end("Server error");
-        codeReject(err instanceof Error ? err : new Error(String(err)));
-      }
-    });
-    if (signal) {
-      signal.addEventListener("abort", () => {
-        codeReject(new Error("OAuth flow aborted"));
-        server.close();
-      }, { once: true });
-    }
-    server.on("error", (err) => {
-      rejectOuter(err);
-      codeReject(err);
-    });
-    codePromise.catch(() => {
-    });
-    server.listen(port, "127.0.0.1", () => {
-      const addr = server.address();
-      const actualPort = typeof addr === "object" && addr ? addr.port : port;
-      resolveOuter({ server, port: actualPort, codePromise });
-    });
-  });
-}
-function renderCallbackHtml(message) {
-  const safe = message.replace(/[&<>"']/g, (c) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[c]);
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>KBridge</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;background:#1e1e2e;color:#cdd6f4;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
-.card{background:#181825;border:1px solid #313244;border-radius:12px;padding:32px;max-width:420px;text-align:center}
-h1{margin:0 0 8px;font-size:18px}p{margin:0;color:#a6adc8;font-size:14px}</style>
-</head><body><div class="card"><h1>KBridge</h1><p>${safe}</p></div></body></html>`;
-}
-var import_http8, import_crypto4;
+var import_crypto4;
 var init_oauth_flow = __esm({
   "../packages/host/main/mcp/oauth-flow.ts"() {
     "use strict";
-    import_http8 = require("http");
+    init_oauth_callback();
     import_crypto4 = require("crypto");
     init_oauth_resource();
+    init_oauth_registration();
   }
 });
 
@@ -66696,6 +66721,7 @@ async function listMcpRegistry(fetchPage = fetch) {
 init_oauth_resource();
 function registerMcpIPC(ctx) {
   const mgr = () => ctx.getMcpServerManager();
+  const signIns = /* @__PURE__ */ new Map();
   ipcMain.handle("mcp:get-servers", () => {
     return mgr()?.getServers() ?? [];
   });
@@ -66727,9 +66753,11 @@ function registerMcpIPC(ctx) {
     return mgr()?.updateServer(id, config) ?? null;
   });
   ipcMain.handle("mcp:remove-server", (_event, id) => {
+    signIns.get(id)?.abort();
     return mgr()?.removeServer(id);
   });
   ipcMain.handle("mcp:toggle-server", (_event, id, enabled) => {
+    if (!enabled) signIns.get(id)?.abort();
     return mgr()?.toggleServer(id, enabled);
   });
   ipcMain.handle("mcp:test-server", (_event, id) => {
@@ -66746,10 +66774,21 @@ function registerMcpIPC(ctx) {
     if (!mcpServerManager) return { ok: false, error: "Manager not initialized" };
     const server = mcpServerManager.getServers().find((s) => s.id === id);
     if (!server?.oauth) return { ok: false, error: "Server is not configured for OAuth" };
+    signIns.get(id)?.abort();
+    const attempt = new AbortController();
+    signIns.set(id, attempt);
+    const { signal } = attempt;
+    const check2 = () => {
+      signal.throwIfAborted();
+      if (mgr() !== mcpServerManager) throw new Error("Connector manager restarted. Please retry.");
+    };
     try {
       const { discoverAuthorizationServerMetadata: discoverAuthorizationServerMetadata2, authorize: authorize2, registerOAuthClient: registerOAuthClient2 } = await Promise.resolve().then(() => (init_oauth_flow(), oauth_flow_exports));
       const { registrationFor: registrationFor2 } = await Promise.resolve().then(() => (init_oauth_store(), oauth_store_exports));
-      const metadata = await discoverAuthorizationServerMetadata2(server.oauth.authServerUrl);
+      const request2 = (url, init) => fetch(url, { ...init, signal });
+      check2();
+      const metadata = await discoverAuthorizationServerMetadata2(server.oauth.authServerUrl, request2);
+      check2();
       const callbackPort = server.oauth.callbackPort && server.oauth.callbackPort > 0 ? server.oauth.callbackPort : 38976;
       const redirectUri = `http://localhost:${callbackPort}/callback`;
       let clientId = server.oauth.clientId;
@@ -66771,7 +66810,7 @@ function registerMcpIPC(ctx) {
               client_name: clientName,
               redirect_uris: [redirectUri],
               scope: server.oauth.scope
-            });
+            }, request2);
             break;
           } catch (e) {
             lastErr = e instanceof Error ? e : new Error(String(e));
@@ -66779,6 +66818,7 @@ function registerMcpIPC(ctx) {
           }
         }
         if (!registered) throw lastErr ?? new Error("DCR failed for all allowlisted client_name values");
+        check2();
         clientId = registered.client_id;
         clientSecret = registered.client_secret;
         await mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret);
@@ -66786,7 +66826,9 @@ function registerMcpIPC(ctx) {
       if (!clientId || clientId.trim() === "") {
         return { ok: false, error: "This service accepts only programs it knows, and there is no client ID for it. Edit the connector and enter its client ID and secret." };
       }
+      check2();
       const tokens = await authorize2({
+        signal,
         metadata,
         clientId,
         clientSecret,
@@ -66798,18 +66840,23 @@ function registerMcpIPC(ctx) {
           await ctx.openUrlInBrowser(url);
         }
       });
+      check2();
       await mcpServerManager.saveOAuthTokens(id, {
         ...tokens,
         authServerUrl: server.oauth.authServerUrl,
         lastRefreshAt: Date.now()
       });
+      check2();
       await mcpServerManager.toggleServer(id, true);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    } finally {
+      if (signIns.get(id) === attempt) signIns.delete(id);
     }
   });
   ipcMain.handle("mcp:oauth-disconnect", async (_event, id) => {
+    signIns.get(id)?.abort();
     await mgr()?.clearOAuthTokens(id);
     return { ok: true };
   });
