@@ -6,7 +6,7 @@ import { literalSlices, rankSmallTree } from './grep-fallback-small'
 import { excludedDirectory, requestsDependencies } from './grep-globs'
 import { fastGlobPattern, orderedFilter } from './grep-fallback-globs'
 import { VCS_DIRECTORIES } from './fs-shared'
-import { NewestFiles } from './file-order'
+import { NewestFiles, type DenyPath } from './file-order'
 import { isLiteral } from './local-search/rg-regex'
 import { matchFile } from './grep-fallback-file'
 
@@ -72,7 +72,7 @@ export async function walkFallback(
   globs: string[] = [],
   lineNumbers = true,
   signal?: AbortSignal,
-  denied?: ((file: string) => boolean) | null,
+  denied?: DenyPath | null,
   singleFile = false,
   onProgress?: () => void,
 ): Promise<{ results: string[]; timedOut: boolean }> {
@@ -100,7 +100,7 @@ export async function walkFallback(
     }
   }
   if (newest && !singleFile) {
-    const paths = rankSmallTree(regex, searchPath, limit, globs, expired, denied)
+    const paths = await rankSmallTree(regex, searchPath, limit, globs, expired, denied, signal)
     signal?.throwIfAborted()
     if (paths) return { results: paths, timedOut: expired() }
   }
@@ -113,7 +113,9 @@ export async function walkFallback(
       search.throwIfAborted()
       if (!newest && limit > 0 && results.length >= limit) break
       const file = singleFile ? searchPath : path.normalize(entry as string)
-      if (denied?.(file) || (ordered && !ordered(file, false))) continue
+      if (ordered && !ordered(file, false)) continue
+      if (denied && await denied(file)) continue
+      search.throwIfAborted()
       onProgress?.()
       if (newest) {
         if (slice) {
