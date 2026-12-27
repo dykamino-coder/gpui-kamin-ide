@@ -173,18 +173,17 @@ export class InputTransaction implements SessionInputContext {
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
     const { whenShown, notShown, unseen, filled } = this.submission
-    const pasted = (shown: boolean) => this.pasted(shown)
     try {
       this.cancelPaste = whenShown
-        ? waitUntilShown(whenShown, pasted, notShown)
-        : waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, pasted, unseen)
+        ? waitUntilShown(whenShown, this.pasted, notShown)
+        : waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, this.pasted, unseen)
     } catch {
       return this.finish(false)
     }
     if (!filled && !this.write(`\x1b[200~${body}\x1b[201~`)) this.finish(false)
   }
 
-  private pasted(shown: boolean): void {
+  private readonly pasted = (shown: boolean): void => {
     if (this.over || this.entered) return
     if (!shown) return this.finish(false)
     this.stopWaiting()
