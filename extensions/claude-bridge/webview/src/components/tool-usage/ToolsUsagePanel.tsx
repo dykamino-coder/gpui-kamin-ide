@@ -69,7 +69,7 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
             <JsonlToolIcon toolName={selected} />
             {selected}
             <span style="color:var(--text-muted-2);font-weight:400">
-              {scope === 'complete' && calls !== undefined && ` · ${calls} calls total`}
+              {scope === 'complete' && calls !== undefined && ` · ${calls} ${calls === 1 ? 'call' : 'calls'} total`}
               {' · Recent entries only'}
             </span>
           </span>
@@ -97,7 +97,7 @@ function SessionToolUsage({ tabId }: { tabId: string | null }): JSX.Element {
   return (
     <div style="display:flex;flex-direction:column;gap:2px">
       <div style="font-size:var(--fs-xs);color:var(--text-muted-2);padding:2px 6px 6px">
-        {usage.length} tools · {total} calls
+        {usage.length} {usage.length === 1 ? 'tool' : 'tools'} · {total} {total === 1 ? 'call' : 'calls'}
         {scope !== 'complete' && (scope === 'loading' ? ' · Loading tool history…' : ' · Loaded window only')}
         {failed > 0 && <span class="tool-usage-failed" style="color:var(--accent-red)"> · {failed} failed</span>}
       </div>

@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks'
 import type { JSX } from 'preact'
 import { turnEndNotice, type TurnEndAction } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
@@ -20,6 +21,18 @@ const ACTION_LABEL: Record<TurnEndAction, string> = {
 function resetText(resets: string): string {
   const at = /^\d{4}-\d\d-\d\dT/.test(resets) ? new Date(resets) : null
   return `Resets ${at ? at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : resets}`
+}
+
+export function ErrorDetails({ text }: { text: string }): JSX.Element {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" class="turn-error-action" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide details' : 'Details'}
+      </button>
+      {open && <span class="turn-error-next">{text}</span>}
+    </>
+  )
 }
 
 /** A turn the engine ended on an error, as one notice at the end of the turn,
@@ -54,6 +67,7 @@ export function TurnErrorNotice({ entry, text }: { entry: JsonlEntryData; text: 
           : action === 'retry'
           ? !chatMovedOn(tabId, entry) && <span class="turn-error-next">{ACTION_LABEL.retry}</span>
           : <button type="button" class="turn-error-action" onClick={act}>{ACTION_LABEL[action]}</button>}
+        {notice?.details && <ErrorDetails key={entry.uuid} text={notice.details} />}
       </span>
       {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
     </div>
