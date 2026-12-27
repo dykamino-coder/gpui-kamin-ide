@@ -30,10 +30,18 @@ impl ZeroPaths {
         next
     }
 
-    /// A collapsed margin leaves the parent but still separates each
-    /// following float or static-position probe from the preceding block.
-    /// Replay only the lifted paths in source order, before zeroing them.
-    pub(crate) fn retain_source_positions(&mut self, children: &mut [Node]) {
+    /// Even when min-height absorbs the margin, it still separates following
+    /// floats and static-position probes from the preceding block.
+    pub(crate) fn consume_bottom(
+        mut self,
+        children: &mut [Node],
+        vcx: crate::layout::block::margins::MarginCx<'_>,
+    ) {
+        self.retain_source_positions(children);
+        zero_paths(children, &self, false, vcx);
+    }
+
+    fn retain_source_positions(&mut self, children: &mut [Node]) {
         for index in (0..self.0.len()).rev() {
             let branch = &self.0[index];
             self.0[index].end = branch
@@ -44,18 +52,21 @@ impl ZeroPaths {
         if self.0[0].end == (0., 0.) {
             return;
         }
-        let mut pending = vec![(children, 0)];
-        while let Some((children, branch)) = pending.pop() {
-            let mut preceding = (0., 0.);
+        let mut pending = vec![(children, Some(0usize), (0., 0.))];
+        while let Some((children, branch, mut preceding)) = pending.pop() {
             for (index, node) in children.iter_mut().enumerate() {
                 let Node::Element(e) = node else { continue };
-                if let Some(&next) = self.0[branch].next.get(&index) {
+                if let Some(&next) = branch.and_then(|b| self.0[b].next.get(&index)) {
                     preceding = adjoin(preceding, self.0[next].end);
                     if !self.0[next].next.is_empty() {
-                        pending.push((&mut e.children, next));
+                        pending.push((&mut e.children, Some(next), (0., 0.)));
                     }
                 } else if crate::style::flow::out_of_flow(&e.style.used()) {
                     e.marks.lifted_margin += solve(preceding);
+                } else if solve(preceding) != 0. && crate::layout::box_kind::inline_level_box(e) {
+                    // The end scan already proved these inline siblings phantom.
+                    // Walk their contents once, stopping at out-of-flow roots.
+                    pending.push((&mut e.children, None, preceding));
                 }
             }
         }

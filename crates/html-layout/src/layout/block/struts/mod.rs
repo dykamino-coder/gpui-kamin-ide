@@ -3,7 +3,7 @@
 use crate::dom::whitespace::blank_text;
 use crate::dom::{Element, Node};
 use crate::layout::box_kind::{
-    holds_line_box, in_flow, inline_level_box, own_context, phantom_inline, replaced_inline,
+    holds_line_box, in_flow, inline_level_box, own_context, phantom_inline,
 };
 use crate::style::computed::{Computed, Display};
 use crate::style::values::value::Len;
@@ -71,7 +71,7 @@ pub(super) fn first_in_flow<'a>(
                 // блока протекает под анонимную коробку, и строка встаёт на
                 // него выше (`inline-formatting-context-002`).
                 if ch.style.used().reset_context.inline_display == Some(true) {
-                    if replaced_inline(&ch.tag) || holds_line_box(&ch.children) {
+                    if holds_line_box(std::slice::from_ref(c)) {
                         return None;
                     }
                     continue;

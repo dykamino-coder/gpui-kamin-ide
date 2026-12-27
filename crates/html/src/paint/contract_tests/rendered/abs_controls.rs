@@ -97,3 +97,58 @@ fn inline_oof_auto_insets_keep_the_height_basis_of_the_control() {
     assert_eq!(b.size, gpui::size(gpui::px(12.), gpui::px(50.)));
     assert!((b.origin.x - gpui::px(9.6)).abs() <= gpui::px(0.5));
 }
+
+fn inline_probe(depth: usize) {
+    let control =
+        "<input type=checkbox checked style='position:absolute;accent-color:lime;margin:0'>";
+    let content = format!(
+        "{}{control}{}",
+        "<span>".repeat(depth),
+        "</span>".repeat(depth)
+    );
+    let html = format!(
+        "<style>body{{margin:0}}</style><div style='position:relative'>\
+        <div style='height:1px;margin-bottom:20px'></div>{content}</div>"
+    );
+    let found = quads(&html, 200., 80.);
+    let mark = found.iter().find(|(_, c)| is(Some(*c), 0x00ff00)).unwrap();
+    assert_eq!(mark.0.origin.y, gpui::px(21.));
+}
+
+#[test]
+fn source_probe_at_the_start_of_a_line() {
+    inline_probe(0);
+}
+
+#[test]
+fn source_probe_inside_an_undecorated_inline() {
+    inline_probe(1);
+    inline_probe(3);
+}
+
+#[test]
+fn source_probe_negative_control_height() {
+    let b = checked_box(
+        "position:relative;height:100px;margin-left:100px",
+        "position:absolute;height:50%;width:12px;z-index:-1",
+    );
+    assert_eq!(b.size, gpui::size(gpui::px(12.), gpui::px(50.)));
+}
+
+#[test]
+fn source_probe_negative_fixed_control() {
+    for (parent, left) in [
+        ("position:relative", 10.),
+        ("transform:translateX(0)", 110.),
+    ] {
+        let b = checked_box(
+            &format!("{parent};height:100px;margin-left:100px"),
+            "position:fixed;left:10px;top:5px;z-index:-1",
+        );
+        assert_eq!(
+            b.origin,
+            gpui::point(gpui::px(left), gpui::px(5.)),
+            "{parent}"
+        );
+    }
+}

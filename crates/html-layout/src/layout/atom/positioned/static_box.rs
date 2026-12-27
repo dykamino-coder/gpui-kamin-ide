@@ -82,6 +82,7 @@ pub(in crate::layout::atom) fn static_position_atom(
     // позиция — правый край, заместитель вешается правым краем на точку
     // распорки. Начало новой строки — только у блочного.
     spot.set(crate::layout::positioned::containing_block::Spot {
+        lifted_margin: e.marks.lifted_margin,
         hole: None,
         next_line: (!inline_level).then(|| line_height_px(inherited, opts)),
         rtl: inherited.wm().rtl(),

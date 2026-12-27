@@ -151,11 +151,12 @@ impl Paragraph {
                             .ends_with('\n')
                     });
                 let next = &(how.next_line || past_break);
-                let origin = if *next {
+                let mut origin = if *next {
                     self.next_line_point(*at, bounds)
                 } else {
                     self.point_of(&segs, *at, bounds)
                 };
+                origin.y += px(how.lifted_margin);
                 // Повёрнутый абзац: до-поворотная y — блочная ось экрана.
                 // Коробка ложится краем туда же, куда глиф соседнего текста:
                 // глиф — целая часть физической точки (`paint_glyph`), а

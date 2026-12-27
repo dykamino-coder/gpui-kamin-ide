@@ -97,24 +97,19 @@ pub(crate) fn decorate_atom(
             "svg" | "img" | "canvas" | "video" | "embed" | "object" | "iframe"
         )
     {
+        use crate::layout::positioned::predicates::edge_set;
+        let style = e.style.used();
+        let inset = &style.reset_positioned.inset;
+        let x_set = edge_set(inset.left) || edge_set(inset.right);
+        let y_set = edge_set(inset.top) || edge_set(inset.bottom);
         return inline::Piece::Overlay(
             el,
             inline::OverlayAt {
+                lifted_margin: if y_set { 0. } else { e.marks.lifted_margin },
                 edges: abs_cb,
                 next_line: inherited.reset_context.band_kid
                     && !crate::layout::positioned::static_position::hypothetical_inline_level(e),
-                line_probe: line_box.filter(|_| {
-                    !abs_cb
-                        && (crate::layout::positioned::predicates::edge_set(
-                            e.style.used().reset_positioned.inset.left,
-                        ) || crate::layout::positioned::predicates::edge_set(
-                            e.style.used().reset_positioned.inset.right,
-                        )) != (crate::layout::positioned::predicates::edge_set(
-                            e.style.used().reset_positioned.inset.top,
-                        ) || crate::layout::positioned::predicates::edge_set(
-                            e.style.used().reset_positioned.inset.bottom,
-                        ))
-                }),
+                line_probe: line_box.filter(|_| !abs_cb && x_set != y_set),
                 ..Default::default()
             },
         );
