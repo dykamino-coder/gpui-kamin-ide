@@ -171,7 +171,7 @@ export async function nativeMedia(
       }
       resolved.push(await resolve())
     }
-    return !echoRemoved && slots.size ? reconcileEchoes(expanded, resolved, slots) : resolved
+    return slots.size ? reconcileEchoes(expanded, resolved, slots, echoRemoved) : resolved
   }
   const submittedAttachments = historyUploads(log, conversationId)
   const result: LogItem[] = []
