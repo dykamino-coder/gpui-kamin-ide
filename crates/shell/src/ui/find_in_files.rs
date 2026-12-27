@@ -219,9 +219,29 @@ mod tests {
             limit: Limit::None,
         };
         assert_eq!(r.summary(), "0 hits");
+        let hit = TextHit {
+            rel: "file".into(),
+            abs: "file".into(),
+            line: 1,
+            match_start: 0,
+            match_end: 1,
+            snippet: "x".into(),
+        };
+        r.hits.push(hit.clone());
+        assert_eq!(r.summary(), "1 hit");
         r.skipped = 1;
-        assert!(r.summary().contains("skipped"));
+        assert_eq!(
+            r.summary(),
+            "Partial results (1 hit) · 1 file skipped (size or read error)"
+        );
+        r.hits.push(hit);
+        r.skipped = 2;
+        assert_eq!(
+            r.summary(),
+            "Partial results (2 hits) · 2 files skipped (size or read error)"
+        );
         r.skipped = 0;
+        assert_eq!(r.summary(), "2 hits");
         r.limit = Limit::Files;
         assert!(r.summary().contains("file limit"));
     }
