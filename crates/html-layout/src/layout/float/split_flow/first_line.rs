@@ -1,5 +1,6 @@
 //! FirstLine: первая строка, отделённая от остального потока (::first-line).
 
+use super::line_input::MeasuredLine;
 use super::{Cut, LineInput, Split};
 use crate::hooks::Hooks;
 use gpui::{
@@ -16,7 +17,7 @@ use std::rc::Rc;
 /// собирает по ней прогоны.
 pub struct FirstLine {
     pub(super) build: Split,
-    input: Rc<LineInput>,
+    input: LineInput,
     normal: (Font, f32),
     pub(super) font: Font,
     pub(super) font_size: f32,
@@ -38,7 +39,7 @@ impl FirstLine {
     ) -> Self {
         FirstLine {
             build,
-            input: Rc::new(input),
+            input,
             normal,
             font,
             font_size,
@@ -57,7 +58,7 @@ impl FirstLine {
 
 /// Длина первой строки и высота абзаца при заданной ширине.
 pub(super) fn measure_first_line(
-    input: &LineInput,
+    input: &MeasuredLine,
     range: std::ops::Range<usize>,
     font: &Font,
     font_size: f32,
@@ -75,14 +76,12 @@ pub(super) fn measure_first_line(
 }
 
 impl Hooks for FirstLine {
-    type Layout = ();
+    type Layout = Rc<MeasuredLine>;
     type Prepaint = AnyElement;
 
-    fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
-        Rc::get_mut(&mut self.input)
-            .unwrap()
-            .measure_atoms(window, cx);
-        let input = self.input.clone();
+    fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, Self::Layout) {
+        let measured = Rc::new(std::mem::take(&mut self.input).measure_atoms(window, cx));
+        let input = measured.clone();
         let font = self.font.clone();
         let font_size = self.font_size;
         let line_height = self.line_height;
@@ -143,20 +142,20 @@ impl Hooks for FirstLine {
                 size(width, height)
             },
         );
-        (layout_id, ())
+        (layout_id, measured)
     }
 
     fn prepaint(
         &mut self,
         bounds: Bounds<Pixels>,
-        _: &mut (),
+        input: &mut Self::Layout,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
         let at = if bounds.size.width != self.cut.get().width && bounds.size.width > px(0.) {
             measure_first_line(
-                &self.input,
-                0..self.input.first().len(),
+                input,
+                0..input.first().len(),
                 &self.font,
                 self.font_size,
                 self.line_height,
@@ -167,7 +166,7 @@ impl Hooks for FirstLine {
         } else {
             self.cut.get().at
         };
-        let mut child = (self.build)(self.input.text_offset(at), bounds.size.width);
+        let mut child = (self.build)(input.text_offset(at), bounds.size.width);
         child.layout_as_root(
             size(
                 AvailableSpace::Definite(bounds.size.width),
@@ -183,7 +182,7 @@ impl Hooks for FirstLine {
     fn paint(
         &mut self,
         _bounds: Bounds<Pixels>,
-        _: &mut (),
+        _: &mut Self::Layout,
         child: &mut AnyElement,
         window: &mut Window,
         cx: &mut App,

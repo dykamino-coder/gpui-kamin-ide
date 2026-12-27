@@ -6,9 +6,14 @@ use gpui::{AnyElement, App, AvailableSpace, LineFragment, Pixels, Window, size};
 
 #[derive(Default)]
 pub struct LineInput {
+    elements: Vec<AnyElement>,
+    line: MeasuredLine,
+}
+
+#[derive(Default)]
+pub struct MeasuredLine {
     text: String,
-    atoms: Vec<(usize, AnyElement)>,
-    widths: Vec<Pixels>,
+    atoms: Vec<(usize, Pixels)>,
 }
 
 impl LineInput {
@@ -17,11 +22,12 @@ impl LineInput {
         for piece in pieces {
             match piece {
                 Piece::Text { text, style } if !style.reset_context.inline_control => {
-                    input.text.push_str(&text);
+                    input.line.text.push_str(&text);
                 }
                 Piece::Atom(el) => {
-                    input.atoms.push((input.text.len(), el));
-                    input.text.push('\0');
+                    input.elements.push(el);
+                    input.line.atoms.push((input.line.text.len(), gpui::px(0.)));
+                    input.line.text.push('\0');
                 }
                 _ => {}
             }
@@ -30,19 +36,29 @@ impl LineInput {
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        &self.line.text
     }
 
     pub fn first(&self) -> &str {
-        self.text.split('\n').next().unwrap_or_default()
+        self.line.first()
     }
 
-    pub(super) fn measure_atoms(&mut self, window: &mut Window, cx: &mut App) {
+    pub(super) fn measure_atoms(mut self, window: &mut Window, cx: &mut App) -> MeasuredLine {
         let max = AvailableSpace::MaxContent;
-        for (_, atom) in &mut self.atoms {
-            let bounds = atom.layout_as_root(size(max, max), window, cx);
-            self.widths.push(bounds.width);
+        for ((_, width), atom) in self.line.atoms.iter_mut().zip(&mut self.elements) {
+            *width = atom.layout_as_root(size(max, max), window, cx).width;
         }
+        self.line
+    }
+}
+
+impl MeasuredLine {
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(super) fn first(&self) -> &str {
+        self.text.split('\n').next().unwrap_or_default()
     }
 
     pub(super) fn text_offset(&self, cut: usize) -> usize {
@@ -53,14 +69,14 @@ impl LineInput {
         let mut fragments = Vec::new();
         let mut from = start;
         let first = self.atoms.partition_point(|(at, _)| *at < start);
-        for (k, &(at, _)) in self.atoms.iter().enumerate().skip(first) {
+        for &(at, width) in &self.atoms[first..] {
             if at >= start + len {
                 break;
             }
             if at > from {
                 fragments.push(LineFragment::text(&self.text[from..at]));
             }
-            fragments.push(LineFragment::element(self.widths[k], 1));
+            fragments.push(LineFragment::element(width, 1));
             from = at + 1;
         }
         if from < start + len {
@@ -83,8 +99,8 @@ fn atom_slots_do_not_consume_styled_text_bytes() {
         Piece::Atom(gpui::Empty.into_any_element()),
         text(" 語"),
     ]);
-    assert_eq!(input.text_offset(3), 3);
-    assert_eq!(input.text_offset(4), 3);
-    assert_eq!(input.text_offset(5), 3);
-    assert_eq!(input.text_offset(input.first().len()), "é  語".len());
+    assert_eq!(input.line.text_offset(3), 3);
+    assert_eq!(input.line.text_offset(4), 3);
+    assert_eq!(input.line.text_offset(5), 3);
+    assert_eq!(input.line.text_offset(input.first().len()), "é  語".len());
 }
