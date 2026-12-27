@@ -7,6 +7,7 @@ import { INTERRUPTED, INTERRUPTING, actionNotTaken, notWaiting } from './submiss
 import { interruptible } from './submission-actions'
 import { untrackTerminalCommand } from './terminal-command-receipts'
 
+export const RETURNED_BY_CANCEL = 'Not sent: you cancelled this message.'
 export const RETURNED_BY_ESCAPE = 'Not sent: Escape stopped the turn before this message went.'
 
 /** The running turn, as the user's request to interrupt it meets it. */
@@ -34,8 +35,7 @@ export function requestAction(queue: SubmissionQueue, turn: TurnControl, id: str
     queue.emit(item)
   } else if (action === 'cancel' && (item.state === 'queued' || withdrawn(queue, item))) {
     releasePrepared(item)
-    item.state = 'cancelled'
-    queue.emit(item)
+    queue.refuse(item, RETURNED_BY_CANCEL)
     if (!queue.onWay().includes(item)) return
     queue.letGo(item)
     queue.stopAwaiting(item)
