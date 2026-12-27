@@ -59127,10 +59127,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "streaming:status": {
-      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs
-      });
+      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, "reconnect" in msg ? { reconnect: msg.reconnect } : { code: msg.code, retryAfterMs: msg.retryAfterMs });
       break;
     }
     case "jsonl:display": {
@@ -73408,27 +73405,31 @@ var WorkspaceRefusalRestores = class {
   /** A message of the tab was accepted for sending: its draft's revision now
    *  tells later whether anything in the draft was written after the send. */
   sent(tabId, id) {
-    const key2 = JSON.stringify([this.owner(tabId), id]);
+    const owner2 = this.owner(tabId), key2 = JSON.stringify([owner2, id]);
     this.sentAt.delete(key2);
-    this.sentAt.set(key2, this.drafts.get(tabId).revision);
+    this.sentAt.set(key2, this.drafts.get(owner2).revision);
     if (this.sentAt.size > 4096) this.sentAt.delete(this.sentAt.keys().next().value);
   }
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  async put(tabId, value2, batch, asked2, sentAt) {
-    const owner2 = this.owner(tabId);
-    await this.drafts.busy?.(tabId)?.catch(() => {
+  async put(tabId, owner2, value2, batch, asked2, sentAt) {
+    const files3 = this.drafts.storeForOwner?.();
+    const store3 = files3 ?? this.drafts;
+    const current3 = () => this.owner(tabId) === owner2 && files3 === this.drafts.storeForOwner?.();
+    await store3.busy?.(owner2)?.catch(() => {
     });
-    const state = this.drafts.get(tabId);
+    if (!files3 && !current3()) return "conflict";
+    const state = store3.get(owner2);
     const next = returnInto(state.value, value2, this.blocks.get(owner2), asked2, state.revision === sentAt);
     if (next.verdict === "held") return "put";
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
     const update = reuse ? { text: next.draft.text } : next.draft;
-    const result = await this.drafts.update(tabId, state.revision, update, batch);
+    const result = await store3.update(owner2, state.revision, update, batch);
     if (!result.accepted) return "conflict";
     this.blocks.set(owner2, next.block);
     const announced = asked2 ? result.state : { ...result.state, returned: value2 };
+    if (!current3()) return "put";
     try {
       this.announce(tabId, announced);
     } catch (error) {
@@ -73438,23 +73439,24 @@ var WorkspaceRefusalRestores = class {
   }
   /** One draft write for the entire fallback queue, before dismissing any row. */
   async returnQueue(tabId, items2, ids) {
+    const owner2 = this.owner(tabId);
     try {
       const text8 = items2.map((item2) => item2.text).filter(Boolean).join("\n");
       const attachments = items2.flatMap((item2) => item2.attachments);
-      if (await this.put(tabId, { text: text8, attachments }, { kind: "queue", ids }, true) === "put") return true;
+      if (await this.put(tabId, owner2, { text: text8, attachments }, { kind: "queue", ids }, true) === "put") return true;
     } catch (error) {
       console.warn("[bridge] Could not restore queued messages", error);
     }
-    this.notice(tabId, "Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.");
+    if (owner2 === this.owner(tabId)) this.notice(tabId, "Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.");
     return false;
   }
   /** Claim before awaiting the write. Resolve only once it commits. A view can
    * disconnect before the reply without losing the draft or applying it twice. */
   resolve(tabId, id, action) {
     const owner2 = this.owner(tabId);
-    const run2 = () => this.resolveOnce(tabId, id, action);
+    const run2 = () => owner2 === this.owner(tabId) ? this.resolveOnce(tabId, id, action) : "missing";
     const prior = this.restoring.get(owner2);
-    const job = prior ? prior.then(run2, run2) : run2();
+    const job = prior ? prior.then(run2, run2) : this.resolveOnce(tabId, id, action);
     this.track(owner2, job.then(() => {
     }, () => {
     }));
@@ -73463,6 +73465,7 @@ var WorkspaceRefusalRestores = class {
   async resolveOnce(tabId, id, action) {
     if (action !== "restore" && action !== "discard") throw new Error("Unknown refusal action");
     if (!this.kept) throw new Error("Refusal storage unavailable");
+    const owner2 = this.owner(tabId);
     const saved = this.kept.saved?.(tabId, id);
     if (saved === null) return "missing";
     const checked = this.claim(tabId, id)?.draft ?? saved;
@@ -73470,14 +73473,14 @@ var WorkspaceRefusalRestores = class {
     if (action === "restore") {
       try {
         const { text: text8, attachments } = checked;
-        if (await this.put(tabId, { text: withoutBridgeContext(text8), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
+        if (await this.put(tabId, owner2, { text: withoutBridgeContext(text8), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
           throw new Error("The draft changed while restoring the message");
       } catch (error) {
-        this.kept.keep(tabId, id, checked);
+        if (this.owner(tabId) === owner2) this.kept.keep(tabId, id, checked);
         throw error;
       }
     }
-    this.kept.notice(tabId, { id, state: "cancelled", rejected: true, kept: null });
+    if (owner2 === this.owner(tabId)) this.kept.notice(tabId, { id, state: "cancelled", rejected: true, kept: null });
     return "done";
   }
   restoring = /* @__PURE__ */ new Map();
@@ -73528,6 +73531,7 @@ var WorkspaceRefusalRestores = class {
     const sentKey = JSON.stringify([owner2, update.id]);
     const sentAt = this.sentAt.get(sentKey);
     this.sentAt.delete(sentKey);
+    if (owner2 !== this.owner(tabId)) return;
     this.returning(tabId);
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
     const told2 = [
@@ -73542,8 +73546,9 @@ var WorkspaceRefusalRestores = class {
     let reason2;
     let size = "";
     try {
-      const put3 = await this.put(tabId, value2, batch, false, sentAt);
-      if (put3 === "put" || put3 === "keep" && !this.kept && await this.put(tabId, value2, batch, true) === "put") {
+      const put3 = await this.put(tabId, owner2, value2, batch, false, sentAt);
+      if (put3 === "put" || put3 === "keep" && !this.kept && await this.put(tabId, owner2, value2, batch, true) === "put") {
+        if (owner2 !== this.owner(tabId)) return;
         if (told2 && !checked.unrestored.length) this.notice(tabId, told2);
         for (const id of earlier) await this.resolveOnce(tabId, id, "discard");
         return;
@@ -73552,8 +73557,9 @@ var WorkspaceRefusalRestores = class {
     } catch (error) {
       reason2 = error instanceof Error ? error.message : String(error);
       const bytes = Buffer.byteLength(value2.text);
-      if (bytes + Buffer.byteLength(this.drafts.get(tabId).value.text) > MAX_DRAFT_BYTES) size = `The message is ${formatBytes(bytes)}.`;
+      if (bytes + Buffer.byteLength(this.drafts.get(owner2).value.text) > MAX_DRAFT_BYTES) size = `The message is ${formatBytes(bytes)}.`;
     }
+    if (owner2 !== this.owner(tabId)) return;
     this.kept?.keep(tabId, update.id, checked.draft);
     for (const id of earlier) await this.resolveOnce(tabId, id, "discard");
     this.kept?.notice(tabId, {
@@ -73601,7 +73607,10 @@ function registerDraftsIPC(ctx) {
   const busy = (tab) => refusals.busy(tab) ?? current3?.drafts.busy(chats3.key(tab));
   ipcMain.handle("workspace:draft:get", (_event, id) => {
     const tab = String(id), store3 = drafts(), key2 = chats3.key(tab);
-    const read = () => store3.get(key2);
+    const read = () => {
+      if (store3 !== drafts() || key2 !== chats3.key(tab)) throw new Error("The chat changed while reading its draft");
+      return store3.get(key2);
+    };
     const wait2 = busy(tab);
     return wait2 ? wait2.then(read, read) : read();
   });
@@ -73609,12 +73618,15 @@ function registerDraftsIPC(ctx) {
   ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2) => {
     const tabId = String(id);
     const store3 = drafts(), key2 = chats3.key(tabId);
+    const currentOwner = () => store3 === drafts() && key2 === chats3.key(tabId);
     let result = await store3.update(key2, revision3, value2);
+    if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
     if (result.accepted) ctx.published(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
     if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store3.get(key2).value) === sent.digest) {
       const cleared = await store3.update(key2, result.state.revision, { text: "", attachments: [] });
+      if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
@@ -73623,10 +73635,9 @@ function registerDraftsIPC(ctx) {
     return result;
   });
   const byTab = {
-    get: (tabId) => drafts().get(chats3.key(tabId)),
-    update: (tabId, revision3, value2, batch) => drafts().update(chats3.key(tabId), revision3, value2, batch),
-    // Tabs of one chat share its draft: a refusal comes back into it once.
-    busy: (tabId) => drafts().busy(chats3.key(tabId)),
+    storeForOwner: drafts,
+    get: (key2) => drafts().get(key2),
+    update: (...args) => drafts().update(...args),
     owner: (tabId) => chats3.key(tabId)
   };
   const refusals = new WorkspaceRefusalRestores(
@@ -73678,7 +73689,7 @@ function registerDraftsIPC(ctx) {
           ctx.notice?.(tabId, "Could not transfer the saved draft. Keep this chat open and check storage.");
           throw error;
         }
-        if (moved2) ctx.published(tabId, moved2);
+        if (moved2 && target === chats3.key(tabId)) ctx.published(tabId, moved2);
       });
       const notify = () => {
         for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
@@ -73698,7 +73709,7 @@ function registerDraftsIPC(ctx) {
       if (!source.text && !source.attachments.length) return void 0;
       let found;
       guard("find the draft of a message", () => {
-        const state = byTab.get(tabId);
+        const state = byTab.get(chats3.key(tabId));
         const digest2 = draftDigest(source);
         if (state.revision > 0 && draftDigest(state.value) === digest2) found = { revision: state.revision, digest: digest2 };
       });
@@ -73707,7 +73718,7 @@ function registerDraftsIPC(ctx) {
     expectSent: (tabId, source) => {
       if (!source.text && !source.attachments.length) return;
       guard("note a message sent before its draft was saved", () => {
-        inFlight2.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
+        inFlight2.set(tabId, { revision: byTab.get(chats3.key(tabId)).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
       });
     },
     forgetSent: (tabId) => {
@@ -73715,10 +73726,10 @@ function registerDraftsIPC(ctx) {
     },
     clearSent: (tabId, sent) => {
       return guard("clear the draft of a sent message", async () => {
-        const state = byTab.get(tabId);
+        const store3 = drafts(), key2 = chats3.key(tabId), state = store3.get(key2);
         if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return;
-        const result = await byTab.update(tabId, sent.revision, { text: "", attachments: [] });
-        if (result.accepted) ctx.published(tabId, result.state);
+        const result = await store3.update(key2, sent.revision, { text: "", attachments: [] });
+        if (result.accepted && store3 === drafts() && key2 === chats3.key(tabId)) ctx.published(tabId, result.state);
       });
     }
   };
