@@ -114,12 +114,12 @@ fn slow_pty_does_not_block_producers_and_preserves_fifo() {
         std::thread::spawn(move || pump(Slow(sent, gate), rx, events, &Default::default()));
     let data = vec![42; 1048576];
     let start = std::time::Instant::now();
-    input.send(&data);
+    input.send(&data, &Default::default());
     eprintln!("paste enqueue {:?}", start.elapsed());
     assert_eq!(bytes.recv().unwrap(), data);
-    input.send(b"reply");
-    input.send(b"next");
-    input.send(&vec![0; MAX_BYTES]);
+    input.send(b"reply", &Default::default());
+    input.send(b"next", &Default::default());
+    input.send(&vec![0; MAX_BYTES], &Default::default());
     assert!(matches!(
         errors.try_recv(),
         Ok(ShellEvent::Term(TermEvent::TermError {
@@ -159,7 +159,7 @@ fn in_flight_broken_pipe_is_suppressed_only_after_confirmed_exit() {
         let (tx, errors) = smol::channel::unbounded();
         let events = Events { id: 7, tx };
         let (writer, packets) = Input::channel(events.clone());
-        writer.send(b"pending");
+        writer.send(b"pending", &shared);
         drop(writer);
         pump(Race(&shared, exit, kind), packets, events, &shared);
         assert_eq!(errors.len(), usize::from(report));

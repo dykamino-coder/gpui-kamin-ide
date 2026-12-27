@@ -159,7 +159,7 @@ impl TermSession {
     /// Байты в PTY без побочных действий (отчёты мыши и фокуса).
     pub fn write(&mut self, bytes: &[u8]) {
         if self.exit.is_none() && !self.shared.exited.load(SeqCst) {
-            self.writer.send(bytes);
+            self.writer.send(bytes, &self.shared);
         }
     }
 

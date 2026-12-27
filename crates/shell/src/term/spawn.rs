@@ -26,6 +26,7 @@ pub(crate) struct Job {
     term: Arc<Mutex<Term<Proxy>>>,
     shared: Arc<Shared>,
     input: mpsc::Receiver<Packet>,
+    writer: Input,
     commands: mpsc::Receiver<Control>,
     status: mpsc::Sender<Control>,
 }
@@ -83,6 +84,7 @@ impl TermSession {
             term: term.clone(),
             shared: shared.clone(),
             input,
+            writer: writer.clone(),
             commands,
             status: control.clone(),
         };
@@ -156,7 +158,10 @@ impl Job {
                 .name("kamin-term-wait".into())
                 .spawn(move || {
                     let status = child.wait().map(|status| status.exit_code());
-                    status_flag.exited.store(status.is_ok(), Ordering::Release);
+                    if status.is_ok() {
+                        status_flag.exited.store(true, Ordering::Release);
+                        self.writer.finish();
+                    }
                     report_wait(&wait, &self.status, status, started.elapsed());
                 })?;
             loop {

@@ -64,6 +64,7 @@ fn pending_tab_keeps_input_and_a_busy_grid_reuses_the_last_frame() {
     drop(session);
     assert!(matches!(job.commands.recv(), Ok(Control::Stop)));
     drop(job.term);
+    drop(job.writer);
     let mut bytes = Vec::new();
     io::pump(&mut bytes, job.input, job.events, &job.shared);
     assert_eq!(bytes, b"early");
@@ -72,6 +73,7 @@ fn pending_tab_keeps_input_and_a_busy_grid_reuses_the_last_frame() {
 #[cfg(windows)]
 #[test]
 fn review_termination_of_a_live_conpty_child_is_successful() {
+    use std::io;
     let pty = native_pty_system().openpty(PtySize::default()).unwrap();
     let mut cmd = CommandBuilder::new("cmd.exe");
     cmd.arg("/d");
@@ -79,6 +81,10 @@ fn review_termination_of_a_live_conpty_child_is_successful() {
     cmd.arg("/k");
     let mut child = pty.slave.spawn_command(cmd).unwrap();
     drop(pty.slave);
+    // ClosePseudoConsole may wait for the last output to be consumed.
+    let writer = pty.master.take_writer().unwrap();
+    let mut reader = pty.master.try_clone_reader().unwrap();
+    let drain = std::thread::spawn(move || io::copy(&mut reader, &mut io::sink()));
     let mut stop = super::super::process::killer(child.as_ref()).unwrap();
     assert!(child.try_wait().unwrap().is_none());
     let result = stop.kill();
@@ -88,6 +94,11 @@ fn review_termination_of_a_live_conpty_child_is_successful() {
     child.wait().unwrap();
     result.unwrap();
     stop.kill().unwrap();
+    drop(writer);
+    drop(pty.master);
+    if let Err(error) = drain.join().unwrap() {
+        assert!(matches!(error.raw_os_error(), Some(109 | 232)), "{error}");
+    }
 }
 
 pub(crate) fn fixture() -> (TermSession, Job) {
@@ -159,6 +170,21 @@ fn review_closed_pipe_after_exit_is_not_a_writer_error() {
     session.write(b"late");
     drop(session);
     drop(job.term);
+    drop(job.writer);
     super::super::io::pump(Closed, job.input, events, &job.shared);
+    assert!(rx.is_empty());
+}
+
+#[test]
+fn confirmed_exit_wakes_an_idle_writer_even_if_the_tab_is_retained() {
+    let (session, job) = fixture();
+    job.shared.exited.store(true, Ordering::Release);
+    job.writer.finish();
+    assert!(job.input.try_recv().is_ok());
+    drop(job.input);
+    let (tx, rx) = smol::channel::unbounded();
+    let mut writer = session.writer.clone();
+    writer.events.tx = tx;
+    writer.send(b"raced", &session.shared);
     assert!(rx.is_empty());
 }

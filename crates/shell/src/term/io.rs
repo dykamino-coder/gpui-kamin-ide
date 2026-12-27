@@ -62,7 +62,13 @@ impl Input {
         )
     }
 
-    pub fn send(&self, data: &[u8]) {
+    // An idle writer can be asleep in recv while the exited tab stays visible.
+    // A full queue already guarantees a wake. The pump checks exited first.
+    pub fn finish(&self) {
+        let _ = self.queue.try_send(Packet(Vec::new(), self.bytes.clone()));
+    }
+
+    pub fn send(&self, data: &[u8], shared: &super::Shared) {
         let reserved = self.bytes.try_update(Relaxed, Relaxed, |used| {
             used.checked_add(data.len()).filter(|n| *n <= MAX_BYTES)
         });
@@ -72,6 +78,7 @@ impl Input {
         } else if let Err(error) = self
             .queue
             .try_send(Packet(data.to_vec(), self.bytes.clone()))
+            && !shared.exited.load(std::sync::atomic::Ordering::Acquire)
         {
             self.events
                 .error("write", format!("input rejected: {error}"));

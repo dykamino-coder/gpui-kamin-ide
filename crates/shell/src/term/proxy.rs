@@ -93,7 +93,7 @@ pub struct Proxy {
 impl Proxy {
     fn reply(&self, text: &str) {
         if !self.shared.exited.load(SeqCst) {
-            self.writer.send(text.as_bytes());
+            self.writer.send(text.as_bytes(), &self.shared);
         }
     }
 

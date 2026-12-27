@@ -48,25 +48,28 @@ impl Killer {
 #[cfg(all(windows, test))]
 mod tests {
     use super::*;
-    use portable_pty::{CommandBuilder, PtySize, native_pty_system};
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
 
     #[test]
     fn termination_with_only_wait_permission_is_a_real_failure() {
-        let pty = native_pty_system().openpty(PtySize::default()).unwrap();
-        let mut cmd = CommandBuilder::new("cmd.exe");
-        cmd.arg("/d");
-        cmd.arg("/q");
-        cmd.arg("/k");
-        let mut child = pty.slave.spawn_command(cmd).unwrap();
-        let mut actual = killer(child.as_ref()).unwrap();
-        // Keep the owning child handle open so the process ID cannot be reused.
-        let wait = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, child.process_id().unwrap()) }
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+        let mut child = Command::new("cmd.exe")
+            .args(["/d", "/q", "/k"])
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
             .unwrap();
+        // Keep the owning child handle open so the process ID cannot be reused.
+        let wait = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, child.id()) }.unwrap();
         let mut limited = Killer(unsafe { OwnedHandle::from_raw_handle(wait.0) });
         let refused = limited.kill();
-        actual.kill().unwrap();
+        child.kill().unwrap();
         child.wait().unwrap();
         assert!(refused.is_err());
         limited.kill().unwrap();
