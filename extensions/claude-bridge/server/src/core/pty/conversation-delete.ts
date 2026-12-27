@@ -9,6 +9,7 @@ import { slugDirOf } from '../conversation/native-paths'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetDigest } from '../engine/transcript-digest'
 import { registeredTimers } from '../utils/registered-timers'
+import { lockDeletion, verifyArchives } from './archive-deletion'
 import { holdDeletion } from './conversation-gate'
 import { layoutOf, removeSessionDirectory } from './conversation-removal'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
@@ -124,7 +125,7 @@ export async function deleteSessionByConversationId(
   for (const part of all) {
     const { dir, id } = part
     const main = dir === target.settingsDir && id === conversationId
-    const archived = verified.has(part) && (id === conversationId ? archive : archiveIdentity(id))
+    const archived = verified.has(part) && archiveIdentity(id)
     if (!verified.has(part) || (archived && !slugs.get(id)?.has(archived.slug))) {
       if (main) refuse()
       skippedDirs.add(dir)
@@ -134,8 +135,6 @@ export async function deleteSessionByConversationId(
     natives.push(part)
   }
   const skipped = all.length - natives.length
-  // From here until the files are gone no session may open this conversation
-  // (createSession checks the mark), and one being opened stops the deletion.
   const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
   if (
     [...sessions.values()].some(
@@ -151,45 +150,45 @@ export async function deleteSessionByConversationId(
   if (!release)
     throw new ConversationDeletionError('active', 'This conversation is being opened or deleted; try again shortly.')
   try {
-    // Every step can be repeated, and what lets a repeat find the
-    // conversation goes last: the session directory with its deletion mark
-    // (written first), the manifest naming the segments, the transcript and
-    // the archive. A deletion that fails at any step leaves the conversation
-    // findable, and its repeat removes the rest.
-    const mark = path.join(target.settingsDir, deletionMark(conversationId))
-    fs.writeFileSync(mark, '')
-    // Engines first: a driver acts only while its own record is still in the session directory.
-    for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
-    await purgePromptHistory(ids)
-    // Repair backups, subagent transcripts, the CLI's session-env and team.
-    for (const { dir, id } of natives) await removeNativeTraces(dir, id)
-    // Selections and notices are kept by the logical id or by a native one.
-    for (const id of ids) forgetModelSelection(id)
-    for (const id of ids) forgetEffortSelection(id)
-    forgetModelSwitchNotes(ids)
-    forgetAttachments(
-      engineDrivers().map(({ id }) => id),
-      ids,
-    )
-    for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
-    // Segments, unified log and, last of them, the manifest.
-    if (layout)
-      deleteConversationFiles(
-        target.settingsDir,
-        (dir) => owned(dir) && tokenRoots.includes(path.dirname(path.resolve(dir))) && isPlainDirectory(dir),
-        natives,
-        skippedDirs,
+    const selected = target
+    return await lockDeletion(ids, async () => {
+      verifyArchives(ids, slugs, refuse)
+      const mark = path.join(selected.settingsDir, deletionMark(conversationId))
+      fs.writeFileSync(mark, '')
+      // Engines first: a driver acts only while its own record is still in the session directory.
+      for (const driver of engineDrivers()) for (const { dir, id } of natives) await driver.forgetNative?.(dir, id)
+      await purgePromptHistory(ids)
+      // Repair backups, subagent transcripts, the CLI's session-env and team.
+      for (const { dir, id } of natives) await removeNativeTraces(dir, id)
+      verifyArchives(ids, slugs, refuse)
+      for (const id of ids) forgetModelSelection(id)
+      for (const id of ids) forgetEffortSelection(id)
+      forgetModelSwitchNotes(ids)
+      forgetAttachments(
+        engineDrivers().map(({ id }) => id),
+        ids,
       )
-    // Do not follow a project-directory link even when an archive identified ownership.
-    const projectDir = path.dirname(target.jsonlPath)
-    if (isPlainDirectory(projectDir)) {
-      fs.rmSync(target.jsonlPath, { force: true })
-      forgetDigest(target.jsonlPath)
-      if (fs.readdirSync(projectDir).length === 0) fs.rmdirSync(projectDir)
-    }
-    dropArchivedTranscript(conversationId)
-    removeSessionDirectory(target.settingsDir, mark, ids, sessions.values())
-    return { ids: [...ids], skipped }
+      for (const driver of engineDrivers()) driver.forgetConversation?.(tokenId, conversationId)
+      // Segments, unified log and, last of them, the manifest.
+      if (layout)
+        deleteConversationFiles(
+          selected.settingsDir,
+          (dir) => owned(dir) && tokenRoots.includes(path.dirname(path.resolve(dir))) && isPlainDirectory(dir),
+          natives,
+          skippedDirs,
+          slugs,
+        )
+      // Do not follow a project-directory link even when an archive identified ownership.
+      const projectDir = path.dirname(selected.jsonlPath)
+      if (isPlainDirectory(projectDir)) {
+        fs.rmSync(selected.jsonlPath, { force: true })
+        forgetDigest(selected.jsonlPath)
+        if (fs.readdirSync(projectDir).length === 0) fs.rmdirSync(projectDir)
+      }
+      dropArchivedTranscript(conversationId, slugs.get(conversationId)!)
+      removeSessionDirectory(selected.settingsDir, mark, ids, sessions.values())
+      return { ids: [...ids], skipped }
+    })
   } finally {
     release()
   }
