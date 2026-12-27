@@ -6,7 +6,12 @@ use crate::{
     host_link::{self, ShellEvent},
 };
 use gpui::Context;
-use std::{path::Path, rc::Rc, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    path::Path,
+    rc::Rc,
+    sync::Arc,
+};
 
 struct Move<'a> {
     from: &'a Path,
@@ -42,31 +47,83 @@ impl Move<'_> {
     }
 }
 
+// Only two paths in the same session can collapse into one recovery entry.
+#[derive(Default)]
+struct Paths {
+    destinations: HashSet<String>,
+    existing: HashSet<String>,
+}
+
+impl Paths {
+    fn add(&mut self, change: &Move<'_>, path: &str) {
+        #[cfg(windows)]
+        let key = crate::file_names::norm_path;
+        #[cfg(not(windows))]
+        let key = str::to_owned;
+        if let Some(new) = change.destination(path) {
+            self.destinations.insert(key(&new));
+        } else {
+            self.existing.insert(key(path));
+        }
+    }
+}
+
 impl RootView {
+    fn move_conflicts(&self, change: &Move<'_>) -> BTreeSet<String> {
+        let ed = &self.ed;
+        let owners = &ed.owners;
+        let mut sessions: HashMap<&str, Paths> = HashMap::new();
+        let active = ed.editor_tabs_session.as_deref().unwrap_or_default();
+        for t in &ed.editor_tabs {
+            sessions.entry(active).or_default().add(change, &t.path);
+        }
+        for (id, (tabs, _)) in &ed.editor_tabs_stash {
+            for t in tabs {
+                sessions.entry(id).or_default().add(change, &t.path);
+            }
+        }
+        for request in &owners.pending {
+            sessions
+                .entry(&request.owner)
+                .or_default()
+                .add(change, &request.entry.path);
+        }
+        for (id, sheet) in &owners.journal.books {
+            if owners.loaded.contains(id) || id == active || ed.editor_tabs_stash.contains_key(id) {
+                continue;
+            }
+            for entry in &sheet.tabs {
+                sessions.entry(id).or_default().add(change, &entry.path);
+            }
+        }
+        sessions
+            .into_iter()
+            .filter(|(_, p)| !p.existing.is_disjoint(&p.destinations))
+            .map(|(id, _)| id.to_owned())
+            .collect()
+    }
+
     pub(super) fn relink_editors(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
         let change = Move {
             from: Path::new(from),
             to: Path::new(to),
         };
-        let ed = &mut self.ed;
-        let owners = &mut ed.owners;
-        // Never collapse two independent recovery entries into a single tab.
-        let occupied =
-            |path: &str| Path::new(path).starts_with(to) && change.destination(path).is_none();
-        let collision = ed
-            .editor_tabs
-            .iter()
-            .chain(ed.editor_tabs_stash.values().flat_map(|(tabs, _)| tabs))
-            .any(|t| occupied(&t.path))
-            || owners.pending.iter().any(|req| occupied(&req.entry.path))
-            || owners
-                .journal
-                .books
-                .values()
-                .any(|sheet| sheet.tabs.iter().any(|entry| occupied(&entry.path)));
-        if collision {
+        let blocked = self.move_conflicts(&change);
+        if !blocked.is_empty() {
+            let names = blocked
+                .iter()
+                .map(|id| {
+                    self.sessions
+                        .as_ref()
+                        .and_then(|snap| snap.sessions.iter().find(|s| &s.id == id))
+                        .map(|s| s.name.as_str())
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or(id.as_str())
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
             let message = format!(
-                "Moved to {to}. Another tab already uses that path. Your tabs and edits still have their original paths."
+                "Moved to {to}. A tab already uses that path in {names}. Tabs and edits there kept their original paths."
             );
             let _ = self
                 .tx
@@ -79,11 +136,19 @@ impl RootView {
                     duration_ms: None,
                     sticky: true,
                 }));
-            return;
         }
+        let ed = &mut self.ed;
+        let owners = &mut ed.owners;
+        let active = ed.editor_tabs_session.as_deref().unwrap_or_default();
         let mut changed = false;
-        let others = ed.editor_tabs_stash.values_mut().flat_map(|(tabs, _)| tabs);
-        for tab in ed.editor_tabs.iter_mut().chain(others) {
+        let others = ed
+            .editor_tabs_stash
+            .iter_mut()
+            .flat_map(|(id, (tabs, _))| tabs.iter_mut().map(move |t| (id.as_str(), t)));
+        for (id, tab) in ed.editor_tabs.iter_mut().map(|t| (active, t)).chain(others) {
+            if blocked.contains(id) {
+                continue;
+            }
             let Some(new) = change.destination(&tab.path) else {
                 continue;
             };
@@ -105,7 +170,7 @@ impl RootView {
                 .update(cx, |input, cx| input.set_highlighter(lang, cx));
         }
         for request in &mut owners.pending {
-            if change.update(&mut request.entry.path) {
+            if !blocked.contains(&request.owner) && change.update(&mut request.entry.path) {
                 changed = true;
                 if request.entry.draft.is_none() {
                     // Keep the insertion ticket, retire the old reader.
@@ -120,7 +185,10 @@ impl RootView {
                 }
             }
         }
-        for sheet in owners.journal.books.values_mut() {
+        for (id, sheet) in &mut owners.journal.books {
+            if blocked.contains(id) {
+                continue;
+            }
             if sheet
                 .tabs
                 .iter()
@@ -139,25 +207,27 @@ impl RootView {
         for path in &mut owners.journal.legacy {
             change.update(path);
         }
-        for path in &mut ed.pending_reload {
-            change.update(path);
-        }
-        for (path, _, _) in &mut ed.pending_goto {
-            change.update(path);
-        }
-        for errors in owners
-            .errors
-            .values_mut()
-            .chain(std::iter::once(&mut ed.editor_errors))
-        {
-            let moved = errors
-                .keys()
-                .filter_map(|old| Some((old.clone(), change.destination(old)?)))
-                .collect::<Vec<_>>();
-            for (old, new) in moved {
-                if let Some(error) = errors.remove(&old) {
-                    errors.insert(new, error);
+        if !blocked.contains(active) {
+            for path in &mut ed.pending_reload {
+                change.update(path);
+            }
+            for (path, _, _) in &mut ed.pending_goto {
+                change.update(path);
+            }
+            ed.editor_errors.retain(|old, _| {
+                let Some(new) = change.destination(old) else {
+                    return true;
+                };
+                if !ed.pending_reload.contains(&new) {
+                    ed.pending_reload.push(new);
                 }
+                false
+            });
+        }
+        // Session activation already reloads every clean stashed tab.
+        for (id, errors) in &mut owners.errors {
+            if !blocked.contains(id) {
+                errors.retain(|old, _| change.destination(old).is_none());
             }
         }
         if changed {

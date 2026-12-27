@@ -1,7 +1,7 @@
-use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
-use crate::{host_link::ShellEvent, root::RootView};
+//! Route each shell event to a single domain handler.
+use crate::events::{CzEvent, EdEvent, ShellEvent, TermEvent, TreeEvent};
 
-impl RootView {
+impl crate::root::RootView {
     pub fn apply(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) -> bool {
         let needs_frame = self.needs_event_frame(&event);
         match &event {

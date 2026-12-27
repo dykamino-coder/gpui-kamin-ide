@@ -99,3 +99,66 @@ fn file_safety_2_move_delivers_both_replies_before_close_and_open(cx: &mut TestA
         })
     });
 }
+
+#[gpui::test]
+fn move_review_collision_is_local_to_one_session(cx: &mut TestAppContext) {
+    let visual = window(cx);
+    let (tx, rx) = smol::channel::unbounded();
+    let root = visual.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let a = tab("before.txt", "a", visual);
+    let b = tab("after.txt", "b", visual);
+    let c = vec![
+        tab("before.txt", "one", visual),
+        tab("after.txt", "two", visual),
+    ];
+    visual.update(|_, cx| {
+        root.update(cx, |r, cx| {
+            r.ed.editor_tabs_session = Some("A".into());
+            r.ed.editor_tabs.push(a);
+            r.ed.editor_tabs_stash.insert("B".into(), (vec![b], 0));
+            r.ed.editor_tabs_stash.insert("Collision".into(), (c, 0));
+            r.checkpoint(cx);
+            r.relink_editors("before.txt", "after.txt", cx);
+            assert_eq!(r.ed.editor_tabs[0].path, "after.txt");
+            assert_eq!(r.ed.editor_tabs_stash["B"].0[0].path, "after.txt");
+            assert_eq!(r.ed.editor_tabs_stash["Collision"].0[0].path, "before.txt");
+            assert_eq!(r.ed.owners.journal.books["A"].tabs[0].path, "after.txt");
+            assert_eq!(
+                r.ed.owners.journal.books["Collision"].tabs[0].path,
+                "before.txt"
+            );
+            assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
+                |event| matches!(event,ShellEvent::Toast(t) if t.message.contains("Collision"))
+            ));
+        })
+    });
+}
+
+#[gpui::test]
+fn move_review_reload_instead_of_carrying_read_error(cx: &mut TestAppContext) {
+    let visual = window(cx);
+    let (tx, _rx) = smol::channel::unbounded();
+    let root = visual.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let dir = crate::test_temp::dir("move-reread");
+    fs::create_dir_all(&dir).unwrap();
+    let old = dir.join("before.txt").display().to_string();
+    let new = dir.join("after.txt").display().to_string();
+    fs::write(&new, "restored").unwrap();
+    let mut t = tab(&old, "", visual);
+    t.dirty = false;
+    visual.update(|window, cx| {
+        root.update(cx, |r, cx| {
+            r.ed.editor_tabs_session = Some("A".into());
+            r.ed.editor_tabs.push(t);
+            r.ed.editor_errors
+                .insert(old.clone(), "file not found".into());
+            r.relink_editors(&old, &new, cx);
+            assert!(r.ed.editor_errors.is_empty());
+            r.frame_editor_reload(window, cx);
+            assert_eq!(
+                r.ed.editor_tabs[0].input.read(cx).value().to_string(),
+                "restored"
+            );
+        })
+    });
+}
