@@ -66707,7 +66707,7 @@ async function updatePlugin(id) {
   if (!market.ok && !market.lastUpdated) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`);
   const published2 = await publishPlugin({ name, marketplace, preserveEnabled: true, unlessSame: true, ...await declaredFiles(name, marketplace) });
   if (published2) await reviewPublication(published2);
-  return place() !== before;
+  return !!published2 || place() !== before;
 }
 async function uninstallPlugin(id, check2) {
   const { name, marketplace } = splitPluginId(id);
