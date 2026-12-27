@@ -146,9 +146,9 @@ export class McpServerManager {
     if (this.disposed) return
     await this.scan.run()
     if (this.disposed) return
-    oauthBridge.migrateLegacyTokens(this.servers.values())
-    // One that spent its reconnect budget on an unchanged config stays given
-    // up: a reload would start the churn again that the budget stops.
+    await oauthBridge.migrateLegacyTokens(this.servers.values())
+    if (this.disposed) return
+    // Keep exhausted reconnect budgets for unchanged configurations.
     await this.connectEnabled(state => (state.reconnectAttempts ?? 0) < MAX_RECONNECT_ATTEMPTS)
   }
 
@@ -319,7 +319,7 @@ export class McpServerManager {
     const forgotten = this.switchedOff.forget(state.config)
     if (url) {
       try {
-        deleteTokens(url)
+        await deleteTokens(url)
       } catch (error) {
         console.error(`[MCP OAuth] The sign-in of the removed connector "${name}" stays on disk:`, error)
       }
@@ -474,8 +474,8 @@ export class McpServerManager {
   }
 
   /** Save freshly acquired tokens (called from the OAuth flow launcher). */
-  saveOAuthTokens(id: string, tokens: StoredTokens): void {
-    oauthBridge.saveOAuthTokensFor(this.servers.get(id), tokens)
+  saveOAuthTokens(id: string, tokens: StoredTokens): Promise<void> {
+    return oauthBridge.saveOAuthTokensFor(this.servers.get(id), tokens)
   }
 
   /** Merge newly registered OAuth credentials (Dynamic Client Registration). */
@@ -484,8 +484,8 @@ export class McpServerManager {
   }
 
   /** Remove stored tokens for a server (logout). */
-  clearOAuthTokens(id: string): void {
-    oauthBridge.clearOAuthTokensFor(this.servers.get(id))
+  clearOAuthTokens(id: string): Promise<void> {
+    return oauthBridge.clearOAuthTokensFor(this.servers.get(id))
   }
 
   /** Check whether a server currently has valid-looking stored tokens. */

@@ -3,7 +3,7 @@ import path from 'path'
 import { randomUUID } from 'node:crypto'
 import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
-import { readOwn, writeOwn } from '../own-files'
+import { changeOwn, readOwn } from '../own-files'
 import { PluginCatalog } from './catalog'
 import { cacheParent, ownedCache } from './cache-paths'
 import { pluginSwitches, type InstalledRow } from './installed'
@@ -16,8 +16,7 @@ function revision(installed: string): string {
 }
 
 /** Bridge's settings with the switches of plugins in them. */
-function settings() {
-  const data = readOwn('settings')
+function settings(data = readOwn('settings')) {
   data.enabledPlugins ??= {}
   if (typeof data.enabledPlugins !== 'object' || Array.isArray(data.enabledPlugins)) throw new Error('Invalid enabledPlugins')
   return data
@@ -86,58 +85,60 @@ export class PluginRegistry {
   }
 
   /** The installed copy is what `sourceRevision` holds: only the record of it changes. */
-  noteRevision(key: string, sourceRevision: string): void {
+  async noteRevision(key: string, sourceRevision: string): Promise<void> {
     this.assertCurrent()
     const [row, ...rest] = this.plugins[key] ?? []
     if (!row) return
     this.plugins[key] = [{ ...row, sourceRevision }, ...rest]
-    writeOwn('installedPlugins', { ...this.initial, version: 2, plugins: this.plugins })
+    await this.writeRegistry()
+  }
+
+  private writeRegistry(follow?: () => Promise<void>) {
+    return changeOwn('installedPlugins', data => {
+      this.assertCurrent()
+      data.version = 2
+      data.plugins = this.plugins
+    }, follow)
   }
 
   private assertCurrent(): void {
     if (revision(this.installed) !== this.revision) throw new Error('Installed plugins changed. Retry the operation.')
   }
 
-  commit({ dependencies = [], key, enabled, activate = true }: {
+  async commit({ dependencies = [], key, enabled, activate = true }: {
     key: string
     dependencies?: readonly string[]
     enabled?: boolean | null // null removes the plugin and its setting
     activate?: boolean
-  }): void {
-    this.assertCurrent()
-    // Re-read after asynchronous discovery so unrelated settings changes survive.
-    const data = settings()
-    const own = data.enabledPlugins
-    const flags = pluginSwitches()
-    if (enabled === undefined && flags.get(key) !== this.enabled[key]) {
-      throw new Error('Plugin state changed. Retry the update.')
-    }
-    let dirty = false
-    const turn = (id: string, on: boolean | undefined) => {
-      if (on === undefined || own[id] === on) return
-      own[id] = on
-      dirty = true
-    }
-    for (const id of dependencies) {
-      if (!activate && (this.known.has(id) || flags.has(id))) continue
-      turn(id, activate)
-    }
-    if (enabled !== null) turn(key, enabled ?? flags.get(key))
-    else if (Object.hasOwn(own, key)) { delete own[key]; dirty = true }
+  }): Promise<void> {
     const publish = enabled === null || this.staged.size > 0
-    if (publish) writeOwn('installedPlugins', { ...this.initial, version: 2, plugins: this.plugins })
-    try {
-      if (dirty) writeOwn('settings', data)
-    } catch (error) {
-      if (publish) {
-        try {
-          if (this.revision) writeOwn('installedPlugins', this.initial)
-          else fs.unlinkSync(this.installed)
-        } catch (rollback) {
-          this.pending.length = 0 // published registry may still point to these files
-          throw new AggregateError([error, rollback], 'Failed to restore installed plugins')
-        }
+    const switches = () => changeOwn('settings', data => {
+      if (!publish) this.assertCurrent()
+      settings(data)
+      const own = data.enabledPlugins
+      const flags = new Map(Object.entries(own).filter((one): one is [string, boolean] => typeof one[1] === 'boolean'))
+      if (enabled === undefined && flags.get(key) !== this.enabled[key]) {
+        throw new Error('Plugin state changed. Retry the update.')
       }
+      let dirty = false
+      const turn = (id: string, on: boolean | undefined) => {
+        if (on === undefined || own[id] === on) return
+        own[id] = on
+        dirty = true
+      }
+      for (const id of dependencies) {
+        if (!activate && (this.known.has(id) || flags.has(id))) continue
+        turn(id, activate)
+      }
+      if (enabled !== null) turn(key, enabled ?? flags.get(key))
+      else if (Object.hasOwn(own, key)) { delete own[key]; dirty = true }
+      return dirty
+    })
+    try {
+      if (publish) await this.writeRegistry(switches)
+      else await switches()
+    } catch (error) {
+      if (error instanceof AggregateError) this.pending.length = 0 // The registry may still point to staged files.
       throw error
     }
     this.pending.length = 0
@@ -149,7 +150,7 @@ export class PluginRegistry {
     if (!entry) return
     const target = entry.installPath
     delete this.plugins[key]
-    this.commit({ key, enabled: null })
+    await this.commit({ key, enabled: null })
     // An imported registry can point to a developer checkout outside our cache.
     if (!ownedCache(name, marketplace, target)) return
     if (Object.values(this.plugins).some(rows => rows.some(row => row.installPath === target))) return

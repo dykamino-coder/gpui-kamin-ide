@@ -3,10 +3,42 @@ import { expect, it, vi } from 'vitest'
 import { userSettingsText } from '../hooks/user-hooks'
 import { testHome } from './home.test-support'
 import { giveUp, offerFrom, putOff } from './offer'
+import { changeLedger, readLedger } from './ledger'
+import { changeOwn } from '../own-files'
 import { foundSources, listSource, takeFromSource } from './transfer'
 
 const { at, put, keys } = testHome()
 const guard = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node guard.mjs' }] }] } }
+
+it('waits for a ledger commit and applies a concurrent edit to its result', async () => {
+  const rename = fs.promises.rename
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  let writing = false
+  vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+    if (to === at('.kbridge/sources.json')) { writing = true; await held }
+    await rename(from, to)
+  })
+  let acknowledged = false
+  const first = putOff('claude').then(() => { acknowledged = true })
+  try {
+    await vi.waitFor(() => expect(writing).toBe(true))
+    await changeOwn('connectors', data => { data.mcpServers = {} })
+    expect(acknowledged).toBe(false)
+    expect(readLedger('claude').offered).toBe(false)
+  } finally { release() }
+  await Promise.all([first, changeLedger('claude', ledger => { ledger.fresh = true })])
+  expect(readLedger('claude')).toMatchObject({ offered: true, fresh: true })
+})
+
+it('rejects failed imports without publishing changes or replacing unreadable hook settings', async () => {
+  put('.kbridge/settings.json', '{')
+  await expect(changeOwn('settings', data => { data.hooks = {} })).rejects.toThrow('mend or delete')
+  expect(fs.readFileSync(at('.kbridge/settings.json'), 'utf8')).toBe('{')
+  vi.spyOn(fs.promises, 'rename').mockRejectedValueOnce(new Error('disk full'))
+  await expect(putOff('claude')).rejects.toThrow('disk full')
+  expect(readLedger('claude').offered).toBe(false)
+})
 
 it('asks until the person has answered, and reads the folder of Claude Code no more after that', async () => {
   put('.claude/skills/review/SKILL.md', 'Read it.')
@@ -67,7 +99,7 @@ it('stops the tools for a chosen hook that did not come, until it is given up', 
   // It is gone from the source: it still has a row, to be given up there.
   put('.claude/settings.json', {})
   expect((await listSource('claude')).items).toEqual([{ key: hook, kind: 'hook', name: 'PreToolUse · Bash', state: 'gone', error: expect.any(String) }])
-  giveUp('claude', [hook!])
+  await giveUp('claude', [hook!])
   expect(userSettingsText()).toBeUndefined()
   expect((await listSource('claude')).items).toEqual([])
 })

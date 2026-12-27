@@ -193,7 +193,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const tmpl = templates.find(t => t.id === templateId)
       if (!tmpl) return { ok: false, error: `Template "${templateId}" not found` }
 
-      changeUserHooks<MinimalHookCmd>(hooks => { (hooks[tmpl.event] ??= []).push({ matcher: tmpl.matcher, hooks: [tmpl.handler] }) })
+      await changeUserHooks<MinimalHookCmd>(hooks => { (hooks[tmpl.event] ??= []).push({ matcher: tmpl.matcher, hooks: [tmpl.handler] }) })
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -204,7 +204,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Create a new hook in user settings (HookEditor "Save"). ──
   ipcMain.handle('hooks:save', async (_e, draft: HookDraft<MinimalHookCmd>) => {
     try {
-      changeUserHooks<MinimalHookCmd>(hooks => editHook(hooks, draft))
+      await changeUserHooks<MinimalHookCmd>(hooks => editHook(hooks, draft))
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -292,7 +292,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Delete a hook by index (in user settings only). ──
   ipcMain.handle('hooks:delete', async (_e, event: string, matcherIdx: number, handlerIdx: number) => {
     try {
-      changeUserHooks(hooks => {
+      await changeUserHooks(hooks => {
         const matchers = hooks[event]
         if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
           throw new Error('Hook not found. Refresh the list before deleting.')
