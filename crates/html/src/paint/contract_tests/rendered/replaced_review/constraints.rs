@@ -100,3 +100,68 @@ fn zoom_preserves_the_available_size_for_a_ratio_only_svg() {
         size(px(300.), px(150.))
     );
 }
+
+#[test]
+fn grid_intrinsic_height_cap_uses_the_limited_auto_width() {
+    for keyword in ["max-content", "fit-content", "min-content"] {
+        let css = format!("width:auto;max-width:100px;height:200px;max-height:{keyword}");
+        let rect = bounds(
+            "display:grid;grid-template-columns:300px;grid-template-rows:240px",
+            NATURAL,
+            &css,
+            "",
+        );
+        assert_eq!(rect.size, size(px(100.), px(50.)), "{keyword}");
+    }
+}
+
+#[test]
+fn grid_intrinsic_height_floor_sees_the_auto_width_minimum() {
+    let css = "width:auto;min-width:260px;height:20px;min-height:min-content";
+    assert_eq!(
+        bounds(TRACK, NATURAL, css, "").size,
+        size(px(260.), px(130.))
+    );
+}
+
+fn absolute_rect(host: i32, line: &str, css: &str) -> Bounds<Pixels> {
+    let html = format!(
+        "<!doctype html><style>body{{margin:0}}div{{position:relative;width:{host}px}}span{{position:relative}}svg{{position:absolute;width:12px;height:12px;background:green;{css}}}</style><div>{line}</div>"
+    );
+    quads(&html, 600., 300.)
+        .into_iter()
+        .find(|(_, c)| c.to_rgb() == gpui::rgb(0x008000))
+        .unwrap_or_else(|| panic!("missing SVG in {html}"))
+        .0
+}
+
+#[test]
+fn inline_absolute_percentage_edges_use_the_containing_block() {
+    let line = "x<svg></svg>y";
+    for css in [
+        "margin-left:10%",
+        "margin-left:calc(10% + 5px)",
+        "margin-left:min(10%,60px)",
+    ] {
+        let x = |w| absolute_rect(w, line, css).origin.x;
+        assert_eq!(x(400) - x(200), px(20.), "{css}");
+    }
+    let width = |w| absolute_rect(w, line, "padding-left:10%").size.width;
+    assert_eq!(width(400) - width(200), px(20.));
+}
+
+#[test]
+fn inline_containing_block_survives_negative_stacking() {
+    let origin = |z| {
+        absolute_rect(
+            400,
+            "xxxx<span>ab<svg></svg></span>",
+            &format!("left:0;top:0;z-index:{z}"),
+        )
+        .origin
+    };
+    let expected = origin(0);
+    assert!(expected.x > px(0.), "{expected:?}");
+    assert_eq!(origin(-1), expected);
+    assert_eq!(origin(1), expected);
+}

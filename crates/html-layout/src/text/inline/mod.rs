@@ -106,6 +106,8 @@ pub enum Piece {
 /// Как кусок вне потока садится на своё место в тексте (`lines.rs`).
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct OverlayAt {
+    /// Pending block margin at this inline static position.
+    pub lifted_margin: f32,
     /// Гипотетическая коробка БЛОЧНАЯ: место — начало следующей строки.
     pub next_line: bool,
     /// Относительный сдвиг строчных предков по ДО-ПОВОРОТНОЙ оси y в

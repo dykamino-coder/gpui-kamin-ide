@@ -4,7 +4,7 @@ use super::{Strut, margin_or_bail};
 use crate::dom::whitespace::blank_text;
 use crate::dom::{Element, Node};
 use crate::layout::block::sizing::BoxDimensions;
-use crate::layout::box_kind::{holds_line_box, in_flow, inline_marked_block, own_context};
+use crate::layout::box_kind::{empty_line, in_flow, inline_marked_block, own_context};
 use crate::layout::float::initial_letter::px_margin_w;
 use crate::style::computed::Display;
 use crate::style::values::value::Len;
@@ -103,7 +103,7 @@ fn own_strut(
     }
     // Главная проверка содержимого: без неё `<div>` из четырёх `<img>`
     // считался пустым (эталоны `bidi-box-model-*`).
-    if holds_line_box(&e.children) {
+    if !empty_line(&e.children, Some(vcx)) {
         return None;
     }
     let s = adjoin(

@@ -3,94 +3,102 @@
 use super::{atomic_inline, inline_marked_block, replaced_inline};
 use crate::dom::whitespace::blank_text;
 use crate::dom::{Element, Node};
-use crate::layout::block::struts::inline_axis_edges;
-use crate::style::computed::Display;
+use crate::layout::block::margins::MarginCx;
+use crate::style::computed::{Computed, Display, LenCx};
+use crate::style::values::value::Len;
 
-/// Содержит ли коробка строчную коробку (§8.3.1, «does not contain a line
-/// box»; нулевые строчные коробки §9.4.2 не в счёт).
-///
-/// Правила те же, что у `first_in_flow`: пробельный текст прозрачен,
-/// непробельный рождает строку; ПУСТОЙ строчный элемент прозрачен, а
-/// замещаемый атом (`img` и родня) — нет; вне потока строки не рождает никто;
-/// `display: contents` своей коробки не даёт — смотреть надо в его детей.
-pub(crate) fn holds_line_box(children: &[Node]) -> bool {
-    let mut pending = vec![children];
-    while let Some(children) = pending.pop() {
-        for n in children {
-            match n {
+/// CSS Inline 3, invisible line boxes. An inline subtree can carry positioned
+/// descendants without contributing any line of its own. Walk each descendant
+/// with its text owner and the containing block of the line.
+pub(crate) fn empty_line(children: &[Node], cx: Option<MarginCx<'_>>) -> bool {
+    let mut pending = vec![(children, None::<&Element>)];
+    while let Some((children, owner)) = pending.pop() {
+        for node in children {
+            match node {
                 Node::Text(t) => {
-                    if !blank_text(t) {
-                        return true;
+                    if !blank_text(t)
+                        || !t.is_empty()
+                            && owner.is_some_and(|e| {
+                                let style = e.style.used();
+                                crate::dom::whitespace::keep_spaces(&style)
+                                    || style.inh.text_flow.preserve_newlines == Some(true)
+                                        && t.contains(['\r', '\n'])
+                            })
+                    {
+                        return false;
                     }
                 }
-                Node::Element(ch) => {
-                    if ch.style.used().reset_box_layout.display == Some(Display::None) {
+                Node::Element(child) => {
+                    let style = child.style.used();
+                    match style.reset_box_layout.display {
+                        Some(Display::None) => continue,
+                        Some(Display::Contents) => {
+                            pending.push((&child.children, Some(child)));
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    if crate::style::flow::out_of_flow(&style) {
                         continue;
                     }
-                    if ch.style.used().reset_box_layout.display == Some(Display::Contents) {
-                        pending.push(&ch.children);
-                        continue;
+                    if atomic_inline(&style) {
+                        return false;
                     }
-                    // Плавающий и абсолютный строчной коробки не рождают.
-                    if ch
-                        .style
-                        .used()
-                        .reset_box_layout
-                        .float
-                        .is_some_and(|f| f != 0)
-                        || matches!(
-                            ch.style.used().reset_positioned.position,
-                            Some(crate::style::computed::Position::Absolute)
-                                | Some(crate::style::computed::Position::Fixed)
-                        )
+                    // Block children participate in the separate strut walk.
+                    if inline_marked_block(child)
+                        || !(child.inline || style.reset_context.inline_display == Some(true))
                     {
                         continue;
                     }
-                    // Атомарный строчный в потоке — своя строчная коробка. Проверять
-                    // ДО `in_flow`: он их не различает и валит в одну корзину с
-                    // плавающим.
-                    if atomic_inline(&ch.style.used()) {
-                        return true;
+                    if replaced_inline(&child.tag) || !empty_edges(&style, cx) {
+                        return false;
                     }
-                    // `display: inline` делает строчным ЛЮБОЙ тег: своей коробки у
-                    // него нет, а строчную рождает его содержимое. Без этой ветки
-                    // `<div style="display:inline">` считался блочным ребёнком и
-                    // строки «не рождал», хотя текст внутри него её рождает.
-                    if ch.inline || ch.style.used().reset_context.inline_display == Some(true) {
-                        // Блочный псевдоэлемент — блочный ребёнок: строки родителю
-                        // не рождает, его содержимое разбирает `through_strut`.
-                        if inline_marked_block(ch) {
-                            continue;
-                        }
-                        // Пустой строчный с ненулевым полем/отступом/рамкой по
-                        // строчной оси — не фантом (css-inline-3
-                        // §invisible-line-boxes): строка есть, схлопывание насквозь
-                        // закрыто (`phantom-line-boxes-001…006`).
-                        if replaced_inline(&ch.tag) || inline_axis_edges(&ch.style.used()) {
-                            return true;
-                        }
-                        pending.push(&ch.children);
-                        continue;
-                    }
-                    // Блочный ребёнок строки не рождает: его содержимое разбирает
-                    // рекурсия `through_strut`.
+                    pending.push((&child.children, Some(child)));
                 }
             }
         }
     }
-    false
+    true
 }
 
-/// Пустой строчный элемент без краёв по строчной оси — фантом
-/// (css-inline-3 §invisible-line-boxes): строки не рождает, примыкания не
-/// рвёт. Тот же признак, что у `leading_chain`.
-pub(crate) fn phantom_inline(n: &Node) -> bool {
-    matches!(n, Node::Element(s) if s.inline
-        && !inline_marked_block(s)
-        && s.children.is_empty()
-        && !replaced_inline(&s.tag)
-        && !inline_axis_edges(&s.style.used())
-        && !atomic_inline(&s.style.used()))
+fn empty_edges(style: &Computed, cx: Option<MarginCx<'_>>) -> bool {
+    let b = &style.reset_box_layout;
+    let borders = style.borders();
+    let sides = |edges: &crate::style::computed::Sides| {
+        if style.wm().vertical() {
+            [edges.top, edges.bottom]
+        } else {
+            [edges.left, edges.right]
+        }
+    };
+    // Only a known zero is transparent. In particular, deferred math must
+    // retain the line until the containing width can resolve it.
+    [&b.margin, &b.padding, &borders]
+        .into_iter()
+        .flat_map(sides)
+        .flatten()
+        .all(|l| {
+            if matches!(l, Len::Auto | Len::Px(0.) | Len::Pct(0.) | Len::Em(0.)) {
+                return true;
+            }
+            cx.is_some_and(|cx| {
+                LenCx {
+                    basis: cx.collapse.width,
+                    ..LenCx::box_viewport(Some(cx.values.viewport), style)
+                }
+                .px(l, cx.values)
+                    == Some(0.)
+            })
+        })
+}
+
+pub(crate) fn holds_line_box(children: &[Node]) -> bool {
+    !empty_line(children, None)
+}
+
+pub(crate) fn phantom_inline(node: &Node, cx: Option<MarginCx<'_>>) -> bool {
+    matches!(node, Node::Element(e) if inline_level_box(e) && !inline_marked_block(e))
+        && empty_line(std::slice::from_ref(node), cx)
 }
 
 /// Строчный ли элемент по своему `display`.

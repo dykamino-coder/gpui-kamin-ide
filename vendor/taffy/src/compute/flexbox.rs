@@ -1260,15 +1260,16 @@ fn generate_anonymous_flex_items(
             let preferred_for_transfer = child_style
                 .size()
                 .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis));
+            let margin = child_style.margin().resolve_or_zero(constants.node_inner_size.width, |val, basis| {
+                tree.calc(val, basis)
+            });
+            let [min, max] = child_style.stretch_limits();
+            let limit = |size, stretch| intrinsic_limits::resolve_limit(
+                size, stretch, percent_resolution_size, margin.sum_axes(), box_sizing_adjustment,
+                |val, basis| tree.calc(val, basis),
+            );
             let (min_transferred, max_transferred) = transfer_min_max(
-                preferred_for_transfer,
-                child_style
-                    .min_size()
-                    .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis)),
-                child_style
-                    .max_size()
-                    .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis)),
-                aspect_ratio,
+                preferred_for_transfer, limit(child_style.min_size(), min), limit(child_style.max_size(), max), aspect_ratio,
             );
             FlexItem {
                 node: child,
@@ -1294,11 +1295,7 @@ fn generate_anonymous_flex_items(
                 } else {
                     Size::ZERO
                 },
-                margin: child_style
-                    .margin()
-                    .resolve_or_zero(constants.node_inner_size.width, |val, basis| {
-                        tree.calc(val, basis)
-                    }),
+                margin,
                 margin_is_auto: child_style.margin().map(LengthPercentageAuto::is_auto),
                 // Blink `block_layout_algorithm.cc` `CreateConstraintSpaceForChild`: the item's
                 // own kind and flow decide (`fit_content_inline`: crates/html

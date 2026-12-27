@@ -83,11 +83,11 @@ pub(super) fn build_band_kid(
         }
         return opts.cx.contracts.build.element(&copy, inherited, opts);
     }
-    // Percentages use the containing block. Stretch uses the available
-    // band for all three inline sizes of a non-floating child.
+    // Percentages use the containing block. Stretch fills the space
+    // left to the probe after the host has applied the margins.
     if cb > 0.0 && !vertical {
         let used = copy.style.used_mut();
-        used.resolve_inline_percentages(cb, !float, vcx);
+        used.resolve_inline_percentages(cb, vcx);
     }
     // Доля ВЫСОТЫ — от высоты содержащего блока, когда она задана
     // точками (§10.5). Ребёнок хоста раскладывается своим корнем

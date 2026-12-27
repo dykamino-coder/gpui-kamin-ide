@@ -161,7 +161,7 @@ where
                     style.overflow.y
                 };
                 if style.aspect_ratio.is_some() && style.size.get_abs(axis).is_auto()
-                    && !style.item_is_replaced && !overflow.is_scroll_container()
+                    && !style.replaced_sizing.is_replaced() && !overflow.is_scroll_container()
                 {
                     self.calc_probe(node, inputs, axis, AvailableSpace::MinContent, true)
                 } else { 0.0 }

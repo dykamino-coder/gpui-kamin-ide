@@ -40,8 +40,7 @@ pub(super) fn absolute_atom(
         && (edge_set(e.style.used().reset_positioned.inset.left)
             || edge_set(e.style.used().reset_positioned.inset.right))
         && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom))
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0;
+            || edge_set(e.style.used().reset_positioned.inset.bottom));
     if inline_cb && let Some(o) = offer {
         o.note_taken();
     }
@@ -69,10 +68,12 @@ pub(super) fn absolute_atom(
     // Тот же список, что и у обычного пути: у замещаемых детей-блоков
     // нет, и блочная ветка давала пустую коробку — картинка с краями
     // не рисовалась вовсе.
+    // A form control is a replaced box with its own natural size too.
     if matches!(
         e.tag.as_str(),
         "svg" | "img" | "canvas" | "video" | "embed" | "object" | "iframe"
-    ) {
+    ) || crate::layout::box_kind::native_control(&e.tag)
+    {
         return replaced_abs_atom(inherited, e, opts, &merged, inline_cb, stretched);
     }
     // Якорный заместитель прозрачен для раскладки (отдаёт `layout_id`

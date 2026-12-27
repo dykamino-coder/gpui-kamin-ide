@@ -70,7 +70,10 @@ impl NormalStatic {
             } else {
                 geometry::Position::Inline
             };
-            let (rect, line) = geometry::rect(paragraph, &segs, &pads, *at, extent.width, kind);
+            let (mut rect, mut line) =
+                geometry::rect(paragraph, &segs, &pads, *at, extent.width, kind);
+            rect.origin.y += gpui::px(how.lifted_margin);
+            line.origin.y += gpui::px(how.lifted_margin);
             measured.push(gpui::MeasuredStaticPosition { key, rect, line });
         }
         measured

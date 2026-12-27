@@ -109,7 +109,7 @@ pub(super) fn svg_atom(inherited: &BoxStyle, opts: &RenderOpts, e: &Element) -> 
     if inherited.reset_shapes.flow_shapes.is_some()
         && let Some(cb) = opts.cx.constraints.cb_width()
     {
-        merged.resolve_inline_percentages(cb, false, vcx);
+        merged.resolve_inline_percentages(cb, vcx);
     }
     Some(svg_replaced(e, &merged, opts))
 }

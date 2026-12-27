@@ -99,6 +99,14 @@ pub fn at_static_position(c: &Computed) -> bool {
         b.min_height,
         b.max_width,
         b.max_height,
+        b.margin.left,
+        b.margin.right,
+        b.margin.top,
+        b.margin.bottom,
+        b.padding.left,
+        b.padding.right,
+        b.padding.top,
+        b.padding.bottom,
     ]
     .into_iter()
     .flatten()

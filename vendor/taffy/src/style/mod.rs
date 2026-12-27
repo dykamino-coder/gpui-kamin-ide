@@ -18,7 +18,9 @@ pub use self::alignment::{
     AlignContent, AlignContentKeyword, AlignItems, AlignItemsKeyword, AlignSelf, AlignmentSafety, JustifyContent,
     JustifyItems, JustifySelf,
 };
-pub use self::available_space::AvailableSpace;
+pub use self::available_space::{AvailableSpace, SizeLimit};
+mod replaced_sizing;
+pub use replaced_sizing::ReplacedSizing;
 pub use self::compact_length::CompactLength;
 pub use self::kamin_scrollbars::{RootGutter, ScrollbarLayout};
 pub use self::dimension::{
@@ -133,6 +135,10 @@ pub trait CoreStyle {
     #[inline(always)]
     fn is_replaced(&self) -> bool {
         false
+    }
+    /// KaminIDE patch: stretch uses the margin box in both limit slots.
+    fn stretch_limits(&self) -> [crate::geometry::Size<bool>; 2] {
+        [crate::geometry::Size { width: false, height: false }; 2]
     }
     /// KaminIDE patch: `max-width`/`max-height: min-content | max-content`
     /// (css-sizing-3 §3.2), measured before clamping preferred dimensions.
@@ -979,20 +985,12 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// orthogonal flow (Blink `is_in_parallel_flow`): only an explicit `stretch` size stretches
     /// it (`Style::block_container`).
     pub item_fit_content_inline: bool,
-    /// Is it a replaced element like an image or video? Implies `is_compressible_replaced`.
-    /// <https://html.spec.whatwg.org/multipage/rendering.html#replaced-elements>
-    pub item_is_replaced: bool,
-    /// KaminIDE patch: axes with a natural dimension before fallback.
-    pub replaced_natural_axes: Size<bool>,
-    /// KaminIDE patch: a natural ratio transfers between content sizes even
-    /// when preferred lengths and limits use the border box (CSS Sizing 4).
-    pub replaced_ratio_uses_content_box: bool,
-    /// KaminIDE patch: `max-width`/`max-height` given as `min-content` /
-    /// `max-content` (css-sizing-3 §3.2). `max_size` cannot hold these
-    /// keywords; a flex container measures them for its items.
-    pub item_max_size_keywords: Size<Option<AvailableSpace>>,
-    /// Explicit intrinsic min-width/min-height for flex items.
-    pub item_min_size_keywords: Size<Option<AvailableSpace>>,
+    /// KaminIDE patch: replaced item flag, natural axes and ratio reference box.
+    pub replaced_sizing: ReplacedSizing,
+    /// KaminIDE patch: preserve the keyword until the flex parent has margins and a basis.
+    pub item_max_size_keywords: Size<Option<SizeLimit>>,
+    /// Intrinsic or stretch minimum sizes of flex items.
+    pub item_min_size_keywords: Size<Option<SizeLimit>>,
     /// Is it a compressible replaced element that is not a replaced element (a form control with
     /// an intrinsic size)? <https://drafts.csswg.org/css-sizing-3/#compressible>
     pub item_is_compressible_replaced: bool,
@@ -1261,17 +1259,9 @@ impl<S: CheapCloneStr> Style<S> {
         display: Display::DEFAULT,
         item_is_table: false,
         item_fit_content_inline: false,
-        item_is_replaced: false,
-        replaced_natural_axes: Size { width: false, height: false },
-        replaced_ratio_uses_content_box: false,
-        item_max_size_keywords: Size {
-            width: None,
-            height: None,
-        },
-        item_min_size_keywords: Size {
-            width: None,
-            height: None,
-        },
+        replaced_sizing: ReplacedSizing::NONE,
+        item_max_size_keywords: Size { width: None, height: None },
+        item_min_size_keywords: Size { width: None, height: None },
         item_is_compressible_replaced: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
@@ -1420,24 +1410,28 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     }
     #[inline(always)]
     fn is_compressible_replaced(&self) -> bool {
-        self.item_is_replaced || self.item_is_compressible_replaced
+        self.replaced_sizing.is_replaced() || self.item_is_compressible_replaced
     }
     #[inline(always)]
     fn is_replaced(&self) -> bool {
-        self.item_is_replaced
+        self.replaced_sizing.is_replaced()
     }
     #[inline(always)]
     fn max_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        self.item_max_size_keywords
+        self.item_max_size_keywords.map(|k| k.and_then(SizeLimit::measurement))
     }
     /// Explicit intrinsic minima, independently measured by flex layout.
     #[inline(always)]
     fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
-        self.item_min_size_keywords
+        self.item_min_size_keywords.map(|k| k.and_then(SizeLimit::measurement))
+    }
+    fn stretch_limits(&self) -> [Size<bool>; 2] {
+        [self.item_min_size_keywords, self.item_max_size_keywords]
+            .map(|limits| limits.map(|k| k == Some(SizeLimit::Stretch)))
     }
     /// KaminIDE patch: axes with a natural dimension before fallback.
     fn replaced_natural_axes(&self) -> Size<bool> {
-        self.replaced_natural_axes
+        self.replaced_sizing.axes()
     }
     #[inline(always)]
     fn box_sizing(&self) -> BoxSizing {
@@ -1488,7 +1482,7 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     }
     #[inline(always)]
     fn aspect_ratio(&self) -> Option<f32> {
-        if self.item_is_replaced { None } else { self.aspect_ratio }
+        if self.replaced_sizing.is_replaced() { None } else { self.aspect_ratio }
     }
     /// KaminIDE patch: only the replaced leaf transfers dimensions. Its
     /// parent supplies the final constraints without pre-solving the pair.
@@ -1497,7 +1491,7 @@ impl<S: CheapCloneStr> CoreStyle for Style<S> {
     }
     /// KaminIDE patch: content-box ratio independent of box-sizing.
     fn replaced_ratio_uses_content_box(&self) -> bool {
-        self.replaced_ratio_uses_content_box
+        self.replaced_sizing.content_box()
     }
     #[inline(always)]
     fn margin(&self) -> Rect<LengthPercentageAuto> {
@@ -1619,6 +1613,9 @@ impl<T: CoreStyle> CoreStyle for &'_ T {
     #[inline(always)]
     fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
         (*self).min_size_keywords()
+    }
+    fn stretch_limits(&self) -> [Size<bool>; 2] {
+        (*self).stretch_limits()
     }
     /// KaminIDE patch: axes with a natural dimension before fallback.
     fn replaced_natural_axes(&self) -> Size<bool> {
@@ -2359,17 +2356,9 @@ mod tests {
             display: Default::default(),
             item_is_table: false,
             item_fit_content_inline: false,
-            item_is_replaced: false,
-            replaced_natural_axes: Size { width: false, height: false },
-            replaced_ratio_uses_content_box: false,
-            item_max_size_keywords: Size {
-                width: None,
-                height: None,
-            },
-            item_min_size_keywords: Size {
-                width: None,
-                height: None,
-            },
+            replaced_sizing: super::ReplacedSizing::NONE,
+            item_max_size_keywords: Size { width: None, height: None },
+            item_min_size_keywords: Size { width: None, height: None },
             item_is_compressible_replaced: false,
             box_sizing: Default::default(),
             #[cfg(feature = "float_layout")]

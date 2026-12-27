@@ -38,6 +38,9 @@ pub fn spot_probe(
     // not in-flow content and never gives its container a baseline (CSS 2.1
     // §10.8.1; an inline-block holding only an abspos aligns by its bottom
     // margin edge — `align-self-static-position-001-ref`).
+    if spot.get().lifted_margin != 0. {
+        probe = probe.relative().top(gpui::px(spot.get().lifted_margin));
+    }
     probe.style().no_inline_block_baseline = Some(true);
     spot_geometry::probe(
         spot,

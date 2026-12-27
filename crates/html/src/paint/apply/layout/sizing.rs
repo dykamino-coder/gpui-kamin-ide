@@ -75,21 +75,30 @@ pub(super) fn layout_sizing(
         Some(Position::Absolute) | Some(Position::Fixed)
     ) {
         d.style().sizing_keywords = Some(intrinsic_size::keywords_with_dimensions(c, sizes));
+    } else if c.reset_box_layout.stretch_size[..2].contains(&true) {
+        // Stretch fills the margin box, even on a normal block whose
+        // intrinsic keywords would otherwise be handled by a wrapper.
+        let keywords = intrinsic_size::keywords_with_dimensions(c, sizes);
+        d.style().sizing_keywords =
+            Some(keywords.map(|k| k.filter(|v| matches!(v, gpui::CssSizingKeyword::Stretch))));
     }
     // Explicit flex constraints must preserve the preferred size / flex basis.
     // Native layout measures their intrinsic border-box sizes independently.
-    if c.reset_flex.flex_item || sizes.measured_replaced {
-        let kw = |l: Option<Len>| match l {
-            Some(Len::MinContent) => Some(gpui::CssSizingKeyword::MinContent),
-            Some(Len::MaxContent) => Some(gpui::CssSizingKeyword::MaxContent),
+    let stretch = c.reset_box_layout.stretch_size;
+    let intrinsic = c.reset_flex.flex_item || sizes.measured_replaced;
+    if intrinsic || stretch[2..].contains(&true) {
+        let kw = |l: Option<Len>, slot: usize| match l {
+            Some(Len::Pct(_)) if stretch[slot] => Some(gpui::CssSizingKeyword::Stretch),
+            Some(Len::MinContent) if intrinsic => Some(gpui::CssSizingKeyword::MinContent),
+            Some(Len::MaxContent) if intrinsic => Some(gpui::CssSizingKeyword::MaxContent),
             // A replaced leaf has equal min/max-content contributions.
             Some(Len::FitContent) if sizes.measured_replaced => {
                 Some(gpui::CssSizingKeyword::MaxContent)
             }
             _ => None,
         };
-        d.style().min_sizing_keywords = Some([kw(sizes.minimum[0]), kw(sizes.minimum[1])]);
-        d.style().max_sizing_keywords = Some([kw(sizes.maximum[0]), kw(sizes.maximum[1])]);
+        d.style().min_sizing_keywords = Some([kw(sizes.minimum[0], 2), kw(sizes.minimum[1], 4)]);
+        d.style().max_sizing_keywords = Some([kw(sizes.maximum[0], 3), kw(sizes.maximum[1], 5)]);
     }
     for (val, f) in [
         (

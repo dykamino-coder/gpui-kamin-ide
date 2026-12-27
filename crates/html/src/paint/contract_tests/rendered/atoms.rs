@@ -95,3 +95,27 @@ fn margins_of_an_atom_aligned_in_its_line_move_it_once() {
         }
     }
 }
+
+#[test]
+fn frame_basis_inner_space_survives_a_calculated_limit() {
+    let red = |space: &str, width: usize, limit: &str| {
+        let html = format!(
+            "<style>body{{margin:0}}</style><div style='width:400px'>x{space}\
+            <span style='display:inline-block;width:{width}px;height:10px;max-width:{limit};background:red'></span></div>"
+        );
+        quads(&html, 500., 80.)
+            .into_iter()
+            .find(|(_, c)| c.to_rgb() == gpui::rgb(0xff0000))
+            .expect("painted inline block")
+            .0
+    };
+    // Compare two percentage-dependent limits. A row measures the word
+    // and space separately, while a fixed-size paragraph rounds their sum.
+    let regular = red(" ", 20, "50%").origin.x;
+    assert!(regular > red("", 20, "50%").origin.x);
+    for (width, expected) in [(20, 20.), (250, 150.)] {
+        let b = red(" ", width, "min(50%,150px)");
+        assert_eq!(b.origin.x, regular);
+        assert_eq!(b.size.width, gpui::px(expected));
+    }
+}

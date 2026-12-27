@@ -41,6 +41,7 @@ pub struct FinalLayout {
     /// Used margins of the border box; a percentage is resolved.
     /// KaminIDE patch: resolved against this box's original containing block.
     pub padding: Edges<Pixels>,
+    /// Used margins of the border box after percentage resolution.
     pub margin: Edges<Pixels>,
     /// Accumulated used relative displacement. Transforms/paint placement are separate.
     pub relative_offset: Point<Pixels>,

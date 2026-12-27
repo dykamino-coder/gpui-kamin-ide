@@ -2,6 +2,7 @@
 
 use super::inline_abs_paint_last;
 use crate::dom::Element;
+use crate::layout::atom::control::control_atom;
 use crate::layout::build_contracts::Effect;
 use crate::layout::options::RenderOpts;
 use crate::layout::positioned::predicates::edge_set;
@@ -19,6 +20,14 @@ pub(super) fn replaced_abs_atom(
     inline_cb: bool,
     stretched: bool,
 ) -> Option<AnyElement> {
+    // A form control is its own holder: it takes the position and insets of the
+    // merged style and paints its own border, which a `styled_box` would repeat.
+    let holder = control_atom(e, merged, inherited, opts)
+        .unwrap_or_else(|| replaced_holder(e, opts, merged));
+    place_holder(inherited, e, opts, merged, inline_cb, stretched, holder)
+}
+
+fn replaced_holder(e: &Element, opts: &RenderOpts, merged: &BoxStyle) -> AnyElement {
     let frame = opts.cx.frame();
     let holder = if e.tag == "svg" {
         replaced_content::svg_replaced(e, merged, opts)
@@ -47,7 +56,7 @@ pub(super) fn replaced_abs_atom(
             .into_any_element()
     };
     // Shape the CSS box before moving it into a deferred positioned layer.
-    let holder = if merged.corner_shaped() {
+    if merged.corner_shaped() {
         opts.cx.contracts.build.effects(
             holder,
             Effect::GroupReplaced {
@@ -57,8 +66,7 @@ pub(super) fn replaced_abs_atom(
         )
     } else {
         holder
-    };
-    place_holder(inherited, e, opts, merged, inline_cb, stretched, holder)
+    }
 }
 
 fn place_holder(
@@ -80,9 +88,6 @@ fn place_holder(
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
         || edge_set(e.style.used().reset_positioned.inset.bottom);
-    if inline_cb {
-        return Some(holder);
-    }
     // Stacking affects the paint wrapper only. Choose the containing block
     // for every stack level, keeping a line probe for each automatic axis.
     let below = e
@@ -98,8 +103,18 @@ fn place_holder(
     } else {
         holder
     };
+    if inline_cb {
+        return Some(holder);
+    }
     let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
     spot.set(crate::layout::positioned::containing_block::Spot {
+        // A row atom carries the probe itself. An overlay carries its
+        // offset on OverlayAt, where the paragraph measures it.
+        lifted_margin: if !y_set && !crate::layout::box_kind::native_control(&e.tag) {
+            e.marks.lifted_margin
+        } else {
+            0.
+        },
         fixed_axes: (x_set, y_set),
         line_thickness: line_height_px(inherited, opts),
         rtl: inherited.wm().rtl(),

@@ -83,8 +83,9 @@ pub(super) fn size(
     if limits.intrinsic() {
         // CSS Sizing: resolve the block constraints first. Inline intrinsic
         // limits depend on the resulting block size, not its preferred value.
-        let inline = preferred.width.maybe_clamp(limits.minimum.width, limits.maximum.width);
-        let auto_block = height(inline.unwrap_or(natural.width));
+        let inline = preferred.width.unwrap_or(natural.width)
+            .maybe_clamp(limits.minimum.width, limits.maximum.width);
+        let auto_block = height(inline);
         limits.apply_height(auto_block);
         let block = preferred.height.unwrap_or(auto_block)
             .maybe_clamp(limits.minimum.height, limits.maximum.height);
@@ -137,6 +138,21 @@ mod tests {
         assert_eq!(resolve(preferred, edges).height, 70.);
         assert_eq!(resolve(preferred, Size::ZERO).height, 55.);
         assert_eq!(resolve(Size { height: Some(45.), ..preferred }, edges).height, 45.);
+    }
+
+    #[test]
+    fn auto_inline_limit_precedes_the_intrinsic_block_cap() {
+        let preferred = Size { width: None, height: Some(200.) };
+        let natural = Size { width: 200., height: 100. };
+        let axes = Size { width: true, height: true };
+        let limits = Limits {
+            minimum: Size::NONE,
+            maximum: Size { width: Some(100.), height: None },
+            intrinsic_min: Size { width: false, height: false },
+            intrinsic_max: Size { width: false, height: true },
+        };
+        let result = size(preferred, natural, axes, Some(2.), Size::ZERO, limits);
+        assert_eq!(result, Size { width: 100., height: 50. });
     }
 
     #[test]

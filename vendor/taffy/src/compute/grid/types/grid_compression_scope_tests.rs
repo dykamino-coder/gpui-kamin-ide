@@ -13,7 +13,7 @@ fn item(replaced: bool, compressible: bool) -> GridItem {
             width: percent(0.5),
             height: percent(0.5),
         },
-        item_is_replaced: replaced,
+        replaced_sizing: crate::style::ReplacedSizing::new(replaced, [false; 2], false),
         item_is_compressible_replaced: compressible,
         ..Style::DEFAULT
     };

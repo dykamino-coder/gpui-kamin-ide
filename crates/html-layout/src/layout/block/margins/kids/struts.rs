@@ -39,8 +39,12 @@ pub(crate) fn emit_margin_struts(
         };
         // Строчный элемент С СОДЕРЖИМЫМ порождает строчную коробку, и поля
         // блоков через неё уже не примыкают.
+        if crate::style::flow::out_of_flow(&e.style.used()) {
+            band_clearance::remember_float_margin(e, *strut, *emitted);
+            continue;
+        }
         if inline_level_box(e) {
-            if !e.children.is_empty() {
+            if !crate::layout::box_kind::phantom_inline(node, Some(vcx)) {
                 *strut = None;
             }
             continue;
@@ -50,7 +54,6 @@ pub(crate) fn emit_margin_struts(
         // сосед стоит между блоками сплошь, и разрыв струны разводит их
         // полями врозь. Вернуть можно только с настоящей строчной коробкой.
         if !in_flow(&e.style.used()) {
-            band_clearance::remember_float_margin(e, *strut, *emitted);
             continue;
         }
         let top = margin_px_in(
