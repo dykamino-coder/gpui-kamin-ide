@@ -519,7 +519,7 @@ describe('one effective permission state across engines (review 1440)', () => {
       report(f, engine, idle(engine))
       if (exit === 'approval') f.manager.selectPermissionMode('readOnly')
       report(f, engine, 'plan')
-      // Claude enforces a Console Plan itself; gateways and Codex enforce it in Bridge.
+      if (exit === 'approval' && engine === 'codex') expect(f.frames).toContainEqual({ type: 'session:codex-collaboration', mode: 'plan', sessionId: f.manager.getSessionId() })
       expect(f.manager.getWorkspacePermission()).toBe(engine === 'claude' && exit === 'console' ? 'bypassPermissions' : 'readOnly')
       if (exit === 'approval') f.manager.finishPlanMode()
       report(f, engine, 'default')
