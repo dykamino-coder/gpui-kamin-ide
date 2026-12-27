@@ -2,7 +2,6 @@
 // edits, code actions, workspace symbols, selection ranges. Split from
 // language-feature-dtos.ts purely to keep that file under the 250-LOC ceiling;
 // the DTO types live in the shared single-source module api/language-feature-dtos.ts.
-import { needsConfirmation, pathOf } from "./workspace-resources.js"
 import { URI } from "vscode-uri"
 import type {
   CodeActionDto, CodeLensDto, ColorInformationDto, ColorPresentationDto,
@@ -10,6 +9,7 @@ import type {
 } from "../../api/language-feature-dtos.js"
 import { asString } from "./language-feature-dtos.js"
 import { rangeDto } from "./range-dto.js"
+import { needsConfirmation, pathOf } from "./workspace-resources.js"
 
 const MAX_SELECTION_DEPTH = 100
 
