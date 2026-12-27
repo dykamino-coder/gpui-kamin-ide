@@ -61,10 +61,7 @@ export function sessionToolCatalog(session: CatalogSource) {
   // (INC-2026-0097); a session without a declaration gets the full list.
   const builtinTools = mcpToolsFor(session.host)
   const skillTools = hasWorkspaceSkills(session.engine, session.host) ? [WORKSPACE_SKILLS_TOOL] : []
-  const adapt = engineDriver(engineOrLegacy(session.engine)).toolInputSchema
-  const own = [...builtinTools, ...skillTools, ...serverTools]
-  const tools = adapt ? own.map((tool) => ({ ...tool, inputSchema: adapt(tool.name, tool.inputSchema) })) : own
-  return { builtinTools, externalTools, tools: [...tools, ...externalTools] }
+  return { builtinTools, externalTools, tools: [...builtinTools, ...skillTools, ...serverTools, ...externalTools] }
 }
 
 const builtins = new Map<string, (typeof MCP_TOOLS)[number]>(MCP_TOOLS.map((tool) => [tool.name, tool]))

@@ -112,7 +112,7 @@ describe('Codex Bridge servers', () => {
     const text =
       'Use mcp__user-tools__Read, then mcp__user-tools__project_session_read; never prefix others with `mcp__user-tools__`.'
     expect(CODEX_TOOL_NAMING.fromClaude(text)).toBe(
-      'Use mcp__bridge__Read, then mcp__bridge__project_session_read; never prefix others with `mcp__bridge*__`.',
+      'Use mcp__bridge__Read, then mcp__bridge_more__project_session_read; never prefix others with `mcp__bridge*__`.',
     )
   })
 })

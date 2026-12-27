@@ -11,10 +11,8 @@ import { MCP_TOOLS } from '@kamin/bridge-contracts/mcp-tools'
 import type { PtySession } from '../types/pty'
 
 const BUILTINS = MCP_TOOLS.map((tool) => tool.name).filter((name) => !name.startsWith('preview_'))
-const SERVER_TOOLS = [
-  ...['EnterPlanMode', 'ExitPlanMode', WORKSPACE_SKILLS_TOOL.name],
-  ...['project_sessions_list', 'project_session_read', 'project_session_subagents'],
-]
+// Bridge's own tools that are always loaded up front: plan mode and the skills list.
+const PLAN = ['EnterPlanMode', 'ExitPlanMode', WORKSPACE_SKILLS_TOOL.name]
 const host = { tools: BUILTINS, platform: 'win32', place: 'the user machine' }
 const external = (count: number, size: number, prefix = 'ext') =>
   Array.from({ length: count }, (_, i) => ({
@@ -27,9 +25,11 @@ const source = (registeredTools: ReturnType<typeof external>, declared = host) =
 
 describe('antigravityToolLoading', () => {
   it('keeps the shared set, the 06.12 reservation and the plan tools eager and every other tool discoverable, whatever the catalog', () => {
+    // Exactly the 16 of 1.0.185: the shared set, the 06.12 reservation, plan and skills.
     const upFront = [
       ...['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell', 'AskUserQuestion'],
       ...['BashOutput', 'KillShell', 'WebFetch', 'TodoList', 'TodoWrite'],
+      ...PLAN,
     ]
     const subsets = [
       MCP_TOOLS.map((t) => t.name),
@@ -49,7 +49,7 @@ describe('antigravityToolLoading', () => {
           const catalog = sessionToolCatalog(source(registered, declared)).tools.map((tool) => tool.name)
           const { eager, onDemand } = antigravityToolLoading(source(registered, declared), 'lazy')
           const expected = catalog.filter(
-            (name) => (tools.includes(name) && upFront.includes(name)) || SERVER_TOOLS.includes(name),
+            (name) => (tools.includes(name) && upFront.includes(name)) || PLAN.includes(name),
           )
           expect(eager).toEqual(expected)
           expect(onDemand).toEqual(catalog.filter((name) => !expected.includes(name)))
@@ -58,24 +58,12 @@ describe('antigravityToolLoading', () => {
   })
 })
 
-it('keeps every input constraint and leaves on-demand and external schemas intact', () => {
-  const registered = external(1, 30)
-  const item = { type: 'string', description: 'Required by the external service' }
-  const chat = source([{ ...registered[0]!, inputSchema: { type: 'object', properties: { q: item } } }])
-  const { tools, builtinTools } = sessionToolCatalog(chat)
-  const { onDemand } = antigravityToolLoading(chat, 'lazy')
-  const schema = (name: string) => tools.find((tool) => tool.name === name)!.inputSchema
-  const constraints = (input: unknown) =>
-    JSON.stringify(input, (key, value) => (key === 'description' && typeof value === 'string' ? undefined : value))
-  for (const tool of builtinTools) {
-    expect(constraints(schema(tool.name))).toEqual(constraints(tool.inputSchema))
-    if (onDemand.includes(tool.name)) expect(schema(tool.name)).toEqual(tool.inputSchema)
-  }
-  expect(schema('ext_0')).toEqual(chat.registeredTools[0]!.inputSchema)
-  expect(schema('Bash')).toHaveProperty('properties.timeout.description')
-})
-
 describe('the 06.12 many-external-tools case, modelled', () => {
+  // agy keeps up-front declarations within one shared budget and drops the
+  // largest without a message (Read, Edit, Glob, Grep, Bash, PowerShell were
+  // the ones lost). Model: the up-front schemas of a lazy chat are the shared
+  // set, do not grow with the client's external tools (those stay on demand)
+  // and stay small. The live pass on agy is the gate.
   const upFrontBytes = (registered: ReturnType<typeof external>) => {
     const { tools } = sessionToolCatalog(source(registered))
     const eager = new Set(antigravityToolLoading(source(registered), 'lazy').eager)

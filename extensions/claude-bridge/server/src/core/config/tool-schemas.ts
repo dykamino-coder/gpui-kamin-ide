@@ -1,8 +1,8 @@
 // How the session's tool schemas reach each engine (owner plan task 6).
 // `lazy` (the default): the engines declare one set up front (upFrontTool),
-// including file and shell tools, tools named in the session instructions,
-// and interactive tools. The gateway only offers skills and plan tools to
-// engines that need them. Everything else is found on demand: Claude tool
+// the core file and shell tools, startup guidance and interactive tools (questions, plan
+// transitions; Antigravity also gets Bridge's plan and skills tools, which
+// Claude has natively). Everything else is found on demand: Claude tool
 // search, Codex tool_search, Antigravity on-demand schema files. Codex defers
 // per MCP server, not per tool, so the up-front set has its own servers there
 // (codex/bridge-servers.ts). `eager`: every schema is
@@ -10,8 +10,12 @@
 // (mcp-session-catalog.ts); only when the engine sees each schema differs.
 //   BRIDGE_TOOL_SCHEMAS=lazy|eager, read once when the server starts.
 import type { TomlTable } from '../codex/config-toml'
-import { SUBAGENT_PROGRESS, WORKSPACE_SKILLS_GUIDANCE } from '../pty/session-tool-guidance'
-import { CODEX_DIRECT_CALLS } from '../pty/runtime-settings-context'
+import {
+  startupTools,
+  SUBAGENT_PROGRESS,
+  WORKSPACE_SKILLS_GUIDANCE,
+  CODEX_DIRECT_CALLS,
+} from '../pty/session-tool-guidance'
 import { INTERACTIVE_TOOLS } from '../pty/interactive-tools'
 
 /** Used by nearly every coding turn, so on demand they cost each chat a search
@@ -24,14 +28,13 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'Grep',
   'Bash',
   'PowerShell',
-  ...SUBAGENT_PROGRESS.tools,
+  ...startupTools(SUBAGENT_PROGRESS),
 ])
 
-/** Claude supplies skills natively. Codex also gives examples of direct calls. */
+/** Codex also offers synchronized skills and examples for the first exec. */
 export const CODEX_CORE_TOOLS: ReadonlySet<string> = new Set([
   ...CORE_TOOLS,
-  ...WORKSPACE_SKILLS_GUIDANCE.tools,
-  ...CODEX_DIRECT_CALLS.map(([name]) => name),
+  ...startupTools(WORKSPACE_SKILLS_GUIDANCE, CODEX_DIRECT_CALLS),
 ])
 
 /** Whether lazy mode declares this tool's schema up front, on every engine. */

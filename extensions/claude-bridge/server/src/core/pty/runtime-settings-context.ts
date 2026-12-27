@@ -1,3 +1,5 @@
+import { CODEX_DIRECT_CALLS } from './session-tool-guidance'
+
 /** How the standing rules name the engine's CLI and its server-side settings
  *  directory; each engine's value lives in its registry entry (engine/engines.ts). */
 export interface EngineRuntimeText {
@@ -19,23 +21,15 @@ export const CLAUDE_RUNTIME_TEXT: EngineRuntimeText = {
   ask: '`mcp__user-tools__AskUserQuestion`',
 }
 
-// sessionInstructions translates these names to each tool's actual server.
-export const CODEX_DIRECT_CALLS = [
-  ['Read', '{file_path}'],
-  ['Glob', '{pattern}'],
-  ['Grep', '{pattern, glob, output_mode:"content"}'],
-  ['TodoList', '{}'],
-] as const
-
 // Every ALL_TOOLS entry a filter matches is printed with its full declaration:
 // a filter on description words returned 19 tools (34 KB) on the stand.
 export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Codex',
   settingsHome: '~/.codex',
   discovery(available) {
-    const examples = CODEX_DIRECT_CALLS.filter(([name]) => available(name)).map(
-      ([name, args]) => `\`tools.mcp__user-tools__${name}(${args})\``,
-    )
+    const examples = CODEX_DIRECT_CALLS.calls
+      .filter(([name]) => available(name))
+      .map(([name, args]) => `\`tools.mcp__user-tools__${name}(${args})\``)
     const direct = examples.length
       ? `In code mode call known tools directly in the first exec with text(await ...). Examples include ${examples.join(', ')}. `
       : ''

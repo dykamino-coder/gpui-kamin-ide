@@ -54,19 +54,8 @@ describe('BRIDGE_TOOL_SCHEMAS', () => {
     expect(codexBridgeDeferral('lazy')).toEqual({})
   })
 
-  it('names one up-front set for every engine: the core, history and interactive tools', () => {
-    expect([...CORE_TOOLS]).toEqual([
-      'Read',
-      'Write',
-      'Edit',
-      'Glob',
-      'Grep',
-      'Bash',
-      'PowerShell',
-      'project_sessions_list',
-      'project_session_subagents',
-      'project_session_read',
-    ])
+  it('names one up-front set for every engine: the core file and shell tools and the interactive tools', () => {
+    expect([...CORE_TOOLS]).toEqual(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash', 'PowerShell'])
     expect(CODEX_CORE_TOOLS).toEqual(new Set([...CORE_TOOLS, 'ListWorkspaceSkills', 'TodoList']))
     for (const name of [...CORE_TOOLS, ...INTERACTIVE_TOOLS]) expect(upFrontTool(name)).toBe(true)
     for (const name of ['LspHover', 'NotebookEdit', 'WebFetch', 'TodoWrite', 'ext_0'])
