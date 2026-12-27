@@ -39,20 +39,21 @@ export function waitForReattach(
       resolve(undefined)
     }
     group.add(cancel)
+    const schedule = () => setTimeout(poll, Math.min(100, Math.max(0, deadline - Date.now())))
     const poll = () => {
       try {
         const ws = openClientWs(source)
         if (ws || Date.now() >= deadline) {
-          if (!ws) reattachGivenUp.add(sessionId)
+          if (!ws && limitMs >= LOCAL_HOOK_CLIENT_WAIT_MS) reattachGivenUp.add(sessionId)
           release()
           resolve(ws)
-        } else timer = setTimeout(poll, 100)
+        } else timer = schedule()
       } catch (error) {
         release()
         reject(error)
       }
     }
-    timer = setTimeout(poll, 100)
+    timer = schedule()
   })
 }
 

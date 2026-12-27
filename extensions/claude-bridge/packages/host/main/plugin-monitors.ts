@@ -19,7 +19,7 @@ class TabMonitors {
   /** What the chat runs with now; none while it is stopped. Plugins are read
    *  asynchronously: a read that finds another context here is out of date. */
   private context: MonitorContext | undefined
-  private stopping: Promise<unknown> = Promise.resolve()
+  private stopping: Promise<void> = Promise.resolve()
 
   constructor(private readonly tabId: string) {}
 
@@ -52,12 +52,15 @@ class TabMonitors {
   }
 
   /** Settles once every process has ended, or would not. */
-  stop(): Promise<unknown> {
+  stop(): Promise<void> {
     this.context = undefined
     const ends = [...this.running.values()].map(async (monitor) => {
       if (!monitor.ending && (await monitor.stop())) this.running.delete(monitor.id)
     })
-    return (this.stopping = Promise.all([this.stopping, ...ends]))
+    // Carry only completion across restarts. The result array includes the
+    // previous stop and would keep the whole history alive for this tab.
+    this.stopping = Promise.all([this.stopping, ...ends]).then(() => {})
+    return this.stopping
   }
 
   private launch(plugin: InstalledPlugin, declared: MonitorDeclaration, context: MonitorContext): string[] {

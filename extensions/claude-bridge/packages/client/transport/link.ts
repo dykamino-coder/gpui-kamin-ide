@@ -253,7 +253,7 @@ export class SessionLink<S extends SessionSocket = SessionSocket, M extends { ty
   }
 
   private closed(code: number, reason: string): void {
-    this.release()
+    this.release()?.release?.()
     // Dropped before proving stable: keep the escalating backoff.
     this.retry.clearStability()
     this.host.closed(code, reason, this.intentional)
