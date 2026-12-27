@@ -18,6 +18,7 @@ vi.mock('@kaminide/host-compat', () => ({
 }))
 vi.mock('./oauth-store', () => ({ registrationFor: vi.fn() }))
 vi.mock('./oauth-flow', () => ({
+  oauthRequest: vi.fn(),
   registerOAuthClient: vi.fn(),
   discoverAuthorizationServerMetadata: async () => ({}),
   authorize: async ({ signal }: { signal: AbortSignal }) => {

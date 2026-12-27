@@ -10329,6 +10329,7 @@ __export(oauth_flow_exports, {
   discoverAuthorizationServerMetadata: () => discoverAuthorizationServerMetadata,
   exchangeCodeForTokens: () => exchangeCodeForTokens,
   generatePkce: () => generatePkce,
+  oauthRequest: () => oauthRequest,
   refreshAccessToken: () => refreshAccessToken,
   registerOAuthClient: () => registerOAuthClient
 });
@@ -10339,6 +10340,9 @@ function generatePkce() {
 }
 function base64UrlEncode(buf) {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function oauthRequest(signal, fetchImpl = fetch) {
+  return (url, init) => fetchImpl(url, { ...init, signal });
 }
 async function discoverAuthorizationServerMetadata(metadataOrIssuerUrl, fetchImpl = fetch) {
   let failure3 = "";
@@ -66783,9 +66787,9 @@ function registerMcpIPC(ctx) {
       if (mgr() !== mcpServerManager) throw new Error("Connector manager restarted. Please retry.");
     };
     try {
-      const { discoverAuthorizationServerMetadata: discoverAuthorizationServerMetadata2, authorize: authorize2, registerOAuthClient: registerOAuthClient2 } = await Promise.resolve().then(() => (init_oauth_flow(), oauth_flow_exports));
+      const { discoverAuthorizationServerMetadata: discoverAuthorizationServerMetadata2, authorize: authorize2, registerOAuthClient: registerOAuthClient2, oauthRequest: oauthRequest2 } = await Promise.resolve().then(() => (init_oauth_flow(), oauth_flow_exports));
       const { registrationFor: registrationFor2 } = await Promise.resolve().then(() => (init_oauth_store(), oauth_store_exports));
-      const request2 = (url, init) => fetch(url, { ...init, signal });
+      const request2 = oauthRequest2(signal);
       check2();
       const metadata = await discoverAuthorizationServerMetadata2(server.oauth.authServerUrl, request2);
       check2();

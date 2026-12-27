@@ -65,6 +65,10 @@ function base64UrlEncode(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+export function oauthRequest(signal: AbortSignal, fetchImpl: typeof fetch = fetch): typeof fetch {
+  return (url, init) => fetchImpl(url, { ...init, signal })
+}
+
 /** The authorization server metadata, from a metadata URL or an issuer (RFC 8414, then OpenID Connect Discovery). */
 export async function discoverAuthorizationServerMetadata(
   metadataOrIssuerUrl: string,

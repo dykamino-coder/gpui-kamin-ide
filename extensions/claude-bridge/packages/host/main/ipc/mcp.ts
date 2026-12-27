@@ -93,9 +93,9 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
       if (mgr() !== mcpServerManager) throw new Error('Connector manager restarted. Please retry.')
     }
     try {
-      const { discoverAuthorizationServerMetadata, authorize, registerOAuthClient } = await import('../mcp/oauth-flow')
+      const { discoverAuthorizationServerMetadata, authorize, registerOAuthClient, oauthRequest } = await import('../mcp/oauth-flow')
       const { registrationFor } = await import('../mcp/oauth-store')
-      const request: typeof fetch = (url, init) => fetch(url, { ...init, signal })
+      const request = oauthRequest(signal)
       check()
       const metadata = await discoverAuthorizationServerMetadata(server.oauth.authServerUrl, request)
       check()
