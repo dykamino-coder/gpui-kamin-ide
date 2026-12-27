@@ -107,7 +107,7 @@ function joinNativeQueue(queue: SubmissionQueue, item: Submission, command: bool
       () => !queue.dialogEpoch(),
     )
   }
-  if (!mod.arm(item.id, armed, () => fallback(queue, item))) fallback(queue, item)
+  if (!mod.arm(item.id, armed, () => fallback(queue, item), item.text)) fallback(queue, item)
 }
 
 /** The terminal did not take the text: it waits for a prompt that does, or goes back. */
