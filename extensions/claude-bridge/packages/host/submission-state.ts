@@ -46,12 +46,15 @@ export interface DurableSubmission {
    *  what goes back into the input if it was never sent. */
   source?: { text: string; attachments: Array<{ path: string; name: string; ext: string }> }
 }
+/** The owner and the last proven outcome survive eviction of the prompt itself.
+ * Old three-field entries are still duplicate barriers. */
+export type Settled = [owner: string, id: string, digest: string, outcome?: 'committed' | 'cancelled' | 'uncertain']
 export interface SubmissionState {
   submissions: DurableSubmission[]
   consumedRows: Array<[string, string[]]>
   /** Finished submissions whose receipts left memory: tab, id and text digest,
    *  still a duplicate barrier after a restart. Absent in older files. */
-  settled?: Array<[tabId: string, id: string, digest: string]>
+  settled?: Settled[]
 }
 export interface SubmissionStorage {
   load(): SubmissionState
@@ -188,11 +191,12 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
     })
     if (state.settled !== undefined && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error('Invalid settled identities')
     const settled = (state.settled ?? []).map(item => {
-      if (!Array.isArray(item) || item.length !== 3 || !text(item[0], 128) || !text(item[1], 1024) ||
+      if (!Array.isArray(item) || (item.length !== 3 &&
+          (item.length !== 4 || !['committed', 'cancelled', 'uncertain'].includes(item[3]!))) || !text(item[0], 128) || !text(item[1], 1024) ||
           typeof item[2] !== 'string' || !/^[a-f0-9]{64}$/.test(item[2]) ||
           ids.has(identity(item[0], item[1]))) throw new Error('Invalid settled identity')
       ids.add(identity(item[0], item[1]))
-      return [item[0], item[1], item[2]] as [string, string, string]
+      return [...item] as Settled
     })
     return { submissions, consumedRows, ...settled.length ? { settled } : {} }
   }

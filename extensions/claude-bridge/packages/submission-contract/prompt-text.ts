@@ -1,3 +1,4 @@
+import type { SubmissionDraft } from './wire-types.js'
 import { withoutBridgeContext } from './bridge-context.js'
 
 // The Claude CLI can store pasted input inside a wrapper:
@@ -12,6 +13,22 @@ export function withoutPasteWrapper(text: string): string {
   if (!text.includes('<pasted_content')) return text
   const unwrapped = text.replace(WRAPPED, (_all, _id: string, inner: string) => inner)
   return unwrapped === text ? text : unwrapped.trim()
+}
+
+export type AttachmentKind = 'file' | 'folder'
+
+/** The composer appends one line per attachment after the text and editor
+ * context. Only a matching draft can mark those lines as attachments. */
+export function draftAttachmentKinds(text: string, draft?: SubmissionDraft): AttachmentKind[] | undefined {
+  // A person can paste even a Bridge upload path as plain text. Explicit
+  // zero distinguishes this from a legacy journal with no receipt at all.
+  if (!draft?.attachments.length)
+    return /bridge-upload-|chat-folders/.test(text) && hasPromptAttachment(text) ? [] : undefined
+  const files = draft.attachments
+  if (files.some(a => !a.path || /[\r\n]/.test(a.path))) return
+  const suffix = files.map(a => a.path).join('\n')
+  if (text !== suffix && !text.endsWith('\n' + suffix)) return
+  return files.map(a => a.ext === '/' ? 'folder' : 'file')
 }
 
 // The paths the client appends after a prompt for its attachments (webview

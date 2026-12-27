@@ -20,7 +20,8 @@ export function acceptSent(
     submissions.accept({ kind: 'send', channel, args }, draft)
   const tabId = args[0]
   if (typeof tabId === 'string' && (channel === 'pty-submit-text' || channel === 'session:escape')) {
-    if (channel === 'pty-submit-text') address ??= submissions.delivery?.capture(tabId, args[4])
+    address ??= submissions.delivery?.capture(tabId, channel === 'pty-submit-text' ? args[4] : undefined)
+    if (channel === 'session:escape' && address && !submissions.delivery?.current(tabId, address)) return false
     const pending = drafts?.busy?.(tabId)
     const resume = () => acceptSent(submissions, drafts, channel, args, address)
     if (pending) return pending.then(resume, resume)
@@ -42,7 +43,10 @@ export function acceptSent(
       // Failure leaves the rows retryable. Escape still stops the active turn.
       const restored = items.length ? drafts?.returnQueue?.(tabId, items, ids) : false
       if (restored instanceof Promise)
-        return restored.then(ok => accept([tabId, ok ? ids : []]))
+        return restored.then(ok => {
+          if (address && !submissions.delivery?.current(tabId, address)) return false
+          return accept([tabId, ok ? ids : []])
+        })
       args = [tabId, restored ? ids : []]
     }
   }
@@ -137,16 +141,34 @@ function frameTab(channel: string, args: unknown[]): unknown {
 export class SubmissionOrder {
   private readonly pending = new Map<string, Promise<void>>()
 
+  constructor(private delivery?: () => NativeSubmissions['delivery']) {}
+
   before(channel: string, args: unknown[]): Promise<void> | undefined {
     const tab = frameTab(channel, args)
-    return typeof tab === 'string' ? this.pending.get(tab) : undefined
+    if (typeof tab !== 'string') return
+    const wait = this.pending.get(tab)
+    if (!wait || !/^(workspace:draft:|workspace:queue-dismiss|submission:)/.test(channel)) return wait
+    const delivery = this.delivery?.()
+    const route = delivery?.capture(tab)
+    return wait.then(() => {
+      if (route && !delivery?.current(tab, route)) throw new Error('The chat changed while waiting for the submission')
+    })
   }
 
   send(channel: string, args: unknown[], dispatch: () => void | Promise<void>): void | Promise<void> {
     const tab = frameTab(channel, args)
     if (typeof tab !== 'string') return dispatch()
     const previous = this.pending.get(tab)
-    const result = previous ? previous.then(dispatch) : dispatch()
+    // Native pages lack the browser outbox. Capture their address before
+    // waiting behind another page's send, including for later controls.
+    const delivery = this.delivery?.()
+    const route = previous && delivery?.capture(tab)
+    if (route && channel === 'pty-submit-text' && args[4] === undefined)
+      args[4] = { conversationId: route.conversation, engine: route.engine, cwd: route.cwd }
+    const result = previous ? previous.then(() => {
+      const control = channel === 'session:escape' || channel === 'submission-action' || channel === 'session:interrupt'
+      if (!control || !route || delivery?.current(tab, route)) return dispatch()
+    }) : dispatch()
     if (!result || (channel !== 'pty-submit-text' && channel !== 'session:escape' && channel !== 'submission-action')) return result
     const release = () => { if (this.pending.get(tab) === barrier) this.pending.delete(tab) }
     const barrier = result.then(release, release)

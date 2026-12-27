@@ -107,9 +107,14 @@ it('moves Sending/Queued to the replacement session once with their original IDs
   ])
   f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'new', id: '', known: [] })
   expect(f.rows().at(-1).known).toEqual(['one', 'two'])
+  // Late receipts from the retired socket cannot settle the replacement's sends.
+  const before = f.rows().length
   f.receipt('one', 'read')
   f.receipt('two', 'native')
-  expect(f.rows().at(-1)).toMatchObject({ id: 'two', state: 'native' })
+  expect(f.rows()).toHaveLength(before)
+  for (const [id, state] of [['one', 'read'], ['two', 'native']])
+    f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'new', id, state })
+  expect(f.rows().slice(-2)).toMatchObject([{ id: 'one', state: 'read' }, { id: 'two', state: 'native' }])
 })
 
 it('retains unconfirmed native delivery with a visible reason and working retry/cancel', () => {

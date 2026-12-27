@@ -12,7 +12,7 @@ impl RootView {
             return;
         }
         self.push_syslog("error", "sessions", error);
-        self.session_list_error();
+        self.session_list_error(error);
         self.refresh_list(cx);
     }
 

@@ -92,7 +92,7 @@ export class HostDelivery {
   closed(tab: string): void {
     this.windows.delete(tab)
     this.waiting.delete(tab)
-    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state === 'uncertain')
+    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state !== 'queued')
       this.journal.detach(h)
     void this.rescue(tab, this.local(tab))
     this.owners.delete(tab)
@@ -181,13 +181,15 @@ export class HostDelivery {
       if (!target || rows.some(h => !sameChat(h.delivery, target))) return this.rescue(tab, rows)
       const drafts = rows.map(h => h.source ?? { text: withoutBridgeContext(h.receipt.text!), attachments: [] })
       if (!await this.port.restore(tab, drafts, rows.map(h => h.id))) return
-      if (rows.some(h => h.delivery.engine !== target.engine))
+      const current = sameChat(target, this.port.target(tab))
+      if (current && rows.some(h => h.delivery.engine !== target.engine))
         this.port.notice?.(tab, 'The engine changed. Your queued messages are back in the input.')
-      this.journal.returns.track(tab)
+      if (current) this.journal.returns.track(tab)
       for (const h of rows) {
         if (this.journal.submissions.get(h.tabId, h.id) !== h) continue
         Object.assign(h.receipt, endSubmission(h.receipt, { end: 'withdrawn' }))
-        this.journal.changed(h)
+        if (current) this.journal.changed(h)
+        else this.journal.detach(h)
       }
       await this.journal.save()
     } finally {
