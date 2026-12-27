@@ -124,8 +124,8 @@ test('local marketplace installs dependencies and refreshes without replacing an
   await page.getByRole('button', { name: 'Personal', exact: true }).click()
   const question = page.getByRole('dialog', { name: 'Remove marketplace?' })
   const remove = async () => {
-    await page.getByText('···', { exact: true }).last().click()
-    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await page.getByRole('button', { name: 'Actions for another', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Remove', exact: true }).click()
     await question.getByText('Remove the marketplace "another"').waitFor()
   }
   await remove()
