@@ -80,7 +80,7 @@ export class JsonlWatcher {
     private readonly onConversationId?: (conversationId: string, reason?: TranscriptSwitchReason) => void,
     sendSubagentEntries?: SubagentSender,
     onReplayReset?: () => void,
-    onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null, start: number) => void,
+    onStatsEntry?: (entry: JsonlEntry, end: number, file: string | null, start: number, toolCalls: number) => void,
     writable?: () => boolean,
     history?: HistoryRequest & { continued?: true },
     captureSubagentSender?: () => SubagentSender,
