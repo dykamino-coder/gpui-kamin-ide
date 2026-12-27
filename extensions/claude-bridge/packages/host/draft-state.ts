@@ -4,7 +4,8 @@ import { ReturnMarker, type DraftReturn } from './draft-recovery.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { replaceState, syncDirectory } from './atomic-state.js'
+import { replaceFile, syncParent } from './state-writer.js'
+import { draftTransaction, DraftManifests, encodeDraft } from './draft-files.js'
 import { DraftMoves, DraftSizes, isActive, removeUnusedManifests, setAside } from './draft-files.js'
 import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { workspaceScope } from './workspace-credentials.js'
@@ -14,7 +15,7 @@ const MAX_STORE = 32 * 1024 * 1024
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id)
 
-function value(input: unknown): WorkspaceDraft {
+function value(input: unknown, cold = true): WorkspaceDraft {
   if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES ||
       !Array.isArray(input.attachments) || input.attachments.length > 32 ||
       Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
@@ -25,7 +26,9 @@ function value(input: unknown): WorkspaceDraft {
     return { path: item.path, name: item.name, ext: item.ext, ...(item.dataUri === undefined ? {} : { dataUri: item.dataUri }) }
   }) as WorkspaceDraft['attachments']
   const draft: WorkspaceDraft = { text: input.text, attachments }
-  if (Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
+  for (const item of attachments) Object.freeze(item)
+  Object.freeze(attachments)
+  if (cold && Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
   return draft
 }
 
@@ -39,18 +42,19 @@ export class WorkspaceDrafts {
   private readonly manifests: string
   /** One `<sha256(id)>.json` per chat. */
   readonly directory: string
-  private readonly encoded = new WeakMap<WorkspaceDraft['attachments'], { hash: string; json?: string; bytes: number }>()
+  private readonly files: DraftManifests
+  private readonly writing = new Map<string, Promise<unknown>>()
   private states: Record<string, StoredDraft> = Object.create(null)
   /** Logical size (text and manifest) and file size of each chat's draft. */
   private sizes = new DraftSizes()
   private moves: DraftMoves
   private pending = new Map<string, string>()
-  private readonly persisted = new Set<string>()
   constructor(storage: string, root: string, server: string, token: string) {
     this.legacy = path.join(storage, 'workspace-drafts.json')
     this.scope = workspaceScope(root, server, token)
     this.manifests = path.join(storage, 'workspace-draft-manifests', this.scope)
     this.directory = path.join(storage, 'workspace-drafts', this.scope)
+    this.files = new DraftManifests(this.manifests)
     this.moves = new DraftMoves(this.directory)
     this.legacyPresent = fs.existsSync(this.legacy)
     const loaded = new Map<string, WorkspaceDraft['attachments']>()
@@ -64,7 +68,7 @@ export class WorkspaceDrafts {
         if (createHash('sha256').update(json).digest('hex') !== hash) throw new Error('Invalid draft manifest digest')
         attachments = value({ text: '', attachments: JSON.parse(json) }).attachments
         loaded.set(hash, attachments)
-        this.persisted.add(hash)
+        this.files.persisted.add(hash)
       }
       return attachments
     }
@@ -99,6 +103,7 @@ export class WorkspaceDrafts {
     }
     // A chat file is newer than the legacy store (an interrupted migration).
     const files = fs.existsSync(this.directory) ? fs.readdirSync(this.directory).filter(name => name.endsWith('.json')) : []
+    let damaged = false
     for (const name of files) {
       const file = path.join(this.directory, name)
       try {
@@ -107,10 +112,17 @@ export class WorkspaceDrafts {
         const saved: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
         if (!object(saved) || saved.version !== 3 || typeof saved.id !== 'string' || this.fileName(saved.id) !== name) throw new Error('Invalid workspace draft store')
         accept(saved.id, saved, 3, physical)
-      } catch (error) { setAside(file, error) }
+      } catch (error) { damaged = true; setAside(file, error) }
     }
-    removeUnusedManifests(this.manifests, this.directory, new Set(loaded.keys()))
-    this.moves.recover(idValid, id => this.states[id]?.revision ?? 0, (from, to) => this.move(from, to), id => this.drop(id))
+    if (!damaged) removeUnusedManifests(this.manifests, this.directory, new Set(loaded.keys()))
+    const report = (e: unknown) => console.warn('[bridge] Could not finish a draft transfer', e)
+    this.moves.recover(idValid, id => this.states[id]?.revision ?? 0, (from, to) => {
+      this.pending.set(to, from)
+      void this.move(from, to).catch(report)
+    }, id => {
+      this.forget(id)
+      void this.run([id], async () => { await this.drop(id); await this.moves.finish(id) }).catch(report)
+    })
     this.sizes.check()
   }
   private fileName(id: string): string { return createHash('sha256').update(id).digest('hex') + '.json' }
@@ -119,62 +131,73 @@ export class WorkspaceDrafts {
     const state = this.states[this.pending.get(id) ?? id]
     // Attachment fields are validated primitives. Copy the mutable containers
     // without duplicating every image string on each IPC read.
-    return state ? { revision: state.revision, manifest: this.manifest(state.value.attachments).hash,
+    return state ? { revision: state.revision, manifest: this.files.get(state.value.attachments).hash,
       value: { text: state.value.text, attachments: state.value.attachments.map(item => ({ ...item })) } }
-      : { revision: 0, value: emptyDraft(), manifest: this.manifest([]).hash }
+      : { revision: 0, value: emptyDraft(), manifest: this.files.get([]).hash }
   }
   returned(id: string) { return this.states[this.pending.get(id) ?? id]?.returned }
-  update(id: string, revision: unknown, input: unknown, batch?: DraftReturn) {
+  async update(id: string, revision: unknown, input: unknown, batch?: DraftReturn) {
     if (!idValid(id)) throw new Error('Invalid draft session')
-    id = this.pending.get(id) ?? id
-    const before = this.states[id] ?? { revision: 0, value: emptyDraft() }
     if (!Number.isSafeInteger(revision) || (revision as number) < 0) throw new Error('Invalid draft revision')
     if (!object(input) || typeof input.text !== 'string' || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES ||
         Object.keys(input).some(key => !['text', 'attachments'].includes(key))) throw new Error('Invalid workspace draft')
-    const next: WorkspaceDraft = { text: input.text,
-      attachments: 'attachments' in input ? value({ text: '', attachments: input.attachments }).attachments : before.value.attachments }
-    if (this.bytes(next) > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
-    if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
-    if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
-    const state = { revision: before.revision + 1, value: next, returned: batch ? ReturnMarker.from(batch, before.returned) : before.returned }
-    this.save(id, state)
-    return { accepted: true, state: this.wire(state, next.attachments !== before.value.attachments) }
+    const text = input.text
+    const items = 'attachments' in input ? value({ text: '', attachments: input.attachments }, false).attachments : undefined
+    const returned = batch && { kind: batch.kind, ids: [...batch.ids] }
+    return this.run([id, this.pending.get(id) ?? id], async () => {
+      const key = this.pending.get(id) ?? id
+      const before = this.states[key] ?? { revision: 0, value: emptyDraft() }
+      const next = { text, attachments: items ?? before.value.attachments }
+      const manifest = await this.files.prepare(next.attachments)
+      if (Math.max(Buffer.byteLength(text), items ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
+      if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
+      if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
+      const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned }
+      await this.save(key, state)
+      return { accepted: true, state: this.wire(state, items !== undefined) }
+    })
   }
   private bytes(draft: WorkspaceDraft): number {
-    return Buffer.byteLength(draft.text) + this.manifest(draft.attachments).bytes
+    return Buffer.byteLength(draft.text) + this.files.get(draft.attachments).bytes
   }
-  private manifest(attachments: WorkspaceDraft['attachments']) {
-    let encoded = this.encoded.get(attachments)
-    if (!encoded) {
-      const json = JSON.stringify(attachments)
-      const hash = createHash('sha256').update(json).digest('hex')
-      encoded = { hash, json: this.persisted.has(hash) ? undefined : json, bytes: Buffer.byteLength(json) }
-      for (const item of attachments) Object.freeze(item)
-      Object.freeze(attachments)
-      this.encoded.set(attachments, encoded)
-    }
-    return encoded
+  busy(id: string) { return this.writing.get(id) }
+  private path(id: string) { return path.join(this.directory, this.fileName(id)) }
+  private run<T>(ids: string[], action: () => Promise<T>): Promise<T> {
+    const files = ids.map(id => this.path(id))
+    if (this.legacyPresent) files.push(this.legacy)
+    const job = draftTransaction(files, async () => {
+      if (this.legacyPresent) await this.migrate()
+      return action()
+    })
+    const clear = () => { for (const id of ids) if (this.busy(id) === job) this.writing.delete(id) }
+    for (const id of ids) this.writing.set(id, job)
+    void job.then(clear, clear)
+    return job
   }
   private wire(state: WorkspaceDraftState, includeAttachments: boolean): WorkspaceDraftWireState {
-    return { revision: state.revision, manifest: this.manifest(state.value.attachments).hash,
+    return { revision: state.revision, manifest: this.files.get(state.value.attachments).hash,
       value: { text: state.value.text, ...(includeAttachments ? { attachments: state.value.attachments } : {}) } }
   }
-  prune(ids: string[]): void {
+  async prune(ids: string[]) {
     const keep = new Set([...ids, ...this.pending.values(), ...this.pending.keys()])
-    const gone = Object.keys(this.states).filter(id => !keep.has(id))
-    if (!gone.length) return
-    this.migrate()
-    for (const id of gone) this.drop(id)
-    syncDirectory(this.directory)
+    const known = new Set([...Object.keys(this.states), ...this.writing.keys()])
+    await Promise.all([...known].filter(id => !keep.has(id)).map(id => this.run([id], async () => {
+      if (this.states[id] && !this.pending.has(id) && ![...this.pending.values()].includes(id)) await this.drop(id)
+    })))
   }
   /** Files `from`'s draft under `to`, a lasting name of the same chat, and
    *  forgets `from`. With nothing under `to` the revision is kept, so a client
    *  holding it saves on. When both exist the typed text wins (else the kept
    *  one) under a revision newer than both: the returned state tells clients. */
-  move(from: string, to: string): WorkspaceDraftWireState | undefined {
+  async move(from: string, to: string) {
     if (!idValid(from) || !idValid(to)) throw new Error('Invalid draft session')
+    if (from === to || (!this.states[from] && !this.busy(from))) return
+    this.pending.set(to, from)
+    return this.run([from, to], () => this.transfer(from, to))
+  }
+  private async transfer(from: string, to: string) {
     const source = this.states[from]
-    if (from === to || !source) return undefined
+    if (!source) { this.pending.delete(to); return }
     const target = this.states[to]
     const typed = isActive(source.value)
     const state = target
@@ -182,59 +205,37 @@ export class WorkspaceDrafts {
         returned: source.returned ?? target.returned }
       : source
     if (!Number.isSafeInteger(state.revision)) throw new Error('Draft revision exhausted')
-    // Continue serving and retaining the source until the destination commits.
-    this.pending.set(to, from)
-    this.moves.begin(from, to, state.revision)
-    this.save(to, state, from)
+    await this.moves.begin(from, to, state.revision)
+    await this.save(to, state, from)
     this.pending.delete(to)
-    this.drop(from)
-    this.moves.finish(from)
+    await this.drop(from)
+    await this.moves.finish(from)
     return target ? this.wire(state, true) : undefined
   }
-  private drop(id: string): void {
-    fs.rmSync(path.join(this.directory, this.fileName(id)), { force: true })
-    delete this.states[id]
-    this.sizes.delete(id)
+  private forget(id: string) { delete this.states[id]; this.sizes.delete(id) }
+  private async drop(id: string) {
+    const file = this.path(id)
+    await fs.promises.rm(file, { force: true })
+    this.forget(id)
+    await syncParent(file)
   }
-  /** Writes one chat's draft; nothing else is rewritten. */
-  private save(id: string, state: StoredDraft, from?: string): void {
-    const manifest = this.manifest(state.value.attachments)
-    const data = this.record(id, state)
-    const size = { bytes: isActive(state.value) ? this.bytes(state.value) + 128 : 0, physical: Buffer.byteLength(data) }
-    this.sizes.check(size, id, from)
-    this.writeManifest(state.value, manifest)
-    this.migrate()
-    fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 })
-    replaceState(path.join(this.directory, this.fileName(id)), data)
-    this.states[id] = state
-    this.sizes.set(id, size)
+  private async save(id: string, state: StoredDraft, from?: string) {
+    const { revision, value: draft } = state
+    const manifest = this.files.get(draft.attachments).hash
+    const data = await encodeDraft({ version: 3, id, returned: state.returned?.toJSON(), revision, text: draft.text, manifest })
+    const finish = this.sizes.reserve(id, { bytes: isActive(draft) ? this.bytes(draft) + 128 : 0, physical: data.bytes }, from)
+    try {
+      await this.files.write(draft.attachments)
+      await fs.promises.mkdir(this.directory, { recursive: true, mode: 0o700 })
+      await replaceFile(this.path(id), data.json)
+      this.states[id] = state
+      finish(true)
+    } catch (error) { finish(false); throw error }
   }
-  private record(id: string, state: StoredDraft): string {
-    return JSON.stringify({ version: 3, id, returned: state.returned, revision: state.revision, text: state.value.text, manifest: this.manifest(state.value.attachments).hash })
-  }
-  private writeManifest(draft: WorkspaceDraft, manifest: { hash: string; json?: string }): void {
-    if (this.persisted.has(manifest.hash)) { manifest.json = undefined; return }
-    fs.mkdirSync(this.manifests, { recursive: true, mode: 0o700 })
-    const file = path.join(this.manifests, manifest.hash + '.json')
-    // A damaged file under this name is written again.
-    if (!fs.existsSync(file) || createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== manifest.hash)
-      replaceState(file, manifest.json ?? JSON.stringify(draft.attachments))
-    this.persisted.add(manifest.hash)
-    // Keep identity/digest metadata, not a second retained copy of every preview.
-    manifest.json = undefined
-  }
-  /** Moves the drafts of the single-file store into chat files, then removes it. */
-  private migrate(): void {
-    if (!this.legacyPresent) return
-    fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 })
-    for (const [id, state] of Object.entries(this.states)) {
-      this.writeManifest(state.value, this.manifest(state.value.attachments))
-      const data = this.record(id, state)
-      replaceState(path.join(this.directory, this.fileName(id)), data)
-      this.sizes.set(id, { bytes: this.sizes.get(id)!.bytes, physical: Buffer.byteLength(data) })
-    }
-    fs.rmSync(this.legacy, { force: true })
-    syncDirectory(path.dirname(this.legacy))
+  private async migrate() {
+    for (const [id, state] of Object.entries(this.states)) await this.save(id, state)
+    await fs.promises.rm(this.legacy, { force: true })
+    await syncParent(this.legacy)
     this.legacyPresent = false
   }
 }

@@ -40,12 +40,12 @@ function fixture(t: TestContext, held: Record<string, WorkspaceDraft>) {
   return { drafts, restores, kept, notices, refusal, draft }
 }
 
-test('a refusal that arrives after newer typing leaves it alone and stays restorable whole', t => {
+test('a refusal that arrives after newer typing leaves it alone and stays restorable whole', async t => {
   const sent = { text: 'first', attachments: [file('a.png')] }
   const f = fixture(t, { one: sent })
   const newer = { text: 'typed meanwhile', attachments: [file('mine.png')] }
-  f.drafts.update('chat', 0, newer)
-  f.restores.observe(f.refusal('tab', 'one'))
+  await f.drafts.update('chat', 0, newer)
+  await f.restores.observe(f.refusal('tab', 'one'))
   assert.deepEqual(f.draft(), newer, 'the newer text wins')
   assert.deepEqual([...f.kept], [['one', sent]], 'the refused message is kept with its attachments')
   assert.equal(f.notices.length, 1)
@@ -53,63 +53,63 @@ test('a refusal that arrives after newer typing leaves it alone and stays restor
     { id: 'one', rejected: true, kept: { bytes: 5 } })
   assert.match(f.notices[0]!.warning, /written after this message was sent.*Put back/)
   // The user takes it back: it joins the draft, once.
-  assert.equal(f.restores.resolve('tab', 'one', 'restore'), 'done')
+  assert.equal(await f.restores.resolve('tab', 'one', 'restore'), 'done')
   assert.deepEqual(f.draft(), { text: 'first\ntyped meanwhile', attachments: [file('a.png'), file('mine.png')] })
-  assert.equal(f.restores.resolve('tab', 'one', 'restore'), 'missing')
-  f.restores.observe(f.refusal('tab', 'one'))
+  assert.equal(await f.restores.resolve('tab', 'one', 'restore'), 'missing')
+  await f.restores.observe(f.refusal('tab', 'one'))
   assert.equal(f.draft().text, 'first\ntyped meanwhile')
 })
 
-test('what the draft held when the message was sent is not newer input: the refusal joins it, once', t => {
+test('what the draft held when the message was sent is not newer input: the refusal joins it, once', async t => {
   const sent = { text: 'fresh', attachments: [file('a.png')] }
   const f = fixture(t, { one: sent, two: { text: 'later', attachments: [] } })
   // A message sent from other text than the input holds (the input keeps its own text).
   const seed = { text: 'second chat', attachments: [] }
-  f.drafts.update('chat', 0, seed)
+  await f.drafts.update('chat', 0, seed)
   f.restores.sent('tab', 'one')
-  f.restores.observe(f.refusal('tab', 'one'))
-  f.restores.observe(f.refusal('tab', 'one'))
+  await f.restores.observe(f.refusal('tab', 'one'))
+  await f.restores.observe(f.refusal('tab', 'one'))
   assert.deepEqual(f.draft(), { text: 'fresh\nsecond chat', attachments: [file('a.png')] })
   assert.equal(f.kept.size, 0)
   assert.deepEqual(f.notices, [])
   // Typed after the next send: that text is newer and the refusal is kept.
   f.restores.sent('tab', 'two')
-  f.drafts.update('chat', f.drafts.get('chat').revision, { text: 'typed after', attachments: [] })
-  f.restores.observe(f.refusal('tab', 'two'))
+  await f.drafts.update('chat', f.drafts.get('chat').revision, { text: 'typed after', attachments: [] })
+  await f.restores.observe(f.refusal('tab', 'two'))
   assert.deepEqual(f.draft(), { text: 'typed after', attachments: [] })
   assert.deepEqual([...f.kept.keys()], ['two'])
 })
 
-test('refusals that follow each other into an untouched draft come back in order', t => {
+test('refusals that follow each other into an untouched draft come back in order', async t => {
   const f = fixture(t, { one: { text: 'first', attachments: [file('a.png')] }, two: { text: 'second', attachments: [] } })
-  f.restores.observe(f.refusal('tab', 'one'))
-  f.restores.observe(f.refusal('tab', 'two'))
+  await f.restores.observe(f.refusal('tab', 'one'))
+  await f.restores.observe(f.refusal('tab', 'two'))
   assert.deepEqual(f.draft(), { text: 'first\nsecond', attachments: [file('a.png')] })
   assert.equal(f.kept.size, 0)
   assert.deepEqual(f.notices, [])
 })
 
-test('a draft that already holds the refused message does not get it twice', t => {
+test('a draft that already holds the refused message does not get it twice', async t => {
   const sent = { text: 'first', attachments: [file('a.png')] }
   const f = fixture(t, { one: sent })
-  f.drafts.update('chat', 0, sent)
-  f.restores.observe(f.refusal('tab', 'one'))
+  await f.drafts.update('chat', 0, sent)
+  await f.restores.observe(f.refusal('tab', 'one'))
   assert.deepEqual(f.draft(), sent)
   assert.equal(f.kept.size, 0)
   assert.deepEqual(f.notices, [])
 })
 
-test('two tabs of one chat put a refusal back once', t => {
+test('two tabs of one chat put a refusal back once', async t => {
   const f = fixture(t, { one: { text: 'first', attachments: [file('a.png')] } })
-  f.restores.observe(f.refusal('tab-a', 'one'))
-  f.restores.observe(f.refusal('tab-b', 'one'))
-  f.restores.observe(f.refusal('tab-a', 'one'))
+  await f.restores.observe(f.refusal('tab-a', 'one'))
+  await f.restores.observe(f.refusal('tab-b', 'one'))
+  await f.restores.observe(f.refusal('tab-a', 'one'))
   assert.deepEqual(f.draft(), { text: 'first', attachments: [file('a.png')] })
   // The host of the second tab has no copy of its own: the wire text must not come in beside it.
   assert.equal(f.kept.size, 0)
   assert.deepEqual(f.notices, [])
   // Closing one of the tabs does not let the other one return it again.
-  f.restores.observe({ kind: 'event', channel: 'tab:closed', args: ['tab-b'] })
-  f.restores.observe(f.refusal('tab-a', 'one'))
+  await f.restores.observe({ kind: 'event', channel: 'tab:closed', args: ['tab-b'] })
+  await f.restores.observe(f.refusal('tab-a', 'one'))
   assert.deepEqual(f.draft(), { text: 'first', attachments: [file('a.png')] })
 })

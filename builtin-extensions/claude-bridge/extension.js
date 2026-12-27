@@ -52517,7 +52517,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes7, createHash: createHash24 } = require("crypto");
+    var { randomBytes: randomBytes7, createHash: createHash25 } = require("crypto");
     var { Duplex, Readable: Readable2 } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate = require_permessage_deflate();
@@ -53208,7 +53208,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest2 = createHash24("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash25("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest2) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -53593,7 +53593,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http2 = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash24 } = require("crypto");
+    var { createHash: createHash25 } = require("crypto");
     var extension = require_extension();
     var PerMessageDeflate = require_permessage_deflate();
     var subprotocol = require_subprotocol();
@@ -53903,7 +53903,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest2 = createHash24("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash25("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -54148,7 +54148,7 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
 }
 
 // src/bridge-host.ts
-var import_node_crypto45 = require("node:crypto");
+var import_node_crypto46 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/bridge-host.ts
@@ -72501,7 +72501,7 @@ init_host_compat();
 init_bridge_state();
 
 // ../packages/host/main/ipc/drafts.ts
-var import_node_crypto38 = require("node:crypto");
+var import_node_crypto39 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/draft-recovery.ts
@@ -72566,16 +72566,92 @@ var PendingReturns = class extends Map {
 // ../packages/host/draft-state.ts
 var import_node_fs72 = __toESM(require("node:fs"), 1);
 var import_node_path90 = __toESM(require("node:path"), 1);
-var import_node_crypto37 = require("node:crypto");
+var import_node_crypto38 = require("node:crypto");
+init_state_writer();
 
 // ../packages/host/draft-files.ts
 var import_node_fs71 = __toESM(require("node:fs"), 1);
 var import_node_path89 = __toESM(require("node:path"), 1);
+var import_node_crypto36 = require("node:crypto");
+init_state_writer();
+function draftTransaction(files3, run2) {
+  const keys = [...new Set(files3)];
+  let release, value2;
+  const ready = new Promise((resolve2) => {
+    release = resolve2;
+  });
+  let remaining = keys.length;
+  const commit = ready.then(async () => {
+    value2 = await run2();
+  });
+  const jobs2 = keys.map((file) => enqueueState(file, () => {
+    if (!--remaining) release();
+    return commit;
+  }));
+  return Promise.all(jobs2).then(() => value2);
+}
+async function encodeDraft(input) {
+  let json = "", bytes = 0;
+  const hash = (0, import_node_crypto36.createHash)("sha256");
+  for await (const part of jsonChunks(input)) {
+    hash.update(part);
+    bytes += Buffer.byteLength(part);
+    json += part;
+  }
+  return { json, bytes, hash: hash.digest("hex") };
+}
+var DraftManifests = class {
+  constructor(directory) {
+    this.directory = directory;
+  }
+  directory;
+  known = /* @__PURE__ */ new WeakMap();
+  persisted = /* @__PURE__ */ new Set();
+  get(items2) {
+    let entry = this.known.get(items2);
+    if (!entry) {
+      const json = JSON.stringify(items2);
+      const hash = (0, import_node_crypto36.createHash)("sha256").update(json).digest("hex");
+      entry = { hash, bytes: Buffer.byteLength(json), json: this.persisted.has(hash) ? void 0 : json };
+      this.known.set(items2, entry);
+    }
+    return entry;
+  }
+  async prepare(items2) {
+    if (!this.known.has(items2)) this.known.set(items2, await encodeDraft(items2));
+    return this.get(items2);
+  }
+  async write(items2) {
+    const entry = this.get(items2);
+    if (!this.persisted.has(entry.hash)) {
+      const file = import_node_path89.default.join(this.directory, entry.hash + ".json");
+      await enqueueState(file, async () => {
+        if (this.persisted.has(entry.hash)) return;
+        await import_node_fs71.default.promises.mkdir(this.directory, { recursive: true, mode: 448 });
+        await replaceFile(file, entry.json);
+        this.persisted.add(entry.hash);
+      }, entry.hash);
+    }
+    entry.json = void 0;
+  }
+};
 var MAX_STORE = 32 * 1024 * 1024;
 function isActive(draft2) {
   return !!draft2.text || draft2.attachments.length > 0;
 }
 var DraftSizes = class extends Map {
+  // Other chats can commit while this one syncs. Keep the larger reservation
+  // until a failed replacement can no longer restore the previous charge.
+  reserve(id, next, from) {
+    this.check(next, id, from);
+    const old = this.get(id);
+    this.set(id, { bytes: Math.max(old?.bytes ?? 0, next.bytes), physical: Math.max(old?.physical ?? 0, next.physical) });
+    return (ok) => {
+      if (ok) this.set(id, next);
+      else if (old) this.set(id, old);
+      else this.delete(id);
+    };
+  }
   check(next, to, from) {
     let count = 0, bytes = 0, physical = 0, cleared = 0;
     function add(size) {
@@ -72598,13 +72674,13 @@ var DraftMoves = class {
     this.directory = directory;
   }
   directory;
-  begin(from, to, revision3) {
-    import_node_fs71.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
-    replaceState(import_node_path89.default.join(this.directory, from + ".move"), JSON.stringify({ to, revision: revision3 }));
+  async begin(from, to, revision3) {
+    await replaceFile(import_node_path89.default.join(this.directory, from + ".move"), JSON.stringify({ to, revision: revision3 }));
   }
-  finish(from) {
-    import_node_fs71.default.rmSync(import_node_path89.default.join(this.directory, from + ".move"), { force: true });
-    syncDirectory2(this.directory);
+  async finish(from) {
+    const file = import_node_path89.default.join(this.directory, from + ".move");
+    await import_node_fs71.default.promises.rm(file, { force: true });
+    await syncParent(file);
   }
   recover(valid, revisionOf, move, drop) {
     if (!import_node_fs71.default.existsSync(this.directory)) return;
@@ -72614,10 +72690,8 @@ var DraftMoves = class {
       const { to, revision: revision3 } = JSON.parse(import_node_fs71.default.readFileSync(import_node_path89.default.join(this.directory, name), "utf8"));
       if (!valid(from) || typeof to !== "string" || !valid(to) || to === from || !Number.isSafeInteger(revision3) || revision3 < 1)
         throw new Error("Invalid draft transfer");
-      if (revisionOf(to) >= revision3) {
-        drop(from);
-        this.finish(from);
-      } else if (revisionOf(from)) move(from, to);
+      if (revisionOf(to) >= revision3) drop(from);
+      else if (revisionOf(from)) move(from, to);
       else throw new Error("Missing source of draft transfer");
     }
   }
@@ -72629,10 +72703,8 @@ function setAside(file, error) {
     "[bridge] A saved draft could not be read; its file is kept as " + import_node_path89.default.basename(file) + DAMAGED,
     error instanceof Error ? error.message : error
   );
-  try {
-    import_node_fs71.default.renameSync(file, file + DAMAGED);
-  } catch {
-  }
+  void enqueueState(file, () => import_node_fs71.default.promises.rename(file, file + DAMAGED)).catch(() => {
+  });
 }
 function removeUnusedManifests(manifests, drafts, used, now = Date.now()) {
   try {
@@ -72641,7 +72713,11 @@ function removeUnusedManifests(manifests, drafts, used, now = Date.now()) {
     for (const name of import_node_fs71.default.readdirSync(manifests)) {
       if (used.has(name.replace(/\.json$/, ""))) continue;
       const file = import_node_path89.default.join(manifests, name);
-      if (now - import_node_fs71.default.statSync(file).mtimeMs > UNUSED_FOR_MS) import_node_fs71.default.rmSync(file, { force: true });
+      if (now - import_node_fs71.default.statSync(file).mtimeMs > UNUSED_FOR_MS) {
+        void enqueueState(file, async () => {
+          if (now - (await import_node_fs71.default.promises.stat(file)).mtimeMs > UNUSED_FOR_MS) await import_node_fs71.default.promises.rm(file, { force: true });
+        }).catch((error) => console.warn("[bridge] Could not remove unused draft attachments", error));
+      }
     }
   } catch (error) {
     console.warn("[bridge] Could not remove unused draft attachments", error instanceof Error ? error.message : error);
@@ -72649,9 +72725,9 @@ function removeUnusedManifests(manifests, drafts, used, now = Date.now()) {
 }
 
 // ../packages/host/workspace-credentials.ts
-var import_node_crypto36 = require("node:crypto");
+var import_node_crypto37 = require("node:crypto");
 function workspaceScope(root, serverUrl, token) {
-  return (0, import_node_crypto36.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
+  return (0, import_node_crypto37.createHash)("sha256").update(JSON.stringify([root, serverUrl, token])).digest("hex");
 }
 
 // ../packages/host/draft-state.ts
@@ -72659,14 +72735,16 @@ var MAX_DRAFT = MAX_DRAFT_BYTES;
 var MAX_STORE2 = 32 * 1024 * 1024;
 var object3 = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 var idValid = (id) => /^[\w-]{1,128}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
-function value(input) {
+function value(input, cold = true) {
   if (!object3(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || !Array.isArray(input.attachments) || input.attachments.length > 32 || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
   const attachments = input.attachments.map((item2) => {
     if (!object3(item2) || !validAttachment(item2) || ![item2.path, item2.name, item2.ext].every((field2) => field2.length <= 4096) || Object.keys(item2).some((key2) => !["path", "name", "ext", "dataUri"].includes(key2))) throw new Error("Invalid draft attachment");
     return { path: item2.path, name: item2.name, ext: item2.ext, ...item2.dataUri === void 0 ? {} : { dataUri: item2.dataUri } };
   });
   const draft2 = { text: input.text, attachments };
-  if (Buffer.byteLength(JSON.stringify(draft2)) > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
+  for (const item2 of attachments) Object.freeze(item2);
+  Object.freeze(attachments);
+  if (cold && Buffer.byteLength(JSON.stringify(draft2)) > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
   return draft2;
 }
 var WorkspaceDrafts = class {
@@ -72677,18 +72755,19 @@ var WorkspaceDrafts = class {
   manifests;
   /** One `<sha256(id)>.json` per chat. */
   directory;
-  encoded = /* @__PURE__ */ new WeakMap();
+  files;
+  writing = /* @__PURE__ */ new Map();
   states = /* @__PURE__ */ Object.create(null);
   /** Logical size (text and manifest) and file size of each chat's draft. */
   sizes = new DraftSizes();
   moves;
   pending = /* @__PURE__ */ new Map();
-  persisted = /* @__PURE__ */ new Set();
   constructor(storage, root, server, token) {
     this.legacy = import_node_path90.default.join(storage, "workspace-drafts.json");
     this.scope = workspaceScope(root, server, token);
     this.manifests = import_node_path90.default.join(storage, "workspace-draft-manifests", this.scope);
     this.directory = import_node_path90.default.join(storage, "workspace-drafts", this.scope);
+    this.files = new DraftManifests(this.manifests);
     this.moves = new DraftMoves(this.directory);
     this.legacyPresent = import_node_fs72.default.existsSync(this.legacy);
     const loaded = /* @__PURE__ */ new Map();
@@ -72699,10 +72778,10 @@ var WorkspaceDrafts = class {
         const file = import_node_path90.default.join(this.manifests, hash + ".json");
         if (import_node_fs72.default.statSync(file).size > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
         const json = import_node_fs72.default.readFileSync(file, "utf8");
-        if ((0, import_node_crypto37.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
+        if ((0, import_node_crypto38.createHash)("sha256").update(json).digest("hex") !== hash) throw new Error("Invalid draft manifest digest");
         attachments = value({ text: "", attachments: JSON.parse(json) }).attachments;
         loaded.set(hash, attachments);
-        this.persisted.add(hash);
+        this.files.persisted.add(hash);
       }
       return attachments;
     };
@@ -72739,6 +72818,7 @@ var WorkspaceDrafts = class {
       }
     }
     const files3 = import_node_fs72.default.existsSync(this.directory) ? import_node_fs72.default.readdirSync(this.directory).filter((name) => name.endsWith(".json")) : [];
+    let damaged = false;
     for (const name of files3) {
       const file = import_node_path90.default.join(this.directory, name);
       try {
@@ -72748,83 +72828,112 @@ var WorkspaceDrafts = class {
         if (!object3(saved) || saved.version !== 3 || typeof saved.id !== "string" || this.fileName(saved.id) !== name) throw new Error("Invalid workspace draft store");
         accept(saved.id, saved, 3, physical);
       } catch (error) {
+        damaged = true;
         setAside(file, error);
       }
     }
-    removeUnusedManifests(this.manifests, this.directory, new Set(loaded.keys()));
-    this.moves.recover(idValid, (id) => this.states[id]?.revision ?? 0, (from, to) => this.move(from, to), (id) => this.drop(id));
+    if (!damaged) removeUnusedManifests(this.manifests, this.directory, new Set(loaded.keys()));
+    const report2 = (e) => console.warn("[bridge] Could not finish a draft transfer", e);
+    this.moves.recover(idValid, (id) => this.states[id]?.revision ?? 0, (from, to) => {
+      this.pending.set(to, from);
+      void this.move(from, to).catch(report2);
+    }, (id) => {
+      this.forget(id);
+      void this.run([id], async () => {
+        await this.drop(id);
+        await this.moves.finish(id);
+      }).catch(report2);
+    });
     this.sizes.check();
   }
   fileName(id) {
-    return (0, import_node_crypto37.createHash)("sha256").update(id).digest("hex") + ".json";
+    return (0, import_node_crypto38.createHash)("sha256").update(id).digest("hex") + ".json";
   }
   get(id) {
     if (!idValid(id)) throw new Error("Invalid draft session");
     const state = this.states[this.pending.get(id) ?? id];
     return state ? {
       revision: state.revision,
-      manifest: this.manifest(state.value.attachments).hash,
+      manifest: this.files.get(state.value.attachments).hash,
       value: { text: state.value.text, attachments: state.value.attachments.map((item2) => ({ ...item2 })) }
-    } : { revision: 0, value: emptyDraft(), manifest: this.manifest([]).hash };
+    } : { revision: 0, value: emptyDraft(), manifest: this.files.get([]).hash };
   }
   returned(id) {
     return this.states[this.pending.get(id) ?? id]?.returned;
   }
-  update(id, revision3, input, batch) {
+  async update(id, revision3, input, batch) {
     if (!idValid(id)) throw new Error("Invalid draft session");
-    id = this.pending.get(id) ?? id;
-    const before = this.states[id] ?? { revision: 0, value: emptyDraft() };
     if (!Number.isSafeInteger(revision3) || revision3 < 0) throw new Error("Invalid draft revision");
     if (!object3(input) || typeof input.text !== "string" || Buffer.byteLength(input.text) > MAX_DRAFT_BYTES || Object.keys(input).some((key2) => !["text", "attachments"].includes(key2))) throw new Error("Invalid workspace draft");
-    const next = {
-      text: input.text,
-      attachments: "attachments" in input ? value({ text: "", attachments: input.attachments }).attachments : before.value.attachments
-    };
-    if (this.bytes(next) > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
-    if (revision3 !== before.revision) return { accepted: false, state: this.wire(before, true) };
-    if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error("Draft revision exhausted");
-    const state = { revision: before.revision + 1, value: next, returned: batch ? ReturnMarker.from(batch, before.returned) : before.returned };
-    this.save(id, state);
-    return { accepted: true, state: this.wire(state, next.attachments !== before.value.attachments) };
+    const text8 = input.text;
+    const items2 = "attachments" in input ? value({ text: "", attachments: input.attachments }, false).attachments : void 0;
+    const returned = batch && { kind: batch.kind, ids: [...batch.ids] };
+    return this.run([id, this.pending.get(id) ?? id], async () => {
+      const key2 = this.pending.get(id) ?? id;
+      const before = this.states[key2] ?? { revision: 0, value: emptyDraft() };
+      const next = { text: text8, attachments: items2 ?? before.value.attachments };
+      const manifest = await this.files.prepare(next.attachments);
+      if (Math.max(Buffer.byteLength(text8), items2 ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT) throw new Error("Workspace draft exceeds 8 MiB");
+      if (revision3 !== before.revision) return { accepted: false, state: this.wire(before, true) };
+      if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error("Draft revision exhausted");
+      const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned };
+      await this.save(key2, state);
+      return { accepted: true, state: this.wire(state, items2 !== void 0) };
+    });
   }
   bytes(draft2) {
-    return Buffer.byteLength(draft2.text) + this.manifest(draft2.attachments).bytes;
+    return Buffer.byteLength(draft2.text) + this.files.get(draft2.attachments).bytes;
   }
-  manifest(attachments) {
-    let encoded = this.encoded.get(attachments);
-    if (!encoded) {
-      const json = JSON.stringify(attachments);
-      const hash = (0, import_node_crypto37.createHash)("sha256").update(json).digest("hex");
-      encoded = { hash, json: this.persisted.has(hash) ? void 0 : json, bytes: Buffer.byteLength(json) };
-      for (const item2 of attachments) Object.freeze(item2);
-      Object.freeze(attachments);
-      this.encoded.set(attachments, encoded);
-    }
-    return encoded;
+  busy(id) {
+    return this.writing.get(id);
+  }
+  path(id) {
+    return import_node_path90.default.join(this.directory, this.fileName(id));
+  }
+  run(ids, action) {
+    const files3 = ids.map((id) => this.path(id));
+    if (this.legacyPresent) files3.push(this.legacy);
+    const job = draftTransaction(files3, async () => {
+      if (this.legacyPresent) await this.migrate();
+      return action();
+    });
+    const clear = () => {
+      for (const id of ids) if (this.busy(id) === job) this.writing.delete(id);
+    };
+    for (const id of ids) this.writing.set(id, job);
+    void job.then(clear, clear);
+    return job;
   }
   wire(state, includeAttachments) {
     return {
       revision: state.revision,
-      manifest: this.manifest(state.value.attachments).hash,
+      manifest: this.files.get(state.value.attachments).hash,
       value: { text: state.value.text, ...includeAttachments ? { attachments: state.value.attachments } : {} }
     };
   }
-  prune(ids) {
+  async prune(ids) {
     const keep = /* @__PURE__ */ new Set([...ids, ...this.pending.values(), ...this.pending.keys()]);
-    const gone = Object.keys(this.states).filter((id) => !keep.has(id));
-    if (!gone.length) return;
-    this.migrate();
-    for (const id of gone) this.drop(id);
-    syncDirectory2(this.directory);
+    const known2 = /* @__PURE__ */ new Set([...Object.keys(this.states), ...this.writing.keys()]);
+    await Promise.all([...known2].filter((id) => !keep.has(id)).map((id) => this.run([id], async () => {
+      if (this.states[id] && !this.pending.has(id) && ![...this.pending.values()].includes(id)) await this.drop(id);
+    })));
   }
   /** Files `from`'s draft under `to`, a lasting name of the same chat, and
    *  forgets `from`. With nothing under `to` the revision is kept, so a client
    *  holding it saves on. When both exist the typed text wins (else the kept
    *  one) under a revision newer than both: the returned state tells clients. */
-  move(from, to) {
+  async move(from, to) {
     if (!idValid(from) || !idValid(to)) throw new Error("Invalid draft session");
+    if (from === to || !this.states[from] && !this.busy(from)) return;
+    this.pending.set(to, from);
+    return this.run([from, to], () => this.transfer(from, to));
+  }
+  async transfer(from, to) {
     const source = this.states[from];
-    if (from === to || !source) return void 0;
+    if (!source) {
+      this.pending.delete(to);
+      return;
+    }
     const target = this.states[to];
     const typed = isActive(source.value);
     const state = target ? {
@@ -72833,59 +72942,43 @@ var WorkspaceDrafts = class {
       returned: source.returned ?? target.returned
     } : source;
     if (!Number.isSafeInteger(state.revision)) throw new Error("Draft revision exhausted");
-    this.pending.set(to, from);
-    this.moves.begin(from, to, state.revision);
-    this.save(to, state, from);
+    await this.moves.begin(from, to, state.revision);
+    await this.save(to, state, from);
     this.pending.delete(to);
-    this.drop(from);
-    this.moves.finish(from);
+    await this.drop(from);
+    await this.moves.finish(from);
     return target ? this.wire(state, true) : void 0;
   }
-  drop(id) {
-    import_node_fs72.default.rmSync(import_node_path90.default.join(this.directory, this.fileName(id)), { force: true });
+  forget(id) {
     delete this.states[id];
     this.sizes.delete(id);
   }
-  /** Writes one chat's draft; nothing else is rewritten. */
-  save(id, state, from) {
-    const manifest = this.manifest(state.value.attachments);
-    const data = this.record(id, state);
-    const size = { bytes: isActive(state.value) ? this.bytes(state.value) + 128 : 0, physical: Buffer.byteLength(data) };
-    this.sizes.check(size, id, from);
-    this.writeManifest(state.value, manifest);
-    this.migrate();
-    import_node_fs72.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
-    replaceState(import_node_path90.default.join(this.directory, this.fileName(id)), data);
-    this.states[id] = state;
-    this.sizes.set(id, size);
+  async drop(id) {
+    const file = this.path(id);
+    await import_node_fs72.default.promises.rm(file, { force: true });
+    this.forget(id);
+    await syncParent(file);
   }
-  record(id, state) {
-    return JSON.stringify({ version: 3, id, returned: state.returned, revision: state.revision, text: state.value.text, manifest: this.manifest(state.value.attachments).hash });
-  }
-  writeManifest(draft2, manifest) {
-    if (this.persisted.has(manifest.hash)) {
-      manifest.json = void 0;
-      return;
+  async save(id, state, from) {
+    const { revision: revision3, value: draft2 } = state;
+    const manifest = this.files.get(draft2.attachments).hash;
+    const data = await encodeDraft({ version: 3, id, returned: state.returned?.toJSON(), revision: revision3, text: draft2.text, manifest });
+    const finish = this.sizes.reserve(id, { bytes: isActive(draft2) ? this.bytes(draft2) + 128 : 0, physical: data.bytes }, from);
+    try {
+      await this.files.write(draft2.attachments);
+      await import_node_fs72.default.promises.mkdir(this.directory, { recursive: true, mode: 448 });
+      await replaceFile(this.path(id), data.json);
+      this.states[id] = state;
+      finish(true);
+    } catch (error) {
+      finish(false);
+      throw error;
     }
-    import_node_fs72.default.mkdirSync(this.manifests, { recursive: true, mode: 448 });
-    const file = import_node_path90.default.join(this.manifests, manifest.hash + ".json");
-    if (!import_node_fs72.default.existsSync(file) || (0, import_node_crypto37.createHash)("sha256").update(import_node_fs72.default.readFileSync(file)).digest("hex") !== manifest.hash)
-      replaceState(file, manifest.json ?? JSON.stringify(draft2.attachments));
-    this.persisted.add(manifest.hash);
-    manifest.json = void 0;
   }
-  /** Moves the drafts of the single-file store into chat files, then removes it. */
-  migrate() {
-    if (!this.legacyPresent) return;
-    import_node_fs72.default.mkdirSync(this.directory, { recursive: true, mode: 448 });
-    for (const [id, state] of Object.entries(this.states)) {
-      this.writeManifest(state.value, this.manifest(state.value.attachments));
-      const data = this.record(id, state);
-      replaceState(import_node_path90.default.join(this.directory, this.fileName(id)), data);
-      this.sizes.set(id, { bytes: this.sizes.get(id).bytes, physical: Buffer.byteLength(data) });
-    }
-    import_node_fs72.default.rmSync(this.legacy, { force: true });
-    syncDirectory2(import_node_path90.default.dirname(this.legacy));
+  async migrate() {
+    for (const [id, state] of Object.entries(this.states)) await this.save(id, state);
+    await import_node_fs72.default.promises.rm(this.legacy, { force: true });
+    await syncParent(this.legacy);
     this.legacyPresent = false;
   }
 };
@@ -72931,15 +73024,17 @@ var WorkspaceRefusalRestores = class {
   }
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  put(tabId, value2, batch, asked2, sentAt) {
+  async put(tabId, value2, batch, asked2, sentAt) {
     const owner2 = this.owner(tabId);
+    await this.drafts.busy?.(tabId)?.catch(() => {
+    });
     const state = this.drafts.get(tabId);
     const next = returnInto(state.value, value2, this.blocks.get(owner2), asked2, state.revision === sentAt);
     if (next.verdict === "held") return "put";
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
     const update = reuse ? { text: next.draft.text } : next.draft;
-    const result = this.drafts.update(tabId, state.revision, update, batch);
+    const result = await this.drafts.update(tabId, state.revision, update, batch);
     if (!result.accepted) return "conflict";
     this.blocks.set(owner2, next.block);
     const announced = asked2 ? result.state : { ...result.state, returned: value2 };
@@ -72951,20 +73046,30 @@ var WorkspaceRefusalRestores = class {
     return "put";
   }
   /** One draft write for the entire fallback queue, before dismissing any row. */
-  returnQueue(tabId, items2, ids) {
+  async returnQueue(tabId, items2, ids) {
     try {
       const text8 = items2.map((item2) => item2.text).filter(Boolean).join("\n");
       const attachments = items2.flatMap((item2) => item2.attachments);
-      if (this.put(tabId, { text: text8, attachments }, { kind: "queue", ids }, true) === "put") return true;
+      if (await this.put(tabId, { text: text8, attachments }, { kind: "queue", ids }, true) === "put") return true;
     } catch (error) {
       console.warn("[bridge] Could not restore queued messages", error);
     }
     this.notice(tabId, "Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.");
     return false;
   }
-  /** Claim, save and resolve in one synchronous host operation. A view can
+  /** Claim before awaiting the write. Resolve only once it commits. A view can
    * disconnect before the reply without losing the draft or applying it twice. */
   resolve(tabId, id, action) {
+    const owner2 = this.owner(tabId);
+    const run2 = () => this.resolveOnce(tabId, id, action);
+    const prior = this.restoring.get(owner2);
+    const job = prior ? prior.then(run2, run2) : run2();
+    this.track(owner2, job.then(() => {
+    }, () => {
+    }));
+    return job;
+  }
+  async resolveOnce(tabId, id, action) {
     if (action !== "restore" && action !== "discard") throw new Error("Unknown refusal action");
     if (!this.kept) throw new Error("Refusal storage unavailable");
     const saved = this.kept.saved?.(tabId, id);
@@ -72974,7 +73079,7 @@ var WorkspaceRefusalRestores = class {
     if (action === "restore") {
       try {
         const { text: text8, attachments } = checked;
-        if (this.put(tabId, { text: withoutBridgeContext(text8), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
+        if (await this.put(tabId, { text: withoutBridgeContext(text8), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
           throw new Error("The draft changed while restoring the message");
       } catch (error) {
         this.kept.keep(tabId, id, checked);
@@ -72983,6 +73088,10 @@ var WorkspaceRefusalRestores = class {
     }
     this.kept.notice(tabId, { id, state: "cancelled", rejected: true, kept: null });
     return "done";
+  }
+  restoring = /* @__PURE__ */ new Map();
+  busy(tabId) {
+    return this.restoring.get(this.owner(tabId));
   }
   observe(frame) {
     if (frame.kind !== "event" || !Array.isArray(frame.args)) return;
@@ -73002,7 +73111,21 @@ var WorkspaceRefusalRestores = class {
     if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
     if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== void 0) return;
     const owner2 = this.owner(tabId);
-    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner2, update.id)) return;
+    const prior = this.restoring.get(owner2);
+    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner2, update.id)) return prior;
+    const restore = () => this.restore(tabId, owner2, update);
+    const current3 = prior ? prior.then(restore, restore) : restore();
+    return this.track(owner2, current3);
+  }
+  track(owner2, current3) {
+    this.restoring.set(owner2, current3);
+    const clear = () => {
+      if (this.restoring.get(owner2) === current3) this.restoring.delete(owner2);
+    };
+    void current3.then(clear, clear);
+    return current3;
+  }
+  async restore(tabId, owner2, update) {
     const sentKey = JSON.stringify([owner2, update.id]);
     const sentAt = this.sentAt.get(sentKey);
     this.sentAt.delete(sentKey);
@@ -73018,8 +73141,8 @@ var WorkspaceRefusalRestores = class {
     const batch = { kind: "refusal", ids: [update.id] };
     let reason2;
     try {
-      const put3 = this.put(tabId, value2, batch, false, sentAt);
-      if (put3 === "put" || put3 === "keep" && !this.kept && this.put(tabId, value2, batch, true) === "put") {
+      const put3 = await this.put(tabId, value2, batch, false, sentAt);
+      if (put3 === "put" || put3 === "keep" && !this.kept && await this.put(tabId, value2, batch, true) === "put") {
         if (told2 && !checked.unrestored.length) this.notice(tabId, told2);
         return;
       }
@@ -73051,7 +73174,7 @@ function sentSource(message, draft2) {
   }
   return { text: message, attachments: [] };
 }
-var draftDigest = (draft2) => (0, import_node_crypto38.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item2) => item2.path)])).digest("hex");
+var draftDigest = (draft2) => (0, import_node_crypto39.createHash)("sha256").update(JSON.stringify([draft2.text, draft2.attachments.map((item2) => item2.path)])).digest("hex");
 var NATIVE_ROOT = "kaminide-native";
 var IN_FLIGHT_MS = 5e3;
 function registerDraftsIPC(ctx) {
@@ -73063,16 +73186,23 @@ function registerDraftsIPC(ctx) {
     return current3.drafts;
   };
   let chats3 = { key: (id) => id, live: () => ctx.tabIds() };
-  ipcMain.handle("workspace:draft:get", (_event, id) => drafts().get(chats3.key(String(id))));
+  const busy = (tab) => refusals.busy(tab) ?? current3?.drafts.busy(chats3.key(tab));
+  ipcMain.handle("workspace:draft:get", (_event, id) => {
+    const tab = String(id), store2 = drafts(), key2 = chats3.key(tab);
+    const read = () => store2.get(key2);
+    const wait2 = busy(tab);
+    return wait2 ? wait2.then(read, read) : read();
+  });
   const inFlight2 = /* @__PURE__ */ new Map();
-  ipcMain.handle("workspace:draft:update", (_event, id, revision3, value2) => {
+  ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2) => {
     const tabId = String(id);
-    let result = drafts().update(chats3.key(tabId), revision3, value2);
+    const store2 = drafts(), key2 = chats3.key(tabId);
+    let result = await store2.update(key2, revision3, value2);
     if (result.accepted) ctx.published(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
-    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(drafts().get(chats3.key(tabId)).value) === sent.digest) {
-      const cleared = drafts().update(chats3.key(tabId), result.state.revision, { text: "", attachments: [] });
+    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store2.get(key2).value) === sent.digest) {
+      const cleared = await store2.update(key2, result.state.revision, { text: "", attachments: [] });
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
@@ -73084,6 +73214,7 @@ function registerDraftsIPC(ctx) {
     get: (tabId) => drafts().get(chats3.key(tabId)),
     update: (tabId, revision3, value2, batch) => drafts().update(chats3.key(tabId), revision3, value2, batch),
     // Tabs of one chat share its draft: a refusal comes back into it once.
+    busy: (tabId) => drafts().busy(chats3.key(tabId)),
     owner: (tabId) => chats3.key(tabId)
   };
   const refusals = new WorkspaceRefusalRestores(
@@ -73104,38 +73235,44 @@ function registerDraftsIPC(ctx) {
   });
   const boundListeners = [];
   const guard = (what, run2) => {
+    const warn = (error) => console.warn(`[bridge] Could not ${what}`, error);
     try {
-      run2();
+      return run2()?.catch(warn);
     } catch (error) {
-      console.warn(`[bridge] Could not ${what}`, error);
+      warn(error);
     }
   };
   return {
-    refile: (from, to) => {
-      const moved2 = drafts().move(from, to);
+    busy,
+    refile: async (from, to) => {
+      const moved2 = await drafts().move(from, to);
       if (moved2) ctx.published(to, moved2);
     },
     prune: () => guard("drop the drafts of closed chats", () => {
       const open = new Set(ctx.tabIds());
       for (const [id, sent] of inFlight2) if (!open.has(id) || sent.until <= Date.now()) inFlight2.delete(id);
-      drafts().prune(chats3.live());
+      return drafts().prune(chats3.live());
     }),
     useChats: (next) => {
       chats3 = next;
     },
     bound: (tabId) => {
-      guard("file a draft under its chat", () => {
+      const moving = guard("file a draft under its chat", async () => {
         const target = chats3.key(tabId);
         let moved2;
         try {
-          moved2 = drafts().move(tabId, target);
+          moved2 = await drafts().move(tabId, target);
         } catch (error) {
           ctx.notice?.(tabId, "Could not transfer the saved draft. Keep this chat open and check storage.");
           throw error;
         }
         if (moved2) ctx.published(tabId, moved2);
       });
-      for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
+      const notify = () => {
+        for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
+      };
+      if (moving && busy(tabId)) void moving.then(notify);
+      else notify();
     },
     observe: (frame) => refusals.observe(frame),
     sent: (tabId, id) => guard("note a sent message", () => refusals.sent(tabId, id)),
@@ -73165,10 +73302,10 @@ function registerDraftsIPC(ctx) {
       inFlight2.delete(tabId);
     },
     clearSent: (tabId, sent) => {
-      guard("clear the draft of a sent message", () => {
+      return guard("clear the draft of a sent message", async () => {
         const state = byTab.get(tabId);
         if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return;
-        const result = byTab.update(tabId, sent.revision, { text: "", attachments: [] });
+        const result = await byTab.update(tabId, sent.revision, { text: "", attachments: [] });
         if (result.accepted) ctx.published(tabId, result.state);
       });
     }
@@ -73181,7 +73318,8 @@ var import_node_path92 = __toESM(require("node:path"), 1);
 init_transcript();
 
 // ../packages/host/presentation.ts
-var import_node_crypto39 = require("node:crypto");
+init_state_writer();
+var import_node_crypto40 = require("node:crypto");
 init_transcript();
 init_submission_contract();
 
@@ -73208,6 +73346,21 @@ var RestoredSubmissions = class {
   serverKnown = /* @__PURE__ */ new Map();
   /** Earliest entry on disk. Older messages cannot be ruled out. */
   diskFrom = /* @__PURE__ */ new Map();
+  // The broadcast re-enters the ledger synchronously. If it needs to write a
+  // draft first, keep the original receipt recoverable until that succeeds.
+  returning = /* @__PURE__ */ new WeakMap();
+  defer(update, job) {
+    this.returning.set(update, job);
+    void job.catch((error) => console.warn("[bridge] Could not return message", error));
+    return false;
+  }
+  publishReturn(tabId, update, finish) {
+    this.journal.publish("session:submission", tabId, update);
+    const pending6 = this.returning.get(update);
+    if (pending6) void pending6.then(finish, () => {
+    });
+    else finish();
+  }
   /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
   load(tabIds, options) {
     const state = this.journal.load();
@@ -73246,20 +73399,19 @@ var RestoredSubmissions = class {
     const ids = this.unsettled.get(tabId);
     if (!known2 || !ids || this.awaitsDisk(tabId)) return;
     this.receipts.byText(tabId, this.receipts.entries(tabId));
-    let refused2 = false;
     this.unsettled.delete(tabId);
     for (const id of ids) {
       const held2 = this.journal.submissions.get(tabId, id);
       if (!held2 || held2.receipt.committed || held2.receipt.state !== "uncertain" || known2.has(held2.id)) continue;
       if ((held2.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
-      this.journal.publish("session:submission", tabId, endSubmission(
+      this.publishReturn(tabId, endSubmission(
         { id: held2.id, text: held2.receipt.text },
         { end: "returned", warning: NEVER_SENT_WARNING, restore: held2.source }
-      ));
-      if (!held2.receipt.kept) this.journal.submissions.retire(held2);
-      refused2 = true;
+      ), () => {
+        if (!held2.receipt.kept) this.journal.submissions.retire(held2);
+        this.journal.save();
+      });
     }
-    if (refused2) this.journal.save();
   }
   /** Restored messages of this tab wait for the server's list (its chat has
    *  not attached since the restart): the embedder attaches it to settle them. */
@@ -73691,8 +73843,9 @@ var WorkspacePresentation = class {
   receipts;
   /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
   restored;
-  flush() {
-    return this.journal.flush();
+  async flush() {
+    const saved = this.journal.flush();
+    return await flushStateWrites(5e3) && await saved !== false && this.journal.flush();
   }
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame, drafts) {
@@ -73706,10 +73859,9 @@ var WorkspacePresentation = class {
       if (held2?.receipt === args[1]) return;
       if (!held2 && this.submissions.identity(args[0], args[1].id) !== void 0) return false;
       if (obsoleteSubmission(held2?.receipt, args[1])) return false;
-      if (drafts && args[1].rejected) {
-        drafts.observe(frame);
-        held2 = this.submissions.get(args[0], args[1].id);
-      }
+      const returning = args[1].rejected && drafts?.observe(frame);
+      if (returning instanceof Promise) return this.restored.defer(args[1], returning.then(() => this.publish("session:submission", ...args)));
+      held2 = this.submissions.get(args[0], args[1].id);
       this.restored.answered(args[0], args[1].id);
       const previous = held2?.receipt;
       const engine = this.engines.get(args[0]);
@@ -73759,12 +73911,14 @@ var WorkspacePresentation = class {
   }
   /** Return the unsent draft without retaining a receipt. */
   refuse(args, warning) {
-    this.publish("session:submission", args[0], endSubmission(
-      { id: args[2], text: args[1] },
+    const tabId = args[0], id = args[2];
+    this.restored.publishReturn(tabId, endSubmission(
+      { id, text: args[1] },
       { end: "returned", warning, restore: args[3] && typeof args[3] === "object" ? args[3] : void 0 }
-    ));
-    const echoed = this.submissions.get(args[0], args[2]);
-    if (echoed) this.submissions.remove(echoed);
+    ), () => {
+      const echoed = this.submissions.get(tabId, id);
+      if (echoed?.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed);
+    });
   }
   /** Return a draft sent to a closed or unrestored chat. */
   refuseForMissingChat(args) {
@@ -73784,7 +73938,7 @@ var WorkspacePresentation = class {
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
       if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
-      const digest2 = (0, import_node_crypto39.createHash)("sha256").update(args[1]).digest("hex");
+      const digest2 = (0, import_node_crypto40.createHash)("sha256").update(args[1]).digest("hex");
       const prior = this.submissions.identity(args[0], args[2]);
       if (prior !== void 0) {
         if (prior !== digest2) throw new Error("Submission identity already used for different text");
@@ -73895,7 +74049,7 @@ var WorkspacePresentation = class {
 };
 
 // ../packages/host/submission-state.ts
-var import_node_crypto40 = require("node:crypto");
+var import_node_crypto41 = require("node:crypto");
 init_state_writer();
 var import_node_fs73 = __toESM(require("node:fs"), 1);
 var import_node_path91 = __toESM(require("node:path"), 1);
@@ -73956,7 +74110,7 @@ var WorkspaceSubmissionState = class {
     if (typeof value2 !== "string" || value2.length > MAX_TEXT) return false;
     const known2 = this.verified.get(receipt);
     if (known2?.text === value2) return known2.bytes === bytes && known2.digest === digest2;
-    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto40.createHash)("sha256").update(value2).digest("hex")) return false;
+    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto41.createHash)("sha256").update(value2).digest("hex")) return false;
     this.verified.set(receipt, { text: value2, bytes, digest: digest2 });
     return true;
   }
@@ -74195,7 +74349,13 @@ var NativeSubmissions = class {
 
 // ../packages/host/main/sent-draft.ts
 function acceptSent(submissions, drafts, channel, args) {
+  const accept = (args2, draft3) => submissions.accept({ kind: "send", channel, args: args2 }, draft3);
   const tabId = args[0];
+  if (typeof tabId === "string" && (channel === "pty-submit-text" || channel === "session:escape")) {
+    const pending6 = drafts?.busy?.(tabId);
+    const resume = () => acceptSent(submissions, drafts, channel, args);
+    if (pending6) return pending6.then(resume, resume);
+  }
   if (channel === "session:escape" && typeof tabId === "string") {
     drafts?.forgetSent?.(tabId);
     if (args[2] === "restore" && Array.isArray(args[1])) {
@@ -74208,17 +74368,24 @@ function acceptSent(submissions, drafts, channel, args) {
         ids.push(id);
         items2.push(item2);
       }
-      args = [tabId, items2.length && drafts?.returnQueue?.(tabId, items2, ids) ? ids : []];
+      const restored = items2.length ? drafts?.returnQueue?.(tabId, items2, ids) : false;
+      if (restored instanceof Promise)
+        return restored.then((ok) => accept([tabId, ok ? ids : []]));
+      args = [tabId, restored ? ids : []];
     }
   }
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
   const draft2 = source && drafts?.sentFrom(tabId, source);
-  const accepted = submissions.accept({ kind: "send", channel, args }, draft2);
+  const accepted = accept(args, draft2);
   const finish = (accepted2) => {
-    if (accepted2 && draft2) drafts?.clearSent(tabId, draft2);
-    else if (accepted2 && source) drafts?.expectSent?.(tabId, source);
-    if (accepted2 && source && typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
-    return accepted2;
+    if (!accepted2 || !source) return accepted2;
+    const settled = () => {
+      if (typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
+      return true;
+    };
+    if (!draft2) drafts?.expectSent?.(tabId, source);
+    const clear = draft2 && drafts?.clearSent(tabId, draft2);
+    return clear ? clear.then(settled) : settled();
   };
   return typeof accepted === "boolean" ? finish(accepted) : accepted.then(finish);
 }
@@ -74306,7 +74473,7 @@ var SubmissionOrder = class {
     if (typeof tab !== "string") return dispatch();
     const previous = this.pending.get(tab);
     const result = previous ? previous.then(dispatch) : dispatch();
-    if (channel !== "pty-submit-text" || !result) return result;
+    if (!result || channel !== "pty-submit-text" && channel !== "session:escape") return result;
     const release = () => {
       if (this.pending.get(tab) === barrier) this.pending.delete(tab);
     };
@@ -74985,9 +75152,9 @@ var DeferredReplies = class {
 init_human_interaction();
 
 // ../packages/host/invoke-diagnostics.ts
-var import_node_crypto41 = require("node:crypto");
-var key = (0, import_node_crypto41.randomBytes)(32);
-var boot = (0, import_node_crypto41.randomBytes)(8).toString("hex");
+var import_node_crypto42 = require("node:crypto");
+var key = (0, import_node_crypto42.randomBytes)(32);
+var boot = (0, import_node_crypto42.randomBytes)(8).toString("hex");
 var MAX_INPUT_CHARS = 256;
 var MAX_ID = Number.MAX_SAFE_INTEGER;
 var rendererStages = /* @__PURE__ */ new Set(["renderer-sent", "renderer-received", "renderer-duplicate", "renderer-unknown", "renderer-other-document", "renderer-ended", "renderer-send-threw"]);
@@ -75008,7 +75175,7 @@ var knownChannels = /* @__PURE__ */ new Set([
 ]);
 function ref(domain, value2) {
   const input = typeof value2 === "string" && value2.length <= MAX_INPUT_CHARS ? value2 : "unavailable";
-  return (0, import_node_crypto41.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
+  return (0, import_node_crypto42.createHmac)("sha256", key).update(domain).update(input).digest("hex").slice(0, 24);
 }
 function safeId(value2) {
   return typeof value2 === "number" && Number.isSafeInteger(value2) && value2 >= 0 && value2 <= MAX_ID ? value2 : 0;
@@ -78160,7 +78327,7 @@ var LazyTools = class {
 // ../packages/host/main/mcp/plugin-bootstrap.ts
 var import_promises40 = __toESM(require("node:fs/promises"), 1);
 var import_node_path96 = __toESM(require("node:path"), 1);
-var import_node_crypto42 = require("node:crypto");
+var import_node_crypto43 = require("node:crypto");
 async function incompleteInstall(state) {
   const c = state.config;
   if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
@@ -78197,7 +78364,7 @@ async function connectPluginStdio(ctx, id, signal) {
     if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
-    const backup = modules + ".incomplete-" + (0, import_node_crypto42.randomUUID)();
+    const backup = modules + ".incomplete-" + (0, import_node_crypto43.randomUUID)();
     await import_promises40.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path96.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
@@ -78490,7 +78657,7 @@ var import_node_path99 = __toESM(require("node:path"), 1);
 init_enabled();
 
 // ../packages/host/main/mcp/project-scope.ts
-var import_node_crypto43 = require("node:crypto");
+var import_node_crypto44 = require("node:crypto");
 var import_node_fs77 = __toESM(require("node:fs"), 1);
 var import_node_path98 = __toESM(require("node:path"), 1);
 init_bridge_home();
@@ -78561,7 +78728,7 @@ async function projectScope(folder, own, user2) {
     const entries3 = isObject4(parsed2.mcpServers) ? parsed2.mcpServers : parsed2;
     for (const config of parseMcpJson(parsed2, file)) {
       if (found.has(config.name) || refused2.has(config.name)) continue;
-      const key2 = (0, import_node_crypto43.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries3[config.name]])).digest("hex");
+      const key2 = (0, import_node_crypto44.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries3[config.name]])).digest("hex");
       found.set(config.name, {
         ...config,
         sourceType: "project",
@@ -78621,7 +78788,7 @@ function newServerState(config) {
 }
 
 // ../packages/host/main/mcp/content-catalog.ts
-var import_node_crypto44 = require("node:crypto");
+var import_node_crypto45 = require("node:crypto");
 function toolScopePart(value2) {
   return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
 }
@@ -78632,7 +78799,7 @@ function exposedToolName(state, raw, shared2) {
   const name = primaryToolName(state, raw);
   if (!shared2?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
   const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
-  const key2 = (0, import_node_crypto44.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
+  const key2 = (0, import_node_crypto45.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
   return `connector_${scope}_${key2}__${name}`;
 }
 function primaryToolName(state, raw) {
@@ -79758,7 +79925,7 @@ var BridgeHost2 = class extends BridgeHost {
   cmdSendMessage(text8, expectedTabId) {
     const a = this.activeConn(expectedTabId);
     if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.getTabManager().acts.submitText(a.id, text8, (0, import_node_crypto45.randomUUID)());
+    return this.getTabManager().acts.submitText(a.id, text8, (0, import_node_crypto46.randomUUID)());
   }
   cmdChangeModel(model, engine, expectedTabId) {
     const a = this.activeConn(expectedTabId);

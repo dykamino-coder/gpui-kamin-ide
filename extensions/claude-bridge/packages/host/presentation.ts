@@ -1,3 +1,4 @@
+import { flushStateWrites } from './state-writer.js'
 import { createHash } from 'node:crypto'
 import { QuestionLedger } from '@kamin/bridge-client/transcript'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
@@ -11,7 +12,6 @@ import { consumeCommitted, SubmissionJournal, type Publish } from './submission-
 import type { SubmissionStorage } from './submission-state.js'
 import { DEFAULT_WINDOW_LIMITS, finished, type DraftRef, type Receipt, type SentDraft, type SubmissionWindow, type WindowLimits } from './submission-window.js'
 import { TranscriptReceipts } from './transcript-receipts.js'
-
 const TAB_EVENTS = new Set(['session:activity', 'session:usage', 'session:cost', 'session:title', 'connection-state-changed'])
 const GLOBAL_EVENTS = new Set(['mcp-servers-changed', 'mcp-loading', 'mcp-ready', 'config-ready'])
 export const STORAGE_REFUSED_WARNING = 'Not sent: the workspace could not save this message first (check its disk space and permissions). ' +
@@ -20,7 +20,6 @@ export const CHAT_MISSING_WARNING = 'Not sent: this chat is not open in Bridge r
   'Send it again once the chat is back.'
 export const WINDOW_FULL_WARNING = 'Not sent: too many messages are still on their way in this workspace. ' +
   'Send it again once some of them are answered.'
-
 /** What a refused message returns to the input: the composer's text and
  *  attachments the page sent with it (previews are not kept). */
 function sentDraft(value: unknown): SentDraft | undefined {
@@ -50,12 +49,14 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  flush() {
-    return this.journal.flush()
+  async flush() {
+    // Shutdown covers the draft marker as well as its matching ledger.
+    const saved = this.journal.flush()
+    return (await flushStateWrites(5000)) && (await saved) !== false && this.journal.flush()
   }
 
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
-  observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): void }): false | void {
+  observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): unknown }): false | void {
     if (frame.kind !== 'event' || typeof frame.channel !== 'string' || !Array.isArray(frame.args)) return
     const { channel, args } = frame
     if (GLOBAL_EVENTS.has(channel) || (channel === 'agent-preferences' && registrySupport(args[1]) !== null)) this.latest.set(channel, frame)
@@ -66,11 +67,10 @@ export class WorkspacePresentation {
       if (held?.receipt === args[1]) return
       if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return false
       if (obsoleteSubmission(held?.receipt, args[1])) return false
-      // Returning a refusal can synchronously publish a kept-draft notice.
-      if (drafts && args[1].rejected) {
-        drafts.observe(frame)
-        held = this.submissions.get(args[0], args[1].id)
-      }
+      // Re-enter once the draft and its marker commit, before settling the receipt.
+      const returning = args[1].rejected && drafts?.observe(frame)
+      if (returning instanceof Promise) return this.restored.defer(args[1], returning.then(() => this.publish('session:submission', ...args)))
+      held = this.submissions.get(args[0], args[1].id)
       this.restored.answered(args[0], args[1].id)
       const previous = held?.receipt
       const engine = this.engines.get(args[0])
@@ -122,10 +122,12 @@ export class WorkspacePresentation {
 
   /** Return the unsent draft without retaining a receipt. */
   private refuse(args: unknown[], warning: string): void {
-    this.publish('session:submission', args[0], endSubmission({ id: args[2] as string, text: args[1] as string },
-      { end: 'returned', warning, restore: args[3] && typeof args[3] === 'object' ? args[3] as WorkspaceDraft : undefined }))
-    const echoed = this.submissions.get(args[0] as string, args[2] as string)
-    if (echoed) this.submissions.remove(echoed) // nothing of a refused send stays in memory
+    const tabId = args[0] as string, id = args[2] as string
+    this.restored.publishReturn(tabId, endSubmission({ id, text: args[1] as string },
+      { end: 'returned', warning, restore: args[3] && typeof args[3] === 'object' ? args[3] as WorkspaceDraft : undefined }), () => {
+      const echoed = this.submissions.get(tabId, id)
+      if (echoed?.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed)
+    })
   }
 
   /** Return a draft sent to a closed or unrestored chat. */
@@ -150,9 +152,7 @@ export class WorkspacePresentation {
         if (prior !== digest) throw new Error('Submission identity already used for different text')
         return false
       }
-      // Only messages still on their way hold a place. When the window is
-      // full the send is refused before it goes anywhere: the text returns
-      // to the sender's input, and nothing of it stays here.
+      // Only messages still on their way hold a place.
       const bytes = Buffer.byteLength(args[1])
       const refuse = (warning: string) => { this.refuse(args, warning) }
       const source = sentDraft(args[3])
