@@ -21,6 +21,9 @@ it.each(['claude', 'codex', 'antigravity'])('%s renders mixed drops as named att
   expect([...root.querySelectorAll('.user-attachment-chip')].map(el => el.textContent)).toEqual([
     'файл заметки.txt', 'второй файл.txt', 'Папка с пробелами/',
   ])
+  expect([...root.querySelectorAll('.user-attachment-chip i')].map(el => el.className)).toEqual([
+    'fas fa-file-lines', 'fas fa-file-lines', 'fas fa-folder',
+  ])
   expect(root.textContent).not.toContain('C:\\')
 })
 
