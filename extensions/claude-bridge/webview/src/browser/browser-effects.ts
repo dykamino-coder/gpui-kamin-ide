@@ -3,7 +3,6 @@ import { downloadExport } from './download-export'
 import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 
 interface Effect { id: string; operation: string; payload: Record<string, unknown> }
-
 /** How long a notice without actions stays on screen. */
 export const NOTICE_MS = 8000
 
@@ -148,6 +147,7 @@ export function installBrowserEffects(api: WebviewApi): void {
           catch (error) { finish(undefined, error) }
         })
         dialog.append(control)
+        return control
       }
       if (operation === 'message') {
         for (const action of Array.isArray(payload.actions) ? payload.actions : []) button(String(action), () => action)
@@ -200,11 +200,11 @@ export function installBrowserEffects(api: WebviewApi): void {
         link.addEventListener('click', () => finish(true))
         dialog.append(link)
       } else { finish(undefined, new Error('Unknown browser effect')); return }
-      button(operation === 'message' ? 'Dismiss' : 'Cancel', () => {
+      const cancel = button(operation === 'message' ? 'Dismiss' : 'Cancel', () => {
         if (['upload', 'container-folder', 'message', 'open-external'].includes(operation)) return null
         throw new Error('Browser action cancelled')
       })
-      dialog.addEventListener('cancel', event => { event.preventDefault(); finish(undefined, new Error('Browser action cancelled')) })
+      dialog.addEventListener('cancel', event => { event.preventDefault(); cancel.click() })
       dialog.addEventListener('close', () => finish(undefined, new Error('Browser connection closed')))
       dismiss.add(close)
       // Only actions requiring a decision are modal.
