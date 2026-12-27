@@ -81,11 +81,13 @@ export class SettingsFile {
   /** A connection becomes visible only after its exact snapshot commits. */
   commit(snapshot: () => unknown, publish?: () => void, group?: unknown, delayMs = 0): Promise<void> {
     return enqueueState(this.file, async () => {
+      const value = snapshot()
+      if (value === undefined) return
       if (this.inTheWay) {
         await keepUnreadable(this.file, true)
         this.inTheWay = false
       }
-      await replaceFile(this.file, jsonChunks(copyJson(snapshot()), true))
+      await replaceFile(this.file, jsonChunks(copyJson(value), true))
       publish?.()
     }, group, delayMs)
   }

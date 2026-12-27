@@ -109,7 +109,7 @@ export class ExtensionOperations {
         switchComponent(id, true)
       } else {
         const server = connectorNow(id, this.sources)
-        if (server) this.sources.connectors.removeServer(server)
+        if (server) await this.sources.connectors.removeServer(server)
       }
       return this.done(kind, id)
     })

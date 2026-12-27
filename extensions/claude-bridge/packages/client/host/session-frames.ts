@@ -28,6 +28,13 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       // ConnectionManager intercepts both no-session and legacy not-found
       // replies before this successful-session path.
       ctx.noteIdentityConfirmed()
+      // Retire the previous turn before the new CLI chooses its activity
+      // source. This is no completion and must not trigger an idle toast.
+      const idle = !msg.reattached && ctx.activity?.replace(msg.sessionId)
+      if (idle) {
+        emitPageEvent(ctx.window.webContents, 'session:activity', ctx.tabId, idle)
+        ctx.notifyActivity(false, true)
+      }
       const inputBytes = (msg as { inputBytes?: unknown }).inputBytes
       ctx.setState({
         status: 'authenticated',
