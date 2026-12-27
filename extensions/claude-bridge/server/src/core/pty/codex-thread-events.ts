@@ -44,6 +44,8 @@ export class CodexThreadEvents {
       chat.navigation.store.accepted(raw.clientUserMessageId, raw.turnId)
     this.images.observe(session, raw)
     chat.toConsole((console) => console.render(explainCodexEvent(raw, agent.hostRetired)))
+    const partial = chat.stream.finish(raw)
+    if (partial) transcripts.journal.add(partial)
     if (raw.kind === 'session.exited') {
       endCompaction(session)
       chat.turns.observe(raw)
@@ -59,10 +61,8 @@ export class CodexThreadEvents {
         chat.activity(true)
         chat.queue.refresh()
         break
-      case 'turn.completed': {
+      case 'turn.completed':
         endCompaction(session)
-        const partial = chat.stream.finish(event)
-        if (partial) transcripts.journal.add(partial)
         chat.plan.turnEnded(event.turnId, event.status)
         chat.activity(false)
         void runObservedLifecycle(session, turnEndHook(event.status, event.error?.message))
@@ -73,7 +73,6 @@ export class CodexThreadEvents {
           this.recordError(raw.kind, event.error.message)
         chat.pushPlanLimits()
         break
-      }
       case 'notice':
         // A retried error is transient; the final outcome is the turn's.
         if (event.level === 'error' && !event.willRetry) this.recordError(raw.kind, event.message)
