@@ -138,13 +138,18 @@ export class UnifiedLog {
 
   /** `fresh`: rows made for this call, which the log cannot hold yet. They
    *  need no lookup, so they do not wait for the index of a long log. */
-  append(entries: readonly JsonlEntry[], fresh = false, native?: ParentLookup): void {
+  append(
+    entries: readonly JsonlEntry[],
+    fresh = false,
+    native?: ParentLookup,
+    joinFor?: (key: string) => string | undefined,
+  ): void {
     if (entries.length === 0) return
     const lookup = !fresh && entries.some((e) => e.uuid || e.message?.id)
     if (lookup) this.index.catchUp()
     const { file, index, last } = this
     const size = this.size()
-    const batch = new LogBatch({ file, index, size, last, native }, lookup)
+    const batch = new LogBatch({ file, index, size, last, native, joinFor }, lookup)
     for (const entry of entries) batch.add(entry)
     const { lines, rows, recovered } = batch
     if (lines.length === 0) return

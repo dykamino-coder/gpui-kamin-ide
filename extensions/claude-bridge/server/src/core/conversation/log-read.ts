@@ -32,16 +32,22 @@ const SCAN_CHUNK = 1024 * 1024
 
 /** Lines of `file` from the end backwards, read in chunks; stops when `visit`
  *  returns true. */
-export function visitLinesBackwards(file: string, visit: (line: string) => boolean, strict = false): void {
+export function visitLinesBackwards(
+  file: string,
+  visit: (line: string) => boolean,
+  strict = false,
+  through = Infinity,
+): void {
   try {
     withLog(file, (fd, { size }) => {
-      let pos = size
+      if (Number.isFinite(through) && through > size) throw new Error('Native journal changed before switch')
+      let pos = Math.min(size, through)
       let carry = Buffer.alloc(0)
       const buf = Buffer.allocUnsafe(SCAN_CHUNK)
       while (pos > 0) {
         const len = Math.min(SCAN_CHUNK, pos)
         pos -= len
-        fs.readSync(fd, buf, 0, len, pos)
+        if (fs.readSync(fd, buf, 0, len, pos) !== len) throw new Error('Native journal changed during tail read')
         const data = carry.length ? Buffer.concat([buf.subarray(0, len), carry]) : buf.subarray(0, len)
         let end = data.length
         for (let nl = data.lastIndexOf(10, end - 1); nl !== -1; nl = data.lastIndexOf(10, end - 1)) {
@@ -60,21 +66,26 @@ export function visitLinesBackwards(file: string, visit: (line: string) => boole
 
 /** Last main-chain uuid in a transcript file (side chains and usage rows
  *  skipped), read from the end. */
-export function lastUuidIn(file: string): string | null {
+export function lastUuidIn(file: string, through = Infinity): string | null {
   let found: string | null = null
-  visitLinesBackwards(file, (line) => {
-    if (!line.trim()) return false
-    try {
-      const e = JSON.parse(line) as { uuid?: unknown; isSidechain?: unknown; type?: unknown; subtype?: unknown }
-      if (typeof e.uuid === 'string' && e.uuid && !offChain(e)) {
-        found = e.uuid
-        return true
+  visitLinesBackwards(
+    file,
+    (line) => {
+      if (!line.trim()) return false
+      try {
+        const e = JSON.parse(line) as { uuid?: unknown; isSidechain?: unknown; type?: unknown; subtype?: unknown }
+        if (typeof e.uuid === 'string' && e.uuid && !offChain(e)) {
+          found = e.uuid
+          return true
+        }
+      } catch {
+        /* torn line */
       }
-    } catch {
-      /* torn line */
-    }
-    return false
-  })
+      return false
+    },
+    Number.isFinite(through),
+    through,
+  )
   return found
 }
 

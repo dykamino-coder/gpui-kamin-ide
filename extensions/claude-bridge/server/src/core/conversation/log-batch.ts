@@ -16,6 +16,7 @@ export interface BatchTarget {
   file: string
   index: LogIndex
   native?: ParentLookup
+  joinFor?: (key: string) => string | undefined
   size: number
   /** The row the next one hangs on. */
   last: string | null
@@ -73,7 +74,10 @@ export class LogBatch {
     if (typeof id !== 'string' || !id) return this.last
     if (!this.lookup || id === this.last) return id
     const { index, native } = this.log
-    const known = (key: string) => this.added.get(key) ?? index.sourceOf(key)
+    const known = (key: string) => {
+      // A skipped row can lead to the same point. A fork can rename it.
+      return this.added.get(key) ?? index.sourceOf(this.log.joinFor?.(key) ?? key)
+    }
     const found = known(id) ?? native?.(id, known)
     if (found) return found
     if (!warned.has(index)) {

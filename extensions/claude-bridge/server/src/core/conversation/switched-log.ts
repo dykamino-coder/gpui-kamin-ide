@@ -8,7 +8,8 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { copyBoundedSync } from '../utils/bounded-copy'
 import { readSingleEngineSwitches, type SingleEngineSwitchRecord } from './switch-record'
-import { allRows, logRows } from './log-rows'
+import { allRows } from './log-rows'
+import { activeRows } from './active-history'
 import { wholeLinesEnd, wholeLinesEndOf, type LogItem } from './log-read'
 
 const COPY_CHUNK = 64 * 1024
@@ -46,7 +47,7 @@ export async function* rowsWithSwitches(
 ): AsyncGenerator<LogItem> {
   const switches = switchesIn(file, switchesSource).filter((s) => s.afterByte >= from && s.afterByte <= to)
   const marker = ({ entry, afterByte }: SingleEngineSwitchRecord) => ({ entry, offset: afterByte, end: afterByte })
-  for await (const row of logRows(file, from, to)) {
+  for await (const row of activeRows(file, from, to)) {
     while (switches[0] && switches[0].afterByte <= row.offset) yield marker(switches.shift()!)
     yield row
   }

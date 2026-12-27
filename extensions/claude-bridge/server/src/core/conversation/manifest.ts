@@ -56,6 +56,9 @@ export interface ConversationSegment {
   startedAt: string
   /** Copy position in the native transcript (segment-pump.ts). */
   pump: PumpPosition
+  /** The same continuation point in the two journals at switch time. Unlike
+   * pump.pos it stays fixed when the segment grows or restarts. */
+  join?: { native: string | null; shared: string }
   /** Byte offset in the unified log where the segment begins (its switch
    *  marker; 0 for the chat's first segment). */
   logStart?: number

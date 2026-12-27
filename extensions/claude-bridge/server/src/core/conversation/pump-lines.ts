@@ -157,7 +157,7 @@ export function* copyBatches(
     omitted.keep(skipped)
     if (entries.length > 0) {
       const before = log.size()
-      log.append(entries, false, parents.lookup(fd, end, limited))
+      log.append(entries, false, parents.lookup(fd, end, limited), options.joinFor)
       const after = log.size()
       if (after > before) onCopiedRange?.({ from: before, to: after })
     }
