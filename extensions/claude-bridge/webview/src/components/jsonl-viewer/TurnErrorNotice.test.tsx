@@ -2,12 +2,15 @@
 // A turn the engine ended on an error is one notice in the chat, the same for
 // every engine: Claude writes it as an assistant API-error message, ChatGPT and
 // Antigravity as an error-level system row; a spent quota reads "Usage limit".
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { JsonlEntry } from './JsonlEntry'
-import { modelMenuRequest } from '../../signals/ui'
+import { modelMenuRequest, tabActivity } from '../../signals/ui'
+import { activeTabId } from '../../signals/tabs'
+import { clearStreamRetry, noteStreamRetry } from '../../signals/stream-retry'
+import { ActivityStrip } from '../chat-header/ActivityStrip'
 
 const root = document.createElement('div')
 afterEach(() => act(() => render(null, root)))
@@ -43,6 +46,21 @@ describe('the notice of a turn that ended on an error', () => {
     expect(root.textContent).not.toMatch(/System|Provider usage limit/)
   })
 
+  it.each(['claude', 'codex', 'antigravity'])('%s puts a nested network failure behind Details', engine => {
+    const raw = 'unexpected status 502 Bad Gateway: connect EHOSTUNREACH [redacted]'
+    const entry = engine === 'claude' ? claude(raw, 'server_error') : system(engine, raw, 'server_error')
+    const notice = shown(entry).querySelector<HTMLElement>('.turn-error')!
+    expect(notice.textContent).not.toMatch(/502|EHOSTUNREACH|redacted/)
+    expect(notice.textContent).toMatch(/check.*proxy/i)
+    expect(notice.dataset.action).toBe('retry')
+    const details = notice.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+    expect(details.textContent).toBe('Details')
+    act(() => details.click())
+    expect(notice.textContent).toContain(raw)
+    act(() => details.click())
+    expect(notice.textContent).not.toContain('redacted')
+  })
+
   it('shows another error the same way, without a title it does not have', () => {
     for (const entry of [system('codex', 'stream disconnected', 'unknown'), system('antigravity', 'old row without kind'), claude('API Error: 500', 'server_error')]) {
       const notice = shown(entry).querySelector<HTMLElement>('.turn-error')
@@ -71,4 +89,40 @@ describe('the notice of a turn that ended on an error', () => {
     expect(other.querySelector('.turn-error-action')).toBeNull()
     expect(other.querySelector('.turn-error-next')?.textContent).toBe('Send a message to try again.')
   })
+})
+
+const warning = {
+  text: 'Bridge could not reach the model provider. Check the network and proxy settings on the Bridge server.',
+  details: 'Falling back from WebSockets to HTTPS transport. unexpected status 502 Bad Gateway: connect EHOSTUNREACH',
+}
+
+it('shows a retry and its collapsible cause until progress, even through a long backoff', () => {
+  vi.useFakeTimers()
+  try {
+    activeTabId.value = 'tab'
+    tabActivity.value = new Map([['tab', { isWorking: true, rawTitle: '' }]])
+    act(() => render(<ActivityStrip rows={[]} />, root))
+    act(() => noteStreamRetry('tab', { reconnect: { warning } }))
+    expect(root.textContent).toMatch(/check.*proxy/i)
+    act(() => noteStreamRetry('tab', { reconnect: { attempt: 2, limit: 5, warning } }))
+    act(() => { vi.advanceTimersByTime(30000) })
+    expect(root.querySelector('[role=status]')?.textContent).toContain('Reconnecting… 2/5')
+    expect(root.textContent).not.toMatch(/502|EHOSTUNREACH/)
+    expect(root.querySelector('.turn-error')).toBeNull()
+    const details = root.querySelector<HTMLButtonElement>('.turn-error-action')!
+    act(() => details.click())
+    expect(root.textContent).toContain(warning.details)
+    act(() => noteStreamRetry('tab', { reconnect: null }))
+    expect(root.textContent).toContain('Working')
+    expect(root.textContent).not.toMatch(/Reconnecting|EHOSTUNREACH|Details|proxy/i)
+  } finally {
+    act(() => { clearStreamRetry('tab'); activeTabId.value = null; tabActivity.value = new Map() })
+    vi.useRealTimers()
+  }
+})
+
+it('does not replay a legacy transport warning beside the final card or a recovered answer', () => {
+  const row = { ...system('codex', warning.details), uuid: 'notice:1:root', level: 'warning' } as JsonlEntryData
+  expect(shown(row).textContent).toBe('')
+  expect(shown({ ...row, content: 'Check your configuration' }).textContent).toContain('Check your configuration')
 })

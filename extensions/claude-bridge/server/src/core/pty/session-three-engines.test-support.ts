@@ -92,9 +92,9 @@ afterAll(async () => {
 const connect = () => HostClient.open(port)
 
 /** A new chat on `engine`. */
-async function chat(engine: Engine): Promise<HostClient> {
+async function chat(engine: Engine, cwd = '/work/project'): Promise<HostClient> {
   const client = await connect()
-  client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine, cwd: '/work/project' })
+  client.send({ type: 'session:create', token: 'tok-a', protocolVersion: 1, engine, cwd })
   expect(await client.next((f) => f.type === 'session:created' || f.type === 'session:error')).toMatchObject({
     type: 'session:created',
     engine,
