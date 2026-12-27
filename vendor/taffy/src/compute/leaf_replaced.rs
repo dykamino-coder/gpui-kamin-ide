@@ -84,9 +84,11 @@ pub(super) fn size(
         // CSS Sizing: resolve the block constraints first. Inline intrinsic
         // limits depend on the resulting block size, not its preferred value.
         let inline = preferred.width.maybe_clamp(limits.minimum.width, limits.maximum.width);
-        limits.apply_height(height(inline.unwrap_or(natural.width)));
-        let block = preferred.height.maybe_clamp(limits.minimum.height, limits.maximum.height);
-        limits.apply_width(block.map_or(natural.width, width));
+        let auto_block = height(inline.unwrap_or(natural.width));
+        limits.apply_height(auto_block);
+        let block = preferred.height.unwrap_or(auto_block)
+            .maybe_clamp(limits.minimum.height, limits.maximum.height);
+        limits.apply_width(width(block));
     }
     let Limits { minimum, maximum, .. } = limits;
     let clamped = preferred.maybe_clamp(minimum, maximum);

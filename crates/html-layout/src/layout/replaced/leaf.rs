@@ -48,9 +48,10 @@ pub fn replaced(mut holder: Div, css: &BoxStyle, mut facts: Intrinsic) -> AnyEle
     let content = explicit.is_none() || css.reset_border.border_box != Some(true);
     // The fallback is not a natural dimension. Only the solver can complete
     // a missing axis, once it knows the ratio box and the resolved edges.
+    let zoom = css.inh.font.zoom_eff.unwrap_or(1.0);
     let natural = size(
-        px(facts.w.unwrap_or(DEFAULT_REPLACED_SIZE_PX.0)),
-        px(facts.h.unwrap_or(DEFAULT_REPLACED_SIZE_PX.1)),
+        px(facts.w.unwrap_or(DEFAULT_REPLACED_SIZE_PX.0) * zoom),
+        px(facts.h.unwrap_or(DEFAULT_REPLACED_SIZE_PX.1) * zoom),
     );
     let flex_item = css.reset_flex.flex_item;
     let native = Style {

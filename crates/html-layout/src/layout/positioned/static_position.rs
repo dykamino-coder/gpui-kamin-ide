@@ -89,21 +89,20 @@ pub fn cb_padding_shifts_replaced(e: &Element, inherited: &Computed) -> bool {
 /// него в обычном потоке. Как только задан хотя бы один край, отсчёт идёт от
 /// содержащего блока, и пустышка в строке уже не нужна.
 pub fn at_static_position(c: &Computed) -> bool {
-    // Доля считается от СОДЕРЖАЩЕГО БЛОКА, а пустышка нулевая: элемент с
-    // `height: 100%` внутри неё схлопнулся бы в ноль. Такому оставляем прежнее
-    // размещение — размер важнее точки отсчёта, его видно всегда.
-    // Не снимать вето с доли по ИНЛАЙНОВОЙ оси, хотя по спеке прямоугольник
-    // статической позиции нулевой лишь по одной оси (css-position-3, Blink
-    // `absolute_utils.cc`): доля ширины у нас решается ОТ РАСПОРКИ, а не от
-    // содержащего блока (`absolute-replaced-width-006/013/020`,
-    // `margin-bottom-103/104`). Сперва нужен настоящий прямоугольник
-    // статической позиции, потом снятие вето.
-    let relative_size = matches!(c.reset_box_layout.width, Some(Len::Pct(_)))
-        || matches!(c.reset_box_layout.height, Some(Len::Pct(_)))
-        || matches!(c.reset_box_layout.min_width, Some(Len::Pct(_)))
-        || matches!(c.reset_box_layout.min_height, Some(Len::Pct(_)))
-        || matches!(c.reset_box_layout.max_width, Some(Len::Pct(_)))
-        || matches!(c.reset_box_layout.max_height, Some(Len::Pct(_)));
+    // A zero-sized inline probe cannot supply a percentage basis, including
+    // percentages nested in calculations or in a sizing constraint.
+    let b = &c.reset_box_layout;
+    let relative_size = [
+        b.width,
+        b.height,
+        b.min_width,
+        b.min_height,
+        b.max_width,
+        b.max_height,
+    ]
+    .into_iter()
+    .flatten()
+    .any(Len::needs_basis);
     // Только `absolute`: у `fixed` содержащий блок — окно, и слой ему строит
     // сборщик дерева; пустышка в потоке ломала бы этот слой.
     c.reset_positioned.position == Some(crate::style::computed::Position::Absolute)

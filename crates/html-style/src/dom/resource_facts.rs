@@ -25,10 +25,9 @@ impl SvgFacts {
             height: facts.height.or_else(|| length("height")),
             ..facts
         };
-        let zoom = e.style.used().inh.font.zoom_eff.unwrap_or(1.0);
         Intrinsic {
-            w: facts.width.map(|n| n * zoom),
-            h: facts.height.map(|n| n * zoom),
+            w: facts.width,
+            h: facts.height,
             ratio: facts.ratio(),
         }
     }

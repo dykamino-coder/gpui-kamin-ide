@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod constraints;
+
 fn bounds(host: &str, attrs: &str, css: &str, sibling: &str) -> Bounds<Pixels> {
     let html = format!(
         "<!doctype html><style>body{{margin:0}}main{{{host}}}svg{{background:green;{css}}}</style><main><svg {attrs}></svg>{sibling}</main>"
