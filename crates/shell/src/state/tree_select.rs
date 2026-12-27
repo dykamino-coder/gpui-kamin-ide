@@ -49,6 +49,9 @@ impl RootView {
             return;
         }
         match modal.action {
+            ModalAction::WorkspaceEdit(ticket, _) => {
+                crate::host::deferred::reply(ticket, "Apply".into());
+            }
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
