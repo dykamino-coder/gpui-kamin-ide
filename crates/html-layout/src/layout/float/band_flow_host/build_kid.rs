@@ -83,15 +83,8 @@ pub(super) fn build_band_kid(
         }
         return opts.cx.contracts.build.element(&copy, inherited, opts);
     }
-    // Доля ширины — от СОДЕРЖАЩЕГО БЛОКА (§10.2), а каркас пробы
-    // шириной в окно: решаем её здесь.
-    // `Pct(1.0)` — это и `100%`, и `stretch` (`value.rs` пишет
-    // ключевое слово долей): `stretch` заполняет ОКНО рядом с
-    // флоатом (css-sizing-4 §4.1, Blink — доступный размер из
-    // возможности, `block_layout_algorithm.cc`
-    // `child_available_inline_size`), и его оставляем каркасу
-    // (`bfc-next-to-float-1`); `100%` рядом с флоатом не влез бы
-    // ни в какое окно, а ниже флоатов окно и есть содержащий блок.
+    // Percentages use the containing block. Stretch uses the available
+    // band for all three inline sizes of a non-floating child.
     if cb > 0.0 && !vertical {
         let used = copy.style.used_mut();
         used.resolve_inline_percentages(cb, !float, vcx);

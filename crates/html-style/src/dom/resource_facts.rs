@@ -72,9 +72,25 @@ pub fn view_box_ratio(e: &Element) -> Option<(f32, f32)> {
             }
         }
         let end = rest.find(|c| c == ',' || ws(c)).unwrap_or(rest.len());
-        *value = rest[..end].parse::<f32>().ok().filter(|n| n.is_finite())?;
+        *value = svg_number(&rest[..end])?;
         rest = &rest[end..];
     }
     let [_, _, w, h] = values;
     (rest.is_empty() && w > 0. && h > 0.).then_some((w, h))
+}
+
+// SVG numbers have an optional sign, a decimal mantissa and an optional
+// exponent. A decimal point starts a nonempty fractional part.
+fn svg_number(token: &str) -> Option<f32> {
+    let mantissa = token.split(['e', 'E']).next()?;
+    let unsigned = mantissa.strip_prefix(['+', '-']).unwrap_or(mantissa);
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let valid = match unsigned.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && !fraction.is_empty() && digits(fraction),
+        None => !unsigned.is_empty() && digits(unsigned),
+    };
+    if !valid {
+        return None;
+    }
+    token.parse::<f32>().ok().filter(|n| n.is_finite())
 }

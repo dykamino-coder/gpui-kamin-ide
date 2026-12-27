@@ -82,6 +82,10 @@ pub(super) fn layout_sizing(
         let kw = |l: Option<Len>| match l {
             Some(Len::MinContent) => Some(gpui::CssSizingKeyword::MinContent),
             Some(Len::MaxContent) => Some(gpui::CssSizingKeyword::MaxContent),
+            // A replaced leaf has equal min/max-content contributions.
+            Some(Len::FitContent) if sizes.measured_replaced => {
+                Some(gpui::CssSizingKeyword::MaxContent)
+            }
             _ => None,
         };
         d.style().min_sizing_keywords = Some([kw(sizes.minimum[0]), kw(sizes.minimum[1])]);

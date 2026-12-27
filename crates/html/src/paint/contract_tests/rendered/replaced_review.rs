@@ -125,3 +125,60 @@ fn viewbox_requires_a_number_after_a_comma() {
     let rect = bounds("", "width='100' viewBox='0 0&#9;2 1,'", "display:block", "");
     assert_eq!(rect.size, size(px(100.), px(150.)));
 }
+
+#[test]
+fn grid_fit_content_capping_uses_the_intrinsic_width() {
+    let rect = bounds(
+        TRACK,
+        VIEW,
+        "width:200px;height:40px;max-width:fit-content",
+        "",
+    );
+    assert_eq!(rect.size, size(px(80.), px(40.)));
+}
+
+#[test]
+fn grid_intrinsic_width_depends_on_the_constrained_height() {
+    let rect = bounds(
+        TRACK,
+        "width='200' height='100'",
+        "width:200px;height:40px;min-height:min-content;max-width:max-content",
+        "",
+    );
+    assert_eq!(rect.size, size(px(200.), px(100.)));
+}
+
+#[test]
+fn flex_intrinsic_probe_uses_the_constrained_height() {
+    let rect = bounds(
+        "display:flex;width:400px;align-items:start",
+        VIEW,
+        "flex:none;min-width:0;width:200px;height:100px;max-height:40px;max-width:max-content",
+        "",
+    );
+    assert_eq!(rect.size, size(px(80.), px(40.)));
+}
+
+#[test]
+fn svg_viewbox_number_must_have_digits_after_decimal_point() {
+    let rect = bounds("", "width='100' viewBox='0 0&#9;2. 1'", "display:block", "");
+    assert_eq!(rect.size, size(px(100.), px(150.)));
+}
+
+#[test]
+fn stretch_uses_the_float_band_for_both_limits() {
+    for rule in [
+        "width:500px;max-width:stretch",
+        "width:20px;min-width:stretch",
+    ] {
+        let html = format!(
+            "<!doctype html><style>body{{margin:0}}</style><div style='width:400px'><div style='float:left;width:90px;height:20px'></div><div style='margin-left:100px;{rule};height:10px;background:red'></div></div>"
+        );
+        let rect = quads(&html, 600., 300.)
+            .into_iter()
+            .find(|(_, c)| c.to_rgb() == gpui::rgb(0xff0000))
+            .unwrap()
+            .0;
+        assert_eq!(rect.size.width, px(300.), "{rule}");
+    }
+}

@@ -24,7 +24,7 @@ impl Limits {
             intrinsic_min: Size { width: false, height: false },
             intrinsic_max: Size { width: false, height: false },
         };
-        if style.is_replaced() && matches!(mode, SizingMode::InherentSize | SizingMode::FlexBasis) {
+        if style.is_replaced() && mode != SizingMode::ContentSize {
             limits.intrinsic_min = style.min_size_keywords().map(|v| v.is_some());
             limits.intrinsic_max = style.max_size_keywords().map(|v| v.is_some());
         }
@@ -50,11 +50,14 @@ impl Limits {
         self.intrinsic_max.height = false;
     }
 
-    fn apply(&mut self, intrinsic: Size<f32>) {
-        if self.intrinsic_min.width { self.minimum.width = Some(intrinsic.width); }
-        if self.intrinsic_min.height { self.minimum.height = Some(intrinsic.height); }
-        if self.intrinsic_max.width { self.maximum.width = Some(intrinsic.width); }
-        if self.intrinsic_max.height { self.maximum.height = Some(intrinsic.height); }
+    fn apply_width(&mut self, width: f32) {
+        if self.intrinsic_min.width { self.minimum.width = Some(width); }
+        if self.intrinsic_max.width { self.maximum.width = Some(width); }
+    }
+
+    fn apply_height(&mut self, height: f32) {
+        if self.intrinsic_min.height { self.minimum.height = Some(height); }
+        if self.intrinsic_max.height { self.maximum.height = Some(height); }
     }
 }
 
@@ -67,7 +70,8 @@ pub(super) fn size(
     mut limits: Limits,
 ) -> Size<f32> {
     let Some(ratio) = ratio else {
-        limits.apply(natural);
+        limits.apply_height(natural.height);
+        limits.apply_width(natural.width);
         return preferred.unwrap_or(natural).maybe_clamp(limits.minimum, limits.maximum);
     };
     let width = |h: f32| (h - inset.height).max(0.0) * ratio + inset.width;
@@ -77,13 +81,12 @@ pub(super) fn size(
         natural.width = width(natural.height);
     }
     if limits.intrinsic() {
-        // Intrinsic contributions ignore the preferred size in the probed
-        // axis. A definite opposite dimension transfers through the ratio.
-        let opposite = preferred.maybe_clamp(limits.minimum, limits.maximum);
-        limits.apply(Size {
-            width: opposite.height.map_or(natural.width, width),
-            height: opposite.width.map_or_else(|| height(natural.width), height),
-        });
+        // CSS Sizing: resolve the block constraints first. Inline intrinsic
+        // limits depend on the resulting block size, not its preferred value.
+        let inline = preferred.width.maybe_clamp(limits.minimum.width, limits.maximum.width);
+        limits.apply_height(height(inline.unwrap_or(natural.width)));
+        let block = preferred.height.maybe_clamp(limits.minimum.height, limits.maximum.height);
+        limits.apply_width(block.map_or(natural.width, width));
     }
     let Limits { minimum, maximum, .. } = limits;
     let clamped = preferred.maybe_clamp(minimum, maximum);

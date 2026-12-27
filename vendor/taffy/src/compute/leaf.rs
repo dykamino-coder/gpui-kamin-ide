@@ -49,6 +49,20 @@ where
     // Resolve node's preferred/min/max sizes (width/heights) against the available space (percentages resolve to pixel values)
     // For ContentSize mode, we pretend that the node has no size styles as these should be ignored.
     let (node_size, node_min_size, node_max_size, aspect_ratio) = match sizing_mode {
+        // KaminIDE patch: the determining axis must be clamped before transfer.
+        mode if style.is_replaced() && mode != SizingMode::ContentSize => {
+            use crate::MaybeResolve;
+            (
+                if sizing_mode == SizingMode::IntrinsicSize {
+                    known_dimensions
+                } else {
+                    known_dimensions.or(style.size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment))
+                },
+                style.min_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
+                style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
+                style.replaced_ratio(),
+            )
+        }
         SizingMode::ContentSize | SizingMode::IntrinsicSize => {
             let node_size = known_dimensions;
             let node_min_size = Size::NONE;
@@ -56,17 +70,7 @@ where
             let ratio = if style.is_replaced() { style.replaced_ratio() } else { None };
             (node_size, node_min_size, node_max_size, ratio)
         }
-        // KaminIDE patch: the determining axis must be clamped before transfer.
-        SizingMode::FlexBasis | SizingMode::InherentSize if style.is_replaced() => {
-            use crate::MaybeResolve;
-            (
-                known_dimensions.or(style.size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment)),
-                style.min_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
-                style.max_size().maybe_resolve(parent_size, &resolve_calc_value).maybe_add(box_sizing_adjustment),
-                style.replaced_ratio(),
-            )
-        }
-        SizingMode::FlexBasis | SizingMode::InherentSize => ratio_constraints::resolve(
+        _ => ratio_constraints::resolve(
             style,
             parent_size,
             known_dimensions,
@@ -75,10 +79,10 @@ where
         ),
     };
 
-    // KaminIDE patch: CSS Flexbox 9.2 ignores main-axis constraints when
-    // computing the base. The hypothetical size is constrained afterwards.
+    // KaminIDE patch: a flex base or intrinsic probe ignores limits on the
+    // measured axis only. The other axis still determines ratio transfer.
     let mut limits = replaced::Limits::new(style, sizing_mode, node_min_size, node_max_size);
-    if sizing_mode == SizingMode::FlexBasis {
+    if matches!(sizing_mode, SizingMode::FlexBasis | SizingMode::IntrinsicSize) {
         match inputs.axis {
             RequestedAxis::Horizontal => limits.clear_width(),
             RequestedAxis::Vertical => limits.clear_height(),
