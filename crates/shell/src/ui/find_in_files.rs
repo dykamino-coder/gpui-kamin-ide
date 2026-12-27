@@ -182,8 +182,9 @@ impl Report {
             notes.push("index not ready".to_string());
         }
         if self.skipped > 0 {
+            let noun = if self.skipped == 1 { "file" } else { "files" };
             notes.push(format!(
-                "{} files skipped (size or read error)",
+                "{} {noun} skipped (size or read error)",
                 self.skipped
             ));
         }
@@ -193,14 +194,14 @@ impl Report {
             Limit::Hits => notes.push("hit limit reached".into()),
             Limit::Cancelled => return "Search interrupted. Try again.".into(),
         }
+        let count = match self.hits.len() {
+            1 => "1 hit".to_string(),
+            n => format!("{n} hits"),
+        };
         if notes.is_empty() {
-            format!("{} hits", self.hits.len())
+            count
         } else {
-            format!(
-                "Partial results ({} hits) · {}",
-                self.hits.len(),
-                notes.join(", ")
-            )
+            format!("Partial results ({count}) · {}", notes.join(", "))
         }
     }
 }
