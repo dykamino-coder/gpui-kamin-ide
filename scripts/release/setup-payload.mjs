@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, constants, copyFileSync, createWriteStream, renameSync, rmSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { constants as zstd, createZstdCompress } from "node:zlib";
 import { create as tar } from "tar";
@@ -23,7 +25,20 @@ export async function packSetup(stub, dist, output) {
   copyFileSync(stub, partial, constants.COPYFILE_EXCL);
   try {
     // Level 12 is faster but makes the installer about 11% larger.
-    const size = await packTarZstd(dist, ["."], 19, partial, "a");
+    const list = ".kamin-payload.json";
+    const names = readdirSync(dist, { recursive: true, withFileTypes: true })
+      .filter(entry => !entry.isDirectory())
+      .map(entry => {
+        if (!entry.isFile()) throw new Error("Unsupported setup entry");
+        return relative(dist, join(entry.parentPath, entry.name)).split(sep).join("/");
+      });
+    writeFileSync(join(dist, list), JSON.stringify(names), { flag: "wx" });
+    let size;
+    try {
+      size = await packTarZstd(dist, [list, ...names], 19, partial, "a");
+    } finally {
+      rmSync(join(dist, list));
+    }
     const footer = Buffer.alloc(16);
     footer.writeBigUInt64LE(BigInt(size));
     footer.write("KMNSETUP", 8);

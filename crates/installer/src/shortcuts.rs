@@ -6,18 +6,27 @@ pub(crate) fn creation_script(install_dir: &Path) -> String {
     creation_script_for_folders(
         install_dir,
         "@([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))",
+        true,
     )
 }
 
-fn creation_script_for_folders(install_dir: &Path, folders: &str) -> String {
+fn creation_script_for_folders(install_dir: &Path, folders: &str, register: bool) -> String {
+    let save = if register {
+        r#"$s.Save(); if (Test-Path -LiteralPath $link) {
+        $key=if ($p -eq [Environment]::GetFolderPath('Desktop')) {'DesktopLink'} else {'ProgramsLink'}
+        Set-ItemProperty -LiteralPath 'HKCU:\Software\KaminIDE-GPUI' -Name $key -Value (Get-FileHash -LiteralPath $link).Hash
+    }"#
+    } else {
+        "$s.Save()"
+    };
     let target = powershell_literal(&install_dir.join("kaminide-gpui.exe").display().to_string());
     let working_directory = powershell_literal(&install_dir.display().to_string());
 
     format!(
         "$w = New-Object -ComObject WScript.Shell; \
          foreach ($p in {folders}) {{ \
-           $s = $w.CreateShortcut((Join-Path $p 'KaminIDE.lnk')); \
-           $s.TargetPath = {target}; $s.WorkingDirectory = {working_directory}; $s.Save() }}"
+           $link = Join-Path $p 'KaminIDE.lnk'; if (Test-Path -LiteralPath $link) {{ continue }}; $s = $w.CreateShortcut($link); \
+           $s.TargetPath = {target}; $s.WorkingDirectory = {working_directory}; {save} }}"
     )
 }
 
@@ -71,7 +80,7 @@ mod tests {
             "@({})",
             powershell_literal(&shortcut_dir.display().to_string())
         );
-        let script = creation_script_for_folders(&install_dir, &folders);
+        let script = creation_script_for_folders(&install_dir, &folders, false);
         let status = Command::new("powershell")
             .args(["-NoProfile", "-Command", &script])
             .status()

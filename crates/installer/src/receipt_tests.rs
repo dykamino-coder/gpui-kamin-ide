@@ -1,0 +1,161 @@
+//! Подставная установка с имитацией реестра. Никаких системных изменений.
+use super::*;
+use crate::{
+    location::{choose, same_copy},
+    publish::Install,
+};
+
+fn fresh(dir: &Path) -> Receipt {
+    Receipt {
+        root: dir.canonicalize().unwrap(),
+        ..Default::default()
+    }
+}
+fn install(old: &Receipt, extra: &[&str], legacy: bool) -> Receipt {
+    let names: Vec<PathBuf> = [APP, SETUP]
+        .into_iter()
+        .chain(extra.iter().copied())
+        .map(PathBuf::from)
+        .collect();
+    let mut binding = String::new();
+    let mut register = |s: &str| {
+        binding = s.to_owned();
+        Ok(())
+    };
+    let mut installing = Install::begin(old, names.clone(), legacy, &mut register).unwrap();
+    for name in names {
+        installing.put(&name, &b"installed"[..]).unwrap();
+    }
+    installing.finish(register).unwrap();
+    Receipt::load(&old.root, &binding).unwrap()
+}
+#[test]
+fn an_update_removes_what_the_new_version_no_longer_ships() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let old = install(
+        &fresh(dir),
+        &["runtime/old.dll", "other/user.txt", "empty/gone"],
+        false,
+    );
+    for rel in [
+        "notes.txt",
+        "runtime/notes.txt",
+        "notes.kamin-old-mine",
+        "other/user.txt",
+        APP,
+        "runtime/new.dll",
+        "runtime/old.dll",
+    ] {
+        fs::write(dir.join(rel), "mine").unwrap();
+    }
+    let list = install(&old, &["runtime/new.dll"], false);
+    assert!(!dir.join("runtime/old.dll").exists());
+    assert!(!dir.join("empty").exists());
+    assert!(!list.installing);
+    assert_eq!(fs::read(dir.join(APP)).unwrap(), b"installed");
+    fs::write(dir.join(APP), "modified").unwrap();
+    fs::write(dir.join("runtime/old.dll"), "installed").unwrap();
+    list.retire(&mut Receipt::default());
+    assert!(dir.join("runtime/old.dll").exists());
+    assert!(!dir.join(APP).exists());
+    assert!(!dir.join("runtime/new.dll").exists());
+    for rel in [
+        "notes.txt",
+        "runtime/notes.txt",
+        "notes.kamin-old-mine",
+        "other/user.txt",
+        "runtime/new.dll.before-KaminIDE-1",
+    ] {
+        assert_eq!(fs::read(dir.join(rel)).unwrap(), b"mine");
+    }
+}
+
+#[test]
+fn interrupted_update_recognises_partial_files() {
+    let t = tempfile::tempdir().unwrap();
+    let mut binding = String::new();
+    let mut i = Install::begin(
+        &fresh(t.path()),
+        vec![APP.into(), SETUP.into()],
+        false,
+        |s| {
+            binding = s.to_owned();
+            Ok(())
+        },
+    )
+    .unwrap();
+    i.put(APP.as_ref(), &b"partial"[..]).unwrap();
+    let intent = Receipt::load(t.path(), &binding).unwrap();
+    assert!(intent.installing);
+    let done = install(&intent, &[], false);
+    assert!(!done.installing);
+    assert!(
+        !t.path()
+            .join("kaminide-gpui.exe.before-KaminIDE-1")
+            .exists()
+    );
+}
+
+#[test]
+fn location_distinguishes_first_install_and_registered_legacy() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let dir = a.path();
+    assert!(validate_root(dir.ancestors().last().unwrap()).is_err());
+    assert!(same_copy(dir, &b.path().join(SETUP)).is_err());
+    assert!(valid_name(Path::new("../outside")).is_err());
+    for rel in [APP, "notes.txt"] {
+        fs::write(dir.join(rel), "old").unwrap();
+    }
+    assert_eq!(
+        choose(dir.into(), false, false).unwrap(),
+        dir.join("KaminIDE")
+    );
+    assert_eq!(choose(dir.into(), true, false).unwrap(), dir);
+    install(&fresh(dir), &[], true);
+    assert_eq!(fs::read(dir.join(APP)).unwrap(), b"installed");
+    assert_eq!(fs::read(dir.join("notes.txt")).unwrap(), b"old");
+}
+#[test]
+fn changed_inventory_never_grants_ownership() {
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(temp.path().join(LIST), "{}").unwrap();
+    assert!(Receipt::load(temp.path(), "other").is_err());
+}
+#[cfg(windows)]
+#[test]
+fn junction_never_grants_ownership() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let link = a.path().join("runtime");
+    let status = std::process::Command::new("cmd.exe")
+        .args(["/d", "/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(b.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let foreign = b.path().join("x.kamin-old-mine");
+    fs::write(&foreign, "mine").unwrap();
+    let mut old = Receipt {
+        root: a.path().to_owned(),
+        ..Default::default()
+    };
+    old.files.insert(
+        "runtime/x.kamin-old-mine".into(),
+        fingerprint(&foreign).unwrap(),
+    );
+    old.retire(&mut Receipt::default());
+    assert!(foreign.exists());
+    assert!(
+        Install::begin(
+            &old,
+            vec![APP.into(), SETUP.into(), "runtime/foo".into()],
+            false,
+            |_| Ok(())
+        )
+        .is_err()
+    );
+    fs::remove_dir(link).unwrap();
+}

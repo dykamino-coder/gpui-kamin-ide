@@ -206,7 +206,15 @@ mod live {
         let images = [PROBE];
         assert!(wait_until(|| any_in(&a, &images) && any_in(&b, &images)));
 
-        let report = kill_in(&a, &images);
+        let mut old = crate::retired::Receipt {
+            root: resolve(&a),
+            ..Default::default()
+        };
+        old.files.insert(
+            PROBE.into(),
+            crate::retired::fingerprint(&a.join(PROBE)).unwrap(),
+        );
+        let report = kill_in(&a, &images, &old);
         assert_eq!(report.killed.len(), 1, "{report}");
         assert!(report.failed.is_empty(), "{report}");
         assert!(report.foreign >= 1, "{report}");

@@ -88,11 +88,15 @@ pub fn any_in(dir: &Path, images: &[&str]) -> bool {
 
 /// Завершить процессы из `images`, чей exe внутри `dir`; остальные с тем же
 /// именем не трогать.
-pub fn kill_in(dir: &Path, images: &[&str]) -> KillReport {
+pub fn kill_in(dir: &Path, images: &[&str], old: &crate::retired::Receipt) -> KillReport {
     let dir = resolve(dir);
     let mut report = KillReport::default();
     os::scan(images, true, |pid, exe, terminate| {
-        if !selected(&dir, images, &resolve(exe)) {
+        let image = resolve(exe);
+        let known = image
+            .strip_prefix(&old.root)
+            .is_ok_and(|rel| old.files.contains_key(rel));
+        if !known || !selected(&dir, images, &image) {
             report.foreign += 1;
             return;
         }
