@@ -19,7 +19,7 @@ async function pick(root, name) {
   const i = rows(root).indexOf(name)
   if (i < 0) throw new Error("no row " + name)
   const { regions } = await probe({ cmd: "tree" })
-  const x = regions["picker-anchor-rightTop"].x - 150, y = Number(process.env.ROW0 ?? 126) + Number(process.env.STEP ?? 22.4) * i
+  const x = regions["picker-anchor-rightTop"].x - 60, y = Number(process.env.ROW0 ?? 126) + Number(process.env.STEP ?? 22.4) * i
   await probe({ cmd: "click", x, y }); await wait(900)
   if (isDir(root, name)) { await probe({ cmd: "click", x, y }); await wait(900) }
   const { selected } = await probe({ cmd: "treesel" })
