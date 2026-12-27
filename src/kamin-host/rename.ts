@@ -10,6 +10,7 @@ const SECOND_MS = 30
 const LAST_MS = 90
 export const RETRY_DELAYS_MS: readonly number[] = [FIRST_MS, SECOND_MS, LAST_MS]
 const BUDGET_MS = 250
+const LIVE_SYNC_BUDGET_MS = 50
 
 function pause(error: unknown, retry: number, deadline: number): number {
   const ms = RETRY_DELAYS_MS[retry]
@@ -51,13 +52,14 @@ export async function renameWithRetry(src: string, dst: string, entries?: Entrie
   }
 }
 
-// Only for callers already bound to a synchronous write (including exit).
-export function renameWithRetrySync(src: string, dst: string): void {
+// Live synchronous writes can schedule only the 10 and 30 ms waits.
+export function renameWithRetrySync(src: string, dst: string, mode: "live" | "exit" = "live"): void {
+  const budget = mode === "exit" ? BUDGET_MS : LIVE_SYNC_BUDGET_MS
   let deadline: number | undefined
   for (let retry = 0; ; retry++) {
     try { renameSync(src, dst); return }
     catch (error) {
-      deadline ??= performance.now() + BUDGET_MS
+      deadline ??= performance.now() + budget
       const ms = pause(error, retry, deadline)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms)
       if (performance.now() >= deadline) throw error

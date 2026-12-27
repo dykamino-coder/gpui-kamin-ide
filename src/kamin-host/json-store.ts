@@ -149,8 +149,8 @@ export class JsonStore<T extends object> {
     try {
       writeFileSync(tmp, JSON.stringify(this.cache, null, 2), { flag: "wx", flush: true, mode: 0o600 })
       if (this.active?.renaming) rmSync(this.active.tmp, { force: true })
-      if (this.previous && this.good) retainPrevious(this.path, this.previous)
-      renameWithRetrySync(tmp, this.path)
+      if (this.previous && this.good) retainPrevious(this.path, this.previous, "exit")
+      renameWithRetrySync(tmp, this.path, "exit")
       this.good = true
     } catch (err) {
       this.dirty = true

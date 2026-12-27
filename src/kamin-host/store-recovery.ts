@@ -81,14 +81,14 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
 
 // Linking the old inode before atomic replacement avoids copying a large index.
 // This short publication step also runs in the synchronous exit path.
-export function retainPrevious(path: string, previous: string): void {
+export function retainPrevious(path: string, previous: string, mode: "live" | "exit" = "live"): void {
   const temp = `${previous}.${randomUUID()}`
   try { linkSync(path, temp) }
   catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") throw err
     copyFileSync(path, temp, constants.COPYFILE_EXCL)
   }
-  try { renameWithRetrySync(temp, previous) }
+  try { renameWithRetrySync(temp, previous, mode) }
   finally { rmSync(temp, { force: true }) }
 }
 

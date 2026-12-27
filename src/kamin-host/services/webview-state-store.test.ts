@@ -44,6 +44,32 @@ it.runIf(process.platform === "win32")("retries a synchronous archive rename whe
   expect(loadViewState(root, key)).toEqual({ draft: "new" })
 })
 
+it.runIf(process.platform === "win32")("limits synchronous draft and backup waits to 40 ms outside shutdown", async () => {
+  const { retainPrevious } = await import("../store-recovery.js")
+  const { root, key, file } = archive()
+  const failure = Object.assign(new Error("locked"), { code: "EPERM" })
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0)
+  const wait = vi.spyOn(Atomics, "wait").mockReturnValue("timed-out")
+  vi.mocked(renameSync).mockImplementation(() => { throw failure })
+  try {
+    for (const write of [
+      () => saveViewState(root, key, { draft: "blocked" }),
+      () => retainPrevious(file(), join(root, "previous")),
+    ]) {
+      wait.mockClear()
+      expect(write).toThrow(failure)
+      expect(wait.mock.calls.map(call => call[3])).toEqual([10, 30])
+    }
+    wait.mockClear()
+    expect(() => retainPrevious(file(), join(root, "previous"), "exit")).toThrow(failure)
+    expect(wait.mock.calls.map(call => call[3])).toEqual([10, 30, 90])
+  } finally {
+    clock.mockRestore()
+    wait.mockRestore()
+    vi.mocked(renameSync).mockReset()
+  }
+})
+
 it("a failed delete on disable does not hand the old draft back to the same owner", () => {
   const { root, key, file } = archive()
   denied.add(file())
