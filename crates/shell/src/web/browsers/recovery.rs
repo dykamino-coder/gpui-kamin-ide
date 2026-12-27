@@ -43,12 +43,21 @@ pub(in crate::web) fn failed(id: &str, token: u64, reason: Failure) {
 }
 
 pub(in crate::web) fn watchdog() {
-    web::handoff::watchdog();
     let sleeping = web::visibility::sleeping();
     let overdue = {
         let mut r = RUNTIME.lock().unwrap();
         let now = Instant::now();
         r.defer_sleeping(&sleeping, now);
+        for (id, entry) in &r.entries {
+            if entry.phase == Phase::Loading && sleeping.contains(id) {
+                continue;
+            }
+            if matches!(entry.phase, Phase::Requested | Phase::Loading) {
+                web::respawn::RECOVERY.at(entry.started + web::runtime::DEADLINE);
+            } else if entry.phase == Phase::Retry && entry.retry_at > now {
+                web::respawn::RECOVERY.at(entry.retry_at);
+            }
+        }
         r.overdue(now)
     };
     for (id, token) in overdue {
