@@ -59124,10 +59124,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "streaming:status": {
-      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs
-      });
+      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, "reconnect" in msg ? { reconnect: msg.reconnect } : { code: msg.code, retryAfterMs: msg.retryAfterMs });
       break;
     }
     case "jsonl:display": {
