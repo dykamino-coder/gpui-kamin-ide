@@ -60,7 +60,9 @@ async function branch(binding: CodexSessionBinding): Promise<string> {
   const { thread } = await agent.host.rpc.request<{ thread: { id: string } }>('thread/fork', { threadId })
   await copyThreadTranscript(binding.transcriptPath, threadId, thread.id)
   copyChoiceRecord((id) => choiceFile(session.settingsDir, id), threadId, thread.id)
+  const shared = !!session.conversation
   await binding.replaceThread(thread.id)
+  if (shared) return 'Branched. Open the original conversation from chat history.'
   return `Branched: this chat now continues on a copy of the conversation. /resume ${threadId} returns to the original.`
 }
 

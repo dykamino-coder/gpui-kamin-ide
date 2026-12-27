@@ -23,7 +23,7 @@ const cleanups: Array<() => void> = []
 afterEach(() => cleanups.splice(0).forEach((clean) => clean()))
 
 /** A chat that began on ChatGPT and runs on Claude now. */
-function sharedChat() {
+function sharedChat(back = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-clear-'))
   const [id, native] = [randomUUID(), randomUUID()]
   const ref = { id, dir: path.join(root, id) }
@@ -45,7 +45,8 @@ function sharedChat() {
   fs.writeFileSync(file, row('Said to Claude'))
   const first = segment({ engine: 'codex', nativeId: 'thread', settingsDir: path.join(root, 'codex') })
   const second = segment({ nativeId: native, pump: { file, pos: 0 } })
-  saveManifest({ version: 1, ...ref, createdAt: new Date().toISOString(), segments: [first, second], active: 1 })
+  const segments = back ? [{ ...second }, first, second] : [first, second]
+  saveManifest({ version: 1, ...ref, createdAt: new Date().toISOString(), segments, active: segments.length - 1 })
   cleanups.push(() => {
     for (const dir of [slugDirOf(ref.dir), slugDirOf(settingsDir), root])
       fs.rmSync(dir, { recursive: true, force: true })
@@ -53,9 +54,9 @@ function sharedChat() {
   return { ref, native, settingsDir, log, file }
 }
 
-function open(chat: ReturnType<typeof sharedChat>) {
+function open(chat: ReturnType<typeof sharedChat>, resume = true) {
   const ws = new FrameSocket()
-  const config = { cwd: '/work', resumeConversationId: chat.native, conversation: chat.ref }
+  const config = { cwd: '/work', resumeConversationId: resume ? chat.native : undefined, conversation: chat.ref }
   const session = {
     id: randomUUID(),
     engine: 'claude',
@@ -123,10 +124,25 @@ it('opens the chat left without the words of the new one', async () => {
   expect(activeSegment(loadManifest(chat.ref.dir)!).nativeId).toBe(chat.native)
 })
 
-it('takes back a transcript copied before the engine reported the clear', () => {
+it('keeps a known journal until the engine reports the clear', () => {
   const chat = sharedChat()
   const { session } = open(chat)
   const next = randomUUID()
+  fs.writeFileSync(transcriptPathOf(chat.settingsDir, next), cleared())
+  session.segmentPump!.flush()
+  expect(read(chat.log)).not.toContain('/clear')
+  clear(session, next)
+  expect(activeSegment(loadManifest(chat.ref.dir)!).nativeId).toBe(chat.native)
+})
+
+it('takes back a transcript copied before the engine reported the clear', () => {
+  const chat = sharedChat()
+  // A fresh launch does not know a native ID until the first hook.
+  const { session } = open(chat, false)
+  const next = randomUUID()
+  // The listing breaks equal mtimes by filename. A random UUID cannot order these writes.
+  const earlier = new Date(Date.now() - 1_000)
+  fs.utimesSync(chat.file, earlier, earlier)
   fs.writeFileSync(transcriptPathOf(chat.settingsDir, next), cleared())
   session.segmentPump!.flush()
   expect(activeSegment(loadManifest(chat.ref.dir)!).nativeId).toBe(next)
@@ -163,4 +179,60 @@ it('moves on to the transcript Bridge writes for the next chat', async () => {
   await ws.waitForFrame((m) => m.type === 'jsonl:entries' && JSON.stringify(m).includes('A fresh start'))
   expect(read(chat.log)).not.toContain('A fresh start')
   expect(session.launchConfig?.conversation).toBeUndefined()
+})
+
+// The CLI writes the branch before SessionStart (source fork). A partial
+// copy is also how a branch from an earlier turn starts.
+it.each([
+  { back: true, rewind: false },
+  { back: false, rewind: true },
+])('keeps a fork separate after switching engines ($back, rewind $rewind)', async ({ back, rewind }) => {
+  const chat = sharedChat(back)
+  const { session, ws } = open(chat)
+  followReportedChat(session, 'resume', chat.native)
+  fs.appendFileSync(chat.file, row('Last turn'))
+  await vi.waitFor(() => expect(read(chat.log)).toContain('Last turn'))
+  const next = randomUUID()
+  const file = transcriptPathOf(chat.settingsDir, next)
+  const copied = read(chat.file)
+    .trim()
+    .split('\n')
+    .slice(0, rewind ? 1 : 2)
+    .map((text) => {
+      const entry = JSON.parse(text)
+      return JSON.stringify({
+        ...entry,
+        sessionId: next,
+        forkedFrom: { sessionId: chat.native, messageUuid: entry.uuid },
+      })
+    })
+  fs.writeFileSync(file, copied.join('\n') + '\n')
+  session.segmentPump!.flush()
+  session.jsonlWatcher!.poke!({ session_id: next, source: 'fork' })
+  followReportedChat(session, 'fork', next)
+  expect(session.conversation).toBeUndefined()
+  await ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === next && !m.continues)
+  expect(new Set(sessionConversationIds(session))).toEqual(new Set([next]))
+  fs.appendFileSync(file, row('ONLYBRANCH'))
+  await ws.waitForFrame((m) => m.type === 'jsonl:entries' && JSON.stringify(m).includes('ONLYBRANCH'))
+  const reopened = open(chat)
+  followReportedChat(reopened.session, 'resume', chat.native)
+  reopened.session.segmentPump!.flush()
+  expect(read(chat.log)).not.toMatch(/ONLYBRANCH|forkedFrom/)
+  expect(activeSegment(loadManifest(chat.ref.dir)!)).toMatchObject({ nativeId: chat.native, pump: { file: chat.file } })
+  expect(read(file).includes('Last turn')).toBe(!rewind)
+})
+
+it('keeps a reported journal rotation in the same chat', async () => {
+  const chat = sharedChat()
+  const { session } = open(chat)
+  followReportedChat(session, 'resume', chat.native)
+  await vi.waitFor(() => expect(read(chat.log)).toContain('Said to Claude'))
+  const next = randomUUID()
+  const file = transcriptPathOf(chat.settingsDir, next)
+  fs.writeFileSync(file, row('Compacted history'))
+  followReportedChat(session, 'compact', next)
+  session.segmentPump!.flush()
+  expect(read(chat.log)).toContain('Compacted history')
+  expect(session.conversation).toEqual(chat.ref)
 })

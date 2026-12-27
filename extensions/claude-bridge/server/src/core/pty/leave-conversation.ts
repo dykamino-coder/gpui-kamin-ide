@@ -1,7 +1,7 @@
-// `/clear` in a chat of several engines. The CLI goes on with an empty session
+// `/clear` or a fork in a chat of several engines. The CLI goes on with a session
 // of its own; the shared chat ends for it there, as a chat of one engine does.
 // The session moves to the new chat, and the shared one stays in the history:
-// opened again, its engine resumes the native session it had before `/clear`.
+// opened again, its engine resumes the native session it had before the split.
 import fs from 'node:fs'
 import { archiveConversation } from '../conversation/segment-restore'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
@@ -12,7 +12,7 @@ import { engineOrLegacy } from '../engine/engines'
 import { engineDriver } from './engine-drivers'
 import { rememberSubmissionIdentity } from './submission-receipts'
 
-/** The session's engine runs `nativeId` now, started by `/clear`. Nothing
+/** The session's engine runs `nativeId` now, started by `/clear` or a fork. Nothing
  *  happens in a chat of one engine. `projected`: Bridge writes the engine's
  *  transcripts and names the next one (followFixedTranscript). */
 export function leaveSharedConversation(session: PtySession, nativeId: string, projected: boolean): void {
@@ -20,7 +20,7 @@ export function leaveSharedConversation(session: PtySession, nativeId: string, p
   const manifest = ref && loadManifest(ref.dir)
   if (!ref || !manifest) return
   const segment = activeSegment(manifest)
-  // Rows written before `/clear` still belong to the shared log.
+  // Rows written before the split still belong to the shared log.
   session.segmentPump?.stop(true)
   session.segmentPump = undefined
   const before = segment.nativeId === nativeId ? segment.previousNativeIds?.pop() : undefined
@@ -37,26 +37,30 @@ export function leaveSharedConversation(session: PtySession, nativeId: string, p
     session.launchConfig = { ...session.launchConfig, conversation: undefined, segmentStart: undefined }
   session.jsonlWatcher?.leaveSharedLog?.(session.settingsDir, nativeTranscriptPath(segment), projected)
   void archiveConversation(ref).catch((error: unknown) =>
-    warnLog('Archiving the chat left by /clear failed', { sessionId: session.id, error: String(error) }),
+    warnLog('Archiving the previous chat failed', { sessionId: session.id, error: String(error) }),
   )
 }
 
 /** The CLI's SessionStart hook names the native session it runs from now on. */
 export function followReportedChat(session: PtySession, source: unknown, nativeId: unknown): void {
   if (typeof nativeId !== 'string' || !nativeId) return
-  if (source === 'clear') leaveSharedConversation(session, nativeId, false)
+  if (source === 'clear' || source === 'fork') leaveSharedConversation(session, nativeId, false)
   else if (session.conversation) rememberSubmissionIdentity(session, nativeId)
   // An inline /resume writes nothing to the resumed transcript; this hook is
   // the CLI's only report of the new identity.
   else if (source === 'resume') session.jsonlWatcher?.adoptResumedTranscript?.(nativeId)
 }
 
-/** Whether a newer native transcript continues this session's segment. Where
- *  `/clear` has started another chat in the same directory, only the one the
- *  engine says it runs does. */
+/** The CLI writes a fork before reporting it. Copy only the journal the
+ *  engine runs, even before the first split in this folder. On a cold open
+ *  the manifest knows the original journal before the engine reports it. */
 export function ownsNativeTranscript(session: PtySession, nativeId: string): boolean {
-  const manifest = session.conversation && loadManifest(session.conversation.dir)
-  if (!manifest?.segments.some((s) => s.otherChats && s.settingsDir === session.settingsDir)) return true
+  const ref = session.conversation
+  if (!ref) return false
   const running = engineDriver(engineOrLegacy(session.engine)).openedNativeId?.(session)
-  return !running || running === session.conversation!.id || running === nativeId
+  if (running && running !== ref.id) return running === nativeId
+  const manifest = loadManifest(ref.dir)
+  if (!manifest?.segments.some((s) => s.otherChats && s.settingsDir === session.settingsDir)) return true
+  const expected = activeSegment(manifest).nativeId
+  return !expected || expected === nativeId
 }
