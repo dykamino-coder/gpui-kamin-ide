@@ -44,7 +44,9 @@ export function createPoll<T>(
       })
     return true
   }
-  poll.invalidate = () => { inFlight = null }
+  poll.invalidate = () => {
+    inFlight = null
+  }
   return poll
 }
 
