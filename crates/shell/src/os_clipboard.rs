@@ -5,6 +5,8 @@
 
 mod cut;
 mod memory;
+#[cfg(test)]
+mod station;
 pub(crate) use cut::consume_cut;
 
 use memory::Memory;
