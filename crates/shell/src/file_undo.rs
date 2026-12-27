@@ -65,6 +65,8 @@ fn revision(path: &Path) -> io::Result<[u8; 32]> {
     let mut pending = vec![path.to_path_buf()];
     while let Some(path) = pending.pop() {
         let file = open(&path)?;
+        #[cfg(test)]
+        let file = tests::Counted(file);
         let meta = file.metadata()?;
         hash.update(format!(
             "{:?} {:?} {:?}",

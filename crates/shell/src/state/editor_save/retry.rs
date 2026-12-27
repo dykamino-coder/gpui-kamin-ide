@@ -56,10 +56,20 @@ impl RootView {
     }
 
     fn unprotected_save(&mut self) {
-        let _=self.tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast{
-            id:"save-recovery-failed".into(),severity:"error".into(),title:None,
-            message:"Could not secure a recovery copy. The file was left unchanged and your edits are still in the tab.".into(),
-            actions:vec![],duration_ms:None,sticky:true,
-        }));
+        let message = concat!(
+            "Could not secure a recovery copy. The file was left unchanged ",
+            "and your edits are still in the tab."
+        );
+        let _ = self
+            .tx
+            .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                id: "save-recovery-failed".into(),
+                severity: "error".into(),
+                title: None,
+                message: message.into(),
+                actions: vec![],
+                duration_ms: None,
+                sticky: true,
+            }));
     }
 }

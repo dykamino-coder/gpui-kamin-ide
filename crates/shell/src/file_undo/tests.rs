@@ -67,6 +67,11 @@ fn review_guard_paste_checks_metadata_only() {
         .set_len(64 * 1024 * 1024)
         .unwrap();
     READ.set(0);
+    let mut sample = Counted(open(&path).unwrap());
+    std::io::Read::read_exact(&mut sample, &mut [0u8; 8]).unwrap();
+    assert_eq!(READ.get(), 8);
+    drop(sample);
+    READ.set(0);
     let record = Record::capture(
         "a".into(),
         FsUndo::Paste {
@@ -79,4 +84,21 @@ fn review_guard_paste_checks_metadata_only() {
     assert_eq!(READ.get(), 0);
     fs::write(&path, b"later").unwrap();
     assert!(record.checked().is_err());
+}
+
+// Instrument the handles used in revision(), including reads from a future
+// accidental io::copy. Metadata queries are deliberately not counted.
+pub(super) struct Counted(pub(super) File);
+impl std::ops::Deref for Counted {
+    type Target = File;
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+impl std::io::Read for Counted {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = std::io::Read::read(&mut self.0, buf)?;
+        READ.set(READ.get() + n as u64);
+        Ok(n)
+    }
 }
