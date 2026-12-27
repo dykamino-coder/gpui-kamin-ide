@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const store = vi.hoisted(() => ({ value: '{}' }))
 vi.mock('../config/settings', () => ({
+  primeSettingsCache: async () => {},
   getSetting: () => store.value,
   setSetting: async (_key: string, value: string) => {
     store.value = value

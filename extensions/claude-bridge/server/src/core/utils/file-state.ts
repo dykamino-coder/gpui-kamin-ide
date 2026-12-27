@@ -1,4 +1,4 @@
-// Только ENOENT означает отсутствие. Остальные ошибки прерывают изменение файла.
+// Only ENOENT means absent. All other errors stop the update.
 import fs from 'node:fs'
 
 export function absent(error: unknown): undefined {

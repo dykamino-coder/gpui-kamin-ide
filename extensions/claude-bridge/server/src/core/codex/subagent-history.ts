@@ -11,9 +11,9 @@ import { CodexEventNormalizer } from './normalize'
 import type { CodexSubagentTranscripts } from './subagent-transcripts'
 import { MAX_SUBAGENTS } from './codex-subagents'
 import { warnLog } from '../logging'
+import { registeredTimers } from '../utils/registered-timers'
 
-/** Items read back per subagent; a longer one keeps its beginning. */
-export const MAX_RESTORED_ITEMS = 2_000
+const { setTimeout, clearTimeout } = registeredTimers('core.codex.subagent-history')
 const PAGE = 200
 
 interface ChildThread {
@@ -43,22 +43,20 @@ async function children(host: CodexHost, threadId: string): Promise<ChildThread[
       limit: MAX_SUBAGENTS,
       ...(cursor ? { cursor } : {}),
     })
+    if (cursor && page.nextCursor === cursor) throw new Error('Repeated Codex child cursor')
     found.push(...page.data.filter((thread) => typeof thread?.id === 'string'))
     cursor = page.nextCursor
   } while (cursor && found.length < MAX_SUBAGENTS)
   return found.slice(0, MAX_SUBAGENTS)
 }
 
-async function restore(host: CodexHost, child: ChildThread, transcripts: CodexSubagentTranscripts): Promise<void> {
+async function* history(host: CodexHost, child: ChildThread, over?: AbortSignal): AsyncGenerator<AgentEvent> {
   const normalizer = new CodexEventNormalizer()
   const seconds = child.updatedAt ?? child.createdAt
   const at = typeof seconds === 'number' ? seconds * 1000 : Date.now()
   const model = typeof child.model === 'string' && child.model ? child.model : null
-  const events: AgentEvent[] = model
-    ? [{ kind: 'session.started', threadId: child.id, at, engine: 'codex', model, resumed: true }]
-    : []
+  if (model) yield { kind: 'session.started', threadId: child.id, at, engine: 'codex', model, resumed: true }
   let cursor: string | null | undefined
-  let read = 0
   do {
     const page = await host.rpc.request<Page<{ turnId: string; item: unknown }>>('thread/items/list', {
       threadId: child.id,
@@ -66,18 +64,13 @@ async function restore(host: CodexHost, child: ChildThread, transcripts: CodexSu
       limit: PAGE,
       ...(cursor ? { cursor } : {}),
     })
-    for (const row of page.data.slice(0, MAX_RESTORED_ITEMS - read))
-      events.push(
-        ...normalizer.normalize('item/completed', { threadId: child.id, turnId: row.turnId, item: row.item }, at),
-      )
-    read += page.data.length
+    if (cursor && page.nextCursor === cursor) throw new Error('Repeated Codex item cursor')
+    for (const row of page.data)
+      yield* normalizer.normalize('item/completed', { threadId: child.id, turnId: row.turnId, item: row.item }, at)
     cursor = page.nextCursor
-  } while (cursor && read < MAX_RESTORED_ITEMS)
-  if (read >= MAX_RESTORED_ITEMS) warnLog('Codex subagent history cut', { threadId: child.id, items: read })
-  // Written once read whole: a failed read leaves no partial transcript that
-  // would count as restored.
-  events.push({ kind: 'session.exited', threadId: child.id, at, code: null, signal: null, reason: 'finished' })
-  for (const event of events) transcripts.write(child.id, event, child.agentRole)
+  } while (cursor && !over?.aborted)
+  if (!over?.aborted)
+    yield { kind: 'session.exited', threadId: child.id, at, code: null, signal: null, reason: 'finished' }
 }
 
 /** Writes the transcripts the thread's earlier subagents are missing; returns
@@ -89,15 +82,48 @@ export async function restoreSubagentHistory(
   transcripts: CodexSubagentTranscripts,
   live: readonly string[] = [],
 ): Promise<number> {
-  let restored = 0
-  try {
-    for (const child of await children(host, threadId)) {
-      if (live.includes(child.id) || transcripts.has(child.id)) continue
-      await restore(host, child, transcripts)
-      restored++
+  const { over } = transcripts
+  const writes = transcripts.watchLive()
+  // Retries must compare with the file from the first attempt. A live writer
+  // can take over during the backoff, even in a different parent session.
+  const originals = new Map<string, string | undefined>()
+  async function attempt(remaining: ChildThread[] | undefined, delay: number): Promise<number> {
+    if (over?.aborted) return 0
+    let list: ChildThread[]
+    try {
+      list = remaining ?? (await children(host, threadId))
+    } catch (error) {
+      if (delay === 250) warnLog('Codex child list unavailable', { threadId, error: String(error) })
+      if (/requires experimentalApi|method not found/i.test(String(error))) writes.close()
+      else schedule(undefined, delay)
+      return 0
     }
-  } catch (error) {
-    warnLog('Codex subagents of the resumed conversation not shown', { threadId, error: String(error) })
+    let restored = 0
+    const retry: ChildThread[] = []
+    for (const child of list) {
+      if (over?.aborted) break
+      try {
+        if (live.includes(child.id) || writes.has(child.id) || transcripts.has(child.id)) continue
+        if (await transcripts.restore(child.id, history(host, child, over), child.agentRole, originals)) restored++
+      } catch (error) {
+        if (delay === 250) warnLog('Codex child history incomplete', { threadId: child.id, error: String(error) })
+        retry.push(child)
+      }
+    }
+    if (retry.length) schedule(retry, delay)
+    else writes.close()
+    return restored
   }
-  return restored
+
+  function schedule(retry: ChildThread[] | undefined, delay: number) {
+    if (!over || over.aborted) return writes.close()
+    const stop = () => clearTimeout(timer)
+    const timer = setTimeout(() => {
+      over.removeEventListener('abort', stop)
+      void attempt(retry, Math.min(10_000, delay * 2))
+    }, delay)
+    timer.unref()
+    over.addEventListener('abort', stop, { once: true })
+  }
+  return attempt(undefined, 250)
 }

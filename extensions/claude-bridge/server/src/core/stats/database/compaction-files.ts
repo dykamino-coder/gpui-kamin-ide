@@ -9,6 +9,7 @@
 // original comes back when main does not open, in the same run or after a
 // crash at any point.
 
+import { present } from '../../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DuckDBConnection } from '@duckdb/node-api'
@@ -65,10 +66,11 @@ export async function compareCopy(conn: DuckDBConnection, original: string, copy
 export function swapIn(main: string): void {
   const p = compactionFiles(main)
   // Its write-ahead log would be left behind, and its rows with it.
-  if (fs.existsSync(`${p.tmp}.wal`)) throw new Error('The compacted copy was not written whole')
+  if (present(`${p.tmp}.wal`)) throw new Error('The compacted copy was not written whole')
+  const existing = present(p.main)
   fs.rmSync(p.rejected, { force: true }) // its presence tells how the opening went
   fs.renameSync(p.tmp, p.next)
-  if (fs.existsSync(p.main)) fs.renameSync(p.main, p.old)
+  if (existing) fs.renameSync(p.main, p.old)
   removeQuietly(p.wal) // belongs to the original, which was checkpointed
   fs.renameSync(p.next, p.main)
 }
@@ -77,8 +79,8 @@ export function swapIn(main: string): void {
  *  False: there is no original to put back. */
 export function putOriginalBack(main: string): boolean {
   const p = compactionFiles(main)
-  if (!fs.existsSync(p.old)) return false
-  if (fs.existsSync(p.main)) fs.renameSync(p.main, p.rejected)
+  if (!present(p.old)) return false
+  if (present(p.main)) fs.renameSync(p.main, p.rejected)
   removeQuietly(p.wal)
   fs.renameSync(p.old, p.main)
   return true
@@ -90,11 +92,11 @@ export function putOriginalBack(main: string): boolean {
 export function recoverSwap(main: string): void {
   const p = compactionFiles(main)
   removeHalfCopy(main)
-  if (fs.existsSync(p.main)) {
+  if (present(p.main)) {
     removeQuietly(p.next) // the original has not stepped aside
     return
   }
-  if (fs.existsSync(p.next)) {
+  if (present(p.next)) {
     removeQuietly(p.wal)
     fs.renameSync(p.next, p.main)
     warnLog('[db-maint] finishing the database compaction the last run did not get through')
@@ -104,7 +106,7 @@ export function recoverSwap(main: string): void {
 /** Steps 4-5: main has just opened. Read it, then drop the original. */
 export async function confirmSwap(conn: DuckDBConnection, main: string): Promise<void> {
   const { old } = compactionFiles(main)
-  if (!fs.existsSync(old)) return
+  if (!present(old)) return
   await conn.runAndReadAll('SELECT COUNT(*) FROM jsonl_events')
   removeQuietly(old)
 }

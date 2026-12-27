@@ -1,4 +1,5 @@
 import { invalidateRules } from './rule-index'
+import { present } from '../utils/file-state'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -21,26 +22,21 @@ export function resolveLegacySyncBase(): string {
  * An existing target always wins so a stale legacy volume can never overwrite it.
  */
 export function prepareSyncStorage(target = resolveSyncBase(), legacy = resolveLegacySyncBase()): string {
-  if (!fs.existsSync(target))
-    try {
-      if (target !== legacy && fs.existsSync(legacy)) {
-        fs.mkdirSync(path.dirname(target), { recursive: true })
-        fs.cpSync(legacy, target, { recursive: true })
-        debugLog('[sync] Migrated legacy sync storage', {
-          from: legacy,
-          to: target,
-        })
-      } else {
-        fs.mkdirSync(target, { recursive: true })
+  if (!present(target)) {
+    if (target !== legacy && present(legacy)) {
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      const stage = fs.mkdtempSync(target + '.migration-')
+      try {
+        fs.cpSync(legacy, stage, { recursive: true })
+        if (present(target)) throw new Error('Sync destination changed during migration')
+        fs.renameSync(stage, target)
+      } catch (error) {
+        fs.rmSync(stage, { recursive: true, force: true })
+        throw error
       }
-    } catch (err) {
-      warnLog('[sync] Failed to migrate legacy sync storage', {
-        from: legacy,
-        to: target,
-        error: err instanceof Error ? err.message : String(err),
-      })
-      fs.mkdirSync(target, { recursive: true })
-    }
+      debugLog('[sync] Migrated legacy sync storage', { from: legacy, to: target })
+    } else fs.mkdirSync(target, { recursive: true })
+  }
 
   migrateSnapshotBackups(target)
   return target
@@ -62,7 +58,7 @@ function inside(root: string, target: string): boolean {
  * root is a physical directory, never an alias into another owner's snapshot. */
 function validateDirectory(directory: string, base = resolveSyncBase()): void {
   if (!inside(base, directory)) throw new Error('Path outside sync sandbox')
-  const canonicalBase = fs.existsSync(base) ? fs.realpathSync(base) : base
+  const canonicalBase = present(base) ? fs.realpathSync(base) : base
   let current = base
   for (const component of path.relative(base, directory).split(path.sep).filter(Boolean)) {
     current = path.join(current, component)
@@ -81,15 +77,15 @@ function validateDirectory(directory: string, base = resolveSyncBase()): void {
 function recoverSnapshot(destination: string, legacy: string[] = [], base = resolveSyncBase()): string {
   validateDirectory(destination, base)
   const previous = `${destination}.previous`
-  if (!fs.existsSync(destination)) {
-    const backup = fs.existsSync(previous) ? previous : legacy.length === 1 ? legacy[0] : undefined
+  if (!present(destination)) {
+    const backup = present(previous) ? previous : legacy.length === 1 ? legacy[0] : undefined
     if (backup) {
       validateDirectory(backup, base)
       fs.renameSync(backup, destination)
       invalidateRules(destination)
     } else if (legacy.length > 1) throw new Error(`Ambiguous configuration backups: ${destination}`)
   }
-  if (fs.existsSync(destination))
+  if (present(destination))
     for (const backup of [previous, ...legacy]) {
       try {
         fs.rmSync(backup, { recursive: true, force: true })
@@ -118,7 +114,7 @@ function removeLeftovers(parent: string): void {
 function migrateSnapshotBackups(base: string): void {
   const recoverChildren = (parent: string) => {
     validateDirectory(parent, base)
-    if (!fs.existsSync(parent)) return
+    if (!present(parent)) return
     removeLeftovers(parent)
     const backups = new Map<string, string[]>()
     for (const name of fs.readdirSync(parent)) {
@@ -141,7 +137,7 @@ function migrateSnapshotBackups(base: string): void {
   recoverChildren(path.join(base, 'users'))
   const projects = path.join(base, 'projects')
   validateDirectory(projects, base)
-  if (fs.existsSync(projects))
+  if (present(projects))
     for (const owner of fs.readdirSync(projects))
       if (TOKEN_HASH_RE.test(owner)) {
         try {
@@ -157,7 +153,7 @@ export function publishedProjects(hash: string): Array<{ directory: string; proj
   if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
   const root = path.join(resolveSyncBase(), 'projects', hash)
   validateDirectory(root)
-  if (!fs.existsSync(root)) return []
+  if (!present(root)) return []
   const keys = new Map<string, string[]>()
   for (const name of fs.readdirSync(root)) {
     const key = name.slice(0, 16)
@@ -177,9 +173,9 @@ export function publishedProjects(hash: string): Array<{ directory: string; proj
     .flatMap(([key, backups]) => {
       try {
         const directory = recoverSnapshot(path.join(root, key), backups)
-        if (!fs.existsSync(directory)) return []
+        if (!present(directory)) return []
         const marker = path.join(directory, '_projectPath.txt')
-        return [{ directory, projectPath: fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : key }]
+        return [{ directory, projectPath: present(marker) ? fs.readFileSync(marker, 'utf8') : key }]
       } catch (error) {
         warnLog('Cannot read project snapshot', { directory: path.join(root, key), error: String(error) })
         return []
@@ -235,10 +231,10 @@ export function recordSyncOff(hash: string): void {
 
 /** True while the owner keeps synchronisation off: no snapshot is expected. */
 export function syncTurnedOff(hash: string | undefined): boolean {
-  return !!hash && fs.existsSync(syncOffMarker(hash)) && !fs.existsSync(getUserSyncDir(hash))
+  return !!hash && present(syncOffMarker(hash)) && !present(getUserSyncDir(hash))
 }
 
 /** The project was never uploaded, and the owner did not turn synchronisation off. */
 export function projectSnapshotMissing(hash: string, cwd: string): boolean {
-  return !fs.existsSync(path.join(getProjectSyncDir(hash, cwd), '_projectPath.txt')) && !syncTurnedOff(hash)
+  return !present(path.join(getProjectSyncDir(hash, cwd), '_projectPath.txt')) && !syncTurnedOff(hash)
 }
