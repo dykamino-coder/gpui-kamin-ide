@@ -7,17 +7,8 @@
 // fresh session. Database rows survive, but they cannot make a conversation
 // resumable — only the transcript file can.
 //
-// The contract the owner asked for is "resumable until explicitly deleted", and
-// raising `cleanupPeriodDays` does not provide it: the setting takes a positive
-// number of days, has no unlimited value, and is owned by the CLI, not by us.
-// So Bridge keeps its own copy OUTSIDE the swept tree — under the server data
-// directory, which is a mounted volume in production — and puts it back when
-// the live file is gone. Explicit deletion removes the copy too.
-//
-// Deliberately NOT done here: no retention timer, no automatic restore of a
-// repair `.bak-*`, and never an overwrite of an existing live transcript. A
-// stale archive replacing a newer live file would be exactly the data loss this
-// module exists to prevent.
+// This outlives the CLI's cleanup window. Only explicit deletion drops
+// the copy. Never replace a live transcript with an older archived tip.
 
 import { parseArchiveMeta, type ArchiveMeta } from './archive-meta'
 import { absent, present, readIfPresent } from '../utils/file-state'
@@ -25,6 +16,8 @@ import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 
+import { copyRowReceipts } from './attachment-storage'
+import { uploadRoots } from './session-uploads'
 import { withArchiveLock } from '../sync/lock'
 import {
   appendTranscript,
@@ -79,18 +72,25 @@ export function archivedTranscriptPath(conversationId: string): string | null {
  * when the change is not a plain append to the archived generation, the
  * previous tip is first kept as a version, so no history is thrown away.
  */
-export async function archiveTranscript(jsonlPath: string, conversationId: string): Promise<boolean> {
+export async function archiveTranscript(jsonlPath: string, conversationId: string, root?: string): Promise<boolean> {
   if (!archivingEnabled()) return false
   const dir = entryDir(conversationId)
   if (dir === null) return false
-  return withArchiveLock(dir, () => archiveGeneration(jsonlPath, conversationId, dir))
+  return withArchiveLock(dir, async () => {
+    const changed = await archiveGeneration(jsonlPath, conversationId, dir)
+    if (root && readArchiveMeta(conversationId)?.slug === path.basename(path.dirname(jsonlPath)))
+      await copyRowReceipts(uploadRoots(root), dir)
+    return changed
+  })
 }
 
 /** Opening a chat waits only for its first copy. A later one goes on beside the
  *  running chat: the kept copy covers the chat until then. */
-export async function archiveBeforeResume(jsonlPath: string, conversationId: string): Promise<void> {
+export async function archiveBeforeResume(jsonlPath: string, conversationId: string, root?: string): Promise<void> {
   const kept = readArchiveMeta(conversationId)
-  const copying = archiveTranscript(jsonlPath, conversationId)
+  const dir = entryDir(conversationId)
+  if (root && dir && kept?.slug === path.basename(path.dirname(jsonlPath))) await copyRowReceipts([dir], root)
+  const copying = archiveTranscript(jsonlPath, conversationId, root)
   if (!kept) await copying
 }
 
@@ -219,5 +219,5 @@ export function dropArchivedTranscript(conversationId: string): boolean {
  *  never have taken a copy of it. */
 export async function archiveTranscriptForSession(settingsDir: string, conversationId: string): Promise<boolean> {
   if (!settingsDir || !conversationId) return false
-  return archiveTranscript(transcriptPathOf(settingsDir, conversationId), conversationId)
+  return archiveTranscript(transcriptPathOf(settingsDir, conversationId), conversationId, settingsDir)
 }

@@ -118,7 +118,8 @@ pub(crate) fn commit(id: &str, text: &str) {
     let composed = with(id, |field| std::mem::take(&mut field.marked));
     if composed.is_none_or(|len| len == 0) {
         // Text without a composition: dead keys, the emoji panel.
-        text.chars().for_each(|ch| super::typed::send(id, ch, 0));
+        text.chars()
+            .for_each(|ch| super::typed::send_without_key(id, ch));
         return;
     }
     let text = text.to_string();
