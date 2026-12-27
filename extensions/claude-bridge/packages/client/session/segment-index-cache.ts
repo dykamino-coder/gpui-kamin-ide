@@ -2,6 +2,8 @@
 export interface CachedSegmentIndex {
   boundaries: { ts: string }[]
   counts: number[]
+  /** Always complete when supplied. Older servers omit it. */
+  toolUsage?: { name: string; count: number; failed: number; lastTs: string }[]
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript (server task-history-index). */
   lists?: object | undefined

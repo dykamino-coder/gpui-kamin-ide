@@ -1,11 +1,12 @@
 //! Сохранение файла редактора и персист открытых файлов.
 
-use crate::events::TreeEvent;
+use crate::events::{EdEvent, TreeEvent};
 use crate::file_names::basename_of;
 use crate::host_link::ShellEvent;
 use crate::state::fs_ops::{rename_new, restore_from_trash};
 use crate::state::model::RootView;
 use gpui::Context;
+mod retry;
 impl RootView {
     /// Сохраняем только полный буфер. Подтверждение привязано и к редактору,
     /// и к версии на диске, которую пользователь разрешил заменить.
@@ -24,6 +25,16 @@ impl RootView {
         expected: Option<crate::editor_file::Revision>,
         cx: &mut Context<Self>,
     ) {
+        self.attempt_save(editor, expected, 0, cx);
+    }
+
+    fn attempt_save(
+        &mut self,
+        editor: (gpui::EntityId, u64),
+        expected: Option<crate::editor_file::Revision>,
+        attempt: u8,
+        cx: &mut Context<Self>,
+    ) {
         use crate::editor_file::Save;
         use crate::ui::modal::{Modal, ModalAction};
 
@@ -35,10 +46,16 @@ impl RootView {
         }
         let name = basename_of(&tab.path);
         let text = tab.input.read(cx).text().to_string();
-        match crate::editor_file::save(tab.path.as_ref(), &text, expected) {
+        let write = if attempt == retry::RECOVERED {
+            crate::editor_file::save_recovered
+        } else {
+            crate::editor_file::save
+        };
+        match write(tab.path.as_ref(), &text, expected) {
             Ok(Save::Saved(base)) => {
                 tab.base = Some(base);
                 tab.dirty = false;
+                tab.publish_save(&self.ed.owners.sender);
                 self.checkpoint(cx);
                 self.push_syslog("info", "editor", &format!("Saved {name}"));
             }
@@ -67,6 +84,10 @@ impl RootView {
                     validate: None,
                     action: ModalAction::OverwriteEditor { editor, disk },
                 }));
+            }
+            Err(e) if attempt < retry::RECOVERED && crate::editor_file::retryable(&e) => {
+                let path = tab.path.clone();
+                self.retry_save(editor, expected, attempt, &path, &text, cx);
             }
             Err(e) => {
                 self.push_syslog("error", "editor", &format!("Save failed: {e}"));
@@ -104,32 +125,50 @@ impl RootView {
     }
 
     /// Ctrl+Z: откат последней файл-операции (инверсия в фоне + тост).
+    pub(super) fn undo_project(&self) -> Option<String> {
+        let snap = self.sessions.as_ref()?;
+        let id = snap.active_session_id.as_deref()?;
+        snap.sessions
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.project_id.clone())
+    }
+    pub(super) fn take_undo(&mut self) -> Option<crate::file_undo::Record> {
+        let project = self.undo_project()?;
+        let i = self.fs_undo.iter().rposition(|op| op.project == project)?;
+        Some(self.fs_undo.remove(i))
+    }
     pub(crate) fn undo_fs(&mut self) {
         use crate::host_link::FsUndo;
-        let Some(op) = self.fs_undo.pop() else {
+        let Some(op) = self.take_undo() else {
             return;
         };
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let res: Result<String, String> = match op {
+            let reverse = |from: String, to: String, label: &str| {
+                rename_new(from.as_ref(), to.as_ref())
+                    .map(|_| {
+                        let message = format!("{label} {}", basename_of(&to));
+                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(from, to)));
+                        message
+                    })
+                    .map_err(|e| e.to_string())
+            };
+            let res = op.checked().and_then(|op| match op {
                 FsUndo::Create(p) => trash::delete(&p)
                     .map(|_| format!("Removed {}", basename_of(&p)))
                     .map_err(|e| e.to_string()),
-                FsUndo::Rename { from, to } => rename_new(to.as_ref(), from.as_ref())
-                    .map(|_| format!("Renamed back to {}", basename_of(&from)))
-                    .map_err(|e| e.to_string()),
+                FsUndo::Rename { from, to } => reverse(to, from, "Renamed back to"),
                 FsUndo::Delete(p) => {
                     restore_from_trash(&p).map(|_| format!("Restored {}", basename_of(&p)))
                 }
                 FsUndo::Paste { dst, cut_src } => match cut_src {
-                    Some(src) => rename_new(dst.as_ref(), src.as_ref())
-                        .map(|_| format!("Moved back {}", basename_of(&src)))
-                        .map_err(|e| e.to_string()),
+                    Some(src) => reverse(dst, src, "Moved back"),
                     None => trash::delete(&dst)
                         .map(|_| format!("Removed {}", basename_of(&dst)))
                         .map_err(|e| e.to_string()),
                 },
-            };
+            });
             let (severity, message) = match res {
                 Ok(msg) => ("success", msg),
                 Err(e) => ("error", format!("Undo failed: {e}")),

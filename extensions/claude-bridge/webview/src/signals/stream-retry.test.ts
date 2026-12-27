@@ -13,7 +13,7 @@ describe('statuses shown where the user looks, not as toasts', () => {
   it('shows a Claude retry in the activity strip of its own tab for the wait', () => {
     vi.useFakeTimers()
     noteStreamRetry('t1', { code: 429, retryAfterMs: 9000 })
-    expect(streamRetry.value.get('t1')).toBe('Rate limited: Claude is retrying in ~9s…')
+    expect(streamRetry.value.get('t1')?.text).toBe('Rate limited · Retrying in ~9s…')
     expect(streamRetry.value.get('t2')).toBeUndefined()
     vi.advanceTimersByTime(8999)
     expect(streamRetry.value.has('t1')).toBe(true)

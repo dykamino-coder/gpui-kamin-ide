@@ -9,6 +9,10 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tempfile = "3"
 # Распаковка приклеенного payload (tar.zst каталога dist-installer).
 zstd = "0.14"
 tar = "0.4"
@@ -22,6 +26,8 @@ winres = "0.1"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Registry",
   # Выбор процессов установленной копии по пути exe (`procs.rs`, INC-2026-0075).
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Threading",

@@ -113,16 +113,16 @@ function makeTextEditor(uri: string, document: TextDocument, liveSelections: () 
 export function buildEditors(h: NsHooks, docs: DocumentsApi) {
   const editorHost = h.workspaceHost.editors
   const docMirror = h.workspaceHost.documents
-  // One stable TextEditor per uri (VS Code's identity contract). Bounded by the
-  // set of opened files; selection stays live via the getter above.
+  // Reuse the editor only while the same document owns this path.
   const cache = new Map<string, ReturnType<typeof makeTextEditor>>()
   const editorFor = (uri: string | null) => {
     // Honest VS Code behaviour: no editor until its document is actually open
     // (avoids caching a TextDocument that reads `undefined` on an open race).
     if (!uri || !docMirror.get(uri)) return undefined
     let editor = cache.get(uri)
-    if (!editor) {
-      editor = makeTextEditor(uri, docs.docFor(uri), () => editorHost.getSelections(uri).map(toSelection), editorHost)
+    const current = docs.docFor(uri)
+    if (editor?.document !== current) {
+      editor = makeTextEditor(uri, current, () => editorHost.getSelections(uri).map(toSelection), editorHost)
       cache.set(uri, editor)
     }
     return editor
