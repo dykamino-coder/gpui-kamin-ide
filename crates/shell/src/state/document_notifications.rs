@@ -113,3 +113,31 @@ fn extension_documents_typing_and_reload_each_advance_once(cx: &mut TestAppConte
         assert!(target(r, 0).dirty);
     });
 }
+
+#[gpui::test]
+fn extension_documents_two_batches_before_input_delivery(cx: &mut TestAppContext) {
+    let (root, visual, path) = opened(cx, 0);
+    let immediate = root.update(cx, |r, cx| {
+        for (version, text) in [(0, "first..."), (1, "second!!")] {
+            let tab = target(r, 0);
+            let edit = json!({
+                "range": {"startLine":0,"startChar":0,"endLine":0,"endChar":8},
+                "text": text
+            });
+            let request = json!({
+                "uri": path, "owner": tab.document_owner,
+                "complete": true, "version": version, "edits": [edit]
+            });
+            let action = Action::parse("kamin:editor:applyVersionedEdits", &[request]).unwrap();
+            assert!(r.perform_document_action(action, cx));
+        }
+        assert_eq!(target(r, 0).edit_revision, 2);
+        save(target(r, 0))
+    });
+    visual.run_until_parked();
+    root.update(cx, |r, cx| {
+        assert_eq!(target(r, 0).edit_revision, 2);
+        assert!(r.perform_document_action(immediate, cx));
+    });
+    assert_eq!(std::fs::read(&path).unwrap(), b"second!!");
+}

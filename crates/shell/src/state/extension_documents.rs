@@ -171,15 +171,20 @@ impl RootView {
         else {
             return;
         };
-        // replace_all also emits Change. Consume only an echo of the very same
-        // rope. A later keystroke must survive even if there was no echo.
+        // Multiple replace_all calls can queue Change events in one update.
+        // Each callback sees the latest text, so all matching echoes must be
+        // ignored until a different edit or a reload retires the snapshot.
         if extension {
             tab.reported_edit = Some(tab.input.read(cx).text().clone());
-        } else if let Some(reported) = tab.reported_edit.take()
-            && !reload
-            && reported.eq(tab.input.read(cx).text())
+        } else if !reload
+            && tab
+                .reported_edit
+                .as_ref()
+                .is_some_and(|reported| reported == tab.input.read(cx).text())
         {
             return;
+        } else {
+            tab.reported_edit = None;
         }
         tab.minimap_stale = true;
         tab.edit_revision += 1;
