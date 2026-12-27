@@ -22,7 +22,7 @@ $env:KAMIN_PROBE_PORT = '9368'; $env:KAMIN_CEF_FORCE_SW = '1'
 $app = Start-Process $exe -ArgumentList '--do-not-de-elevate' -PassThru
 $end = (Get-Date).AddSeconds(90); while (!(Get-NetTCPConnection -LocalPort 9368 -State Listen -ErrorAction SilentlyContinue) -and (Get-Date) -lt $end) { Start-Sleep 2 }
 Start-Sleep 12
-node scripts/probe.mjs '{\"cmd\":\"resize\",\"w\":1920,\"h\":1000}'
+$env:ROW0 = '118'; $env:STEP = '22'
 node scripts/ci/live-cut/live-cut.mjs C:\kl\src D:\kl\dst ed-a1 ed-b1 $out | Tee-Object -Append (Join-Path $out 'env.txt')
 $code = $LASTEXITCODE
 Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 3 -Include 'host.log', 'incident.log' | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) }
