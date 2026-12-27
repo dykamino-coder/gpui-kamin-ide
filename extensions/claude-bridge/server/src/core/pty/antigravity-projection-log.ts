@@ -1,7 +1,8 @@
 // The projection of one Antigravity conversation on disk: the chat's entries,
 // the cursor they were written up to and the ledger of projected steps, and the
 // entries Bridge itself adds between the steps of agy.
-import { fileSize, present } from '../utils/file-state'
+import { requireEmptyProjection } from './antigravity-projection-repair'
+import { present } from '../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import { hash } from 'node:crypto'
@@ -63,10 +64,7 @@ export abstract class AntigravityProjectionLog {
       // Read in pages: only a window of the newest steps stays in memory.
       if (!this.sourceChanged() && present(steps)) this.ledger = StepLedger.load(steps)
     } catch (error) {
-      // Older empty projections have no cursor until their first committed step.
-      // Only that empty state is recoverable; never reset uncommitted history.
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      if (present(`${output}.cursor`) || fileSize(output) || fileSize(steps)) throw error
+      requireEmptyProjection(output, steps, error)
       this.cursor.source = this.input
       fs.writeFileSync(output, '', { mode: 0o600 })
       fs.writeFileSync(steps, '', { mode: 0o600 })

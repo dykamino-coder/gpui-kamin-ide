@@ -151,7 +151,7 @@ describe('review fixes for feat/bridge-switch-record-in-history', () => {
     undo()
     expect(fs.statSync(nativeFile).size).toBe(beforeNativeSize)
     expect(readHeldNotices(nativeFile)).toEqual([])
-    expect(fs.statSync(singleEngineSwitchesPath(nativeFile)).size).toBe(0)
+    expect(fs.existsSync(singleEngineSwitchesPath(nativeFile))).toBe(false)
   })
 
   it('3b: Antigravity restart undo removes imported switch step from SQLite', async () => {
