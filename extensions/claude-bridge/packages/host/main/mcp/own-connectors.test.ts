@@ -20,6 +20,7 @@ vi.mock('./transports/http', () => ({
 }))
 
 import { McpServerManager } from './manager'
+import { SwitchedOff } from './switched-off'
 import { deleteTokens } from './oauth-store'
 import { mergeEntry, saveConnector } from './own-connectors'
 
@@ -33,6 +34,43 @@ function manager(): McpServerManager {
   return made
 }
 const byName = (made: McpServerManager, name: string) => made.getServers().find(server => server.name === name)!
+
+// A chat opens while the switch file is waiting for disk. Discovery reads
+// the current mcp.json, including an addition or edit already written there.
+async function duringScan<T>(made: McpServerManager, act: () => Promise<T>): Promise<T> {
+  const save = SwitchedOff.prototype.set
+  vi.spyOn(SwitchedOff.prototype, 'set').mockImplementationOnce(async function (this: SwitchedOff, ...args) {
+    await made.initAll()
+    await save.apply(this, args)
+  })
+  return act()
+}
+
+it('applies a durable switch to the connector refreshed by discovery', async () => {
+  write({ mcpServers: { local } })
+  const made = manager()
+  await made.initAll()
+  const { id } = byName(made, 'local')
+  await duringScan(made, () => made.toggleServer(id, false))
+  expect(byName(made, 'local')).toMatchObject({ id, enabled: false, status: 'disconnected' })
+})
+
+it.each(['local', 'renamed'])('returns the saved connector %s when discovery refreshes it during the switch write', async name => {
+  write({ mcpServers: { local } })
+  const made = manager()
+  await made.initAll()
+  const { id } = byName(made, 'local')
+  const edited = await duringScan(made, () => made.updateServer(id, { name, command: 'changed', args: [] }))
+  expect(edited).toMatchObject({ name, command: 'changed' })
+  expect(made.getServers()).toMatchObject([{ id: edited!.id, name, command: 'changed', status: 'connected' }])
+})
+
+it('adopts the one connector discovery found while Add was saving', async () => {
+  const made = manager()
+  await made.initAll()
+  const added = await duringScan(made, () => made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: true }))
+  expect(made.getServers()).toMatchObject([{ id: added.id, name: 'extra', status: 'connected' }])
+})
 
 beforeEach(() => {
   profile.root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-own-'))

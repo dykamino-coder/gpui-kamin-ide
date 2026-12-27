@@ -79606,22 +79606,36 @@ var McpServerManager = class {
   }
   /** Add a new external MCP server. Throws when it could not be saved. */
   async addServer(config, saved = false) {
-    const id = (0, import_crypto11.randomUUID)();
     const fullConfig = {
       ...config,
-      id,
+      id: (0, import_crypto11.randomUUID)(),
       autoDiscovered: config.autoDiscovered ?? true,
       sourceType: config.sourceType ?? "user",
       sourcePath: config.sourcePath ?? bridgeHome().connectors
     };
     if (!saved) await saveConnector(fullConfig, { create: true });
-    const state = newServerState(fullConfig);
     await this.switchedOff.set(fullConfig, !fullConfig.enabled);
     if (this.disposed) throw new Error("MCP manager is disposed");
-    this.servers.set(id, state);
-    if (fullConfig.enabled) void this.connections.connect(id);
+    return this.publishSaved(fullConfig, this.current(fullConfig));
+  }
+  // A scan can refresh or rediscover the connector during either file write.
+  current(config) {
+    const key2 = serverIdentity(config);
+    return [...this.servers.values()].find((s) => serverIdentity(s.config) === key2);
+  }
+  publishSaved(next, found) {
+    const id = found?.config.id ?? next.id;
+    const enabled = !this.switchedOff.has(next) && !awaitsConsent(next);
+    let state = found;
+    if (!state || mcpConnectionFingerprint(state.config) !== mcpConnectionFingerprint(next) || JSON.stringify(state.config.oauth) !== JSON.stringify(next.oauth)) {
+      if (state) this.connections.disconnect(id);
+      state = newServerState({ ...next, id, enabled });
+      this.servers.set(id, state);
+    } else state.config = { ...next, id, enabled };
+    if (enabled) void this.connections.connect(id);
+    else this.connections.disconnect(id);
     this.publication.notifyChanged();
-    return { ...fullConfig, status: state.status, tools: state.tools };
+    return { ...state.config, status: state.status, tools: state.tools };
   }
   /** Remove a server */
   async removeServer(id) {
@@ -79644,11 +79658,7 @@ var McpServerManager = class {
     this.publication.offerNow();
     await forgotten;
   }
-  /** Update an existing server's editable config (name / type / url / headers /
-   *  command / args / env / oauth). Preserves identity + source metadata,
-   *  saves it, and reconnects if enabled so the new
-   *  endpoint takes effect immediately. Plugin/project-sourced servers are
-   *  read-only (their config lives in files we don't own) → returns null. */
+  /** Only user connectors are editable. A rename keeps the source metadata. */
   async updateServer(id, patch) {
     const state = this.servers.get(id);
     if (!state) return null;
@@ -79670,32 +79680,22 @@ var McpServerManager = class {
       autoDiscovered: prev.autoDiscovered
     };
     await saveConnector(next, { create: true, oldName });
-    this.connections.disconnect(id);
-    state.config = next;
-    state.tools = [];
-    state.toolSchemas = /* @__PURE__ */ new Map();
-    state.status = "disconnected";
-    state.error = void 0;
     await Promise.all([this.switchedOff.forget(prev), this.switchedOff.set(next, !next.enabled)]);
-    if (this.disposed || this.servers.get(id)?.config !== next) return null;
-    if (next.enabled) void this.connections.connect(id);
-    this.publication.notifyChanged();
-    return { ...next, status: state.status, tools: state.tools };
+    const current3 = this.current(next) ?? this.current(prev);
+    if (this.disposed || !current3 || !isOwnConnector(current3.config)) return null;
+    return this.publishSaved(next, current3);
   }
   /** Toggle server enabled/disabled */
   async toggleServer(id, enabled) {
-    const state = this.servers.get(id);
-    if (!state) return;
-    const config = state.config;
+    const config = this.servers.get(id)?.config;
+    if (!config) return;
     await Promise.all([enabled && this.consent.allow(config), this.switchedOff.set(config, !enabled)]);
-    if (this.disposed || this.servers.get(id)?.config !== config || this.switchedOff.has(config) === enabled) return;
-    config.enabled = enabled;
+    const state = this.current(config);
+    if (this.disposed || !state || state.config.sourceType !== config.sourceType || state.config.consent?.key !== config.consent?.key || this.switchedOff.has(state.config) === enabled) return;
+    state.config = { ...this.consent.resolve(state.config), enabled };
     if (state.config.consent) this.askConsent();
-    if (enabled) {
-      await this.connections.connect(id);
-    } else {
-      this.connections.disconnect(id);
-    }
+    if (enabled) await this.connections.connect(state.config.id);
+    else this.connections.disconnect(state.config.id);
     this.publication.notifyChanged();
     this.publication.offerNow();
   }

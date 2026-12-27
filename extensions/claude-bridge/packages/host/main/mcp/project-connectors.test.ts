@@ -28,6 +28,7 @@ vi.mock('./transports/stdio', () => ({
 }))
 
 import { McpServerManager } from './manager'
+import { SavedKeys } from './saved-keys'
 import { discoverProjectScopes } from './project-scope'
 import { connectStdio } from './transports/stdio'
 
@@ -172,6 +173,20 @@ describe('plugins of a project', () => {
 
 describe('what comes with the repository', () => {
   beforeEach(() => write(at('repo', '.mcp.json'), { mcpServers: { shared: server('first') } }))
+
+  it.each([false, true])('applies a saved Allow only to the same command after a scan (changed: %s)', async changed => {
+    const made = await manager(at('repo'))
+    const [waiting] = made.getServers()
+    const save = SavedKeys.prototype.set
+    vi.spyOn(SavedKeys.prototype, 'set').mockImplementationOnce(async function (this: SavedKeys, ...args) {
+      if (changed) write(at('repo', '.mcp.json'), { mcpServers: { shared: server('second') } })
+      await made.initAll()
+      await save.apply(this, args)
+    })
+    await made.toggleServer(waiting!.id, true)
+    expect(made.getServers()).toMatchObject([{ enabled: !changed, consent: { given: !changed } }])
+    expect(tools(made, at('repo'))).toEqual(changed ? [] : ['first'])
+  })
 
   it('does not start before the person agrees, also from the Test button', async () => {
     const made = await manager(at('repo'))
