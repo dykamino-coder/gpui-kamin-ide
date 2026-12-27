@@ -3,7 +3,6 @@
 //! (pt 12vh, w min640), инпут (border-bottom) + список (name + path справа).
 //! Enter/клик → открыть файл (OpenFile + files-режим). Esc/бэкдроп закрывают.
 
-use crate::events::EdEvent;
 use crate::file_names::{base_name as basename, dir_name as dirname};
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
@@ -24,15 +23,17 @@ const BOX_W: f32 = 640.0;
 pub(crate) const MAX_ROWS: usize = 50;
 
 /// Хит поиска файла (rel/abs).
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct FileHit {
     pub rel: String,
     pub abs: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn hit_row(
     h: &FileHit,
     row_index: usize,
+    generation: u64,
     first: bool,
     light: bool,
     reveal: &RowReveal,
@@ -56,7 +57,6 @@ pub(crate) fn hit_row(
         (rgba(p.text_primary), rgba(p.text_muted))
     };
     let tx = tx.clone();
-    let abs = h.abs.clone();
     // Строку можно открыть как из поля поиска, так и отдельным Tab-стопом.
     div()
         .id(SharedString::from(format!("qo-{}", h.abs)))
@@ -79,9 +79,7 @@ pub(crate) fn hit_row(
             }
         })
         .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFile(abs.clone())));
-            let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
-            let _ = tx.try_send(ShellEvent::CloseQuickOpen);
+            let _ = tx.try_send(ShellEvent::ActivateQuickHit(generation, row_index));
         })
         .child(
             div()
@@ -112,6 +110,7 @@ pub(crate) fn hit_row(
 pub fn quick_open(
     results: &[FileHit],
     active: usize,
+    generation: u64,
     light: bool,
     // Текст запроса: пустой не показывает «No matches»
     query: &str,
@@ -125,13 +124,7 @@ pub fn quick_open(
     let tx_close = tx.clone();
     let accept = results
         .get(active)
-        .map(|h| {
-            vec![
-                ShellEvent::Ed(EdEvent::OpenFile(h.abs.clone())),
-                ShellEvent::Ed(EdEvent::SetFileMode("files")),
-                ShellEvent::CloseQuickOpen,
-            ]
-        })
+        .map(|_| vec![ShellEvent::ActivateQuickHit(generation, active)])
         .unwrap_or_default();
 
     let mut list = div()
@@ -156,7 +149,7 @@ pub fn quick_open(
         );
     } else {
         for (i, h) in results.iter().take(MAX_ROWS).enumerate() {
-            list = list.child(hit_row(h, i, i == active, light, reveal, tx, p));
+            list = list.child(hit_row(h, i, generation, i == active, light, reveal, tx, p));
         }
     }
 

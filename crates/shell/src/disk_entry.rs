@@ -3,8 +3,8 @@ use std::{fs::File, io, path::Path};
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub(crate) struct Info {
-    device: u64,
-    index: u64,
+    pub(crate) device: u64,
+    pub(crate) index: u64,
     pub links: u64,
 }
 
@@ -38,9 +38,12 @@ pub(crate) fn info(file: &File) -> io::Result<Info> {
 
 #[cfg(windows)]
 pub(crate) fn move_new(from: &Path, to: &Path) -> io::Result<()> {
-    use windows::{Win32::Storage::FileSystem::MoveFileW, core::HSTRING};
-    // SAFETY: MoveFileW takes two borrowed UTF-16 paths and refuses an existing name.
-    unsafe { MoveFileW(&HSTRING::from(from), &HSTRING::from(to)) }
+    use windows::{
+        Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW},
+        core::HSTRING,
+    };
+    // SAFETY: Both paths are borrowed. No replacement and no implicit cross-device copy.
+    unsafe { MoveFileExW(&HSTRING::from(from), &HSTRING::from(to), MOVE_FILE_FLAGS(0)) }
         .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
 }
 #[cfg(any(target_os = "linux", target_os = "macos"))]

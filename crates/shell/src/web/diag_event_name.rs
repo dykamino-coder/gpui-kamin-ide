@@ -76,6 +76,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::OwnedToast(..) => "host/OwnedToast",
         ShellEvent::PaletteGate(..) => "host/PaletteGate",
         ShellEvent::PinTool(..) => "host/PinTool",
+        ShellEvent::ActivateQuickHit(..) => "host/ActivateQuickHit",
         ShellEvent::QuickOpenResults(..) => "host/QuickOpenResults",
         ShellEvent::QuickPickResolve(..) => "host/QuickPickResolve",
         ShellEvent::QuickPickShow(..) => "host/QuickPickShow",

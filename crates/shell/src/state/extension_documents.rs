@@ -51,7 +51,9 @@ impl Reply {
                         return;
                     }
                 }
-                client.respond(id, Ok(false.into()));
+                // A partial Save All has already enqueued save notifications.
+                // Keep the negative response behind them on the same connection.
+                view.ed.owners.sender.reply(&client, id, None, false);
             }
             #[cfg(test)]
             Self::Test(result) => result.set(Some(accepted.is_some())),
@@ -115,14 +117,15 @@ impl RootView {
         let check = cx.background_executor().spawn(async move { batch.check() });
         cx.spawn(async move |this, cx| {
             let done = match check.await {
-                Ok(batch)
-                    if this
+                Ok(mut batch) => {
+                    let ready = this
                         .read_with(cx, |view, cx| {
-                            reply.current() && view.can_edit() && batch.current(view, cx)
+                            reply.current() && view.can_edit() && batch.ready(view, cx)
                         })
-                        .unwrap_or(false) =>
-                {
-                    if batch.writes() {
+                        .unwrap_or(false);
+                    if !ready {
+                        None
+                    } else if batch.writes() {
                         Some(
                             cx.background_executor()
                                 .spawn(async move { batch.commit() })
@@ -132,7 +135,6 @@ impl RootView {
                         Some((batch, Vec::new()))
                     }
                 }
-                Ok(_) => None,
                 Err(reason) => {
                     let _ =
                         this.update(cx, |view, _| view.push_syslog("warning", "editor", &reason));

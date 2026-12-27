@@ -50,28 +50,31 @@ pub(crate) fn download(
     limits: &Limits,
     mut progress: impl FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
-    let path = dir.join(file_name(&info.url));
-    let part = path.with_extension("exe.part");
-    let result = fetch(info, &part, limits, &mut progress)
-        .and_then(|()| std::fs::rename(&part, &path).map_err(|e| e.to_string()));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&part);
-    }
-    result.map(|()| path)
-}
-
-/// Windows starts only a file named `.exe`; a URL may end with anything.
-fn file_name(url: &str) -> &str {
-    url.rsplit('/')
-        .next()
-        .map(|n| n.split(['?', '#']).next().unwrap_or(n))
-        .filter(|n| n.to_ascii_lowercase().ends_with(".exe"))
-        .unwrap_or("KaminIDE-setup.exe")
+    // Оба имени создаются эксклюзивно. Даже при ошибке сети чужой файл не трогаем.
+    let mut partial = tempfile::Builder::new()
+        .prefix("kamin-update-")
+        .suffix(".part")
+        .tempfile_in(dir)
+        .map_err(|e| e.to_string())?;
+    fetch(
+        info,
+        partial
+            .as_file_mut()
+            .try_clone()
+            .map_err(|e| e.to_string())?,
+        limits,
+        &mut progress,
+    )?;
+    let target = partial.path().with_extension("exe");
+    partial
+        .persist_noclobber(&target)
+        .map_err(|e| e.to_string())?;
+    Ok(target)
 }
 
 fn fetch(
     info: &UpdateInfo,
-    part: &Path,
+    file: File,
     limits: &Limits,
     progress: &mut impl FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
@@ -81,13 +84,7 @@ fn fetch(
         .build()
         .into();
     let mut got = Partial {
-        file: File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(part)
-            .map_err(|e| e.to_string())?,
+        file,
         hash: Sha256::new(),
         done: 0,
         total: info.size,
