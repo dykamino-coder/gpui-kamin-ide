@@ -4,9 +4,7 @@ import { downloadExport } from './download-export'
 import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 
 interface Effect { id: string; operation: string; payload: Record<string, unknown> }
-
-/** How long a notice without actions stays on screen. */
-export const NOTICE_MS = 8000
+export const NOTICE_MS = 8000 // Lifetime of a notice without actions, in milliseconds.
 
 /** The top-right column non-blocking notices stack in, one under another. */
 function noticeStack(): HTMLElement {
@@ -49,7 +47,6 @@ function effectStyles(): void {
   style.textContent = EFFECT_STYLE
   document.head.append(style)
 }
-
 /** Browser primitives only. Host paths, exports and attachment policy stay in Node. */
 export function installBrowserEffects(api: WebviewApi): void {
   const dialogs = new Map<string, () => void>()
