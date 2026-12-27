@@ -196,13 +196,13 @@ export class LiveTail {
     // only moves past entries the client actually got, so a slow client can
     // never lose transcript lines.
     if (!(await this.output.deliver(entries, false, live))) return
-    // Delivered — commit the offset and fire the per-entry hooks (stats +
-    // user-entry) exactly once, now that the range won't be re-read.
+    // Whole-file clients commit their index only after delivery.
+    if (!at.paged) await this.index.extend(entries, spans, passStart, endPos)
+    if (!live()) return
     at.lastOffset = Math.max(at.lastOffset, endPos)
     this.behind = truncated
     let sawBoundary = false
-    for (const [i, parsed] of entries.entries()) {
-      if (!at.paged) this.index.count(parsed, spans[i]![0], spans[i]![1])
+    for (const parsed of entries) {
       if (parsed.type === 'user') this.host.userEntry?.(parsed)
       if (parsed.type === 'system' && (parsed as { subtype?: string }).subtype === 'compact_boundary')
         sawBoundary = true

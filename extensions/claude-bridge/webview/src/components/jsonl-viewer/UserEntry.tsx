@@ -73,7 +73,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   const interrupted = entry.interruptedByUser === true
   const skipped = entry.skippedByUser === true
 
-  const uploads = splitUploads(rawText)
+  const uploads = splitUploads(rawText, entry.attachmentKinds)
   const { body: displayText, ctx: editorCtx } = splitEditorContext(uploads.text)
   const ctxFile = editorCtx?.openedFile
   const ctxRange = rangeLabel(editorCtx?.selectedRange)
@@ -135,7 +135,7 @@ export function UserEntry({ entry }: { entry: JsonlEntryData }): JSX.Element | n
       {(mediaBlocks.length > 0 || uploads.files.length > 0) && (
         <div class="user-media-blocks">
           {mediaBlocks.length > 0 && <ToolResultBlock block={{ type: 'tool_result', content: mediaBlocks }} />}
-          {uploads.files.map((file, i) => <UploadImage key={file + i} file={file} />)}
+          {uploads.files.map((file, i) => <UploadImage key={file + i} file={file} kind={entry.attachmentKinds?.[i]} />)}
         </div>
       )}
       {displayText && (

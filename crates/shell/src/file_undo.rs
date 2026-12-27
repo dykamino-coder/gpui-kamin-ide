@@ -127,6 +127,16 @@ impl Record {
             }),
         })
     }
+    pub(crate) fn removal(&self) -> Option<&str> {
+        match &self.action {
+            FsUndo::Create(path)
+            | FsUndo::Paste {
+                dst: path,
+                cut_src: None,
+            } => Some(path),
+            _ => None,
+        }
+    }
     pub(crate) fn capture(project: String, action: FsUndo) -> io::Result<Self> {
         let object = if let Some(path) = target(&action) {
             let file = open(path)?;
