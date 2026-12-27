@@ -40,6 +40,25 @@ export function without(places, box) {
   return rest
 }
 
+const NOTE = '<!-- bridge-context hmac='
+
+/** The composer after a change, when a prompt with Bridge's hidden note stands there: the server knows
+ * the note by its signature. `again`: its message has left the conversation (/rewind), a prompt
+ * recalled from the history has not. @param {Returned} returned
+ * @param {{text: string, origin: {kind: string}}} change */
+export function carriesNote({ armed, places }, { text, origin }) {
+  if (origin.kind !== 'engine' && origin.kind !== 'history') return undefined
+  if (!without(places, text).includes(NOTE) || (armed && standsLast(armed.text, text) === 0)) return undefined
+  return { text, again: origin.kind === 'engine' }
+}
+
+/** The server knew these parts of `text` as its own. @param {Returned} returned
+ * @param {{text: string, parts: [number, number][]}} command */
+export function takeParts(returned, { text, parts }) {
+  const places = parts.map(([start, end]) => ({ start, text: text.slice(start, end) }))
+  returned.places.push(...afterChange(places, text, returned.box))
+}
+
 /** The armed text was never taken and is all the composer holds: it leaves, and one whose Enter
  * was lost goes back to its sender. `untyped`: the server never typed the `unsent` one, so the same
  * words there are the person's.

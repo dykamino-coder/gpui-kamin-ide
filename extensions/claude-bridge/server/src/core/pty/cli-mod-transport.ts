@@ -12,7 +12,7 @@ import { CLI_MOD_ROUTES, readModuleRequest } from '../../cli-mod/hooks/protocol.
 import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
-import { noteProgress, settleAcks } from './cli-mod-command'
+import { noteProgress } from './cli-mod-command'
 import { CliModCommands } from './cli-mod-commands'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
@@ -26,8 +26,6 @@ export class CliModTransport extends CliModCommands {
   onInputState: (state: InputState) => void = () => {}
   /** The text to type waits: what stands in the composer is not Bridge's. */
   onDraft: () => void = () => {}
-  /** The CLI gave this message back unread. */
-  onReturned: (submissionId: string) => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
   private server: http.Server
@@ -41,8 +39,6 @@ export class CliModTransport extends CliModCommands {
   /** `submissionId`: the message whose turn it is, when the module knows. */
   onTurn: (turnId: string | null, submissionId?: string) => void = () => {}
   onUnavailable: (since?: number) => void = () => {}
-  /** `rejected`: the CLI's own answer; otherwise nothing more is known of the message. */
-  onUncertain: (submissionId?: string, rejected?: true) => void = () => {}
   hookConditions?: CliHandlerConditions
   readonly compaction = new CompactionWindow()
   constructor(readonly sessionId: string) {
@@ -129,12 +125,7 @@ export class CliModTransport extends CliModCommands {
             this.observationSequence = observation.sequence
             this.onInputState(observation.state)
           }
-          settleAcks(
-            this.pending,
-            data.acks,
-            (id) => this.onUncertain(id, true),
-            (id) => this.onReturned(id),
-          )
+          this.settle(data)
           const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
           if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)

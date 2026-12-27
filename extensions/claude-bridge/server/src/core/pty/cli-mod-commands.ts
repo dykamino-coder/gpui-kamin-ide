@@ -1,7 +1,7 @@
 // What the server asks of the module in the CLI, from its request to the module's
 // answer: prompts, the arm before a text is typed, the end of a turn.
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { promptCommand, typing, type Command, type Pending } from './cli-mod-command'
+import { promptCommand, settleAcks, typing, type Command, type Pending, type Take } from './cli-mod-command'
 
 export abstract class CliModCommands {
   readonly storesPrompts = true
@@ -17,14 +17,21 @@ export abstract class CliModCommands {
     /** `stopped`: the interrupted line is back in the composer. */
     send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void
   }
+  /** The CLI never read this message, whoever stopped it. */
+  onReturned: (submissionId: string) => void = () => {}
+  /** A prompt with a note of Bridge's stands in the composer: where the note is (returned-note.ts). */
+  onNote: (text: string, again: boolean) => [number, number][] = () => []
+  /** `rejected`: the CLI's own answer; otherwise nothing more is known of the message. */
+  onUncertain: (submissionId?: string, rejected?: true) => void = () => {}
+  private parts: Take[] = []
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
   abstract healthy(): boolean
   /** Something waits for the module. */
   protected abstract wake(): void
 
-  protected takeCommands(): Command[] {
-    const commands: Command[] = []
+  protected takeCommands(): (Command | Take)[] {
+    const commands: (Command | Take)[] = this.parts.splice(0)
     for (const pending of this.pending.values()) {
       // Same-instance recovery repeats IDs, not deliveries: the module keeps
       // pending jobs and completed receipts. Arms can also repair a lost poll.
@@ -36,6 +43,21 @@ export abstract class CliModCommands {
       }
     }
     return commands
+  }
+
+  /** What the module reports of texts and commands. */
+  protected settle({ acks, notes }: Record<string, unknown>): void {
+    for (const { text, again } of Array.isArray(notes) ? notes.slice(0, 8) : []) {
+      const parts = typeof text === 'string' ? this.onNote(text, again === true) : []
+      if (parts.length) this.parts.push({ id: 0, kind: 'take', text, parts })
+    }
+    if (this.parts.length) this.wake()
+    settleAcks(
+      this.pending,
+      acks,
+      (id) => this.onUncertain(id, true),
+      (id) => this.onReturned(id),
+    )
   }
 
   progressAt(submissionId: string): number | undefined {

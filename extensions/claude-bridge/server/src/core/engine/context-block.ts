@@ -35,25 +35,32 @@ function signingKey(create: boolean): Buffer | null {
   return fs.readFileSync(file)
 }
 
-/** Only authenticated, length-delimited context added by Bridge is hidden. */
-export function withoutContextBlocks(text: string): string {
+/** The blocks Bridge signed in a text, in order: only authenticated, length-delimited ones.
+ *  `start` and `end` take in the blank line that sets a block apart. */
+export function contextBlocks(text: string): { start: number; end: number; block: string }[] {
+  const blocks: { start: number; end: number; block: string }[] = []
+  if (!text.includes('<!-- bridge-context hmac=')) return blocks
   const marker = /(^|\n\n)<!-- bridge-context hmac=([a-f0-9]{64}) length=(\d+) -->\n/g
-  if (!text.includes('<!-- bridge-context hmac=')) return text
   const key = signingKey(false)
-  if (!key) return text
+  if (!key) return blocks
   let match: RegExpExecArray | null
   while ((match = marker.exec(text))) {
     const length = Number(match[3])
     if (!Number.isSafeInteger(length)) continue
-    const start = match.index + match[0].length
-    const block = text.slice(start, start + length)
+    const from = match.index + match[0].length
+    const block = text.slice(from, from + length)
     if (block.length !== length || createHmac('sha256', key).update(block).digest('hex') !== match[2]) continue
     // A leading block is separated from the user's text by a blank line.
-    const end = match[1] === '' && text.startsWith('\n\n', start + length) ? start + length + 2 : start + length
-    text = text.slice(0, match.index) + text.slice(end)
-    marker.lastIndex = match.index
+    const end = match[1] === '' && text.startsWith('\n\n', from + length) ? from + length + 2 : from + length
+    blocks.push({ start: match.index, end, block })
+    marker.lastIndex = end
   }
-  return text
+  return blocks
+}
+
+/** Only authenticated context added by Bridge is hidden. */
+export function withoutContextBlocks(text: string): string {
+  return contextBlocks(text).reduceRight((rest, { start, end }) => rest.slice(0, start) + rest.slice(end), text)
 }
 
 function contextMarker(block: string): string {

@@ -17,6 +17,8 @@ export type Command =
       unsent?: string
       untyped?: true
     }
+/** These parts of what the composer held are Bridge's: the module takes them out and does not answer. */
+export type Take = { id: 0; kind: 'take'; text: string; parts: [number, number][] }
 export type Pending = {
   command: Command
   claimed: boolean

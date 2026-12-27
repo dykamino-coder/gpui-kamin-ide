@@ -3,7 +3,7 @@
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
 import { createInputDelivery, enqueueInput, advanceInput, stopInput } from './input-delivery.js'
-import { boxChanged, stoppedAt } from './composer.js'
+import { boxChanged, carriesNote, stoppedAt, takeParts } from './composer.js'
 import {
   answeredAt,
   answerOrStop,
@@ -21,12 +21,13 @@ import { moduleRequest, readModuleAnswer, STOPPED_BEFORE_RUN } from './protocol.
 /** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, returned?: string} | {returned: string}} Ack */
 /** `submissionId`: the message the turn belongs to, when Bridge sent it.
  * @typedef {{turnId: string | null, submissionId?: string}} Turn */
-/** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
+/** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], notes: {text: string, again: boolean}[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
 /** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] @param {boolean} [recover] */
 export async function exchange($, state, route, wait = false, recover = true) {
   const acks = state.acks.splice(0)
   const turns = state.turns.splice(0)
+  const notes = state.notes.splice(0)
   const inputEvents = state.inputEvents.splice(0)
   const inputObservations = state.inputObservations.splice(0)
   try {
@@ -35,6 +36,7 @@ export async function exchange($, state, route, wait = false, recover = true) {
         turnId: state.turnId,
         acks,
         turns,
+        notes,
         inputEvents,
         inputObservations,
         // The server holds an idle poll open until a command arrives (long poll).
@@ -48,7 +50,7 @@ export async function exchange($, state, route, wait = false, recover = true) {
       if (!hello.ok) throw new Error('Bridge transport registration unavailable')
       // /hello accepted these reports. A failed subsequent poll must not
       // restore them, nor replay a prompt already claimed by this module.
-      acks.length = turns.length = inputEvents.length = inputObservations.length = 0
+      acks.length = turns.length = notes.length = inputEvents.length = inputObservations.length = 0
       return await exchange($, state, route, wait, false)
     }
     if (!response.ok) throw new Error('Bridge transport unavailable')
@@ -56,6 +58,7 @@ export async function exchange($, state, route, wait = false, recover = true) {
   } catch (error) {
     state.acks.unshift(...acks)
     state.turns.unshift(...turns)
+    state.notes.unshift(...notes)
     state.inputEvents.unshift(...inputEvents)
     state.inputObservations.unshift(...inputObservations)
     if (state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 512)
@@ -77,7 +80,13 @@ function tick($, state) {
   void advanceInput($, state.inputDelivery, state).catch(() => {
     /* A missing signal never grants delivery. */
   })
-  const news = state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 0
+  const news =
+    state.acks.length +
+      state.turns.length +
+      state.notes.length +
+      state.inputEvents.length +
+      state.inputObservations.length >
+    0
   if (state.polling) {
     if (!state.waiting || state.reporting || !news) return
     state.reporting = true
@@ -105,6 +114,8 @@ async function poll($, state, wait) {
         enqueueInput(state.inputDelivery, command, state)
       } else if (command.kind === 'stop') {
         stopInput(state.inputDelivery, command, state)
+      } else if (command.kind === 'take') {
+        takeParts(state.inputDelivery.returned, command)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
           () => state.acks.push({ id: command.id }),
@@ -145,6 +156,7 @@ export function createState() {
     version: '',
     acks: [],
     turns: [],
+    notes: [],
     inputEvents: [],
     inputObservations: [],
     inputDelivery: createInputDelivery(),
@@ -220,7 +232,11 @@ export function registerTransport(on, state) {
     }
   })
   on('prompt.change', ($, e, next) => {
-    if (state.active) boxChanged(state.inputDelivery.returned, e)
+    if (state.active) {
+      boxChanged(state.inputDelivery.returned, e)
+      const note = carriesNote(state.inputDelivery.returned, e)
+      if (note) state.notes.push(note)
+    }
     return next(e)
   })
   on('turn.start', ($, e, next) => {

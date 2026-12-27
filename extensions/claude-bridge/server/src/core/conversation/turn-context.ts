@@ -45,6 +45,19 @@ export function peekTurnContext(ref: ConversationRef, submissionId?: string): st
 /** The message carrying each conversation's pending history in this process. */
 const carriers = new Map<string, string>()
 
+/** The message that carried this context left the conversation: the next one carries it again.
+ *  A handoff that waits already is newer and holds the whole conversation. False: no log to keep it. */
+export function returnTurnContext(ref: ConversationRef, text: string): boolean {
+  const manifest = loadManifest(ref.dir)
+  if (!manifest) return false
+  const segment = activeSegment(manifest)
+  if (segment.pendingContext) return true
+  segment.pendingContext = text
+  segment.pendingContextSubmissionId = null
+  saveManifest(manifest)
+  return true
+}
+
 /** Unbind a cancelled/dropped submission without discarding the pending context. */
 export function releaseTurnContext(ref: ConversationRef, submissionId: string): void {
   const key = path.resolve(ref.dir)
