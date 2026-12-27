@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { URI } from "vscode-uri"
 import * as fsIo from "../../kamin-host/services/file-io.js"
+import { containedPatterns, findFiles } from "../../kamin-host/services/find-files.js"
 import type { IndexedFileRef, WatchEvent, WorkspaceHost } from "../host-services.js"
 import { WorkspaceEdit } from "./classes-core.js"
 import type { NsHooks } from "./ns-builders.js"
@@ -27,7 +28,8 @@ function makeWorkspace(folderPath: string | null, files: IndexedFileRef[] = []):
   const workspaceHost: WorkspaceHost = {
     getFolderPath: () => folderPath,
     onDidChangeFolder: (fn) => { folderSinks.add(fn); return () => folderSinks.delete(fn) },
-    listFiles: () => Promise.resolve(files),
+    findFiles: (query) => findFiles(files, query),
+    containedPatterns: (patterns) => containedPatterns(files, patterns),
     watchFiles: (fn) => { watchSinks.add(fn); return () => watchSinks.delete(fn) },
     fs: {
       stat: (p) => fsIo.statPath(p),

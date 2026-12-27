@@ -102,7 +102,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
     listFiles: async () => {
       const root = workspace.getWorkspaceFolder().path
       if (root) await fileIndex.ensureIndex(root)
-      return fileIndex.getIndex().map((f) => ({ rel: f.rel, abs: f.abs }))
+      return fileIndex.getIndex()
     },
     workspace: {
       getFolderPath: () => workspace.getWorkspaceFolder().path,
