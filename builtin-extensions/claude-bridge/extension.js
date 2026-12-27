@@ -119,7 +119,15 @@ async function replaceFile(file, data, durable2 = true, createDirectory = true) 
     } finally {
       await handle.close();
     }
-    await import_promises.default.rename(temp, file);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await import_promises.default.rename(temp, file);
+        break;
+      } catch (error) {
+        if (process.platform !== "win32" || error.code !== "EPERM" || attempt >= 4) throw error;
+        await (0, import_promises2.setTimeout)(8 * 2 ** attempt);
+      }
+    }
   } catch (error) {
     await import_promises.default.unlink(temp).catch(() => {
     });
@@ -955,17 +963,17 @@ async function endGroup(root, pid, deadlineMs, signal = "SIGKILL") {
     return wasAlive ? { tree: false, via: "root", reason: "the process does not lead its own group" } : { tree: false, via: "gone" };
   }
   const until = Date.now() + deadlineMs;
-  let delay2 = 1;
+  let delay3 = 1;
   let inspect = process.platform === "linux" && process.pid === 1;
   while (!groupEmpty(pid)) {
-    if (inspect && delay2 === GROUP_POLL_MS && !alive(root)) {
+    if (inspect && delay3 === GROUP_POLL_MS && !alive(root)) {
       inspect = false;
       if (await onlyAdoptedZombies(pid, until)) return { tree: true, via: "tree" };
     }
     const remaining = until - Date.now();
     if (remaining <= 0) return { tree: false, via: "tree", reason: `the group outlived ${deadlineMs} ms` };
-    await new Promise((resolve2) => setTimeout2(resolve2, Math.min(delay2, remaining)));
-    delay2 = Math.min(delay2 * 2, GROUP_POLL_MS);
+    await new Promise((resolve2) => setTimeout2(resolve2, Math.min(delay3, remaining)));
+    delay3 = Math.min(delay3 * 2, GROUP_POLL_MS);
   }
   return { tree: true, via: "tree" };
 }
@@ -54448,14 +54456,14 @@ var ReconnectSchedule = class {
    *  `due` when it is due. Null, and nothing changes, while one is pending. */
   schedule(due, announce2) {
     if (this.timer) return null;
-    const delay2 = reconnectDelay(this.attempt, this.random);
+    const delay3 = reconnectDelay(this.attempt, this.random);
     this.attempt++;
-    const plan = { delay: delay2, attempt: this.attempt, at: Date.now() + delay2 };
+    const plan = { delay: delay3, attempt: this.attempt, at: Date.now() + delay3 };
     announce2?.(plan);
     this.timer = setTimeout(() => {
       this.timer = null;
       due();
-    }, delay2);
+    }, delay3);
     return plan;
   }
   cancel() {
@@ -56898,10 +56906,10 @@ function peerClosedState(code, reason2, prev) {
     transportFailure: code === 1006 ? prev.transportFailure : void 0
   };
 }
-function retryingState({ delay: delay2, attempt, at: at2 }, prev) {
+function retryingState({ delay: delay3, attempt, at: at2 }, prev) {
   return {
     status: "connecting",
-    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay2 / 1e3)}s)`,
+    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay3 / 1e3)}s)`,
     nextRetryAt: at2,
     retryAttempt: attempt,
     transportFailure: prev.transportFailure
@@ -57996,7 +58004,7 @@ var LiveStreamCache = class {
   imageWithheld = false;
   timer;
   // One wake-up per tab, even when every token extends the deadline.
-  scheduleSweep(delay2) {
+  scheduleSweep(delay3) {
     this.timer = setTimeout(() => {
       this.timer = void 0;
       const now = Date.now();
@@ -58008,7 +58016,7 @@ var LiveStreamCache = class {
         else next = Math.min(next, remaining);
       }
       if (next !== Infinity) this.scheduleSweep(next);
-    }, delay2);
+    }, delay3);
     this.timer.unref?.();
   }
   set(entry, muted) {
@@ -80461,7 +80469,7 @@ var WarmPool = class {
       if (++warmed === POOL_MAX) break;
     }
   }
-  prefill(sessionId, tabId, delay2) {
+  prefill(sessionId, tabId, delay3) {
     const timer = setTimeout(() => {
       this.prefills.delete(timer);
       if (this.pairs.tabs.get(sessionId) !== tabId) return;
@@ -80471,7 +80479,7 @@ var WarmPool = class {
         (painted) => connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 }),
         () => connection.replayJsonlToRenderer()
       );
-    }, delay2);
+    }, delay3);
     this.prefills.add(timer);
   }
   dispose() {

@@ -553,7 +553,7 @@
    "packages/host/shared/session-todos.ts": 2835,
    "packages/host/shells.ts": 4537,
    "packages/host/shim/host-compat.ts": 3730,
-   "packages/host/state-writer.ts": 4298,
+   "packages/host/state-writer.ts": 4563,
    "packages/host/submission-journal.ts": 3562,
    "packages/host/submission-state.ts": 7625,
    "packages/host/submission-window.ts": 6497,

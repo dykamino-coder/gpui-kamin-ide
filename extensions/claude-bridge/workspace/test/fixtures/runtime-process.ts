@@ -33,7 +33,9 @@ export async function startRuntimeProcess(root: string, tmp: string, home: strin
   })
   const exited = once(child, 'exit')
   const [ready] = await Promise.race([
-    once(child, 'message', { signal: AbortSignal.timeout(10000) }),
+    once(child, 'message', { signal: AbortSignal.timeout(10000) }).catch(cause => {
+      throw new Error('Waiting for workspace runtime readiness', { cause })
+    }),
     exited.then(([code, signal]) => {
       throw new Error(`Workspace fixture exited before readiness (${signal ?? code}). Check the workspace build.`)
     }),

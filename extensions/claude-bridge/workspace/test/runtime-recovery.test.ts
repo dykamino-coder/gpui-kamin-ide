@@ -55,7 +55,7 @@ test('a restored chat keeps the permissions its user chose, on every engine, acr
     socket.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
     await once(socket, 'open')
     socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
-    const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start')
+    const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start', 'snapshot')
     for (const tab of snapshot.args[0].filter((tab: any) => tab.id !== legacy.id)) {
       assert.equal(tab.workspacePermission, 'ask', `${tab.engine} after restart ${restart + 1}`)
       assert.deepEqual(tab.permissionSelection, manual, `${tab.engine} after restart ${restart + 1}`)
@@ -127,7 +127,7 @@ test('every workspace document receives recovery counts from disk and runtime fa
     socket.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
     await once(socket, 'open')
     socket.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
-    const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start')
+    const snapshot = await waitFrame(frames, events, frame => frame.channel === 'workspace:snapshot-start', 'snapshot')
     assert.deepEqual(snapshot.args[0].map((tab: any) => tab.id), tabs.slice(0, 3).map(tab => tab.id))
     assert.equal(snapshot.args[2].skipped, 6)
     assert.equal(snapshot.args[2].reasons['invalid session record'], 1)
@@ -141,19 +141,22 @@ test('every workspace document receives recovery counts from disk and runtime fa
         socket.send(JSON.stringify({ kind: 'invoke', id: n, generation: 'recovery', channel, args }))
         return waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === n, channel)
       }
+      const message = (label: string) => once(child, 'message', { signal: t.signal }).catch(cause => {
+        throw new Error(`Waiting for the runtime child: ${label}`, { cause })
+      })
       const control = async (op: string, expected: string) => {
-        const reply = once(child, 'message')
+        const reply = message(expected)
         child.send(op)
         assert.equal((await reply)[0], expected)
       }
       const select = (tabId: string) => socket.send(JSON.stringify({ kind: 'send', channel: 'tab:switch', args: [tabId] }))
       await control('hold-membership', 'membership-armed')
-      const held = once(child, 'message')
+      const held = message('membership-held')
       const creating = invoke('tab:create', { cwd: root, tabId: 'held-chat' })
       assert.equal((await held)[0], 'membership-held')
       select(tabs[1].id)
-      await waitFrame(frames, events, f => f.channel === 'tab:switched' && f.args[0] === tabs[1].id)
-      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((t: any) => t.id === 'held-chat'))
+      await waitFrame(frames, events, f => f.channel === 'tab:switched' && f.args[0] === tabs[1].id, 'switch')
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((t: any) => t.id === 'held-chat'), 'held list')
       assert.equal((await invoke('tab:get-active')).result, tabs[1].id)
       assert.equal((await invoke('tab:list')).result.length, 4)
       assert.equal((await invoke('tab:list-snapshot')).result.tabs.length, 4)
@@ -166,13 +169,15 @@ test('every workspace document receives recovery counts from disk and runtime fa
         assert.ok(ids.includes(reply.result))
         assert.ok(ids.includes(tabs[4].id), 'skipped chat retained')
       }
-      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result))
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result), 'created list')
       assert.deepEqual(drafts().get(tabs[4].id).value, original)
-      const onDisk = async (done: () => boolean) => {
+      const onDisk = async (label: string, done: () => boolean) => {
         const watcher = fs.watch(storage)
         try {
           const signal = AbortSignal.timeout(10000)
           while (!done()) await once(watcher, 'change', { signal })
+        } catch (cause) {
+          throw new Error(`Waiting for workspace membership on disk: ${label}`, { cause })
         } finally { watcher.close() }
       }
       const savedIds = () => JSON.parse(fs.readFileSync(file, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
@@ -181,16 +186,16 @@ test('every workspace document receives recovery counts from disk and runtime fa
       assert.ok(!savedIds().includes('resume-me'))
       assert.deepEqual(drafts().get(resumed.result).value, original)
       socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: [resumed.result] }))
-      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !f.args[0].some((t: any) => t.id === resumed.result))
-      await onDisk(() => !savedIds().includes(resumed.result))
+      await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].length === 4 && !f.args[0].some((t: any) => t.id === resumed.result), 'close resumed')
+      await onDisk('close resumed', () => !savedIds().includes(resumed.result))
       assert.ok(!savedIds().includes('resume-me'))
       assert.ok(!savedIds().includes(tabs[3].id))
       assert.ok(!savedIds().includes('bad-shape'))
       socket.send(JSON.stringify({ kind: 'send', channel: 'tab:close', args: ['close-me'] }))
-      await onDisk(() => !savedIds().includes('close-me'))
+      await onDisk('close skipped', () => !savedIds().includes('close-me'))
 
       await control('fail-membership', 'membership-blocked')
-      const warned = once(child, 'message')
+      const warned = message('storage-warning')
       const request = { cwd: root, tabId: 'survives-failure' }
       assert.equal((await invoke('tab:create', request)).result, request.tabId)
       assert.equal((await warned)[0], 'storage-warning')
@@ -201,7 +206,7 @@ test('every workspace document receives recovery counts from disk and runtime fa
       assert.ok(!savedIds().includes(request.tabId))
       await control('allow-membership', 'membership-allowed')
       select(tabs[0].id)
-      await onDisk(() => savedIds().includes(request.tabId))
+      await onDisk('retry after failure', () => savedIds().includes(request.tabId))
     }
     socket.terminate()
   }
@@ -223,10 +228,10 @@ test('every workspace document receives recovery counts from disk and runtime fa
   page.on('message', raw => { frames.push(JSON.parse(raw.toString())); events.emit('frame') })
   await once(page, 'open')
   page.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [] }))
-  const restored = await waitFrame(frames, events, f => f.channel === 'workspace:snapshot-start')
+  const restored = await waitFrame(frames, events, f => f.channel === 'workspace:snapshot-start', 'snapshot')
   assert.ok(restored.args[0].some((tab: { id: string }) => tab.id === tabs[4].id))
   page.send(JSON.stringify({ kind: 'invoke', id: 1, generation: 'recovery', channel: 'workspace:draft:get', args: [tabs[4].id] }))
-  const answer = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 1)
+  const answer = await waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === 1, 'draft read')
   assert.deepEqual(answer.result.value, original)
   page.terminate()
   next.child.send('shutdown')

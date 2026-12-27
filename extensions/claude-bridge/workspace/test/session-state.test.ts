@@ -93,3 +93,31 @@ test('duplicate events skip both writes, but a missing or edited copy and partia
   await state.save(tabs, null)
   assert.equal(state.load().active, null)
 })
+
+test('a sharing violation replacing membership retries the same synced file and permanent denial still fails',
+  { skip: process.platform !== 'win32' }, async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-sharing-'))
+    t.after(() => fs.rmSync(dir, { recursive: true }))
+    const state = new WorkspaceSessionState(dir, '/workspace', 'ws://fixture', 'synthetic')
+    const tabs = [{ id: 'chat', label: '#1', createdAt: new Date().toISOString(), cwd: '/workspace' }]
+    await state.save(tabs, null)
+    const primary = path.join(dir, 'workspace-sessions.json')
+    const rename = fs.promises.rename
+    const sources: string[] = []
+    let denied = 1
+    t.mock.method(fs.promises, 'rename', async (...args: Parameters<typeof rename>) => {
+      if (args[1] === primary) {
+        sources.push(String(args[0]))
+        if (denied-- > 0) throw Object.assign(new Error('sharing violation'), { code: 'EPERM' })
+      }
+      return rename(...args)
+    })
+    await state.save(tabs, 'chat')
+    assert.equal(state.load().active, 'chat')
+    assert.equal(sources.length, 2)
+    assert.equal(sources[0], sources[1])
+    denied = Infinity
+    await assert.rejects(state.save(tabs, null), /sharing violation/)
+    assert.equal(state.load().active, 'chat')
+    assert.ok(!fs.readdirSync(dir).some(name => name.endsWith('.tmp')))
+  })
