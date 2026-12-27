@@ -47,6 +47,11 @@ impl RootView {
         // (`MonacoEditor.tsx:345-347`): flex 1, центр, padding
         // space-5, accent-red, моно, fs-sm
         let read_error = self.ed.editor_errors.get(&apath).cloned();
+        let reload = self
+            .ed
+            .editor_tabs
+            .get(self.ed.editor_active)
+            .and_then(|t| t.reload_error.clone().map(|reason| (reason, !t.dirty)));
         let preview = readonly && read_error.is_none();
         div()
             .flex()
@@ -60,6 +65,15 @@ impl RootView {
             .relative()
             .rounded(px(m::RADIUS_PANEL_BODY))
             .overflow_hidden()
+            .when_some(reload, |d, (reason, clean)| {
+                d.child(crate::ui::reload_notice::strip(
+                    reason,
+                    clean,
+                    apath.clone(),
+                    p,
+                    &self.tx,
+                ))
+            })
             .when_some(read_error, |d, err| {
                 d.child(
                     div()

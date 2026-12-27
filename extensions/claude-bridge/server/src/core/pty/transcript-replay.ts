@@ -123,7 +123,9 @@ async function showTranscript(parts: ReplayParts): Promise<void> {
     filePath,
     replayComplete: true,
     ...(fp ? { fileHead: fp.head, fileSize: fp.size } : {}),
-    segmentIndex,
+    // Live tailing runs during delivery. Replay completion must not roll
+    // back counters already advanced by an append during that delivery.
+    segmentIndex: { ...segmentIndex, ...index.published },
   })
 }
 
@@ -140,5 +142,10 @@ function showEmpty({ at, output, index, follow }: ReplayParts, filePath: string)
   at.lastOffset = 0
   follow()
   index.ready(filePath)
-  output.status({ status: 'watching', filePath, replayComplete: true })
+  output.status({
+    status: 'watching',
+    filePath,
+    replayComplete: true,
+    segmentIndex: index.install(index.newBuilder(), 0),
+  })
 }

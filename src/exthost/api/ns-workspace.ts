@@ -10,8 +10,9 @@ import { FileType } from "./enums.js"
 import type { NsHooks } from "./ns-builders.js"
 import { buildConfiguration } from "./ns-config.js"
 import type { DocumentsApi } from "./ns-documents.js"
+import { applyOwned, editorFailure, requestEditor } from "./owner-requests.js"
 import { Disposable, EventEmitter, noopEvent } from "./shared.js"
-import { applyResources, editFailure } from "./workspace-resources.js"
+import { applyResources } from "./workspace-resources.js"
 
 /** Map the host's string file type to VS Code's `FileType` value (number;
  *  `FileType` is a const-object enum, not a TS type). */
@@ -138,9 +139,9 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
       }
       return out
     },
-    saveAll: () => Promise.resolve(true),
-    // vscode.workspace.applyEdit(WorkspaceEdit) — really apply each bucket's text
-    // edits in order. Resource and text buckets have no common transaction boundary.
+    saveAll: (includeUntitled = false) =>
+      requestEditor(h.workspaceHost.documents, "kamin:editor:saveAll", { includeUntitled }),
+    // There is no shared transaction between editor and filesystem operations.
     applyEdit: async (edit: unknown) => {
       const we = edit as {
         entries?: () => [unknown, { range: unknown; newText: string }[]][]
@@ -148,29 +149,11 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
         fileOps?: WorkspaceFileOp[]
       }
       if (!we || typeof we.entries !== "function") return false
-      const ed = h.workspaceHost.editors
-      const fsp = (u: unknown): string => (u instanceof URI ? u.fsPath : URI.parse(String(u)).fsPath)
-      const toRange = (r: unknown) => {
-        const g = r as { start?: { line: number; character: number }; end?: { line: number; character: number }; line?: number; character?: number }
-        const s = g?.start ?? g
-        const e = g?.end ?? s
-        return { startLine: s?.line ?? 0, startChar: s?.character ?? 0, endLine: e?.line ?? 0, endChar: e?.character ?? 0 }
-      }
       try {
         const entries = we.entries()
-        if (we.fileOps?.length) {
-          if (entries.length) return false
-          return await applyResources(fsHost, we.fileOps)
-        }
-        for (const [uri, edits] of entries) {
-          if (!edits.length) continue
-          const p = fsp(uri)
-          const ops = edits.map(e => ({ range: toRange(e.range), text: e.newText }))
-          await ed.showDocument(p)
-          if (!(await ed.applyEdits(p, ops))) return false
-        }
-        return true
-      } catch (err) { return editFailure("text", err) }
+        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries)
+      } catch (err) { return editorFailure("WorkspaceEdit preflight", err) }
+      return !we.fileOps?.length || await applyResources(fsHost, we.fileOps)
     },
     openTextDocument: docs.openTextDocument,
     openNotebookDocument: () => Promise.resolve({ uri: undefined }),
