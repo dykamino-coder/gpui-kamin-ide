@@ -77657,10 +77657,7 @@ async function fetchDispatcher(deadline2) {
   return dispatcher;
 }
 
-// ../packages/host/main/mcp/transports/stateless.ts
-var META2 = "io.modelcontextprotocol/";
-var STATELESS_ERRORS = /* @__PURE__ */ new Set([-32020, -32021, -32022]);
-var DISCOVER_PROBE_MS = 5e3;
+// ../packages/host/main/mcp/transports/stateless-input.ts
 var MAX_INPUT_ROUNDS = 8;
 var McpStreamLostError = class extends Error {
   name = "McpStreamLostError";
@@ -77668,6 +77665,69 @@ var McpStreamLostError = class extends Error {
 function record6(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
+function reissuable(state, body2) {
+  if (body2.method !== "tools/call") return true;
+  const annotations = record6(record6(state.toolSchemas.get(record6(body2.params)?.name))?.annotations);
+  return annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
+}
+function retryBody(state, body2, params) {
+  const id = state.nextRequestId++;
+  const meta = record6(params._meta);
+  return { ...body2, id, params: meta && "progressToken" in meta ? { ...params, _meta: { ...meta, progressToken: id } } : params };
+}
+async function answerInputs(ctx, id, state, requests) {
+  const answers = /* @__PURE__ */ Object.create(null);
+  for (const [key2, request2] of Object.entries(record6(requests) ?? {})) {
+    const input = record6(request2);
+    if (typeof input?.method !== "string") throw new Error("Invalid MCP input request");
+    const local = state.nextRequestId++;
+    const message = { jsonrpc: "2.0", id: "input:" + local, method: input.method, params: input.params };
+    const signal = ctx.shutdownSignal;
+    const answer2 = awaitMcpReply(state, local, { method: "tools/call", signal });
+    const pending6 = state.pendingRequests.get(local);
+    if (pending6) {
+      try {
+        ctx.handleServerMessage(id, message, pending6.resolve, signal);
+      } catch (error) {
+        pending6.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+    const reply = await answer2;
+    if (reply.error) throw new Error('MCP input request "' + key2 + '" (' + input.method + ") failed: " + reply.error.message);
+    answers[key2] = reply.result;
+  }
+  return answers;
+}
+async function rounds(ctx, state, body2, send) {
+  const base = { ...record6(body2.params) };
+  let reply;
+  try {
+    reply = await send(body2);
+  } catch (error) {
+    if (!(error instanceof McpStreamLostError) || !reissuable(state, body2)) throw error;
+    reply = await send(retryBody(state, body2, base));
+  }
+  for (let round = 0; reply.result?.resultType === "input_required"; round++) {
+    if (round >= MAX_INPUT_ROUNDS) throw new Error(`MCP server "${state.config.name}" asked for input more than ${MAX_INPUT_ROUNDS} times`);
+    const { inputRequests, requestState } = reply.result;
+    const serverId = [...ctx.servers].find(([, candidate]) => candidate === state)?.[0];
+    const params = { ...base };
+    if (!serverId) throw new Error("Server disconnected");
+    if (inputRequests !== void 0) params.inputResponses = await answerInputs(ctx, serverId, state, inputRequests);
+    if (requestState !== void 0) params.requestState = requestState;
+    reply = await send(retryBody(state, body2, params));
+  }
+  const type = reply.result?.resultType;
+  if (type !== void 0 && type !== "complete") {
+    throw new Error(`MCP server "${state.config.name}" answered result type "${String(type)}", which this client does not handle`);
+  }
+  return reply;
+}
+
+// ../packages/host/main/mcp/transports/stateless.ts
+var META2 = "io.modelcontextprotocol/";
+var STATELESS_ERRORS = /* @__PURE__ */ new Set([-32020, -32021, -32022]);
+var DISCOVER_PROBE_MS = 5e3;
 function isStateless(state) {
   return isMcpStatelessRevision(state?.protocolVersion);
 }
@@ -77822,60 +77882,8 @@ async function openStdio(ctx, id, send) {
   acceptInitialize(ctx, id, "stdio", init?.result);
   send({ jsonrpc: "2.0", method: "notifications/initialized" });
 }
-function reissuable(state, body2) {
-  if (body2.method !== "tools/call") return true;
-  const annotations = record6(record6(state.toolSchemas.get(record6(body2.params)?.name))?.annotations);
-  return annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
-}
-function retryBody(state, body2, params) {
-  const id = state.nextRequestId++;
-  const meta = record6(params._meta);
-  return { ...body2, id, params: meta && "progressToken" in meta ? { ...params, _meta: { ...meta, progressToken: id } } : params };
-}
-async function answerInputs(ctx, id, requests) {
-  const answers = {};
-  for (const [key2, request2] of Object.entries(record6(requests) ?? {})) {
-    answers[key2] = await new Promise((resolve2, reject) => {
-      const signal = ctx.shutdownSignal;
-      const cancelled = () => reject(new Error("MCP request cancelled"));
-      if (signal?.aborted) return cancelled();
-      signal?.addEventListener("abort", cancelled, { once: true });
-      const message = { jsonrpc: "2.0", id: `input:${key2}`, method: record6(request2)?.method, params: record6(request2)?.params };
-      ctx.handleServerMessage(id, message, (reply) => {
-        signal?.removeEventListener("abort", cancelled);
-        if (reply?.error) reject(new Error(`MCP input request "${key2}" (${String(message.method)}) failed: ${reply.error.message}`));
-        else resolve2(reply?.result);
-      }, signal);
-    });
-  }
-  return answers;
-}
 function statelessRounds(ctx, state, body2, send) {
   return isStateless(state) && body2.id !== void 0 ? rounds(ctx, state, body2, send) : send(body2);
-}
-async function rounds(ctx, state, body2, send) {
-  const base = { ...record6(body2.params) };
-  let reply;
-  try {
-    reply = await send(body2);
-  } catch (error) {
-    if (!(error instanceof McpStreamLostError) || !reissuable(state, body2)) throw error;
-    reply = await send(retryBody(state, body2, base));
-  }
-  for (let round = 0; reply.result?.resultType === "input_required"; round++) {
-    if (round >= MAX_INPUT_ROUNDS) throw new Error(`MCP server "${state.config.name}" asked for input more than ${MAX_INPUT_ROUNDS} times`);
-    const { inputRequests, requestState } = reply.result;
-    const serverId = [...ctx.servers].find(([, candidate]) => candidate === state)?.[0];
-    const params = { ...base };
-    if (inputRequests !== void 0 && serverId) params.inputResponses = await answerInputs(ctx, serverId, inputRequests);
-    if (requestState !== void 0) params.requestState = requestState;
-    reply = await send(retryBody(state, body2, params));
-  }
-  const type = reply.result?.resultType;
-  if (type !== void 0 && type !== "complete") {
-    throw new Error(`MCP server "${state.config.name}" answered result type "${String(type)}", which this client does not handle`);
-  }
-  return reply;
 }
 
 // ../packages/host/main/mcp/transports/http-session.ts
@@ -77917,6 +77925,8 @@ function noteHttpSession(state, method, response, headers) {
   if (state.httpSessionId) state.httpSessionHeaders = headers;
 }
 function endHttpSession(state) {
+  renewing.get(state)?.cancel.abort();
+  renewing.delete(state);
   const session = state.httpSessionId;
   const headers = { ...state.httpSessionHeaders, ...httpSessionHeaders(state, { method: "DELETE" }) };
   state.httpSessionId = void 0;
@@ -77925,8 +77935,33 @@ function endHttpSession(state) {
   void fetch(state.config.url, { method: "DELETE", headers: { ...headers, "Mcp-Session-Id": session }, signal: AbortSignal.timeout(5e3) }).then((res) => res.body?.cancel()).catch(() => {
   });
 }
-function httpSessionExpired(state, method, status) {
-  return status === 404 && method !== "initialize" && !!state.httpSessionId;
+var renewing = /* @__PURE__ */ new WeakMap();
+function currentRenewal(state, ctx) {
+  const current3 = renewing.get(state);
+  if (!current3 || current3.owner === ctx) return;
+  const signal = ctx.shutdownSignal;
+  if (!signal) return current3.done;
+  return new Promise((resolve2, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    current3.done.then(resolve2, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+function renewHttpSession(ctx, id, state, sent, connect) {
+  const active4 = currentRenewal(state, ctx);
+  if (active4) return active4;
+  if (renewing.has(state) || ctx.servers.get(id) !== state || !state.httpSessionId)
+    throw new Error("MCP session ended during renewal");
+  if (sent !== state.httpSessionId) return Promise.resolve();
+  const cancel = new AbortController();
+  const owner2 = { ...ctx, shutdownSignal: cancel.signal };
+  ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
+  const done = connect(owner2, id).finally(() => {
+    if (renewing.get(state)?.owner === owner2) renewing.delete(state);
+  });
+  renewing.set(state, { owner: owner2, cancel, done });
+  return currentRenewal(state, ctx);
 }
 async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
   await new Promise((resolve2, reject) => {
@@ -77970,12 +78005,11 @@ function httpProbeFailure(error) {
 }
 async function connectHttp(ctx, id) {
   const state = ctx.servers.get(id);
-  const url = state.config.url;
-  if (!url) throw new Error("HTTP server URL is required");
+  if (!state.config.url) throw new Error("HTTP server URL is required");
   state.httpSessionId = void 0;
   state.protocolVersion = void 0;
   if (!await discoverStateless(ctx, id, "http", (body2) => httpJsonRpcAuth(ctx, id, body2), httpProbeFailure)) {
-    ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
+    ctx.appendLog(id, "info", `[http] POST ${state.config.url} \u2192 initialize`);
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
     if (initResult.error) {
       ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
@@ -78013,8 +78047,12 @@ async function callHttpTool(ctx, id, toolName, input) {
   });
   return result.error ? errorResult(result.error.message) : externalToolResult(result.result, state.toolSchemas.get(toolName));
 }
-function httpJsonRpcAuth(ctx, id, body2, renewed = false) {
-  return statelessRounds(ctx, ctx.servers.get(id), body2, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
+async function httpJsonRpcAuth(ctx, id, body2, renewed = false) {
+  const state = ctx.servers.get(id);
+  const pending6 = currentRenewal(state, ctx);
+  if (pending6) await pending6;
+  ctx.shutdownSignal?.throwIfAborted();
+  return statelessRounds(ctx, state, body2, (next) => httpJsonRpcOnce(ctx, id, next, renewed));
 }
 async function httpJsonRpcOnce(ctx, id, request2, renewed) {
   const state = ctx.servers.get(id);
@@ -78045,11 +78083,13 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
       throw new Error("OAuth authorization expired \u2014 please reconnect this server");
     }
   }
-  if (httpSessionExpired(state, method, res.status) && !renewed) {
+  const sent = headers["Mcp-Session-Id"];
+  if (res.status === 404 && method !== "initialize" && sent && !renewed) {
     void res.body?.cancel().catch(() => {
     });
-    ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
-    await connectHttp(ctx, id);
+    signal.throwIfAborted();
+    await renewHttpSession(ctx, id, state, sent, connectHttp);
+    signal.throwIfAborted();
     return httpJsonRpcOnce(ctx, id, request2, true);
   }
   noteHttpSession(state, method, res, headers);
@@ -78059,47 +78099,58 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
     return {};
   }
   if (!res.ok) return httpFailure(state, res);
-  const contentType = res.headers.get("content-type") || "";
-  if (contentType.includes("text/event-stream")) {
-    let prompts;
-    const cursor = {};
-    try {
-      for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
-        for await (const { data } of sseEvents(stream, cursor)) {
-          let parsed2;
-          try {
-            parsed2 = JSON.parse(data);
-          } catch {
-            continue;
-          }
-          for (const message of mcpFrames(parsed2)) {
-            if (message.method) {
-              if (method === "tools/call" && body2.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body2.id) ctx.onProgress?.();
-              if (message.method === "elicitation/create") prompts ??= new AbortController();
-              ctx.handleServerMessage(id, message, (reply) => {
-                if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
-                void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
-                  void ack.body?.cancel().catch(() => {
-                  });
-                  if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
-                }).catch(() => {
-                  if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
-                });
-              }, prompts?.signal);
-            } else if (body2.id !== void 0 && message.id === body2.id && ("result" in message || "error" in message)) {
-              return message;
-            }
-          }
-        }
-        if (body2.id === void 0 || !cursor.id || resumed >= MAX_STREAM_RESUMES) break;
+  let prompts;
+  function frame(parsed2) {
+    let matched;
+    let failure3;
+    for (const message of mcpFrames(parsed2)) {
+      if (message.method) {
+        if (method === "tools/call" && body2.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body2.id) ctx.onProgress?.();
+        if (message.method === "elicitation/create") prompts ??= new AbortController();
+        ctx.handleServerMessage(id, message, (reply) => {
+          if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
+          void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
+            void ack.body?.cancel().catch(() => {
+            });
+            if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
+          }).catch(() => {
+            if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
+          });
+        }, prompts?.signal);
+      } else if (body2.id !== void 0 && message.id === body2.id && ("result" in message || "error" in message)) {
+        matched ??= message;
+      } else if (body2.id !== void 0 && message.id === null && message.error) {
+        failure3 ??= { error: message.error };
       }
-    } finally {
-      prompts?.abort();
     }
-    if (body2.id !== void 0) throw new McpStreamLostError("MCP event stream closed before the matching reply");
-    return {};
+    return matched ?? failure3;
   }
-  return res.json();
+  try {
+    if (!res.headers.get("content-type")?.includes("text/event-stream")) {
+      const text8 = await res.text();
+      if (body2.id === void 0 && !text8.trim()) return {};
+      const reply = frame(JSON.parse(text8));
+      if (reply || body2.id === void 0) return reply ?? {};
+      throw new Error("MCP JSON response contained no matching reply");
+    }
+    const cursor = {};
+    for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
+      for await (const { data } of sseEvents(stream, cursor)) {
+        let parsed2;
+        try {
+          parsed2 = JSON.parse(data);
+        } catch {
+          continue;
+        }
+        const reply = frame(parsed2);
+        if (reply) return reply;
+      }
+      if (body2.id === void 0) return {};
+      if (!cursor.id || resumed >= MAX_STREAM_RESUMES) throw new McpStreamLostError("MCP event stream closed before the matching reply");
+    }
+  } finally {
+    prompts?.abort();
+  }
 }
 async function tryDiscoverOAuthFrom401(ctx, id, res) {
   const challenge = res.headers.get("www-authenticate") || res.headers.get("WWW-Authenticate");
@@ -78199,7 +78250,8 @@ function stdioWorkingDirectory(config) {
   return resolveWorkingDirectory(config.workingDirectory, config.projectRoot);
 }
 
-// ../packages/host/main/mcp/transports/stdio.ts
+// ../packages/host/main/mcp/transports/stdio-stderr.ts
+init_stop_peer();
 function stderrFailure(line) {
   if (/^\s*\[?(?:trace|debug|info)\b/i.test(line)) return false;
   return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line);
@@ -78207,6 +78259,80 @@ function stderrFailure(line) {
 function missingProfile(line) {
   return /конфигурация не найдена|configuration (?:file )?not found/i.test(line) || /(?:^|\s)(?:стенд|профиль)\s+.{1,120}?\s+не настроен(?:[.!,;:\s]|$)/i.test(line);
 }
+function watchStderr(ctx, id, state, proc, finish) {
+  let stderrBuf = "";
+  let missingConfig = false;
+  const STDERR_BURST_LIMIT = 20;
+  const STDERR_BURST_WINDOW = 1e4;
+  const STDERR_REPEAT_LIMIT = 8;
+  let stderrTimes = [];
+  let lastLine = "";
+  let lastLineCount = 0;
+  let circuitTripped = false;
+  const STDERR_CONSOLE_LIMIT = 5;
+  let stderrConsoleCount = 0;
+  const tripCircuit = (reason2) => {
+    if (circuitTripped) return;
+    circuitTripped = true;
+    const msg = `[stdio] circuit breaker tripped \u2014 ${reason2}; killing child to stop the spam loop`;
+    console.error(`[MCP ${state.config.name}]`, msg);
+    ctx.appendLog(id, "error", msg);
+    state.status = "error";
+    state.error = "Circuit breaker: too many stderr errors";
+    stopPeer(proc);
+    ctx.notifyChanged();
+    finish(false, new Error("Circuit breaker: too many stderr errors"));
+  };
+  proc.stderr?.on("data", (data) => {
+    if (circuitTripped || state.process !== proc) return;
+    const text8 = data;
+    stderrBuf += text8;
+    let idx;
+    while ((idx = stderrBuf.indexOf("\n")) !== -1) {
+      const line = stderrBuf.slice(0, idx).replace(/\r$/, "");
+      stderrBuf = stderrBuf.slice(idx + 1);
+      if (!line) continue;
+      const failure3 = stderrFailure(line);
+      if (failure3) {
+        const now = Date.now();
+        stderrTimes = stderrTimes.filter((t) => now - t < STDERR_BURST_WINDOW);
+        stderrTimes.push(now);
+        if (line === lastLine) lastLineCount++;
+        else {
+          lastLine = line;
+          lastLineCount = 1;
+        }
+        if (stderrTimes.length > STDERR_BURST_LIMIT) {
+          tripCircuit(`${stderrTimes.length} stderr errors in ${STDERR_BURST_WINDOW / 1e3}s`);
+          return;
+        }
+        if (lastLineCount > STDERR_REPEAT_LIMIT) {
+          tripCircuit(`identical line repeated ${lastLineCount}\xD7 ("${line.slice(0, 80)}")`);
+          return;
+        }
+      } else {
+        lastLineCount = 0;
+      }
+      if (!state.permanentFailure && (line.includes("Cannot find module") || line.includes("MODULE_NOT_FOUND"))) {
+        state.permanentFailure = line.trim();
+      }
+      stderrConsoleCount += 1;
+      if (stderrConsoleCount <= STDERR_CONSOLE_LIMIT) {
+        const log = failure3 ? console.error : console.info;
+        log(`[MCP ${state.config.name}] stderr:`, line);
+      } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
+        console.info(`[MCP ${state.config.name}] stderr: \u2026the rest is only in the log panel`);
+      }
+      ctx.appendLog(id, "stderr", line);
+      if (missingProfile(line)) missingConfig = true;
+      if (state.start) state.start.lastStderr = missingConfig ? "Missing configuration. Set up this connector profile before retrying." : line.trim();
+    }
+  });
+  return () => circuitTripped;
+}
+
+// ../packages/host/main/mcp/transports/stdio.ts
+init_shell_stop();
 async function connectStdio(ctx, id) {
   const state = ctx.servers.get(id);
   const command = state.config.command;
@@ -78251,7 +78377,7 @@ async function connectStdio(ctx, id) {
     state.process = proc;
     state.inputBuffer = "";
     proc.stdin.on("error", (err) => {
-      if (state.process !== proc) return;
+      if (state.process !== proc || proc.exitCode != null || proc.signalCode != null) return;
       const failure3 = new Error(`[stdio] stdin write failed: ${err.message}`);
       ctx.appendLog(id, "error", failure3.message);
       rejectPendingMcpRequests(state, failure3);
@@ -78262,76 +78388,9 @@ async function connectStdio(ctx, id) {
     proc.stderr?.setEncoding("utf8");
     ctx.appendLog(id, "info", `[stdio] spawned pid=${proc.pid ?? "n/a"}`);
     if (proc.pid !== void 0) reachStage(state, "initialize");
-    let stderrBuf = "";
-    let missingConfig = false;
-    const STDERR_BURST_LIMIT = 20;
-    const STDERR_BURST_WINDOW = 1e4;
-    const STDERR_REPEAT_LIMIT = 8;
-    let stderrTimes = [];
-    let lastLine = "";
-    let lastLineCount = 0;
-    let circuitTripped = false;
-    const STDERR_CONSOLE_LIMIT = 5;
-    let stderrConsoleCount = 0;
-    const tripCircuit = (reason2) => {
-      if (circuitTripped) return;
-      circuitTripped = true;
-      const msg = `[stdio] circuit breaker tripped \u2014 ${reason2}; killing child to stop the spam loop`;
-      console.error(`[MCP ${state.config.name}]`, msg);
-      ctx.appendLog(id, "error", msg);
-      state.status = "error";
-      state.error = "Circuit breaker: too many stderr errors";
-      stopPeer(proc);
-      ctx.notifyChanged();
-      finish(false, new Error("Circuit breaker: too many stderr errors"));
-    };
-    proc.stderr?.on("data", (data) => {
-      if (circuitTripped || state.process !== proc) return;
-      const text8 = data;
-      stderrBuf += text8;
-      let idx;
-      while ((idx = stderrBuf.indexOf("\n")) !== -1) {
-        const line = stderrBuf.slice(0, idx).replace(/\r$/, "");
-        stderrBuf = stderrBuf.slice(idx + 1);
-        if (!line) continue;
-        const failure3 = stderrFailure(line);
-        if (failure3) {
-          const now = Date.now();
-          stderrTimes = stderrTimes.filter((t) => now - t < STDERR_BURST_WINDOW);
-          stderrTimes.push(now);
-          if (line === lastLine) lastLineCount++;
-          else {
-            lastLine = line;
-            lastLineCount = 1;
-          }
-          if (stderrTimes.length > STDERR_BURST_LIMIT) {
-            tripCircuit(`${stderrTimes.length} stderr errors in ${STDERR_BURST_WINDOW / 1e3}s`);
-            return;
-          }
-          if (lastLineCount > STDERR_REPEAT_LIMIT) {
-            tripCircuit(`identical line repeated ${lastLineCount}\xD7 ("${line.slice(0, 80)}")`);
-            return;
-          }
-        } else {
-          lastLineCount = 0;
-        }
-        if (!state.permanentFailure && (line.includes("Cannot find module") || line.includes("MODULE_NOT_FOUND"))) {
-          state.permanentFailure = line.trim();
-        }
-        stderrConsoleCount += 1;
-        if (stderrConsoleCount <= STDERR_CONSOLE_LIMIT) {
-          const log = failure3 ? console.error : console.info;
-          log(`[MCP ${state.config.name}] stderr:`, line);
-        } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
-          console.info(`[MCP ${state.config.name}] stderr: \u2026the rest is only in the log panel`);
-        }
-        ctx.appendLog(id, "stderr", line);
-        if (missingProfile(line)) missingConfig = true;
-        if (state.start) state.start.lastStderr = missingConfig ? "Missing configuration. Set up this connector profile before retrying." : line.trim();
-      }
-    });
+    const circuitTripped = watchStderr(ctx, id, state, proc, finish);
     proc.stdout?.on("data", (data) => {
-      if (circuitTripped || state.process !== proc) return;
+      if (circuitTripped() || state.process !== proc) return;
       state.inputBuffer += data;
       let newlineIdx;
       while ((newlineIdx = state.inputBuffer.indexOf("\n")) !== -1) {
@@ -78354,13 +78413,14 @@ async function connectStdio(ctx, id) {
       if (proc.pid === void 0) rejectPendingMcpRequests(state, err);
       finish(false, err);
     });
-    proc.on("exit", (code, signal) => {
-      const failure3 = new Error(`Process exited early (code=${code ?? "null"})`);
+    proc.once("exit", (code, signal) => afterBackgroundDrain(proc, () => {
+      const failure3 = Object.assign(new Error(`Process exited early (code=${code ?? "null"})`), { exitCode: code });
       finish(false, failure3);
       if (state.process !== proc) return;
+      state.process = void 0;
       rejectPendingMcpRequests(state, failure3);
       ctx.appendLog(id, code === 0 ? "info" : "warn", `[stdio] process exited code=${code} signal=${signal ?? "none"}`);
-      state.status = circuitTripped ? "error" : "disconnected";
+      state.status = circuitTripped() ? "error" : "disconnected";
       state.tools = [];
       ctx.notifyChanged();
       ctx.onToolsChanged?.();
@@ -78374,9 +78434,9 @@ async function connectStdio(ctx, id) {
       ctx.onUnexpectedDisconnect?.(
         id,
         `process exited code=${code ?? "null"} signal=${signal ?? "none"}`,
-        circuitTripped ? "stderr-flood" : void 0
+        circuitTripped() ? "stderr-flood" : void 0
       );
-    });
+    }));
     openStdio(ctx, id, (message) => stdioSend(state, message)).then(async () => {
       ctx.appendLog(id, "info", "[stdio] \u2192 tools/list");
       const tools = await collectMcpList(
@@ -78384,6 +78444,7 @@ async function connectStdio(ctx, id) {
         "tools/list",
         "tools"
       );
+      if (state.process !== proc || proc.exitCode !== null || proc.signalCode !== null) return;
       state.tools = tools.map((tool2) => tool2.name);
       state.toolSchemas.clear();
       for (const tool2 of tools) {
@@ -78617,7 +78678,7 @@ async function connectPluginStdio(ctx, id, signal) {
   try {
     await connectStdio(ctx, id);
   } catch (error) {
-    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
+    if (!state.permanentFailure || signal.aborted || error?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto41.randomUUID)();
