@@ -5546,6 +5546,10 @@ function tell2(emit2) {
 function cancelTabQuestions(tabId) {
   for (const card of [...cards.values()]) if (card.tabId === tabId) card.withdraw();
 }
+function settleSavedAnswer(tab, id) {
+  const card = cards.get(id);
+  if (card?.tabId === tab && card.kept()) card.withdraw();
+}
 function planWaits(tabId) {
   return [...cards.values()].some((card) => card.plan && card.tabId === tabId && !card.kept());
 }
@@ -5566,7 +5570,7 @@ function askInTab(tabId, card, { signal, message }, left) {
     };
     const close = (answer3) => {
       if (answer3 === null) signal?.removeEventListener("abort", ended);
-      if (!cards.delete(requestId)) return;
+      if (cards.get(requestId) !== entry || !cards.delete(requestId)) return;
       release?.();
       resolved(tabId, requestId);
       resolve2(answer3);
@@ -5576,9 +5580,44 @@ function askInTab(tabId, card, { signal, message }, left) {
       conversation ??= now;
       return !!now && now === conversation;
     };
-    const say = (answer3) => {
-      const text8 = sameChat() ? message(answer3) : null;
-      return text8 === null || !!chats2?.send(tabId, text8);
+    let saving = false;
+    const say = (answer3, previouslyAnswered = false) => {
+      if (saving) return;
+      const owner3 = chats2;
+      const failed2 = () => {
+        saving = false;
+        if (!window4 || owner3 !== chats2) return;
+        if (previouslyAnswered && !cards.has(requestId) && sameChat()) show();
+        else if (cards.get(requestId) === entry)
+          undelivered(tabId, requestId, "Could not save your answer. Please try again.");
+      };
+      if (!owner3 || !sameChat()) return failed2();
+      const msg = message(answer3);
+      let applied = false;
+      const accepted = () => {
+        if (applied || owner3 !== chats2 || !sameChat() || !previouslyAnswered && cards.get(requestId) !== entry) return;
+        applied = true;
+        if (msg && typeof msg !== "string") msg.accepted();
+      };
+      const finish = (ok) => {
+        if (!ok) return failed2();
+        saving = false;
+        if (owner3 !== chats2 || !sameChat()) return;
+        if (previouslyAnswered) release?.();
+        else if (cards.get(requestId) !== entry) return;
+        if (!previouslyAnswered) close(null);
+      };
+      if (msg === null) return finish(true);
+      saving = true;
+      try {
+        const result = owner3.send(tabId, typeof msg === "string" ? msg : msg.text, "ask-" + requestId, accepted, typeof msg === "object" ? "previous" : void 0);
+        if (typeof result === "boolean") {
+          if (result) accepted();
+          finish(result);
+        } else void result.then(finish, failed2).catch(failed2);
+      } catch {
+        failed2();
+      }
     };
     const show = () => {
       cards.set(requestId, entry);
@@ -5590,8 +5629,7 @@ function askInTab(tabId, card, { signal, message }, left) {
         given3 = text8;
         return close(text8);
       }
-      if (say(text8)) return close(null);
-      undelivered(tabId, requestId, "The chat is not connected yet. Answer again in a moment.");
+      say(text8);
     };
     const ended = () => {
       if (signal.reason !== CALL_SESSION_ENDED) return close(null);
@@ -5599,8 +5637,7 @@ function askInTab(tabId, card, { signal, message }, left) {
       keep();
       resolve2(null);
       if (given3 === void 0) return;
-      if (say(given3)) release?.();
-      else if (window4) show();
+      say(given3, true);
     };
     const entry = { tabId, plan: card.isPlanApproval === true, kept: () => kept2, answer: answer2, withdraw: () => close(null) };
     signal?.addEventListener("abort", ended, { once: true });
@@ -5916,7 +5953,10 @@ function planMessage(tabId, plan, answer2) {
   if (!answer2) return null;
   if (answer2 === PLAN_REJECTED) return rejectedPlanMessage(plan);
   if (answer2 !== PLAN_APPROVED) return planAnswerMessage(plan, `I do not approve it yet: ${answer2}`);
-  return approvedPlanMessage(plan, captureApproval?.(tabId)?.() === true);
+  const approve = captureApproval?.(tabId);
+  return { text: approvedPlanMessage(plan, !!approve), accepted: () => {
+    approve?.();
+  } };
 }
 async function exitPlanMode(input, context3) {
   if (context3?.signal?.aborted) return errorResult(STOPPED);
@@ -52811,7 +52851,7 @@ var require_websocket = __commonJS({
     var net2 = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes7, createHash: createHash25 } = require("crypto");
+    var { randomBytes: randomBytes7, createHash: createHash26 } = require("crypto");
     var { Duplex, Readable: Readable2 } = require("stream");
     var { URL: URL3 } = require("url");
     var PerMessageDeflate = require_permessage_deflate();
@@ -53502,7 +53542,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest2 = createHash25("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash26("sha1").update(key2 + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest2) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -53887,7 +53927,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http2 = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash25 } = require("crypto");
+    var { createHash: createHash26 } = require("crypto");
     var extension = require_extension();
     var PerMessageDeflate = require_permessage_deflate();
     var subprotocol = require_subprotocol();
@@ -54197,7 +54237,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest2 = createHash25("sha1").update(key2 + GUID).digest("base64");
+        const digest2 = createHash26("sha1").update(key2 + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -54442,10 +54482,11 @@ function loadWebviewHtml(extensionPath, file, assetBase) {
 }
 
 // src/bridge-host.ts
-var import_node_crypto45 = require("node:crypto");
+var import_node_crypto47 = require("node:crypto");
 init_host_compat();
 
 // ../packages/host/bridge-host.ts
+var import_node_crypto46 = require("node:crypto");
 var vscode6 = __toESM(require("vscode"), 1);
 init_host_compat();
 
@@ -56700,9 +56741,29 @@ var TabElicitations = class {
     this.answers.delete(requestId);
     if (answer2) this.late(requestId, answer2.action, answer2.content);
   }
+  saving = /* @__PURE__ */ new Set();
   late(requestId, action, content) {
     const plans = this.port.plans;
-    const plan = this.pending.get(requestId).message;
+    const question = this.pending.get(requestId);
+    const plan = question.message;
+    if (this.saving.has(requestId)) return;
+    if (!question.chat || question.chat !== plans.conversation()) return plans.undelivered(requestId);
+    if (action !== "dismiss" && plans.saveDecision) {
+      this.saving.add(requestId);
+      const finish = (ok) => {
+        this.saving.delete(requestId);
+        if (this.pending.get(requestId) !== question) return;
+        if (!ok) return plans.undelivered(requestId);
+        this.gone(requestId);
+        this.port.resolved(requestId);
+      };
+      try {
+        void plans.saveDecision(requestId, plan, action === "accept", content?.mode).then(finish, () => finish(false));
+      } catch {
+        finish(false);
+      }
+      return;
+    }
     const told2 = action === "accept" ? plans.approve(plan, content?.mode) : action === "dismiss" || plans.reject(plan);
     if (!told2) return plans.undelivered(requestId);
     this.gone(requestId);
@@ -59853,6 +59914,8 @@ function registrySupport(data) {
 var TabHooks = class {
   /** The registered engines as the server last described them (agent:preferences). */
   engines = KNOWN_ENGINES;
+  /** A host-generated message follows the same journal as a page submission. */
+  submitMessage;
   onWorkspacePermission = null;
   onSessionInfo = null;
   // The server told this tab the user's main agent (agent:preferences).
@@ -61853,6 +61916,19 @@ function tabElicitations(tab) {
     plans: {
       previousPermission: () => tab.permissions.codexCollaboration?.selected === "plan" ? tab.permissions.getPermissionSelection()?.beforePlan?.workspace : void 0,
       conversation: () => tab.identity.conversationId,
+      ...tabHooks.submitMessage && { saveDecision: async (id, plan, approve, mode) => {
+        const { permissions } = tab;
+        const chat = tab.identity.conversationId;
+        const before = permissions.getPermissionSelection()?.beforePlan;
+        const pick2 = typeof mode === "string" && mode !== "plan";
+        const text8 = approve ? approvedPlanMessage(plan, pick2 || !!before) : rejectedPlanMessage(plan);
+        if (!chat || !tabHooks.submitMessage) return false;
+        return tabHooks.submitMessage(tabId, text8, "plan-" + id, () => {
+          if (approve && tab.identity.conversationId === chat && !tab.disposed && tab.elicitations.has(id) && permissions.getPermissionSelection()?.beforePlan === before) {
+            if (!(pick2 && permissions.selectPermissionMode(mode))) permissions.finishPlanMode();
+          }
+        }, approve ? pick2 ? mode : "previous" : void 0);
+      } },
       approve: (plan, mode) => {
         const { permissions } = tab;
         const inPlan = !!permissions.getPermissionSelection()?.beforePlan;
@@ -62596,6 +62672,9 @@ var SessionTab = class {
   hasPendingElicitation(requestId) {
     return this.session.elicitations.has(requestId);
   }
+  settleSavedPlan(id) {
+    this.session.elicitations.settle(id);
+  }
   /** Shows again the card of a plan that was open when the chat's last tab closed. */
   reopenPlan(card) {
     this.session.elicitations.reopen(card);
@@ -62788,18 +62867,59 @@ function openSessionRecord(tabs2, base, record7, creation = {}) {
 init_mcp_tool_name();
 
 // ../packages/host/chat-questions.ts
+init_state_writer();
 init_bridge_state();
 init_question_cards();
 init_ui_tools();
 init_settings_file();
 var chatOf = (tab) => tab.conversationId ?? tab.connection.getConversationId();
-var questionChats = (tabs2) => ({
+function cardSubmissionId(tabs2, tabId, key2) {
+  const chat = tabs2.getConnection(tabId)?.getConversationId();
+  if (!chat) throw new Error("Question has no conversation");
+  return "card-" + (0, import_node_crypto3.createHash)("sha256").update(JSON.stringify([chat, key2])).digest("hex");
+}
+function restoreCard(tabs2, ledger, tab, key2) {
+  const connection = tabs2.getConnection(tab);
+  if (!connection?.getConversationId()) return false;
+  const card = ledger.decision(tab, cardSubmissionId(tabs2, tab, key2));
+  if (!card || card.key !== key2) return false;
+  if (card.mode) {
+    const before = connection.getPermissionSelection()?.beforePlan;
+    if (before && JSON.stringify(before) === card.before) {
+      if (card.mode === "previous" || !connection.selectPermissionMode(card.mode)) connection.finishPlanMode();
+    }
+  }
+  return true;
+}
+async function submitCard(tabs2, ledger, tab, text8, key2, accepted, mode) {
+  const id = cardSubmissionId(tabs2, tab, key2);
+  const before = mode && JSON.stringify(tabs2.getConnection(tab)?.getPermissionSelection()?.beforePlan);
+  const card = { key: key2, mode, before };
+  let saved = false;
+  const recorded = () => {
+    saved = true;
+    try {
+      accepted?.();
+    } catch {
+      console.warn("[bridge] Plan state could not be updated after acceptance");
+    }
+  };
+  try {
+    const ok = await ledger.submitMessage(tab, text8, id, { source: void 0, draft: void 0, accepted: recorded, card });
+    if (ok || saved) return !mode || await flushStateWrites();
+  } catch {
+    if (saved) return !mode || await flushStateWrites();
+    return false;
+  }
+  return restoreCard(tabs2, ledger, tab, key2) && (!mode || await flushStateWrites());
+}
+var questionChats = (tabs2, submissions) => ({
   conversation: (tabId) => tabs2.getConnection(tabId)?.getConversationId() ?? void 0,
-  send: (tabId, text8) => tabs2.acts.submitText(tabId, text8, (0, import_node_crypto3.randomUUID)()),
+  send: (tabId, text8, id, accepted, mode) => submitCard(tabs2, submissions, tabId, text8, id, accepted, mode),
   hold: (tabId, ...card) => tabs2.getConnection(tabId)?.leftCards.hold(...card) ?? (() => {
   })
 });
-function keepChatQuestions(tabs2, unsettled) {
+function keepChatQuestions(tabs2, ledger, drafts) {
   const file = new SettingsFile(bridgeStatePath("open-questions.json"), "Answer in your own words in the chats that waited for you.");
   const left = new LeftQuestions({
     load: () => {
@@ -62811,11 +62931,28 @@ function keepChatQuestions(tabs2, unsettled) {
     }
   });
   tabs2.onTabClosed = (tab) => {
-    const cards2 = unsettled(tab.id);
+    const cards2 = ledger.unsettledQuestions(tab.id);
     cancelTabQuestions(tab.id);
     const chat = chatOf(tab);
     if (chat) left.leave(chat, cards2);
   };
+  const recover = (tabId) => {
+    const tab = tabs2.getTab(tabId);
+    const chat = tab && chatOf(tab);
+    if (!tab || !chat) return;
+    for (const { channel, card } of left.of(chat)) {
+      const ask2 = channel === "ask-user-question";
+      const id = card.requestId;
+      if (!restoreCard(tabs2, ledger, tabId, (ask2 ? "ask-" : "plan-") + id)) continue;
+      void flushStateWrites().then((ok) => {
+        if (!ok || tabs2.getTab(tabId) !== tab || chatOf(tab) !== chat) return;
+        if (ask2) settleSavedAnswer(tabId, id);
+        else tab.connection.settleSavedPlan(id);
+      });
+    }
+  };
+  drafts.onBound(recover);
+  ledger.onRestored = recover;
   const created = tabs2.onTabCreated;
   tabs2.onTabCreated = (tab) => {
     created?.(tab);
@@ -62823,6 +62960,7 @@ function keepChatQuestions(tabs2, unsettled) {
     for (const { channel, card } of chat ? left.of(chat) : [])
       if (channel === "ask-user-question") reopenQuestion(tab.id, card);
       else tab.connection.reopenPlan(card);
+    recover(tab.id);
   };
   tabs2.onConversationDeleted = (conversationId) => left.forget(conversationId);
   return left;
@@ -73959,6 +74097,8 @@ function deliverySnapshot(value2) {
   if (value2.chatKey !== void 0 && !recordKey(value2.chatKey)) throw new Error("Invalid submission chat key");
   if (typeof conversation !== "string" || conversation.length > 1024 || !text7(engine, 128) || typeof cwd !== "string" || cwd.length > 32768 || model !== void 0 && !text7(model, 1024) || effort !== void 0 && !text7(effort, 128) || value2.returnTo !== void 0 && !text7(value2.returnTo, 128) || !boolean2(steer) || !boolean2(value2.returning) || attempt !== void 0 && (!attempt || !text7(attempt.session, 1024) || attempt.window !== void 0 && !text7(attempt.window, 128) || !boolean2(attempt.sent) || !boolean2(attempt.answered)))
     throw new Error("Invalid submission delivery");
+  const card = value2.card;
+  if (card && (!text7(card.key, 2048) || card.mode !== void 0 && !text7(card.mode, 128) || card.before !== void 0 && !text7(card.before, 512))) throw new Error("Invalid card decision");
   return {
     ...value2.chatKey && { chatKey: value2.chatKey },
     conversation,
@@ -73966,6 +74106,7 @@ function deliverySnapshot(value2) {
     cwd,
     ...model ? { model } : {},
     ...effort ? { effort } : {},
+    ...card ? { card: { ...card } } : {},
     ...steer ? { steer } : {},
     ...value2.returnTo ? { returnTo: value2.returnTo } : {},
     ...value2.returning ? { returning: true } : {},
@@ -74816,8 +74957,9 @@ var SubmissionJournal = class {
     else void saved.then(settle2);
   }
   pending;
-  accept(row, address2, refused2) {
+  accept(row, address2, refused2, card) {
     this.delivery?.address(row, address2);
+    if (card && row.delivery) row.delivery.card = card;
     const { tabId, receipt } = row;
     const release = this.reservations.begin(row);
     const finish = (ok) => {
@@ -75086,7 +75228,7 @@ var WorkspacePresentation = class {
     }
     return channel === "pty-submit-text" ? this.acceptSubmission(args, draft2) : this.questions.answer(channel, args);
   }
-  acceptSubmission(args, draft2) {
+  acceptSubmission(args, draft2, card) {
     const [tab, text8, id] = args;
     if (typeof tab !== "string" || typeof text8 !== "string" || typeof id !== "string") return true;
     if (!id || id.length > 1024) throw new Error("Expected a submission identity");
@@ -75112,7 +75254,7 @@ var WorkspacePresentation = class {
       createdAt: now,
       fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(tab)), enqueuedAt: now }
     };
-    return this.journal.accept({ tabId: tab, digest: digest2, receipt, bytes, draft: draft2, source }, args[4], () => refuse(STORAGE_REFUSED_WARNING));
+    return this.journal.accept({ tabId: tab, digest: digest2, receipt, bytes, draft: draft2, source }, args[4], () => refuse(STORAGE_REFUSED_WARNING), card);
   }
   acceptInvoke(frame) {
     if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
@@ -75659,7 +75801,9 @@ var NativeSubmissions = class {
     for (const tabId of tabIds) this.settleFromDisk(tabId);
     return sent;
   }
+  onRestored;
   settleFromDisk(tabId) {
+    this.onRestored?.(tabId);
     this.delivery?.resume(tabId);
     const read = this.ctx.transcriptOnDisk;
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return;
@@ -75708,6 +75852,10 @@ var NativeSubmissions = class {
     if (frame.kind === "send" && frame.channel === "pty-submit-text" && typeof frame.args?.[0] === "string" && !this.ready(frame.args[0])) return false;
     return this.presentation.accept(frame, draft2);
   }
+  decision(tab, id) {
+    const held2 = this.presentation.journal.submissions.get(tab, id);
+    return held2?.delivery?.card;
+  }
   /** A message for a chat this host does not have: its text goes back. */
   refuseForMissingChat(args) {
     this.presentation.refuseForMissingChat(args);
@@ -75722,7 +75870,7 @@ var NativeSubmissions = class {
     const account = this.account, delivery = this.delivery;
     if (!delivery) return false;
     const args = [tab, text8, id, composer?.source, composer?.address];
-    if (!await this.presentation.acceptSubmission(args, composer?.draft)) return false;
+    if (!await this.presentation.acceptSubmission(args, composer?.draft, composer?.card)) return false;
     if (account.active()) composer?.accepted();
     await delivery.dispatch(tab, id);
     return true;
@@ -77841,6 +77989,7 @@ var PageHost = class {
 };
 
 // ../packages/host/plugin-runtime.ts
+var import_node_crypto42 = require("node:crypto");
 var import_node_path94 = __toESM(require("node:path"), 1);
 var vscode5 = __toESM(require("vscode"), 1);
 init_plugin_lsp();
@@ -77946,8 +78095,10 @@ var PluginRuntime = class {
   startMonitors(tab) {
     if (this.disposed) return;
     startMonitorsForTab(tab.id, tab.config.cwd, (pluginId, monitorName, line) => {
-      if (tab.connection.getExtendedState().status === "authenticated")
-        tab.connection.submitText(monitorNotice(pluginId, monitorName, line));
+      if (this.tabs.getTab(tab.id) === tab && tab.connection.getExtendedState().status === "authenticated")
+        void this.tabs.hooks.submitMessage?.(tab.id, monitorNotice(pluginId, monitorName, line), (0, import_node_crypto42.randomUUID)()).catch(() => false).then((ok) => {
+          if (!ok) console.warn("[bridge] Could not save a monitor notice");
+        });
     }).catch((error) => console.warn("[bridge] plugin monitors of a chat did not start:", error));
   }
   /** The project a file belongs to: its chat's folder, or the deepest open
@@ -79938,7 +80089,7 @@ var LazyTools = class {
 // ../packages/host/main/mcp/plugin-bootstrap.ts
 var import_promises44 = __toESM(require("node:fs/promises"), 1);
 var import_node_path96 = __toESM(require("node:path"), 1);
-var import_node_crypto42 = require("node:crypto");
+var import_node_crypto43 = require("node:crypto");
 async function incompleteInstall(state) {
   const c = state.config;
   if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
@@ -79975,7 +80126,7 @@ async function connectPluginStdio(ctx, id, signal) {
     if (!state.permanentFailure || signal.aborted || error?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
-    const backup = modules + ".incomplete-" + (0, import_node_crypto42.randomUUID)();
+    const backup = modules + ".incomplete-" + (0, import_node_crypto43.randomUUID)();
     await import_promises44.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path96.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
@@ -80307,7 +80458,7 @@ var import_node_path99 = __toESM(require("node:path"), 1);
 init_enabled();
 
 // ../packages/host/main/mcp/project-scope.ts
-var import_node_crypto43 = require("node:crypto");
+var import_node_crypto44 = require("node:crypto");
 var import_node_fs72 = __toESM(require("node:fs"), 1);
 var import_node_path98 = __toESM(require("node:path"), 1);
 init_bridge_home();
@@ -80378,7 +80529,7 @@ async function projectScope(folder, own, user2) {
     const entries3 = isObject4(parsed2.mcpServers) ? parsed2.mcpServers : parsed2;
     for (const config of parseMcpJson(parsed2, file)) {
       if (found.has(config.name) || refused2.has(config.name)) continue;
-      const key2 = (0, import_node_crypto43.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries3[config.name]])).digest("hex");
+      const key2 = (0, import_node_crypto44.createHash)("sha256").update(JSON.stringify([sameFolder(at2), config.name, entries3[config.name]])).digest("hex");
       found.set(config.name, {
         ...config,
         sourceType: "project",
@@ -80438,7 +80589,7 @@ function newServerState(config) {
 }
 
 // ../packages/host/main/mcp/content-catalog.ts
-var import_node_crypto44 = require("node:crypto");
+var import_node_crypto45 = require("node:crypto");
 function toolScopePart(value2) {
   return value2.trim().replace(/[^a-zA-Z0-9_-]/g, "_") || "server";
 }
@@ -80449,7 +80600,7 @@ function exposedToolName(state, raw, shared2) {
   const name = primaryToolName(state, raw);
   if (!shared2?.has(name) && !/^connector_.*_[a-f0-9]{10}__/.test(name)) return name;
   const scope = contentScope(state.config).replace(/_+/g, "_").slice(0, 16);
-  const key2 = (0, import_node_crypto44.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
+  const key2 = (0, import_node_crypto45.createHash)("sha256").update(state.config.name).digest("hex").slice(0, 10);
   return `connector_${scope}_${key2}__${name}`;
 }
 function primaryToolName(state, raw) {
@@ -81372,7 +81523,6 @@ var BridgeHost = class extends PageHost {
     setHookEmitConfigStore(config);
     const connectors = this.connectors = new SessionConnectors(window10, tabs2);
     this.mcpManager = connectors.manager;
-    this.plugins = new PluginRuntime(window10, tabs2, config, connectors.manager);
     const { drafts, submissions } = messageLedgers({
       history: () => config.getSavedSessions().map((s) => s.conversationId),
       config: () => config.get(),
@@ -81382,9 +81532,11 @@ var BridgeHost = class extends PageHost {
     });
     this.drafts = drafts;
     this.submissions = submissions;
+    tabs2.hooks.submitMessage = (tab, text8, id, accepted, mode) => accepted ? submitCard(tabs2, submissions, tab, text8, id, accepted, mode) : submissions.submitMessage(tab, text8, id);
+    this.plugins = new PluginRuntime(window10, tabs2, config, connectors.manager);
     this.registerPages(window10, context3, opts);
     this.followTabs(drafts);
-    this.leftQuestions = keepChatQuestions(tabs2, (tabId) => submissions.unsettledQuestions(tabId));
+    this.leftQuestions = keepChatQuestions(tabs2, submissions, drafts);
     this.describeSessions(opts);
     wireConnectionCallbacks(tabs2, config);
     this.releases.push(config.history.onDidChange(() => {
@@ -81400,7 +81552,7 @@ var BridgeHost = class extends PageHost {
       () => tabs2.getActiveTabId(),
       (tabId) => planApprovalFor(() => tabs2.getConnection(tabId)),
       (tabId) => tabs2.getConnection(tabId)?.selectPermissionMode("readOnly") ?? false,
-      questionChats(tabs2)
+      questionChats(tabs2, submissions)
     );
     this.releases.push(() => disposeUiTools(window10));
   }
@@ -81516,11 +81668,14 @@ var BridgeHost = class extends PageHost {
   forgetDeliverySessions() {
     this.submissions?.forgetSessions();
   }
+  /** Ask the chat for a new title; false when it cannot take a message now. */
   regenerateTitle(tabId) {
-    return this.tabManager.getTab(tabId)?.connection.isIdentityHeld() === false && this.tabManager.acts.submitText(tabId, "/rename");
+    if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false;
+    return this.submissions?.submitMessage(tabId, "/rename", (0, import_node_crypto46.randomUUID)()).catch(() => false) ?? false;
   }
+  /** A page asked for a new title of a chat (an embedder may route it). */
   titleRequested(tabId) {
-    this.regenerateTitle(tabId);
+    void this.regenerateTitle(tabId);
   }
   openToolUsage = (name) => {
     if (typeof name === "string" && name.trim()) this.broadcast("toolusage-open", name);
@@ -81582,7 +81737,7 @@ var BridgeHost2 = class extends BridgeHost {
   cmdSendMessage(text8, expectedTabId) {
     const a = this.activeConn(expectedTabId);
     if (!a?.conn || a.conn.isIdentityHeld()) return false;
-    return this.getTabManager().acts.submitText(a.id, text8, (0, import_node_crypto45.randomUUID)());
+    return this.getTabManager().acts.submitText(a.id, text8, (0, import_node_crypto47.randomUUID)());
   }
   cmdChangeModel(model, engine, expectedTabId) {
     const a = this.activeConn(expectedTabId);

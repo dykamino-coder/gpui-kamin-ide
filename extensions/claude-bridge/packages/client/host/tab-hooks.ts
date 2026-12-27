@@ -21,6 +21,8 @@ export interface HookTab {
 export class TabHooks<Tab extends HookTab = HookTab> {
   /** The registered engines as the server last described them (agent:preferences). */
   engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
+  /** A host-generated message follows the same journal as a page submission. */
+  submitMessage?: (tab: string, text: string, id: string, accepted?: () => void, mode?: string) => Promise<boolean>
   onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null
   onSessionInfo: ((tabId: string, effort?: string | null, model?: string | null) => void) | null = null
   // The server told this tab the user's main agent (agent:preferences).

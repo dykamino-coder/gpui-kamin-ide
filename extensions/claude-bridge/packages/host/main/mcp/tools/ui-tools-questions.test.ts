@@ -268,3 +268,49 @@ it('a question of an earlier tab is shown again, answered by a message, and give
   expect(text(await next.result)).toContain('Big')
   expect(messages).toHaveLength(1)
 })
+
+it('waits for durable acceptance of a reopened answer and retries with the same identity', async () => {
+  let resolve!: (ok: boolean) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<boolean>((yes, no) => { resolve = yes; reject = no })
+  const write = { promise, resolve, reject }
+  const send = vi.fn((_tab: string, _message: string, _id: string) => write.promise)
+  setupUiTools(win() as any, () => null, undefined, undefined,
+    { conversation: () => 'chat', send, hold: () => () => {} })
+  reopenQuestion('b', { requestId: 'left', question: 'color?', askedAt: 7 } as never)
+  answer('left', 'Blue', 'b')
+  answer('left', 'Red', 'b')
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(receipts()).toEqual([])
+  write.reject(new Error('storage unavailable'))
+  await flush()
+  expect(receipts()).toEqual([])
+  expect(sent.some(([channel]) => channel === 'question-undelivered')).toBe(true)
+  send.mockResolvedValueOnce(true)
+  answer('left', 'Blue', 'b')
+  await flush()
+  expect(send.mock.calls[0]!.slice(0, 3)).toEqual(send.mock.calls[1]!.slice(0, 3))
+  expect(receipts()).toEqual([['b', 'left']])
+})
+
+it('leaves Plan only after the host has stored approval of a reopened plan', async () => {
+  let resolve!: (ok: boolean) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<boolean>((yes, no) => { resolve = yes; reject = no })
+  const write = { promise, resolve, reject }
+  const approve = vi.fn(() => true)
+  setupUiTools(win() as any, () => null, () => approve, undefined,
+    { conversation: () => 'chat', send: async (_tab, _text, _id, accepted) => {
+      if (!await write.promise) return false
+      accepted?.()
+      return true
+    }, hold: () => () => {} })
+  reopenQuestion('b', { requestId: 'old', isPlanApproval: true, plan: 'build', askedAt: 7 } as never)
+  answer('old', PLAN_APPROVED, 'b')
+  expect(approve).not.toHaveBeenCalled()
+  expect(receipts()).toEqual([])
+  write.resolve(true)
+  await flush()
+  expect(approve).toHaveBeenCalledTimes(1)
+  expect(receipts()).toEqual([['b', 'old']])
+})

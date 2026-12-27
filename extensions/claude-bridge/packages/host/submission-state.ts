@@ -14,6 +14,7 @@ export interface Delivery {
   model?: string
   effort?: string
   cwd: string
+  card?: { key: string; mode?: string; before?: string }
   steer?: boolean
   returning?: boolean
   returnTo?: string
@@ -48,7 +49,10 @@ function deliverySnapshot(value: Delivery): Delivery {
       !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
         (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
     throw new Error('Invalid submission delivery')
-  return { ...(value.chatKey && { chatKey: value.chatKey }), conversation, engine, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(steer ? { steer } : {}),
+  const card = value.card
+  if (card && (!text(card.key, 2048) || (card.mode !== undefined && !text(card.mode, 128)) ||
+      (card.before !== undefined && !text(card.before, 512)))) throw new Error('Invalid card decision')
+  return { ...(value.chatKey && { chatKey: value.chatKey }), conversation, engine, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(card ? { card: { ...card } } : {}), ...(steer ? { steer } : {}),
     ...(value.returnTo ? { returnTo: value.returnTo } : {}),
     ...(value.returning ? { returning: true } : {}),
     ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),

@@ -1,5 +1,6 @@
 // The plugins' own processes on this host: a chat's monitors and language
 // servers start when its session signs in and stop when the chat closes.
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import * as vscode from 'vscode'
 import type { BrowserWindow } from '@kaminide/host-compat'
@@ -84,8 +85,10 @@ export class PluginRuntime {
   private startMonitors(tab: Tab): void {
     if (this.disposed) return
     startMonitorsForTab(tab.id, tab.config.cwd, (pluginId, monitorName, line) => {
-      if (tab.connection.getExtendedState().status === 'authenticated')
-        tab.connection.submitText(monitorNotice(pluginId, monitorName, line))
+      if (this.tabs.getTab(tab.id) === tab && tab.connection.getExtendedState().status === 'authenticated')
+        void this.tabs.hooks.submitMessage?.(tab.id, monitorNotice(pluginId, monitorName, line), randomUUID())
+          .catch(() => false)
+          .then(ok => { if (!ok) console.warn('[bridge] Could not save a monitor notice') })
     }).catch(error => console.warn('[bridge] plugin monitors of a chat did not start:', error))
   }
 

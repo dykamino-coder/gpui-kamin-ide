@@ -168,8 +168,9 @@ export class SubmissionJournal {
   }
 
   private pending?: Promise<boolean>
-  accept(row: DurableSubmission, address: unknown, refused: () => void): boolean | Promise<boolean> {
+  accept(row: DurableSubmission, address: unknown, refused: () => void, card?: Delivery['card']): boolean | Promise<boolean> {
     this.delivery?.address(row, address as Address | undefined)
+    if (card && row.delivery) row.delivery.card = card
     const { tabId, receipt } = row
     const release = this.reservations.begin(row)
     const finish = (ok: boolean) => {

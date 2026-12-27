@@ -175,7 +175,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   denyMcp(requestId: string, reason: string): void { this.session.tools.deny(requestId, reason) }
 
   hasPendingElicitation(requestId: string): boolean { return this.session.elicitations.has(requestId) }
-
+  settleSavedPlan(id: string): void { this.session.elicitations.settle(id) }
   /** Shows again the card of a plan that was open when the chat's last tab closed. */
   reopenPlan(card: ElicitationRequest): void { this.session.elicitations.reopen(card) }
   get leftCards(): LeftCards { return this.session.left }
