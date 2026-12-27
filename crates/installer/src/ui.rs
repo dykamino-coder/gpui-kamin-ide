@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// Прогресс 0..100 и флаг завершения — установка идёт в фоновом потоке,
 /// окно только рисует их раз в кадр.
+pub static NOTICE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+pub static DESTINATION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 pub static PROGRESS: AtomicU8 = AtomicU8::new(0);
 pub static DONE: AtomicBool = AtomicBool::new(false);
 pub static FAILED: AtomicBool = AtomicBool::new(false);
@@ -46,9 +48,15 @@ impl Render for Setup {
         let accent_b: Hsla = hsla(210.0 / 360.0, 0.85, 0.60, 1.0);
 
         let status = if failed {
-            "Установка не завершена".to_string()
+            NOTICE
+                .get()
+                .cloned()
+                .unwrap_or_else(|| "Установка не завершена".to_string())
         } else if done {
-            "Готово — запускаем KaminIDE…".to_string()
+            NOTICE
+                .get()
+                .cloned()
+                .unwrap_or_else(|| "Готово — запускаем KaminIDE…".to_string())
         } else {
             format!("Установка… {pct}%")
         };
@@ -107,7 +115,12 @@ impl Render for Setup {
                 div()
                     .text_size(px(11.0))
                     .text_color(hsla(0.0, 0.0, 1.0, 0.35))
-                    .child("dykamino.studio"),
+                    .child(
+                        DESTINATION
+                            .get()
+                            .cloned()
+                            .unwrap_or_else(|| "dykamino.studio".into()),
+                    ),
             )
     }
 }
@@ -173,8 +186,16 @@ pub fn run_window(version: String) {
                     .await;
                 let ended = DONE.load(Ordering::Relaxed) || FAILED.load(Ordering::Relaxed);
                 if ended && opened.elapsed() >= std::time::Duration::from_millis(1800) {
+                    let delay = if NOTICE.get().is_some() {
+                        cx.update(|cx| {
+                            let _ = handle.update(cx, |_, w, _| w.activate_window());
+                        });
+                        12_000
+                    } else {
+                        700
+                    };
                     cx.background_executor()
-                        .timer(std::time::Duration::from_millis(700))
+                        .timer(std::time::Duration::from_millis(delay))
                         .await;
                     cx.update(|cx| {
                         let _ = handle.update(cx, |_, w, _| w.remove_window());
@@ -186,4 +207,36 @@ pub fn run_window(version: String) {
         })
         .detach();
     });
+}
+
+/// Только для показа оставшихся имён. Решения об удалении уже приняты.
+pub fn show_remaining(
+    dir: &std::path::Path,
+    me: &std::path::Path,
+    silent: bool,
+) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let names = crate::preserve::remaining(dir, me)?;
+        if silent {
+            crate::steps::klog(&format!("Kept after uninstall: {}", names.join(", ")));
+            return Ok(());
+        }
+        if !names.is_empty() {
+            use windows::{
+                Win32::UI::WindowsAndMessaging::{MB_OK, MessageBoxW},
+                core::{HSTRING, w},
+            };
+            let msg = format!(
+                "KaminIDE removed. Kept files in {}:\n{}",
+                dir.display(),
+                names.join("\n")
+            );
+            // SAFETY: both strings live until the dialog closes.
+            unsafe {
+                let _ = MessageBoxW(None, &HSTRING::from(msg), w!("KaminIDE"), MB_OK);
+            }
+        }
+    }
+    Ok(())
 }
