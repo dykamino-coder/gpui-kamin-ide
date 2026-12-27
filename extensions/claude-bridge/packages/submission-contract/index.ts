@@ -5,6 +5,7 @@ export {
   type AttachmentKind,
   promptDisplayText,
   hasPromptAttachment,
+  JOINERS,
   normalizePrompt,
   mainPromptText,
   messageFilePrompt,
