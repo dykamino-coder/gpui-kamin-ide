@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ExtensionText } from '@kamin/bridge-contracts/extension-item'
-import { replaceState } from '../../atomic-state'
+import { replaceStateAsync } from '../../atomic-state'
 import { moveFolder } from '../../move-folder'
 import { bridgeHome } from '../bridge-home'
 import { refuseLinkedAncestors, skillSlug, withSkillFrontmatter } from '../ipc/skill-files'
@@ -46,17 +46,19 @@ export async function writeComponent(kind: ComponentKind, { name, text }: Extens
   const target = path.join(folderOf(kind), ...place)
   refuseLinkedAncestors(path.dirname(target))
   if (!replace && fs.lstatSync(pathOf(kind, place.join('/')), { throwIfNoEntry: false })) refuseTaken(`${kind}/${place.join('/')}`)
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  if (kind !== 'skill') replaceState(`${target}.md`, content)
+  await fs.promises.mkdir(path.dirname(target), { recursive: true })
+  if (kind !== 'skill') await replaceStateAsync(`${target}.md`, content, () => {
+    if (!replace && fs.lstatSync(`${target}.md`, { throwIfNoEntry: false })) refuseTaken(`${kind}/${place.join('/')}`)
+  })
   else {
     // Beside the folder of skills: a chat that starts now must not take it for one.
     const ready = path.join(bridgeHome().root, `.new-${randomUUID()}`)
     try {
-      fs.mkdirSync(ready)
-      fs.writeFileSync(path.join(ready, 'SKILL.md'), content)
+      await fs.promises.mkdir(ready)
+      await fs.promises.writeFile(path.join(ready, 'SKILL.md'), content)
       await putFolder(ready, target)
     } finally {
-      fs.rmSync(ready, { recursive: true, force: true })
+      await fs.promises.rm(ready, { recursive: true, force: true })
     }
   }
   return place.join('/')
