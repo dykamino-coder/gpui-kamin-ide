@@ -77,7 +77,6 @@ mod when;
 mod win_integration;
 mod window_place;
 
-use crate::events::EdEvent;
 use gpui::{AppContext as _, TitlebarOptions, WindowOptions, px, size};
 use gpui_component::Root;
 use kamin_metrics as m;
@@ -138,11 +137,6 @@ fn main() {
 
     #[cfg(debug_assertions)]
     native_acceptance::startup();
-    // Восстановить открытые файлы прошлой сессии (персист layout.json)
-    for path in crate::layout_store::load_string_list("openFiles") {
-        let _ = tx.try_send(host_link::ShellEvent::Ed(EdEvent::OpenFile(path)));
-    }
-
     startup::run(move |cx| {
         startup::configure(cx);
 

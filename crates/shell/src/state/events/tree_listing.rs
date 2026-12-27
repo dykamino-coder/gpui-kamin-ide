@@ -204,15 +204,8 @@ impl RootView {
                 });
             }
             ShellEvent::Ed(EdEvent::CloseFileMenu) => self.file_menu = None,
-            ShellEvent::Ed(EdEvent::FileOpenFailed(path, err)) => {
-                self.ed.editor_errors.insert(path.clone(), err);
-                // Вкладка всё равно открывается — как в оригинале, где
-                // `MonacoEditor` монтируется и сам показывает карточку
-                let _ = self.tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(
-                    path,
-                    Default::default(),
-                    None,
-                )));
+            ShellEvent::Ed(EdEvent::FileOpenFailed(id, err)) => {
+                self.ed.owners.complete(id, Err(err))
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
