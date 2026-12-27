@@ -1,0 +1,181 @@
+import { identified, SubmissionRecords, type Args, type Pending, type SubmissionStorage } from './submission-storage.js'
+
+export interface ReplayOptions {
+  /** Opt into replay on hosts that partition storage by the signed-in identity. */
+  submissionStorage?: () => SubmissionStorage
+  /** Reconnect a silent socket with outstanding receipts. */
+  receiptTimeoutMs?: number
+  /** Return a cancelled send or rescue an orphan into a new chat's draft. */
+  returnSubmission?: (args: Args, orphan: boolean) => Promise<void>
+}
+
+interface Ports {
+  submit(args: Args): void
+  action(tab: string, id: string, action: 'steer' | 'cancel'): void
+  cancel(tab: string, id: string): void
+  buffered(): number
+  restart(): void
+}
+
+export class SubmissionOutbox {
+  private records?: SubmissionRecords
+  private owner?: string
+  private readonly sent = new Map<string, string>()
+  private readonly restoring = new Set<string>()
+  private timer?: ReturnType<typeof setTimeout>
+  private buffered = 0
+  private tabs?: Set<string>
+  private snapshot = false
+  private connected = false
+
+  constructor(private readonly options: ReplayOptions, private readonly url: string, private readonly ports: Ports) {}
+
+  open(owner: unknown, wait: (args: Args) => void): boolean {
+    // An older host supplies no owner. Never carry a queue across unverified
+    // sessions. Such a host keeps its original direct send path.
+    if (this.records && owner !== this.owner) return false
+    if (typeof owner !== 'string' || !owner) return true
+    this.owner = owner
+    this.records ??= new SubmissionRecords(this.options.submissionStorage!, this.url, owner)
+    this.records.load()
+    // Name even completed receipts in the first snapshot after a reload.
+    for (const { args } of this.records.pending.values()) wait(args)
+    this.connected = true
+    this.snapshot = true
+    this.progress()
+    return true
+  }
+
+  clear() {
+    this.stop()
+    this.records?.load(true)
+  }
+
+  stop() {
+    this.connected = false
+    this.tabs = undefined
+    this.snapshot = false
+    this.sent.clear()
+    clearTimeout(this.timer)
+  }
+
+  remember(channel: unknown, args: unknown): boolean {
+    const records = this.records
+    if (!records) return false
+    if (channel === 'pty-submit-text' && identified(args)) {
+      records.load()
+      records.add(args)
+      this.pump()
+      return true
+    }
+    if (channel !== 'submission-action' || !Array.isArray(args)) return false
+    const [tab, id, action] = args
+    if (action !== 'cancel' && action !== 'steer') return false
+    const key = records.key(tab, id)
+    const item = records.current(key)
+    if (!item) return false
+    if (action === 'cancel' && !item.attempted) {
+      item.returning = true
+      records.save(key, item)
+      this.ports.cancel(tab, id)
+      this.restore(key, item, false)
+    } else {
+      item.actions.push(action)
+      records.save(key, item)
+    }
+    return true
+  }
+
+  heard(channel?: string, args?: unknown[]) {
+    if (!this.connected) return
+    const records = this.records!
+    if (channel === 'workspace:snapshot-start') this.snapshot = true
+    if (channel === 'tab:list-changed' && Array.isArray(args?.[0])) {
+      this.tabs = new Set(args[0].map(tab => tab.id))
+      this.pump()
+    }
+    if (channel === 'workspace:snapshot-end') {
+      this.snapshot = false
+      this.pump()
+    }
+    if (channel !== 'session:submission' || !args) return
+    const receipt = args[1] as { id?: string; state?: string }
+    if (!receipt?.id || !receipt.state || typeof args[0] !== 'string') return
+    const tab = args[0]
+    const key = records.key(tab, receipt.id)
+    if (!records.pending.has(key) || records.pending.get(key)?.returning) return
+    const item = records.current(key)
+    if (this.sent.get(tab) === key) this.sent.delete(tab)
+    if (item) {
+      // The durable receipt lets actions follow their own message, before
+      // the next message can leave this chat.
+      if (receipt.state !== 'cancelled') {
+        for (const action of item.actions) {
+          try { this.ports.action(tab, receipt.id, action) }
+          catch { this.ports.restart(); return }
+        }
+      }
+      records.remove(key)
+    }
+    this.pump()
+  }
+
+  private restore(key: string, item: Pending, orphan: boolean) {
+    if (this.restoring.has(key) || !this.options.returnSubmission) return
+    const records = this.records!
+    this.restoring.add(key)
+    const run = async () => {
+      if (!records.current(key) || (orphan && !this.connected)) return
+      await this.options.returnSubmission!(item.args, orphan)
+      records.remove(key)
+    }
+    const work = globalThis.navigator?.locks ? navigator.locks.request(key, run) : run()
+    void work.catch(() => { /* Keep the recovery record until the next snapshot. */ })
+      .finally(() => this.restoring.delete(key))
+  }
+
+  private pump() {
+    if (!this.connected) return
+    if (this.snapshot || !this.tabs) {
+      this.progress()
+      return
+    }
+    const records = this.records!
+    for (const [key, previous] of records.ordered()) {
+      const tab = previous.args[0]
+      if (this.sent.has(tab) && this.tabs.has(tab)) continue
+      const item = records.current(key)
+      if (!item) continue
+      if (!this.tabs.has(tab) || item.returning) {
+        this.sent.delete(tab)
+        this.restore(key, item, !this.tabs.has(tab))
+        continue
+      }
+      const previousAttempt = item.attempted
+      item.attempted = true
+      records.save(key, item)
+      this.sent.set(tab, key)
+      try { this.ports.submit(item.args) }
+      catch {
+        // A synchronous throw, unlike a lost receipt, did not post a frame.
+        item.attempted = previousAttempt
+        records.save(key, item)
+        this.ports.restart()
+        return
+      }
+    }
+    this.progress()
+  }
+
+  // Measure silence, not total transfer time. Sampling the browser's send
+  // buffer also covers a large upload on a link with no inbound traffic.
+  progress() {
+    clearTimeout(this.timer)
+    if (!this.connected || !this.records?.pending.size || (!this.snapshot && this.tabs && !this.sent.size)) return
+    this.buffered = this.ports.buffered()
+    this.timer = setTimeout(() => {
+      if (this.ports.buffered() < this.buffered) this.progress()
+      else this.ports.restart()
+    }, this.options.receiptTimeoutMs ?? 15_000)
+  }
+}
