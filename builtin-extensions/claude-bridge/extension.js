@@ -1582,6 +1582,9 @@ function readJsonFile(file) {
     if (error.code === "ENOENT") return void 0;
     throw new UnreadableStateError(file, error);
   }
+  return parseState(file, raw);
+}
+function parseState(file, raw) {
   try {
     return JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch {
@@ -1708,15 +1711,38 @@ var init_settings_file = __esm({
       /** What the last read could not read. */
       inTheWay = false;
       told = false;
+      object(value2) {
+        if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
+          throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
+        this.inTheWay = this.told = false;
+        return value2;
+      }
+      /** Read inside the write queue so another edit cannot replace a field
+       *  between this one reading its value and committing its change. */
+      change(edit) {
+        return this.commit(async () => {
+          let data;
+          try {
+            const raw = await import_fs3.default.promises.readFile(this.file, "utf8").catch((error) => {
+              if (error.code !== "ENOENT") throw error;
+              return "{}";
+            });
+            data = this.object(parseState(this.file, raw));
+          } catch (error) {
+            if (!(error instanceof UnreadableStateError)) throw error;
+            if (!this.replaceable) throw new Error(`mend or delete ${this.file} first`);
+            this.inTheWay = true;
+            this.say(`Bridge could not read ${import_path5.default.basename(this.file)}. The next change keeps the old file beside the new one.`);
+            data = this.restore?.().value ?? {};
+          }
+          return edit(data) === false ? void 0 : data;
+        });
+      }
       /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
       read() {
         if (this.pending) return this.pending();
         try {
-          const value2 = readJsonFile(this.file);
-          if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
-            throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
-          this.inTheWay = this.told = false;
-          return value2;
+          return this.object(readJsonFile(this.file));
         } catch (error) {
           this.inTheWay = true;
           const restored = error instanceof UnreadableStateError && error.damaged ? this.restore?.() : void 0;
@@ -1753,11 +1779,14 @@ var init_settings_file = __esm({
       /** A connection becomes visible only after its exact snapshot commits. */
       commit(snapshot2, publish2, group, delayMs = 0) {
         return enqueueState(this.file, async () => {
+          const result = snapshot2();
+          const value2 = result instanceof Promise ? await result : result;
+          if (value2 === void 0) return;
           if (this.inTheWay) {
             await keepUnreadable(this.file, true);
             this.inTheWay = false;
           }
-          await replaceFile(this.file, jsonChunks(copyJson(snapshot2()), true));
+          await replaceFile(this.file, jsonChunks(copyJson(value2), true));
           publish2?.();
         }, group, delayMs);
       }
@@ -1787,6 +1816,14 @@ function ownFile(name) {
 function readOwn(name) {
   const stored = ownFile(name).read();
   return stored === void 0 || stored === "unreadable" ? {} : stored;
+}
+async function changeOwn(name, edit) {
+  const target = ownFile(name);
+  try {
+    await target.change(edit);
+  } catch (error) {
+    throw new Error(`${import_path6.default.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error });
+  }
 }
 function writeOwn(name, value2) {
   const target = ownFile(name);
@@ -7042,11 +7079,11 @@ function userSettingsText() {
   return Object.keys(settings3).length ? JSON.stringify(settings3) : void 0;
 }
 function changeUserHooks(change2) {
-  if (userHooks().broken) throw new Error("settings.json could not be read");
-  const settings3 = readOwn("settings");
-  settings3.hooks ??= {};
-  change2(settings3.hooks);
-  writeOwn("settings", settings3);
+  return changeOwn("settings", (settings3) => {
+    if (settings3.hooks !== void 0 && !isObject2(settings3.hooks)) throw new Error("settings.json could not be read");
+    settings3.hooks ??= {};
+    change2(settings3.hooks);
+  });
 }
 var isObject2;
 var init_user_hooks = __esm({
@@ -64228,13 +64265,14 @@ init_json_file();
 var strings2 = (value2) => Array.isArray(value2) ? value2.filter((one) => typeof one === "string") : [];
 var switchedOff = () => new Set(strings2(readPluginJson(bridgeHome().settings)?.disabledExtensions));
 function switchComponent(id, on) {
-  const settings3 = readOwn("settings");
-  const off = new Set(strings2(settings3.disabledExtensions));
-  if (off.has(id) !== on) return;
-  if (on) off.delete(id);
-  else off.add(id);
-  const { disabledExtensions: _before, ...others } = settings3;
-  writeOwn("settings", off.size ? { ...others, disabledExtensions: [...off].sort() } : others);
+  return changeOwn("settings", (settings3) => {
+    const off = new Set(strings2(settings3.disabledExtensions));
+    if (off.has(id) !== on) return false;
+    if (on) off.delete(id);
+    else off.add(id);
+    if (off.size) settings3.disabledExtensions = [...off].sort();
+    else delete settings3.disabledExtensions;
+  });
 }
 
 // ../packages/host/main/sync/sync-client.ts
@@ -65146,7 +65184,7 @@ function registerHooksIPC(ctx) {
       }
       const tmpl = templates.find((t) => t.id === templateId);
       if (!tmpl) return { ok: false, error: `Template "${templateId}" not found` };
-      changeUserHooks((hooks) => {
+      await changeUserHooks((hooks) => {
         (hooks[tmpl.event] ??= []).push({ matcher: tmpl.matcher, hooks: [tmpl.handler] });
       });
       await syncHookConfig();
@@ -65157,7 +65195,7 @@ function registerHooksIPC(ctx) {
   });
   ipcMain.handle("hooks:save", async (_e, draft2) => {
     try {
-      changeUserHooks((hooks) => editHook(hooks, draft2));
+      await changeUserHooks((hooks) => editHook(hooks, draft2));
       await syncHookConfig();
       return { ok: true };
     } catch (err) {
@@ -65232,7 +65270,7 @@ function registerHooksIPC(ctx) {
   ipcMain.handle("hooks:plugin-approval-upload", (_e, pluginId) => reviewUploaded(pluginId));
   ipcMain.handle("hooks:delete", async (_e, event, matcherIdx, handlerIdx) => {
     try {
-      changeUserHooks((hooks) => {
+      await changeUserHooks((hooks) => {
         const matchers = hooks[event];
         if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
           throw new Error("Hook not found. Refresh the list before deleting.");
@@ -69569,7 +69607,7 @@ var ExtensionOperations = class {
       await same?.();
       if (isComponent(kind)) {
         removeComponent(kind, place);
-        switchComponent(id, true);
+        await switchComponent(id, true);
       } else {
         const server = connectorNow(id, this.sources);
         if (server) this.sources.connectors.removeServer(server);
@@ -69592,7 +69630,7 @@ var ExtensionOperations = class {
       await same?.();
       if (isComponent(kind)) {
         if (!hasComponent(kind, place)) throw missing2(id);
-        switchComponent(id, on);
+        await switchComponent(id, on);
       } else {
         const server = connectorNow(id, this.sources);
         if (!server) throw missing2(id);
