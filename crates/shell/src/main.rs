@@ -29,12 +29,14 @@ mod colors;
 #[cfg(windows)]
 mod contrib_keys;
 mod dead_key;
+mod disk_entry;
 mod drag_flag;
 mod editor_file;
 mod editor_lsp;
 mod environment;
 mod events;
 mod file_names;
+mod file_undo;
 mod fs_watch;
 mod host;
 mod host_link;

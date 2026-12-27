@@ -21,7 +21,7 @@ pub(super) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn create(path: &Path) -> io::Result<File> {
+pub(crate) fn create(path: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     File::options()
         .create_new(true)
@@ -31,7 +31,7 @@ fn create(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-fn create(path: &Path) -> io::Result<File> {
+pub(crate) fn create(path: &Path) -> io::Result<File> {
     use std::{
         ffi::c_void,
         os::windows::{ffi::OsStrExt, io::FromRawHandle},

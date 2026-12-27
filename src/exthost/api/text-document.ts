@@ -9,10 +9,7 @@ import { Position, Range } from "./classes-core.js"
 const WORD_RE = /[A-Za-z0-9_]+/g
 
 export class TextDocument {
-  // `saver` persists the document's CURRENT mirror content to disk (backs
-  // `save()`). Optional: untitled / content-provider snapshots have no disk
-  // target, so their `save()` honestly resolves `false` instead of the old
-  // always-`true` no-op that silently dropped the write.
+  // Saving requires a live editor owner. Detached snapshots have no saver.
   constructor(
     private readonly _uri: URI,
     private readonly read: () => HostDocument | undefined,
@@ -25,7 +22,7 @@ export class TextDocument {
   get languageId(): string { return this.read()?.languageId ?? "plaintext" }
   get version(): number { return this.read()?.version ?? 0 }
   get isClosed(): boolean { return this.read() === undefined }
-  readonly isDirty: boolean = false // dirty tracking arrives with B5b editors
+  get isDirty(): boolean { return this.read()?.dirty === true }
   readonly encoding: string = "utf8"
   get eol(): number { return this.parsed().eolLen === 2 ? 2 : 1 } // CRLF=2, LF=1
   save(): Promise<boolean> { return this.saver ? this.saver() : Promise.resolve(false) }
