@@ -5,7 +5,7 @@ use crate::layout::block::containing::with_inner_dimensions;
 use crate::layout::block::inline_splits::split_block_in_inline;
 use crate::layout::block::sizing::BoxDimensions;
 use crate::layout::block::struts::{
-    ZeroPaths, first_in_flow, leading_chain, margin_px_in, pin_inherited_margins, zero_paths,
+    ZeroPaths, first_in_flow, leading_chain, margin_px_in, strut_of, zero_paths,
 };
 use crate::layout::block::{margin_edges, margin_height};
 use crate::layout::box_kind::{inline_level_box, own_context};
@@ -140,7 +140,7 @@ pub(super) fn collapse_kid_margins(
                         )
                     },
                 )
-                .map(|_| i)
+                .map(|margin| (i, margin))
             });
         // Проверено: запрет поглощения, когда в хвосте есть коробка с клиренсом
         // (CSS 2.1 §8.3.1, «does not collapse with a top margin that has
@@ -148,17 +148,16 @@ pub(super) fn collapse_kid_margins(
         // держит не это место: либо дело сюда не доходит (гейты выше), либо
         // `child_bottom` уже `None`; искать надо во втором проходе
         // (`cleared_run`).
-        if let Some(i) = child_bottom {
+        if let Some((i, margin)) = child_bottom {
             // Минимальная высота выше содержимого: поле последнего ребёнка
             // ПРИМЫКАЕТ к его нижнему краю (§8.3.1), но наружу не идёт и
             // родителя не растит — низ родителя решает `min-height` (§10.6.3).
             // Третьего исхода не было вовсе: поле оставалось внутри и место
             // занимало.
             if raises {
-                if let Node::Element(ch) = &mut e.children[i] {
-                    pin_inherited_margins(ch, false, true, vcx);
-                    ch.style.used_mut().reset_box_layout.margin.bottom = Some(Len::Px(0.0));
-                }
+                let mut eat = ZeroPaths::default();
+                eat.add_end(0, i, false, strut_of(margin));
+                eat.consume_bottom(&mut e.children, vcx);
                 continue;
             }
             margin_edges::collapse_bottom(e, vcx);

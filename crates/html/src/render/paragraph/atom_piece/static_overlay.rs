@@ -22,7 +22,13 @@ pub(crate) fn static_overlay(
     rot_block: bool,
 ) -> Option<inline::Piece> {
     if let Some(child) = anchor::trials::inline::defer(e, inherited, opts) {
-        return Some(inline::Piece::Overlay(child, inline::OverlayAt::default()));
+        return Some(inline::Piece::Overlay(
+            child,
+            inline::OverlayAt {
+                lifted_margin: e.marks.lifted_margin,
+                ..Default::default()
+            },
+        ));
     }
     let (frame, vcx) = (opts.cx.frame(), opts.cx.vcx());
     let mut merged = box_style(inherited, &e.style, vcx);
@@ -159,6 +165,7 @@ pub(crate) fn static_overlay(
     Some(inline::Piece::Overlay(
         inner,
         inline::OverlayAt {
+            lifted_margin: e.marks.lifted_margin,
             normal_probe,
             next_line: rot_block
                 || (inherited.reset_context.band_kid

@@ -77,8 +77,7 @@ pub(super) fn collapse_bottom(e: &mut Element, vcx: crate::layout::block::margin
     pin_inherited_margins(e, false, true, vcx);
     e.style.used_mut().reset_box_layout.margin.bottom =
         Some(Len::Px(solve(adjoin(strut_of(own), chain))));
-    eat.retain_source_positions(&mut e.children);
-    zero_paths(&mut e.children, &eat, false, vcx);
+    eat.consume_bottom(&mut e.children, vcx);
 }
 
 /// CSS 2.1 section 8.3.1: adjoining empty siblings extend the end strut,

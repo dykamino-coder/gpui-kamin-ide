@@ -55,23 +55,23 @@ fn green_height_and_red_top(content: &str) -> (f32, f32) {
 
 #[test]
 fn inline_oof_pending_margin_sets_the_source_position_without_increasing_height() {
-    source_position("position:absolute");
+    source_position("position:absolute", 0., 1.);
 }
 
 #[test]
 fn inline_oof_floats_keep_the_source_position_after_collapse() {
     for side in ["float:left", "float:right"] {
-        source_position(side);
+        source_position(side, 0., 1.);
     }
 }
 
-fn source_position(style: &str) {
+fn source_position(style: &str, minimum: f32, height: f32) {
     let html = format!(
-        "<div style='position:relative;background:lime'>\
+        "<div style='position:relative;min-height:{minimum}px;background:lime'>\
             <div style='height:1px;margin-bottom:20px'></div>\
             <div style='{style};width:5px;height:5px;background:red'></div></div>"
     );
-    assert_eq!(green_height_and_red_top(&html), (1., 21.), "{style}");
+    assert_eq!(green_height_and_red_top(&html), (height, 21.), "{style}");
 }
 
 #[test]
@@ -104,4 +104,34 @@ fn inline_oof_pending_margin_crosses_a_phantom_wrapper() {
         <div style='height:1px;margin-bottom:20px'></div>\
         <span><i style='position:absolute'>x</i></span></div><div style='height:5px;background:red'></div>";
     assert_eq!(green_height_and_red_top(html), (1., 1.));
+}
+
+#[test]
+fn source_probe_after_a_minimum_height_keeps_the_margin() {
+    source_position("position:absolute", 50., 50.);
+}
+
+#[test]
+fn source_probe_float_after_a_minimum_height_keeps_the_margin() {
+    source_position("float:left", 50., 50.);
+}
+
+#[test]
+fn source_probe_preserved_spaces_separate_margins() {
+    for (space, text) in [
+        ("pre", " "),
+        ("pre-wrap", " "),
+        ("break-spaces", " "),
+        ("pre-line", "\n"),
+    ] {
+        let top = |margin| {
+            let html = format!(
+                "<div style='background:lime;height:1px;margin-bottom:20px'></div>\
+                <span style='white-space:{space}'>{text}</span>\
+                <div style='background:red;height:1px;margin-top:{margin}px'></div>"
+            );
+            green_height_and_red_top(&html).1
+        };
+        assert!((top(10) - top(0) - 10.).abs() < 0.01, "{space}");
+    }
 }
