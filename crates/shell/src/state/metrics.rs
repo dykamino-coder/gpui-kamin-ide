@@ -19,7 +19,11 @@ pub(crate) struct Metrics {
 }
 
 impl RootView {
-    pub(crate) fn frame_metrics(&mut self, window: &mut Window) -> Metrics {
+    pub(crate) fn frame_metrics(
+        &mut self,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> Metrics {
         let viewport_w = f32::from(window.viewport_size().width);
         let viewport_h = f32::from(window.viewport_size().height);
         self.main_viewport = (viewport_w, viewport_h);
@@ -48,32 +52,37 @@ impl RootView {
         // и обработка такого кадра схлопывает размеры из
         // ratio и ОТРАВЛЯЕТ базу фактора — на восстановлении колонки
         // взрываются. Ниже пола адаптер не работает вовсе
-        let settled = match self.viewport_settle {
-            // Ширина ещё меняется — перезапускаем отсчёт
-            Some((w, _)) if (w - viewport_w).abs() > 0.5 => {
-                self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
-                crate::web::diag_why::tick("frame-request/metrics");
-                window.request_animation_frame();
-                false
-            }
-            Some((_, at)) => {
-                let done = at.elapsed() >= m::RESIZE_SETTLE;
-                if !done {
-                    // Кадров после остановки ресайза может не быть вовсе —
-                    // сами просим следующий, иначе «устоявшийся» размер
-                    // никогда не наступит
+        let ready = self.restored_window(window, cx);
+        if !ready {
+            self.viewport_settle = None;
+        }
+        let settled = ready
+            && match self.viewport_settle {
+                // Ширина ещё меняется — перезапускаем отсчёт
+                Some((w, _)) if (w - viewport_w).abs() > 0.5 => {
+                    self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
                     crate::web::diag_why::tick("frame-request/metrics");
                     window.request_animation_frame();
+                    false
                 }
-                done
-            }
-            None => {
-                self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
-                crate::web::diag_why::tick("frame-request/metrics");
-                window.request_animation_frame();
-                false
-            }
-        };
+                Some((_, at)) => {
+                    let done = at.elapsed() >= m::RESIZE_SETTLE;
+                    if !done {
+                        // Кадров после остановки ресайза может не быть вовсе —
+                        // сами просим следующий, иначе «устоявшийся» размер
+                        // никогда не наступит
+                        crate::web::diag_why::tick("frame-request/metrics");
+                        window.request_animation_frame();
+                    }
+                    done
+                }
+                None => {
+                    self.viewport_settle = Some((viewport_w, std::time::Instant::now()));
+                    crate::web::diag_why::tick("frame-request/metrics");
+                    window.request_animation_frame();
+                    false
+                }
+            };
         if settled
             && viewport_w >= m::VIEWPORT_MIN_FLOOR_W
             && viewport_h >= m::VIEWPORT_MIN_FLOOR_H
@@ -126,6 +135,9 @@ impl RootView {
 
 #[derive(Default)]
 pub(crate) struct PanelScale {
+    waiting: bool,
+    posted: bool,
+    dispatched: bool,
     initial: f32,
     current: f32,
 }
@@ -176,11 +188,8 @@ impl RootView {
     }
 
     pub(super) fn begin_panel_resize(&mut self, width: f32) {
-        if width < m::VIEWPORT_MIN_FLOOR_W {
+        if self.panel_scale.initial == 0.0 || width < m::VIEWPORT_MIN_FLOOR_W {
             return;
-        }
-        if self.panel_scale.initial == 0.0 {
-            self.panel_scale.initial = width;
         }
         self.panel_scale.current = width;
         // Keep the other panel proportional even if it currently hits its floor.
@@ -190,5 +199,6 @@ impl RootView {
         self.layout.panel_viewport_width_px = Some(f64::from(width));
     }
 }
+mod placement;
 #[cfg(test)]
 mod tests;
