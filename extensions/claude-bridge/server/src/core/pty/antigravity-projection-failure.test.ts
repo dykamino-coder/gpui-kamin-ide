@@ -41,3 +41,12 @@ it('aborts a switch before appending if the projection size cannot be checked', 
   vi.restoreAllMocks()
   expect(fs.readFileSync(output, 'utf8')).toBe('old')
 })
+
+it('refuses a switch marker while native steps are not committed', () => {
+  const cursor = output + '.cursor'
+  fs.writeFileSync(output, 'oldtail')
+  fs.writeFileSync(cursor, JSON.stringify({ input: 0, output: 3, parent: null }))
+  fs.writeFileSync(cursor + '.pending', JSON.stringify({ input: 4, output: 7, parent: null, ledgerBefore: 0 }))
+  expect(() => appendAntigravityTranscriptMarker(output, { uuid: 'marker' } as never)).toThrow('uncommitted')
+  expect(fs.readFileSync(output, 'utf8')).toBe('oldtail')
+})
