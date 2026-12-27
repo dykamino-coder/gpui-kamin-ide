@@ -25,7 +25,7 @@ fn exists(p: &str) -> bool {
     !p.is_empty() && std::path::Path::new(p).exists()
 }
 fn env_or(key: &str, fallback: &str) -> String {
-    std::env::var(key).unwrap_or_else(|_| fallback.to_string())
+    crate::environment::var(key).unwrap_or_else(|_| fallback.to_string())
 }
 /// Обнаружение по порядку оригинала (`discoverWindows`): Windows PowerShell,
 /// PowerShell 7, Command Prompt, Git Bash, затем каждый WSL-дистрибутив.

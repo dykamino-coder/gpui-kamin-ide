@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import { retryHeld } from './move-folder.js'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
@@ -81,7 +82,7 @@ export async function replaceFile(file: string, data: string | AsyncIterable<str
       await handle.writeFile(data)
       if (durable) await handle.sync()
     } finally { await handle.close() }
-    await fs.rename(temp, file)
+    await retryHeld(() => fs.rename(temp, file))
   } catch (error) {
     await fs.unlink(temp).catch(() => {})
     throw error

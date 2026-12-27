@@ -133,4 +133,5 @@ export {
   degradedReceiptCases,
   unusableReceiptCases,
 } from './wire-fixtures.js'
+export { blockedPrompt, stoppedPrompt, unquotedEnding, type EndingRow } from './prompt-ending-fixtures.js'
 export { legacyReceiptKeys, legacyStates, legacyRequestKeys, legacyActionKeys } from './legacy-1.0.179.js'

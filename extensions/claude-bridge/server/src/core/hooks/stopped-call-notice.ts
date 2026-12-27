@@ -2,6 +2,7 @@
 // the call from going through on every engine that relays its hooks. Without a
 // word in the chat the tool just looks broken, so the chat names the hook.
 // The engine relays import this file: it must not reach the session core.
+import { randomUUID } from 'node:crypto'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import type { PostHookRun } from '@kamin/bridge-contracts/hook-decision'
 import type { PtySession } from '../types/pty'
@@ -47,6 +48,14 @@ export function noticeStoppedCall(
     `${hookName(hook.handler)} ${how}`,
     `${effect}, because this hook must check it`,
   )
+  flushHookNotices(session)
+}
+
+/** A prompt hook ended the turn of a message the engine keeps in its conversation: every
+ *  time, the chat says why there is no answer. */
+export function noticeEndedPrompt(session: PtySession, hook: RegisteredHook, reason: string): void {
+  const outcome = 'stopped this message before the model was called; the next message is read together with it'
+  queueHookExecutionNotice(session.id, hook, outcome, reason, randomUUID())
   flushHookNotices(session)
 }
 

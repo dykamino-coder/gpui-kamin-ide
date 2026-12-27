@@ -40,7 +40,7 @@ test('browser auth and open tabs persist independently across restart and creden
   const originalAuth = fs.readFileSync(persistent.file, 'utf8')
   const store = () => new WorkspaceSessionState(storage, '/workspace', 'ws://127.0.0.1:1', credentials.token)
   const tabs = [{ id: 'open-tab', cwd: '/workspace', label: '#1', createdAt: new Date().toISOString() }]
-  store().save(tabs, 'open-tab')
+  await store().save(tabs, 'open-tab')
   assert.equal(await auth().validate(cookie), true)
   assert.equal(fs.readFileSync(persistent.file, 'utf8'), originalAuth)
   assert.deepEqual(store().load(), { active: 'open-tab', tabs })

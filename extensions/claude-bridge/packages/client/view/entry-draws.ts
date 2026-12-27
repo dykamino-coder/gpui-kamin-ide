@@ -8,6 +8,7 @@
 // source for both: the components bail out with them, and JsonlEntry returns
 // null up front, which is what the drawable render window counts.
 
+import { promptDisplayText, promptEnding, promptEndingText } from '@kamin/bridge-submissions'
 import type { ChatBlock, ChatRow } from './chat-row.js'
 
 const NOTICE_STOP_REASONS = new Set(['refusal', 'max_tokens', 'model_context_window_exceeded'])
@@ -30,6 +31,16 @@ export function assistantBlockDraws(block: ChatBlock): boolean {
   if (block.type === 'text') return !!block.text?.trim()
   // Media, tool blocks and ContentBlocks' labelled fallback are visible.
   return true
+}
+
+/** The line of a prompt that ended before the model was called. The CLI prints
+ *  the hook's whole command into the row; the reader needs the reason, and the
+ *  message itself where it did not stay. Plain text: a hook wrote part of it. */
+export function endedPromptLine(entry: ChatRow): string | undefined {
+  const ended = promptEnding(entry)
+  if (!ended) return undefined
+  const prompt = ended.kept ? '' : promptDisplayText(ended.prompt ?? '')
+  return prompt ? `${promptEndingText(ended)}\n\n${prompt}` : promptEndingText(ended)
 }
 
 /** SystemEntry's own null conditions. */

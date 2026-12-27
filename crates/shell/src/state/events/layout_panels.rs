@@ -185,7 +185,7 @@ impl RootView {
         cx: &mut Context<Self>,
     ) {
         let rx = cx.prompt_for_new_path(
-            std::path::Path::new(&std::env::var("USERPROFILE").unwrap_or_default()),
+            std::path::Path::new(&crate::environment::var("USERPROFILE").unwrap_or_default()),
             Some(filename),
         );
         let tx = self.tx.clone();

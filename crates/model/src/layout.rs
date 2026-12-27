@@ -17,6 +17,9 @@ pub struct ActivitySlot {
 pub struct LayoutSnapshot {
     pub sidebar_visible: bool,
     pub sidebar_width_px: f64,
+    /// Viewport in logical pixels at the last explicit panel resize.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub panel_viewport_width_px: Option<f64>,
     pub file_panel_visible: bool,
     /// "files" | "web"
     pub file_panel_mode: String,
@@ -57,6 +60,7 @@ impl Default for LayoutSnapshot {
         Self {
             sidebar_visible: true,
             sidebar_width_px: 241.0,
+            panel_viewport_width_px: None,
             file_panel_visible: true,
             file_panel_mode: "files".into(),
             file_panel_width_ratio: 0.478,

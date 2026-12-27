@@ -66,8 +66,14 @@ Evidence, checked against installed clients on 2026-12-05:
   Notification (matcher = notification_type) when Bridge shows a question card
   (`elicitation_dialog`) or a plan for approval (`permission_prompt`);
   UserPromptSubmit for ChatGPT before Bridge hands the prompt to codex: exit 2,
-  `decision: "block"` or `continue: false` keep it from the model (the chat
-  shows why), `additionalContext` or the plain stdout goes to the model with it.
+  `decision: "block"` or `continue: false` keep it from the model,
+  `additionalContext` or the plain stdout goes to the model with it.
+  A refused prompt goes back to its sender on every engine that does not keep
+  it, with the hook's reason and its attachments. Claude's CLI says so in its
+  transcript (`promptSubmitEnding`: `promptKept` decides, `ending.kind` says
+  why; `packages/submission-contract/prompt-ending.ts`). A prompt that stays
+  (Claude's `continue: false`, every block in Antigravity) is not returned: the
+  chat shows the reason, and the model reads the prompt with the next one.
   PermissionRequest runs before a workspace permission card or ExitPlanMode approval.
   Codex and Antigravity apply `if` to the original tool and arguments before
   consuming a one-time handler. Tool names can use the native name, the user-tools
