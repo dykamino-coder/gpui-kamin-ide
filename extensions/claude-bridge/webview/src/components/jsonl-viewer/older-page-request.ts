@@ -3,7 +3,7 @@ import { matchesRange, type HistoryRange } from '@kamin/bridge-contracts/history
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { pageStart } from './fill-viewport'
 
-type Page = Parameters<Parameters<KaminBridgeApi['onOlderPage']>[0]>[1]
+export type OlderPage = Parameters<Parameters<KaminBridgeApi['onOlderPage']>[0]>[1]
 const PAGE_SIZE = 400
 const TIMEOUT_MS = 15_000
 const RETRY_MS = 1500
@@ -11,9 +11,10 @@ const RETRY_MS = 1500
 interface Request {
   tab: string
   before: number
+  count?: number
   range?: HistoryRange
   current: () => boolean
-  received: (page: Page) => void
+  received: (page: OlderPage) => void
   failed: (reason: 'timeout' | 'unavailable') => void
 }
 
@@ -42,13 +43,15 @@ export function olderPageRequest(bridge: KaminBridgeApi, request: Request) {
       cancel()
       if (current()) request.failed('timeout')
     }, TIMEOUT_MS)
-    bridge.loadOlderPage(tab, before, PAGE_SIZE, range)
+    try {
+      bridge.loadOlderPage(tab, before, request.count ?? PAGE_SIZE, range)
+    } catch {
+      if (state === 'waiting') unavailable()
+    }
   }
 
-  const stop = bridge.onOlderPage((id, page) => {
-    if (state !== 'waiting' || id !== tab || page.beforePos !== before || !matchesRange(range, page)) return
-    if (!current()) return cancel()
-    if (page.unavailable && !retried) {
+  function unavailable() {
+    if (!retried) {
       retried = true
       state = 'delayed'
       window.clearTimeout(timer)
@@ -56,8 +59,15 @@ export function olderPageRequest(bridge: KaminBridgeApi, request: Request) {
       return
     }
     cancel()
-    if (page.unavailable) request.failed('unavailable')
-    else request.received({ ...page, nextPos: pageStart(page, before) })
+    request.failed('unavailable')
+  }
+
+  const stop = bridge.onOlderPage((id, page) => {
+    if (state !== 'waiting' || id !== tab || page.beforePos !== before || !matchesRange(range, page)) return
+    if (!current()) return cancel()
+    if (page.unavailable) return unavailable()
+    cancel()
+    request.received({ ...page, nextPos: pageStart(page, before) })
   })
 
   return { send, cancel, active: () => state !== 'done' }
