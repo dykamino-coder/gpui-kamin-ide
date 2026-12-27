@@ -99,12 +99,10 @@ pub fn serialize_viewport(
         out.push_str(k);
         out.push_str("=\"");
         if grown && k.eq_ignore_ascii_case("viewbox") {
-            let p: Vec<f32> = v
-                .split([' ', ','])
-                .filter(|s| !s.is_empty())
-                .filter_map(|s| s.parse().ok())
-                .collect();
-            if p.len() == 4 && w0 > 0.0 && h0 > 0.0 {
+            if let Some(p) = crate::dom::resource_facts::view_box(v)
+                && w0 > 0.0
+                && h0 > 0.0
+            {
                 let (ux, uy) = (p[2] / w0, p[3] / h0);
                 out.push_str(&format!(
                     "{} {} {} {}",

@@ -1,6 +1,7 @@
 //! Specialize targets whose presentation or geometry depends on the use tree.
 //! One queue and namespace cover the complete rasterizer input.
 
+mod output;
 use super::context::deferred;
 use super::limits::InstanceBudget;
 use super::viewport::{self, Size};
@@ -34,6 +35,7 @@ pub(super) struct Instances<'a> {
     copies: HashMap<InstanceKey, usize>,
     pending: Vec<(&'a Element, SerializeCx<'a>)>,
     budget: InstanceBudget,
+    redirects: Vec<(std::ops::Range<usize>, &'a str)>,
     dynamic: bool,
 }
 
@@ -55,6 +57,7 @@ impl<'a> Instances<'a> {
             copies: HashMap::new(),
             pending: Vec::new(),
             budget: InstanceBudget::default(),
+            redirects: Vec::new(),
             dynamic: false,
         };
         if super::subtree_has(root, "use") {
@@ -206,18 +209,5 @@ impl<'a> Instances<'a> {
             serial
         };
         Some(format!("#{}", ids.instance(serial)))
-    }
-
-    // A work list keeps use depth off the call stack. Generated definitions
-    // never become siblings inside authored content such as a switch.
-    pub(super) fn finish(&mut self, out: &mut String, ids: &ClipIds, vcx: ValueCx<'_>) {
-        if self.pending.is_empty() {
-            return;
-        }
-        out.push_str("<defs>");
-        while let Some((target, cx)) = self.pending.pop() {
-            write_with(target, out, ids, cx, self, vcx);
-        }
-        out.push_str("</defs>");
     }
 }

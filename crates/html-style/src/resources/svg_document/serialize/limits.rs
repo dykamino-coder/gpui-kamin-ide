@@ -7,12 +7,29 @@ use std::collections::HashMap;
 
 // vendor/usvg/src/parser/svgtree/parse.rs subtracts the XML arena from
 // the session capacity before it builds a typed node for each occurrence.
-const NODE_LIMIT: usize = 1_000_000;
+pub(super) const NODE_LIMIT: usize = 1_000_000;
+const DEPTH_LIMIT: usize = 1024;
+pub(super) const SOURCE_BYTE_LIMIT: usize = 64 * 1024 * 1024;
+
+pub(super) fn warn(vcx: ValueCx<'_>) {
+    vcx.doc.record_diagnostic(Diagnostic::observed(
+        Code::ResourceLimit,
+        Severity::Warning,
+        Phase::Resource,
+        None,
+    ));
+}
+
+/// A generated target is at depth two, below the root and defs.
+pub(super) fn fits(nodes: usize, subtree_depth: usize) -> bool {
+    nodes <= NODE_LIMIT && subtree_depth <= DEPTH_LIMIT - 2
+}
 
 #[derive(Default, Clone, Copy)]
 struct Cost {
     xml: usize,
     typed: usize,
+    depth: usize,
 }
 
 impl Cost {
@@ -70,19 +87,31 @@ impl InstanceBudget {
                 }
                 continue;
             }
-            let mut cost = Cost { xml: 1, typed: 1 };
+            // A synthesized clip is a sibling with one geometry child.
+            let clip = usize::from(super::super::clip::may_synthesize(e));
+            let own = 1 + 2 * clip;
+            let mut cost = Cost {
+                xml: own,
+                typed: own,
+                depth: clip,
+            };
             for child in &e.children {
                 let part = match child {
                     Node::Element(el) => self.costs[&std::ptr::from_ref(el)],
-                    Node::Text(_) => Cost { xml: 1, typed: 1 },
+                    Node::Text(_) => Cost {
+                        xml: 1,
+                        typed: 1,
+                        depth: 0,
+                    },
                 };
+                cost.depth = cost.depth.max(part.depth + 1);
                 cost.xml = cost.xml.saturating_add(part.xml);
                 cost.typed = cost.typed.saturating_add(part.typed);
             }
             if let Some(target) = linked {
-                cost.typed = cost
-                    .typed
-                    .saturating_add(self.costs[&std::ptr::from_ref(target)].typed);
+                let part = self.costs[&std::ptr::from_ref(target)];
+                cost.typed = cost.typed.saturating_add(part.typed);
+                cost.depth = cost.depth.max(part.depth + 2);
             }
             self.costs.insert(key, cost);
         }
@@ -92,17 +121,13 @@ impl InstanceBudget {
     pub(super) fn reserve(&mut self, root: &Element, vcx: ValueCx<'_>) -> Option<()> {
         // Redirecting an authored use replaces an expansion already counted
         // above. The new definition itself still expands its nested links.
-        let nodes = self.costs[&std::ptr::from_ref(root)].total();
-        let Some(left) = self.remaining.checked_sub(nodes) else {
-            vcx.doc.record_diagnostic(Diagnostic::observed(
-                Code::ResourceLimit,
-                Severity::Warning,
-                Phase::Resource,
-                None,
-            ));
+        let cost = self.costs[&std::ptr::from_ref(root)];
+        let used = NODE_LIMIT - self.remaining;
+        if !fits(used.saturating_add(cost.total()), cost.depth) {
+            warn(vcx);
             return None;
         };
-        self.remaining = left;
+        self.remaining -= cost.total();
         Some(())
     }
 }

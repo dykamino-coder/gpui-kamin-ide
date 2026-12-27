@@ -13,14 +13,11 @@ pub fn write_attributes(
     exported: Option<&str>,
     copy: bool,
     new_id: Option<String>,
-    href: Option<&str>,
+    redirected: bool,
     size: Option<super::viewport::Size>,
 ) {
     if let Some(id) = new_id {
         out.push_str(&format!(" id=\"{id}\""));
-    }
-    if let Some(link) = href {
-        out.push_str(&format!(" href=\"{link}\""));
     }
     if let Some((w, h)) = size {
         out.push_str(&format!(" width=\"{w}\" height=\"{h}\""));
@@ -29,7 +26,7 @@ pub fn write_attributes(
         if size.is_some() && matches!(k.as_str(), "width" | "height") {
             continue;
         }
-        if (copy && k == "id") || (href.is_some() && matches!(k.as_str(), "href" | "xlink:href")) {
+        if (copy && k == "id") || (redirected && matches!(k.as_str(), "href" | "xlink:href")) {
             continue;
         }
         // The cascade resolved the presented properties (`super::export_presented`).

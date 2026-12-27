@@ -4,7 +4,7 @@ use super::instance_tests::svg;
 use crate::dom::parse_current;
 use crate::values::DocumentValues;
 
-fn output(page: &str, size: (f32, f32)) -> String {
+pub(super) fn output(page: &str, size: (f32, f32)) -> String {
     let doc = DocumentValues::detached(Default::default());
     let nodes = parse_current(page, "", Default::default(), &doc);
     super::serialize_viewport(
@@ -18,7 +18,7 @@ fn output(page: &str, size: (f32, f32)) -> String {
     )
 }
 
-fn first_pixel(markup: &str) -> Option<(usize, usize)> {
+pub(super) fn first_pixel(markup: &str) -> Option<(usize, usize)> {
     let tree = resvg::usvg::Tree::from_str(markup, &Default::default()).ok()?;
     let mut pix = resvg::tiny_skia::Pixmap::new(200, 100).unwrap();
     resvg::render(&tree, Default::default(), &mut pix.as_mut());

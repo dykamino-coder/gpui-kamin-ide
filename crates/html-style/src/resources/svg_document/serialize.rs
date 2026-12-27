@@ -119,6 +119,9 @@ fn write_with<'a>(
     } else {
         export_presented(e, child_cx)
     };
+    if let Some(link) = &href {
+        doc.write_link(e, out, link, cx.copy);
+    }
     write_attributes(
         e,
         out,
@@ -128,7 +131,7 @@ fn write_with<'a>(
         exported.as_deref(),
         cx.copy,
         cx.new_id.map(|n| ids.instance(n)),
-        href.as_deref(),
+        href.is_some(),
         size,
     );
     geometry::write_geometry(e, out);
