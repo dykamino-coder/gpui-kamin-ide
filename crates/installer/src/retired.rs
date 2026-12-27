@@ -1,126 +1,149 @@
-//! Files an earlier version installed and this one no longer ships.
-//!
-//! Unpacking only writes: a program, a module or a page that left the product
-//! stayed on the disk of everyone who updates, and could still be loaded.
+//! Установка владеет только файлами со сверенными отпечатками и своими папками.
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    path::{Component, Path, PathBuf},
+};
 
-use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
-
-/// Every file this version ships, by its path inside the install folder.
-#[derive(Default)]
-pub struct Shipped(BTreeSet<String>);
-
-impl Shipped {
-    pub fn add(&mut self, rel: &Path) {
-        self.0.insert(key(rel));
-    }
-
-    fn has(&self, rel: &Path) -> bool {
-        self.0.contains(&key(rel))
-    }
-
-    /// The folders that belong to the program. Beside them, in the install
-    /// folder itself, a person may keep files of their own.
-    fn folders(&self) -> BTreeSet<&str> {
-        self.0
-            .iter()
-            .filter_map(|file| file.split_once('/').map(|(top, _)| top))
-            .collect()
-    }
+pub const LIST: &str = ".kamin-installed.json";
+pub const SETUP: &str = "kaminide-setup.exe";
+pub const APP: &str = "kaminide-gpui.exe";
+#[derive(Serialize, Deserialize, Default, Clone)]
+pub struct Receipt {
+    #[serde(skip)]
+    pub legacy: bool,
+    pub installing: bool,
+    pub root: PathBuf,
+    pub created_root: bool,
+    #[serde(skip)]
+    pub binding: Option<String>,
+    pub files: BTreeMap<PathBuf, String>,
+    pub dirs: BTreeSet<PathBuf>,
 }
 
-/// Windows compares file names without case.
-fn key(rel: &Path) -> String {
-    rel.components()
-        .filter_map(|part| match part {
-            Component::Normal(name) => Some(name.to_string_lossy().to_lowercase()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("/")
+pub fn fingerprint(path: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    io::copy(&mut fs::File::open(path)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
-/// Delete what `shipped` does not name in the program's folders; answers how
-/// many files went. A file in use stays until the next update.
-pub fn remove(dir: &Path, shipped: &Shipped) -> usize {
-    shipped
-        .folders()
-        .into_iter()
-        .map(|top| clean(dir, Path::new(top), shipped))
-        .sum()
-}
-
-fn clean(dir: &Path, folder: &Path, shipped: &Shipped) -> usize {
-    let Ok(entries) = std::fs::read_dir(dir.join(folder)) else {
-        return 0;
-    };
-    let mut removed = 0;
-    for entry in entries.flatten() {
-        let rel: PathBuf = folder.join(entry.file_name());
-        // A link is not followed: what it leads to is not the program's.
-        let Ok(kind) = entry.file_type() else {
-            continue;
-        };
-        if kind.is_dir() {
-            removed += clean(dir, &rel, shipped);
-            // Only an empty folder goes.
-            let _ = std::fs::remove_dir(entry.path());
-        } else if kind.is_file() && !shipped.has(&rel) && std::fs::remove_file(entry.path()).is_ok()
-        {
-            removed += 1;
+pub fn ordinary(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
         }
     }
-    removed
+    !meta.is_symlink()
 }
 
+pub fn validate_root(root: &Path) -> Result<()> {
+    ensure!(
+        root.is_absolute() && root.file_name().is_some(),
+        "Expected an installation directory"
+    );
+    ensure!(
+        !root.components().any(|c| matches!(c, Component::ParentDir)),
+        "Invalid directory"
+    );
+    if root.try_exists()? {
+        let target = root.canonicalize()?;
+        ensure!(
+            target.is_dir() && target.file_name().is_some(),
+            "Invalid installation root"
+        );
+    }
+    Ok(())
+}
+pub fn metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(m) => Ok(Some(m)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+pub fn valid_name(rel: &Path) -> Result<()> {
+    ensure!(rel.file_name().is_some() && rel.components().all(|c| matches!(c,Component::Normal(n) if n.to_str().is_some_and(|s| !s.contains(':') && !s.ends_with([' ','.'])))), "Invalid installation entry");
+    Ok(())
+}
+pub fn existing(root: &Path, rel: &Path) -> Result<Option<PathBuf>> {
+    valid_name(rel)?;
+    let mut p = root.to_owned();
+    for c in rel.components() {
+        p.push(c);
+        let Some(m) = metadata(&p)? else {
+            return Ok(None);
+        };
+        ensure!(ordinary(&m), "Refusing link {}", p.display());
+    }
+    Ok(Some(p))
+}
+
+impl Receipt {
+    pub fn load(dir: &Path, expected: &str) -> Result<Self> {
+        validate_root(dir)?;
+        let file = existing(dir, LIST.as_ref())?.context("Missing installation inventory")?;
+        let bytes = fs::read(file)?;
+        let digest = format!("{:x}", Sha256::digest(&bytes));
+        ensure!(
+            expected.split('|').any(|h| h.eq_ignore_ascii_case(&digest)),
+            "Changed installation inventory"
+        );
+        let mut list: Self = serde_json::from_slice(&bytes)?;
+        list.binding = Some(digest);
+        ensure!(
+            list.root == dir.canonicalize()?,
+            "Installation directory changed"
+        );
+        for p in list.files.keys().chain(&list.dirs) {
+            valid_name(p)?;
+        }
+        Ok(list)
+    }
+    // Пропавшие файлы и изменённые документы больше не принадлежат установщику.
+    pub fn retire(&self, keep: &mut Self) {
+        if validate_root(&self.root).is_err() {
+            return;
+        }
+        let kept = keep
+            .files
+            .keys()
+            .map(|f| crate::procs::path_key(f))
+            .collect::<BTreeSet<_>>();
+        for (rel, hash) in &self.files {
+            if keep.files.contains_key(rel)
+                || (cfg!(windows) && kept.contains(&crate::procs::path_key(rel)))
+            {
+                continue;
+            }
+            if let Ok(Some(file)) = existing(&self.root, rel)
+                && ((hash.is_empty() && rel.to_string_lossy().contains(".kamin-old-"))
+                    || (!rel.to_string_lossy().starts_with("kamin-update-")
+                        && rel.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+                            matches!(
+                                s.to_ascii_lowercase().as_str(),
+                                "exe" | "dll" | "pak" | "bin" | "node" | "wasm"
+                            )
+                        }))
+                    || fingerprint(&file).as_ref().ok() == Some(hash))
+                && fs::remove_file(file).is_err()
+            {
+                keep.files.insert(rel.clone(), hash.clone());
+            }
+        }
+        for rel in self.dirs.iter().rev() {
+            if let Ok(Some(dir)) = existing(&self.root, rel)
+                && fs::remove_dir(dir).is_err()
+            {
+                keep.dirs.insert(rel.clone());
+            }
+        }
+    }
+}
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_update_removes_what_the_new_version_no_longer_ships() {
-        let dir = std::env::temp_dir().join(format!("kamin-retired-{}", std::process::id()));
-        let put = |rel: &str| {
-            let path = dir.join(rel);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, b"x").unwrap();
-        };
-        for rel in [
-            "app.exe",
-            "notes of the person.txt",
-            "own folder/keep.txt",
-            "locales/en-US.pak",
-            "locales/af.pak",
-            "runtime/Host.mjs",
-            "runtime/node_modules/pty/bin/OpenConsole.exe",
-            "runtime/node_modules/ws/index.js",
-        ] {
-            put(rel);
-        }
-        let mut shipped = Shipped::default();
-        for rel in [
-            "app.exe",
-            "./locales/en-US.pak",
-            "runtime/host.mjs",
-            "runtime/node_modules/ws/index.js",
-        ] {
-            shipped.add(Path::new(rel));
-        }
-
-        assert_eq!(remove(&dir, &shipped), 2);
-
-        for kept in [
-            "app.exe",
-            "notes of the person.txt",
-            "own folder/keep.txt",
-            "locales/en-US.pak",
-            "runtime/Host.mjs",
-            "runtime/node_modules/ws/index.js",
-        ] {
-            assert!(dir.join(kept).is_file(), "{kept} was removed");
-        }
-        assert!(!dir.join("locales/af.pak").exists());
-        assert!(!dir.join("runtime/node_modules/pty").exists());
-        std::fs::remove_dir_all(&dir).ok();
-    }
-}
+#[path = "receipt_tests.rs"]
+mod tests;

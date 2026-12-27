@@ -21,12 +21,16 @@
 )]
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod location;
 mod payload;
 mod procs;
+mod publish;
+mod recovery;
 mod retired;
 mod shortcuts;
 mod steps;
 mod ui;
+mod uninstall;
 mod unlock;
 
 use std::path::PathBuf;
@@ -45,14 +49,15 @@ fn main() {
     ));
 
     if has("/uninstall") {
-        if let Err(e) = steps::uninstall() {
+        if let Err(e) = uninstall::run(has("/S")) {
             steps::klog(&format!("uninstall FAILED: {e:#}"));
+            if !has("/S") {
+                uninstall::failed(&e);
+            }
             std::process::exit(1);
         }
         return;
     }
-
-    let install_dir = steps::resolve_install_dir();
 
     // Побег из Job приложения: апдейтер мог заспавнить нас внутри своего Job
     // (KILL_ON_JOB_CLOSE) — выход приложения убил бы установку на полпути.
@@ -75,22 +80,22 @@ fn main() {
 
     // Установка — в фоновом потоке; главный поток либо крутит окно (обычный
     // запуск и /update), либо ждёт (тихий /S). Прогресс шлётся через ui::.
-    let dir = install_dir;
+    let updating = has("/update");
+    let downloaded = has("/owned-download");
     let ver = version.to_string();
     let worker = std::thread::spawn(move || {
-        let r = steps::install_with_progress(&dir, &ver, ui::set_progress);
+        let r = location::install(updating, downloaded, &ver);
         match &r {
-            Ok(()) => {
+            Ok(dir) => {
                 steps::klog("install done");
                 if relaunch {
-                    steps::relaunch_app(&dir);
+                    steps::relaunch_app(dir);
                 }
                 ui::set_progress(100);
                 ui::DONE.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             Err(e) => {
                 steps::klog(&format!("install FAILED: {e:#}"));
-                steps::relaunch_app(&dir); // вернуть рабочее приложение
                 ui::FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }

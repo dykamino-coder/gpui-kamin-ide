@@ -58,6 +58,7 @@ impl RootView {
                         self.checkpoint(cx);
                     }
                     self.prune_session_stash();
+                    self.sync_documents(cx);
                 }
             }
             Err(_) => self.list_failed("Invalid session list", cx),

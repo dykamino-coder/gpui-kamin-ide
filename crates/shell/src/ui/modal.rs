@@ -44,7 +44,23 @@ pub fn render_modal(
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_secondary))
         .line_height(px(m::FS_SM * 1.3))
-        .child(body_text(&modal.body, p, base_font))
+        .child(if matches!(modal.action, ModalAction::TerminalPaste(..)) {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child("New lines can run commands immediately. Review the text before pasting.")
+                .child(
+                    div()
+                        .id("terminal-paste-preview")
+                        .max_h(px(176.))
+                        .overflow_y_scroll()
+                        .child(modal.body.clone()),
+                )
+                .into_any_element()
+        } else {
+            body_text(&modal.body, p, base_font)
+        })
         .into_any_element();
     let confirm_label = modal.confirm_label.clone();
     let cancel_label = modal

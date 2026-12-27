@@ -80,8 +80,7 @@ pub enum CzEvent {
     CustomizePages(Vec<CzContainer>),
     /// Клик по contributed-странице Customize: открыть её вебвью.
     SetCustomizeContribPage(String),
-    /// Тумблер настройки: ключ app-prefs хоста и новое значение
-    /// ("backgroundToasts"|"skipDeleteConfirm").
+    /// Тумблер настройки хоста или локальной настройки терминала.
     SetPref(&'static str, bool),
     /// Счётчики статус-бара (расширения/команды).
     StatusCounts(crate::ui::status_bar::StatusCounts),

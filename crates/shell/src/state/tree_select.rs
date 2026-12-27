@@ -52,6 +52,7 @@ impl RootView {
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
+            ModalAction::TerminalPaste(id, text) => self.confirm_terminal_paste(id, &text),
             ModalAction::QuitWithoutSaving => {
                 if self.unsaved_files().is_empty() {
                     self.finish_quit(cx)
@@ -116,14 +117,11 @@ impl RootView {
                     }));
                     return;
                 }
+                let project = self.undo_project();
                 std::thread::spawn(move || {
                     let path = std::path::Path::new(&dir).join(&name);
                     match create_new(&path, folder) {
-                        Ok(()) => {
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
-                                crate::host_link::FsUndo::Create(path.display().to_string()),
-                            )));
-                        }
+                        Ok(file) => crate::file_undo::created(&tx, project.as_deref(), &path, file),
                         Err(e) => report_failure(&tx, "create", &name, &e.to_string()),
                     }
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
@@ -148,6 +146,7 @@ impl RootView {
                     }));
                     return;
                 }
+                let project = self.undo_project();
                 std::thread::spawn(move || {
                     let src = std::path::PathBuf::from(&path);
                     let dst = src
@@ -156,12 +155,18 @@ impl RootView {
                         .unwrap_or_else(|| name.into());
                     match rename_new(&src, &dst) {
                         Ok(()) => {
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
+                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
+                                path,
+                                dst.display().to_string(),
+                            )));
+                            crate::file_undo::record(
+                                &tx,
+                                project.as_deref(),
                                 crate::host_link::FsUndo::Rename {
                                     from: src.display().to_string(),
                                     to: dst.display().to_string(),
                                 },
-                            )));
+                            );
                         }
                         Err(e) => report_failure(&tx, "rename", &path, &e.to_string()),
                     }

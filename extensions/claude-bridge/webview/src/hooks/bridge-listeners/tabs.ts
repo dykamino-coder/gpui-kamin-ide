@@ -33,13 +33,15 @@ import type { ListenerPage } from './page'
 import type { Replays } from './transcript'
 
 /** The tab list, its order of switches, and what a tab owns in this view. */
-export function listenToTabs({ bridge }: ListenerPage, { cancelPrompt, forgetActivitySource }: Activity, { dropReplay }: Replays) {
+export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, forgetActivitySource }: Activity, { dropReplay }: Replays) {
   let hasTabSnapshot = false
 
   const unsubTabCreated = bridge.onTabCreated((tab: TabInfo) => {
     if (!tabs.value.find(t => t.id === tab.id)) {
+      const returning = isClosedTab(tab.id)
       const decorated = { ...reconcileCreatedTab(tab), pinned: pinnedTabs.value.has(tab.id) }
       tabs.value = [...tabs.value, decorated]
+      if (returning && panel === 'toolsUsage') bridge.requestBoundaries?.(tab.id)
       scheduleSaveTabsState()
     }
     // If this tab resumes a pinned conversation that had gone cold, reclaim
@@ -98,12 +100,15 @@ export function listenToTabs({ bridge }: ListenerPage, { cancelPrompt, forgetAct
 
   const applyTabList = (newTabs: TabInfo[]): void => {
     hasTabSnapshot = true
+    const returning = panel === 'toolsUsage' ? newTabs.filter(tab => isClosedTab(tab.id)) : []
     const pinSet = pinnedTabs.value
     const reconciled = reconcileTabSnapshot(newTabs)
     const held = new Set(reconciled.map(t => t.id))
     const dropped = tabs.value.filter(t => !held.has(t.id))
     tabs.value = reconciled.map(t => ({ ...t, pinned: pinSet.has(t.id) }))
     for (const gone of dropped) releaseTab(gone.id, gone, tabs.value)
+    // A chat may return to the list with no new status or rows.
+    for (const tab of returning) bridge.requestBoundaries?.(tab.id)
     tabPromptReady.value = reconcilePromptReadiness(tabPromptReady.value, reconciled)
   }
 

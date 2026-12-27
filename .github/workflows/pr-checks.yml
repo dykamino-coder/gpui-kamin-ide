@@ -685,7 +685,7 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ### Windows CI scope
           This job runs the Rust tests; lint and the installer run in parallel jobs.
-          It does **not** launch KaminIDE or exercise CEF, pointer, keyboard,
+          The lifecycle test launches KaminIDE. It does not verify CEF, pointer, keyboard,
           extension-host recovery, or a task-specific Windows runtime scenario.
           A green result cannot satisfy a Windows runtime merge gate in a task card.
           EOF
@@ -820,7 +820,7 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
           ### Windows installer scope
           This job builds the installer in parallel with the Rust tests job.
-          It does **not** launch KaminIDE or exercise CEF, pointer, keyboard,
+          The lifecycle test launches KaminIDE. It does not verify CEF, pointer, keyboard,
           extension-host recovery, or a task-specific Windows runtime scenario.
           A green result cannot satisfy a Windows runtime merge gate in a task card.
           EOF
@@ -879,6 +879,16 @@ jobs:
           cargo build --release --locked --workspace --timings
           test -s target/release/kaminide-setup.exe
           KAMIN_SETUP_STUB=1 node scripts/build_setup_rust.mjs
+
+      - name: Exercise install, in-place upgrade, repair and removal
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $packages = @(Get-ChildItem -File -Filter 'KaminIDE_*_x64-setup.exe')
+          if ($packages.Count -ne 1) { throw 'Expected exactly one installer' }
+          ./scripts/ci/installer-lifecycle.ps1 -Installer $packages[0].FullName
 
       - name: Create and verify installer provenance
         env:
