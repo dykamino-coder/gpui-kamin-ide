@@ -33,7 +33,7 @@ export class RestoredSubmissions {
     const state = this.journal.load()
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows))
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id)
-    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId) || tabId.startsWith('conversation-')))
+    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => this.journal.delivery || tabIds.has(tabId)))
     return this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk)
   }
 
@@ -68,7 +68,10 @@ export class RestoredSubmissions {
       // attach its prompts to whichever conversation happens to be active.
       if (!tabIds.has(item.tabId)) {
         const route = item.delivery
-        if (!route || route.attempt || !this.journal.delivery || item.receipt.state !== 'queued' || item.receipt.committed) continue
+        if (!route || route.attempt || !this.journal.delivery || item.receipt.state !== 'queued' || item.receipt.committed) {
+          if (route) this.journal.park(item)
+          continue
+        }
         rescued.add(item.tabId)
         delete item.draft
         route.returning = true

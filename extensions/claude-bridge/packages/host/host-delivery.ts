@@ -92,8 +92,8 @@ export class HostDelivery {
   closed(tab: string): void {
     this.windows.delete(tab)
     this.waiting.delete(tab)
-    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state !== 'queued')
-      this.journal.detach(h)
+    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state !== 'queued' ||
+        this.journal.writing.has(h.receipt)) this.journal.detach(h)
     void this.rescue(tab, this.local(tab))
     this.owners.delete(tab)
   }
@@ -106,7 +106,7 @@ export class HostDelivery {
     const moved = rows.map(h => {
       const copy = this.journal.submissions.add(next, h.id, { ...h.receipt }, h.digest, h.bytes, undefined, h.source)
       copy.delivery = { ...this.capture(next)!, returning: true }
-      this.journal.submissions.remove(h)
+      this.journal.submissions.returned(h)
       return copy as Local
     })
     return this.restore(next, moved)

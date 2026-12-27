@@ -39,7 +39,7 @@ export class SubmissionJournal {
   readonly parked = new Set<DurableSubmission>()
 
   park(item: DurableSubmission): void {
-    if (!item.delivery?.conversation) return
+    if (!item.delivery?.conversation) return this.submissions.remember(item)
     const receipt = item.receipt
     if (!receipt.kept && (receipt.committed || receipt.state === 'cancelled' || receipt.fallbackQueue?.dismissed))
       return this.submissions.remember(item)
@@ -79,7 +79,7 @@ export class SubmissionJournal {
 
   disconnect(): void {
     if (this.delivery) for (const held of this.submissions.all()) this.detach(held)
-    const retained = this.submissions.droppedIdentities().filter(([id]) => id.startsWith('conversation-'))
+    const retained = this.delivery ? this.submissions.droppedIdentities() : []
     this.submissions.clear()
     this.submissions.restoreDropped(retained)
   }
@@ -153,7 +153,7 @@ export class SubmissionJournal {
   giveBack(held: Held, warning: string): void {
     this.publishReturn(held.tabId, endSubmission({ id: held.id, text: held.receipt.text },
       { end: 'returned', warning, restore: held.source }), () => {
-      if (!held.receipt.kept) this.submissions.retire(held)
+      if (!held.receipt.kept) this.submissions.returned(held)
     })
   }
 

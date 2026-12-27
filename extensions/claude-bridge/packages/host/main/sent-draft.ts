@@ -105,12 +105,34 @@ export function fileSend(
 /** A chat bound to its tab gets back its ledger, and the ledger settles the
  *  drafts its accepted messages were sent from. */
 export function bindSentDrafts(
-  submissions: Pick<NativeSubmissions, 'bound'>,
+  submissions: Pick<NativeSubmissions, 'bound'> & Partial<Pick<NativeSubmissions, 'blocked' | 'recoverBinding' | 'delivery'>>,
   drafts: Pick<NativeDrafts, 'onBound' | 'clearSent'>,
+  unavailable?: (tab: string, message: string) => void,
 ): void {
-  drafts.onBound((tabId) => {
+  const pending = new Map<string, ReturnType<typeof setTimeout>>()
+  const restored = (tabId: string) => {
     for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent)
-  })
+    return !submissions.blocked
+  }
+  const bind = (tabId: string) => {
+    const old = pending.get(tabId)
+    if (restored(tabId)) {
+      clearTimeout(old)
+      pending.delete(tabId)
+      return
+    }
+    const route = submissions.delivery?.capture(tabId)
+    if (!route || old) return
+    unavailable?.(tabId, 'Cannot read saved messages. Retrying before sending.')
+    const retry = () => {
+      if (!submissions.delivery?.current(tabId, route)) return void pending.delete(tabId)
+      if (restored(tabId)) pending.delete(tabId)
+      else pending.set(tabId, setTimeout(retry, 2000).unref())
+    }
+    pending.set(tabId, setTimeout(retry, 1000).unref())
+  }
+  submissions.recoverBinding = bind
+  drafts.onBound(bind)
 }
 
 // Match the page contracts, not arbitrary string arguments. A file name,
