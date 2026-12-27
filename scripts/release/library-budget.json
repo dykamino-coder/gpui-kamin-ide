@@ -185,7 +185,7 @@
    "packages/host/attached-views.ts": 3211,
    "packages/host/attachments.ts": 4050,
    "packages/host/base64.ts": 183,
-   "packages/host/bounded-file.ts": 3132,
+   "packages/host/bounded-file.ts": 3111,
    "packages/host/bridge-host.ts": 7644,
    "packages/host/catch-up.ts": 3454,
    "packages/host/chat-notices.ts": 3157,
