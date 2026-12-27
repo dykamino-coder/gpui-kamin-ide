@@ -5,6 +5,7 @@ import type { SessionActivityFrame } from '../session/session-activity-frame.js'
 
 /** Every update repeats the state: a reloaded page gets only the last one. */
 export class TabActivity extends SessionActivity {
+  private pluginsPending?: boolean
   private process?: string
   private link?: SessionActivityUpdate['cliLink']
 
@@ -21,10 +22,13 @@ export class TabActivity extends SessionActivity {
   override read(frame: SessionActivityFrame): SessionActivityUpdate {
     // Another process has its own connection.
     if (this.link && this.process !== frame.sessionId) this.link = null
+    if (this.pluginsPending && (this.process !== frame.sessionId || frame.hibernation)) this.pluginsPending = false
+    if (typeof frame.pluginsPending === 'boolean') this.pluginsPending = frame.pluginsPending
     this.process = frame.sessionId
     if (frame.cliLink === null) this.link = null
     else if (frame.cliLink) this.link = { state: frame.cliLink.state, since: Date.now() - frame.cliLink.silentMs }
     const update = super.read(frame)
+    if (this.pluginsPending !== undefined) update.pluginsPending = this.pluginsPending
     return this.link === undefined ? update : { ...update, cliLink: this.link }
   }
 }

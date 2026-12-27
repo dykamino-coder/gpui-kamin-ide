@@ -21,5 +21,6 @@ export interface SessionActivityFrame {
   cliMod?: boolean
   /** Sent on a change: null when the connection is back. */
   cliLink?: CliLinkFrame | null
+  pluginsPending?: boolean
   hibernation?: 'asleep' | 'waking' | 'awake'
 }
