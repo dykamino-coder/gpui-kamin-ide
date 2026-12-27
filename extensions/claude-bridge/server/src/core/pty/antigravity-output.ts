@@ -29,6 +29,8 @@ export function appendAntigravityTranscriptMarker(output: string, marker: Switch
   if (!present(output) || !present(cursorFile)) return () => {}
   const prevCursorRaw = fs.readFileSync(cursorFile, 'utf8')
   const cursor = checkedCursor(JSON.parse(prevCursorRaw))
+  if (present(cursorFile + '.pending') || fs.statSync(output).size !== cursor.output)
+    throw new Error('Antigravity projection has uncommitted steps. Reopen the chat and retry.')
   const prevOutput = cursor.output
   const entry = { ...marker, parentUuid: cursor.parent }
   const encoded = `${JSON.stringify(entry)}\n`

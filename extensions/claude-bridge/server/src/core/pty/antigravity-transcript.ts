@@ -1,3 +1,4 @@
+import { commitSteps } from './antigravity-step-commit'
 import { present } from '../utils/file-state'
 import { projectionOutput } from './antigravity-output'
 import fs from 'node:fs'
@@ -69,8 +70,9 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     return { cursor: mapper.cursor, ledger: mapper.ledger, caughtUp: mapper.caughtUp }
   }
 
-  observation() {
-    return this.native.observation()
+  async observation() {
+    const state = await this.native.observation()
+    return this.reload ? { ...state, caughtUp: false } : state
   }
   get caughtUp(): boolean {
     return !this.reload && this.native.caughtUp
@@ -105,9 +107,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
       this.native.read(fd, this.cursor, (line, end) => this.consume(line, end, emit))
       flush()
       this.cursor.seal = this.native.sealAt(fd, this.cursor.input)
-      this.saveCursor()
-      // After the cursor: a crash before this line loses only the duplicate guard.
-      this.ledger.flush()
+      commitSteps(this.output, this.cursor, this.ledger)
       if (!this.previous) fs.rmSync(`${this.output}.steps.prev`, { force: true })
     } catch (error) {
       // The reader and step ledger may be ahead of the failed write.

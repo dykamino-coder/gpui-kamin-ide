@@ -1,6 +1,7 @@
 // The projection of one Antigravity conversation on disk: the chat's entries,
 // the cursor they were written up to and the ledger of projected steps, and the
 // entries Bridge itself adds between the steps of agy.
+import { recoverSteps } from './antigravity-step-commit'
 import { requireEmptyProjection } from './antigravity-projection-repair'
 import { present } from '../utils/file-state'
 import fs from 'node:fs'
@@ -43,6 +44,7 @@ export abstract class AntigravityProjectionLog {
     fs.rmSync(`${steps}.next`, { force: true })
     try {
       const saved = fs.readFileSync(`${output}.cursor`, 'utf8')
+      recoverSteps(output)
       try {
         this.cursor = checkedCursor(JSON.parse(saved))
       } catch {
