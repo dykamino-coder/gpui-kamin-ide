@@ -43,6 +43,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
+  setWorkspaceFolder(null)
   rmSync(dataDir, { recursive: true, force: true })
   rmSync(folder, { recursive: true, force: true })
 })
@@ -157,8 +158,8 @@ it("refreshes an existing config on atomic replace, removal and recreation", asy
     await vi.waitFor(() => { expect(section.get("mode")).toBe(value) }, { timeout: 3000 })
   }
   try {
-    writeFileSync(path + ".new", '{"live.mode":"A",}')
-    renameSync(path + ".new", path)
+    writeFileSync(`${path}.new`, '{"live.mode":"A",}')
+    renameSync(`${path}.new`, path)
     await check("A")
     writeFileSync(path, '{"live.mode":"B"}')
     await check("B")

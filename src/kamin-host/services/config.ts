@@ -5,10 +5,10 @@
 // `.vscode/settings.json` (VS Code's own location, so the file round-trips
 // with a real editor). Flat dotted keys throughout — the vscode-api layer
 // (ns-config.ts) handles section prefixing and sub-tree reconstruction.
-import { isDeepStrictEqual } from "node:util"
 import { existsSync, readFileSync, unwatchFile, watchFile } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { isDeepStrictEqual } from "node:util"
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
 import { JsonStore } from "../json-store.js"
 import { renameWithRetry } from "../rename.js"
@@ -23,10 +23,7 @@ let wsCache: Record<string, unknown> | null = null
 let wsCacheFolder: string | null = null
 const changeListeners = new Set<(keys: readonly string[]) => void>()
 
-/** Called once at host boot. Backs the global layer with `config.json` and
- *  invalidates the workspace cache whenever the open folder changes.
- *  `setWorkspaceFolder` updates its `current` BEFORE firing listeners, so the
- *  `getAllConfig()` below already reads the new folder's settings. */
+/** Start watching the seed folder before waiting for the first workspace switch. */
 export function initConfig(dataDir: string): void {
   globalStore = new JsonStore<GlobalConfig>(dataDir, "config", { values: {} }, repairConfig)
   globalStore.onRecovery(() => { fire(Object.keys(getAllConfig())) })
