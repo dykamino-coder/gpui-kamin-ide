@@ -3795,11 +3795,14 @@ function appendStreamingText(frame, delta) {
   const content = entry.message?.content;
   if (typeof content === "string") {
     if (delta.blockIdx !== 0 || delta.kind !== "text") return false;
+    if (delta.offset !== void 0 && delta.offset !== content.length) return false;
     entry.message = { ...entry.message, content: content + delta.appendText };
     return true;
   }
   if (!Array.isArray(content)) return false;
   const block = content[delta.blockIdx];
+  if (delta.kind !== "text" && delta.kind !== "thinking") return false;
+  if (delta.offset !== void 0 && delta.offset !== (block?.[delta.kind] ?? "").length) return false;
   if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
   else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
   else return false;
@@ -59075,6 +59078,7 @@ function transcriptFrame(msg, ctx) {
       ctx.streams?.append(d, muted);
       if (muted) break;
       emitPageEvent(ctx.window.webContents, "streaming-delta", ctx.tabId, {
+        ...d.offset !== void 0 ? { offset: d.offset } : {},
         msgId: d.msgId,
         blockIdx: d.blockIdx,
         appendText: d.appendText,
