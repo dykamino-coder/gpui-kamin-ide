@@ -15,7 +15,9 @@ use super::capture::{JobCapture, LineCapture, paint_below};
 use super::*;
 use gpui::{AnyElement, App, PlaceBase, PrepaintPlace};
 use std::cell::RefCell;
+mod canvas;
 pub(crate) mod copy;
+pub use canvas::canvas;
 use copy::Place;
 
 /// The boxes below the flow of one stacking context in this frame.
@@ -233,42 +235,4 @@ pub(crate) fn replay(window: &Window, record: &LineCapture) -> Option<Rc<Left>> 
         debug_assert!(left, "a replayed box has the context it painted in");
     }
     left(window, &mark)
-}
-
-/// The canvas of a document: under the boxes with a negative level of the
-/// root stacking context (CSS 2.1 Appendix E steps 1 to 3, §14.2).
-pub(super) struct Canvas {
-    pub(super) child: AnyElement,
-    pub(super) below: Option<Rc<Below>>,
-}
-
-impl crate::hooks::Wrap for Canvas {
-    fn paint_boundary(&self) -> bool {
-        false
-    }
-
-    fn child(&mut self) -> &mut AnyElement {
-        &mut self.child
-    }
-
-    fn prepaint(&mut self, _: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut App) {
-        self.child.prepaint(window, cx);
-        self.below = innermost(window);
-        if let Some(below) = &self.below {
-            below.canvas.set(true);
-        }
-    }
-
-    fn paint(&mut self, _: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut App) {
-        self.child.paint(window, cx);
-        if let Some(below) = self.below.take() {
-            below.drain(window, cx);
-        }
-    }
-}
-
-/// `child` paints the canvas of the document around it.
-pub fn canvas(child: AnyElement) -> AnyElement {
-    use crate::hooks::IntoHooked;
-    Canvas { child, below: None }.hooked()
 }

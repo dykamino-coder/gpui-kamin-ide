@@ -66,31 +66,30 @@ impl ColumnStack {
         window: &Window,
     ) -> Option<Slice> {
         let k = &self.children[f.kid];
-        // Маска нужна ТОЛЬКО разрезанному ребёнку. У целого она обрезала бы
-        // его собственное переполнение, которого коробка не прячет: отсюда
-        // уходили в красное `overflow-clip-004`, `overflow-unsplittable-*`,
-        // `overflowing-block-003` и родня.
-        // Единственный кусок, оборванный в усечённом хвостовом поле
-        // (`fill_pieces`: от ребёнка за разрезом осталось одно поле), —
-        // тоже срез: коробка кончается краем колонки.
+        // Only a CUT child needs the mask. On a whole one it would clip the
+        // overflow the box does not hide (`overflow-clip-004`,
+        // `overflow-unsplittable-*`, `overflowing-block-003`).
+        // The only piece, cut short in the truncated trailing margin
+        // (`fill_pieces`: nothing but the margin is left past the break), is
+        // a cut too: the box ends at the edge of the column.
         let tail_cut = f.from + f.h < k.h - COORD_EPS
             && k.cuts.iter().any(|&(_, nf)| nf >= k.h - COORD_EPS);
         let split = tail_cut || plan.iter().filter(|g| g.kid == f.kid).nth(1).is_some();
-        // Маска — устройство `slice`. Фрагмент `clone` самодостаточен:
-        // содержимое режет его внутренняя обёртка (`clone_fragment`), а
-        // тень/контур обязаны выходить за колонку (`clone-009`).
+        // The mask belongs to `slice`. A `clone` fragment is complete: its
+        // inner wrapper clips the content (`clone_fragment`), and its shadow
+        // and outline must leave the column (`clone-009`).
         if !split || k.clone_dec.is_some() {
             return None;
         }
-        // Срез — поперёк БЛОЧНОЙ оси. Вбок колонка переполнение не режет:
-        // css-multicol-1 §8.1 «content that extends outside column boxes visibly
-        // overflows and is not clipped to the column box» (`column-rule-002`,
-        // `relative-child-overflowing-column-gap`). Вылет — на ширину окна (у стопки
-        // нулевой ширины своей ширины нет); дальше режет маска предка.
+        // The cut runs across the BLOCK axis. Sideways a column does not clip:
+        // css-multicol-1 §8.1 "content that extends outside column boxes visibly
+        // overflows and is not clipped to the column box" (`column-rule-002`,
+        // `relative-child-overflowing-column-gap`). The overhang is a window's width
+        // (a stack of zero width has none of its own); an ancestor's mask clips further.
         let spill = Self::spill(bounds, window);
-        // Таблица и вложенная фрагментация задают свои границы. Одна
-        // лишь мера размера не обрезает тень на краю без разрыва
-        // (css-break-3 §5.4; Blink BoxFragmentPainter::SidesToInclude).
+        // A table and a nested fragmentation set bounds of their own. The
+        // measure of a size alone does not clip the shadow at an edge without
+        // a break (css-break-3 §5.4; Blink BoxFragmentPainter::SidesToInclude).
         let flat = k.nested_cols || k.repeat.is_some() || k.slack.is_some();
         let (clip, continued) = self.piece_clip(f, at, (col_w, spill), plan, flat);
         let (nested, _) = self.piece_clip(f, at, (col_w, spill), plan, true);
@@ -164,8 +163,8 @@ impl CopyPaint {
         let nested = effect_fragment::active(&self.paint);
         let clip = if nested { slice.nested } else { slice.clip };
         let scale = window.scale_factor();
-        // Маска и режет: копия нарисована во всю свою высоту, видна
-        // только полоса своей колонки (css-break-3 §4, вид `slice`).
+        // The mask does the cut: the copy is painted in its whole height and
+        // only the band of its column is seen (css-break-3 §4, `slice`).
         let mask = fragment_mask::snap(clip, scale);
         let Some(fragment) = &slice.fragment else {
             window.with_content_mask(Some(mask), copy);

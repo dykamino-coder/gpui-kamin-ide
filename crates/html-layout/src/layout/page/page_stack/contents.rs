@@ -5,8 +5,8 @@ use crate::layout::fragment::types::Frag;
 use gpui::{App, Bounds, Pixels, Window};
 
 impl PageStack {
-    /// Фон, канвас и рамка повёрнутых листов — до корневого контекста, как у
-    /// `paint_boxes`.
+    /// The background, canvas and border of the turned sheets, before the root
+    /// context, as in `paint_boxes`.
     pub(super) fn paint_turned_boxes(
         &self,
         bounds: Bounds<Pixels>,

@@ -109,17 +109,17 @@ pub(super) async fn blocks_flow(
                 opts,
             ));
         }
-        // Позиционированные с `z-index: auto` красятся В ПОРЯДКЕ ДЕРЕВА
-        // (CSS 2.1 прил. E, шаг 8; Blink `paint_layer_paint_order_iterator.h`
-        // — один список). Абсолют на статической позиции живёт в верхнем слое
-        // (`late_push`), и тот выпускался только в конце контейнера — ПОВЕРХ
-        // позиционированных соседей, идущих в дереве позже
-        // (`position-sticky-stacking-context-002`: `#overlapped-red` накрывал
-        // липкий и `relative`-брата). Перед таким соседом слой выпускается:
-        // пустые заместители нулевой высоты раскладку не трогают, а щупы
-        // накопленных абсолютов стоят раньше по списку — дырки к подготовке
-        // их заместителей уже известны. Отрицательный `z-index` красит
-        // контекст до потока: слой ему не мешает.
+        // Positioned boxes with `z-index: auto` paint IN TREE ORDER (CSS 2.1
+        // Appendix E step 8; one list in Blink's
+        // `paint_layer_paint_order_iterator.h`). An absolute box at its static
+        // position lives in the top layer (`late_push`), which was released
+        // only at the end of the container, OVER the positioned siblings later
+        // in the tree (`position-sticky-stacking-context-002`:
+        // `#overlapped-red` covered the sticky and the `relative` one). The
+        // layer is released before such a sibling: its empty stand-ins of zero
+        // height do not touch the layout, and the probes of the boxes in it
+        // stand earlier in the list, so their holes are known by then. A
+        // negative `z-index` paints before the flow: the layer is no concern.
         if let Node::Element(e) = n
             && opts.cx.position.state.late_pending()
             && e.style

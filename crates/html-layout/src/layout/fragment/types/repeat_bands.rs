@@ -21,11 +21,11 @@ pub(crate) fn frag_copy<'a>(
 }
 
 impl Repeat {
-    /// Копии полос фрагмента `f` для раскладки: копия, её сдвиг от верха
-    /// содержимого фрагмента (`f.y`) и видимая полоса, как у `paint_bands`.
-    /// Шапка — у продолжения (`f.copy ≥ 1`),
-    /// поднята так, что её полоса встаёт над содержимым; подвал — у
-    /// непоследнего фрагмента, на своём месте (`Repeat::foot_top`).
+    /// The band copies of fragment `f` for the layout: the copy, its shift from
+    /// the top of the fragment's content (`f.y`) and the visible band, as in
+    /// `paint_bands`. A continuation (`f.copy ≥ 1`) has the header, raised so
+    /// that its band stands over the content; every fragment but the last has
+    /// the footer, in its own place (`Repeat::foot_top`).
     pub(crate) fn place_bands(
         &mut self,
         f: &Frag,

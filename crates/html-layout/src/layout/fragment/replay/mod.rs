@@ -173,8 +173,8 @@ impl Routes {
         })
     }
 
-    /// Запись краски `content` главной копии по сегментам кусков; `owner` — хозяин кусков
-    /// художников фрагмента, `records` — нативные записи стопки для слотов.
+    /// Record the paint of `content`, the main copy, by the segments of its pieces; `owner`
+    /// owns the pieces of the fragment painters, `records` are the native records for slots.
     pub(crate) fn record(
         &self,
         (content, owner, records): (

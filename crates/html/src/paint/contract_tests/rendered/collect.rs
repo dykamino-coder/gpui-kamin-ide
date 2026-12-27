@@ -1,6 +1,6 @@
-//! Видимые сплошные квады, растровые заливки и глифы сцены в порядке краски, с номером
-//! группы эффекта; границы после матрицы примитива. Группа стоит среди квадов своей
-//! сцены на месте метки, которая кладёт её в кадр.
+//! The visible solid quads, raster fills and glyphs of a scene in paint order with the number
+//! of their effect group; bounds after the matrix of the primitive. A group stands among the
+//! quads of its scene at the mark that puts it in the frame.
 
 use gpui::{Bounds, Pixels, ScaledPixels, Scene, point, px, size};
 

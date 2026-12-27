@@ -20,23 +20,16 @@ pub(crate) fn static_position_layer(
     out: &mut Vec<gpui::AnyElement>,
     cx: &crate::layout::cx::LayoutCx,
 ) {
-    // Позиционированный элемент рисуется ПОВЕРХ обычного
-    // содержимого (CSS 2.1 §9.9, шаг 8) и без заданного `z-index`:
-    // без верхнего слоя следующий за ним сосед закрашивал его
-    // собой — блок стоял на месте, но был не виден (проба:
-    // абсолютный кусок между «AA» и «BB» пропадал целиком, хотя
-    // один в блоке рисовался верно).
+    // A positioned element paints OVER the content of the flow (CSS 2.1 §9.9
+    // step 8) without a `z-index` too: outside the top layer its next sibling
+    // painted over it, and the block stood in its place unseen.
     //
-    // Позиционированный элемент рисуется ПОВЕРХ обычного
-    // содержимого (CSS 2.1 §9.9, шаг 8), а порядок отрисовки у нас
-    // — порядок детей. Отложенная отрисовка тут не работает ни в
-    // каком виде (вложенная отложенная отрисовка в GPUI запрещена), поэтому содержимое уходит
-    // ПОСЛЕДНИМ ребёнком родителя, а на своём месте остаётся
-    // нулевая распорка с холстом-щупом. Разницу их положений
-    // элемент забирает отрицательным полем — так он оказывается
-    // там же, где был, но рисуется последним.
-    // Отрицательный `z-index` идёт тем же путём: слой решает
-    // место, а краску под потоком — очередь контекста (`paint_last`).
+    // A deferred draw of GPUI does not nest, so the content goes to the parent
+    // as its LAST child and leaves a zero strut with a probe canvas in its own
+    // place. A negative margin takes the difference of the two places back: the
+    // element is where it was, only painted last.
+    // A negative `z-index` takes the same way: the layer decides the place, the
+    // queue of the context the paint under the flow (`paint_last`).
     let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
     // In a vertical parent the flag means "inline-start is the bottom":
     // `direction: rtl` of `vertical-*`, `ltr` of `sideways-lr` (§6.4).

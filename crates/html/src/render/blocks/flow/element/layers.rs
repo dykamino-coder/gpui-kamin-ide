@@ -25,12 +25,11 @@ pub(crate) fn finish_element(
     opts: &RenderOpts,
 ) {
     let vcx = opts.cx.vcx();
-    // Не уводить в верхний слой ВСЯКУЮ абсолютную коробку с одной
-    // свободной осью (§9.9 шаг 8):
-    // распорка держит место свободной оси только там, где элемент и так
-    // вне строки, а в абзаце она рвёт строку (вся семья
-    // `vertical-align-0NN`, `floats-wrap-bfc-outside-001`). Вернуться
-    // можно только с настоящей статической позицией внутри строки.
+    // Do not lift EVERY absolute box with one free axis into the top layer
+    // (§9.9 step 8): the strut holds the place on the free axis only where the
+    // element is out of a line anyway, and in a paragraph it breaks the line
+    // (all of `vertical-align-0NN`, `floats-wrap-bfc-outside-001`). That needs
+    // a real static position inside the line first.
     if !ordered_context && at_static_position(&e.style.used()) {
         static_position_layer(e, inherited, built, under_tf, key, out, &opts.cx);
         return;

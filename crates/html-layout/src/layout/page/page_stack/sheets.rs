@@ -33,8 +33,9 @@ impl PageStack {
         gpui::ContentMask { bounds: b }
     }
 
-    /// Порядок краски css-page-3 §painting: фон листа → канвас документа
-    /// (border box листа) → рамки → содержимое. The root stacking context
+    /// The paint order of css-page-3 §painting: the background of the sheet, the
+    /// canvas of the document (the border box of the sheet), the borders, the
+    /// content. The root stacking context
     /// begins over them: its boxes with a negative level come next
     /// (`page-background-001-print-ref`: `<img style="z-index:-1">`).
     pub(super) fn paint_boxes(
@@ -58,9 +59,9 @@ impl PageStack {
             let bw = (g.size.0 - g.margin[1] - g.margin[3]).max(0.0);
             let bh = (g.size.1 - g.margin[0] - g.margin[2]).max(0.0);
             if let Some(c) = g.canvas {
-                // Канвас кроет border box листа (§painting), но не шире
-                // самого листа: при отрицательных полях жёлтый фон тела
-                // вылезал полосами за правый и нижний край.
+                // The canvas covers the border box of the sheet (§painting), but no
+                // more than the sheet: with negative margins the yellow background
+                // of the body stuck out in stripes past its right and bottom edges.
                 let (cx, cy) = (bx.max(sx), by.max(sy));
                 let cw = ((bx + bw).min(sx + g.size.0) - cx).max(0.0);
                 let ch = ((by + bh).min(sy + g.size.1) - cy).max(0.0);
@@ -81,9 +82,9 @@ impl PageStack {
                     window.paint_quad(gpui::fill(rect(r.0, r.1, r.2, r.3), c));
                 }
             }
-            // Контур — снаружи рамки со сдвигом, в слое рамок (под
-            // содержимым): `page-box-010` — поле 50, контур 10 со сдвигом
-            // 40 ложится вплотную к краю листа, как рамка эталона.
+            // The outline lies outside the border at its offset, in the layer of the
+            // borders (under the content): `page-box-010`, margin 50 and outline 10
+            // at an offset of 40, ends at the edge of the sheet as the reference does.
             let (ow, off, oc) = g.outline;
             if ow > 0.0 {
                 let (ox, oy) = (bx - off - ow, by - off - ow);

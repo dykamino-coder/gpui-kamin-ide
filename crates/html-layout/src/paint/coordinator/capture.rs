@@ -119,7 +119,7 @@ impl LineCapture {
         self.jobs.borrow().len()
     }
 
-    /// Задание строк блока нарисовано выводом `range` и отложило `nested`.
+    /// The job of the block's lines was painted by the draw `range` and deferred `nested`.
     fn painted(&self, range: RetainedPaint, nested: Option<&Rc<LineCapture>>) {
         self.pending.set(self.pending.get().saturating_sub(1));
         if !range.replayable() {

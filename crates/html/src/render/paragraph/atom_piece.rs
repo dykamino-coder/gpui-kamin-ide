@@ -115,17 +115,14 @@ fn atom_piece_in(
     {
         return static_overlay(e, inherited, opts, rot_block);
     }
-    // Не контр-поворачивать физические четвёрки краёв (`margin`/`padding`/
-    // `border-width` и четвёрки цвета, стиля, видимости) у КАЖДОГО куска
-    // повёрнутого абзаца, хотя поворот уносит их с собой, а стороны письмом
-    // не переставляются (§3.2): `grid-self-baseline-*` держит отсутствие
-    // физической высоты повёрнутого блока, а `wm-propagation-body-049`
-    // ломается. Вернуть можно только вместе с высотой повёрнутого блока
-    // по содержимому (верное направление — по часовой: верх←право,
-    // право←низ, низ←лево, лево←верх).
-    // Стоячая коробка в повёрнутом абзаце: `inline-block` с явным
-    // ГОРИЗОНТАЛЬНЫМ письмом контр-поворачивается — его содержимое
-    // обязано стоять прямо (эмуляция tcy в эталонах compression-*).
+    // Do not turn the physical edge quads (`margin`, `padding`, `border-*`) of
+    // EVERY piece of a turned paragraph back, though the turn takes them along
+    // and writing does not swap sides (§3.2): `grid-self-baseline-*` relies on
+    // a turned block having no physical height, and `wm-propagation-body-049`
+    // breaks. It needs the height of a turned block by its content first.
+    // A box upright in a turned paragraph: an `inline-block` with an explicit
+    // HORIZONTAL writing mode is turned back, its content must stand straight
+    // (the tcy emulation of the compression-* references).
     if inherited.turned_line()
         && e.style.used().reset_box_layout.display == Some(Display::InlineBlock)
         && e.style.cascaded().vertical_decl() == Some(false)
@@ -160,12 +157,10 @@ fn atom_piece_in(
     if let Some(piece) = combined_text::piece(e, inherited, opts) {
         return Some(piece);
     }
-    // Остановленная анимация атома — запечённым кадром, как у блока в
-    // `animated()`, но ВМЕСТЕ с `rotate`/`scale`/`transform`: матрицу
-    // атома строит `transformed()` ниже от `e.style`. В `animated()` атомы
-    // не заходят вовсе, и кадр `individual-transform-combine` (шесть
-    // `inline-block` под `animation-delay: -500000s`) не доходил ни до
-    // сдвига, ни до матрицы (css-transforms-1 §transformable-element).
+    // A stopped animation of an atom is a baked frame, as that of a block in
+    // `animated()`, but WITH `rotate`/`scale`/`transform`: `transformed()`
+    // below builds the matrix of the atom from `e.style`
+    // (css-transforms-1 §transformable-element; `individual-transform-combine`).
     let frozen_atom;
     let e = match bake_frozen(e, true, vcx) {
         Some(b) => {
@@ -182,11 +177,9 @@ fn atom_piece_in(
         }
         None => e,
     };
-    // Боковые поля атома с собственным прижимом несёт ОБЁРТКА: внутри
-    // неё они сдвигают коробку, но в продвижение строки не входят —
-    // следующий кусок наезжал на предыдущий ровно на его поле
-    // (эталоны `fixed-table-layout-021..023`: `img{vertical-align:top}`
-    // плюс `margin-left`).
+    // The WRAPPER carries the side margins of an atom with its own alignment:
+    // inside it they shift the box but do not advance the line (the references
+    // of `fixed-table-layout-021..023`: `img{vertical-align:top}` with a margin).
     let wrapped = matches!(
         e.style.own_vertical_align(),
         Some(crate::style::computed::Align::Start)

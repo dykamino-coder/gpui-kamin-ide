@@ -1,5 +1,6 @@
-//! Предикаты позиционирования для сборки дерева: остаётся ли дальше по разметке позиционированный
-//! сосед, с которым вынос в слой нарушил бы порядок шага 8 CSS 2.1 §9.9 (`stays_positioned`), задан ли край (`edge_set`) и есть ли своя коробка (`has_own_box`).
+//! Positioning predicates of the tree build: does a positioned sibling that stays in place follow
+//! in the markup, whose step 8 order (CSS 2.1 §9.9) a hoist would break (`stays_positioned`), is an
+//! edge set (`edge_set`), has the element a box of its own (`has_own_box`).
 
 use crate::dom::{Element, Node, PositionedQuery};
 use crate::style::computed::Position;

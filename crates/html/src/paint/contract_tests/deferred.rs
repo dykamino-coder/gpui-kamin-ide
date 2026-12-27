@@ -1,7 +1,8 @@
-//! Краска блока, отложенная за его вывод (`coordinator::capture`): строки
-//! блока и его позиционированные задания уходят в очереди кадра стопки и
-//! снимаются записью блока, а отложенное самими строками — записью строк; всё
-//! иное, ушедшее за вывод, делает запись неполной.
+//! The paint of a block deferred past its draw (`coordinator::capture`): the
+//! lines of the block and its positioned jobs go to the queues of the stack's
+//! frame and are captured by the record of the block, what the lines defer
+//! themselves by the record of the lines; anything else that left the draw
+//! makes the record incomplete.
 
 use super::{Events, collect, draw, probe};
 use crate::hooks::{IntoHooked, Wrap};

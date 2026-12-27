@@ -11,12 +11,12 @@ use gpui::AnyElement;
 use std::rc::Rc;
 
 impl FlowCx {
-    /// Повтор ребёнка `e` на экране, если его запись подходит (`replay`).
-    /// Блок, отказанный проверкой заместителей этого кадра, собирается: его
-    /// запись повтора не подошла бы на том же новом месте. Повторная сборка
-    /// кадра (`FlowReuse::again`) не повторяет: она в том же проходе дерева
-    /// раскладки, где первая уже заняла поддеревья записей, а занятые узлы
-    /// поддерево не отдаёт (`Window::request_retained_layout`). A block
+    /// The replay of the child `e` on the screen when its record fits (`replay`).
+    /// A block refused by this frame's check of stand-ins is built: its record
+    /// would not fit at the same new place again. A second build of the frame
+    /// (`FlowReuse::again`) does not replay: it runs in the same pass of the layout
+    /// tree, where the first took the subtrees of the records already, and taken
+    /// nodes give no subtree (`Window::request_retained_layout`). A block
     /// with a stack level of its own is replayed in the wrapper of that level
     /// at its place in this tree (`held`): the level comes from its style and
     /// its parent's, which the record compares.

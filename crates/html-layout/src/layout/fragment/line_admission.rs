@@ -73,7 +73,7 @@ impl Lines {
         Some(Held { piece, slice })
     }
 
-    /// Продлить маску сегмента среза до самого среза.
+    /// Extend the mask of a cut's segment up to the cut itself.
     fn extend(&self, slice: PaintSegmentSlice) {
         let delta = slice.placement.destination - slice.placement.source;
         let placed = Bounds::new(slice.source_clip.origin + delta, slice.source_clip.size);
@@ -132,7 +132,7 @@ pub(crate) fn paint<R>(
     })
 }
 
-/// `paint` в срезах `slices`; срезы чужой записи (либо `None`) оставляют её на месте.
+/// `paint` in the cuts `slices`; the cuts of another record (or `None`) leave it in place.
 pub(crate) fn within<R>(
     window: &mut Window,
     slices: Option<Rc<[PaintSegmentSlice]>>,

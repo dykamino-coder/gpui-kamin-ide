@@ -1,7 +1,7 @@
-//! Контексты наложения и порядок покраски (CSS 2 Приложение E): какие стили образуют контекст,
-//! вложен ли ребёнок в некорневой контекст, действует ли `z-index` на коробку (CSS 2.1 §9.9.1,
-//! элементы flex/grid по css-flexbox-1 §5.4) и какие коробки служат содержащим блоком для
-//! `fixed`. Все уровни красит очередь контекста (`paint_last`).
+//! Stacking contexts and paint order (CSS 2 Appendix E): which styles form a context, is a
+//! child nested in a context below the root, does `z-index` apply to a box (CSS 2.1 §9.9.1,
+//! flex and grid items by css-flexbox-1 §5.4), and which boxes are the containing block of
+//! `fixed`. The queue of the context paints every level (`paint_last`).
 use crate::dom::Node;
 use crate::style::computed::Computed;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
