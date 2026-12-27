@@ -69,7 +69,7 @@ export function submitCoordinatedText(
   prepare?: PrepareSubmission,
   guard?: () => boolean,
   submitKey?: string,
-  shown?: Pick<InputSubmission, 'whenShown' | 'notShown'>,
+  shown?: Pick<InputSubmission, 'whenShown' | 'notShown' | 'filled'>,
 ): void {
   submitWithdrawableText(session, { text, written, prepare, guard, submitKey, ...shown })
 }

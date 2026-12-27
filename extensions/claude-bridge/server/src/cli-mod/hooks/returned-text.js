@@ -21,14 +21,14 @@ const KEPT = 32
  * in the composer. `shown`: how it stood there; `taken`: how the CLI took it, which its turn repeats. `joined`: the turn it was sent into; `again`: that
  * turn was stopped, and the CLI submits the prompt anew. `over`: the turn it was queued behind
  * ended, so it starts next or was read in that turn. `twin`: the person sent the same words. `stop`: drops it while its hooks run.
- * @typedef {{text: string, submission?: string, phase: 'hooks' | 'queued' | 'turn' | 'refused' | 'stopped', shown?: string, taken?: string, turnId?: string, joined?: string, again?: boolean, over?: boolean, twin?: boolean, until?: number, awaited?: number, stop?: () => void}} Delivered */
+ * @typedef {{text: string, exact?: string, submission?: string, phase: 'hooks' | 'queued' | 'turn' | 'refused' | 'stopped', shown?: string, taken?: string, turnId?: string, joined?: string, again?: boolean, over?: boolean, twin?: boolean, until?: number, awaited?: number, stop?: () => void}} Delivered */
 /** `armed`: the text the server types into the composer next, until the CLI takes it from there; `shown`:
  * how it stands there, `gone`: when the CLI said that it cleared the composer, as Enter does. `last`: the greatest number the CLI gave a paste;
  * `expecting`: a turn was stopped a moment ago, and what it gives back comes now or never.
  * `taken`: how long another one waits for that; `stopping`: told whether it was dropped, once the CLI
  * takes it. `places`: Bridge's texts to take out of the composer, which held `box` then; `back`:
  * submissions whose text came back unread; `stood`: one whose text now stands in the composer; `others`: prompts of the person on their way; `noted`: typed texts with a note, and how they stood there.
- * @typedef {{armed?: {text: string, submission?: string, shown?: string, gone?: number}, last: number, expecting: boolean, taken?: number, stopping?: (dropped: boolean) => void, back: string[], stood?: string, places: import('./composer.js').Place[], box: string, others: string[], noted: {text: string, shown: string}[], now: number, delivered: Delivered[]}} Returned */
+ * @typedef {{armed?: {text: string, exact?: string, filled?: string, submission?: string, shown?: string, gone?: number}, last: number, expecting: boolean, taken?: number, stopping?: (dropped: boolean) => void, back: string[], stood?: string, places: import('./composer.js').Place[], box: string, others: string[], noted: {text: string, shown: string}[], now: number, delivered: Delivered[]}} Returned */
 
 /** @returns {Returned} */
 export function createReturned() {
@@ -47,10 +47,10 @@ export function createReturned() {
 }
 
 /** The composer is free and the server types `text` next: nothing is expected back into it now.
- * @param {Returned} returned @param {{text?: string, submissionId?: string}} command */
-export function armed(returned, { text, submissionId }) {
+ * @param {Returned} returned @param {{text?: string, exact?: string, submissionId?: string}} command */
+export function armed(returned, { text, exact, submissionId }) {
   leftComposer(returned)
-  returned.armed = text === undefined ? undefined : { text, submission: submissionId }
+  returned.armed = text === undefined ? undefined : { text, exact, submission: submissionId }
   returned.taken = undefined
   for (const item of returned.delivered) if (item.until !== undefined) item.until = item.awaited = 0
 }
@@ -119,7 +119,11 @@ export function noteDelivered(returned, text, submission) {
  * @param {Returned} returned @param {{text: string, turnId?: string | null, origin?: {kind?: string}}} prompt */
 export function deliveredPrompt(returned, { text, turnId, origin }) {
   const typed = origin?.kind === 'composer'
-  let item = typed ? returned.delivered.find((sent) => sent.again && sent.taken === text) : undefined
+  let item = typed
+    ? returned.delivered.find(
+        (sent) => sent.again && [sent.taken, sent.shown].some((own) => own?.trim() === text.trim()),
+      )
+    : undefined
   const own = returned.armed
   if (!item && typed && own && sameText(own.text, text, own.shown ?? '')) {
     returned.armed = undefined
@@ -128,8 +132,9 @@ export function deliveredPrompt(returned, { text, turnId, origin }) {
       ({ phase, again, awaited }) => phase !== 'hooks' || again || awaited === undefined,
     )
     item = noteDelivered(returned, own.text, own.submission)
-    item.shown = own.shown ?? text
-    item.taken = text
+    item.shown = own.filled ?? own.shown ?? text
+    item.exact = own.exact
+    item.taken = own.exact ?? text
   }
   if (!item) {
     // The CLI has just cleared the composer that held ours: it may be ours in a form unknown here.

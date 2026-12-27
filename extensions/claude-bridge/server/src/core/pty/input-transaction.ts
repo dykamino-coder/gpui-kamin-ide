@@ -30,8 +30,10 @@ export interface InputSubmission {
   prepare?: PrepareSubmission
   /** The CLI has not shown the pasted text for a while; the wait goes on. */
   unseen?: () => void
-  /** Tells when the CLI's composer holds the text. Without it the terminal's output is all there is. */
+  /** Tells when the CLI's composer holds the text. Without it the terminal's output is all there is.
+   *  `filled`: it also puts the text there, into a composer it found empty. */
   whenShown?: WhenShown
+  filled?: boolean
   /** It did not in time: the text is given up. */
   notShown?: () => void
   /** A driver's native immediate-submit key; normal messages use Enter. */
@@ -117,9 +119,9 @@ export class InputTransaction implements SessionInputContext {
 
   start(): void {
     if (!this.allowed()) return this.finish(false)
-    // Admission covers all three writes: Ctrl+U itself can redraw an incomplete
-    // composer, which must not revoke it.
+    // Admission covers all three writes: Ctrl+U itself can redraw it, which must not revoke it.
     this.ownsComposer = true
+    if (this.submission.filled) return this.paste()
     if (!this.write('\x15')) return this.finish(false)
     this.timer = setTimeout(() => this.whenAllowed(() => this.emptied(Date.now() + INPUT_HARD_MAX_MS)), INPUT_SETTLE_MS)
   }
@@ -170,19 +172,18 @@ export class InputTransaction implements SessionInputContext {
 
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
-    const { whenShown, notShown, unseen } = this.submission
-    const pasted = (shown: boolean) => this.pasted(shown)
+    const { whenShown, notShown, unseen, filled } = this.submission
     try {
       this.cancelPaste = whenShown
-        ? waitUntilShown(whenShown, pasted, notShown)
-        : waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, pasted, unseen)
+        ? waitUntilShown(whenShown, this.pasted, notShown)
+        : waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, this.pasted, unseen)
     } catch {
       return this.finish(false)
     }
-    if (!this.write(`\x1b[200~${body}\x1b[201~`)) this.finish(false)
+    if (!filled && !this.write(`\x1b[200~${body}\x1b[201~`)) this.finish(false)
   }
 
-  private pasted(shown: boolean): void {
+  private readonly pasted = (shown: boolean): void => {
     if (this.over || this.entered) return
     if (!shown) return this.finish(false)
     this.stopWaiting()

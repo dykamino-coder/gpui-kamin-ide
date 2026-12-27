@@ -99,7 +99,7 @@ async function fixture(sessionId = 'recovery', busy = true) {
   const hooks = new Map<string, (...args: any[]) => any>()
   register((event: string, hook: (...args: any[]) => any) => hooks.set(event, hook))
   let tick: () => Promise<void> = async () => {}
-  let loss: 'request' | 'response' | undefined
+  let loss: { where: 'request' | 'response'; acks?: boolean } | undefined
   const steered: string[] = []
   const engine = {
     prompt: {
@@ -121,8 +121,9 @@ async function fixture(sessionId = 'recovery', busy = true) {
     },
     http: {
       fetch: async (url: string, options: { body: string }) => {
-        const lose = loss
-        loss = undefined
+        const now = loss && (!loss.acks || JSON.parse(options.body).acks.length > 0)
+        const lose = now ? loss!.where : undefined
+        if (now) loss = undefined
         if (lose === 'request') throw new Error('lost request')
         const answer = poll({ ...JSON.parse(options.body), instance: 'cli' }, new URL(url).pathname)
         reported = answer
@@ -142,8 +143,9 @@ async function fixture(sessionId = 'recovery', busy = true) {
     frames,
     session,
     tick: () => tick(),
-    lose: (where: typeof loss) => {
-      loss = where
+    /** One exchange fails: the next, or with `acks` the one that answers a command. */
+    lose: (where: 'request' | 'response', acks = false) => {
+      loss = { where, acks }
     },
     finish: async () => {
       vi.advanceTimersByTime(50)
@@ -166,7 +168,9 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     f.transport.onUncertain = uncertain
     f.transport.submit('history @file\ncontinue', vi.fn(), 'first', vi.fn(), vi.fn(), 'continue')
     const { commands } = await f.poll({ turnId: null })
-    expect(commands).toEqual([{ id: 1, kind: 'submit', text: 'history @file\ncontinue', submissionId: 'first' }])
+    expect(commands).toEqual([
+      { id: 1, kind: 'arm', text: 'history @file\ncontinue', exact: 'history @file\ncontinue', submissionId: 'first' },
+    ])
     await f.poll({ turnId: null, acks: [{ id: 1, rejected: true }] })
     expect(uncertain).toHaveBeenCalledExactlyOnceWith('first', true)
     expect(send).not.toHaveBeenCalled()
@@ -258,6 +262,7 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
       outbox.remember(id!, text!)
       old.queue.submit(id!, text!)
     }
+    old.lose('request', true)
     await old.tick() // CLI claimed the arm; its acknowledgement has not arrived.
     old.frames.forEach((frame) => outbox.receive(frame))
     const safe = old.queue.handoff()
@@ -319,13 +324,12 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     async (where) => {
       const f = await fixture()
       f.queue.submit('message', 'once')
-      if (where === 'arm-response') f.lose('response')
-      await f.tick()
       if (where === 'arm-response') {
+        f.lose('response')
+        await f.tick()
         expect(f.writes).toEqual([])
-        await f.tick() // The server retries the lost arm with its original identity.
-      } else f.lose(where === 'ack-request' ? 'request' : 'response')
-      await f.tick()
+      } else f.lose(where === 'ack-request' ? 'request' : 'response', true)
+      await f.tick() // The server retries a lost arm with its original identity.
       if (where !== 'ack-response') expect(f.writes).toEqual(where === 'ack-request' ? [] : ['\x15'])
       f.queue.action('message', 'push')
       f.frames.length = 0
@@ -363,8 +367,7 @@ describe('Send now by default through the real mod transport', () => {
       const f = await fixture()
       f.queue.submit('message', 'once')
       expect(f.frames.filter((r) => r.id === 'message').at(-1)).toMatchObject({ state: 'sending', cutIn: true })
-      await f.tick()
-      f.lose(where === 'ack-request' ? 'request' : 'response')
+      f.lose(where === 'ack-request' ? 'request' : 'response', true)
       await f.tick()
       const reconnected: any[] = []
       f.session.ws = {
@@ -377,7 +380,7 @@ describe('Send now by default through the real mod transport', () => {
       await f.tick() // Restored acknowledgements must not deliver twice.
       f.queue.submit('message', 'once') // The page resends it after the reconnect.
       expect(f.queue.action('message', 'push')).toMatch(/already on its way/)
-      for (let i = 0; i < 4; i++) await f.tick()
+      for (let i = 0; i < 3; i++) await f.tick()
       vi.advanceTimersByTime(1000)
       expect(f.steered).toEqual(['once'])
       expect(f.writes).toEqual([])
