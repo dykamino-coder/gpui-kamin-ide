@@ -179,3 +179,6 @@ mod batches;
 
 #[path = "editor_recovery_tests.rs"]
 mod recovery;
+
+#[path = "editor_move_tests.rs"]
+mod moved;

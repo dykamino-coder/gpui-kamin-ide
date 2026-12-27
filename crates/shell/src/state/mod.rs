@@ -39,6 +39,7 @@ pub mod contributed;
 pub mod contributed_webview;
 mod editor_consent;
 mod editor_journal;
+mod editor_move;
 mod editor_owners;
 mod editor_transition;
 pub mod events;

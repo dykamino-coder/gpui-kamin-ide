@@ -178,6 +178,7 @@ impl RootView {
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
                 });
             }
+            ShellEvent::Ed(EdEvent::PathMoved(from, to)) => self.relink_editors(&from, &to, cx),
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
                 let clean = self.ed.editor_tabs.iter().filter(|tab| !tab.dirty);
                 queue_file_reloads(

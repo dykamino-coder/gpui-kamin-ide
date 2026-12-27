@@ -30,6 +30,12 @@ impl RootView {
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
                     Ok(dst) => {
+                        if is_cut {
+                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
+                                src.clone(),
+                                dst.display().to_string(),
+                            )));
+                        }
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
                             crate::host_link::FsUndo::Paste {
                                 dst: dst.display().to_string(),

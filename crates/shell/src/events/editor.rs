@@ -50,6 +50,8 @@ pub enum EdEvent {
     TogglePinEditorTab(usize),
     /// Изменившиеся на диске пути (watcher) — reload чистых открытых табов.
     FilesChanged(Vec<String>),
+    /// A completed move, including the reverse move performed by undo.
+    PathMoved(String, String),
     /// «Open In ▸» в файл-меню: развернуть/свернуть подпункты.
     /// Открыть терминал-тул с cwd = каталог узла дерева.
     OpenInTerminal(String),

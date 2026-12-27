@@ -1,10 +1,9 @@
 //! Route each shell event to a single domain handler.
 use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
 use crate::{host_link::ShellEvent, root::RootView};
-use gpui::Context;
 
 impl RootView {
-    pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
+    pub fn apply(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) -> bool {
         let needs_frame = self.needs_event_frame(&event);
         match &event {
             #[cfg(debug_assertions)]
@@ -83,6 +82,7 @@ impl RootView {
                 self.apply_tree_interaction(event)
             }
             ShellEvent::Ed(EdEvent::FsDelete { .. })
+            | ShellEvent::Ed(EdEvent::PathMoved { .. })
             | ShellEvent::Ed(EdEvent::FilesChanged { .. }) => self.apply_editor(event, cx),
             ShellEvent::ToggleFindInFiles
             | ShellEvent::CloseFindInFiles

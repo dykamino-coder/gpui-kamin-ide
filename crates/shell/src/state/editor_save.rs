@@ -1,6 +1,6 @@
 //! Сохранение файла редактора и персист открытых файлов.
 
-use crate::events::TreeEvent;
+use crate::events::{EdEvent, TreeEvent};
 use crate::file_names::basename_of;
 use crate::host_link::ShellEvent;
 use crate::state::fs_ops::{rename_new, restore_from_trash};
@@ -111,20 +111,25 @@ impl RootView {
         };
         let tx = self.tx.clone();
         std::thread::spawn(move || {
+            let reverse = |from: String, to: String, label: &str| {
+                rename_new(from.as_ref(), to.as_ref())
+                    .map(|_| {
+                        let message = format!("{label} {}", basename_of(&to));
+                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(from, to)));
+                        message
+                    })
+                    .map_err(|e| e.to_string())
+            };
             let res: Result<String, String> = match op {
                 FsUndo::Create(p) => trash::delete(&p)
                     .map(|_| format!("Removed {}", basename_of(&p)))
                     .map_err(|e| e.to_string()),
-                FsUndo::Rename { from, to } => rename_new(to.as_ref(), from.as_ref())
-                    .map(|_| format!("Renamed back to {}", basename_of(&from)))
-                    .map_err(|e| e.to_string()),
+                FsUndo::Rename { from, to } => reverse(to, from, "Renamed back to"),
                 FsUndo::Delete(p) => {
                     restore_from_trash(&p).map(|_| format!("Restored {}", basename_of(&p)))
                 }
                 FsUndo::Paste { dst, cut_src } => match cut_src {
-                    Some(src) => rename_new(dst.as_ref(), src.as_ref())
-                        .map(|_| format!("Moved back {}", basename_of(&src)))
-                        .map_err(|e| e.to_string()),
+                    Some(src) => reverse(dst, src, "Moved back"),
                     None => trash::delete(&dst)
                         .map(|_| format!("Removed {}", basename_of(&dst)))
                         .map_err(|e| e.to_string()),
