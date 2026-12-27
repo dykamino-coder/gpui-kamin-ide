@@ -139,7 +139,7 @@ export class SubmissionLedger {
       this.attempts.delete(id)
       this.pending.delete(id)
       this.confirmed.delete(id)
-        this.emit({
+      this.emit({
         ...item,
         state: 'cancelled',
         retryable: false,

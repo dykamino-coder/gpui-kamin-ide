@@ -72,6 +72,8 @@ export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVe
 }
 
 export interface SubmissionClientState {
+  /** A different sender can write an identical prompt to this transcript. */
+  requireSubmissionId?: boolean
   engine?: string
   kept?: KeptMessage | null
   fallbackQueue?:

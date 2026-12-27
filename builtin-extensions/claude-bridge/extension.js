@@ -3135,7 +3135,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   const textLengths = new Set([...rows2.keys()].map((text8) => text8.length));
   const identities = /* @__PURE__ */ new Map();
   for (const { item: item2 } of pending6) identities.set(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`, []);
-  const textFallback = items2.some((item2) => !item2.uuid);
+  const textFallback = items2.some((item2) => !item2.uuid && !item2.requireSubmissionId);
   const seen = /* @__PURE__ */ new Set();
   for (const [position3, entry] of entries3.entries()) {
     const identity2 = queueRowIdentity(entry);
@@ -3201,6 +3201,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   }
   for (const { item: item2, text: text8, command } of pending6) {
     let match = directMatches.get(item2);
+    if (!match && item2.requireSubmissionId) continue;
     if (!match && !item2.uuid) match = firstEligible(rows2.get(text8), cursor, item2, used);
     if (!match && !item2.uuid && command !== void 0) {
       const echo = firstEligible(commands8.get(command), cursor, item2, used);
@@ -3230,6 +3231,7 @@ var init_submission_match = __esm({
 
 // ../packages/submission-contract/submission-queue.ts
 function retainDeliveryProgress(previous, receipt) {
+  if (previous?.requireSubmissionId) receipt.requireSubmissionId = true;
   if (previous?.committed) receipt.committed = true;
   receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
 }
@@ -3283,6 +3285,7 @@ function matchReceiptsToTranscript(receipts, entries3, consumed, owner2) {
         engine: receipt.engine,
         content: receipt.text,
         enqueuedAt: 0,
+        ...receipt.requireSubmissionId ? { requireSubmissionId: true } : {},
         afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
         ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
       });
