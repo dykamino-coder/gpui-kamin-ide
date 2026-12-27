@@ -128,6 +128,9 @@ it('takes back a transcript copied before the engine reported the clear', () => 
   const chat = sharedChat()
   const { session } = open(chat)
   const next = randomUUID()
+  // The listing breaks equal mtimes by filename. A random UUID cannot order these writes.
+  const earlier = new Date(Date.now() - 1_000)
+  fs.utimesSync(chat.file, earlier, earlier)
   fs.writeFileSync(transcriptPathOf(chat.settingsDir, next), cleared())
   session.segmentPump!.flush()
   expect(activeSegment(loadManifest(chat.ref.dir)!).nativeId).toBe(next)
