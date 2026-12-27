@@ -13,6 +13,11 @@ const receiptName = (uuid: string) => `row-${digest(uuid)}.json`
 export type Uploads = NavigationDraft['attachments']
 export const isPromptImage = (a: Uploads[number]) => a.ext !== '/' && /\.(png|jpe?g|gif|webp)$/i.test(a.path)
 
+/** A previously read image belongs only to this exact submission. */
+export function uploadFile(engine: string, owner: string, id: string, file: string) {
+  return path.join(directory(engine + '\0' + owner), 'image-' + digest(JSON.stringify([id, file])) + '.json')
+}
+
 export function rememberAttachments(engine: string, nativeId: string, uuid: string, uploads: Uploads): void {
   if (!uuid || !uploads.length) return
   const file = path.join(directory(`${engine}\0${nativeId}`), receiptName(uuid))

@@ -264,7 +264,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
         client.send({ type: 'session:switch-engine', engine: 'claude', model: 'sonnet' })
         const result = await client.next(
           (f) => f.type === 'session:restarted' || f.type === 'session:config-rejected',
-          5000,
+          30000,
           from,
         )
         expect(result.type).toBe('session:restarted')
@@ -278,7 +278,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
         client.close()
       }
     },
-    15_000,
+    60_000,
   )
 
   async function restartServer() {

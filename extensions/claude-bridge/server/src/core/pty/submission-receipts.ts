@@ -5,6 +5,7 @@ import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
 import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
+import { LEGACY_AGENT_ENGINE } from '../engine/engines'
 import { rememberAttachments } from '../conversation/submission-attachments'
 import { inputBudget, releasesInput } from './session-input-budget'
 import { publishSessionTitle } from './session-title-publication'
@@ -83,7 +84,7 @@ function rememberSubmissionAttachments(session: PtySession, entry: Entry): void 
   const { original, receipt } = entry
   if (!nativeId || !original?.attachments.length || entry.manifestSaved) return
   if (receipt?.state !== 'read' || receipt.rejected || !receipt.uuid) return
-  rememberAttachments(session.engine ?? 'claude', nativeId, receipt.uuid, original.attachments)
+  rememberAttachments(session.engine ?? LEGACY_AGENT_ENGINE, nativeId, receipt.uuid, original.attachments)
   entry.manifestSaved = true
 }
 

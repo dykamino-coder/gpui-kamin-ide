@@ -4,29 +4,18 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { mediaPage, saveMedia } from './media-sidecar'
+import { cachedMedia, mediaPage, saveMedia } from './media-sidecar'
 import { fileURLToPath } from 'node:url'
 import { READ_MEDIA, READ_MEDIA_BYTES, rangeError } from '@kamin/bridge-contracts/file-tool-contract'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { ContinuationContext } from './continuation'
 import type { LogItem } from './log-read'
 import { remoteMedia } from './remote-media'
-import { uploadBlocks } from './upload-blocks'
-import { attachmentLookup, isPromptImage, type Uploads } from './submission-attachments'
+import { LEGACY_AGENT_ENGINE } from '../engine/engines'
+import { containsMedia, uploadBlocks } from './upload-blocks'
+import { uploadFile, attachmentLookup, isPromptImage, type Uploads } from './submission-attachments'
 
 export const MEDIA_URI = 'bridge-media://'
-
-function containsMedia(content: string | ContentBlock[]): boolean {
-  return (
-    Array.isArray(content) &&
-    content.some(
-      (block) =>
-        block.type === 'image' ||
-        block.type === 'attachment' ||
-        (block.type === 'tool_result' && containsMedia(block.content)),
-    )
-  )
-}
 
 export type AttachmentData = { type: 'base64'; media_type: string; data: string }
 /** Workspace files need the workspace's reader, not the journal host's fs. */
@@ -117,17 +106,20 @@ export async function nativeMedia(
 ): Promise<LogItem[]> {
   const dir = conversationDir ?? (log ? path.dirname(log) : undefined)
   const saved = new Set<string>()
-  const data = async (block: Extract<ContentBlock, { type: 'image' | 'attachment' }>, workspace: boolean) => {
+  const data = async (
+    block: Extract<ContentBlock, { type: 'image' | 'attachment' }>,
+    workspace: boolean,
+    cacheFor?: (path: string) => string,
+  ) => {
     const url = block.source.type === 'url' && !/^data:/i.test(block.source.url) ? block.source.url : undefined
     const cache =
-      url && dir ? path.join(dir, 'media', `path-${createHash('sha256').update(url).digest('hex')}.json`) : undefined
-    if (cache) {
-      try {
-        return JSON.parse(await fs.promises.readFile(cache, 'utf8')) as AttachmentData
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      }
-    }
+      workspace && url && cacheFor
+        ? cacheFor(url)
+        : url && dir
+          ? path.join(dir, 'media', `path-${createHash('sha256').update(url).digest('hex')}.json`)
+          : undefined
+    const stored = cache && (await cachedMedia(cache))
+    if (stored) return stored
     const source =
       workspace && url && readAttachment
         ? await readAttachment(url).then((value) => fromBase64(value.data, value.media_type))
@@ -135,7 +127,11 @@ export async function nativeMedia(
     if (cache) await saveMedia(cache, source)
     return source
   }
-  const blocks = async (content: string | ContentBlock[], uploads: Uploads): Promise<string | ContentBlock[]> => {
+  const blocks = async (
+    content: string | ContentBlock[],
+    uploads: Uploads,
+    cacheFor?: (path: string) => string,
+  ): Promise<string | ContentBlock[]> => {
     const originals = new Set<string>()
     if (uploads.length && Array.isArray(content))
       for (const block of content) {
@@ -155,6 +151,7 @@ export async function nativeMedia(
           const source = await data(
             block,
             uploads.some((a) => a.path === url && isPromptImage(a)),
+            cacheFor,
           )
           // Available pixels belong in the target's native history. Its own
           // context management decides how to fit them alongside earlier text.
@@ -200,18 +197,24 @@ export async function nativeMedia(
       result.push(item)
       continue
     }
-    const uploads =
-      item.uploads && [entry.sessionId, conversationId].includes(item.uploads.owner)
-        ? item.uploads.attachments
-        : entry.type === 'user' && entry.uuid
-          ? submittedAttachments(entry.engine ?? 'claude', entry.sessionId ?? '', entry.uuid, conversationId)
-          : []
+    const manifest =
+      item.uploads && [entry.sessionId, conversationId].includes(item.uploads.owner) ? item.uploads : undefined
+    const engine = entry.engine ?? LEGACY_AGENT_ENGINE
+    const uploads = manifest
+      ? manifest.attachments
+      : entry.type === 'user' && entry.uuid
+        ? submittedAttachments(engine, entry.sessionId ?? '', entry.uuid, conversationId)
+        : []
     // The journal is immutable. Only rebuild messages whose media needs conversion.
     if (!uploads.length && !containsMedia(content)) {
       result.push(item)
       continue
     }
-    const resolved = await blocks(content, uploads)
+    const resolved = await blocks(
+      content,
+      uploads,
+      manifest ? (file) => uploadFile(engine, manifest.owner, manifest.id, file) : undefined,
+    )
     result.push({ ...item, entry: { ...entry, message: { ...entry.message!, content: resolved } } })
   }
   return result

@@ -2,7 +2,6 @@ import 'reflect-metadata'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { nativeMedia } from './media'
 import { rememberAttachments } from './submission-attachments'
@@ -20,8 +19,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
-const engines = ['claude', 'codex', 'antigravity'] as const
-const item = (engine: (typeof engines)[number], blocks: ContentBlock[]): LogItem => ({
+const item = (engine: 'codex', blocks: ContentBlock[]): LogItem => ({
   offset: 0,
   end: 100,
   entry: { type: 'user', uuid: 'media', engine, sessionId: 'native', message: { role: 'user', content: blocks } },
@@ -36,7 +34,7 @@ it('checks absent upload directories once per owner and notices a later upload o
   entries.forEach(({ entry }, i) => {
     entry.uuid = 'row-' + i
   })
-  const readAttachment = vi.fn(async (_file: string) => ({
+  const readAttachment = vi.fn(async () => ({
     type: 'base64' as const,
     media_type: 'image/png',
     data: 'iVBORw0KGgo=',

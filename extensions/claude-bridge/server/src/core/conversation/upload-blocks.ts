@@ -22,3 +22,15 @@ export function uploadBlocks(content: string | ContentBlock[], uploads: Uploads)
   }
   return expanded
 }
+
+export function containsMedia(content: string | ContentBlock[]): boolean {
+  return (
+    Array.isArray(content) &&
+    content.some(
+      (block) =>
+        block.type === 'image' ||
+        block.type === 'attachment' ||
+        (block.type === 'tool_result' && containsMedia(block.content)),
+    )
+  )
+}
