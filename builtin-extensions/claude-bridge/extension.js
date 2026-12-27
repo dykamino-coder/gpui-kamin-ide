@@ -56404,6 +56404,10 @@ var TabElicitations = class {
       this.late(requestId, action, content);
       return "answered";
     }
+    if (question.toolName === PLAN_TOOL && action === "accept") {
+      const previous = this.port.plans?.previousPermission?.();
+      if (previous) content = { ...content, workspacePermission: previous };
+    }
     this.answers.set(requestId, { frame: { type: "elicitation:response", requestId, action, ...content ? { content } : {} }, sent: false });
     this.deliver(requestId);
     return "answered";
@@ -60210,7 +60214,7 @@ function noteClaudePermissions(permissions, value2, id) {
     }
     if (!value2) permissions.appliedPermissionChoice = void 0;
     permissions.settlePendingWorkspace();
-    if (!value2?.reason) permissions.applyPermissionChoice();
+    if (value2 && !value2.reason) permissions.applyPermissionChoice();
   }
 }
 function followEngine(permissions, selected, gateway) {
@@ -60229,6 +60233,7 @@ function noteCollaboration(permissions, value2) {
     permissions.settlePendingWorkspace();
     if (value2?.selected === "plan" && previous !== "plan") permissions.enterPlanMode();
     else if (previous === "plan" && value2?.selected === "default") permissions.finishPlanMode(true);
+    else if (!previous && value2?.selected === "default") permissions.applyPermissionChoice();
   }
 }
 
@@ -60370,8 +60375,21 @@ var TabPermissions = class {
     else this.setPermissionMode("readOnly");
   }
   applyPermissionChoice() {
-    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== "session") return;
+    if (!this.host.authenticated()) return;
     const sessionId = this.host.port.sessionId();
+    if (this.host.engineModes() === "collaboration") {
+      const state = this.codexCollaboration;
+      if (!state || !sessionId) return;
+      const policy = this.permissionChoice?.engine ?? this.permissionMode;
+      const target = policy === "readOnly" ? "plan" : "default";
+      const key3 = JSON.stringify([this.host.port.engine(), sessionId, target]);
+      if (target !== state.selected && this.appliedPermissionChoice !== key3) {
+        this.appliedPermissionChoice = key3;
+        this.changeCodexCollaboration(target, sessionId);
+      }
+      return;
+    }
+    if (!this.permissionChoice?.engine || this.host.engineModes() !== "session") return;
     const mode = this.targetNativeMode();
     const key2 = JSON.stringify([this.host.port.engine(), sessionId, mode]);
     if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
@@ -61479,6 +61497,7 @@ function tabElicitations(tab) {
       }
     },
     plans: {
+      previousPermission: () => tab.permissions.codexCollaboration?.selected === "plan" ? tab.permissions.getPermissionSelection()?.beforePlan?.workspace : void 0,
       conversation: () => tab.identity.conversationId,
       approve: (plan, mode) => {
         const { permissions } = tab;

@@ -8,7 +8,6 @@ const api = vi.hoisted(() => ({
   changeClaudePermissionMode: vi.fn(),
   changePermissionMode: vi.fn(),
   openPermissionConsole: vi.fn(),
-  changeCodexCollaboration: vi.fn(),
 }));
 
 vi.mock("../../hooks/useBridge", () => ({ useBridge: () => api }));
@@ -360,8 +359,8 @@ describe("PermissionsDropdown two-level menu", () => {
     expect(root.querySelector(".perm-menu.visible")).toBeNull();
   });
 
-  it("preserves engine-specific options (Codex task mode, Claude retry/auto, Antigravity gateway, history fallback)", async () => {
-    // Codex task mode inside Console submenu.
+  it("preserves engine-specific options (Plan, Claude retry/auto, Antigravity gateway, history fallback)", async () => {
+    // The Console submenu offers a single Plan choice.
     mount({
       engine: "codex",
       codexCollaboration: {
@@ -376,12 +375,9 @@ describe("PermissionsDropdown two-level menu", () => {
     await act(() =>
       root.querySelector<HTMLElement>('[data-menu-row="console"]')!.click(),
     );
-    await act(() => optionIn("console", "Plan next turn")!.click());
-    expect(api.changeCodexCollaboration).toHaveBeenCalledWith(
-      "tab",
-      "session",
-      "plan",
-    );
+    expect(optionIn("console", "Plan next turn")).toBeUndefined();
+    await act(() => optionIn("console", "Plan")!.click());
+    expect(api.changePermissionMode).toHaveBeenCalledWith("tab", "readOnly", "session");
 
     // Claude refused change retry + Console Auto disabled.
     mount({

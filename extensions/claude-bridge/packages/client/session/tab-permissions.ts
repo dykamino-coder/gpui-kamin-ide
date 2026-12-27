@@ -184,8 +184,23 @@ export class TabPermissions implements StartFields {
   }
 
   applyPermissionChoice(): void {
-    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== 'session') return
+    if (!this.host.authenticated()) return
     const sessionId = this.host.port.sessionId()
+    if (this.host.engineModes() === 'collaboration') {
+      const state = this.codexCollaboration
+      if (!state || !sessionId) return
+      // A saved Console choice may predate the separate engine selector.
+      // A tools-only choice keeps the Console policy it was made under.
+      const policy = this.permissionChoice?.engine ?? this.permissionMode
+      const target = policy === 'readOnly' ? 'plan' : 'default'
+      const key = JSON.stringify([this.host.port.engine(), sessionId, target])
+      if (target !== state.selected && this.appliedPermissionChoice !== key) {
+        this.appliedPermissionChoice = key
+        this.changeCodexCollaboration(target, sessionId)
+      }
+      return
+    }
+    if (!this.permissionChoice?.engine || this.host.engineModes() !== 'session') return
     const mode = this.targetNativeMode()!
     const key = JSON.stringify([this.host.port.engine(), sessionId, mode])
     if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key) return

@@ -177,14 +177,13 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (e.isComposing || e.keyCode === 229) return
-    if (
-      canSteer &&
-      e.altKey &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.shiftKey &&
-      e.key.toLowerCase() === 'm'
-    ) {
+    if (tab && !slashState.visible && e.key === 'Tab' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) bridge.changePermissionMode(tab.id, 'readOnly', tab.sessionId)
+      return
+    }
+    if (canSteer && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'm') {
       e.preventDefault()
       e.stopPropagation()
       if (sendMode === 'send') handleButtonClick(true)

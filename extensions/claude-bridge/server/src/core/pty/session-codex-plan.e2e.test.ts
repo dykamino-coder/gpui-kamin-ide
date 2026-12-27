@@ -109,28 +109,49 @@ describe('codex chat over the Bridge session WebSocket', () => {
     const planCard = (client: Client, from: number) =>
       client.next((f) => f.type === 'elicitation:request' && f.toolName === 'ExitPlanMode', 15_000, from)
 
-    it('shows a proposed plan on the plan card; approving leaves Plan and implements it', async () => {
-      const client = await Client.open(port)
-      await createChat(client, { engine: 'codex' })
-      const from = client.frames.length
-      await say(client, '/plan design PLAN-R1', 'a1')
-      const card = await planCard(client, from)
-      expect(card.message).toContain('1. design PLAN-R1')
-      const mark = client.frames.length
-      client.send({ type: 'elicitation:response', requestId: card.requestId, action: 'accept', content: {} })
-      expect(
-        await client.next(
-          (f) => f.type === 'session:codex-collaboration' && f.codexCollaboration.selected === 'default',
-          10_000,
-          mark,
-        ),
-      ).toBeTruthy()
-      await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Implement the plan.'), 15_000)
-      expect(rpcCalls('turn/start').at(-1)!.collaborationMode).toMatchObject({ mode: 'default' })
-      await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
-      client.send({ type: 'session:end' })
-      client.close()
-    }, 30_000)
+    it.each(['menu', '/plan'])(
+      '%s opens a read-only plan and approval restores the policy for implementation',
+      async (source) => {
+        const client = await Client.open(port)
+        const { sessionId } = await createChat(client, { engine: 'codex', workspacePermission: 'acceptEdits' })
+        const from = client.frames.length
+        if (source === 'menu') {
+          client.send({ type: 'session:workspace-permission', sessionId, mode: 'readOnly' })
+          client.send({ type: 'session:codex-collaboration', sessionId, mode: 'plan' })
+        }
+        await say(client, (source === '/plan' ? '/plan ' : '') + 'design PLAN-R1', 'a1')
+        const card = await planCard(client, from)
+        expect(card.message).toContain('1. design PLAN-R1')
+        expect(rpcCalls('turn/start').at(-1)).toMatchObject({
+          collaborationMode: { mode: 'plan' },
+          sandboxPolicy: { type: 'readOnly' },
+        })
+        const mark = client.frames.length
+        if (source === '/plan') client.send({ type: 'session:workspace-permission', sessionId, mode: 'readOnly' })
+        client.send({
+          type: 'elicitation:response',
+          requestId: card.requestId,
+          action: 'accept',
+          content: { workspacePermission: 'acceptEdits' },
+        })
+        expect(
+          await client.next(
+            (f) => f.type === 'session:codex-collaboration' && f.codexCollaboration.selected === 'default',
+            10_000,
+            mark,
+          ),
+        ).toBeTruthy()
+        await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Implement the plan.'), 15_000)
+        expect(rpcCalls('turn/start').at(-1)).toMatchObject({
+          collaborationMode: { mode: 'default' },
+          sandboxPolicy: { type: 'externalSandbox' },
+        })
+        await client.next((f) => f.type === 'elicitation:resolved' && f.requestId === card.requestId, 10_000, mark)
+        client.send({ type: 'session:end' })
+        client.close()
+      },
+      30_000,
+    )
 
     it('a mode picked while the plan waits approves it; a message sent instead withdraws the card', async () => {
       const client = await Client.open(port)

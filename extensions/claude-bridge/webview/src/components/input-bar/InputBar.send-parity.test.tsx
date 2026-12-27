@@ -3,13 +3,14 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const f = vi.hoisted(() => ({ sent: vi.fn(), stop: vi.fn() }))
+const f = vi.hoisted(() => ({ sent: vi.fn(), mode: vi.fn(), stop: vi.fn() }))
 
 vi.mock('../../hooks/useBridge', () => ({
   useBridge: () => ({
     getConfig: async () => ({}),
     listSkills: async () => [],
     interruptSession: f.stop,
+    changePermissionMode: f.mode,
     getEditorSelection: vi.fn().mockResolvedValue(null),
   }),
 }))
@@ -57,6 +58,7 @@ beforeEach(() => {
   })
   f.sent.mockClear()
   f.stop.mockClear()
+  f.mode.mockClear()
   const id = 'send-parity-' + ++serial
   tabs.value = [{ id, status: 'connected', engine: 'claude' } as TabInfo]
   activeTabId.value = id
@@ -69,6 +71,19 @@ afterEach(async () => {
   await act(() => render(null, root))
   root.remove()
   vi.unstubAllGlobals()
+})
+
+it.each(['claude', 'codex', 'antigravity'] as const)('%s: Shift+Tab enters Plan without sending the draft', async engine => {
+  const id = activeTabId.peek()!
+  tabs.value = [{ id, sessionId: 's', status: 'connected', engine } as TabInfo]
+  await act(() => render(<InputBar />, root))
+  field().value = 'pending draft'
+  const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true })
+  await act(() => { field().dispatchEvent(event) })
+  expect(f.mode).toHaveBeenCalledExactlyOnceWith(id, 'readOnly', 's')
+  expect(event.defaultPrevented).toBe(true)
+  expect(field().value).toBe('pending draft')
+  expect(f.sent).not.toHaveBeenCalled()
 })
 
 describe('InputBar busy placeholder and empty Enter parity', () => {
