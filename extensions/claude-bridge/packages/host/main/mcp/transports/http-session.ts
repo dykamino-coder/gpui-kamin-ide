@@ -3,8 +3,9 @@
 // every later request names (MCP-Protocol-Version, since 2025-06-18). The
 // stateless revision has no session: its headers come from stateless.ts.
 // https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#session-management
+import { setTimeout as delay } from 'node:timers/promises'
 import { MCP_HTTP_VERSION_HEADER_SINCE, mcpRevisionAtLeast } from '@kamin/bridge-contracts/mcp-revisions'
-import type { McpServerState } from './context'
+import type { McpServerState, TransportContext } from './context'
 import type { SseCursor } from './sse-events'
 import { isStateless, statelessHeaders, type McpBody, type McpReply } from './stateless'
 
@@ -62,6 +63,8 @@ export function noteHttpSession(
 /** The client no longer needs the session: DELETE it (a server may answer 405
  *  when it does not let clients end sessions). Never waits on the answer. */
 export function endHttpSession(state: McpServerState): void {
+  renewing.get(state)?.cancel.abort()
+  renewing.delete(state)
   const session = state.httpSessionId
   const headers = { ...state.httpSessionHeaders, ...httpSessionHeaders(state, { method: 'DELETE' }) }
   state.httpSessionId = undefined
@@ -72,10 +75,49 @@ export function endHttpSession(state: McpServerState): void {
     .catch(() => {})
 }
 
-/** A 404 on a request carrying a session: the server ended it; the client must initialize again. */
-export function httpSessionExpired(state: McpServerState, method: string, status: number): boolean {
-  return status === 404 && method !== 'initialize' && !!state.httpSessionId
+// The handshake belongs to the connection. A cancelling caller stops
+// waiting independently, while teardown cancels the handshake itself.
+interface Renewal {
+  owner: TransportContext
+  cancel: AbortController
+  done: Promise<void>
 }
+const renewing = new WeakMap<McpServerState, Renewal>()
+
+export function currentRenewal(state: McpServerState, ctx: TransportContext): Promise<void> | undefined {
+  const current = renewing.get(state)
+  if (!current || current.owner === ctx) return
+  const signal = ctx.shutdownSignal
+  if (!signal) return current.done
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    if (signal.aborted) return stop()
+    signal.addEventListener('abort', stop, { once: true })
+    current.done.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
+
+/** The request's headers identify which generation expired. A late 404
+ * must not invalidate a replacement that another call already started. */
+export function renewHttpSession(
+  ctx: TransportContext, id: string, state: McpServerState, sent: string,
+  connect: (owner: TransportContext, id: string) => Promise<void>,
+): Promise<void> {
+  const active = currentRenewal(state, ctx)
+  if (active) return active
+  if (renewing.has(state) || ctx.servers.get(id) !== state || !state.httpSessionId)
+    throw new Error('MCP session ended during renewal')
+  if (sent !== state.httpSessionId) return Promise.resolve()
+  const cancel = new AbortController()
+  const owner = { ...ctx, shutdownSignal: cancel.signal }
+  ctx.appendLog(id, 'warn', '[http] session expired (404); initializing a new one')
+  const done = connect(owner, id).finally(() => {
+    if (renewing.get(state)?.owner === owner) renewing.delete(state)
+  })
+  renewing.set(state, { owner, cancel, done })
+  return currentRenewal(state, ctx)!
+}
+
 /** The server closed a request's event stream before its reply (2025-11-25 lets it,
  *  after an event with an id): wait the `retry` it asked for, then GET the
  *  stream again from the last event id. */
@@ -86,10 +128,13 @@ export async function resumeHttpStream(
   signal: AbortSignal,
   dispatcher: unknown,
 ): Promise<Response> {
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, cursor.retryMs ?? 1000)
-    signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
-  })
+  try {
+    await delay(cursor.retryMs ?? 1000, undefined, { signal })
+  } catch (error) {
+    signal.throwIfAborted()
+    throw error
+  }
+  signal.throwIfAborted()
   const res = await fetch(url, {
     method: 'GET',
     headers: { ...headers, Accept: 'text/event-stream', 'Last-Event-ID': cursor.id! },

@@ -10,6 +10,7 @@ import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
 import { SkippedProjects, WorkspaceSessionState } from './session-state.js'
+import { tabBindings } from './session-publication.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '@kamin/bridge-host/catch-up'
@@ -79,10 +80,9 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const skipped = new SkippedProjects()
   // A close also schedules host pruning independently of the list observer.
   // Until both snapshots commit, protect the last membership and all live tabs.
-  let committed = saved.tabs.map(tab => tab.id)
   host.getDrafts()?.useChats({ key: id => id, live: () => {
     if (!sessionState.canPersist) throw new Error('Unknown saved membership, preserving all drafts')
-    return [...committed, ...sessions.listTabs().map(tab => tab.id)]
+    return [...sessionState.committed.keys(), ...sessions.listTabs().map(tab => tab.id)]
   } })
   let warned = false
   async function persistSessions(): Promise<boolean> {
@@ -94,7 +94,6 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
         return drafts.refile(from, to)
       }))
       warned = false
-      committed = [...sessionState.committed]
       return true
     }
     catch (error) {
@@ -163,7 +162,24 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     let listener: ((frame: ClientFrame) => unknown) | undefined
     let detached = false
     const webview = {
-      postMessage: (frame: HostFrame) => detached ? Promise.resolve(false) : view.postMessage(redact(frame) as HostFrame),
+      async postMessage(frame: HostFrame) {
+        if (detached) return false
+        const copy = redact(frame) as HostFrame
+        const bindings = tabBindings(copy)
+        const pending = (tab: { id: string; conversationId?: string }) =>
+          sessionState.committed.get(tab.id) !== tab.conversationId
+        if (bindings.some(pending)) {
+          // tab:created can precede the synchronous list observer. Keep the
+          // view's ordered outbox here until this change reaches both files.
+          await Promise.resolve()
+          await latest
+          if (detached) return false
+          // A failed or superseded write must not advertise an unsaved
+          // binding. Keep the tab usable, as with other storage warnings.
+          for (const tab of bindings) if (pending(tab)) delete tab.conversationId
+        }
+        return view.postMessage(copy)
+      },
       onDidReceiveMessage(callback: (frame: ClientFrame) => unknown) {
         listener = callback
         return { dispose() { listener = undefined } }

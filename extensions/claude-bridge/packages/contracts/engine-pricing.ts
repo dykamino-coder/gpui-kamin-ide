@@ -23,7 +23,7 @@ export function isPricingTable(value: unknown): value is PricingTable {
   return (PRICING_TABLES as readonly unknown[]).includes(value)
 }
 
-export type { AnthropicBaseRate } from './anthropic-pricing'
+export type { AnthropicBaseRate } from './anthropic-pricing.js'
 
 /** An Anthropic model id as another provider's CLI names it (`claude-opus-5-5-high`). */
 export function isAnthropicModel(model: string | null | undefined): boolean {

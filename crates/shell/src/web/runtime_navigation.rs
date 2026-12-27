@@ -17,11 +17,23 @@ impl<T> Runtime<T> {
         e.js = false;
         e.frame = false;
         e.ready_at = None;
+        crate::web::respawn::RECOVERY.changed();
         e.started = now;
         if e.browser.is_some() {
             e.phase = Phase::Loading;
         }
     }
+    // Hidden pages can wait indefinitely for their first paint. Restart the
+    // deadline on wake even if there was no watchdog pass while asleep.
+    pub fn defer_sleeping(&mut self, sleeping: &std::collections::HashSet<String>, now: Instant) {
+        for (id, e) in &mut self.entries {
+            let asleep = e.phase == Phase::Loading && sleeping.contains(id);
+            if std::mem::replace(&mut e.paused, asleep) || asleep {
+                e.started = now;
+            }
+        }
+    }
+
     pub fn reapable(&self) -> Vec<String> {
         self.entries
             .iter()
@@ -29,4 +41,24 @@ impl<T> Runtime<T> {
             .map(|(id, _)| id.clone())
             .collect()
     }
+}
+
+#[cfg(test)]
+#[test]
+fn hidden_time_does_not_expire_the_first_frame_on_wake() {
+    use super::DEADLINE;
+    let mut runtime = Runtime::default();
+    let start = Instant::now();
+    let token = runtime
+        .request("chat", "owner", None, false, start)
+        .unwrap();
+    runtime.created("chat", token, (), start).unwrap();
+    runtime.defer_sleeping(&["chat".into()].into(), start);
+    let wake = start + DEADLINE * 4;
+    runtime.defer_sleeping(&Default::default(), wake);
+    assert!(runtime.overdue(wake).is_empty());
+    assert_eq!(
+        runtime.overdue(wake + DEADLINE),
+        vec![("chat".into(), token)]
+    );
 }

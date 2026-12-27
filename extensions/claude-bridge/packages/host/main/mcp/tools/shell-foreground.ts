@@ -50,7 +50,7 @@ export function runForegroundCommand(
     /** `taskkill /T` is still enumerating the tree from its live root. */
     let treeKilling = false
 
-    const finish = (code: number | null, failure?: string, pipesOpen = false): void => {
+    const finish = async (code: number | null, failure?: string, pipesOpen = false): Promise<void> => {
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -61,8 +61,7 @@ export function runForegroundCommand(
       child.stdout?.destroy()
       child.stderr?.destroy()
       // finish() also closes a saved-output file, so it runs on every path.
-      const stdout = stdoutCapture.finish()
-      const stderr = stderrCapture.finish()
+      const [stdout, stderr] = await Promise.all([stdoutCapture.finish(), stderrCapture.finish()])
       if (failure) {
         resolve(errorResult(failure))
         return
@@ -168,33 +167,40 @@ export function runForegroundCommand(
 
     // The live stream is decoded per stream across chunk boundaries; the
     // final result is decoded from the concatenated bytes below.
-    const liveStdout = new StringDecoder('utf8')
-    const liveStderr = new StringDecoder('utf8')
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (onOutput) {
-        const text = liveStdout.write(chunk)
-        if (text) onOutput(text)
-      }
-      drainTimer?.refresh()
-      stdoutCapture.push(chunk)
-    })
-
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (onOutput) {
-        const text = liveStderr.write(chunk)
-        if (text) onOutput(text)
-      }
-      // Each stream keeps its own bounded memory (head + tail) and its own file.
-      drainTimer?.refresh()
-      stderrCapture.push(chunk)
-    })
+    let writes = 0
+    const capture = (pipe: ChildProcess['stdout'], output: StreamCapture) => {
+      const live = new StringDecoder('utf8')
+      pipe?.on('data', (chunk: Buffer) => {
+        if (settled) return
+        if (onOutput) {
+          const text = live.write(chunk)
+          if (text) onOutput(text)
+        }
+        drainTimer?.refresh()
+        const pending = output.push(chunk)
+        if (!pending) return
+        // Apply backpressure to this pipe only. Disk latency is not pipe idleness.
+        writes++
+        pipe.pause()
+        void pending.then(() => {
+          writes--
+          drainTimer?.refresh()
+          if (!settled) pipe.resume()
+        })
+      })
+    }
+    capture(child.stdout, stdoutCapture)
+    capture(child.stderr, stderrCapture)
 
     child.on('error', (err) => finish(null, `Failed to execute command: ${err.message}`))
     // A descendant can inherit either pipe and keep 'close' pending long after
     // the shell has exited. Drain late writes, bounded by the original deadline.
     child.once('exit', code => {
       if (settled || forceTimer) return
-      drainTimer = setTimeout(() => finish(code, undefined, true), EXIT_PIPE_IDLE_MS)
+      drainTimer = setTimeout(() => {
+        if (writes) drainTimer?.refresh()
+        else void finish(code, undefined, true)
+      }, EXIT_PIPE_IDLE_MS)
     })
     child.on('close', (code) => finish(code))
   })

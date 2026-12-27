@@ -110,6 +110,7 @@ export class WorkspaceSessionState {
 
   load(): Pick<SessionState, 'active' | 'tabs'> {
     this.last = undefined
+    this.committed = new Map()
     this.recovery.skipped = 0
     this.recovery.reasons = {}
     this.recovery.notices = []
@@ -138,6 +139,7 @@ export class WorkspaceSessionState {
         const active = state.active === null ? null : ids.has(state.active) ? state.active as string : tabs[0]?.id ?? null
         if (state.active !== active) this.notice('Active session unavailable; selected first readable session')
         this.writable = true
+        this.committed = new Map(tabs.map(tab => [tab.id, tab.conversationId]))
         if (file !== this.file) this.notice('Recovered sessions from last readable backup')
         return { active, tabs }
       } catch (error) {
@@ -176,11 +178,12 @@ export class WorkspaceSessionState {
       // membership. Running inside the queue keeps a slow transfer in order.
       const state = reconcile ? this.snapshot(await reconcile(snapshot.tabs), active) : snapshot
       await this.commit(state)
-      this.committed = state.tabs.map(tab => tab.id)
+      this.committed = new Map(state.tabs.map(tab => [tab.id, tab.conversationId]))
     }, this)
   }
 
-  committed: readonly string[] = []
+  // Only the actual writer knows which of several queued snapshots won.
+  committed: ReadonlyMap<string, string | undefined> = new Map()
 
   private async commit(state: SessionState) {
     let serialized = '', bytes = 0

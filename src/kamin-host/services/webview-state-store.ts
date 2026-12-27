@@ -4,9 +4,10 @@
 // tombstone beside it: it is never read again, and each later read or save of
 // that key retries the delete, so a re-enabled owner does not get the old draft.
 import { createHash, randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ViewOwnerKey } from "../../exthost/api/webview-key.js"
+import { renameWithRetrySync } from "../rename.js"
 
 const directory = (root: string): string => join(root, "webview-view-states")
 const file = (root: string, key: string): string => join(directory(root), `${createHash("sha256").update(key).digest("hex")}.json`)
@@ -45,7 +46,7 @@ export function saveViewState(root: string, key: string, state: unknown): void {
   const temporary = `${target}.${randomUUID()}.tmp`
   try {
     writeFileSync(temporary, JSON.stringify({ key, state }), "utf8")
-    renameSync(temporary, target)
+    renameWithRetrySync(temporary, target)
     try { unlinkSync(tombstone(target)) } catch { /* none: the new snapshot is the owner's */ }
   } finally {
     try { unlinkSync(temporary) } catch (error) {

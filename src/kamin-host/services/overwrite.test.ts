@@ -1,4 +1,6 @@
 //! Inject native failures at publication and rollback, preserving unrelated files.
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { link, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -78,4 +80,119 @@ it("reports a retained backup but succeeds when cleanup stays busy after publica
     expect(warn).toHaveBeenCalledOnce()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(join(dir, stage ?? "")))
   } finally { warn.mockRestore() }
+})
+
+// Hold a real NT handle denying FILE_SHARE_DELETE until the native rename fails.
+async function withLock(path: string, run: (release: () => void) => Promise<void>) {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    "$file = [IO.File]::Open($env:KAMIN_TEST_LOCK, 'Open', 'Read', 'ReadWrite')",
+    "try { [Console]::WriteLine('ready'); [void][Console]::ReadLine() } finally { $file.Dispose() }",
+  ].join("; ")
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    windowsHide: true, env: { ...process.env, KAMIN_TEST_LOCK: path },
+  })
+  const exit = once(child, "close")
+  const release = () => { if (!child.stdin.writableEnded) child.stdin.end("\n") }
+  try {
+    await Promise.race([
+      once(child.stdout, "data"),
+      exit.then(() => { throw new Error("Could not acquire the file lock") }),
+    ])
+    await run(release)
+  } finally {
+    release()
+    await exit
+  }
+}
+
+it.runIf(process.platform === "win32").each([true, false])(
+  "retries a locked directory and preserves both trees on timeout (release=%s)", async unlock => {
+    const { dir, src, dst } = folders()
+    await withLock(join(src, "keep"), async release => {
+      const failures: string[] = []
+      let attempts = 0
+      vi.mocked(rename).mockImplementation(async (from, to) => {
+        if (from !== src) { await native.rename(from, to); return; }
+        attempts++
+        try { await native.rename(from, to) }
+        catch (err) {
+          failures.push((err as NodeJS.ErrnoException).code ?? "")
+          if (unlock) release()
+          throw err
+        }
+      })
+      const result = movePath(src, dst)
+      if (unlock) await expect(result).resolves.toBeUndefined()
+      else {
+        await expect(result).rejects.toMatchObject({ path: src, dest: dst })
+        await expect(result).rejects.toHaveProperty("code", failures.at(-1))
+        expect(failures.at(-1)).toMatch(/^(EPERM|EACCES|EBUSY)$/)
+        expect(readFileSync(join(src, "keep"), "utf8")).toBe(src)
+      }
+      expect(readFileSync(join(dst, "keep"), "utf8")).toBe(unlock ? src : dst)
+      expect(readdirSync(dir).sort()).toEqual(unlock ? ["dst"] : ["dst", "src"])
+      expect(failures.length).toBeGreaterThan(0)
+      expect(attempts).toBeGreaterThan(1)
+    })
+  }, 60_000,
+)
+
+it.runIf(process.platform === "win32")("does not replace a file that appeared while waiting to move exclusively", async () => {
+  const dir = tmp()
+  const src = join(dir, "source")
+  const dst = join(dir, "target")
+  writeFileSync(src, "incoming")
+  vi.mocked(rename).mockImplementationOnce(() => {
+    writeFileSync(dst, "new occupant")
+    throw Object.assign(new Error("locked"), { code: "EBUSY" })
+  })
+  await expect(movePath(src, dst, false)).rejects.toMatchObject({ code: "EEXIST" })
+  expect(readFileSync(src, "utf8")).toBe("incoming")
+  expect(readFileSync(dst, "utf8")).toBe("new occupant")
+})
+
+it("returns a permanent error immediately without moving the source", async () => {
+  const { src, dst } = folders()
+  const failure = Object.assign(new Error("cross-device"), { code: "EXDEV" })
+  vi.mocked(rename).mockRejectedValueOnce(failure)
+  await expect(movePath(src, dst)).rejects.toBe(failure)
+  expect(rename).toHaveBeenCalledOnce()
+  expect(readFileSync(join(src, "keep"), "utf8")).toBe(src)
+  expect(readFileSync(join(dst, "keep"), "utf8")).toBe(dst)
+})
+
+it.runIf(process.platform === "win32")("does not move a different source that took the same name during retry", async () => {
+  const { dir, src, dst } = folders()
+  const held = join(dir, "held")
+  vi.mocked(rename).mockImplementation(async (from, to) => {
+    if (from !== src) { await native.rename(from, to); return; }
+    await native.rename(src, held)
+    mkdirSync(src)
+    writeFileSync(join(src, "keep"), "replacement")
+    throw Object.assign(new Error("locked"), { code: "EPERM" })
+  })
+  await expect(movePath(src, dst)).rejects.toMatchObject({ code: "ESTALE" })
+  expect(readFileSync(join(held, "keep"), "utf8")).toBe(src)
+  expect(readFileSync(join(src, "keep"), "utf8")).toBe("replacement")
+  expect(readFileSync(join(dst, "keep"), "utf8")).toBe(dst)
+})
+
+it.runIf(process.platform === "win32")("does not schedule another attempt past the retry deadline", async () => {
+  const dir = tmp()
+  const dst = join(dir, "existing")
+  writeFileSync(dst, "old")
+  let now = 0
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now)
+  const sharing = Object.assign(new Error("sharing violation"), { code: "EPERM" })
+  vi.mocked(rename).mockImplementation(() => {
+    if (vi.mocked(rename).mock.calls.length === 2) now += 251
+    throw sharing
+  })
+  try {
+    await expect(writeBytes(dst, Buffer.from("new"))).rejects.toBe(sharing)
+    expect(rename).toHaveBeenCalledTimes(2)
+    expect(readFileSync(dst, "utf8")).toBe("old")
+    expect(readdirSync(dir)).toEqual(["existing"])
+  } finally { clock.mockRestore() }
 })
