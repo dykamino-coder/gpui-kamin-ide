@@ -32,13 +32,7 @@ impl RootView {
     pub(crate) fn prune_session_stash(&mut self) {
         let alive = live_ids(self.sessions.as_ref());
         let state = &mut self.ed.owners;
-        self.ed.editor_tabs_stash.retain(|id, (tabs, _)| {
-            if alive(id) {
-                return true;
-            }
-            crate::editor_lsp::HostLsp::close(tabs.iter().map(|t| t.path.clone()).collect());
-            false
-        });
+        retain_alive(&mut self.ed.editor_tabs_stash, &alive);
         state.offered.retain(|id| !alive(id));
         state.loaded.retain(|id| alive(id));
         state

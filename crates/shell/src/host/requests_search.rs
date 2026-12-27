@@ -76,7 +76,7 @@ pub fn request_read_file(tx: Sender<ShellEvent>, path: String, ticket: u64) {
             Err(e) => {
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpenFailed(
                     ticket,
-                    e.to_string(),
+                    crate::disk_error::reason(&e),
                 )));
             }
         }
