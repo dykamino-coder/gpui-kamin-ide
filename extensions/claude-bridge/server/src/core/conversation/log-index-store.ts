@@ -8,6 +8,7 @@
 // not closed.
 
 import fs from 'node:fs'
+import { recordUuid } from './record-uuid'
 import Database from 'better-sqlite3'
 import { warnLog } from '../logging'
 import { foldRecovered, type AppendedRow, type LineRange, type Recovered } from './log-lines'
@@ -19,12 +20,13 @@ new Database(':memory:').close()
 export const logIndexPath = (log: string) => `${log}.ids.db`
 
 /** A new layout of the tables gets a new number: older files are rebuilt. */
-const LAYOUT = 1
+const LAYOUT = 2
 const CACHE_KIB = 256
 const BUILD_CACHE_KIB = 8 * 1024
 
 const TABLES = `
-  CREATE TABLE ids(uuid TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE ids(uuid TEXT PRIMARY KEY, at INTEGER NOT NULL, native TEXT) WITHOUT ROWID;
+  CREATE INDEX native_ids ON ids(native) WHERE native IS NOT NULL;
   CREATE TABLE rows(message TEXT, at INTEGER, until INTEGER NOT NULL, PRIMARY KEY(message, at)) WITHOUT ROWID;
   CREATE TABLE recovered(message TEXT PRIMARY KEY, shown TEXT NOT NULL, matched INTEGER NOT NULL) WITHOUT ROWID;
   CREATE TABLE covered(one INTEGER PRIMARY KEY, until INTEGER, line INTEGER, mark TEXT, ino INTEGER, ids INTEGER, closed INTEGER);
@@ -105,7 +107,8 @@ export class LogIndexStore {
       covered: db.prepare('SELECT until, line, mark, ino FROM covered'),
       cover: db.prepare('UPDATE covered SET until=?, line=?, mark=?, ino=?, ids=ids+?, closed=0'),
       at: db.prepare('SELECT at FROM ids WHERE uuid=?').pluck(),
-      addId: db.prepare('INSERT OR IGNORE INTO ids VALUES(?, ?)'),
+      source: db.prepare('SELECT uuid FROM ids WHERE native=?').pluck(),
+      addId: db.prepare('INSERT OR IGNORE INTO ids VALUES(?, ?, ?)'),
       rows: db.prepare('SELECT at AS offset, until AS end FROM rows WHERE message=? ORDER BY at'),
       addRow: db.prepare('INSERT OR REPLACE INTO rows VALUES(?, ?, ?)'),
       recovered: db.prepare('SELECT shown, matched FROM recovered WHERE message=?'),
@@ -118,7 +121,14 @@ export class LogIndexStore {
   }
 
   offsetOf(uuid: string): number | undefined {
-    return this.sql.at.get(uuid) as number | undefined
+    const at = this.sql.at.get(uuid)
+    if (at !== undefined) return at as number
+    const source = this.sourceOf(uuid)
+    return source === undefined ? undefined : (this.sql.at.get(source) as number | undefined)
+  }
+
+  sourceOf(uuid: string): string | undefined {
+    return this.sql.source.get(uuid) as string | undefined
   }
 
   rowsOf(message: string): LineRange[] {
@@ -150,7 +160,10 @@ export class LogIndexStore {
     this.used = true
     this.db.transaction(() => {
       let added = 0
-      fill((uuid, offset) => (added += this.sql.addId.run(uuid, offset).changes))
+      fill((uuid, offset) => {
+        const native = recordUuid(uuid)
+        added += this.sql.addId.run(uuid, offset, native === uuid ? null : native).changes
+      })
       this.sql.cover.run(to.until, to.line, to.mark, to.ino, added)
     })()
   }

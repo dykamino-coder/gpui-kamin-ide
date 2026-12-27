@@ -1,8 +1,7 @@
 // The single normalized transcript of a conversation that spans engines (manifest.ts):
 // an ordinary Bridge transcript file, so the client's replay, paging and local mirror
-// work on it unchanged. Entries keep their uuids. A segment's first entry (and any entry
-// whose parent the log does not hold) is re-parented onto the log's last entry: the client
-// walks one chain back from the newest entry; a segment on its own chain would vanish.
+// work on it unchanged. An engine can name a parent across a switch or a
+// rewind. A transferred record keeps its source ID in the common chain.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -27,7 +26,6 @@ const collected = new FinalizationRegistry<LogIndex>((index) => index.close())
 
 export class UnifiedLog {
   private last: string | null
-  private segmentStart: number
   /** Which rows the log holds: an entry copied again (a pump position saved
    *  late before a crash, a compaction successor that repeats its history) is
    *  not appended twice. */
@@ -36,7 +34,6 @@ export class UnifiedLog {
   constructor(readonly file: string) {
     cutTornTail(file)
     this.last = lastUuidIn(file)
-    this.segmentStart = this.size()
     this.index = new LogIndex(file)
     collected.register(this, this.index)
   }
@@ -112,11 +109,6 @@ export class UnifiedLog {
     return true
   }
 
-  /** A new segment starts: its entries chain onto what the log holds now. */
-  beginSegment(): void {
-    this.segmentStart = this.size()
-  }
-
   /** Recovery has Bridge's session ID. Only a canonical receipt from the
    * target native store proves that a shown range is already there. Read the
    * indexed rows of that provider message, never the preceding transcript. */
@@ -140,7 +132,6 @@ export class UnifiedLog {
   rollback(size: number): void {
     fs.truncateSync(this.file, size)
     this.last = lastUuidIn(this.file)
-    this.segmentStart = size
     this.index.cut(size)
   }
 
@@ -150,9 +141,9 @@ export class UnifiedLog {
     if (entries.length === 0) return
     const lookup = !fresh && entries.some((e) => e.uuid || e.message?.id)
     if (lookup) this.index.catchUp()
-    const { file, index, segmentStart, last } = this
+    const { file, index, last } = this
     const size = this.size()
-    const batch = new LogBatch({ file, index, size, segmentStart, last }, lookup)
+    const batch = new LogBatch({ file, index, size, last }, lookup)
     for (const entry of entries) batch.add(entry)
     const { lines, rows, recovered } = batch
     if (lines.length === 0) return
@@ -194,7 +185,6 @@ export class UnifiedLog {
       ...(to.uuid ? { uuid: to.uuid } : {}),
       ...(to.timestamp ? { timestamp: to.timestamp } : {}),
     })
-    this.beginSegment()
     this.append([marker], true)
     return marker
   }

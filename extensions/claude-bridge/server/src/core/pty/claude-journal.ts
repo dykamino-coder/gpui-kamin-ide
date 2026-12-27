@@ -4,6 +4,7 @@
 // Preserve explicit aborts, drop a torn tail and skip UUIDs already written.
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { recordUuid } from '../conversation/record-uuid'
 import { nativeMedia } from '../conversation/media'
 import path from 'node:path'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -21,17 +22,9 @@ import { appendJournal, checkpointJournal, readJournalCursor } from './claude-jo
 import { heldNoticesPath, readHeldNotices, splitHeldNotices, writeHeldNotices } from './claude-held-notices'
 
 const ENGINE = 'claude' as const
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
-/** The record's uuid: the log entry's own when it is one, else a stable one
- *  derived from it (a projected codex id such as `call_1:tool_use`). */
-export function recordUuid(logUuid: string): string {
-  if (UUID_RE.test(logUuid)) return logUuid
-  const h = digest(`bridge-claude-record:${logUuid}`)
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
-}
+export { recordUuid }
 
 /** A tool_use id the Messages API takes (`^[a-zA-Z0-9_-]+$`). */
 export function toolUseId(id: string): string {

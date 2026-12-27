@@ -11,8 +11,6 @@ export interface BatchTarget {
   file: string
   index: LogIndex
   size: number
-  /** Where the segment being copied starts: parents inside it are kept. */
-  segmentStart: number
   /** The row the next one hangs on. */
   last: string | null
 }
@@ -43,7 +41,7 @@ export class LogBatch {
     const row = this.once({ ...(source as Entry) })
     if (!row) return
     if (typeof uuid === 'string' && uuid) {
-      if (!row.isSidechain && !this.keepsParent(row)) row.parentUuid = this.last
+      if (!row.isSidechain && row.subtype !== 'compact_boundary') row.parentUuid = this.parent(row.parentUuid)
       this.added.add(uuid)
       if (!offChain(row)) this.last = uuid
     }
@@ -59,12 +57,13 @@ export class LogBatch {
     return this.lookup ? this.log.index.offsetOf(uuid) : undefined
   }
 
-  private keepsParent(row: Entry): boolean {
-    if (row.subtype === 'compact_boundary') return true
-    const parent = row.parentUuid
-    return (
-      typeof parent === 'string' && (this.added.has(parent) || (this.stored(parent) ?? -1) >= this.log.segmentStart)
-    )
+  // A rewind can return to an answer before the last switch. Native
+  // transfers can spell that answer's ID as a UUID. Resolve the copy to
+  // its source. Even a parent not in this window is still a named link.
+  private parent(id?: string | null): string | null {
+    if (!id) return this.last
+    if (this.added.has(id) || !this.lookup) return id
+    return this.log.index.sourceOf(id) ?? id
   }
 
   /** The row with the text of a recovered answer in it only once. */
