@@ -64,14 +64,18 @@ it("publishes one UTF-16 replacement for an entire editor batch and stays silent
 it("keeps public versions increasing across owners but saves the owning editor revision", async () => {
   const { send, uri, events, workspace, requestRenderer } = setup()
   send("one", 9)
-  const stale = workspace.textDocuments[0]
+  const first = workspace.textDocuments[0]
+  const changed = vi.fn()
+  workspace.onDidChangeTextDocument(event => { changed(event.document) })
   send("two", 0, "b")
   table["doc:close"]?.(uri, "a")
   expect(events).toEqual(["didOpen", "didChange"])
   const current = workspace.textDocuments[0]
   expect(current?.version).toBe(10)
-  expect(await stale?.save()).toBe(false)
-  expect(await current?.save()).toBe(true)
+  expect(current).toBe(first)
+  expect(changed.mock.calls[0]?.[0]).toBe(first)
+  expect(first?.getText()).toBe("two")
+  expect(await first?.save()).toBe(true)
   expect(requestRenderer).toHaveBeenCalledWith("kamin:editor:save", { uri, owner: "b", version: 0, complete: true })
   table["doc:save"]?.(uri, "b", 10)
   table["doc:save"]?.(uri, "b", 0)

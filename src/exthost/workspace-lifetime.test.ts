@@ -145,18 +145,22 @@ it("ignores stale save events and accepts only the matching revision", () => {
   expect(ws.textDocuments[0]?.isDirty).toBe(false)
 })
 
-it("revokes an old handle when the surviving tab changes", async () => {
+it("keeps the URI handle while save authority follows the current owner", async () => {
   const doc = open(true)
   const ws = api()
   const first = ws.textDocuments[0]
   mirror.syncDocOpen(doc, "second")
   request.mockResolvedValue(true)
-  expect(await first?.save()).toBe(false)
+  expect(ws.textDocuments[0]).toBe(first)
+  expect(await first?.save()).toBe(true)
+  expect(request).toHaveBeenCalledWith("kamin:editor:save", { uri: doc.uri, owner: "second", version: 4, complete: true })
+  request.mockClear()
   mirror.syncDocClose(doc.uri, "second")
   expect(await ws.textDocuments[0]?.save()).toBe(false)
   expect(request).not.toHaveBeenCalled()
   mirror.syncDocOpen(doc, "first")
-  expect(await ws.textDocuments[0]?.save()).toBe(true)
+  expect(ws.textDocuments[0]).toBe(first)
+  expect(await first?.save()).toBe(true)
 })
 
 it("rejects multiple documents and previews before dispatching text edits", async () => {

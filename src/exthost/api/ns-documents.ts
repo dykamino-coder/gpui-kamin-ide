@@ -27,18 +27,15 @@ export function buildDocuments(h: NsHooks) {
   const docHost = h.workspaceHost.documents
   const fsHost = h.workspaceHost.fs
   let untitledSeq = 0
-  // Keep identity through edits, but retire handles on close or owner switch.
-  const cache = new Map<string, { owner: string | undefined; doc: TextDocument }>()
+  // A handle lives until the URI closes. Each operation reads the latest
+  // owner and revision. A handle from a previous lifetime stays retired.
+  const cache = new Map<string, TextDocument>()
   const docFor = (uri: string): TextDocument => {
-    const owner = docHost.get(uri)?.owner
     const prior = cache.get(uri)
-    if (prior && prior.owner === owner) return prior.doc
-    const read = (): HostDocument | undefined => {
-      const current = docHost.get(uri)
-      return cache.get(uri)?.doc === doc && current?.owner === owner ? current : undefined
-    }
+    if (prior) return prior
+    const read = (): HostDocument | undefined => cache.get(uri) === doc ? docHost.get(uri) : undefined
     const doc = new TextDocument(URI.file(uri), read, () => saveOwned(docHost, read()))
-    cache.set(uri, { owner, doc })
+    cache.set(uri, doc)
     return doc
   }
 
@@ -60,7 +57,7 @@ export function buildDocuments(h: NsHooks) {
       reason: undefined,
     })
   })
-  docHost.onDidClose((d) => { const doc = cache.get(d.uri)?.doc ?? docFor(d.uri); cache.delete(d.uri); onClose.fire(doc) })
+  docHost.onDidClose((d) => { const doc = docFor(d.uri); cache.delete(d.uri); onClose.fire(doc) })
 
   // `_options` (e.g. { encoding }) is accepted for d.ts arity; encoding
   // negotiation isn't wired yet (always UTF-8).
