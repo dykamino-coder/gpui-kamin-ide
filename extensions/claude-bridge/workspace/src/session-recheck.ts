@@ -22,9 +22,13 @@ export function recheckSessions({ auth, sockets, previewSockets, everyMs, before
     running = true
     const sessions = new Set([...sockets.values(), ...previewSockets.values()])
     void Promise.all([...sessions].map(async cookie => {
-      const ended = await verdict(auth, cookie)
-      if (!ended) return
-      for (const [socket, id] of sockets) if (id === cookie) socket.close(...ended)
+      const state = await verdict(auth, cookie)
+      if (state === 'valid') return
+      // An admitted page can still use the local workspace while Bridge is
+      // down. Preview tunnels continue to require a positive recheck.
+      if (state === 'ended') {
+        for (const [socket, id] of sockets) if (id === cookie) socket.close(4001, 'Session ended')
+      }
       for (const [socket, id] of previewSockets) if (id === cookie) socket.destroy()
     })).finally(() => { running = false })
   }, everyMs)
@@ -32,14 +36,11 @@ export function recheckSessions({ auth, sockets, previewSockets, everyMs, before
   return () => clearInterval(timer)
 }
 
-/** How to close the connections of the session; none: it is still good. After
- *  4001 a page asks to sign in, after 1013 it connects again by itself. */
-async function verdict(auth: Open['auth'], cookie: string): Promise<[code: number, reason: string] | undefined> {
+async function verdict(auth: Open['auth'], cookie: string): Promise<'valid' | 'ended' | 'unavailable'> {
   try {
-    return await auth.validate(cookie) ? undefined : [4001, 'Session ended']
+    return await auth.validate(cookie) ? 'valid' : 'ended'
   } catch (error) {
-    // Nobody confirmed the session, so it cannot go on, whatever the reason.
-    console.warn('[workspace] session check failed:', error instanceof Error ? error.message : String(error))
-    return error instanceof AuthUnavailable ? [1013, 'Sign-in cannot be checked now'] : [4001, 'Session ended']
+    if (!(error instanceof AuthUnavailable)) console.warn('[workspace] session check failed')
+    return 'unavailable'
   }
 }

@@ -66,8 +66,11 @@ container: sign-in with the Bridge token).
 
 `login`, `loginLocal` and `validate` may throw `AuthUnavailable` when they cannot
 decide now, for example while the Bridge server is silent. A request then gets
-503, and an open socket closes with 1013: the page connects again by itself and
-nobody is signed out.
+503. Each new socket still needs successful validation, even with the same
+cookie. An admitted page keeps its workspace connection, cached chat history,
+drafts and queue. Checks continue without extending the session lifetime.
+Return `false` to revoke access (close code 4001). A thrown check is retried
+on admitted pages. Preview tunnels close if the check cannot confirm access.
 
 Cookie name is `kamin_workspace` (`SESSION_COOKIE`); values must be 43
 base64url characters (`createSessionCookie()`). The Bridge token never reaches

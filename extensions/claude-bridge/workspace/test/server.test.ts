@@ -227,16 +227,19 @@ test('remote binding requires an explicit canonical origin', async () => {
   await assert.rejects(startWorkspaceServer({ auth, backend, origin: 'http://localhost:3460/path' }), /Invalid browser origin/)
 })
 
-test('a session check that throws is contained: no unhandled rejection, the socket is closed', async t => {
+test('a thrown recheck is contained and the next explicit refusal closes the socket', async t => {
   const rejections: unknown[] = []
   const onRejection = (reason: unknown) => { rejections.push(reason) }
   process.on('unhandledRejection', onRejection)
   t.after(() => { process.off('unhandledRejection', onRejection) })
-  let throwing = false
+  let checks = 0
   const inner = new WorkspaceAuth('fixture-token', async () => ({ id: 'fixture-identity' }))
   const auth = {
     login: (c: unknown) => inner.login(c),
-    validate: async (cookie: string | undefined) => { if (throwing) throw new Error('disk full'); return inner.validate(cookie) },
+    validate: async (cookie: string | undefined) => {
+      if (++checks === 2) throw new Error('disk full')
+      return checks === 1 && inner.validate(cookie)
+    },
     logout: (c: string | undefined) => inner.logout(c),
     cookieHeader: (c: string, secure: boolean) => inner.cookieHeader(c, secure),
   }
@@ -248,10 +251,7 @@ test('a session check that throws is contained: no unhandled rejection, the sock
   })
   const cookie = response.headers.get('set-cookie')!.split(';')[0]
   const socket = new WebSocket(server.origin.replace('http:', 'ws:') + '/bridge', { headers: { Origin: server.origin, Cookie: cookie } })
-  await once(socket, 'open')
-  throwing = true
-  const [code] = await once(socket, 'close') as [number]
-  assert.equal(code, 4001)
-  await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal((await once(socket, 'close'))[0], 4001)
+  assert.ok(checks >= 3)
   assert.deepEqual(rejections, [])
 })
