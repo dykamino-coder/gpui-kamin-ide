@@ -3750,6 +3750,7 @@ var init_submission_validation = __esm({
       capable: optional(boolean),
       createdAt: optional(timestamp),
       known: optional(strings),
+      receiptWindow: optional(string),
       navigation: optional(navigation),
       actionRejected: optional(boolean),
       localResponse: optional(string),
@@ -54862,6 +54863,9 @@ var SessionLink = class {
 init_submission_contract();
 
 // ../packages/client/session/handoff.ts
+function canReplay(attempt, inventory, id, conversation, current3) {
+  return !!conversation && conversation === current3 && !!attempt?.window && !attempt.answered && attempt.session === inventory.sessionId && attempt.window === inventory.receiptWindow && !!inventory.known && !inventory.known.includes(id);
+}
 var SubmissionLedger = class {
   constructor(emit2) {
     this.emit = emit2;
@@ -54869,13 +54873,14 @@ var SubmissionLedger = class {
   emit;
   pending = /* @__PURE__ */ new Map();
   ready = /* @__PURE__ */ new Set();
-  inFlight = /* @__PURE__ */ new Set();
+  attempts = /* @__PURE__ */ new Map();
+  checking = /* @__PURE__ */ new Set();
   /** Sent ids the server answered for; the rest may have died with their socket. */
   confirmed = /* @__PURE__ */ new Set();
   /** A message went out on the socket; it is in flight until the server answers. */
-  remember(id, text8, original) {
+  remember(id, text8, original, attempt) {
     if (!this.pending.has(id)) this.pending.set(id, { id, text: text8, original, state: "queued" });
-    if (!this.confirmed.has(id)) this.inFlight.add(id);
+    if (!this.confirmed.has(id)) this.attempts.set(id, attempt);
   }
   get empty() {
     return this.pending.size === 0;
@@ -54887,7 +54892,7 @@ var SubmissionLedger = class {
   }
   receive(update) {
     if (!update.id) return;
-    this.inFlight.delete(update.id);
+    this.attempts.delete(update.id);
     if (["read", "cancelled", "fallback"].includes(update.state ?? "")) {
       this.pending.delete(update.id);
       this.ready.delete(update.id);
@@ -54906,45 +54911,56 @@ var SubmissionLedger = class {
   }
   /** A snapshot may race the new session's first receipts. */
   tracked() {
-    return [...this.ready, ...this.inFlight];
+    return [...this.ready, ...this.attempts.keys()];
   }
   replay() {
     for (const item2 of this.pending.values()) this.emit({ ...item2 });
   }
-  /**
-   * A new socket is authenticated. What went out on an earlier one without any
-   * answer may have died with it (the server had already closed it). The same
-   * server session keeps every id it took, so it gets them again under their
-   * ids and drops a repeat; another session may have run them, so the user
-   * checks the transcript and retries. Call before `resume`.
-   */
-  reattached(sameSession, send) {
+  /** A created frame establishes the transport only. Wait for its inventory. */
+  reattached(sameSession) {
+    this.checking.clear();
     for (const item2 of [...this.pending.values()]) {
-      if (this.ready.has(item2.id) || item2.retryable) continue;
-      if (this.confirmed.has(item2.id)) {
-        if (sameSession || item2.committed || item2.uuid) continue;
-        this.confirmed.delete(item2.id);
-      }
-      if (sameSession) {
-        this.inFlight.add(item2.id);
-        send(item2.text, item2.id, item2.original);
-        continue;
-      }
-      this.inFlight.delete(item2.id);
-      item2.state = "uncertain";
-      item2.retryable = true;
-      item2.cancelable = true;
-      item2.actions = ["push", "cancel"];
-      item2.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
-      this.emit({ ...item2 });
+      if (this.ready.has(item2.id) || item2.retryable || item2.committed || item2.uuid) continue;
+      if (this.confirmed.has(item2.id) && sameSession) continue;
+      if (sameSession && this.attempts.get(item2.id)?.window) this.checking.add(item2.id);
+      else this.uncertain(item2.id);
     }
+  }
+  get awaitingInventory() {
+    return this.checking.size > 0;
+  }
+  inventory(frame, destination, send) {
+    const waiting4 = [...this.checking];
+    this.checking.clear();
+    for (const id of waiting4) {
+      const item2 = this.pending.get(id);
+      const attempt = this.attempts.get(id);
+      if (!item2 || !attempt) continue;
+      if (frame.known?.includes(id)) {
+        this.confirmed.add(id);
+        this.attempts.delete(id);
+      } else if (destination && destination.session === frame.sessionId && canReplay(attempt, frame, id, attempt.conversation, destination.conversation)) {
+        send(item2.text, id, item2.original);
+      } else this.uncertain(id);
+    }
+  }
+  uncertain(id) {
+    const item2 = this.pending.get(id);
+    this.confirmed.delete(id);
+    this.attempts.delete(id);
+    item2.state = "uncertain";
+    item2.retryable = true;
+    item2.cancelable = true;
+    item2.actions = ["push", "cancel"];
+    item2.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
+    this.emit({ ...item2 });
   }
   resume(send) {
     for (const id of this.ready) {
       this.ready.delete(id);
       const item2 = this.pending.get(id);
       if (!item2) continue;
-      this.inFlight.add(id);
+      this.attempts.set(id, void 0);
       item2.warning = void 0;
       item2.actions = [];
       this.emit({ ...item2 });
@@ -54956,9 +54972,9 @@ var SubmissionLedger = class {
     if (!item2 || !this.ready.has(id) && !item2.retryable) return false;
     if (action === "cancel") {
       this.ready.delete(id);
+      this.attempts.delete(id);
       this.pending.delete(id);
       this.confirmed.delete(id);
-      this.inFlight.delete(id);
       this.emit({
         ...item2,
         state: "cancelled",
@@ -54974,7 +54990,7 @@ var SubmissionLedger = class {
       item2.actions = [];
       item2.warning = void 0;
       this.ready.delete(id);
-      this.inFlight.add(id);
+      this.attempts.set(id, void 0);
       this.emit({ ...item2 });
       send(item2.text, id, item2.original);
     } else if (action === "push") {
@@ -55066,6 +55082,9 @@ var SubmissionDesk = class {
   }
   host;
   handoff;
+  window;
+  // Only the journal may replay these IDs. Retain the original for live refusals.
+  originals = /* @__PURE__ */ new Map();
   outbox;
   /** No message is held, in flight or without its final receipt. */
   get idle() {
@@ -55073,14 +55092,15 @@ var SubmissionDesk = class {
   }
   /** Send one message, hold it for its reconnecting conversation, or return it.
    *  False when it was returned (or the desk is closed). */
-  submit(text8, id, original) {
+  submit(text8, id, original, journaled = false) {
     if (this.host.closed()) return false;
     const reject = () => this.refuse(id ?? newId(), text8, RECONNECTING_REFUSAL, original);
     if (this.host.refusing()) {
       reject();
       return false;
     }
-    if (!this.host.ready()) {
+    if (!this.host.ready() || !journaled && this.handoff.awaitingInventory) {
+      if (journaled) return false;
       const conversationId = this.host.holdFor();
       if (id && conversationId) {
         this.outbox.hold({ id, text: text8, conversationId, original });
@@ -55101,7 +55121,12 @@ var SubmissionDesk = class {
       else reject();
       return false;
     }
-    if (id) this.handoff.remember(id, text8, original);
+    if (id && journaled) this.originals.set(id, original);
+    else if (id) {
+      const route = this.host.destination?.();
+      const window10 = this.window?.session === route?.session ? this.window?.generation : void 0;
+      this.handoff.remember(id, text8, original, route && { ...route, window: window10 });
+    }
     return true;
   }
   /** Refuse a message: its draft waits for a composer, and the views say why. */
@@ -55125,6 +55150,7 @@ var SubmissionDesk = class {
   }
   /** The session is back: send what waited, in order, into `conversationId` only. */
   flush(conversationId) {
+    if (this.handoff.awaitingInventory) return;
     for (const held2 of this.outbox.take()) {
       if (conversationId !== null && conversationId === held2.conversationId) {
         this.host.resubmit(held2.text, held2.id, held2.original);
@@ -55132,11 +55158,11 @@ var SubmissionDesk = class {
       } else this.refuse(held2.id, held2.text, CHANGED_WARNING, held2.original);
     }
   }
-  /** A socket was confirmed: re-send what an earlier socket may have lost (same
-   *  session) or mark it uncertain (another session), then deliver handed-off messages. */
+  /** Only an explicit handoff permits immediate transfer to a new socket. */
   reattach(sameSession) {
     const resend = (text8, id, original) => this.host.resubmit(text8, id, original);
-    this.handoff.reattached(sameSession, resend);
+    this.window = void 0;
+    this.handoff.reattached(sameSession);
     this.handoff.resume(resend);
   }
   /** A user action on a row; `connected` says whether a retry can go out now. */
@@ -55155,9 +55181,21 @@ var SubmissionDesk = class {
   /** A server receipt: keep a live refusal's draft before anything forgets it,
    *  record the state, and return the frame as views should see it. */
   receipt(msg) {
+    if (msg.receiptWindow && msg.sessionId)
+      this.window = { session: msg.sessionId, generation: msg.receiptWindow };
+    if (msg.known) {
+      const destination = this.host.destination?.();
+      const waiting4 = this.handoff.awaitingInventory;
+      this.handoff.inventory(msg, destination, (text8, id, original) => this.host.resubmit(text8, id, original));
+      if (waiting4) this.flush(destination?.conversation ?? null);
+      const known2 = new Set(msg.known);
+      for (const id of this.originals.keys()) if (!known2.has(id)) this.originals.delete(id);
+    }
     if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
-      this.host.keep(msg.id, String(msg.text ?? ""), [msg.restore, this.handoff.original(msg.id)]);
-    if (!msg.actionRejected) this.handoff.receive(msg);
+      this.host.keep(msg.id, String(msg.text ?? ""), [msg.restore, this.originals.get(msg.id) ?? this.handoff.original(msg.id)]);
+    if (this.originals.has(msg.id)) {
+      if (msg.committed || ["read", "cancelled", "fallback"].includes(msg.state ?? "")) this.originals.delete(msg.id);
+    } else if (!msg.actionRejected) this.handoff.receive(msg);
     let view = { ...msg, retryable: false };
     if (view.known) view = { ...view, known: [.../* @__PURE__ */ new Set([...view.known, ...this.handoff.tracked()])] };
     return view;
@@ -55356,6 +55394,7 @@ var CoreBase = class {
     this.identity = new ConversationIdentity(conversationId, log);
     this.link = new SessionLink(socket, this.linkHost(), heartbeat);
     this.desk = new SubmissionDesk({
+      destination: () => ({ session: host.sessionId() ?? "", conversation: this.identity.conversationId ?? "" }),
       emit: (update) => host.desk.emit(update),
       keep: (id, text8, drafts) => host.desk.keep(id, text8, drafts),
       resubmit: (text8, id, original) => host.desk.resubmit(text8, id, original),
@@ -55381,6 +55420,18 @@ var CoreBase = class {
   automatic = false;
   /** The server session the last confirmed socket belonged to (a create names it). */
   authenticatedSessionId;
+  /** The confirmed session is the one the last confirmed socket had (a reattach). */
+  sameSession() {
+    const sessionId = this.host.sessionId();
+    return sessionId !== void 0 && sessionId === this.authenticatedSessionId;
+  }
+  /** Start the inventory check before releasing messages waiting for this conversation. */
+  reattached(before) {
+    this.desk.reattach(this.sameSession());
+    this.authenticatedSessionId = this.host.sessionId();
+    before?.();
+    this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
+  }
   /** A frame for the server; refused while the identity is on hold (except a resume). */
   send(frame) {
     if (this.identity.hold && frame.type !== "session:resume") return false;
@@ -55522,7 +55573,10 @@ var SessionProtocol = class extends CoreBase {
   receive(frame) {
     const msg = frame;
     if (msg.type === "session:handoff" || msg.type === "session:closed" || msg.type === "session:closing") return void 0;
-    if (msg.type === "session:submission") frame = this.desk.receipt(msg);
+    if (msg.type === "session:submission") {
+      if (msg.sessionId && this.host.sessionId() && msg.sessionId !== this.host.sessionId()) return;
+      frame = this.desk.receipt(msg);
+    }
     if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
       if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
       this.identity.pendingNewConversation = false;
@@ -55578,19 +55632,6 @@ var SessionProtocol = class extends CoreBase {
     const deferred = this.deferred.filter(ours);
     this.deferred = this.deferred.filter((frame) => !ours(frame));
     for (const frame of deferred) dispatch(frame);
-  }
-  /** The confirmed session is the one the last confirmed socket had (a reattach). */
-  sameSession() {
-    const sessionId = this.host.sessionId();
-    return sessionId !== void 0 && sessionId === this.authenticatedSessionId;
-  }
-  /** The session is confirmed: re-send what an earlier socket of the same
-   *  session may have lost, then (after `before`) what waited. */
-  reattached(before) {
-    this.desk.reattach(this.sameSession());
-    this.authenticatedSessionId = this.host.sessionId();
-    before?.();
-    this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
   }
   /** What a frame says about the chat's engine. Only an engine that runs, or a
    *  chat that sleeps without one, may prove the connection stable: a chat shown
@@ -62189,12 +62230,12 @@ var TabSession = class {
   /** A message of the user. None waits for, or is refused by, component publication
    *  (main's contract for every engine): expansion uses the server's current snapshot,
    *  and a slash message only refreshes it in the background for later commands. */
-  submitText(text8, submissionId, original) {
+  submitText(text8, submissionId, original, journaled = false) {
     if (/^\s*\//.test(text8))
       void this.ports.refreshComponents(this.config).catch(
         (error) => console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`)
       );
-    return this.core.desk.submit(text8, submissionId, original);
+    return this.core.desk.submit(text8, submissionId, original, journaled);
   }
   /** The todo list of the session that ended stays with it. */
   renewTodos() {
@@ -62249,6 +62290,9 @@ var SessionTab = class {
   }
   getSessionId() {
     return this.session.connection.state.sessionId;
+  }
+  canSubmit() {
+    return this.session.connection.authenticated && this.session.core.link.open;
   }
   getSettingsDir() {
     return this.session.settingsDir;
@@ -62345,8 +62389,8 @@ var SessionTab = class {
   }
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. */
-  submitText(text8, submissionId, original) {
-    return this.session.submitText(text8, submissionId, original);
+  submitText(text8, submissionId, original, journaled = false) {
+    return this.session.submitText(text8, submissionId, original, journaled);
   }
   submissionAction(id, action, dialogEpoch) {
     this.session.core.desk.action(id, action, this.session.connection.authenticated, dialogEpoch);

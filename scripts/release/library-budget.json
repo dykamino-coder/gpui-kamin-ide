@@ -45,7 +45,7 @@
    "packages/client/host/session-idle-tracker.ts": 3992,
    "packages/client/host/session-record.ts": 1368,
    "packages/client/host/session-start-fields.ts": 419,
-   "packages/client/host/session-tab.ts": 11368,
+   "packages/client/host/session-tab.ts": 11496,
    "packages/client/host/subagent-cache.ts": 3137,
    "packages/client/host/tab-activity.ts": 903,
    "packages/client/host/tab-command-events.ts": 593,
@@ -56,7 +56,7 @@
    "packages/client/host/tab-frame-host.ts": 3141,
    "packages/client/host/tab-hooks.ts": 3175,
    "packages/client/host/tab-parts.ts": 4780,
-   "packages/client/host/tab-session.ts": 6655,
+   "packages/client/host/tab-session.ts": 6682,
    "packages/client/host/tab-start.ts": 4501,
    "packages/client/host/tab-tools.ts": 5272,
    "packages/client/host/terminal-drawn-relay.ts": 1944,
@@ -87,13 +87,13 @@
    "packages/client/session/connection-permission-sync.ts": 392,
    "packages/client/session/conversation-delete.ts": 2580,
    "packages/client/session/conversation-records.ts": 2409,
-   "packages/client/session/core-base.ts": 5505,
-   "packages/client/session/core.ts": 8661,
-   "packages/client/session/desk.ts": 4562,
+   "packages/client/session/core-base.ts": 6151,
+   "packages/client/session/core.ts": 8206,
+   "packages/client/session/desk.ts": 5719,
    "packages/client/session/engine-description.ts": 170,
    "packages/client/session/engine-icons.ts": 4398,
    "packages/client/session/entry-key-index.ts": 1282,
-   "packages/client/session/handoff.ts": 4656,
+   "packages/client/session/handoff.ts": 5303,
    "packages/client/session/history.ts": 2500,
    "packages/client/session/identity.ts": 5783,
    "packages/client/session/jsonl-cache-order.ts": 1156,
@@ -581,7 +581,7 @@
    "packages/submission-contract/submission-lifecycle.ts": 4583,
    "packages/submission-contract/submission-match.ts": 6429,
    "packages/submission-contract/submission-queue.ts": 2918,
-   "packages/submission-contract/submission-validation.ts": 5103,
+   "packages/submission-contract/submission-validation.ts": 5142,
    "packages/submission-contract/wire-validation.ts": 2160,
    "packages/submission-contract/wire-version.ts": 581,
    "src/auth.ts": 4769,
@@ -647,8 +647,8 @@
    "index.js: src/socket-frame.ts": 1865,
    "index.js: src/socket.ts": 4686,
    "index.js: src/sources.ts": 270,
-   "index.js: src/submission-outbox.ts": 6426,
-   "index.js: src/submission-storage.ts": 2742,
+   "index.js: src/submission-outbox.ts": 6815,
+   "index.js: src/submission-storage.ts": 2868,
    "index.js: src/tab-open.ts": 509,
    "index.js: src/transport.ts": 5524,
    "index.js: src/waiting-receipts.ts": 993,
@@ -665,7 +665,7 @@
   }
  },
  "client": {
-  "packed": 195584,
+  "packed": 196608,
   "jsGzip": 88064,
   "modules": {
    "dist/chat-view.js": 78261,
@@ -678,11 +678,11 @@
    "dist/chunk-WIKJ2NVD.js": 248,
    "dist/composer.js": 19466,
    "dist/http.js": 17582,
-   "dist/index.js": 59921,
+   "dist/index.js": 61927,
    "dist/protocol.js": 8044,
    "dist/transcript.js": 24485,
    "node_modules/@kamin/bridge-elicitation/dist/index.js": 3716,
-   "node_modules/@kamin/bridge-submissions/dist/index.js": 26339
+   "node_modules/@kamin/bridge-submissions/dist/index.js": 26370
   }
  }
 }
