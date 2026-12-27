@@ -1,4 +1,4 @@
-import { identified, SubmissionRecords, type Args, type Pending, type SubmissionStorage } from './submission-storage.js'
+import { identified, SubmissionRecords, type Args, type Destination, type Pending, type SubmissionStorage } from './submission-storage.js'
 
 export interface ReplayOptions {
   /** Opt into replay on hosts that partition storage by the signed-in identity. */
@@ -25,7 +25,7 @@ export class SubmissionOutbox {
   private owner?: string
   private readonly sent = new Map<string, string>()
   private readonly cancelling = new Map<string, { checked: boolean; refusal?: string }>()
-  private readonly folders = new Map<string, string>()
+  private readonly routes = new Map<string, Destination>()
   private readonly restoring = new Set<string>()
   private timer?: ReturnType<typeof setTimeout>
   private buffered = 0
@@ -70,7 +70,7 @@ export class SubmissionOutbox {
     if (!records) return false
     if (channel === 'pty-submit-text' && identified(args)) {
       records.load()
-      records.add(args, this.folders.get(args[0]))
+      records.add(args, this.routes.get(args[0]))
       this.pump()
       return true
     }
@@ -99,8 +99,14 @@ export class SubmissionOutbox {
     return true
   }
 
+  private moved(item: Pending) {
+    const route = this.routes.get(item.args[0])
+    return !route || item.conversationId !== route.conversationId || item.engine !== route.engine || item.cwd !== route.cwd
+  }
+
   private cancel(key: string, item: Pending) {
     const [tab, , id] = item.args
+    if (this.moved(item)) return this.restore(key, item, true)
     item.actions = ['cancel']
     if (!item.attempted) item.returning = true
     this.records!.save(key, item)
@@ -130,12 +136,12 @@ export class SubmissionOutbox {
     const records = this.records!
     if (channel === 'workspace:snapshot-start') this.snapshot = true
     if (channel === 'tab:created') {
-      const tab = args?.[0] as { id?: string; cwd?: string } | undefined
-      if (tab?.id && typeof tab.cwd === 'string') this.folders.set(tab.id, tab.cwd)
+      const tab = args?.[0] as Destination & { id: string }
+      if (tab?.id) this.routes.set(tab.id, { conversationId: tab.conversationId, cwd: tab.cwd, engine: tab.engine })
     }
     if (channel === 'tab:list-changed' && Array.isArray(args?.[0])) {
-      this.folders.clear()
-      for (const tab of args[0]) if (typeof tab.cwd === 'string') this.folders.set(tab.id, tab.cwd)
+      this.routes.clear()
+      for (const { id, conversationId, cwd, engine } of args[0]) this.routes.set(id, { conversationId, cwd, engine })
       this.tabs = new Set(args[0].map(tab => tab.id))
       this.pump()
     }
@@ -150,6 +156,7 @@ export class SubmissionOutbox {
     const key = records.key(tab, receipt.id)
     if (!records.pending.has(key) || records.pending.get(key)?.returning) return
     const item = records.current(key)
+    if (item && this.tabs && this.moved(item)) return
     if (item?.actions.includes('cancel')) {
       const check = this.cancelling.get(key)
       if (receipt.state === 'cancelled' && !receipt.rejected) {
@@ -203,12 +210,12 @@ export class SubmissionOutbox {
     const records = this.records!
     for (const [key, previous] of records.ordered()) {
       const tab = previous.args[0]
-      if (this.sent.has(tab) && this.tabs.has(tab)) continue
+      if (this.sent.has(tab) && !this.moved(previous)) continue
       const item = records.current(key)
       if (!item) continue
-      if (!this.tabs.has(tab) || item.returning) {
+      if (this.moved(item) || item.returning) {
         this.sent.delete(tab)
-        this.restore(key, item, !this.tabs.has(tab))
+        this.restore(key, item, this.moved(item))
         continue
       }
       if (item.actions.includes('cancel')) { this.cancel(key, item); continue }

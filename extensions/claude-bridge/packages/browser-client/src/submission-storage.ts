@@ -2,9 +2,9 @@
 // overwriting a concurrent append. The host journal arbitrates duplicate sends.
 export type SubmissionStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
 export type Args = [string, string, string, ...unknown[]]
-export interface Pending {
+export interface Destination { conversationId?: string; cwd?: string; engine?: string }
+export interface Pending extends Destination {
   args: Args
-  cwd?: string
   order: number
   attempted: boolean
   actions: ('steer' | 'cancel')[]
@@ -30,11 +30,11 @@ export class SubmissionRecords {
 
   key(tab: string, id: string) { return this.prefix + JSON.stringify([tab, id]) }
 
-  add(args: Args, cwd?: string) {
+  add(args: Args, destination?: Destination) {
     const key = this.key(args[0], args[2])
     if (this.pending.has(key)) return
     this.order = Math.max(Date.now(), this.order + 1)
-    const item = { args: structuredClone(args), cwd, order: this.order, attempted: false, actions: [] }
+    const item = { args: structuredClone(args), ...destination, order: this.order, attempted: false, actions: [] }
     this.pending.set(key, item)
     this.save(key, item)
   }
@@ -63,6 +63,8 @@ export class SubmissionRecords {
     const value = storage.getItem(key)
     try { item = JSON.parse(value ?? 'null') } catch { return }
     if (identified(item?.args) && key === this.key(item.args[0], item.args[2])
+      && (item.conversationId === undefined || typeof item.conversationId === 'string')
+      && (item.engine === undefined || typeof item.engine === 'string')
       && (item.cwd === undefined || typeof item.cwd === 'string')
       && Number.isSafeInteger(item.order) && typeof item.attempted === 'boolean'
       && Array.isArray(item.actions) && item.actions.every((a: unknown) => a === 'steer' || a === 'cancel')) return item
