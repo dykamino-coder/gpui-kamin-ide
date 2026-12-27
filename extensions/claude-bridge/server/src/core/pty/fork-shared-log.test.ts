@@ -24,9 +24,8 @@ afterEach(() => {
   vi.unstubAllEnvs()
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 6 })
 })
-function fixture() {
+function fixture(native = randomUUID()) {
   const id = randomUUID(),
-    native = randomUUID(),
     settingsDir = path.join(tmp, 'native'),
     ref = { id, dir: path.join(tmp, id) }
   const row = (text: string) => ({
@@ -62,8 +61,12 @@ function fixture() {
       },
     ],
   })
-  const branch = async (source: ConversationRef, rows: ReturnType<typeof row>[], suffix = false) => {
-    const child = randomUUID()
+  const branch = async (
+    source: ConversationRef,
+    rows: ReturnType<typeof row>[],
+    suffix = false,
+    child = randomUUID(),
+  ) => {
     const next = rows.map((r) => ({
       ...r,
       sessionId: child,
@@ -117,4 +120,65 @@ it('never assumes an unrecognized copy inherited the entire source', async () =>
   const { shown, remaining } = await branch(ref, [{ ...a, uuid: randomUUID() }])
   expect(remaining).toContain('FIRST')
   expect(shown).not.toContain('LATER')
+})
+
+// A shared directory may hold both the fork and its source. At equal
+// mtimes the source sorts last, just as if it received a later message.
+it.each(['start', 'stop', 'restart'])('keeps the branch journal when the source sorts later at %s', async (phase) => {
+  const { branch, a, ref } = fixture('ffffffff-ffff-4fff-8fff-ffffffffffff')
+  const { fork, shown } = await branch(ref, [a], true, '00000000-0000-4000-8000-000000000000')
+  const current = () => activeSegment(loadManifest(fork.dir)!)
+  const source = activeSegment(loadManifest(ref.dir)!).pump.file!
+  const child = current().pump.file!
+  expect(shown).not.toContain('LATER')
+  const stamp = 1700000000
+  fs.utimesSync(child, stamp, stamp)
+  fs.utimesSync(source, stamp - 1, stamp - 1)
+  if (phase === 'start') fs.utimesSync(source, stamp, stamp)
+  const first = startSegmentPump(fork)!
+  if (phase === 'stop') fs.utimesSync(source, stamp + 1, stamp + 1)
+  first.stop()
+  UnifiedLog.resetForTests()
+  resetManifestCacheForTests()
+  if (phase === 'restart') fs.utimesSync(source, stamp, stamp)
+  startSegmentPump(fork)!.stop()
+  const cold = fs.readFileSync(unifiedLogPath(fork), 'utf8')
+  expect(cold).not.toContain('LATER')
+  expect(cold.match(/ONLY-BRANCH/g)).toHaveLength(1)
+  expect(current().pump.file).toBe(child)
+  expect(current().nativeId).toBe(path.basename(child, '.jsonl'))
+})
+
+it('requires a reported rotation when a later segment reuses the shared directory', async () => {
+  const { branch, a, ref } = fixture()
+  const { fork } = await branch(ref, [a])
+  const manifest = loadManifest(fork.dir)!
+  const prior = activeSegment(manifest)
+  manifest.segments.push({ ...prior, otherChats: undefined })
+  manifest.active++
+  saveManifest(manifest)
+  const next = randomUUID()
+  const file = transcriptPathOf(prior.settingsDir, next)
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      ...a,
+      sessionId: next,
+      uuid: randomUUID(),
+      message: { role: 'user', content: 'AFTER-ROTATION' },
+    }) + '\n',
+  )
+  const later = new Date(Date.now() + 10000)
+  fs.utimesSync(file, later, later)
+  let reported: string | undefined
+  const pump = startSegmentPump(fork, undefined, undefined, (id) => (reported ? id === reported : undefined))!
+  try {
+    expect(pump.at.file).toBe(prior.pump.file)
+    reported = next
+    pump.flush()
+    expect(pump.at.file).toBe(file)
+    expect(fs.readFileSync(unifiedLogPath(fork), 'utf8')).toContain('AFTER-ROTATION')
+  } finally {
+    pump.stop()
+  }
 })

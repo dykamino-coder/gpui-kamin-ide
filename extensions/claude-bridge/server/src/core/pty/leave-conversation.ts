@@ -57,7 +57,12 @@ export function leaveSharedConversation(
 
 export function followSegment(session: PtySession, ref: ConversationRef): void {
   const synced = () => scheduleConversationSync(ref)
-  const accepts = (id: string) => ownsNativeTranscript(session, id)
+  const accepts = (id: string) => {
+    if (session.conversation?.id !== ref.id) return false
+    const running = engineDriver(engineOrLegacy(session.engine)).openedNativeId?.(session)
+    // Until the engine reports its native ID, defer to the segment manifest.
+    return running && running !== ref.id ? running === id : undefined
+  }
   session.segmentPump = startSegmentPump(ref, synced, undefined, accepts) ?? undefined
 }
 
@@ -74,18 +79,4 @@ export async function followReportedChat(session: PtySession, source: unknown, n
   // An inline /resume writes nothing to the resumed transcript; this hook is
   // the CLI's only report of the new identity.
   else if (source === 'resume') session.jsonlWatcher?.adoptResumedTranscript?.(nativeId)
-}
-
-/** The CLI writes a fork before reporting it. Copy only the journal the
- *  engine runs, even before the first split in this folder. On a cold open
- *  the manifest knows the original journal before the engine reports it. */
-export function ownsNativeTranscript(session: PtySession, nativeId: string): boolean {
-  const ref = session.conversation
-  if (!ref) return false
-  const running = engineDriver(engineOrLegacy(session.engine)).openedNativeId?.(session)
-  if (running && running !== ref.id) return running === nativeId
-  const manifest = loadManifest(ref.dir)
-  if (!manifest?.segments.some((s) => s.otherChats && s.settingsDir === session.settingsDir)) return true
-  const expected = activeSegment(manifest).nativeId
-  return !expected || expected === nativeId
 }
