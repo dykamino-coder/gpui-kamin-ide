@@ -1,0 +1,105 @@
+//! Cross-device moves copy the whole tree before retiring any source entry.
+//! The manifest contains only entries observed during this copy, never a fresh
+//! recursive listing for deletion. Directory removal succeeds only when empty.
+use std::{ffi::OsString, fs, io, path::Path};
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as platform;
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix as platform;
+
+use platform::{Guard, Stamp};
+
+struct Entry {
+    name: OsString,
+    source: Stamp,
+    copy: Stamp,
+    children: Vec<Entry>,
+}
+
+pub(super) fn cross_volume(src: &Path, dst: &Path, copied: impl FnOnce()) -> io::Result<()> {
+    let tree = copy(src, dst, true, 0)?;
+    copied();
+    tree.retire(src, dst).map_err(|error| {
+        io::Error::other(format!(
+            "Copied to {}. New, changed or unverified items were kept at the source. {error}",
+            dst.display()
+        ))
+    })
+}
+
+pub(super) fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
+    copy(src, dst, false, 0).map(drop)
+}
+
+fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<Entry> {
+    if depth > 256 {
+        return Err(io::Error::other("Too many nested folders"));
+    }
+    let original = Guard::open(src, false)?;
+    let source = original.stamp()?;
+    let mut children = Vec::new();
+    if source.link {
+        original.copy_link(dst)?;
+    } else if source.directory {
+        fs::create_dir(dst)?;
+        let output = Guard::open(dst, false)?;
+        let folder = output.stamp()?;
+        if !folder.directory || folder.link {
+            return Err(changed(dst));
+        }
+        for child in fs::read_dir(src)? {
+            let child = child?;
+            let entry = copy(&child.path(), &dst.join(child.file_name()), cut, depth + 1)?;
+            if cut {
+                children.push(entry);
+            }
+        }
+        if !folder.matches(&Guard::open(dst, false)?.stamp()?) {
+            return Err(changed(dst));
+        }
+    } else {
+        super::copy_new(src, dst)?;
+    }
+    let copy = Guard::open(dst, false)?.stamp()?;
+    if source.link != copy.link
+        || source.directory != copy.directory
+        || (!source.link && !source.directory && source.size != copy.size)
+    {
+        return Err(changed(dst));
+    }
+    Ok(Entry {
+        name: src.file_name().unwrap_or_default().into(),
+        source,
+        copy,
+        children,
+    })
+}
+
+fn changed(path: &Path) -> io::Error {
+    io::Error::other(format!("{} changed during the move", path.display()))
+}
+
+impl Entry {
+    fn retire(&self, src: &Path, dst: &Path) -> io::Result<()> {
+        let source = Guard::open(src, true)?;
+        let copy = Guard::open(dst, false)?;
+        if !self.source.matches(&source.stamp()?) {
+            return Err(changed(src));
+        }
+        if !self.copy.matches(&copy.stamp()?) {
+            return Err(changed(dst));
+        }
+        let mut result = Ok(());
+        for entry in &self.children {
+            let next = entry.retire(&src.join(&entry.name), &dst.join(&entry.name));
+            result = result.and(next);
+        }
+        result?;
+        source.remove(&self.source)
+    }
+}

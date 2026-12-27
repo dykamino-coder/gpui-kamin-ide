@@ -177,7 +177,13 @@ pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<
     // dst ВНУТРИ src, обход src тут же находит свежий dst и копирует его в
     // него же — бесконечная рекурсия валила приложение stack overflow
     // (дамп 2026-07-31, `copy_recursive` через весь стек).
-    if src_p.is_dir() && wanted != src_p && wanted.starts_with(src_p) {
+    if src_p.symlink_metadata()?.is_dir()
+        && wanted != src_p
+        && (wanted.starts_with(src_p)
+            || Path::new(target_dir)
+                .canonicalize()?
+                .starts_with(src_p.canonicalize()?))
+    {
         return Err(io::Error::other("a folder cannot be put into itself"));
     }
     if !is_cut {
@@ -188,35 +194,14 @@ pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<
     match rename_new(src_p, &wanted) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            copy_recursive(src_p, &wanted)?;
-            if src_p.is_dir() {
-                std::fs::remove_dir_all(src_p)?;
-            } else {
-                std::fs::remove_file(src_p)?;
-            }
+            cross_volume(src_p, &wanted, || {})?;
         }
         Err(e) => return Err(e),
     }
     Ok(wanted)
 }
-fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    if src.is_dir() {
-        std::fs::create_dir(dst)?;
-        for entry in std::fs::read_dir(src)? {
-            let entry = entry?;
-            // Страховка от копии «в себя»: свежесозданный dst внутри src не
-            // обходим, иначе рекурсия без дна (см. проверку в `fs_paste`).
-            if entry.path() == *dst {
-                continue;
-            }
-            copy_recursive(&entry.path(), &dst.join(entry.file_name()))?;
-        }
-        Ok(())
-    } else {
-        copy_new(src, dst)
-    }
-}
-
+mod cut;
+use cut::{copy_recursive, cross_volume};
 #[cfg(windows)]
 fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
     use windows::{
@@ -247,3 +232,6 @@ fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cut_tests;
