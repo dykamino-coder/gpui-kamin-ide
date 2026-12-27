@@ -60325,11 +60325,7 @@ var TabPermissions = class {
     }
     this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm();
     if (this.workspaceAwaitsEngine) this.host.infoChanged();
-    else {
-      const changed2 = mode !== this.permissionMode;
-      this.setPermissionMode(mode);
-      if (!changed2) this.host.workspaceChanged(mode);
-    }
+    else this.applyWorkspace(mode);
     if (!workspaceOnly) this.applyPermissionChoice();
     return true;
   }
@@ -60343,10 +60339,11 @@ var TabPermissions = class {
     if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return;
     this.workspaceAwaitsEngine = false;
     const mode = this.permissionChoice?.workspace;
-    if (!mode) return;
-    const changed2 = mode !== this.permissionMode;
-    this.setPermissionMode(mode);
-    if (!changed2) this.host.workspaceChanged(mode);
+    if (mode) this.applyWorkspace(mode);
+  }
+  applyWorkspace(mode) {
+    if (mode === this.permissionMode) this.host.workspaceChanged(mode);
+    else this.setPermissionMode(mode);
   }
   permissionPending() {
     return this.workspaceAwaitsEngine;
@@ -60371,30 +60368,23 @@ var TabPermissions = class {
       beforePlan: { workspace: this.permissionMode, engine: choice?.engine }
     };
     this.appliedPermissionChoice = void 0;
-    if (this.permissionMode === "readOnly") this.host.workspaceChanged("readOnly");
-    else this.setPermissionMode("readOnly");
+    this.applyWorkspace("readOnly");
   }
   applyPermissionChoice() {
-    if (!this.host.authenticated()) return;
     const sessionId = this.host.port.sessionId();
-    if (this.host.engineModes() === "collaboration") {
-      const state = this.codexCollaboration;
-      if (!state || !sessionId) return;
-      const policy = this.permissionChoice?.engine ?? this.permissionMode;
-      const target = policy === "readOnly" ? "plan" : "default";
-      const key3 = JSON.stringify([this.host.port.engine(), sessionId, target]);
-      if (target !== state.selected && this.appliedPermissionChoice !== key3) {
-        this.appliedPermissionChoice = key3;
-        this.changeCodexCollaboration(target, sessionId);
-      }
-      return;
-    }
-    if (!this.permissionChoice?.engine || this.host.engineModes() !== "session") return;
-    const mode = this.targetNativeMode();
+    if (!sessionId || !this.host.authenticated()) return;
+    const collaboration = this.host.engineModes() === "collaboration";
+    const state = collaboration ? this.codexCollaboration : this.claudePermissions;
+    const policy = this.permissionChoice?.engine ?? this.permissionMode;
+    const mode = collaboration ? policy === "readOnly" ? "plan" : "default" : this.targetNativeMode();
+    if (!mode || !state) return;
+    if (!collaboration && !this.claudePermissions?.available.includes(mode)) return;
     const key2 = JSON.stringify([this.host.port.engine(), sessionId, mode]);
-    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key2) return;
+    if (this.appliedPermissionChoice === key2) return;
     this.appliedPermissionChoice = key2;
-    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId);
+    if (state.selected === mode) return;
+    if (collaboration) this.changeCodexCollaboration(mode, sessionId);
+    else this.changeClaudePermissionMode(mode, sessionId);
   }
   getPermissionSelection() {
     return this.permissionChoice;
@@ -60404,8 +60394,7 @@ var TabPermissions = class {
     if (!before) return;
     const { beforePlan: _done, ...rest } = this.permissionChoice;
     this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine };
-    this.setPermissionMode(before.workspace);
-    this.host.workspaceChanged(this.permissionMode);
+    this.applyWorkspace(before.workspace);
     this.appliedPermissionChoice = void 0;
     if (!nativeExit) this.applyPermissionChoice();
     this.host.infoChanged();
