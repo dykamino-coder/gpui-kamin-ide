@@ -86,6 +86,7 @@ mod tests {
         let entry = |name: &str, is_dir| DirEntry {
             name: name.into(),
             is_dir,
+            linked: false,
         };
         let mut tree = TreeState::default();
         tree.cache.insert(

@@ -179,7 +179,8 @@ impl RootView {
             .flat_map(|(dir, entries)| {
                 entries
                     .iter()
-                    .filter(|e| e.is_dir)
+                    // A link can lead back up: following it here never ends.
+                    .filter(|e| e.is_dir && !e.linked)
                     .map(move |e| crate::ui::file_list::join(dir, &e.name))
             })
             .take(CASCADE_CAP)

@@ -40,8 +40,6 @@ impl RootView {
             );
         }
         self.ed.pending_goto.clear();
-        self.ed.pending_reload.clear();
-        self.ed.reloads.generation += 1;
         self.ed.tab_drag = None;
         self.ed.editor_tab_menu = None;
         self.tree_synced_path = None;
@@ -77,13 +75,10 @@ impl RootView {
                 self.ed.editor_tabs = tabs;
                 self.ed.editor_active = index;
                 self.ed.tabs_reveal_active = true;
-                self.ed.pending_reload.extend(
-                    self.ed
-                        .editor_tabs
-                        .iter()
-                        .filter(|t| !t.dirty)
-                        .map(|t| t.path.clone()),
-                );
+                let clean = self.ed.editor_tabs.iter().filter(|t| !t.dirty);
+                for path in clean.map(|t| t.path.clone()).collect::<Vec<_>>() {
+                    self.ed.queue_reload(path);
+                }
             }
             if let Some(url) = self.browser_url_stash.get(&id).cloned() {
                 self.restore_page(url);

@@ -57,7 +57,7 @@ fn failed_reload_retains_text_and_allows_retry(cx: &mut TestAppContext) {
 #[gpui::test]
 fn pending_reload_cannot_overwrite_a_newer_buffer(cx: &mut TestAppContext) {
     let cx = window(cx);
-    for scenario in 0..6 {
+    for scenario in 0..4 {
         let (root, path) = fixture(cx, &format!("stale-reload-{scenario}"));
         std::fs::write(&path, "disk").unwrap();
         frame(&root, cx);
@@ -69,8 +69,6 @@ fn pending_reload_cannot_overwrite_a_newer_buffer(cx: &mut TestAppContext) {
                 0 => ed.editor_tabs[0].edit_revision += 1,
                 1 => ed.editor_tabs[0].dirty = true,
                 2 => ed.editor_tabs[0] = replacement,
-                3 => ed.reloads.generation += 1,
-                4 => ed.editor_tabs_session = Some("b".into()),
                 _ => ed.pending_reload.push(path.clone()),
             }
         });
@@ -84,6 +82,47 @@ fn pending_reload_cannot_overwrite_a_newer_buffer(cx: &mut TestAppContext) {
             );
         });
     }
+}
+
+/// B is active and has unsaved text. A and C keep the same file open, clean and
+/// edited. Extensions read the file from A or C once B closes it.
+#[gpui::test]
+fn a_disk_change_reaches_the_clean_tabs_of_inactive_sessions(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (root, path) = fixture(cx, "inactive-reload");
+    std::fs::write(&path, "saved\r\n").unwrap();
+    let (clean, mut edited) = (tab(&path, "original", cx), tab(&path, "unsaved", cx));
+    edited.dirty = true;
+    root.update(cx, |r, cx| {
+        r.ed.pending_reload.clear();
+        r.ed.editor_tabs[0].dirty = true;
+        for (id, tab) in [("A", clean), ("C", edited)] {
+            r.ed.editor_tabs_stash.insert(id.into(), (vec![tab], 0));
+        }
+        let change = crate::events::EdEvent::FilesChanged(vec![path.clone()]);
+        r.apply(crate::host_link::ShellEvent::Ed(change), cx);
+    });
+    frame(&root, cx);
+    // The session switch in the middle of the read does not lose the answer.
+    root.update(cx, |r, _| {
+        let active = std::mem::take(&mut r.ed.editor_tabs);
+        r.ed.editor_tabs = r.ed.editor_tabs_stash.remove("A").unwrap().0;
+        r.ed.editor_tabs_stash.insert("a".into(), (active, 0));
+        r.ed.editor_tabs_session = Some("A".into());
+    });
+    cx.run_until_parked();
+    frame(&root, cx);
+    root.update(cx, |r, cx| {
+        let text = |t: &EditorTab| t.input.read(cx).text().to_string();
+        let clean = &r.ed.editor_tabs[0];
+        assert_eq!((text(clean).as_str(), clean.eol), ("saved\r\n", "CRLF"));
+        assert!(clean.base.is_some() && !clean.dirty);
+        for (id, kept) in [("a", "original"), ("C", "unsaved")] {
+            let tab = &r.ed.editor_tabs_stash[id].0[0];
+            assert_eq!(text(tab), kept);
+            assert!(tab.dirty);
+        }
+    });
 }
 
 #[gpui::test]
