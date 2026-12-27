@@ -1,7 +1,7 @@
 // What each event of a ChatGPT thread means for its chat: the live view, the
 // status, the hooks, and last its row in the transcript.
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
-import type { StreamingStatus } from '@kamin/bridge-contracts/mcp-protocol'
+import type { StreamingStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { turnEndNotice } from '@kamin/bridge-client/chat-view'
 import { explainCodexEvent } from '../codex/codex-errors'
 import type { CodexAgentSession } from '../codex/codex-session'

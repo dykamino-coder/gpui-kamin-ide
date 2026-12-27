@@ -1,5 +1,5 @@
 import type { StreamingTextDelta } from './streaming-delta.js'
-import type { StreamingStatus } from './mcp-protocol.js'
+import type { StreamingStatus } from './jsonl-types.js'
 import type { HistoryRange } from './history-range.js'
 import type { JsonlStatus } from './jsonl-types.js'
 

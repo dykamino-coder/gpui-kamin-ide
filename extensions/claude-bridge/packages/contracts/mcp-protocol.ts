@@ -1,7 +1,7 @@
 import type { CommandSnapshot } from './commands'
 import type { PostHookCall } from './hook-decision'
 import type { ConversationCostTotals } from './conversation-cost'
-import type { JsonlStatus } from './jsonl-types'
+import type { JsonlStatus, StreamingStatus } from './jsonl-types'
 import type { WireRefusal } from './wire-versions'
 import type {
   AgentEngine,
@@ -14,11 +14,6 @@ import type {
 } from './types'
 // Client → server frames: client-frames.ts.
 export type { ClientMessage } from './client-frames'
-
-/** Live only. A reconnect stays current until progress or an explicit clear. */
-export type StreamingStatus =
-  | { code: number; retryAfterMs?: number | undefined }
-  | { reconnect: { attempt?: number; limit?: number; warning?: { text: string; details: string } } | null }
 
 // Server → VSIX bridge host
 export type ServerMessage =
