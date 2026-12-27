@@ -3,10 +3,37 @@ import fs from 'node:fs'
 import { initSchema } from './schema'
 import { debugLog, warnLog } from '../../logging'
 
-/** Open SQLite with DuckDB's `sqlite_scanner` and copy every user table
- *  into a fresh DuckDB file. On any failure: delete the partial DuckDB
- *  file and re-throw — boot will retry on next start, no data lost. */
+import { present } from '../../utils/file-state'
+
+/** Only a fully checkpointed import may occupy the path used as the startup guard.
+ * Startup is serialized by the database pool. Discard interrupted staging files. */
 export async function migrateFromSqlite(sqlitePath: string, backupPath: string, duckdbPath: string): Promise<void> {
+  if (present(duckdbPath)) throw new Error('Migration target already exists')
+  const stage = duckdbPath + '.import'
+  const clean = () => {
+    fs.rmSync(stage + '.wal', { force: true })
+    fs.rmSync(stage, { force: true })
+  }
+  clean()
+  try {
+    await copyLegacy(sqlitePath, stage)
+    if (present(stage + '.wal')) throw new Error('Incomplete database checkpoint')
+    if (present(duckdbPath)) throw new Error('Migration target changed')
+    fs.renameSync(stage, duckdbPath)
+  } catch (error) {
+    clean()
+    throw error
+  }
+  // Publication is the commit point. Never undo it on a backup failure.
+  try {
+    if (present(backupPath)) throw new Error('Previous backup retained')
+    fs.renameSync(sqlitePath, backupPath)
+  } catch (error) {
+    warnLog('Imported SQLite left at the source path', { error: String(error) })
+  }
+}
+
+async function copyLegacy(sqlitePath: string, duckdbPath: string): Promise<void> {
   let inst: DuckDBInstance | null = null
   let conn: DuckDBConnection | null = null
   try {
@@ -79,36 +106,12 @@ export async function migrateFromSqlite(sqlitePath: string, backupPath: string, 
     // initSchema seeded the empty target before the legacy rows were copied.
     // Let the normal reopen backfill owners from those imported sessions.
     await conn.run("DELETE FROM settings WHERE key = 'session_owners_v1'")
-    fs.renameSync(sqlitePath, backupPath)
-    debugLog('SQLite → DuckDB migration complete; SQLite renamed to .pre-duckdb-backup')
-  } catch (err) {
-    warnLog('SQLite → DuckDB migration FAILED, rolling back', { error: String(err) })
-    try {
-      conn?.disconnectSync?.()
-    } catch (error) {
-      warnLog('stats: migration disconnect failed', { error: String(error) })
-    }
-    try {
-      inst?.closeSync?.()
-    } catch (error) {
-      warnLog('stats: migration instance close failed', { error: String(error) })
-    }
-    try {
-      fs.rmSync(duckdbPath, { force: true })
-    } catch (error) {
-      warnLog('stats: migration cleanup failed', { error: String(error) })
-    }
-    throw err
+    await conn.run('CHECKPOINT')
   } finally {
     try {
-      conn?.disconnectSync?.()
-    } catch (error) {
-      warnLog('stats: migration final disconnect failed', { error: String(error) })
-    }
-    try {
-      inst?.closeSync?.()
-    } catch (error) {
-      warnLog('stats: migration final close failed', { error: String(error) })
+      conn?.disconnectSync()
+    } finally {
+      inst?.closeSync()
     }
   }
 }
