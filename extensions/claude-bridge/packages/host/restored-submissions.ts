@@ -23,23 +23,6 @@ export class RestoredSubmissions {
   /** Earliest entry on disk. Older messages cannot be ruled out. */
   private diskFrom = new Map<string, number>()
 
-  // The broadcast re-enters the ledger synchronously. If it needs to write a
-  // draft first, keep the original receipt recoverable until that succeeds.
-  private readonly returning = new WeakMap<object, Promise<void>>()
-
-  defer(update: object, job: Promise<void>) {
-    this.returning.set(update, job)
-    void job.catch(error => console.warn('[bridge] Could not return message', error))
-    return false as const
-  }
-
-  publishReturn(tabId: string, update: object, finish: () => void) {
-    this.journal.publish('session:submission', tabId, update)
-    const pending = this.returning.get(update)
-    if (pending) void pending.then(finish, () => {})
-    else finish()
-  }
-
   constructor(private journal: SubmissionJournal, private receipts: TranscriptReceipts) {}
 
   /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
@@ -80,18 +63,18 @@ export class RestoredSubmissions {
     const ids = this.unsettled.get(tabId)
     if (!known || !ids || this.awaitsDisk(tabId)) return
     this.receipts.byText(tabId, this.receipts.entries(tabId))
+    let refused = false
     this.unsettled.delete(tabId)
     for (const id of ids) {
       const held = this.journal.submissions.get(tabId, id)
       if (!held || held.receipt.committed || held.receipt.state !== 'uncertain' || known.has(held.id)) continue
       // Sent before the part of the transcript that was read: it stays unconfirmed.
       if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue
-      this.publishReturn(tabId, endSubmission({ id: held.id, text: held.receipt.text },
-        { end: 'returned', warning: NEVER_SENT_WARNING, restore: held.source }), () => {
-        if (!held.receipt.kept) this.journal.submissions.retire(held)
-        this.journal.save()
-      })
+      this.journal.giveBack(held, NEVER_SENT_WARNING)
+      refused = true
     }
+    // Written at once: a second restart must not give the text back again.
+    if (refused) this.journal.commit()
   }
 
   /** Restored messages of this tab wait for the server's list (its chat has

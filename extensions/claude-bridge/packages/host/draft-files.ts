@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { retryHeld } from './move-folder.js'
 import { enqueueState, jsonChunks, replaceFile, syncParent } from './state-writer.js'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 
@@ -116,7 +117,7 @@ export class DraftMoves {
 
   async finish(from: string) {
     const file = path.join(this.directory, from + '.move')
-    await fs.promises.rm(file, { force: true })
+    await retryHeld(() => fs.promises.rm(file, { force: true }))
     await syncParent(file)
   }
 
@@ -145,7 +146,7 @@ const UNUSED_FOR_MS = 24 * 60 * 60_000
 export function setAside(file: string, error: unknown): void {
   console.warn('[bridge] A saved draft could not be read; its file is kept as ' + path.basename(file) + DAMAGED,
     error instanceof Error ? error.message : error)
-  void enqueueState(file, () => fs.promises.rename(file, file + DAMAGED)).catch(() => {})
+  void enqueueState(file, () => retryHeld(() => fs.promises.rename(file, file + DAMAGED))).catch(() => {})
 }
 
 /** Attachments no draft names any more. Kept while a set-aside draft may name them. */
@@ -158,7 +159,7 @@ export function removeUnusedManifests(manifests: string, drafts: string, used: R
       const file = path.join(manifests, name)
       if (now - fs.statSync(file).mtimeMs > UNUSED_FOR_MS) {
         void enqueueState(file, async () => {
-          if (now - (await fs.promises.stat(file)).mtimeMs > UNUSED_FOR_MS) await fs.promises.rm(file, { force: true })
+          if (now - (await fs.promises.stat(file)).mtimeMs > UNUSED_FOR_MS) await retryHeld(() => fs.promises.rm(file, { force: true }))
         }).catch(error => console.warn('[bridge] Could not remove unused draft attachments', error))
       }
     }

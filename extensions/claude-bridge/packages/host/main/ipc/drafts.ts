@@ -19,6 +19,8 @@ export interface DraftsIpcContext {
   /** A refused draft the input could not take: kept by the tab, and its
    *  receipt (kept, with the reason) told to every view. */
   savedRestore?: (tabId: string, id: string) => WorkspaceDraft | null | undefined
+  /** The kept ones of a tab the user has not decided about yet. */
+  waitingRestores?: (tabId: string) => string[]
   keepRestore?: (tabId: string, id: string, draft: WorkspaceDraft) => void
   keptNotice?: (tabId: string, update: Record<string, unknown>) => void
   /** Every view hears an accepted draft (workspace:draft:state). */
@@ -158,7 +160,8 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     (tabId, text) => ctx.notice?.(tabId, text),
     // Only a host that can keep a refusal and tell its views may hold one back
     // from the draft; without both it joins the draft instead of being lost.
-    ctx.keepRestore && ctx.keptNotice && { saved: ctx.savedRestore, keep: ctx.keepRestore, notice: ctx.keptNotice },
+    ctx.keepRestore && ctx.keptNotice &&
+      { saved: ctx.savedRestore, waiting: ctx.waitingRestores, keep: ctx.keepRestore, notice: ctx.keptNotice },
     // A refused message comes back to the input: its save is the user's text.
     (tabId) => inFlight.delete(tabId),
   )

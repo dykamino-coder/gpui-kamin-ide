@@ -1,10 +1,9 @@
-import { flushStateWrites } from './state-writer.js'
 import { createHash } from 'node:crypto'
 import { QuestionLedger } from '@kamin/bridge-client/transcript'
 import { registrySupport } from '@kamin/bridge-contracts/agent-preferences'
 import { draftOf, type WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import type { ClientFrame, DeliveryScope, HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import { endSubmission, obsoleteSubmission, queueWatermark, reconcileReturn, repeatsSpent, retainDeliveryProgress, withoutBridgeContext,
+import { obsoleteSubmission, queueWatermark, reconcileReturn, repeatsSpent, retainDeliveryProgress, withoutBridgeContext,
   type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { Returned } from './draft-recovery.js'
 import { RestoredSubmissions } from './restored-submissions.js'
@@ -49,11 +48,7 @@ export class WorkspacePresentation {
     this.questions = new QuestionLedger((requestId, tabId, kind) => this.publish('workspace:question-resolved', requestId, tabId, kind))
   }
 
-  async flush() {
-    // Shutdown covers the draft marker as well as its matching ledger.
-    const saved = this.journal.flush()
-    return (await flushStateWrites(5000)) && (await saved) !== false && this.journal.flush()
-  }
+  flush() { return this.journal.drain(5000) }
 
   /** False suppresses an obsolete receipt in live views as well as snapshots. */
   observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): unknown }): false | void {
@@ -69,7 +64,7 @@ export class WorkspacePresentation {
       if (obsoleteSubmission(held?.receipt, args[1])) return false
       // Re-enter once the draft and its marker commit, before settling the receipt.
       const returning = args[1].rejected && drafts?.observe(frame)
-      if (returning instanceof Promise) return this.restored.defer(args[1], returning.then(() => this.publish('session:submission', ...args)))
+      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => this.publish('session:submission', ...args)))
       held = this.submissions.get(args[0], args[1].id)
       this.restored.answered(args[0], args[1].id)
       const previous = held?.receipt
@@ -85,7 +80,7 @@ export class WorkspacePresentation {
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
       if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]))
-      if (receipt.kept !== undefined) this.journal.save()
+      if (receipt.kept !== undefined) this.journal.commit()
       else this.journal.persist()
       if (repeatsSpent(previous, args[1], receipt)) return false
     }
@@ -120,20 +115,10 @@ export class WorkspacePresentation {
     if (channel === 'tab:closed') this.forgetTab(args[0])
   }
 
-  /** Return the unsent draft without retaining a receipt. */
-  private refuse(args: unknown[], warning: string): void {
-    const tabId = args[0] as string, id = args[2] as string
-    this.restored.publishReturn(tabId, endSubmission({ id, text: args[1] as string },
-      { end: 'returned', warning, restore: args[3] && typeof args[3] === 'object' ? args[3] as WorkspaceDraft : undefined }), () => {
-      const echoed = this.submissions.get(tabId, id)
-      if (echoed?.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed)
-    })
-  }
-
   /** Return a draft sent to a closed or unrestored chat. */
   refuseForMissingChat(args: unknown[]): void {
     if (typeof args[0] !== 'string' || typeof args[1] !== 'string' || typeof args[2] !== 'string') return
-    this.refuse(args, CHAT_MISSING_WARNING)
+    this.journal.refuse(args, CHAT_MISSING_WARNING)
   }
 
   accept(frame: ClientFrame, draft?: DraftRef): boolean | Promise<boolean> {
@@ -154,7 +139,7 @@ export class WorkspacePresentation {
       }
       // Only messages still on their way hold a place.
       const bytes = Buffer.byteLength(args[1])
-      const refuse = (warning: string) => { this.refuse(args, warning) }
+      const refuse = (warning: string) => { this.journal.refuse(args, warning) }
       const source = sentDraft(args[3])
       if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) {
         refuse(WINDOW_FULL_WARNING)
@@ -228,10 +213,11 @@ export class WorkspacePresentation {
 
   /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId: string, id: string): WorkspaceDraft | null | undefined {
-    const held = this.submissions.get(tabId, id)
-    const kept = held?.receipt.kept
+    const kept = this.submissions.get(tabId, id)?.receipt.kept
     return kept ? this.submissionDraft(tabId, id) : kept
   }
+  /** The refused messages of a tab that wait for the user. */
+  keptIds(tabId: string): string[] { return this.submissions.of(tabId).filter(({ receipt }) => receipt.kept).map(({ id }) => id) }
 
   openQuestions(): HostFrame[] { return this.questions.open() }
   unsettledQuestions(tabId: string) { return this.questions.unsettled(tabId) }

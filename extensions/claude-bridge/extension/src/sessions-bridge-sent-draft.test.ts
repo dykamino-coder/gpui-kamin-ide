@@ -107,7 +107,7 @@ function start() {
 }
 const draft = async (tab: string) => (await k.handlers.get('workspace:draft:get')!({}, tab) as { value: { text: string } }).value.text
 async function type(tab: string, text: string) {
-  const { revision } = k.handlers.get('workspace:draft:get')!({}, tab) as { revision: number }
+  const { revision } = await k.handlers.get('workspace:draft:get')!({}, tab) as { revision: number }
   expect(await k.handlers.get('workspace:draft:update')!({}, tab, revision, { text, attachments: [] })).toMatchObject({ accepted: true })
 }
 const filed = (s: NativeSubmissions, id: string) =>
@@ -143,7 +143,7 @@ it('a stop between the ledger write and the draft clear: on restore the ledger w
   const first = start()
   await type(first.tab, 'written, not cleared')
   // The ledger reaches disk; the process stops before the draft is cleared.
-  const stopped: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> = { sentFrom: first.drafts.sentFrom, clearSent: () => {} }
+  const stopped: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> = { sentFrom: first.drafts.sentFrom, clearSent: () => new Promise<void>(() => {}) }
   expect(await acceptSent(first.submissions, stopped, 'pty-submit-text', [first.tab, 'written, not cleared', 'sub-2'])).toBe(true)
   expect(await draft(first.tab)).toBe('written, not cleared')
   const second = start()

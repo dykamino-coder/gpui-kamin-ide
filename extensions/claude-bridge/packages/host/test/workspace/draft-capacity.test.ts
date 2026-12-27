@@ -1,4 +1,4 @@
-import { flushStateWrites } from '../../state-writer.js'
+import { enqueueState, flushStateWrites } from '../../state-writer.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -22,6 +22,38 @@ function fixture(t: TestContext) {
 }
 const empty = { text: '', attachments: [] }
 const draft = { text: 'несохранённый текст', attachments: [{ path: '/workspace/proof.txt', name: 'proof.txt', ext: 'txt' }] }
+
+test('an update queued before a move cannot write its newly discovered source without owning it', async t => {
+  const { store, chat } = fixture(t)
+  const host = store()
+  await host.update('from', 0, { text: 'old' })
+  let entered!: () => void, resume!: () => void, ready!: () => void
+  const started = new Promise<void>(resolve => { entered = resolve })
+  const blocked = new Promise<void>(resolve => { resume = resolve })
+  const target = new Promise<void>(resolve => { ready = resolve })
+  const gate = enqueueState(chat('to'), () => target)
+  const rename = fs.promises.rename
+  let held = false
+  t.mock.method(fs.promises, 'rename', async (...args: Parameters<typeof rename>) => {
+    if (!held && args[1] === chat('from')) {
+      held = true
+      entered()
+      await blocked
+    }
+    return rename(...args)
+  })
+  const first = host.update('from', 1, { text: 'first' })
+  await started
+  const second = host.update('to', 1, { text: 'second' })
+  const turn = host.busy('to')
+  const moving = host.move('from', 'to')
+  ready()
+  try { await turn } finally { resume() }
+  await Promise.all([gate, moving])
+  assert.equal((await first).accepted, true)
+  assert.equal((await second).accepted, false)
+  assert.equal(store().get('to').value.text, 'first')
+})
 
 test('binding the last active draft needs no spare slot or second copy of its bytes', async t => {
   const { store } = fixture(t)

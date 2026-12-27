@@ -211,3 +211,31 @@ it.each([true, false])('reserves a revision through sync without blocking a diff
   register()
   expect(call('workspace:draft:get', 'tab-1')).toMatchObject({ revision: 2, value: { text: fail ? 'other' : 'first' } })
 })
+
+it('delivers after the journal while a read and stale edit wait for the draft clear', async () => {
+  const { drafts } = register()
+  await call('workspace:draft:update', 'tab-1', 0, { text: 'once', attachments: [] })
+  let enter!: () => void, release!: () => void
+  const entered = new Promise<void>(r => { enter = r })
+  const held = new Promise<void>(r => { release = r })
+  const open = fs.promises.open
+  const spy = vi.spyOn(fs.promises, 'open').mockImplementationOnce(async (...args) => {
+    const file = await open(...args)
+    const sync = file.sync.bind(file)
+    file.sync = async () => { enter(); await held; await sync() }
+    return file
+  })
+  const deliver = vi.fn()
+  const sent = Promise.resolve(acceptSent({ accept: async () => true, submissionDraft: () => undefined },
+    drafts, 'pty-submit-text', ['tab-1', 'once', 'm1'])).then(ok => { if (ok) deliver() })
+  await entered
+  const read = call('workspace:draft:get', 'tab-1')
+  const edit = call('workspace:draft:update', 'tab-1', 1, { text: 'old' })
+  const delivered = deliver.mock.calls.length
+  release()
+  spy.mockRestore()
+  await sent
+  expect(await read).toMatchObject({ revision: 2, value: { text: '' } })
+  expect(await edit).toMatchObject({ accepted: false })
+  expect(delivered).toBe(1)
+})

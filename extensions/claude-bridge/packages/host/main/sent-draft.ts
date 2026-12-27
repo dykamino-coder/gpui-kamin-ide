@@ -1,6 +1,6 @@
 // An accepted message and the draft it was sent from are one fact. The ledger
 // records which draft (its revision and digest) before the send goes on; once
-// that is on disk the draft is cleared in the same call. A stop between the
+// that is on disk the clear joins the draft queue. A stop between the
 // two writes is settled when the chat comes back: the ledger wins, and a
 // draft still holding exactly that revision is cleared then. A newer revision
 // is the user's next text and stays.
@@ -51,14 +51,12 @@ export function acceptSent(
   const accepted = accept(args, draft)
   const finish = (accepted: boolean) => {
     if (!accepted || !source) return accepted
-    const settled = () => {
-      if (typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
-      return true
-    }
-    // A page's outstanding save of this message clears when it lands.
-    if (!draft) drafts?.expectSent?.(tabId as string, source)
-    const clear = draft && drafts?.clearSent(tabId as string, draft)
-    return clear ? clear.then(settled) : settled()
+    if (typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
+    // Reserve the clear before dispatch. Later reads and edits queue behind
+    // it, while delivery only needs the durable submission and draft ref.
+    if (draft) void drafts?.clearSent(tabId as string, draft)
+    else drafts?.expectSent?.(tabId as string, source)
+    return true
   }
   return typeof accepted === 'boolean' ? finish(accepted) : accepted.then(finish)
 }

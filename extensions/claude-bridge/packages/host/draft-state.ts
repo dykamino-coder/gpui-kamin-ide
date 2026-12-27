@@ -4,13 +4,13 @@ import { ReturnMarker, type DraftReturn } from './draft-recovery.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { retryHeld } from './move-folder.js'
 import { replaceFile, syncParent } from './state-writer.js'
 import { draftTransaction, DraftManifests, encodeDraft } from './draft-files.js'
 import { DraftMoves, DraftSizes, isActive, removeUnusedManifests, setAside } from './draft-files.js'
 import { emptyDraft, MAX_DRAFT_BYTES, validAttachment, type WorkspaceDraft, type WorkspaceDraftState, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { workspaceScope } from './workspace-credentials.js'
 
-const MAX_DRAFT = MAX_DRAFT_BYTES
 const MAX_STORE = 32 * 1024 * 1024
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idValid = (id: string) => /^[\w-]{1,128}$/.test(id) && !['__proto__', 'constructor', 'prototype'].includes(id)
@@ -28,7 +28,7 @@ function value(input: unknown, cold = true): WorkspaceDraft {
   const draft: WorkspaceDraft = { text: input.text, attachments }
   for (const item of attachments) Object.freeze(item)
   Object.freeze(attachments)
-  if (cold && Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
+  if (cold && Buffer.byteLength(JSON.stringify(draft)) > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
   return draft
 }
 
@@ -40,12 +40,10 @@ export class WorkspaceDrafts {
   private legacyPresent: boolean
   private readonly scope: string
   private readonly manifests: string
-  /** One `<sha256(id)>.json` per chat. */
   readonly directory: string
   private readonly files: DraftManifests
   private readonly writing = new Map<string, Promise<unknown>>()
   private states: Record<string, StoredDraft> = Object.create(null)
-  /** Logical size (text and manifest) and file size of each chat's draft. */
   private sizes = new DraftSizes()
   private moves: DraftMoves
   private pending = new Map<string, string>()
@@ -63,7 +61,7 @@ export class WorkspaceDrafts {
       let attachments = loaded.get(hash)
       if (!attachments) {
         const file = path.join(this.manifests, hash + '.json')
-        if (fs.statSync(file).size > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
+        if (fs.statSync(file).size > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
         const json = fs.readFileSync(file, 'utf8')
         if (createHash('sha256').update(json).digest('hex') !== hash) throw new Error('Invalid draft manifest digest')
         attachments = value({ text: '', attachments: JSON.parse(json) }).attachments
@@ -84,7 +82,7 @@ export class WorkspaceDrafts {
         draft = { text: state.text, attachments }
       }
       const size = this.bytes(draft)
-      if (size > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
+      if (size > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
       this.states[id] = { revision: state.revision as number, value: draft, returned: ReturnMarker.read(state.returned) }
       this.sizes.set(id, { bytes: isActive(draft) ? size + 128 : 0, physical })
     }
@@ -144,18 +142,28 @@ export class WorkspaceDrafts {
     const text = input.text
     const items = 'attachments' in input ? value({ text: '', attachments: input.attachments }, false).attachments : undefined
     const returned = batch && { kind: batch.kind, ids: [...batch.ids] }
-    return this.run([id, this.pending.get(id) ?? id], async () => {
-      const key = this.pending.get(id) ?? id
+    return this.edit(id, async key => {
       const before = this.states[key] ?? { revision: 0, value: emptyDraft() }
       const next = { text, attachments: items ?? before.value.attachments }
       const manifest = await this.files.prepare(next.attachments)
-      if (Math.max(Buffer.byteLength(text), items ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT) throw new Error('Workspace draft exceeds 8 MiB')
+      if (Math.max(Buffer.byteLength(text), items ? Buffer.byteLength('{"text":"","attachments":}') : 0) + manifest.bytes > MAX_DRAFT_BYTES) throw new Error('Workspace draft exceeds 8 MiB')
       if (revision !== before.revision) return { accepted: false, state: this.wire(before, true) }
       if (before.revision >= Number.MAX_SAFE_INTEGER) throw new Error('Draft revision exhausted')
       const state = { revision: before.revision + 1, value: next, returned: returned ? ReturnMarker.from(returned, before.returned) : before.returned }
       await this.save(key, state)
       return { accepted: true, state: this.wire(state, items !== undefined) }
     })
+  }
+  private async edit<T extends object>(id: string, write: (key: string) => Promise<T>): Promise<T> {
+    for (;;) {
+      const owner = this.pending.get(id) ?? id
+      const result = await this.run([id, owner], async () => {
+        const key = this.pending.get(id) ?? id
+        return key === id || key === owner ? write(key) : undefined
+      })
+      if (result) return result
+      // A move changed ownership. Release both positions before joining the new queues.
+    }
   }
   private bytes(draft: WorkspaceDraft): number {
     return Buffer.byteLength(draft.text) + this.files.get(draft.attachments).bytes
@@ -215,7 +223,7 @@ export class WorkspaceDrafts {
   private forget(id: string) { delete this.states[id]; this.sizes.delete(id) }
   private async drop(id: string) {
     const file = this.path(id)
-    await fs.promises.rm(file, { force: true })
+    await retryHeld(() => fs.promises.rm(file, { force: true }))
     this.forget(id)
     await syncParent(file)
   }
@@ -234,7 +242,7 @@ export class WorkspaceDrafts {
   }
   private async migrate() {
     for (const [id, state] of Object.entries(this.states)) await this.save(id, state)
-    await fs.promises.rm(this.legacy, { force: true })
+    await retryHeld(() => fs.promises.rm(this.legacy, { force: true }))
     await syncParent(this.legacy)
     this.legacyPresent = false
   }
