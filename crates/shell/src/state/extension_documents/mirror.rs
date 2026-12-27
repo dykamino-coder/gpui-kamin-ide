@@ -113,7 +113,10 @@ impl RootView {
             if tabs.contains_key(uri.as_str()) {
                 return true;
             }
-            self.ed.owners.sender.send(client, uri, &old.owner, Work::Close);
+            self.ed
+                .owners
+                .sender
+                .send(client, uri, &old.owner, Work::Close);
             false
         });
         for (uri, tab) in tabs {

@@ -161,3 +161,6 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
 
 #[path = "document_burst.rs"]
 mod burst;
+
+#[path = "document_notifications.rs"]
+mod notifications;

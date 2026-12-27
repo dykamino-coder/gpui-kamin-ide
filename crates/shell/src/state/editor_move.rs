@@ -68,15 +68,17 @@ impl RootView {
             let message = format!(
                 "Moved to {to}. Another tab already uses that path. Your tabs and edits still have their original paths."
             );
-            let _ = self.tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                id: "editor-move-conflict".into(),
-                severity: "warning".into(),
-                title: None,
-                message,
-                actions: vec![],
-                duration_ms: None,
-                sticky: true,
-            }));
+            let _ = self
+                .tx
+                .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+                    id: "editor-move-conflict".into(),
+                    severity: "warning".into(),
+                    title: None,
+                    message,
+                    actions: vec![],
+                    duration_ms: None,
+                    sticky: true,
+                }));
             return;
         }
         let mut changed = false;
@@ -89,7 +91,11 @@ impl RootView {
             tab.edit_revision += 1;
             changed = true;
             let lang = editor_lang(&tab.path);
-            let lsp = Rc::new(HostLsp::new(&tab.path, &tab.document_owner,owners.sender.clone()));
+            let lsp = Rc::new(HostLsp::new(
+                &tab.path,
+                &tab.document_owner,
+                owners.sender.clone(),
+            ));
             tab.input.update(cx, |input, cx| {
                 input.set_highlighter(lang, cx);
                 input.lsp_mut().hover_provider = Some(lsp.clone());

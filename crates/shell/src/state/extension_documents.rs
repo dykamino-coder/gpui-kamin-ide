@@ -145,20 +145,50 @@ impl RootView {
             {
                 return false;
             }
-            // replace_all records one undo step but emits no InputEvent::Change.
-            let Some(tab) = self.document_mut(&target.owner) else {
-                return false;
-            };
-            tab.dirty = true;
-            tab.minimap_stale = true;
-            tab.edit_revision += 1;
-            self.sync_documents(cx);
-            self.schedule_checkpoint(cx);
-            cx.notify();
+            // Account for the edit synchronously so the reply follows this
+            // exact version, even if another request arrives in the same turn.
+            self.record_editor_change(input.entity_id(), false, true, cx);
             true
         } else {
             !tab.dirty || self.save_owners(vec![target.owner], cx)
         }
+    }
+
+    pub(super) fn record_editor_change(
+        &mut self,
+        id: gpui::EntityId,
+        reload: bool,
+        extension: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let ed = &mut self.ed;
+        let others = ed.editor_tabs_stash.values_mut().flat_map(|(tabs, _)| tabs);
+        let Some(tab) = ed
+            .editor_tabs
+            .iter_mut()
+            .chain(others)
+            .find(|tab| tab.input.entity_id() == id)
+        else {
+            return;
+        };
+        // replace_all also emits Change. Consume only an echo of the very same
+        // rope. A later keystroke must survive even if there was no echo.
+        if extension {
+            tab.reported_edit = Some(tab.input.read(cx).text().clone());
+        } else if let Some(reported) = tab.reported_edit.take()
+            && !reload
+            && reported.eq(tab.input.read(cx).text())
+        {
+            return;
+        }
+        tab.minimap_stale = true;
+        tab.edit_revision += 1;
+        if !reload {
+            tab.dirty = true;
+            self.schedule_checkpoint(cx);
+        }
+        self.sync_documents(cx);
+        cx.notify();
     }
 
     fn save_all_documents(&mut self, cx: &mut Context<Self>) -> bool {

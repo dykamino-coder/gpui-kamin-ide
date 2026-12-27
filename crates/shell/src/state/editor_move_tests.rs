@@ -72,6 +72,8 @@ fn exercise_move(cx: &mut TestAppContext, rename: bool) {
                 "projects":[],"sessions":[{"id":"A","name":"A","projectId":"project","open":true,"createdAt":1,"lastOpened":1}],
                 "activeSessionId":"A"
             })),cx);
+            // Discard the session switch's tree refresh before the filesystem job.
+            while rx.try_recv().is_ok() {}
             root.ed.editor_tabs = vec![a];
             root.ed.editor_tabs_stash.insert("B".into(), (vec![b], 0));
             root.checkpoint(cx);
