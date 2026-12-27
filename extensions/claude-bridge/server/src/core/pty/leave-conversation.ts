@@ -2,6 +2,10 @@
 // of its own; the shared chat ends for it there, as a chat of one engine does.
 // The session moves to the new chat, and the shared one stays in the history:
 // opened again, its engine resumes the native session it had before the split.
+import { type ConversationRef, unifiedLogPath } from '../conversation/conversation-ref'
+import { startSegmentPump } from '../conversation/running-segment'
+import { forkSharedLog } from './fork-shared-log'
+import { scheduleConversationSync } from './conversation-sync'
 import fs from 'node:fs'
 import { archiveConversation } from '../conversation/segment-restore'
 import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
@@ -15,7 +19,12 @@ import { rememberSubmissionIdentity } from './submission-receipts'
 /** The session's engine runs `nativeId` now, started by `/clear` or a fork. Nothing
  *  happens in a chat of one engine. `projected`: Bridge writes the engine's
  *  transcripts and names the next one (followFixedTranscript). */
-export function leaveSharedConversation(session: PtySession, nativeId: string, projected: boolean): void {
+export function leaveSharedConversation(
+  session: PtySession,
+  nativeId: string,
+  projected: boolean,
+  branch?: ConversationRef,
+): void {
   const ref = session.conversation
   const manifest = ref && loadManifest(ref.dir)
   if (!ref || !manifest) return
@@ -32,19 +41,33 @@ export function leaveSharedConversation(session: PtySession, nativeId: string, p
   }
   segment.otherChats = true
   saveManifest(manifest)
-  session.conversation = undefined
+  session.conversation = branch
   if (session.launchConfig)
-    session.launchConfig = { ...session.launchConfig, conversation: undefined, segmentStart: undefined }
-  session.jsonlWatcher?.leaveSharedLog?.(session.settingsDir, nativeTranscriptPath(segment), projected)
+    session.launchConfig = { ...session.launchConfig, conversation: branch, segmentStart: undefined }
+  session.jsonlWatcher?.leaveSharedLog?.(session.settingsDir, nativeTranscriptPath(segment), projected || !!branch)
+  if (branch) {
+    rememberSubmissionIdentity(session, nativeId)
+    followSegment(session, branch)
+    session.jsonlWatcher?.followFixedTranscript?.(unifiedLogPath(branch))
+  }
   void archiveConversation(ref).catch((error: unknown) =>
     warnLog('Archiving the previous chat failed', { sessionId: session.id, error: String(error) }),
   )
 }
 
+export function followSegment(session: PtySession, ref: ConversationRef): void {
+  const synced = () => scheduleConversationSync(ref)
+  const accepts = (id: string) => ownsNativeTranscript(session, id)
+  session.segmentPump = startSegmentPump(ref, synced, undefined, accepts) ?? undefined
+}
+
 /** The CLI's SessionStart hook names the native session it runs from now on. */
-export function followReportedChat(session: PtySession, source: unknown, nativeId: unknown): void {
+export async function followReportedChat(session: PtySession, source: unknown, nativeId: unknown): Promise<void> {
   if (typeof nativeId !== 'string' || !nativeId) return
-  if (source === 'clear' || source === 'fork') leaveSharedConversation(session, nativeId, false)
+  if (source === 'fork' && session.conversation) {
+    const branch = await forkSharedLog(session, nativeId, true)
+    leaveSharedConversation(session, nativeId, false, branch)
+  } else if (source === 'clear') leaveSharedConversation(session, nativeId, false)
   else if (session.conversation) rememberSubmissionIdentity(session, nativeId)
   // An inline /resume writes nothing to the resumed transcript; this hook is
   // the CLI's only report of the new identity.

@@ -2,13 +2,20 @@ import { chat, say, switchTo, teach } from './session-three-engines.test-support
 import fs from 'node:fs'
 import { expect, it } from 'vitest'
 
-it.each([false, true])(
-  'branches the running thread after an engine switch (round trip %s)',
-  async (back) => {
-    const client = await chat(back ? 'codex' : 'claude')
+const ids = (log: string) =>
+  log
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).uuid)
+    .filter(Boolean)
+
+it.each(['claude', 'codex', 'antigravity'] as const)(
+  'branches the running thread after an engine switch (starting with %s)',
+  async (first) => {
+    const client = await chat(first)
     try {
-      if (back) {
-        await teach(client, 'codex', 'START')
+      if (first !== 'claude') {
+        await teach(client, first, 'START')
         await switchTo(client, 'claude')
       }
       await teach(client, 'claude', 'BASE')
@@ -22,12 +29,15 @@ it.each([false, true])(
       const ref = session.conversation!
       const thread = codexBinding(session)!.agent
       const original = thread.conversationId()
+      const prefix = ids(fs.readFileSync(unifiedLogPath(ref), 'utf8'))
       const from = await say(client, '/branch', 'branch')
       const fork = codexBinding(session)!.agent.conversationId()!
       expect(fork).not.toBe(original)
-      expect(new Set(sessionConversationIds(session))).toEqual(new Set([fork]))
+      const branchRef = session.conversation!
+      expect(branchRef.id).not.toBe(ref.id)
+      expect(new Set(sessionConversationIds(session))).toEqual(new Set([branchRef.id]))
       await client.next(
-        (f) => f.type === 'session:conversation-id' && f.conversationId === fork && !f.continues,
+        (f) => f.type === 'session:conversation-id' && f.conversationId === branchRef.id && !f.continues,
         10_000,
         from,
       )
@@ -36,7 +46,9 @@ it.each([false, true])(
       expect(source).toContain('BASE')
       expect(source).toContain('RETURN')
       expect(source).not.toContain('ONLYBRANCH')
-      const branch = fs.readFileSync(codexBinding(session)!.transcriptPath, 'utf8')
+      const branch = fs.readFileSync(unifiedLogPath(branchRef), 'utf8')
+      expect(ids(branch).slice(0, prefix.length)).toEqual(prefix)
+      expect(branch).toContain('noted: BASE')
       expect(branch).toContain('RETURN')
       expect(branch).toContain('ONLYBRANCH')
     } finally {

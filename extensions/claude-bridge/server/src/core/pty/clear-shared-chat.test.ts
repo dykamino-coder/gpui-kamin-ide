@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
+import { promptProjection, recordAttachmentRow } from './attachment-rows'
 import { unifiedLogPath } from '../conversation/conversation-ref'
 import { deleteConversationFiles } from '../conversation/delete-conversation'
 import { activeSegment, loadManifest, saveManifest, type ConversationSegment } from '../conversation/manifest'
@@ -181,48 +182,6 @@ it('moves on to the transcript Bridge writes for the next chat', async () => {
   expect(session.launchConfig?.conversation).toBeUndefined()
 })
 
-// The CLI writes the branch before SessionStart (source fork). A partial
-// copy is also how a branch from an earlier turn starts.
-it.each([
-  { back: true, rewind: false },
-  { back: false, rewind: true },
-])('keeps a fork separate after switching engines ($back, rewind $rewind)', async ({ back, rewind }) => {
-  const chat = sharedChat(back)
-  const { session, ws } = open(chat)
-  followReportedChat(session, 'resume', chat.native)
-  fs.appendFileSync(chat.file, row('Last turn'))
-  await vi.waitFor(() => expect(read(chat.log)).toContain('Last turn'))
-  const next = randomUUID()
-  const file = transcriptPathOf(chat.settingsDir, next)
-  const copied = read(chat.file)
-    .trim()
-    .split('\n')
-    .slice(0, rewind ? 1 : 2)
-    .map((text) => {
-      const entry = JSON.parse(text)
-      return JSON.stringify({
-        ...entry,
-        sessionId: next,
-        forkedFrom: { sessionId: chat.native, messageUuid: entry.uuid },
-      })
-    })
-  fs.writeFileSync(file, copied.join('\n') + '\n')
-  session.segmentPump!.flush()
-  session.jsonlWatcher!.poke!({ session_id: next, source: 'fork' })
-  followReportedChat(session, 'fork', next)
-  expect(session.conversation).toBeUndefined()
-  await ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === next && !m.continues)
-  expect(new Set(sessionConversationIds(session))).toEqual(new Set([next]))
-  fs.appendFileSync(file, row('ONLYBRANCH'))
-  await ws.waitForFrame((m) => m.type === 'jsonl:entries' && JSON.stringify(m).includes('ONLYBRANCH'))
-  const reopened = open(chat)
-  followReportedChat(reopened.session, 'resume', chat.native)
-  reopened.session.segmentPump!.flush()
-  expect(read(chat.log)).not.toMatch(/ONLYBRANCH|forkedFrom/)
-  expect(activeSegment(loadManifest(chat.ref.dir)!)).toMatchObject({ nativeId: chat.native, pump: { file: chat.file } })
-  expect(read(file).includes('Last turn')).toBe(!rewind)
-})
-
 it('keeps a reported journal rotation in the same chat', async () => {
   const chat = sharedChat()
   const { session } = open(chat)
@@ -235,4 +194,56 @@ it('keeps a reported journal rotation in the same chat', async () => {
   session.segmentPump!.flush()
   expect(read(chat.log)).toContain('Compacted history')
   expect(session.conversation).toEqual(chat.ref)
+})
+// The CLI writes the branch before SessionStart (source fork). A partial
+// copy is also how a branch from an earlier turn starts.
+it.each([
+  { back: true, rewind: false },
+  { back: false, rewind: true },
+])('keeps a fork separate after switching engines ($back, rewind $rewind)', async ({ back, rewind }) => {
+  const chat = sharedChat(back)
+  const text = 'Files\n/tmp/branch.txt'
+  const drop = JSON.parse(row(text))
+  const cut = { type: 'system', subtype: 'compact_boundary', uuid: randomUUID() }
+  fs.appendFileSync(chat.log, JSON.stringify(drop) + '\n' + JSON.stringify(cut) + '\n')
+  const { session, ws } = open(chat)
+  recordAttachmentRow(session, { text, attachmentDisplay: { kinds: ['file'] } }, drop.uuid)
+  followReportedChat(session, 'resume', chat.native)
+  fs.appendFileSync(chat.file, row('Last turn'))
+  await vi.waitFor(() => expect(read(chat.log)).toContain('Last turn'))
+  const next = randomUUID()
+  const file = transcriptPathOf(chat.settingsDir, next)
+  const map = (line: string) => {
+    const entry = JSON.parse(line)
+    const forkedFrom = { sessionId: chat.native, messageUuid: entry.uuid }
+    return JSON.stringify({ ...entry, uuid: randomUUID(), sessionId: next, forkedFrom })
+  }
+  const copied = read(chat.file)
+    .trim()
+    .split('\n')
+    .slice(0, rewind ? 1 : 2)
+    .map(map)
+  fs.writeFileSync(file, copied.join('\n') + '\n')
+  session.segmentPump!.flush()
+  session.jsonlWatcher!.poke!({ session_id: next, source: 'fork' })
+  await followReportedChat(session, 'fork', next)
+  const ref = session.conversation!
+  cleanups.push(() => fs.rmSync(slugDirOf(ref.dir), { recursive: true, force: true }))
+  expect(ref.id).not.toBe(chat.ref.id)
+  await ws.waitForFrame((m) => m.type === 'session:conversation-id' && m.conversationId === ref.id && !m.continues)
+  expect(new Set(sessionConversationIds(session))).toEqual(new Set([ref.id]))
+  fs.appendFileSync(file, row('ONLYBRANCH'))
+  await ws.waitForFrame((m) => m.type === 'jsonl:entries' && JSON.stringify(m).includes('ONLYBRANCH'))
+  const reopened = open(chat)
+  followReportedChat(reopened.session, 'resume', chat.native)
+  reopened.session.segmentPump!.flush()
+  expect(read(chat.log)).not.toMatch(/ONLYBRANCH|forkedFrom/)
+  expect(activeSegment(loadManifest(chat.ref.dir)!)).toMatchObject({ nativeId: chat.native, pump: { file: chat.file } })
+  expect(read(file).includes('Last turn')).toBe(!rewind)
+  const shown = read(unifiedLogPath(ref))
+  expect(shown).toContain(cut.uuid)
+  expect(promptProjection(ref.dir)(drop).attachmentKinds).toEqual(['file'])
+  expect(shown.includes('Last turn')).toBe(!rewind)
+  expect(shown).toContain('ONLYBRANCH')
+  expect(shown).toContain('Said to ChatGPT')
 })

@@ -118,8 +118,8 @@ export class TranscriptSuccession {
     if (left) this.newer.left.add(left)
     this.unsubscribe?.()
     this.unsubscribe = null
-    if (projected) this.fixed = this.at.filePath ?? undefined
-    else if (this.sub) {
+    this.fixed = projected ? (this.at.filePath ?? undefined) : undefined
+    if (!projected && this.sub) {
       this.sub = { ...this.sub, dir: this.at.slugDir }
       this.unsubscribe = compactionScanner.subscribe(this.sub)
       const file = this.newer.enter(this.at.slugDir)
