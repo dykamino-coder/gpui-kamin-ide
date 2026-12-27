@@ -9,7 +9,7 @@ import { slugDirOf } from '../conversation/native-paths'
 import { forgetAttachments } from '../conversation/submission-attachments'
 import { forgetDigest } from '../engine/transcript-digest'
 import { registeredTimers } from '../utils/registered-timers'
-import { lockDeletion, verifyArchives } from './archive-deletion'
+import { lockDeletion } from './archive-deletion'
 import { holdDeletion } from './conversation-gate'
 import { layoutOf, removeSessionDirectory } from './conversation-removal'
 import { purgePromptHistory, removeNativeTraces } from './conversation-traces'
@@ -20,7 +20,7 @@ import { forgetModelSelection } from './model-selection'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { sessions } from './session-registry'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
-import { archiveIdentity, dropArchivedTranscript } from './transcript-archive'
+import { archiveIdentity } from './transcript-archive'
 
 const { setTimeout } = registeredTimers('core.pty.conversation-delete')
 
@@ -104,9 +104,8 @@ export async function deleteSessionByConversationId(
   if (layout && path.resolve(layout.dir) !== path.resolve(target.settingsDir)) refuse()
   // Only verified locations of this exact ID may vouch for its single archive.
   const verified = new Set<(typeof all)[number]>()
-  const slugs = new Map<string, Set<string>>()
   for (const part of all) {
-    const { dir, id } = part
+    const { dir } = part
     const project = slugDirOf(dir)
     if (
       !owned(dir) ||
@@ -116,43 +115,38 @@ export async function deleteSessionByConversationId(
     )
       continue
     verified.add(part)
-    const locations = slugs.get(id) ?? new Set<string>()
-    locations.add(path.basename(project))
-    slugs.set(id, locations)
   }
-  const natives: typeof all = []
-  const skippedDirs = new Set<string>()
-  for (const part of all) {
-    const { dir, id } = part
-    const main = dir === target.settingsDir && id === conversationId
-    const archived = verified.has(part) && archiveIdentity(id)
-    if (!verified.has(part) || (archived && !slugs.get(id)?.has(archived.slug))) {
-      if (main) refuse()
-      skippedDirs.add(dir)
-      warnLog('Skipped inaccessible or unowned transcript during deletion', { conversationId, id })
-      continue
-    }
-    natives.push(part)
-  }
-  const skipped = all.length - natives.length
-  const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
-  if (
-    [...sessions.values()].some(
-      (s) =>
-        s.tokenId === tokenId &&
-        ((s.cliConversationId && ids.has(s.cliConversationId)) ||
-          s.conversationAliases?.some((id) => ids.has(id)) ||
-          (s.conversation && ids.has(s.conversation.id))),
-    )
-  )
-    throw new ConversationDeletionError('active', 'A session of this conversation is still open.')
-  const release = holdDeletion(tokenId, ids)
+  const selected = target
+  const release = holdDeletion(tokenId, new Set([conversationId, ...[...verified].map(({ id }) => id)]))
   if (!release)
     throw new ConversationDeletionError('active', 'This conversation is being opened or deleted; try again shortly.')
   try {
-    const selected = target
-    return await lockDeletion(ids, async () => {
-      verifyArchives(ids, slugs, refuse)
+    return await lockDeletion(verified, async (archives) => {
+      const natives: typeof all = []
+      const skippedDirs = new Set<string>()
+      for (const part of all) {
+        const { dir, id } = part
+        const main = dir === selected.settingsDir && id === conversationId
+        if (!verified.has(part) || archives.conflicts(id)) {
+          if (main) refuse()
+          skippedDirs.add(dir)
+          warnLog('Skipped inaccessible or unowned transcript during deletion', { conversationId, id })
+          continue
+        }
+        natives.push(part)
+      }
+      const skipped = all.length - natives.length
+      const ids = new Set([conversationId, ...natives.map(({ id }) => id)])
+      if (
+        [...sessions.values()].some(
+          (s) =>
+            s.tokenId === tokenId &&
+            ((s.cliConversationId && ids.has(s.cliConversationId)) ||
+              s.conversationAliases?.some((id) => ids.has(id)) ||
+              (s.conversation && ids.has(s.conversation.id))),
+        )
+      )
+        throw new ConversationDeletionError('active', 'A session of this conversation is still open.')
       const mark = path.join(selected.settingsDir, deletionMark(conversationId))
       fs.writeFileSync(mark, '')
       // Engines first: a driver acts only while its own record is still in the session directory.
@@ -160,7 +154,7 @@ export async function deleteSessionByConversationId(
       await purgePromptHistory(ids)
       // Repair backups, subagent transcripts, the CLI's session-env and team.
       for (const { dir, id } of natives) await removeNativeTraces(dir, id)
-      verifyArchives(ids, slugs, refuse)
+      if ([...ids].some(archives.conflicts)) refuse()
       for (const id of ids) forgetModelSelection(id)
       for (const id of ids) forgetEffortSelection(id)
       forgetModelSwitchNotes(ids)
@@ -176,7 +170,7 @@ export async function deleteSessionByConversationId(
           (dir) => owned(dir) && tokenRoots.includes(path.dirname(path.resolve(dir))) && isPlainDirectory(dir),
           natives,
           skippedDirs,
-          slugs,
+          archives.drop,
         )
       // Do not follow a project-directory link even when an archive identified ownership.
       const projectDir = path.dirname(selected.jsonlPath)
@@ -185,7 +179,7 @@ export async function deleteSessionByConversationId(
         forgetDigest(selected.jsonlPath)
         if (fs.readdirSync(projectDir).length === 0) fs.rmdirSync(projectDir)
       }
-      dropArchivedTranscript(conversationId, slugs.get(conversationId)!)
+      archives.drop(conversationId)
       removeSessionDirectory(selected.settingsDir, mark, ids, sessions.values())
       return { ids: [...ids], skipped }
     })

@@ -10,13 +10,12 @@ import path from 'node:path'
 import { conversationFiles } from '../conversation/delete-conversation'
 import { manifestLayout } from '../conversation/manifest'
 import { projectsDir, slugDirOf, transcriptIdOf } from '../conversation/native-paths'
-import { projectOwner, settingsDirs } from '../conversation/project-owner'
+import { settingsDirs } from '../conversation/project-owner'
 import { forgetDigest } from '../engine/transcript-digest'
 import type { PtySession } from '../types/pty'
 import { purgePromptHistory, removeTracesIn } from './conversation-traces'
 import { SESSIONS_BASE } from './session-paths'
 import { lockDeletion } from './archive-deletion'
-import { dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
 
 const CONVERSATION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
 
@@ -88,17 +87,9 @@ export function removeSessionDirectory(
 export async function removeOrphanTranscript(tokenId: string, id: string, file?: string): Promise<boolean> {
   if (!CONVERSATION_ID.test(id)) return false
   const projects = path.resolve(projectsDir())
-  const slugs = new Set<string>()
-  if (file && path.basename(file) === `${id}.jsonl`) {
-    const folder = path.resolve(path.dirname(file))
-    if (path.dirname(folder) === projects) slugs.add(path.basename(folder))
-  }
-  const archived = readArchiveMeta(id)?.slug
-  const owned =
-    archived !== undefined && (slugs.has(archived) || (await projectOwner(SESSIONS_BASE, tokenId)).owns(archived))
-  if (owned) slugs.add(archived)
-  if (slugs.size === 0) return false
-  return lockDeletion(new Set([id]), async () => {
+  return lockDeletion({ tokenId, id, file }, async (archives) => {
+    const slugs = archives.locations(id)
+    if (!slugs.size) return false
     await purgePromptHistory([id])
     let removed = false
     for (const slug of slugs) {
@@ -108,6 +99,6 @@ export async function removeOrphanTranscript(tokenId: string, id: string, file?:
       await fsp.rm(transcript, { force: true })
       forgetDigest(transcript)
     }
-    return (owned && dropArchivedTranscript(id, slugs)) || removed
+    return archives.drop(id) || removed
   })
 }

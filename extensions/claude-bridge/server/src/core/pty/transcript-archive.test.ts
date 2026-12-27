@@ -217,7 +217,7 @@ describe('INC-2026-0054: беседа резюмируется, пока её н
     const archive = await freshArchive()
     expect(archive.archivedTranscriptPath('../../etc/passwd')).toBeNull()
     expect(await archive.restoreArchivedTranscript(projectsDir(), '../../etc/passwd')).toBeNull()
-    expect(archive.dropArchivedTranscript('../../etc/passwd')).toBe(false)
+    expect(archive.dropArchivedTranscript('../../etc/passwd', new Set())).toBe(false)
   })
 })
 
@@ -485,3 +485,35 @@ it.each(['before', 'during', 'after verification'])('concurrent archive publicat
   await removing.catch(() => {})
   expect({ present: fs.existsSync(file), live: fs.existsSync(jsonl) }).toEqual({ present: true, live: true })
 })
+
+it.each(['published', 'publishing', 'different', 'publishing foreign'])(
+  'orphan removal with archive %s',
+  async (phase) => {
+    const { jsonl, settingsDir } = seedConversation()
+    fs.rmdirSync(settingsDir) // the dashboard has the journal path but the session folder has gone
+    await freshHelpers()
+    const ar = await import('./transcript-archive')
+    const { removeOrphanTranscript } = await import('./conversation-removal')
+    const tip = ar.archivedTranscriptPath(CONV)!
+    expect(tip.startsWith(home + path.sep)).toBe(true)
+    expect(os.homedir()).toBe(home)
+    let source = jsonl
+    if (phase === 'different' || phase === 'publishing foreign') {
+      source = path.join(projectsDir(), 'second-project', CONV + '.jsonl')
+      fs.mkdirSync(path.dirname(source))
+      fs.writeFileSync(source, '{"type":"user","uuid":"foreign"}\n')
+    }
+    const publishing = ar.archiveTranscript(source, CONV)
+    if (!phase.startsWith('publishing')) expect(await publishing).toBe(true)
+    const removing = removeOrphanTranscript(TOKEN, CONV, jsonl)
+    const [copied, removed] = await Promise.all([publishing, removing])
+    expect({ copied, removed, live: fs.existsSync(jsonl) }).toEqual({ copied: true, removed: true, live: false })
+    if (phase === 'different' || phase === 'publishing foreign') {
+      expect(fs.readFileSync(tip, 'utf8')).toContain('foreign')
+      return
+    }
+    const saved = fs.existsSync(tip)
+    const revived = await ar.restoreArchivedTranscript(projectsDir(), CONV)
+    expect({ saved, revived, live: fs.existsSync(jsonl) }).toEqual({ saved: false, revived: null, live: false })
+  },
+)
