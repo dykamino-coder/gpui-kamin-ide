@@ -12,9 +12,14 @@ pub(crate) struct Config {
 }
 
 impl Config {
+    // CI also compiles this file alone, without the crate's environment module.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Read shell configuration at the OS boundary"
+    )]
     pub(crate) fn from_env() -> Self {
         static CONFIG: std::sync::OnceLock<Config> = std::sync::OnceLock::new();
-        *CONFIG.get_or_init(|| Self::read(|name| crate::environment::var(name).ok()))
+        *CONFIG.get_or_init(|| Self::read(|name| std::env::var(name).ok()))
     }
 
     fn read(_env: impl Fn(&str) -> Option<String>) -> Self {

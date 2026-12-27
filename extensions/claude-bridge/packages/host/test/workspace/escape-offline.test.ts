@@ -18,7 +18,7 @@ const id = 'held'
 const original = { text: 'second', attachments: [{ name: 'a.png', path: '/work/a.png', ext: 'png' }] }
 const send = { kind: 'send' as const, channel: 'pty-submit-text', args: [tab, 'second with context', id, original] }
 
-function open(root: string) {
+function open(root: string, onCancelled = () => {}) {
   const drafts = new WorkspaceDrafts(root, '/work', 'ws://fixture', 'fixture')
   const storage = new WorkspaceSubmissionState(root, '/work', 'ws://fixture', 'fixture')
   const seen: SubmissionUpdate[] = []
@@ -40,7 +40,9 @@ function open(root: string) {
   })
   function observe(update: SubmissionUpdate) {
     const frame = { kind: 'event' as const, channel: 'session:submission', args: [tab, update] }
-    if (ledger.observe(frame, returns) !== false) seen.push(receiptForView(update))
+    if (ledger.observe(frame, returns) === false) return
+    seen.push(receiptForView(update))
+    if (update.state === 'cancelled') onCancelled()
   }
   ledger.restored.load(new Set([tab]))
   return { ledger, drafts, returns, seen, observe, storage }
@@ -52,7 +54,15 @@ for (const { newer, crash } of cases) test(`offline Escape survives a host resta
   t.after(() => fs.rmSync(dir, { recursive: true }))
   const root = path.join(dir, 'host')
   fs.mkdirSync(root)
-  const first = open(root)
+  const restart = crash ? path.join(dir, 'restart') : root
+  let settle = () => {}
+  const cancelled = new Promise<void>(resolve => { settle = resolve })
+  const first = open(root, () => {
+    // The draft is durable. Freeze the files before the asynchronous journal
+    // writer gets a turn: the receipt on disk is still queued.
+    if (crash) fs.cpSync(root, restart, { recursive: true })
+    settle()
+  })
   const net = fakeSockets()
   const chat = new BridgeSession({ serverUrl: 'ws://fixture', token: 'fixture', cwd: '/work',
     socket: net.factory, conversationId: 'existing' })
@@ -66,33 +76,32 @@ for (const { newer, crash } of cases) test(`offline Escape survives a host resta
   first.returns.sent(tab, id)
   assert.equal(chat.submit('second with context', { id, original }), id)
   assert.equal(first.seen.at(-1)?.warning, HOLD_WARNING)
-  if (newer) first.drafts.update(tab, 0, { text: 'new draft', attachments: [] })
+  if (newer) await first.drafts.update(tab, 0, { text: 'new draft', attachments: [] })
   chat.escape()
+  await cancelled
   assert.deepEqual(first.seen.map(r => r.state), ['queued', 'queued', 'cancelled'])
   assert.equal(!!first.seen.at(-1)?.kept, newer)
   assert.equal(net.latest().last('session:submitText'), undefined)
-  // Freeze the files before the asynchronous journal writer gets a turn.
-  // The draft may already be durable while the receipt on disk is still queued.
-  const restart = crash ? path.join(dir, 'restart') : root
-  if (crash) {
-    assert.equal(first.storage.load().submissions[0]?.receipt.state, 'queued')
-    fs.cpSync(root, restart, { recursive: true })
-  }
   await first.ledger.flush()
   chat.close()
 
-  const after = open(restart)
+  let settleReturn = () => {}
+  const returned = new Promise<void>(resolve => { settleReturn = resolve })
+  const after = open(restart, () => settleReturn())
+  if (crash) assert.equal(after.storage.load().submissions[0]?.receipt.state, 'queued')
   if (!newer) assert.equal(after.ledger.restored.awaitsServer(tab), false)
   after.ledger.restored.serverTracks(tab, new Set())
   after.observe({ id, state: 'queued', warning: HOLD_WARNING })
+  // Only a crash beside newer input leaves the return to the server's answer.
+  if (crash && newer) await returned
   assert.equal(await after.ledger.accept(send), false)
   const states = after.ledger.snapshot().flatMap(f =>
     f.channel === 'session:submission' && Array.isArray(f.args) ? [f.args[1].state] : [])
   assert.deepEqual(states, ['cancelled'])
   if (newer) {
     assert.equal(after.drafts.get(tab).value.text, 'new draft')
-    assert.equal(after.returns.resolve(tab, id, 'restore'), 'done')
-    assert.equal(after.returns.resolve(tab, id, 'restore'), 'missing')
+    assert.equal(await after.returns.resolve(tab, id, 'restore'), 'done')
+    assert.equal(await after.returns.resolve(tab, id, 'restore'), 'missing')
   }
   const expected = { ...original, text: newer ? 'second\nnew draft' : 'second' }
   assert.deepEqual(after.drafts.get(tab).value, expected)
@@ -100,7 +109,7 @@ for (const { newer, crash } of cases) test(`offline Escape survives a host resta
   const again = open(restart)
   again.ledger.restored.serverTracks(tab, new Set())
   assert.deepEqual(again.drafts.get(tab).value, expected)
-  assert.equal(again.returns.resolve(tab, id, 'restore'), 'missing')
+  assert.equal(await again.returns.resolve(tab, id, 'restore'), 'missing')
   assert.equal(await again.ledger.accept(send), false)
   await again.ledger.flush()
 })
