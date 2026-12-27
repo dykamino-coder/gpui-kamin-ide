@@ -94,8 +94,13 @@ export class UnifiedLog {
 
   /** Whether the log already stores a row with this UUID. */
   has(uuid: string): boolean {
+    return this.rowPositions()(uuid) !== undefined
+  }
+
+  /** A batch of lookups against the same journal tail. */
+  rowPositions(): (uuid: string) => number | undefined {
     this.index.catchUp()
-    return this.index.offsetOf(uuid) !== undefined
+    return (uuid) => this.index.offsetOf(uuid)
   }
 
   /** Whether `has` and `append` answer without a long read of the log. When
