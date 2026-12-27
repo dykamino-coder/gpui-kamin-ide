@@ -108,3 +108,64 @@ describe('Antigravity step ledger of a long history', () => {
     expect(rows()).toHaveLength(STEPS + 1)
   })
 })
+
+it('keeps the offset and pending records after EIO in ledger flush', async () => {
+  const { StepLedger } = await import('./antigravity-step-ledger')
+  const file = output + '.steps'
+  fs.writeFileSync(file, '0 a\n1 b\n')
+  const ledger = StepLedger.load(file)
+  ledger.set(2, { digest: 'c' })
+  const spy = vi.spyOn(fs, 'statSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('EIO'), { code: 'EIO' })
+  })
+  try {
+    expect(() => ledger.flush()).toThrow('EIO')
+    expect(fs.readFileSync(file, 'utf8')).toBe('0 a\n1 b\n')
+  } finally {
+    spy.mockRestore()
+  }
+  ledger.flush()
+  expect(fs.readFileSync(file, 'utf8')).toBe('0 a\n1 b\n2 c\n')
+})
+
+it.each(['{broken', '{}'])('resumes a damaged projection cursor and retains Bridge-only notes (%s)', (bad) => {
+  fs.writeFileSync(input, history(2))
+  const original = project()
+  original.note('fixture', 'info', 'retained note')
+  const before = fs.readFileSync(output)
+  const ledger = fs.readFileSync(output + '.steps')
+  fs.writeFileSync(output + '.cursor', bad)
+  fs.appendFileSync(input, turn(2))
+  project()
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1', 'question 2'])
+  expect(fs.readFileSync(output, 'utf8').match(/retained note/g)).toHaveLength(1)
+  const saved = fs.readdirSync(path.dirname(output)).find((f) => f.startsWith(path.basename(output) + '.damaged-'))!
+  const dir = path.join(path.dirname(output), saved)
+  expect(fs.readFileSync(path.join(dir, 'projection'))).toEqual(before)
+  expect(fs.readFileSync(path.join(dir, 'cursor'), 'utf8')).toBe(bad)
+  expect(fs.readFileSync(path.join(dir, 'steps'))).toEqual(ledger)
+})
+
+it('keeps a damaged cursor in place on a failed ledger read and retries recovery', () => {
+  fs.writeFileSync(input, history(2))
+  project()
+  fs.writeFileSync(output + '.cursor', '{')
+  const open = fs.openSync
+  const spy = vi.spyOn(fs, 'openSync').mockImplementation(
+    new Proxy(open, {
+      apply(target, self, args) {
+        if (args[0] === output + '.steps') throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(project).toThrow('EIO')
+    expect(fs.readFileSync(output + '.cursor', 'utf8')).toBe('{')
+  } finally {
+    spy.mockRestore()
+  }
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})

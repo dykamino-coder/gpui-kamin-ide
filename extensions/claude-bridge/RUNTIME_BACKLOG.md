@@ -1,4 +1,5 @@
 # Runtime backlog: что осталось и как продолжать
+- [INC-2026-0297](runtime-issues/INC-2026-0297.md) — preserve chat history on storage read failures. Awaiting maintainer review.
 ## ChatGPT verification — 2026-12-27
 
 - [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.

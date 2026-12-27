@@ -2,6 +2,7 @@
 // its rows, its last row and where its whole lines end.
 
 import fs from 'node:fs'
+import { readIfPresent } from '../utils/file-state'
 import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readRange, withLog } from './log-lines'
@@ -37,35 +38,46 @@ const SCAN_CHUNK = 1024 * 1024
  *  returns true. */
 export function visitLinesBackwards(file: string, visit: (line: string) => boolean, strict = false): void {
   try {
-    withLog(file, (fd, { size }) => {
-      let pos = size
-      let carry = Buffer.alloc(0)
-      const buf = Buffer.allocUnsafe(SCAN_CHUNK)
-      while (pos > 0) {
-        const len = Math.min(SCAN_CHUNK, pos)
-        pos -= len
-        fs.readSync(fd, buf, 0, len, pos)
-        const data = carry.length ? Buffer.concat([buf.subarray(0, len), carry]) : buf.subarray(0, len)
-        let end = data.length
-        for (let nl = data.lastIndexOf(10, end - 1); nl !== -1; nl = data.lastIndexOf(10, end - 1)) {
-          if (visit(data.subarray(nl + 1, end).toString('utf8'))) return
-          end = nl
-          if (end === 0) break
-        }
-        carry = Buffer.from(data.subarray(0, end))
-      }
-      if (carry.length) visit(carry.toString('utf8'))
-    })
+    withLog(file, (fd, { size }) => scanBackwards(fd, size, visit))
   } catch (error) {
-    if (strict) throw error
+    if (strict || (error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
   }
+}
+
+function scanBackwards(fd: number, size: number, visit: (line: string) => boolean): void {
+  let pos = size
+  let carry = Buffer.alloc(0)
+  const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+  while (pos > 0) {
+    const len = Math.min(SCAN_CHUNK, pos)
+    pos -= len
+    let read = 0
+    while (read < len) {
+      const n = fs.readSync(fd, buf, read, len - read, pos + read)
+      if (!n) throw new Error('Conversation journal ended during parent lookup')
+      read += n
+    }
+    const data = carry.length ? Buffer.concat([buf.subarray(0, len), carry]) : buf.subarray(0, len)
+    let end = data.length
+    for (let nl = data.lastIndexOf(10, end - 1); nl !== -1; nl = data.lastIndexOf(10, end - 1)) {
+      if (visit(data.subarray(nl + 1, end).toString('utf8'))) return
+      end = nl
+      if (end === 0) break
+    }
+    carry = Buffer.from(data.subarray(0, end))
+  }
+  if (carry.length) visit(carry.toString('utf8'))
 }
 
 /** Last main-chain uuid in a transcript file (side chains and usage rows
  *  skipped), read from the end. */
-export function lastUuidIn(file: string): string | null {
+export function lastUuidIn(file: string, limit?: number): string | null {
+  return readIfPresent(() => withLog(file, (fd, { size }) => lastParent(fd, limit ?? size))) ?? null
+}
+
+function lastParent(fd: number, size: number): string | null {
   let found: string | null = null
-  visitLinesBackwards(file, (line) => {
+  scanBackwards(fd, size, (line) => {
     if (!line.trim()) return false
     try {
       const e = JSON.parse(line) as { uuid?: unknown; isSidechain?: unknown; type?: unknown; subtype?: unknown }
@@ -84,18 +96,17 @@ export function lastUuidIn(file: string): string | null {
 /** A crash mid-append leaves a line without its newline: cut it, so the next
  *  append does not glue onto it. The copy position (manifest) is saved after
  *  the append, so the pump copies that entry again. */
-export function cutTornTail(file: string): void {
-  let fd: number | undefined
+export function cutTornTail(file: string): { last: string | null; size: number } {
+  const fd = readIfPresent(() => fs.openSync(file, 'r+'))
+  if (fd === undefined) return { last: null, size: 0 }
   try {
-    fd = fs.openSync(file, 'r+')
     const size = fs.fstatSync(fd).size
-    if (size === 0) return
     const keep = wholeLinesEndOf(fd, size)
+    const last = lastParent(fd, keep)
     if (keep < size) fs.ftruncateSync(fd, keep)
-  } catch {
-    /* no log yet */
+    return { last, size: keep }
   } finally {
-    if (fd !== undefined) fs.closeSync(fd)
+    fs.closeSync(fd)
   }
 }
 
@@ -137,19 +148,16 @@ export function validateRange(from: number, to: number, openEnd = false): void {
 /** Number of lines that end before byte `offset` (the line number there). */
 export function lineCountBefore(file: string, offset: number): number {
   let count = 0
-  try {
-    withLog(file, (fd) => {
-      const buf = Buffer.allocUnsafe(SCAN_CHUNK)
-      for (let pos = 0; pos < offset;) {
-        const n = fs.readSync(fd, buf, 0, Math.min(SCAN_CHUNK, offset - pos), pos)
-        if (n === 0) break
-        for (let i = buf.indexOf(10, 0); i !== -1 && i < n; i = buf.indexOf(10, i + 1)) count++
-        pos += n
-      }
-    })
-  } catch {
-    /* no log */
-  }
+  if (offset === 0) return 0
+  withLog(file, (fd) => {
+    const buf = Buffer.allocUnsafe(SCAN_CHUNK)
+    for (let pos = 0; pos < offset;) {
+      const n = fs.readSync(fd, buf, 0, Math.min(SCAN_CHUNK, offset - pos), pos)
+      if (n === 0) throw new Error('Conversation journal ended while counting lines')
+      for (let i = buf.indexOf(10, 0); i !== -1 && i < n; i = buf.indexOf(10, i + 1)) count++
+      pos += n
+    }
+  })
   return count
 }
 

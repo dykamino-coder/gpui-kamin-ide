@@ -1,6 +1,7 @@
 // The projection of one Antigravity conversation on disk: the chat's entries,
 // the cursor they were written up to and the ledger of projected steps, and the
 // entries Bridge itself adds between the steps of agy.
+import { fileSize, present } from '../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import { hash } from 'node:crypto'
@@ -15,6 +16,7 @@ import { StepLedger } from './antigravity-step-ledger'
 import { replaceFile } from '../utils/replace-file'
 
 export abstract class AntigravityProjectionLog {
+  protected damagedCursor = false
   protected cursor: Cursor = { input: 0, output: 0, parent: null }
   /** Projected steps on disk in `${output}.steps`, read in pages: step_index →
    *  digest of its line and the chat's last entry before it (its parent; null:
@@ -32,19 +34,24 @@ export abstract class AntigravityProjectionLog {
     fs.rmSync(`${steps}.next`, { force: true })
     this.ledger = StepLedger.fresh(steps)
     try {
-      const saved: unknown = JSON.parse(fs.readFileSync(`${output}.cursor`, 'utf8'))
-      this.cursor = checkedCursor(saved)
+      const saved = fs.readFileSync(`${output}.cursor`, 'utf8')
+      try {
+        this.cursor = checkedCursor(JSON.parse(saved))
+      } catch {
+        this.damagedCursor = true
+        return
+      }
       const prior = steps + '.prev'
       if (this.cursor.rewindUntil !== undefined && !this.sourceChanged()) {
-        if (!fs.existsSync(prior)) throw new Error('Missing step ledger for pending rewind')
+        if (!present(prior)) throw new Error('Missing step ledger for pending rewind')
         this.previous = StepLedger.load(prior)
         // Replay the shared prefix if the cursor was saved before the first new ledger.
-        if (!fs.existsSync(steps)) {
+        if (!present(steps)) {
           this.cursor.input = 0
           this.cursor.seal = undefined
         }
-      } else if (fs.existsSync(prior)) {
-        if (fs.existsSync(steps)) fs.rmSync(prior)
+      } else if (present(prior)) {
+        if (present(steps)) fs.rmSync(prior)
         else fs.renameSync(prior, steps)
       }
       // A source migration can have replaced the projection before its new
@@ -54,17 +61,13 @@ export abstract class AntigravityProjectionLog {
         fs.truncateSync(output, this.cursor.output)
       }
       // Read in pages: only a window of the newest steps stays in memory.
-      if (!this.sourceChanged() && fs.existsSync(steps)) this.ledger = StepLedger.load(steps)
+      if (!this.sourceChanged() && present(steps)) this.ledger = StepLedger.load(steps)
     } catch (error) {
       // Older empty projections have no cursor until their first committed step.
       // Only that empty state is recoverable; never reset uncommitted history.
-      if (
-        fs.existsSync(`${output}.cursor`) ||
-        (fs.existsSync(output) &&
-          (fs.statSync(output).size > 0 ||
-            (fs.existsSync(`${output}.steps`) && fs.statSync(`${output}.steps`).size > 0)))
-      )
-        throw error
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      if (present(`${output}.cursor`) || fileSize(output) || fileSize(steps)) throw error
+      this.cursor.source = this.input
       fs.writeFileSync(output, '', { mode: 0o600 })
       fs.writeFileSync(steps, '', { mode: 0o600 })
       this.ledger = StepLedger.load(steps)
@@ -224,14 +227,9 @@ export abstract class AntigravityProjectionLog {
  *  advance its cursor atomically so the next start does not truncate it away. */
 export function appendAntigravityTranscriptMarker(output: string, marker: SwitchMarkerEntry): () => void {
   const cursorFile = `${output}.cursor`
-  if (!fs.existsSync(output) || !fs.existsSync(cursorFile)) return () => {}
+  if (!present(output) || !present(cursorFile)) return () => {}
   const prevCursorRaw = fs.readFileSync(cursorFile, 'utf8')
-  let cursor: Cursor
-  try {
-    cursor = JSON.parse(prevCursorRaw) as Cursor
-  } catch {
-    return () => {}
-  }
+  const cursor = checkedCursor(JSON.parse(prevCursorRaw))
   const prevOutput = cursor.output
   const entry = { ...marker, parentUuid: cursor.parent }
   const encoded = `${JSON.stringify(entry)}\n`

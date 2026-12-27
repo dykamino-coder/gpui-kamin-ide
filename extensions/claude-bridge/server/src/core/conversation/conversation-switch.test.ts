@@ -947,3 +947,59 @@ describe('engine switch: segment files', () => {
     expect(fs.existsSync(plan.segment.settingsDir)).toBe(true)
   })
 })
+
+it('stops before committing a return switch if the unified size is unknown', async () => {
+  const { back } = await planReturn()
+  const file = unifiedLogPath(back.ref)
+  const before = fs.readFileSync(file)
+  const stat = fs.statSync
+  const spy = vi.spyOn(fs, 'statSync').mockImplementation(
+    new Proxy(stat, {
+      apply(target, self, args) {
+        if (String(args[0]) === file) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(() => commitSwitch(back)).toThrow('EIO')
+    expect(fs.readFileSync(file)).toEqual(before)
+  } finally {
+    spy.mockRestore()
+  }
+})
+
+it('never seeds an existing log again after losing the manifest between plan and commit', async () => {
+  const { back } = await planReturn()
+  const { manifestPath, forgetManifest, UnreadableManifestError } = await import('./manifest')
+  const log = unifiedLogPath(back.ref)
+  const before = fs.readFileSync(log)
+  forgetManifest(back.ref.dir)
+  fs.writeFileSync(manifestPath(back.ref.dir), '{')
+  expect(() => commitSwitch(back)).toThrow(UnreadableManifestError)
+  expect(fs.readFileSync(log)).toEqual(before)
+})
+
+it('refuses to seed a unified log if its single-engine switch history is unreadable', async () => {
+  const { plan } = await planFirst()
+  const { singleEngineSwitchesPath } = await import('./switch-record')
+  const { slugDirOf } = await import('./native-paths')
+  const source = path.join(slugDirOf(plan.from.settingsDir), plan.from.nativeId + '.jsonl')
+  const file = singleEngineSwitchesPath(source)
+  fs.writeFileSync(file, 'keep')
+  const read = fs.readFileSync
+  const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(
+    new Proxy(read, {
+      apply(target, self, args) {
+        if (String(args[0]) === file) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(() => commitSwitch(plan)).toThrow('EIO')
+    expect(fs.existsSync(unifiedLogPath(plan.ref))).toBe(false)
+  } finally {
+    spy.mockRestore()
+  }
+})
