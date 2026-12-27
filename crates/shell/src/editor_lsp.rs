@@ -48,8 +48,11 @@ impl gpui_component::input::HoverProvider for HostLsp {
         let reply = self
             .sender
             .query(&self.path, &self.owner, "kamin:lang:hover", pos, text);
+        let timeout = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(60));
         cx.background_executor().spawn(async move {
-            let Ok(result) = reply.recv().await else {
+            let Some(result) = reply.response(timeout).await else {
                 return Ok(None);
             };
             let v = result.map_err(|e| anyhow!(e))?;
@@ -93,8 +96,11 @@ impl gpui_component::input::DefinitionProvider for HostLsp {
         let reply = self
             .sender
             .query(&self.path, &self.owner, "kamin:lang:definition", pos, text);
+        let timeout = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(60));
         cx.background_executor().spawn(async move {
-            let Ok(result) = reply.recv().await else {
+            let Some(result) = reply.response(timeout).await else {
                 return Ok(Vec::new());
             };
             let v = result.map_err(|e| anyhow!(e))?;

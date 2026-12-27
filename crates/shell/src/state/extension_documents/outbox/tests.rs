@@ -68,14 +68,9 @@ fn extension_documents_queries_and_save_wait_for_their_open() {
         })
     };
     let query = |method| {
-        let (reply, rx) = bounded(1);
-        send(Work::Query {
-            method,
-            at: Default::default(),
-            text: Rope::from_str("text"),
-            reply,
-        });
-        rx
+        let (query, work) = Query::pair(method, Default::default(), &Rope::from_str("text"));
+        send(work);
+        query
     };
     open(1);
     let hover = query("kamin:lang:hover");
@@ -96,10 +91,19 @@ fn extension_documents_queries_and_save_wait_for_their_open() {
             "kamin:doc:open3",
             "kamin:doc:save",
             "kamin:doc:open4",
+            "kamin:doc:open4",
+            "kamin:doc:open4",
             "kamin:doc:close"
         ]
     );
-    assert_eq!(hover.recv_blocking().unwrap().unwrap(), json!(true));
-    assert_eq!(definition.recv_blocking().unwrap().unwrap(), json!(true));
-    assert!(rejected.recv_blocking().is_err());
+    assert_eq!(resolve(hover).unwrap().unwrap(), json!(true));
+    assert_eq!(resolve(definition).unwrap().unwrap(), json!(true));
+    assert!(resolve(rejected).is_none());
 }
+
+fn resolve(query: Query) -> Option<kamin_ws::RequestResult> {
+    smol::block_on(query.response(std::future::pending()))
+}
+
+#[path = "ordering.rs"]
+mod ordering;

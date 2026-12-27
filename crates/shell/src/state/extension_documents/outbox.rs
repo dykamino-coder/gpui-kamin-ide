@@ -10,20 +10,13 @@ use std::{
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
-type Reply = Result<Value, String>;
+mod query;
+use query::{Language, Query};
 pub(super) enum Work {
-    Open {
-        stamp: Stamp,
-        text: Rope,
-    },
+    Open { stamp: Stamp, text: Rope },
     Save(u64),
     Close,
-    Query {
-        method: &'static str,
-        at: lsp_types::Position,
-        text: Rope,
-        reply: Sender<Reply>,
-    },
+    Query(Language),
 }
 struct Job {
     client: Arc<WsClient>,
@@ -45,26 +38,17 @@ impl Outbox {
         method: &'static str,
         at: lsp_types::Position,
         text: &Rope,
-    ) -> Receiver<Reply> {
-        let (reply, rx) = bounded(1);
+    ) -> Query {
+        let (query, job) = Query::pair(method, at, text);
         if let Some(client) = crate::host_link::client() {
-            self.send(
-                &client,
-                uri,
-                owner,
-                Work::Query {
-                    method,
-                    at,
-                    text: text.clone(),
-                    reply,
-                },
-            );
+            self.send(&client, uri, owner, job);
         }
-        rx
+        query
     }
     pub(super) fn send(&self, client: &Arc<WsClient>, uri: &str, owner: &str, work: Work) {
         let worker = self.0.get_or_init(Worker::start);
         let mut jobs = worker.jobs.lock().unwrap();
+        jobs.retain(|job| !matches!(&job.work,Work::Query(query) if query.cancelled()));
         if matches!(work, Work::Open { .. })
             && let Some(last) = jobs.iter_mut().rev().find(|j| j.uri == uri)
             && Arc::ptr_eq(client, &last.client)
@@ -111,6 +95,7 @@ struct Delivered {
     stamp: Stamp,
     text: Rope,
     writable: Option<bool>,
+    acknowledged: bool,
 }
 impl Delivery {
     fn run(
@@ -135,32 +120,22 @@ impl Delivery {
                         .filter(|old| old.stamp.owner == owner && stamp.dirty)
                         .and_then(|old| old.writable)
                         .unwrap_or_else(|| super::mirror::disk_writable(&uri));
-                let doc = json!({
-                    "uri": uri,
-                    "version": stamp.version,
-                    "languageId": crate::file_names::editor_lang(&uri),
-                    "dirty": stamp.dirty,
-                    "complete": writable,
-                    "content": text.to_string(),
-                });
-                if client
-                    .request("kamin:doc:open", vec![doc, json!(owner)])
-                    .is_ok()
-                {
-                    self.documents.insert(
-                        uri,
-                        Delivered {
-                            writable: stamp.complete.then_some(writable),
-                            stamp,
-                            text,
-                        },
-                    );
-                }
+                let mut latest = Delivered {
+                    writable: stamp.complete.then_some(writable),
+                    stamp,
+                    text,
+                    acknowledged: false,
+                };
+                // Retry one failed publication even when the user stops typing.
+                // Afterwards only demand for this snapshot may trigger another try.
+                latest.publish(&client, &uri, true);
+                self.documents.insert(uri, latest);
             }
             Work::Save(version) => {
                 if let Some(sent) = self.documents.get_mut(&uri)
                     && sent.stamp.owner == owner
                     && sent.stamp.version == version
+                    && sent.publish(&client, &uri, false)
                 {
                     let _ = client.request(
                         "kamin:doc:save",
@@ -174,25 +149,39 @@ impl Delivery {
                 self.documents.remove(&uri);
                 let _ = client.request("kamin:doc:close", vec![json!(uri), json!(owner)]);
             }
-            Work::Query {
-                method,
-                at,
-                text,
-                reply,
-            } => {
-                if !reply.is_closed()
-                    && self
-                        .documents
-                        .get(&uri)
-                        .is_some_and(|d| d.stamp.owner == owner && d.text == text)
+            Work::Query(query) => {
+                if let Some(sent) = self.documents.get_mut(&uri)
+                    && sent.stamp.owner == owner
+                    && query.matches(&sent.text)
+                    && sent.publish(&client, &uri, false)
                 {
-                    let _ = reply.try_send(client.request(
-                        method,
-                        vec![json!(uri), json!(at.line), json!(at.character)],
-                    ));
+                    query.post(&client, &uri);
                 }
             }
         }
+    }
+}
+
+impl Delivered {
+    fn publish(&mut self, client: &WsClient, uri: &str, retry: bool) -> bool {
+        if self.acknowledged {
+            return true;
+        }
+        let attempt = || {
+            let doc = json!({
+                "uri":uri,
+                "version":self.stamp.version,
+                "languageId":crate::file_names::editor_lang(uri),
+                "dirty":self.stamp.dirty,
+                "complete":self.writable.unwrap_or(false),
+                "content":self.text.to_string(),
+            });
+            client
+                .request("kamin:doc:open", vec![doc, json!(self.stamp.owner)])
+                .is_ok_and(|value| !matches!(value, Value::Bool(false)))
+        };
+        self.acknowledged = attempt() || (retry && attempt());
+        self.acknowledged
     }
 }
 #[cfg(test)]
