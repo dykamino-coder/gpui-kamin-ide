@@ -140,6 +140,9 @@ export class AntigravityChildTranscript {
       if (read >= 4 * 1024 * 1024) this.update()
       else this.retry()
     } catch {
+      // A failed read or flush may leave uncommitted steps in the reader.
+      // Only the persisted checkpoint can acknowledge the final output.
+      this.mapper = undefined
       this.checkingEnd = false
       if (this.delay === 100) warnLog('AGY child transcript unavailable', { agentId: this.child })
       this.retry()
