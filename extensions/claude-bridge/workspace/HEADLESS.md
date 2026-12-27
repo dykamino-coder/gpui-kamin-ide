@@ -69,8 +69,9 @@ decide now, for example while the Bridge server is silent. A request then gets
 503. Each new socket still needs successful validation, even with the same
 cookie. An admitted page keeps its workspace connection, cached chat history,
 drafts and queue. Checks continue without extending the session lifetime.
-Return `false` to revoke access (close code 4001). A thrown check is retried
-on admitted pages. Preview tunnels close if the check cannot confirm access.
+Only `AuthUnavailable` keeps an admitted page open. This includes a Bridge
+request that timed out. Returning `false` or throwing any other error closes
+the page connection (4001). Preview tunnels close on any unsuccessful check.
 
 Cookie name is `kamin_workspace` (`SESSION_COOKIE`); values must be 43
 base64url characters (`createSessionCookie()`). The Bridge token never reaches

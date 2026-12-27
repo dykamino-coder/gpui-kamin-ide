@@ -40,7 +40,8 @@ async function verdict(auth: Open['auth'], cookie: string): Promise<'valid' | 'e
   try {
     return await auth.validate(cookie) ? 'valid' : 'ended'
   } catch (error) {
-    if (!(error instanceof AuthUnavailable)) console.warn('[workspace] session check failed')
-    return 'unavailable'
+    if (error instanceof AuthUnavailable) return 'unavailable'
+    console.warn('[workspace] session check failed')
+    return 'ended'
   }
 }
