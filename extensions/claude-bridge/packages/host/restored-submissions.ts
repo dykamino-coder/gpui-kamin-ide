@@ -74,7 +74,7 @@ export class RestoredSubmissions {
       refused = true
     }
     // Written at once: a second restart must not give the text back again.
-    if (refused) this.journal.save()
+    if (refused) this.journal.commit()
   }
 
   /** Restored messages of this tab wait for the server's list (its chat has

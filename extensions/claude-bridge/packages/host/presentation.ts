@@ -83,7 +83,7 @@ export class WorkspacePresentation {
       if (held) this.submissions.update(held, receipt)
       else this.submissions.add(args[0], args[1].id, receipt)
       if (!receipt.committed && this.submissions.needsTranscript(args[0])) this.receipts.settle(args[0], this.receipts.entries(args[0]))
-      if (receipt.kept !== undefined) this.journal.save()
+      if (receipt.kept !== undefined) this.journal.commit()
       else this.journal.persist()
       if (repeatsSpent(previous, args[1], receipt)) return false
     }

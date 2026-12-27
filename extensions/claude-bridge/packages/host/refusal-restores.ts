@@ -117,13 +117,13 @@ export class WorkspaceRefusalRestores {
     return 'done'
   }
 
-  /** The same message was refused again: it is in one place, the input or one
-   *  card with the latest reason. An earlier card of it is over. */
-  private supersede(tabId: string, id: string, value: WorkspaceDraft): void {
-    for (const earlier of this.kept?.waiting?.(tabId) ?? []) {
-      const draft = earlier === id ? undefined : this.kept!.saved?.(tabId, earlier)
-      if (draft && sameDraft({ ...draft, text: withoutBridgeContext(draft.text) }, value)) this.resolve(tabId, earlier, 'discard')
-    }
+  /** Earlier cards of the same message. It was refused again and is in one
+   *  place, the input or one card with the latest reason: these are over. */
+  private earlier(tabId: string, id: string, value: WorkspaceDraft): string[] {
+    return (this.kept?.waiting?.(tabId) ?? []).filter(other => {
+      const draft = other === id ? undefined : this.kept!.saved?.(tabId, other)
+      return !!draft && sameDraft({ ...draft, text: withoutBridgeContext(draft.text) }, value)
+    })
   }
 
   observe(frame: HostFrame): void {
@@ -160,7 +160,9 @@ export class WorkspaceRefusalRestores {
     if (checked.unrestored.length) this.notice(tabId, told)
     const value = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments }
     if (!value.text && !value.attachments.length) return
-    const batch: DraftReturn = { kind: 'refusal', ids: [update.id] }
+    const earlier = this.earlier(tabId, update.id, value)
+    // Marked with the text they are the same as: a restart does not offer them either.
+    const batch: DraftReturn = { kind: 'refusal', ids: [update.id, ...earlier] }
     let reason: string
     let size = ''
     try {
@@ -168,7 +170,7 @@ export class WorkspaceRefusalRestores {
       // No store to keep it in: it joins the draft rather than being dropped.
       if (put === 'put' || (put === 'keep' && !this.kept && this.put(tabId, value, batch, true) === 'put')) {
         if (told && !checked.unrestored.length) this.notice(tabId, told)
-        this.supersede(tabId, update.id, value)
+        for (const id of earlier) this.resolve(tabId, id, 'discard')
         return
       }
       reason = put === 'keep' ? NEWER_INPUT : 'the input changed meanwhile'
@@ -181,7 +183,7 @@ export class WorkspaceRefusalRestores {
     // together they exceed what a draft holds). The refused message is not
     // dropped: the host keeps it whole and the views offer it back.
     this.kept?.keep(tabId, update.id, checked.draft)
-    this.supersede(tabId, update.id, value)
+    for (const id of earlier) this.resolve(tabId, id, 'discard')
     this.kept?.notice(tabId, { id: update.id, state: 'cancelled', rejected: true, cancelable: false,
       kept: { bytes: Buffer.byteLength(value.text) }, warning: `${whyRefused(update.warning)}${waits(reason)}${size}` })
   }

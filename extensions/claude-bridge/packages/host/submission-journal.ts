@@ -52,7 +52,9 @@ export class SubmissionJournal {
   }
 
   /** No model read it: its draft goes back to its owner, once, and the message
-   *  leaves the journal. The caller saves: a restart must not return it again. */
+   *  leaves the journal. The draft is on disk with a mark of this message before
+   *  any view hears of it. The caller commits: until that write is done, the mark
+   *  keeps a restart from returning the message again. */
   giveBack(held: Held, warning: string): void {
     this.publish('session:submission', held.tabId, endSubmission({ id: held.id, text: held.receipt.text },
       { end: 'returned', warning, restore: held.source }))
@@ -62,13 +64,17 @@ export class SubmissionJournal {
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false): void {
     if (!this.storage || this.timer) return
-    this.timer = setTimeout(() => {
-      const retryFailure = (ok: boolean) => { if (!ok && !retry) this.persist(true) }
-      const saved = this.save()
-      if (typeof saved === 'boolean') retryFailure(saved)
-      else void saved.then(retryFailure)
-    }, retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS)
+    this.timer = setTimeout(() => this.commit(!retry), retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS)
     this.timer.unref?.()
+  }
+
+  /** Written at once; a failed write is repeated. It can also fail for the one
+   *  before it in the queue (submission-state.ts). */
+  commit(again = true): void {
+    const settle = (ok: boolean) => { if (!ok && again) this.persist(true) }
+    const saved = this.save()
+    if (typeof saved === 'boolean') settle(saved)
+    else void saved.then(settle)
   }
 
   private pending?: Promise<boolean>

@@ -84,6 +84,8 @@ test('a message that is back in the input has no card left', t => {
   assert.equal(f.draft().text, 'words')
   assert.equal(f.kept.size, 0)
   assert.deepEqual(f.notices.at(-1), { id: 'one', state: 'cancelled', rejected: true, kept: null })
+  // A stop before the journal drops the card: its mark is on disk with the text.
+  assert.deepEqual(['one', 'two'].map(id => f.drafts.returned('chat')?.lookup(id)), ['refusal', 'refusal'])
 })
 
 test('a card never says that its message is in the input, whatever server refused it', t => {

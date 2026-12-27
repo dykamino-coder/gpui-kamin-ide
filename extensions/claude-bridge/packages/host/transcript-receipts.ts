@@ -44,12 +44,13 @@ export class TranscriptReceipts {
     if (!matches.length) return
     // Settling one receipt may evict a dismissed match. Its row stays claimed.
     rows.remember(tabId, matches)
+    let returned = false
     for (const { id, ended } of matches) {
       const held = submissions.get(tabId, id)
       if (!held) continue
       if (ended) {
         this.journal.giveBack(held, promptRefusal(ended))
-        this.journal.save()
+        returned = true
         continue
       }
       if (held.receipt.state === 'fallback')
@@ -57,6 +58,7 @@ export class TranscriptReceipts {
       else held.receipt.committed = true
       this.journal.changed(held)
     }
+    if (returned) this.journal.commit()
   }
 
   private awaitsText(tabId: string): boolean {
