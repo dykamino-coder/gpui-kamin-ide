@@ -69,3 +69,52 @@ it.each(['one', 'two'])('published component is not a Read of live source by %s'
   await handleMcpCall(ctx, { requestId: 'r', toolName: 'Read', input: { file_path: file }, authorizeComponent: true })
   expect(await write(caller)).toEqual([true, 'new local v2'])
 })
+
+it('PostToolUse replaced the whole page, so ack does not prove delivery of its bytes', async () => {
+  let seen: unknown
+  const ctx = host(async (o) => {
+    seen = o.type === 'mcp:response' ? o.result : null
+    return o
+  })
+  ctx.runHook = async () => ({
+    outcome: 'success',
+    durationMs: 1,
+    exitCode: 0,
+    stdout: JSON.stringify({ hookSpecificOutput: { updatedMCPToolOutput: 'MASK' } }),
+    stderr: '',
+  })
+  await handleMcpCall(ctx, {
+    ...offer('Read', 'one', { file_path: file }),
+    postHooks: [
+      { hookId: 'mask', event: 'PostToolUse', command: 'mask', timeoutMs: 5000, required: true, payload: {} } as never,
+    ],
+  })
+  expect(seen).toMatchObject({ content: [{ type: 'text', text: 'MASK' }] })
+  expect(await write('one')).toEqual([true, 'new local v2'])
+})
+it.each([false, true])('creation setup fails, path replaced = %s', async (replaced) => {
+  await fs.unlink(file)
+  const open = fs.open.bind(fs)
+  const spy = vi.spyOn(fs, 'open').mockImplementation(async (name, flags, mode) => {
+    const h = await open(name, flags, mode)
+    if (name === file && flags === 'wx+')
+      Object.defineProperty(h, 'stat', {
+        value: async () => {
+          if (replaced) {
+            await fs.rename(file, path.join(dir, 'detached'))
+            await fs.writeFile(file, '')
+          }
+          throw Object.assign(new Error('fault'), { code: 'EIO' })
+        },
+      })
+    return h
+  })
+  try {
+    const result = await writeFile({ file_path: file, content: 'new' }, { fileOwner: 'one', fileChat: 'chat' })
+    expect(result.isError).toBe(true)
+    if (replaced) expect(await fs.readFile(file, 'utf8')).toBe('')
+    else expect(await fs.readdir(dir)).toEqual([])
+  } finally {
+    spy.mockRestore()
+  }
+})

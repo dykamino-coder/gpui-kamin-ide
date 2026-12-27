@@ -87,11 +87,10 @@ export async function createFile(file: string, text: string, context?: ToolCallC
   const signal = context?.signal
   await fs.mkdir(path.dirname(file), { recursive: true })
   signal?.throwIfAborted()
+  const bytes = Buffer.from(text)
   const handle = await fs.open(file, 'wx+')
   try {
-    const original = await handle.stat()
-    const bytes = Buffer.from(text)
-    await writeNew(file, handle, original, bytes)
+    await writeNew(file, handle, bytes)
     if (context?.fileOwner) await viewed(context, file, fileVersion(bytes))
   } finally {
     invalidateFileCache(file)

@@ -188,7 +188,11 @@ export async function handleMcpCall<D extends string>(
   let ran: PostHookRun[] | undefined
   if (postHooks) {
     const cwd = ctx.workingDirectory?.()
-    ;({ result, ran } = await runPostToolHooks(ctx.runHook!, postHooks, { ...correlation, input: msg.input, cwd }, result))
+    const checked = await runPostToolHooks(ctx.runHook!, postHooks, { ...correlation, input: msg.input, cwd }, result)
+    result = checked.result
+    ran = checked.ran
+    // Appended context preserves the page. A replacement has no read provenance.
+    if (checked.replaced) commitRead = undefined
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   }
   try {

@@ -1,5 +1,6 @@
 import fs, { type FileHandle } from 'node:fs/promises'
-import type { Stats } from 'node:fs'
+import { fstat } from 'node:fs'
+import { promisify } from 'node:util'
 import os from 'node:os'
 import path from 'node:path'
 import { readVersion, sameRevision, writeRange } from '../../../bounded-file'
@@ -76,23 +77,20 @@ export async function replaceBytes(handle: FileHandle, old: Buffer, change: Chan
   }
 }
 
-export async function writeNew(file: string, handle: FileHandle, original: Stats, bytes: Buffer) {
+export async function writeNew(file: string, handle: FileHandle, bytes: Buffer) {
   let count = 0
   try {
+    if ((await handle.stat()).size !== 0) throw conflict()
     await writeRange(handle, 0, { bytes, offset: 0, size: bytes.length }, (n) => {
       count = n
     })
   } catch (cause) {
     try {
-      const verified = await verify(handle, bytes.subarray(0, count))
+      // The initial stat itself may have failed. Query the still-open
+      // descriptor independently and never infer ownership from the path.
+      const verified = count ? await verify(handle, bytes.subarray(0, count)) : await promisify(fstat)(handle.fd)
       const current = await fs.lstat(file)
-      if (
-        !original.ino ||
-        original.dev !== current.dev ||
-        original.ino !== current.ino ||
-        !sameRevision(current, verified)
-      )
-        throw conflict()
+      if (!verified.ino || verified.size !== count || !sameRevision(current, verified)) throw conflict()
       await fs.unlink(file)
     } catch (cleanup) {
       throw new Error(
