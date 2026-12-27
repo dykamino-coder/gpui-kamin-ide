@@ -1,6 +1,8 @@
 export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeContext } from './bridge-context.js'
 export {
   withoutPasteWrapper,
+  draftAttachmentKinds,
+  type AttachmentKind,
   promptDisplayText,
   hasPromptAttachment,
   normalizePrompt,

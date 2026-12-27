@@ -207,11 +207,10 @@ export class CodexSessionBinding implements SessionAgentInput {
     return nextTurnContext(this.session, this.agent, this.runtime, this.hooks?.instructions)
   }
 
-  // ── What the client is told ────────────────────────────────────────────
-
-  /** A turn that ended while no client was attached must not stay `working`. */
+  /** Restore live progress, including a retry that ended while detached. */
   replay(): void {
     this.activity(this.turnRuns)
+    this.events.replayRetry()
     this.pushPlanLimits()
     this.messages.showNavigation()
   }

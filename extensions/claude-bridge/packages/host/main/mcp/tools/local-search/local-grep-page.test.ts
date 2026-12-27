@@ -17,12 +17,18 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-function search(searchPath: string, options: Partial<LocalGrepOptions> = {}) {
-  return localGrep({
+function request(searchPath: string, options?: Partial<LocalGrepOptions>): LocalGrepOptions {
+  return {
     pattern: 'é', searchPath, outputMode: 'content', globs: [], vcsDirectories: [],
     caseInsensitive: false, showLineNumbers: true, multiline: false, maxColumns: 3,
     contentLimit: 2, ...options,
-  }, { bytes: 1000, entries: 100, deadline: Infinity })
+  }
+}
+
+const budget = () => ({ bytes: 1000, entries: 100, deadline: Infinity })
+
+function search(searchPath: string, options?: Partial<LocalGrepOptions>) {
+  return localGrep(request(searchPath, options), budget())
 }
 
 it('counts UTF-8 bytes including terminators and preserves the last unterminated line', () => {
@@ -75,16 +81,15 @@ it('returns the requested page and lookahead without re-statting matches', async
   }
 })
 
-it.each(['é', '^é$'])('ranks %s with metadata from the read handle and excludes denied paths first', pattern => {
+it.each(['é', '^é$'])('ranks %s with metadata from the read handle and excludes denied paths first', async pattern => {
   const files = ['a', 'b', 'c', 'd', 'private'].map(name => path.join(dir, name))
   for (const [i, file] of files.entries()) {
     fs.writeFileSync(file, 'é\n')
     fs.utimesSync(file, 1000, 1000 + i)
   }
   const open = vi.spyOn(fs, 'openSync')
-  const result = search(dir, {
-    pattern, outputMode: 'files_with_matches', fileWindow: 2, denied: file => file === files[4],
-  })
+  const options = request(dir, { pattern, outputMode: 'files_with_matches', fileWindow: 2 })
+  const result = await localGrep(options, budget(), async file => file === files[4])
   expect(result).toEqual({ code: 0, stdout: '', ranked: [files[3], files[2]] })
   expect(open.mock.calls.some(([file]) => file === files[4])).toBe(false)
 })
