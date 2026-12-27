@@ -70,6 +70,15 @@ describe('console clipboard and context menu', () => {
     f.dispose()
   })
 
+  it('calls a supplied reader as a method of its owner', async () => {
+    const f = fixture(vi.fn(async function (this: unknown) { return this ? 'from the owner' : 'owner lost' }))
+    f.context()
+    f.document.body.children[0].children[1].onclick!()
+    await vi.waitFor(() => expect(f.term.paste).toHaveBeenCalledExactlyOnceWith('from the owner'))
+    expect(f.onClipboardError).not.toHaveBeenCalled()
+    f.dispose()
+  })
+
   it('takes Copy from the terminal selection, preserving its exact bytes across menu focus changes', () => {
     const f = fixture()
     f.select('  terminal\r\nselection  ')

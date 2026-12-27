@@ -52,7 +52,7 @@ export function configureTerminalClipboard(
     return true
   }
   // Permission and clipboard contents can change while the menu is open.
-  const read = options.readText ?? clipboard?.readText?.bind(clipboard)
+  const read = options.readText?.bind(options) ?? clipboard?.readText?.bind(clipboard)
   const readClipboard = async (): Promise<void> => {
     if (!read || disposed) return
     let text: string
