@@ -5684,6 +5684,7 @@ function askInTab(tabId, card, { signal, message }, left) {
         else if (cards.get(requestId) === entry)
           undelivered(tabId, requestId, "Could not save your answer. Please try again.");
       };
+      if (owner3?.conversation(tabId) && !sameChat() && !previouslyAnswered) return close(null);
       if (!owner3 || !sameChat()) return failed2();
       const msg = message(answer3);
       let applied = false;
@@ -74332,7 +74333,7 @@ function registerDraftsIPC(ctx) {
   ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2) => {
     const tabId = String(id);
     const store4 = drafts(), key2 = chats3.key(tabId);
-    const currentOwner = () => store4 === drafts() && key2 === chats3.key(tabId);
+    const currentOwner = () => store4 === drafts() && (key2 === tabId || key2 === chats3.key(tabId));
     let result = await store4.update(key2, revision3, value2);
     if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
     if (result.accepted) ctx.published(tabId, result.state);
@@ -75539,7 +75540,7 @@ var SubmissionJournal = class {
     const flush = async () => {
       const first = this.flush();
       if (!await flushStateWrites(Math.max(0, end - performance.now())) || await first === false) return false;
-      return performance.now() < end && this.flush();
+      return performance.now() < end && await this.flush() !== false;
     };
     try {
       return await Promise.race([flush(), deadline2]);

@@ -134,7 +134,8 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   ipcMain.handle('workspace:draft:update', async (_event: unknown, id: unknown, revision: unknown, value: unknown) => {
     const tabId = String(id)
     const store = drafts(), key = chats.key(tabId)
-    const currentOwner = () => store === drafts() && key === chats.key(tabId)
+    // A tab that had no session yet keeps its draft under its own id, and the draft moves with it.
+    const currentOwner = () => store === drafts() && (key === tabId || key === chats.key(tabId))
     let result = await store.update(key, revision, value)
     if (!currentOwner()) throw new Error('The draft belongs to a different chat now')
     if (result.accepted) ctx.published(tabId, result.state)

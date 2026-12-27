@@ -37,7 +37,8 @@ const OWNERS: Array<{ what: string; pattern: RegExp; owners: string[]; hostsOnly
   // for; everything a host remembered reopens through one opener.
   // (The page's own bridge API has methods of the same names; hosts only.)
   { what: 'a remembered chat reopened beside the session opener', pattern: /\.(resumeSession|createTab)\(/,
-    owners: ['extension/src/session-record.ts', 'packages/host/main/ipc/sessions.ts'], hostsOnly: true },
+    // The ledger opens a new background chat for a returned message that needs its own agent and model.
+    owners: ['extension/src/session-record.ts', 'packages/host/main/ipc/sessions.ts', 'packages/host/message-ledgers.ts'], hostsOnly: true },
   { what: 'a composer draft check beside the library one', pattern: /\b(function|const) draftOf\b/,
     owners: ['packages/client/composer/draft.ts'] },
   // How a submission ends and how it meets its draft again is one rule for

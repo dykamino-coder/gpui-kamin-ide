@@ -139,6 +139,8 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
         else if (cards.get(requestId) === entry)
           undelivered(tabId, requestId, 'Could not save your answer. Please try again.')
       }
+      // The tab shows another chat now: the card belongs to the one that left.
+      if (owner?.conversation(tabId) && !sameChat() && !previouslyAnswered) return close(null)
       if (!owner || !sameChat()) return failed()
       const msg = message(answer)
       let applied = false

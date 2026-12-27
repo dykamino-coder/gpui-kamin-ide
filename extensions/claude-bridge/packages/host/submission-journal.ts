@@ -202,7 +202,8 @@ export class SubmissionJournal {
     const flush = async () => {
       const first = this.flush()
       if (!await flushStateWrites(Math.max(0, end - performance.now())) || await first === false) return false
-      return performance.now() < end && this.flush()
+      // Nothing left to write is a finished save.
+      return performance.now() < end && await this.flush() !== false
     }
     try { return await Promise.race([flush(), deadline]) } finally { clearTimeout(timer) }
   }
