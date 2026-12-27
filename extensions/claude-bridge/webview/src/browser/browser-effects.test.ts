@@ -159,6 +159,14 @@ describe('browser host effects', () => {
     expect(modal).toHaveLength(1)
     expect(plain).toHaveLength(0)
   })
+  it('reports the keyboard alternative instead of opening an unusable HTTP dialog', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    const { effect, posted } = host()
+    effect('clipboard-read', {}, 'read')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(modal).toHaveLength(0)
+    expect(posted.at(-1)).toMatchObject({ args: ['read', undefined, 'This page cannot read the clipboard. Press Ctrl+V to paste.'] })
+  })
   it('resumes machine time at the user gesture, before clipboard IO completes', async () => {
     let complete!: (value: string) => void
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: () => new Promise<string>(resolve => { complete = resolve }) } })

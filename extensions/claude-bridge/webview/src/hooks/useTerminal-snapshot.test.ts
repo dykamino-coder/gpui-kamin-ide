@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
+  hostRead: vi.fn(),
+  paste: vi.fn(),
   effects: [] as Array<() => void>,
   ref: 0,
   serialize: vi.fn(() => 'screen'),
@@ -15,7 +17,7 @@ const h = vi.hoisted(() => ({
       removeEventListener: () => {},
     },
     querySelector: () => null,
-    addEventListener: () => {},
+    addEventListener: (name: string, fn: EventListener) => { if (name === 'paste') h.paste = vi.fn(fn) },
     removeEventListener: () => {},
   },
 }))
@@ -31,7 +33,7 @@ vi.mock('@bridge/storage', () => ({
   storage: { getItem: () => null, setItem: h.writes, removeItem: () => {} },
 }))
 vi.mock('./useBridge', () => ({
-  useBridge: () => ({ resize: (_tab: string, cols: number, rows: number) => h.resized.push([cols, rows]), sendInput: () => {} }),
+  useBridge: () => ({ readClipboard: h.hostRead, resize: (_tab: string, cols: number, rows: number) => h.resized.push([cols, rows]), sendInput: () => {} }),
 }))
 vi.mock('../theme/terminal-theme', () => ({ buildTerminalTheme: () => ({}) }))
 vi.mock('../theme/apply-theme', () => ({
@@ -104,6 +106,7 @@ vi.mock('@xterm/addon-serialize', () => ({
   },
 }))
 vi.mock('@xterm/addon-clipboard', () => ({ ClipboardAddon: class {} }))
+vi.mock('../lib/webview-api', async (original) => ({ ...await original<object>(), isBrowserHost: () => true }))
 import { useTerminal } from './useTerminal'
 import { terminalSnapshots } from '../signals/terminal-snapshots'
 import {
@@ -219,4 +222,12 @@ describe('W12 console mounted again', () => {
     expect(h.written.join('')).toContain('redraw')
     expect(h.resized).toEqual([[80, 24], [79, 24], [80, 24]])
   })
+})
+it('uses the browser reader from the console gesture before a host round trip', () => {
+  const readText = vi.fn(async () => '')
+  vi.stubGlobal('navigator', { clipboard: { readText } })
+  useTerminal('browser')
+  h.paste({ preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() })
+  expect(readText).toHaveBeenCalledOnce()
+  expect(h.hostRead).not.toHaveBeenCalled()
 })
