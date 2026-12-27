@@ -13,7 +13,8 @@ vi.mock('../lib/bridge-transport', () => ({ snd() {}, sub: () => () => {} }))
 import { useInit } from './useInit'
 import { askStartState, takeStartReplay } from '../lib/start-state'
 import { filePanelSplit, initFailure, initializing, hasToken } from '../signals/ui'
-import { turnStepsMode } from '../signals/turn-steps'
+import { tabScrollMemory, rememberScroll } from '../signals/scroll-memory'
+import { isTurnStepsOpen, toggleTurnSteps, turnStepsOpen, turnStepsMode } from '../signals/turn-steps'
 import { lastModelNames, namingModels } from '../signals/agent'
 import { tabs, activeTabId } from '../signals/tabs'
 import { boundTabId } from '../signals/session-binding'
@@ -145,4 +146,30 @@ it('the tab whose history the host already sends is not asked for a second time'
   expect(takeStartReplay('a')).toBe(false)
   expect(takeStartReplay('b')).toBe(true)
   expect(takeStartReplay('b'), 'only once: a later refill asks again').toBe(false)
+})
+
+it('restores this tab’s fold and anchor before showing it and flushes only changed keys on pagehide', async () => {
+  const place = { atBottom: false, scrollTop: 321, anchor: { key: 'row', offset: -4 } }
+  const key = JSON.stringify(['b', 'steps-row', null])
+  const reading = { places: [['b', place]], steps: [[key, true]] }
+  const api = bridge({ getStartState: async () => ({ ...start, layout: { turnSteps: 'folded', reading } }) })
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  expect(initFailure.value).toBeNull()
+  activeTabId.value = 'b'
+  expect(turnStepsOpen.peek().get(key)).toBe(true)
+  expect(tabScrollMemory.get('b')).toEqual(place)
+  expect(isTurnStepsOpen('steps-row')).toBe(true)
+  activeTabId.value = 'a'
+  expect(isTurnStepsOpen('steps-row')).toBe(false)
+  expect(tabScrollMemory.has('a')).toBe(false)
+  activeTabId.value = 'b'
+  toggleTurnSteps('steps-row')
+  expect(api.setLayout).toHaveBeenCalledWith({ reading: { steps: [[key, false]] } })
+  rememberScroll('b', { atBottom: true, scrollTop: 900 })
+  window.dispatchEvent(new Event('pagehide'))
+  expect(api.setLayout).toHaveBeenCalledWith({ reading: { places: [['b', { atBottom: true, scrollTop: 900 }]] } })
+  expect(api.getLayout).not.toHaveBeenCalled()
+  turnStepsOpen.value = new Map()
+  tabScrollMemory.delete('b')
 })

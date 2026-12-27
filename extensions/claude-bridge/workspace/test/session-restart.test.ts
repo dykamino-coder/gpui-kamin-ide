@@ -107,6 +107,12 @@ test('real host restores open conversations, titles and active selection from di
   assert.equal(await view.invoke('tab:get-active'), firstTab)
   const draft = { text: 'Unsent restart proof', attachments: [{ path: path.join(root, 'proof.txt'), name: 'proof.txt', ext: 'txt' }] }
   assert.equal((await view.invoke('workspace:draft:update', firstTab, 0, draft)).accepted, true)
+  const reading = {
+    steps: [[JSON.stringify([firstTab, 'steps-row', null]), true]],
+    places: [[firstTab, { scrollTop: 700, atBottom: false, anchor: { key: 'row', offset: -7 } }]],
+  }
+  view.send('layout:set', { reading })
+  assert.deepEqual((await view.invoke('layout:get')).reading, reading)
   const savedDraft = await view.invoke('workspace:draft:get', firstTab)
   assert.equal(savedDraft.revision, 1)
   assert.deepEqual(savedDraft.value, draft)
@@ -164,6 +170,7 @@ test('real host restores open conversations, titles and active selection from di
   assert.equal(upstreamFrames.filter(f => f.type === 'session:submitText' && f.submissionId === 'restart-identity').length, 1,
     'A crash and fresh browser must not allow the same identity to execute twice')
   assert.equal(await view.invoke('tab:get-active'), active.id)
+  assert.deepEqual((await view.invoke('view:start')).layout.reading, reading)
   assert.deepEqual(await view.invoke('workspace:draft:get', firstTab), savedDraft)
   assert.deepEqual(await view.invoke('workspace:draft:get', secondTab), emptyDraft)
   assert.deepEqual(await view.invoke('workspace:draft:update', firstTab, 0, { text: 'stale page', attachments: [] }),

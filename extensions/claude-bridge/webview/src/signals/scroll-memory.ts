@@ -10,6 +10,7 @@
 // memory alone was gone on return, so the memory also lives in that state,
 // written once the scrolling settles, for the most recently read chats.
 
+import type { LayoutState } from '@kamin/bridge-contracts/types'
 import type { ScrollAnchor } from '../components/jsonl-viewer/scroll-anchor'
 import { vscodeApi } from '../lib/webview-api'
 
@@ -41,8 +42,27 @@ export const tabScrollMemory = new Map<string, TabScroll>(load())
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
-function save(): void {
+let writePlaces: ((layout: LayoutState) => void) | undefined
+const dirty = new Set<string>()
+
+export function bindPlaces(write?: typeof writePlaces): void {
+  writePlaces = write
+}
+
+export function restorePlaces(saved: NonNullable<LayoutState['reading']>['places']): void {
+  if (!saved?.length) return
+  const all = new Map([...saved, ...tabScrollMemory])
+  tabScrollMemory.clear()
+  for (const [id, place] of [...all].slice(-KEPT_TABS)) tabScrollMemory.set(id, place)
+}
+
+export function save(): void {
+  if (saveTimer === undefined) return
+  clearTimeout(saveTimer)
   saveTimer = undefined
+  const places = [...tabScrollMemory].filter(([id]) => dirty.has(id))
+  dirty.clear()
+  if (places.length) writePlaces?.({ reading: { places } })
   try {
     const state = (vscodeApi.getState() as Record<string, unknown> | null | undefined) ?? {}
     vscodeApi.setState({ ...state, [STATE_KEY]: Object.fromEntries(tabScrollMemory) })
@@ -54,6 +74,7 @@ function save(): void {
 
 /** Remember where the reader is in a tab; the newest place moves to the end. */
 export function rememberScroll(tabId: string, place: TabScroll): void {
+  if (!place.atBottom || !tabScrollMemory.get(tabId)?.atBottom) dirty.add(tabId)
   tabScrollMemory.delete(tabId)
   tabScrollMemory.set(tabId, place)
   for (const oldest of tabScrollMemory.keys()) {

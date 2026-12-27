@@ -1,4 +1,5 @@
 import { storage } from '@bridge/storage'
+import type { LayoutState } from '@kamin/bridge-contracts/types'
 import { signal } from '@preact/signals'
 import { activeTabId } from './tabs'
 
@@ -38,22 +39,32 @@ export function stepChoiceKey(row: string, part?: string): string {
 
 const MAX_CHOICES = 5000
 
-export function rememberStepChoice(choices: Map<string, boolean>, key: string, open: boolean): void {
+let writeChoice: ((layout: LayoutState) => void) | undefined
+
+export function bindStepChoices(write?: typeof writeChoice): void {
+  writeChoice = write
+}
+
+export function restoreSteps(saved: NonNullable<LayoutState['reading']>['steps']): void {
+  if (!userChose && saved?.length) turnStepsOpen.value = new Map([...saved, ...turnStepsOpen.peek()].slice(-MAX_CHOICES))
+}
+
+export function rememberStepChoice(key: string, open: boolean): void {
+  const choices = new Map(turnStepsOpen.peek())
   choices.delete(key)
   choices.set(key, open)
   if (choices.size > MAX_CHOICES) choices.delete(choices.keys().next().value!)
+  turnStepsOpen.value = choices
+  writeChoice?.({ reading: { steps: [[key, open]] } })
 }
 
 /** Per-tab choices of this page, by fold key: true = open. */
 export const turnStepsOpen = signal<ReadonlyMap<string, boolean>>(new Map())
-/** Explicit expand/collapse-all resets nested choices; ordinary replay does not. */
-export const turnStepsRevision = signal(0)
 
 let userChose = false
 
 /** Expand or collapse every turn's steps, and remember it as the default. */
 export function setTurnStepsMode(mode: TurnStepsMode, bridge?: TurnStepsLayoutBridge): void {
-  turnStepsRevision.value++
   userChose = true
   turnStepsMode.value = mode
   turnStepsOpen.value = new Map()
@@ -85,7 +96,5 @@ export function isTurnStepsOpen(key: string): boolean {
 }
 
 export function toggleTurnSteps(key: string): void {
-  const next = new Map(turnStepsOpen.value)
-  rememberStepChoice(next, stepChoiceKey(key), !isTurnStepsOpen(key))
-  turnStepsOpen.value = next
+  rememberStepChoice(stepChoiceKey(key), !isTurnStepsOpen(key))
 }
