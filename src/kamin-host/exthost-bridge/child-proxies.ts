@@ -9,6 +9,7 @@ import * as config from "../services/config.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
 import { writeBytes } from "../services/file-io.js"
+import { recycler } from "../services/recycle.js"
 import { sealSecret, type SecretRelay, unsealSecret } from "../services/secret-crypto.js"
 import * as storage from "../services/storage.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "../services/workspace.js"
@@ -45,6 +46,7 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       stat: (p) => call(HOST_FS, "stat", p),
       readFile: (p) => call(HOST_FS, "readFile", p),
       // Create-only publication must stay inside a single filesystem operation.
+      recycler: () => recycler(storage.checkStoragePath),
       createExclusive: async (p, data) => {
         storage.checkStoragePath(p)
         await writeBytes(p, data, false);

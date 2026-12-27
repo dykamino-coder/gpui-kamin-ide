@@ -79,6 +79,13 @@ impl RootView {
                 self.cz.app_prefs = Some((toasts, skip_delete_confirm));
             }
             ShellEvent::Cz(CzEvent::SetPref(key, value)) => {
+                if key == "skipTerminalPasteWarning" {
+                    self.term.skip_paste_warning = value;
+                    crate::layout_store::save_patch(
+                        serde_json::json!({"skipTerminalPasteWarning":value}),
+                    );
+                    return;
+                }
                 // Оптимистично + RPC в фоне
                 if let Some((toasts, skip_delete_confirm)) = self.cz.app_prefs.as_mut() {
                     match key {

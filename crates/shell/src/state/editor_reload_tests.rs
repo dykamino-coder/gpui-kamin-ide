@@ -160,11 +160,21 @@ fn watch_gap_retries_visible_queries_and_only_rechecks_clean_editors(cx: &mut Te
             r.ed.editor_tabs.push(dirty);
             r.ed.pending_reload.clear();
             r.sov.fif_open = true;
+            r.sov.begin_find("needle");
+            r.sov.fif_busy = false;
+            r.sov.fif_active = 1;
+            r.sov.qo_active = 1;
             r.sov.fif_input = Some(input.clone());
             r.sov.quickopen_open = true;
             r.sov.quickopen_input = Some(input);
             let before = (r.sov.fif_gen, r.sov.qo_gen);
-            let status = |folder| ShellEvent::Cz(CzEvent::IndexStatus(false, folder));
+            let status = |folder: Option<String>| {
+                ShellEvent::Cz(CzEvent::IndexStatus(
+                    false,
+                    folder.as_ref().map(|_| 7),
+                    folder,
+                ))
+            };
             r.apply(status(None), cx);
             r.apply(status(Some("C:/old".into())), cx);
             assert_eq!((r.sov.fif_gen, r.sov.qo_gen), before);
@@ -173,7 +183,32 @@ fn watch_gap_retries_visible_queries_and_only_rechecks_clean_editors(cx: &mut Te
             assert_eq!(r.sov.fif_gen, before.0 + 1);
             assert_eq!(r.sov.qo_gen, before.1 + 1);
             assert!(r.sov.fif_busy);
+            assert_eq!((r.sov.fif_active, r.sov.qo_active), (1, 1));
+            assert!(!r.sov.can_activate_find(before.0));
             assert_eq!(r.ed.pending_reload, vec![path]);
         });
+    });
+}
+
+#[gpui::test]
+fn watch_gap_late_quick_open_results_do_not_survive_close(cx: &mut TestAppContext) {
+    use crate::{host_link::ShellEvent, ui::quick_open::FileHit};
+    let cx = window(cx);
+    let (root, _) = fixture(cx, "watch-closed");
+    root.update(cx, |r, cx| {
+        r.sov.quickopen_open = true;
+        let old = r.sov.qo_gen;
+        r.apply(ShellEvent::CloseQuickOpen, cx);
+        r.apply(
+            ShellEvent::QuickOpenResults(
+                old,
+                vec![FileHit {
+                    abs: "a".into(),
+                    rel: "a".into(),
+                }],
+            ),
+            cx,
+        );
+        assert!(r.sov.quickopen_results.is_empty());
     });
 }

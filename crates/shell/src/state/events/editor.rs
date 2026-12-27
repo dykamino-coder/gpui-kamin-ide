@@ -73,11 +73,7 @@ impl RootView {
                     self.run_modal_action(modal, None, cx);
                     return;
                 }
-                // Запоминаем, кто был в фокусе, и просим автофокус Confirm
-                self.modal_focus_return = crate::ui::focus_ring::focused_id();
-                self.modal_autofocus_pending = true;
-                self.modal = Some(modal);
-                self.modal_at = Some(std::time::Instant::now());
+                self.present_modal(modal);
             }
             ShellEvent::OpenToolPicker(slot, x, y, up) => {
                 let open = self.toggles_picker(slot);
@@ -139,7 +135,7 @@ impl RootView {
             ShellEvent::Ed(EdEvent::CloseEditorTabMenu) => self.ed.editor_tab_menu = None,
             ShellEvent::OpenSaveLayoutPrompt => {
                 self.layout_popover = false;
-                self.modal = Some(Modal {
+                self.present_modal(Modal {
                     title: "Save layout".into(),
                     body: "".into(),
                     confirm_label: "OK".into(),
@@ -156,20 +152,18 @@ impl RootView {
                 if self.sov.quickopen_open {
                     host_link::request_find_file(self.tx.clone(), String::new(), self.sov.qo_gen);
                 } else {
-                    self.sov.quickopen_input = None;
-                    self.sov.quickopen_sub = None;
-                    self.sov.quickopen_results.clear();
+                    self.sov.close_quick_open();
                 }
             }
             ShellEvent::CloseQuickOpen => {
-                self.sov.quickopen_open = false;
-                self.sov.quickopen_input = None;
-                self.sov.quickopen_sub = None;
-                self.sov.quickopen_results.clear();
+                self.sov.close_quick_open();
             }
-            ShellEvent::QuickOpenResults(g, hits) if self.sov.qo_gen == g => {
-                self.sov.quickopen_results = hits;
+            ShellEvent::QuickOpenResults(g, hits)
+                if self.sov.quickopen_open && self.sov.qo_gen == g =>
+            {
+                self.sov.install_files(hits);
             }
+            ShellEvent::ActivateQuickHit(g, index) => self.activate_quick_hit(g, index),
             ShellEvent::Ed(EdEvent::EditorFind) => self.probe_editor_find = true,
             ShellEvent::Ed(EdEvent::FsDelete(path)) => {
                 if !self.allow_file_removal(&path) {

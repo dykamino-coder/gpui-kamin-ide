@@ -8,6 +8,7 @@ import { isAbsolute, relative } from "node:path"
 import * as v8 from "node:v8"
 import { runInNewContext } from "node:vm"
 import { CACHE_FILE, cacheDirFor, loadCache, saveCache } from "./index-cache.js"
+import { changedFiles } from "./index-changes.js"
 import { indexable, inspectFile, toPosix, walk } from "./index-walk.js"
 import type { IndexEvent } from "./watch-batch.js"
 import type { FsEvent } from "./watcher.js"
@@ -30,6 +31,16 @@ const byRel = new Map<string, number>() // rel → array index
 let initial: Promise<readonly IndexedFile[]> | null = null
 let refresh: Promise<void> | null = null
 let indexGeneration = 0
+let indexed = false
+let walkedListener: ((generation: number, recoveredRoot?: string) => void) | undefined
+
+export function setWalkListener(listener: typeof walkedListener): void { walkedListener = listener }
+
+export function pendingWalk(): number | undefined {
+  return !indexed && (initial || refresh) ? indexGeneration : undefined
+}
+
+export function hasWalkedIndex(): boolean { return indexed }
 
 export function getIndexGeneration(): number { return indexGeneration }
 
@@ -83,8 +94,10 @@ async function loadIndex(root: string, gen: number): Promise<readonly IndexedFil
 async function rebuild(root: string, gen: number): Promise<void> {
   const walked = await walk(root, () => gen === indexGeneration)
   if (gen !== indexGeneration) return
+  indexed = true
   files = walked
   rebuildKey()
+  walkedListener?.(gen)
   await saveCache(root, walked, () => gen === indexGeneration).catch(() => { /* non-fatal */ })
   if (gen === indexGeneration && walked.length >= LARGE_WALK) fullGcAfterWalk()
 }
@@ -111,6 +124,7 @@ function fullGcAfterWalk(): void {
 
 /** Reset index when the user closes the workspace folder. */
 export function clearIndex(): void {
+  indexed = false
   indexGeneration++
   initial = null
   refresh = null
@@ -154,22 +168,11 @@ export async function recoverIndex(folder: string, active: () => boolean): Promi
     if (!valid()) return
     await saveCache(root, next, valid).catch(() => { /* The disk cache is optional. */ })
     if (!valid()) return
-    const changes: FsEvent[] = []
-    for (const file of next) {
-      const i = byRel.get(file.rel)
-      const old = i === undefined ? undefined : files[i]
-      if (!old) changes.push({ kind: "add", path: file.abs })
-      else if (file === old || file.size !== old.size || file.mtimeMs !== old.mtimeMs) {
-        changes.push({ kind: "change", path: file.abs })
-      }
-    }
-    const previous = files
+    recovered = changedFiles(files, byRel, next)
+    indexed = true
     files = next
     rebuildKey()
-    for (const file of previous) {
-      if (!byRel.has(file.rel)) changes.push({ kind: "unlink", path: file.abs })
-    }
-    recovered = changes
+    walkedListener?.(indexGeneration, root)
   })
   return recovered
 }

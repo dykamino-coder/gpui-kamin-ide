@@ -86,8 +86,8 @@ pub struct RootView {
     pub tool_menu_sub: bool,
     /// Открытое контекст-меню узла дерева.
     pub file_menu: Option<crate::ui::file_menu::FileMenu>,
-    /// Файловый буфер Cut/Copy: (paths, is_cut) — мультиселект поддержан.
-    pub fs_clipboard: Option<(Vec<String>, bool)>,
+    /// Одноразовый Cut: номер изменения буфера ОС и исходные пути.
+    pub fs_clipboard: Option<(u32, Vec<String>)>,
     /// Панельная модель: pinned/active per слот.
     pub activity: crate::activity::ActivityModel,
     /// Открытый пикер тулзов: (слот, x, y, вверх).

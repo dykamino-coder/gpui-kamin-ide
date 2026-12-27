@@ -35,10 +35,7 @@ impl RootView {
                 self.palette_open = false;
                 self.palette_input = None;
                 self.palette_sub = None;
-                self.sov.quickopen_open = false;
-                self.sov.quickopen_input = None;
-                self.sov.quickopen_sub = None;
-                self.sov.quickopen_results.clear();
+                self.sov.close_quick_open();
                 self.sov.close_find();
                 self.sov.ws_open = false;
                 self.close_ws();
@@ -114,13 +111,7 @@ impl RootView {
                 }
             }
             ShellEvent::CloseModal => {
-                if let Some(modal) = self.modal.take()
-                    && let crate::ui::modal::ModalAction::RecoverOwner(id) = modal.action
-                {
-                    self.ask_discard_orphan(id);
-                } else {
-                    self.offer_orphan();
-                }
+                self.cancel_modal();
             }
             ShellEvent::CloseToolPicker => {
                 self.tool_picker = None;

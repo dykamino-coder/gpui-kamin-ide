@@ -32,9 +32,7 @@ impl RootView {
             if this.sov.quickopen_open {
                 host_link::request_find_file(this.tx.clone(), String::new(), this.sov.qo_gen);
             } else {
-                this.sov.quickopen_input = None;
-                this.sov.quickopen_sub = None;
-                this.sov.quickopen_results.clear();
+                this.sov.close_quick_open();
             }
             cx.notify();
         }))
@@ -108,6 +106,11 @@ impl RootView {
             }),
         )
         .on_action(cx.listener(|this, _: &CloseOverlay, _, cx| {
+            if this.modal.is_some() {
+                this.cancel_modal();
+                cx.notify();
+                return;
+            }
             if let Some(qp) = this.quick_pick.take() {
                 this.qp_input = None;
                 let _ = this
@@ -122,16 +125,11 @@ impl RootView {
             } else if this.sov.fif_open {
                 this.sov.close_find();
             } else if this.sov.quickopen_open {
-                this.sov.quickopen_open = false;
-                this.sov.quickopen_input = None;
-                this.sov.quickopen_sub = None;
-                this.sov.quickopen_results.clear();
+                this.sov.close_quick_open();
             } else if this.palette_open {
                 this.palette_open = false;
                 this.palette_input = None;
                 this.palette_sub = None;
-            } else if this.modal.is_some() {
-                this.modal = None;
             } else if this.session_menu.is_some() {
                 this.session_menu = None;
             } else if this.file_menu.is_some() {

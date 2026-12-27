@@ -6,9 +6,9 @@ import type * as asyncFs from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { testDirectories } from "../test-directories.js"
-import { applyFsEventBatch, clearIndex, ensureIndex, getIndex, initIndexCacheDir } from "./file-index.js"
+import { applyFsEventBatch, clearIndex, ensureIndex, getIndex, initIndexCacheDir, setWalkListener } from "./file-index.js"
 import type * as indexWalk from "./index-walk.js"
-import { findFile, findInFiles } from "./search.js"
+import { findFile, textSearch } from "./search.js"
 import { addEventSink, type FsEvent, stopWorkspaceWatch, watchWorkspace } from "./watcher.js"
 
 const mocks = vi.hoisted(() => ({ watch: vi.fn(), list: vi.fn(), walk: vi.fn(), sync: vi.fn(), read: vi.fn() }))
@@ -31,6 +31,7 @@ let root: string
 let report: (event: string, name: string | null) => void
 let events: FsEvent[]
 let recoveries: string[]
+let generation: number | undefined
 let unsubscribe: () => void
 beforeEach(async () => {
   root = tmp()
@@ -46,14 +47,19 @@ beforeEach(async () => {
   })
   events = []
   recoveries = []
-  unsubscribe = addEventSink((batch, index, recovered) => {
-    if (recovered) recoveries.push(recovered)
+  generation = undefined
+  setWalkListener((walked, folder) => {
+    generation = walked
+    if (folder) recoveries.push(folder)
+  })
+  unsubscribe = addEventSink((batch, index) => {
     events.push(...batch)
     void applyFsEventBatch(index)
   })
   watchWorkspace(root)
 })
 afterEach(() => {
+  setWalkListener(undefined)
   unsubscribe()
   stopWorkspaceWatch()
   clearIndex()
@@ -126,7 +132,8 @@ it("reconciles lost adds, changes and removals in one walk after a nameless burs
   expect(getIndex()[0]?.size).toBe(15)
   expect(recoveries).toEqual([root])
   expect(findFile("new.ts")).toHaveLength(1)
-  expect(await findInFiles("needle")).toHaveLength(1)
+  expect(generation).toBeDefined()
+  expect((await textSearch("needle", generation)).hits).toHaveLength(1)
   expect(mocks.walk).toHaveBeenCalledOnce()
   expect(events).toEqual(expect.arrayContaining([
     { kind: "add", path: join(root, "new.ts") },
@@ -190,7 +197,8 @@ it("does not publish a walk after its watcher has stopped", async () => {
 it("keeps inaccessible rows during recovery instead of announcing false deletions", async () => {
   mocks.list.mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "EACCES" }))
   report("rename", null)
-  await vi.waitFor(() => { expect(recoveries).toEqual([root]) }, { timeout: 5000 })
+  await vi.waitFor(() => { expect(events).toHaveLength(1) }, { timeout: 5000 })
+  expect(recoveries).toEqual([root])
   expect(getIndex().map(file => file.rel)).toEqual(["a.ts"])
   expect(events).toEqual([{ kind: "change", path: join(root, "a.ts") }])
 })

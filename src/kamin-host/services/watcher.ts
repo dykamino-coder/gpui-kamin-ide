@@ -49,7 +49,7 @@ interface ActiveWatch {
   retries: number
 }
 
-type SinkFn = (batch: FsEvent[], index: IndexEvent[], recoveredRoot?: string) => void
+type SinkFn = (batch: FsEvent[], index: IndexEvent[]) => void
 let active: ActiveWatch | null = null
 const WATCHER_RESTART_DELAY_MS = 5000
 const WATCHER_RESTART_MAX = 5
@@ -143,9 +143,9 @@ function flush(owner: ActiveWatch): void {
   }).catch((err: unknown) => { console.error("fs/watcher batch failed", err) })
 }
 
-function deliver(events: FsEvent[], index: IndexEvent[], recoveredRoot?: string): void {
+function deliver(events: FsEvent[], index: IndexEvent[]): void {
   for (const sink of eventSinks) {
-    try { sink(events, index, recoveredRoot) }
+    try { sink(events, index) }
     catch (err) { console.error("fs/watcher delivery failed", err) }
   }
 }
@@ -173,9 +173,7 @@ function recover(owner: ActiveWatch): void {
     if (active !== owner || !events) return
     // The index already reflects the walk. Keep extension IPC frames small.
     const limit = 512
-    let i = 0
-    for (; i + limit < events.length; i += limit) deliver(events.slice(i, i + limit), [])
-    deliver(events.slice(i), [], owner.root)
+    for (let i = 0; i < events.length; i += limit) deliver(events.slice(i, i + limit), [])
   }).catch((err: unknown) => { console.error("fs/watcher recovery failed", err) }).finally(() => {
     owner.recovering = false
     if (active === owner && owner.trailingGap) {

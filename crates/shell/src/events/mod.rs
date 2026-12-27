@@ -211,13 +211,15 @@ pub enum ShellEvent {
     CloseQuickOpen,
     /// Результаты нечёткого поиска файла.
     /// With the generation of the query: an answer to an earlier one is dropped.
+    ActivateQuickHit(u64, usize),
     QuickOpenResults(u64, Vec<crate::ui::quick_open::FileHit>),
     /// Тоггл Find in Files (Ctrl+Shift+F).
     ToggleFindInFiles,
     /// Закрыть Find in Files.
     CloseFindInFiles,
     /// Результаты текстового поиска.
-    FindInFilesResults(u64, Vec<crate::ui::find_in_files::TextHit>),
+    FindInFilesResults(u64, Option<crate::ui::find_in_files::Report>),
+    ActivateFindHit(u64, usize),
     /// Тоггл Go to Symbol in Workspace (Ctrl+T).
     ToggleWorkspaceSymbols,
     /// Закрыть Go to Symbol.
