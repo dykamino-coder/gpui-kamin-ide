@@ -6,6 +6,7 @@ import { carryAway, endWithSession, freeze, unconfirmHandedOver } from './cli-su
 import { SubmissionHolds } from './cli-submission-holds'
 import { dropped } from './cli-submission-outcomes'
 import { SubmissionQueue } from './cli-submission-queue'
+import { SubmissionStop } from './submission-stop'
 import { requestAction, returnQueued, RETURNED_BY_ESCAPE, type TurnControl } from './cli-submission-requests'
 import { matchStoredRows, turnedAway } from './cli-submission-rows'
 import {
@@ -33,6 +34,7 @@ export class CliSubmissions {
   private holds: SubmissionHolds
   private alarm: SubmissionAlarm
   private turn: TurnControl
+  readonly halt: SubmissionStop
   private draining = false
   private owed = false
 
@@ -48,6 +50,7 @@ export class CliSubmissions {
     this.queue = new SubmissionQueue(session, mod, busy, dialogEpoch, () => this.changed())
     this.holds = new SubmissionHolds(this.queue)
     this.alarm = new SubmissionAlarm(this.queue, this.holds)
+    this.halt = new SubmissionStop(this.queue, abort)
     mod.onDraft = () => this.queue.waiting(DRAFT_WAIT)
   }
 
@@ -239,6 +242,7 @@ export class CliSubmissions {
     if (refusal) return queue.refuse(item, refusal)
     const way = this.holds.admit(item)
     if (way === 'held') return
+    if (way !== 'steer') this.halt.forget()
     deliver(queue, item, way === 'steer')
     // The next one may go into the same turn.
     if (way === 'steer') this.owed = true

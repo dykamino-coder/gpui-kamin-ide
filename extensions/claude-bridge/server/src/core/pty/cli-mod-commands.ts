@@ -64,7 +64,7 @@ export abstract class CliModCommands {
       )
     if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
     const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
-    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped)
+    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped, dropped)
   }
 
   steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string, deferred?: () => void) {
@@ -77,7 +77,7 @@ export abstract class CliModCommands {
         text,
         true,
       )
-    return this.enqueuePrompt('steer', text, dropped, accepted, submissionId)
+    return this.enqueuePrompt('steer', text, dropped, accepted, submissionId, undefined, dropped)
   }
 
   private enqueuePrompt(
@@ -87,9 +87,11 @@ export abstract class CliModCommands {
     accepted?: () => void,
     submissionId?: string,
     stopped?: () => void,
+    dropped?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
-    return this.enqueue({ ...promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId), stopped })
+    const command = promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId)
+    return this.enqueue({ ...command, stopped, dropped })
   }
 
   private entered = (submissionId: string) => (sent: boolean) => void (this.unsent = sent ? undefined : submissionId)
@@ -112,11 +114,24 @@ export abstract class CliModCommands {
     return this.enqueue({ command, claimed: false, fallback })
   }
 
+  /** The person stopped this message. True: the module drops it and answers. False: the terminal's
+   *  key must stop it; a prompt the CLI then refuses is not typed instead. */
+  stop(submissionId: string, dropped: () => void, tooLate: () => void): boolean {
+    for (const pending of this.pending.values())
+      if (pending.command.kind === 'submit' && pending.command.submissionId === submissionId) {
+        pending.stopped = pending.dropped
+        return false
+      }
+    if (!this.healthy() || this.pending.size >= 64) return false
+    const command: Command = { id: ++this.sequence, kind: 'stop', submissionId }
+    return this.enqueue({ command, claimed: false, accepted: dropped, fallback: tooLate })
+  }
+
   /** Takes back a command that has delivered no text: an unclaimed one, or an arm without its ack. */
   withdrawSubmission(submissionId: string): boolean {
     for (const [id, pending] of this.pending) {
       const command = pending.command
-      if (command.kind === 'abort' || command.submissionId !== submissionId) continue
+      if (command.kind === 'abort' || command.kind === 'stop' || command.submissionId !== submissionId) continue
       if (command.kind !== 'arm' && pending.claimed) return false
       this.pending.delete(id)
       this.unsent = submissionId

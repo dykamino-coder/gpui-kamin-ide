@@ -18,19 +18,22 @@ const KEPT = 32
 
 /** `until`: while the text may come back; undefined when nothing has happened to it.
  * `awaited`: until then the next text is not typed, the two would meet in the composer.
- * @typedef {{text: string, turnId?: string, until?: number, awaited?: number}} Delivered */
+ * `submission`: whose text the server typed; `refused`: its hooks turned it away; `stop`: drops it while they run.
+ * @typedef {{text: string, turnId?: string, until?: number, awaited?: number, submission?: string, refused?: boolean, stop?: () => void}} Delivered */
 /** `armed`: the text the server types into the composer next, until the CLI takes it from there;
- * `submission`: whose it is; `taken`: how long another one waits for that.
- * @typedef {{armed?: string, submission?: string, taken?: number, delivered: Delivered[]}} Returned */
+ * `submission`: whose it is; `taken`: how long another one waits for that; `stopping`: told whether
+ * the armed text was dropped, once the CLI takes it; `back`: submissions whose text came back unread.
+ * @typedef {{armed?: string, submission?: string, taken?: number, stopping?: (dropped: boolean) => void, back: string[], delivered: Delivered[]}} Returned */
 
 /** @returns {Returned} */
 export function createReturned() {
-  return { armed: undefined, delivered: [] }
+  return { armed: undefined, back: [], delivered: [] }
 }
 
 /** The composer is free and the server types `text` next: nothing is expected back into it now.
  * @param {Returned} returned @param {{text?: string, submissionId?: string}} command */
 export function armed(returned, { text, submissionId }) {
+  leftComposer(returned)
   returned.armed = text
   returned.submission = submissionId
   returned.taken = undefined
@@ -45,12 +48,49 @@ export function expected(returned, now) {
   return returned.armed === undefined && returned.delivered.some((item) => mayReturn(item, now))
 }
 
+/** The armed text went another way than a prompt (a command): a stop finds nothing to drop.
+ * @param {Returned} returned */
+export function leftComposer(returned) {
+  returned.armed = undefined
+  returned.stopping?.(false)
+  returned.stopping = undefined
+}
+
+/** The person stopped a text the server typed. `ended` hears whether it was dropped before any turn:
+ * now while its hooks run, and when the CLI takes it if it still stands in the composer.
+ * @param {Returned} returned @param {string} submissionId @param {(dropped: boolean) => void} ended */
+export function stopDelivered(returned, submissionId, ended) {
+  if (returned.armed !== undefined && returned.submission === submissionId) {
+    const { stopping } = returned
+    returned.stopping = (dropped) => {
+      stopping?.(dropped)
+      ended(dropped)
+    }
+    return
+  }
+  const item = returned.delivered.find((delivered) => delivered.submission === submissionId && delivered.stop)
+  item?.stop?.()
+  ended(item !== undefined)
+}
+
+/** The answer to a prompt the server typed: its hooks', or `drop` when the person stops it first.
+ * @template T @param {Returned} returned @param {Delivered} item @param {() => T} next @param {string} drop */
+export function answerOrStop(returned, item, next, drop) {
+  const { stopping } = returned
+  returned.stopping = undefined
+  if (stopping) {
+    stopping(true)
+    return { drop }
+  }
+  return Promise.race([next(), new Promise((resolve) => (item.stop = () => resolve({ drop })))])
+}
+
 /** The server never pressed Enter on the text it was about to type: nothing will take it from the
  * composer, and what of it stands there is Bridge's. @param {Returned} returned @param {string} [submissionId] */
 export function neverSent(returned, submissionId) {
   if (returned.armed === undefined || !submissionId || returned.submission !== submissionId) return
   returned.delivered.push({ text: returned.armed })
-  returned.armed = undefined
+  leftComposer(returned)
 }
 
 /** The next text must wait: the CLI has not taken the one before from the composer yet (it says so
@@ -96,6 +136,7 @@ export function deliveredPrompt(returned, { text, origin }) {
   returned.armed = undefined
   const item = noteDelivered(returned, text)
   item.awaited = Infinity
+  item.submission = returned.submission
   return item
 }
 
@@ -108,6 +149,7 @@ export function hooksStarted(item, now) {
  * @param {Delivered} item @param {boolean} dropped @param {number} now */
 export function promptAnswered(item, dropped, now) {
   const typed = item.awaited !== undefined
+  item.refused = dropped
   item.until = dropped ? now + RETURN_MS : undefined
   item.awaited = dropped && typed ? item.until : undefined
 }
@@ -150,6 +192,8 @@ export function withoutDelivered(returned, draft, now) {
     const after = rest.slice(found.index + found[0].length)
     rest = before ? before + after : after.replace(/^\n/, '')
     returned.delivered.splice(returned.delivered.indexOf(item), 1)
+    // Back without a turn and without a refusal: Esc met it before its hooks ended.
+    if (item.submission && !item.turnId && !item.refused) returned.back.push(item.submission)
   }
   return rest
 }

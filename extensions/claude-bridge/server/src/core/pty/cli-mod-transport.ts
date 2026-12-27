@@ -26,6 +26,8 @@ export class CliModTransport extends CliModCommands {
   onInputState: (state: InputState) => void = () => {}
   /** The text to type waits: what stands in the composer is not Bridge's. */
   onDraft: () => void = () => {}
+  /** The CLI gave this message back unread. */
+  onReturned: (submissionId: string) => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
   private server: http.Server
@@ -126,7 +128,12 @@ export class CliModTransport extends CliModCommands {
             this.observationSequence = observation.sequence
             this.onInputState(observation.state)
           }
-          settleAcks(this.pending, data.acks, (id) => this.onUncertain(id, true))
+          settleAcks(
+            this.pending,
+            data.acks,
+            (id) => this.onUncertain(id, true),
+            (id) => this.onReturned(id),
+          )
           const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
           if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)

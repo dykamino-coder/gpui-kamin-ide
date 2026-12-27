@@ -3,6 +3,8 @@ import type { InputState } from './cli-mod-transport'
 export type Command =
   | { id: number; kind: 'submit' | 'steer'; text: string; submissionId?: string }
   | { id: number; kind: 'abort'; turnId: string }
+  /** Enter was pressed and no turn has begun: the module drops the prompt, or rejects as too late. */
+  | { id: number; kind: 'stop'; submissionId: string }
   /** `text`: what will be typed once the composer is free, so that the module knows it when it comes back;
    * `unsent`: the submission whose text before got no Enter, so that the CLI never takes it. */
   | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true; text?: string; unsent?: string }
@@ -14,6 +16,8 @@ export type Pending = {
   accepted?: () => void
   /** The CLI was stopped from its terminal and takes no prompt from the mod: deliver there. */
   stopped?: () => void
+  /** The CLI's word: the prompt starts no turn, now or later, and no record will say so. */
+  dropped?: () => void
   progressAt?: number
   waiting?: boolean
 }
@@ -38,14 +42,22 @@ export function* noteProgress(
 
 /** The module's answers. A rejected submit can have passed another plugin's gate:
  * it is not replayed, unless the CLI said it was refused before that. */
-export function settleAcks(pending: Map<number, Pending>, acks: unknown, uncertain: (id?: string) => void): void {
+export function settleAcks(
+  pending: Map<number, Pending>,
+  acks: unknown,
+  uncertain: (id?: string) => void,
+  /** The text of this submission stood in the composer again and was taken out: it was never read. */
+  returned: (submissionId: string) => void = () => {},
+): void {
   for (const ack of Array.isArray(acks) ? acks.slice(0, 128) : []) {
+    if (typeof ack.returned === 'string') returned(ack.returned)
     const item = pending.get(ack.id)
     if (!item?.claimed) continue
     pending.delete(ack.id)
     if (!ack.rejected) item.accepted?.()
-    else if (item.command.kind === 'abort') item.fallback()
+    else if (item.command.kind === 'abort' || item.command.kind === 'stop') item.fallback()
     else if (ack.stopped && item.stopped) item.stopped()
+    else if (ack.untaken && item.dropped) item.dropped()
     else uncertain(item.command.submissionId)
   }
 }

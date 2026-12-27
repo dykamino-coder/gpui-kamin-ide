@@ -35,6 +35,11 @@ export interface SubmissionTransport {
     deferred?: () => void,
   ) => boolean
   readonly steerWait?: () => string | undefined
+  /** The person stopped a message on its way. True: the transport drops it before its turn and says
+   *  so, or that a turn has begun. False: the terminal's key stops it. */
+  stop?(submissionId: string, dropped: () => void, tooLate: () => void): boolean
+  /** The CLI gave a message back unread, whoever stopped it. */
+  onReturned?: (submissionId: string) => void
   /** Text that is not Bridge's holds the composer. */
   onDraft?: () => void
   /** The CLI keeps a queue of its own for the running turn: several steered texts

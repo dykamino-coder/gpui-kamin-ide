@@ -2,11 +2,19 @@
 // The session transport: prompts in, turn lifecycle out. Read receipts need no
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
-import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
-import { deliveredPrompt, hooksStarted, promptAnswered, turnEnded, turnStarted } from './returned-text.js'
+import { createInputDelivery, enqueueInput, advanceInput, stopInput } from './input-delivery.js'
+import {
+  answerOrStop,
+  deliveredPrompt,
+  hooksStarted,
+  leftComposer,
+  promptAnswered,
+  turnEnded,
+  turnStarted,
+} from './returned-text.js'
 import { CLI_MOD_VERSION } from './version.js'
-import { moduleRequest, readModuleAnswer } from './protocol.js'
-/** @typedef {{id: number, rejected?: boolean, stopped?: boolean}} Ack */
+import { moduleRequest, readModuleAnswer, STOPPED_BEFORE_RUN } from './protocol.js'
+/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean} | {returned: string}} Ack */
 /** @typedef {{turnId: string | null}} Turn */
 /** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
@@ -90,6 +98,8 @@ async function poll($, state, wait) {
     for (const command of commands) {
       if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
         enqueueInput(state.inputDelivery, command, state)
+      } else if (command.kind === 'stop') {
+        stopInput(state.inputDelivery, command, state)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
         void $.turn.abort({ turnId: command.turnId }).then(
           () => state.acks.push({ id: command.id }),
@@ -163,7 +173,7 @@ export function registerTransport(on, state) {
   // Compaction and other local commands have no turn: this is their only start and end.
   on('command.run', async ($, e, next) => {
     state.commands++
-    state.inputDelivery.returned.armed = undefined // the command has left the composer
+    leftComposer(state.inputDelivery.returned)
     try {
       return await next(e)
     } finally {
@@ -190,11 +200,12 @@ export function registerTransport(on, state) {
     void $.clock.now().then((now) => hooksStarted(delivered, now))
     let dropped = true
     try {
-      const result = await next(e)
+      const result = await answerOrStop(state.inputDelivery.returned, delivered, () => next(e), STOPPED_BEFORE_RUN)
       dropped = result?.drop !== undefined
       return result
     } finally {
       const ended = dropped
+      delivered.stop = undefined
       void $.clock.now().then((now) => promptAnswered(delivered, ended, now))
     }
   })
