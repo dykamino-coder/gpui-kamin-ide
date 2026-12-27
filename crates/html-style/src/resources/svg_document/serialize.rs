@@ -2,6 +2,7 @@
 
 use crate::values::ValueCx;
 mod transform;
+mod viewport;
 pub(super) use transform::element_transform;
 
 mod attributes;
@@ -56,14 +57,14 @@ pub fn write_element(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
 
 /// Writes `e` inside a document whose synthesized ids come from `ids`.
 pub fn write_in(e: &Element, out: &mut String, ids: &super::ClipIds, vcx: ValueCx<'_>) {
-    let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)));
+    let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)), vcx);
     write_with(e, out, ids, SerializeCx::default(), &mut doc, vcx);
     doc.finish(out, ids, vcx);
 }
 
 pub(super) fn write_children(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
     let ids = super::ClipIds::for_document(e);
-    let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)));
+    let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)), vcx);
     let cx = SerializeCx::root(e);
     let presented = if e.tag.eq_ignore_ascii_case("clippath") {
         None
@@ -100,6 +101,7 @@ fn write_with<'a>(
         cx.descend(e)
     };
     let href = doc.reference(e, child_cx, ids, vcx);
+    let size = doc.use_size(e, cx.view_box, vcx);
     crate::work::add!(SvgSerializeNodes, 1);
     // Синтезированный `<clipPath>` пишется ПЕРЕД элементом (см. `synth_clip`).
     let clip_id = synth_clip(e, out, ids, cx, vcx);
@@ -127,6 +129,7 @@ fn write_with<'a>(
         cx.copy,
         cx.new_id.map(|n| ids.instance(n)),
         href.as_deref(),
+        size,
     );
     geometry::write_geometry(e, out);
     if let Some(t) = &combined {
@@ -140,7 +143,7 @@ fn write_with<'a>(
     // CSS-геометрия и заливка SVG-фигур (SVG 2): стилевые ширина/высота
     // и `fill` доезжают до растеризатора презентационными атрибутами,
     // если разметка своих не задала.
-    write_paint(e, out);
+    attributes::write_paint(e, out, size.is_some());
     if e.children.is_empty() {
         out.push_str("/>");
         return;
@@ -149,10 +152,12 @@ fn write_with<'a>(
     // Вложенный `<svg>` — свой вьюпорт для `view-box` детей; дети
     // `<clipPath>` — без синтеза своей обрезки.
 
-    if e.tag.eq_ignore_ascii_case("svg") {
-        let vb = view_box_ratio(e).unwrap_or_else(|| size_of(e));
-        child_cx.view_box = vb;
-    }
+    child_cx.view_box = if std::ptr::eq(e, doc.root) && !cx.copy {
+        view_box_ratio(e).unwrap_or_else(|| size_of(e))
+    } else {
+        cx.instance_view
+            .unwrap_or_else(|| viewport::content(e, cx.view_box, None, vcx))
+    };
     if e.tag.eq_ignore_ascii_case("clippath") {
         child_cx.in_clip = true;
     }
@@ -192,38 +197,6 @@ fn escape_text(v: &str, out: &mut String) {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn write_paint(e: &Element, out: &mut String) {
-    let has = |name: &str| e.attrs.iter().any(|(k, _)| k == name);
-    if e.tag != "svg" {
-        if let Some(crate::style::values::value::Len::Px(w)) = e.style.used().reset_box_layout.width
-            && !has("width")
-        {
-            out.push_str(&format!(" width=\"{w}\""));
-        }
-        if let Some(crate::style::values::value::Len::Px(h)) =
-            e.style.used().reset_box_layout.height
-            && !has("height")
-        {
-            out.push_str(&format!(" height=\"{h}\""));
-        }
-    }
-    // `fill`, `stroke` and `stroke-width` go out with the presented
-    // properties (`presentation::export_presented`).
-    if e.tag != "svg" {
-        if let Some(crate::style::values::value::Len::Px(x)) = e.style.used().reset_svg_math.svg_x
-            && !has("x")
-        {
-            out.push_str(&format!(" x=\"{x}\""));
-        }
-        if let Some(crate::style::values::value::Len::Px(y)) = e.style.used().reset_svg_math.svg_y
-            && !has("y")
-        {
-            out.push_str(&format!(" y=\"{y}\""));
-        }
-    }
-}
-
 pub(super) fn svg_box_style(c: &crate::style::computed::Computed) -> (Option<u8>, Option<bool>) {
     (
         c.reset_transforms.transform_box,
@@ -241,3 +214,5 @@ mod context_tests;
 mod instance_tests;
 #[cfg(test)]
 mod presentation_tests;
+#[cfg(test)]
+mod viewport_tests;

@@ -1,8 +1,9 @@
-//! Specialize only targets whose color functions depend on the use tree.
+//! Specialize targets whose presentation or geometry depends on the use tree.
 //! One queue and namespace cover the complete rasterizer input.
 
 use super::context::deferred;
 use super::limits::InstanceBudget;
+use super::viewport::{self, Size};
 use super::{Element, Node, SerializeCx, ValueCx, write_with};
 use crate::resources::svg_document::ClipIds;
 use crate::style::values::svg_paint::SvgPaint;
@@ -12,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 struct InstanceKey {
     target: *const Element,
     color: [u32; 4],
-    viewport: [u32; 2],
+    viewport: [u32; 4],
     fill: Option<*const SvgPaint>,
     stroke: Option<*const SvgPaint>,
 }
@@ -21,7 +22,7 @@ struct InstanceKey {
 struct Target<'a> {
     root: &'a Element,
     source: SerializeCx<'a>,
-    size: usize,
+    viewport: bool,
     dynamic: bool,
     changes_color: bool,
     links: bool,
@@ -47,7 +48,7 @@ fn link(e: &Element) -> Option<&str> {
 }
 
 impl<'a> Instances<'a> {
-    pub(super) fn new(root: &'a Element, viewport: (f32, f32)) -> Self {
+    pub(super) fn new(root: &'a Element, viewport: (f32, f32), vcx: ValueCx<'_>) -> Self {
         let mut doc = Self {
             root,
             targets: HashMap::new(),
@@ -59,20 +60,20 @@ impl<'a> Instances<'a> {
         if super::subtree_has(root, "use") {
             let mut cx = SerializeCx::root(root);
             cx.view_box = viewport;
-            let indexed = doc.index(root, cx);
+            let indexed = doc.index(root, cx, vcx);
             doc.dynamic = indexed.dynamic;
-            doc.budget = InstanceBudget::for_source(indexed.size);
+            doc.budget = InstanceBudget::for_source(&[root], |e| doc.target(e));
         }
         doc
     }
 
-    fn index(&mut self, e: &'a Element, source: SerializeCx<'a>) -> Target<'a> {
+    fn index(&mut self, e: &'a Element, source: SerializeCx<'a>, vcx: ValueCx<'_>) -> Target<'a> {
         let own = e.style.cascaded();
         let group = &own.reset_svg_math;
         let mut t = Target {
             root: e,
             source,
-            size: 1,
+            viewport: viewport::depends_on_viewport(e),
             links: link(e).is_some(),
             changes_color: own.declares_color(),
             dynamic: own.reset_cascade.color_function.is_some()
@@ -88,11 +89,11 @@ impl<'a> Instances<'a> {
         for node in &e.children {
             if let Node::Element(child) = node {
                 let mut next = source.descend(child);
-                if e.tag == "svg" && !std::ptr::eq(e, self.root) {
-                    next.view_box = super::view_box_ratio(e).unwrap_or_else(|| super::size_of(e));
+                if !std::ptr::eq(e, self.root) {
+                    next.view_box = viewport::content(e, source.view_box, None, vcx);
                 }
-                let part = self.index(child, next);
-                t.size += part.size;
+                let part = self.index(child, next, vcx);
+                t.viewport |= part.viewport;
                 t.links |= part.links;
                 t.changes_color |= part.changes_color;
                 t.dynamic |= part.dynamic;
@@ -102,6 +103,15 @@ impl<'a> Instances<'a> {
             self.targets.insert(id, t);
         }
         t
+    }
+
+    fn target(&self, e: &Element) -> Option<&'a Element> {
+        let t = self.targets.get(link(e)?)?;
+        if t.links && self.reaches(t.root, e) {
+            None
+        } else {
+            Some(t.root)
+        }
     }
 
     // Test the authored graph before renaming any edge. A back edge must
@@ -128,6 +138,11 @@ impl<'a> Instances<'a> {
         false
     }
 
+    pub(super) fn use_size(&self, e: &Element, parent: Size, vcx: ValueCx<'_>) -> Option<Size> {
+        let target = self.targets.get(link(e)?)?;
+        viewport::size(target.root, parent, Some(e), vcx)
+    }
+
     pub(super) fn reference(
         &mut self,
         e: &Element,
@@ -138,15 +153,17 @@ impl<'a> Instances<'a> {
         let target = *self.targets.get(link(e)?)?;
         // Percentage transforms are lowered to pixels in this viewport.
         // A nested SVG in the target establishes a new viewport as usual.
-        let new_viewport = cx.view_box != target.source.view_box;
+        let view = viewport::content(target.root, cx.view_box, Some(e), vcx);
+        let source_view = viewport::content(target.root, target.source.view_box, None, vcx);
+        let new_viewport = (target.viewport || target.links)
+            && (view != source_view || cx.view_box != target.source.view_box);
         if !self.dynamic && !new_viewport {
             return None;
         }
         if target.links && self.reaches(target.root, e) {
             return Some(String::new());
         }
-        // Only a change of the effective inputs of a color function
-        // justifies a copy. Declarations on the target mask parent inputs.
+        // Declarations on the target mask parent inputs.
         let used = cx.descend(target.root);
         let original = target.source;
         let paint_changed = used.fill != original.fill || used.stroke != original.stroke;
@@ -157,10 +174,14 @@ impl<'a> Instances<'a> {
         {
             return None;
         }
-        let c = used.color;
+        let c = if target.dynamic || target.links {
+            used.color
+        } else {
+            crate::style::values::value::Color::BLACK
+        };
         let key = InstanceKey {
             target: std::ptr::from_ref(target.root),
-            viewport: [cx.view_box.0.to_bits(), cx.view_box.1.to_bits()],
+            viewport: [cx.view_box.0, cx.view_box.1, view.0, view.1].map(f32::to_bits),
             color: [c.r, c.g, c.b, c.a].map(f32::to_bits),
             fill: used.fill.map(std::ptr::from_ref),
             stroke: used.stroke.map(std::ptr::from_ref),
@@ -170,7 +191,7 @@ impl<'a> Instances<'a> {
         } else {
             // The copy budget cannot invalidate an authored link. If a
             // complete specialization does not fit, retain native geometry.
-            self.budget.reserve(target.size, vcx)?;
+            self.budget.reserve(target.root, vcx)?;
             let serial = self.copies.len() + 1;
             self.copies.insert(key, serial);
             self.pending.push((
@@ -178,6 +199,7 @@ impl<'a> Instances<'a> {
                 SerializeCx {
                     copy: true,
                     new_id: Some(serial),
+                    instance_view: Some(view),
                     ..cx
                 },
             ));

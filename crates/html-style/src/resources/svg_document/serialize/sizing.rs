@@ -80,7 +80,7 @@ pub fn serialize_viewport(
     // The root's presented properties come from the cascade (`export_presented`).
     let mut cx = SerializeCx::root(e);
     cx.view_box = view_box_ratio(e).unwrap_or(viewport);
-    let mut doc = super::Instances::new(e, cx.view_box);
+    let mut doc = super::Instances::new(e, cx.view_box, vcx);
     let exported = super::export_presented(e, cx);
     for (k, v) in &e.attrs {
         if k == "width" || k == "height" || super::is_presented(k) {
