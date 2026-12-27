@@ -47,6 +47,10 @@ export function coldHistory(page, fixture, tabId) {
   async function visit(occurrence, reply) {
     await bottom()
     await wheelUp()
+    // A wheel can reveal held rows and move the anchor down again. Only
+    // scroll into the cold range once the oldest resident row is mounted.
+    await wait('oldest resident row 40 mounted', () => row(40).waitFor())
+    await wheelUp()
     await request(4000, occurrence)
     reply(4000, 0)
     // Wait for the whole cold page, including the first row, before leaving it.
