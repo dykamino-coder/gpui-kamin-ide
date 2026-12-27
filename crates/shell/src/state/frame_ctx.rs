@@ -68,7 +68,7 @@ impl RootView {
             right_w,
             main_split,
             file_bottom_px,
-        } = self.frame_metrics(window);
+        } = self.frame_metrics(window, cx);
         // остальные панели живут как обычно — 1:1 ContributedContainerBody
         let has_active = self
             .sessions
