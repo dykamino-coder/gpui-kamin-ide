@@ -1,3 +1,4 @@
+import { invalidateRules } from './rule-index'
 // Removing everything the server keeps of a token's uploads, when the client
 // turns its home-folder synchronisation off: the live user snapshot, its
 // `.previous` and `.candidate-*` siblings (startup recovery would otherwise
@@ -21,6 +22,7 @@ const TOKEN_HASH_RE = /^[a-f0-9]{16}$/
 export function removeSyncSnapshots(hash: string, base = resolveSyncBase()): number {
   if (!TOKEN_HASH_RE.test(hash)) throw new Error('Invalid tokenId')
   const users = path.join(base, 'users')
+  invalidateRules(path.join(users, hash))
   const targets = [path.join(base, 'projects', hash)]
   if (fs.existsSync(users))
     for (const name of fs.readdirSync(users))

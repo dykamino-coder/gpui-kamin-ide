@@ -1,3 +1,4 @@
+import { invalidateRules } from './rule-index'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -123,6 +124,7 @@ function transactionOn(on: {
       if (existed) fs.renameSync(destination, backup)
       try {
         fs.renameSync(candidate, destination)
+        invalidateRules(destination)
         committed = true
       } catch (error) {
         if (existed) fs.renameSync(backup, destination)

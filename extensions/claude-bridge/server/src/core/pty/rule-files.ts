@@ -3,7 +3,9 @@
 // is one of them. A rule without `paths` always applies.
 import fs from 'node:fs'
 import path from 'node:path'
-import { getProjectSyncDir, getUserSyncDir } from '../sync/storage'
+import { ruleIndex } from '../sync/rule-index'
+import { userConfigSnapshot } from './user-config-snapshot'
+import { bashFile } from './bash-file'
 import { parseUserFrontmatter } from '../user-frontmatter'
 import type { ConfigurationRejection } from './skills-snapshot'
 
@@ -64,8 +66,9 @@ export function ruleIsFor(patterns: readonly string[], cwd: string, file: string
 }
 
 /** The workspace file a tool call reads or changes, if it names one. */
-export function fileOfCall(tool: string, input: unknown): string | undefined {
+export function fileOfCall(tool: string, input: unknown, output?: unknown): string | undefined {
   if (!input || typeof input !== 'object') return undefined
+  if (tool === 'Bash') return bashFile(input, output)
   const { file_path, notebook_path } = input as Record<string, unknown>
   const file = ['Read', 'Write', 'Edit'].includes(tool)
     ? file_path
@@ -103,8 +106,20 @@ function rulesIn(dir: string, owner: RuleFile['owner'], reject?: ConfigurationRe
  *  rule takes the place of the person's rule with the same name, as in the
  *  folder an engine with rule files of its own gets (userConfigSnapshot). */
 export function syncedRules(tokenHash: string, cwd: string | undefined, reject?: ConfigurationRejection): RuleFile[] {
-  const project = cwd ? rulesIn(path.join(getProjectSyncDir(tokenHash, cwd), 'rules'), 'project', reject) : new Map()
-  const user = rulesIn(path.join(getUserSyncDir(tokenHash), 'rules'), 'user', reject)
-  for (const name of project.keys()) user.delete(name)
-  return [...user.values(), ...project.values()].filter((rule): rule is RuleFile => !!rule?.text)
+  const index = ruleIndex(JSON.stringify([tokenHash, cwd]), () => {
+    const roots = userConfigSnapshot(tokenHash, cwd)
+    const diagnostics: [string, unknown][] = []
+    const report = (name: string, error: unknown) => {
+      diagnostics.push([name, error])
+    }
+    const project = roots.project
+      ? rulesIn(path.join(roots.project, 'rules'), 'project', report)
+      : new Map<string, RuleFile | null>()
+    const user = rulesIn(path.join(roots.user, 'rules'), 'user', report)
+    for (const name of project.keys()) user.delete(name)
+    const rules = [...user.values(), ...project.values()].filter((rule): rule is RuleFile => !!rule?.text)
+    return { roots: [roots.user, ...(roots.project ? [roots.project] : [])], rules, diagnostics }
+  })
+  if (reject) for (const [name, error] of index.diagnostics) reject(name, error)
+  return index.rules
 }
