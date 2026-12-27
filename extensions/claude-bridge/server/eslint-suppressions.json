@@ -104,11 +104,6 @@
       "count": 1
     }
   },
-  "src/core/conversation/media.test.ts": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/core/dashboard/controllers/account.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -659,11 +654,6 @@
   "src/core/pty/usage-publisher.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 2
-    }
-  },
-  "src/core/pty/user-command-delivery.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
     }
   },
   "src/core/pty/user-components.test.ts": {

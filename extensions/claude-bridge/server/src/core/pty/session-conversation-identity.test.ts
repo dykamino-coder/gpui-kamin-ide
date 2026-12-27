@@ -7,9 +7,8 @@ import type { PtySession } from '../types/pty'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { registerSubmission } from './submission-receipts'
+import { registerSubmission, publishSubmission } from './submission-receipts'
 import { submittedAttachments } from '../conversation/submission-attachments'
-import { withContextBlock } from '../engine/context-block'
 
 vi.mock('./session-io', () => ({
   sendToClient: (ws: { send: (value: unknown) => void }, value: unknown) => ws.send(value),
@@ -32,17 +31,31 @@ describe('versioned conversation declaration', () => {
         const context = {
           original: { text: 'look', attachments: [{ path: '/workspace/image.png', name: 'image.png', ext: 'png' }] },
         }
+        const read = (id: string) =>
+          publishSubmission(session, {
+            type: 'session:submission',
+            sessionId: session.id,
+            state: 'read',
+            id,
+            uuid: 'row-' + id,
+            text: 'same',
+            createdAt: 1,
+            cancelable: false,
+          })
         declareConversationIdentity(session, 'shared')
-        registerSubmission(session, 'first', 'first /workspace/image.png', context)
+        registerSubmission(session, 'first', 'same', context)
+        read('first')
         declareConversationIdentity(session, 'native')
         declareConversationIdentity(session, 'shared')
-        registerSubmission(session, 'second', 'second /workspace/image.png', context)
-        for (const text of ['first /workspace/image.png', 'second /workspace/image.png']) {
-          expect(submittedAttachments(engine, 'native', text)).toEqual(['/workspace/image.png'])
-          expect(submittedAttachments(engine, 'native', withContextBlock(text, 'service history'))).toEqual([
-            '/workspace/image.png',
-          ])
-          expect(submittedAttachments(engine, 'shared', text)).toEqual([])
+        registerSubmission(session, 'second', 'same', context)
+        expect(submittedAttachments(engine, 'native', 'row-second')).toEqual([])
+        read('second')
+        registerSubmission(session, 'third', 'same')
+        read('third')
+        expect(submittedAttachments(engine, 'native', 'row-third')).toEqual([])
+        for (const uuid of ['row-first', 'row-second']) {
+          expect(submittedAttachments(engine, 'native', uuid)).toEqual(context.original.attachments)
+          expect(submittedAttachments(engine, 'shared', uuid)).toEqual([])
         }
       } finally {
         cwd.mockRestore()

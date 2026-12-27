@@ -1,3 +1,4 @@
+import { sessionOnce } from './session-once'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { parseRule, relayCondition } from './hook-condition'
 import { callHook } from './background-hooks'
@@ -119,7 +120,7 @@ export function permissionCheck(
       if (timeoutMs < 1) return failed
       if (consumed.has(hook)) continue
       if (runningOnce.has(hook)) return 'A one-time permission hook is already running. Retry this tool.'
-      if (hook.handler.once) runningOnce.add(hook)
+      if (sessionOnce(hook)) runningOnce.add(hook)
       try {
         const result = await callHook(
           session.id,
@@ -148,7 +149,7 @@ export function permissionCheck(
           return 'Session changed during permission check'
         const reason = refusal(result)
         if (reason) return reason
-        if (hook.handler.once) consumed.add(hook)
+        if (sessionOnce(hook)) consumed.add(hook)
       } catch {
         return failed
       } finally {

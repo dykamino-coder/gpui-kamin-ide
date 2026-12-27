@@ -28,10 +28,11 @@ export class CodexTranscripts {
   /** /rewind of the current thread. */
   navigation: CodexNavigation
   /** The thread's subagents write their own transcripts beside the thread's. */
-  readonly subagents: CodexSubagentTranscripts
+  subagents: CodexSubagentTranscripts
   private readonly waits: PersonWaits
   /** Aborted at the end of the chat: refused rows are not retried after it. */
   private readonly over = new AbortController()
+  private childrenOver = new AbortController()
   private closing: Promise<void> | undefined
 
   constructor(
@@ -48,7 +49,16 @@ export class CodexTranscripts {
     this.waits = new PersonWaits(session)
     this.journal = this.openJournal(file)
     this.navigation = this.openNavigation()
-    this.subagents = new CodexSubagentTranscripts(() => this.file, cwd, this.over.signal)
+    this.subagents = this.openChildren(file)
+  }
+
+  private openChildren(file: string): CodexSubagentTranscripts {
+    return new CodexSubagentTranscripts(
+      () => file,
+      this.cwd,
+      AbortSignal.any([this.over.signal, this.childrenOver.signal]),
+      () => this.chat.agent().host,
+    )
   }
 
   get file(): string {
@@ -65,7 +75,12 @@ export class CodexTranscripts {
     } catch (error) {
       warnLog('codex transcript not created', { sessionId: this.session.id, error: String(error) })
     }
+    // A thread left by /clear or /resume gets its history back on resume.
+    // Do not keep a retry loop and a former session alive for each switch.
+    this.childrenOver.abort()
+    this.childrenOver = new AbortController()
     this.journal = this.openJournal(file, model)
+    this.subagents = this.openChildren(file)
     this.navigation = this.openNavigation()
   }
 

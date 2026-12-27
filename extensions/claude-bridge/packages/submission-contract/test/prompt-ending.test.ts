@@ -2,6 +2,7 @@
 // says of every kind of end, and which message it answers.
 import { expect, it } from 'vitest'
 import {
+  STOPPED_BEFORE_RUN,
   matchSubmissionQueue,
   promptEnding,
   promptEndingText,
@@ -37,6 +38,7 @@ it.each([
   [{ kind: 'blocked_by_hook', reason: 'Because.' }, 'Not sent: a hook blocked it. Because.'],
   [{ kind: 'stopped_by_hook' }, 'Not sent: a hook stopped it.'],
   [{ kind: 'dropped_by_hook' }, 'Not sent: a plugin dropped it.'],
+  [{ kind: 'dropped_by_hook', reason: STOPPED_BEFORE_RUN }, 'Not sent: you stopped it before it ran.'],
   [{ kind: 'not_passed_on' }, 'Not sent: a plugin answered it and did not pass it on.'],
   [{ kind: 'no_verdict' }, 'Not sent: its hooks gave no answer.'],
   [{ kind: 'no_verdict', noVerdictKind: 'interrupted' }, 'Not sent: it was interrupted before its hooks answered.'],

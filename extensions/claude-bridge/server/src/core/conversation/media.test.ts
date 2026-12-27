@@ -7,7 +7,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mediaData, nativeMedia, readMedia } from './media'
 import { mediaPage, saveMedia } from './media-sidecar'
 import { portableTurns } from './portable-turns'
-import { rememberAttachments } from './submission-attachments'
 import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { LogItem } from './log-read'
 import { AntigravityTranscript } from '../pty/antigravity-transcript'
@@ -29,35 +28,6 @@ const item = (engine: (typeof engines)[number], blocks: ContentBlock[]): LogItem
   end: 100,
   entry: { type: 'user', uuid: 'media', engine, sessionId: 'native', message: { role: 'user', content: blocks } },
 })
-it('checks absent upload directories once per owner and notices a later upload on the next transfer', async () => {
-  const root = temp()
-  vi.spyOn(process, 'cwd').mockReturnValue(root)
-  const file = path.join(root, 'uploaded.png')
-  const entries = Array.from({ length: 80 }, (_, index) =>
-    item('codex', [{ type: 'text', text: `line ${index} ${file}` }]),
-  )
-  const readAttachment = vi.fn(async (_file: string) => ({
-    type: 'base64' as const,
-    media_type: 'image/png',
-    data: 'iVBORw0KGgo=',
-  }))
-  const context = { conversationId: 'shared', log: '', readAttachment }
-  const stats = vi.spyOn(fs, 'statSync')
-  const plain = await nativeMedia(entries, context)
-  expect(stats.mock.calls.filter(([name]) => String(name).includes('submission-attachments'))).toHaveLength(2)
-  expect(plain.every((entry, i) => entry === entries[i])).toBe(true)
-  expect(readAttachment).not.toHaveBeenCalled()
-  rememberAttachments('codex', 'shared', `line 7 ${file}`, [file])
-  rememberAttachments('codex', 'native', `line 8 ${file}`, [file])
-  rememberAttachments('claude', 'native', `line 9 ${file}`, [file])
-  const loaded = await nativeMedia(entries, context)
-  expect(readAttachment.mock.calls).toEqual([[file], [file]])
-  expect(loaded[7]!.entry.message!.content).toMatchObject([{ type: 'text' }, { type: 'image' }])
-  expect(loaded[8]!.entry.message!.content).toMatchObject([{ type: 'text' }, { type: 'image' }])
-  expect(loaded[9]).toBe(entries[9])
-  expect(entries[7]!.entry.message!.content).toHaveLength(1)
-})
-
 it.each(['remote', 'inline', 'base64', 'file'] as const)(
   'identifies image bytes, ignoring a wrong %s MIME',
   async (kind) => {

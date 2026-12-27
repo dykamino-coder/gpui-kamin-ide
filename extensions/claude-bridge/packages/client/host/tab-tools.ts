@@ -96,6 +96,7 @@ export class TabTools {
     return {
       tools: tab.ports.tools,
       workingDirectory: () => this.folder(),
+      conversationId: tab.identity.conversationId,
       commandOwner: () => mcp.owner,
       commandsChanged: () => this.reporter.changed(),
       todos: tab.todos,

@@ -15,14 +15,17 @@ function shownUserText(text: string): string {
 /** Remove the hidden block from a user or assistant row, in place (rows come fresh from IPC).
  *  A user row also loses the CLI's paste wrapper (shared/pasted-content.ts). */
 export function stripBridgeContext(entry: JsonlEntryData): void {
-  if (entry.type !== 'user' && entry.type !== 'assistant') return
-  const message = entry.message as { content?: unknown } | undefined
-  if (!message) return
-  const content = message.content
-  const shown = entry.type === 'user' ? shownUserText : (text: string) => (hasBridgeContext(text) ? withoutBridgeContext(text) : text)
+  // A prompt delivered during a turn reaches the same user renderer, but
+  // lives in attachment.prompt until then. Clean it before caching the row.
+  const queued = entry.type === 'attachment' && entry.attachment?.type === 'queued_command' ? entry.attachment : undefined
+  if (!queued && entry.type !== 'user' && entry.type !== 'assistant') return
+  const content = queued ? queued.prompt : entry.message?.content
+  const shown = entry.type === 'assistant' ? withoutBridgeContext : shownUserText
   if (typeof content === 'string') {
     const next = shown(content)
-    if (next !== content) message.content = next
+    if (next === content) return
+    if (queued) queued.prompt = next
+    else if (entry.message) entry.message.content = next
     return
   }
   if (!Array.isArray(content)) return

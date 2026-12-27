@@ -19,7 +19,7 @@ class Node {
   removeEventListener(name: string, handler: EventListener) { if (this.listeners.get(name) === handler) this.listeners.delete(name) }
   getBoundingClientRect() { return { width: 150, height: 90 } }
 }
-function fixture(readText = vi.fn(async () => 'clipboard')) {
+function fixture(readText = vi.fn(async () => 'clipboard'), available = true) {
   const document = Object.assign(new Node(), {
     body: new Node(), createElement: () => new Node(), createTextNode: () => new Node(),
     defaultView: Object.assign(new Node(), { innerWidth: 800, innerHeight: 600, navigator: {} }),
@@ -33,14 +33,15 @@ function fixture(readText = vi.fn(async () => 'clipboard')) {
     attachCustomKeyEventHandler: (handler: typeof key) => { key = handler },
   }
   const writeText = vi.fn()
-  const dispose = configureTerminalClipboard(term as unknown as Terminal, container as unknown as HTMLElement, { writeText, readText })
+  const onClipboardError = vi.fn()
+  const dispose = configureTerminalClipboard(term as unknown as Terminal, container as unknown as HTMLElement, { writeText, onClipboardError, readText: available ? readText : undefined })
   const emit = (node: Node, type: string, fields = {}) => {
     const event = { type, preventDefault: vi.fn(), stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn(), ...fields }
     node.listeners.get(type)!(event as unknown as Event)
     return event
   }
   const context = () => emit(container, 'contextmenu', { clientX: 790, clientY: 590 })
-  return { document, container, term, writeText, readText, dispose, emit, context,
+  return { document, container, term, writeText, readText, onClipboardError, dispose, emit, context,
     key: (fields = {}) => {
       const e = { type: 'keydown', code: 'KeyC', key: 'с', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...fields }
       return { allowed: key(e as unknown as KeyboardEvent), event: e }
@@ -69,6 +70,15 @@ describe('console clipboard and context menu', () => {
     f.dispose()
   })
 
+  it('calls a supplied reader as a method of its owner', async () => {
+    const f = fixture(vi.fn(async function (this: unknown) { return this ? 'from the owner' : 'owner lost' }))
+    f.context()
+    f.document.body.children[0].children[1].onclick!()
+    await vi.waitFor(() => expect(f.term.paste).toHaveBeenCalledExactlyOnceWith('from the owner'))
+    expect(f.onClipboardError).not.toHaveBeenCalled()
+    f.dispose()
+  })
+
   it('takes Copy from the terminal selection, preserving its exact bytes across menu focus changes', () => {
     const f = fixture()
     f.select('  terminal\r\nselection  ')
@@ -81,36 +91,45 @@ describe('console clipboard and context menu', () => {
     f.dispose()
   })
 
-  it.each(['', 'text'])('enables Paste only after reading nonempty host clipboard (%j), without rereading on click', async text => {
-    const read = vi.fn(async () => text)
+  it.each(['', 'text'])('only reads the current clipboard on Paste (%j)', async text => {
+    const read = vi.fn(async () => 'before')
     const f = fixture(read)
     f.context()
     const paste = f.document.body.children[0].children[1]
-    expect(paste.disabled).toBe(true)
-    await vi.waitFor(() => expect(paste.disabled).toBe(!text))
-    expect(read).toHaveBeenCalledOnce()
+    expect(read).not.toHaveBeenCalled()
+    expect(paste.disabled).toBe(false)
+    read.mockResolvedValue(text)
     paste.onclick!()
-    expect(f.term.paste.mock.calls).toEqual(text ? [[text]] : [])
     expect(read).toHaveBeenCalledOnce()
+    await Promise.resolve(); await Promise.resolve()
+    expect(f.term.paste.mock.calls).toEqual(text ? [[text]] : [])
     f.dispose()
   })
 
-  it('keeps Paste disabled on read failure and ignores a closed menu result', async () => {
-    const f = fixture(vi.fn().mockRejectedValue(new Error('unavailable')))
+  it('does not request a refused read until click and never pastes a failure', async () => {
+    const denied = new Error('permission denied')
+    const f = fixture(vi.fn().mockRejectedValue(denied))
     f.context()
     const paste = f.document.body.children[0].children[1]
+    expect(f.readText).not.toHaveBeenCalled()
+    paste.onclick!()
     await Promise.resolve(); await Promise.resolve()
-    expect(paste.disabled).toBe(true)
+    expect(f.readText).toHaveBeenCalledOnce()
+    expect(f.onClipboardError).toHaveBeenCalledExactlyOnceWith('paste', denied)
+    expect(f.term.paste).not.toHaveBeenCalled()
     f.dispose()
-    let finish!: (text: string) => void
-    const g = fixture(vi.fn(() => new Promise<string>(resolve => { finish = resolve })))
-    g.context()
-    const stale = g.document.body.children[0].children[1]
-    g.dispose(); finish('stale')
-    await Promise.resolve(); await Promise.resolve()
-    expect(stale.disabled).toBe(true)
-    expect(g.term.paste).not.toHaveBeenCalled()
   })
+
+  it('reports a refused keyboard copy to the console owner once', async () => {
+    const f = fixture()
+    const denied = new Error('copy refused')
+    f.writeText.mockRejectedValue(denied)
+    f.select('selection')
+    f.key()
+    await vi.waitFor(() => expect(f.onClipboardError).toHaveBeenCalledExactlyOnceWith('copy', denied))
+    f.dispose()
+  })
+
   it('uses the virtual key for CEF input without a scan code, across layouts', () => {
     const f = fixture()
     f.select('native CEF selection')
@@ -159,7 +178,17 @@ describe('console clipboard and context menu', () => {
     const paste = f.document.body.children[0].children[1]
     await vi.waitFor(() => expect(paste.disabled).toBe(false))
     paste.onclick!()
-    expect(f.term.paste).toHaveBeenCalledWith('clipboard')
+    await vi.waitFor(() => expect(f.term.paste).toHaveBeenCalledExactlyOnceWith('clipboard'))
+    f.dispose()
+  })
+
+  it('disables menu Paste without a reader and still accepts Ctrl+V', () => {
+    const f = fixture(undefined, false)
+    f.context()
+    expect(f.document.body.children[0].children[1].disabled).toBe(true)
+    expect(f.key({ code: 'KeyV' }).event.preventDefault).not.toHaveBeenCalled()
+    f.emit(f.container, 'paste', { clipboardData: { getData: () => 'key' } })
+    expect(f.term.paste).toHaveBeenCalledExactlyOnceWith('key')
     f.dispose()
   })
 

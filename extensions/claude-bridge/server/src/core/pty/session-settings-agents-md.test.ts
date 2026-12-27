@@ -23,6 +23,7 @@ vi.mock('../sync/storage', () => ({
   getProjectSyncDir: () => syncRoots.project,
 }))
 
+import { invalidateRules } from '../sync/rule-index'
 import { applySyncData, pickInstructionFile, settingsDenyRules, writeSessionClaudeMd } from './session-settings'
 import { BRIDGE_DEFAULT_CLAUDE_MD } from './bridge-default-claude-md'
 import { BRIDGE_ONLY_MCP_TOOLS, getDisallowedBuiltinTools } from './session-env'
@@ -56,6 +57,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  invalidateRules(syncRoots.user)
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 
@@ -80,6 +82,7 @@ describe('AGENTS.md sync', () => {
     expect(session).toContain('- user, rules/py.md: `**/*.py`')
     expect(session).not.toContain('Use tabs')
     fs.rmSync(path.join(syncRoots.user, 'rules'), { recursive: true })
+    invalidateRules(syncRoots.user) // This fixture removes files outside the publication transaction.
     applySyncData(settingsDir, '0123456789abcdef', '/work')
     expect(read(settingsDir, 'CLAUDE.md')).toBe('# Bridge session\n')
   })

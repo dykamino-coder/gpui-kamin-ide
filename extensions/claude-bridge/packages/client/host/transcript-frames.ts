@@ -31,6 +31,7 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       ctx.streams?.append(d, muted)
       if (muted) break
       emitPageEvent(ctx.window.webContents, 'streaming-delta', ctx.tabId, {
+        ...(d.offset !== undefined ? { offset: d.offset } : {}),
         msgId: d.msgId, blockIdx: d.blockIdx, appendText: d.appendText, kind: d.kind,
       })
       break

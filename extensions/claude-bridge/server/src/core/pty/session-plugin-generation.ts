@@ -26,16 +26,18 @@ export async function linkSessionPlugins(settingsDir: string, tokenHash: string,
     if (error.code === 'ENOENT') return []
     throw error
   })
-  const generation = plugins.length ? await generationOf(pluginRoot) : undefined
+  const fingerprint = await treeFingerprint(pluginRoot)
+  const generation = plugins.length ? await generationOf(pluginRoot, fingerprint) : undefined
   // Also a copy left by an earlier version.
   await fsp.rm(link, { recursive: true, force: true })
-  if (!generation) return
+  if (!generation) return fingerprint
   await fsp.mkdir(settingsDir, { recursive: true })
   await fsp.symlink(generation, link, process.platform === 'win32' ? 'junction' : 'dir')
+  return fingerprint
 }
 
-async function generationOf(pluginRoot: string): Promise<string> {
-  const target = path.join(generationsRoot(), await treeFingerprint(pluginRoot))
+async function generationOf(pluginRoot: string, fingerprint: string): Promise<string> {
+  const target = path.join(generationsRoot(), fingerprint)
   let build = building.get(target)
   if (!build) {
     build = ensureGeneration(pluginRoot, target).finally(() => building.delete(target))

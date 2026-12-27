@@ -9,7 +9,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import type { PrepareSubmission } from './cli-submission-state'
 import type { MaintenanceJob } from './input-maintenance'
 import { sessionInputAllowed, type SessionInputContext, type SubmitKey } from './session-input-guard'
-import { waitForPaste } from './session-paste'
+import { waitForPaste, waitUntilShown, type WhenShown } from './session-paste'
 import type { InputSurface } from './terminal-input-screen'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.input-transaction')
@@ -30,6 +30,10 @@ export interface InputSubmission {
   prepare?: PrepareSubmission
   /** The CLI has not shown the pasted text for a while; the wait goes on. */
   unseen?: () => void
+  /** Tells when the CLI's composer holds the text. Without it the terminal's output is all there is. */
+  whenShown?: WhenShown
+  /** It did not in time: the text is given up. */
+  notShown?: () => void
   /** A driver's native immediate-submit key; normal messages use Enter. */
   submitKey?: SubmitKey
   /** Rechecks the driver's screen immediately before each write. */
@@ -117,7 +121,22 @@ export class InputTransaction implements SessionInputContext {
     // composer, which must not revoke it.
     this.ownsComposer = true
     if (!this.write('\x15')) return this.finish(false)
-    this.timer = setTimeout(() => this.whenAllowed(() => this.paste()), INPUT_SETTLE_MS)
+    this.timer = setTimeout(() => this.whenAllowed(() => this.emptied(Date.now() + INPUT_HARD_MAX_MS)), INPUT_SETTLE_MS)
+  }
+
+  /** Ctrl+U takes one row of the screen, and a composer can hold several: a text
+   *  the CLI put back there. The next text goes in once none is shown. */
+  private emptied(deadline: number): void {
+    const surface = this.host.surface()
+    const left = surface?.complete ? surface.draft : surface?.shown
+    if (!left) return this.paste()
+    if (Date.now() < deadline) {
+      // Backspace joins the emptied row to the one above.
+      if (!this.write('\x15\x7f')) return this.finish(false)
+      this.timer = setTimeout(() => this.whenAllowed(() => this.emptied(deadline)), INPUT_SETTLE_MS)
+    } else if (left === this.boundary?.draft)
+      this.paste() // Nothing removes it: the CLI's own words in an empty composer.
+    else this.finish(false)
   }
 
   /** Takes the text back before Enter: its sender knows, nobody is told. */
@@ -151,15 +170,12 @@ export class InputTransaction implements SessionInputContext {
 
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
+    const { whenShown, notShown, unseen } = this.submission
+    const pasted = (shown: boolean) => this.pasted(shown)
     try {
-      this.cancelPaste = waitForPaste(
-        this.session,
-        this.observe,
-        body,
-        INPUT_HARD_MAX_MS,
-        (shown) => this.pasted(shown),
-        this.submission.unseen,
-      )
+      this.cancelPaste = whenShown
+        ? waitUntilShown(whenShown, pasted, notShown)
+        : waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, pasted, unseen)
     } catch {
       return this.finish(false)
     }

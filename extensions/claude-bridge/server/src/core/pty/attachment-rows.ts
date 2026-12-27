@@ -15,6 +15,7 @@ import {
 import type { PtySession } from '../types/pty'
 import type { Tagged } from './jsonl-replay'
 import { receiptReader, saveRowReceipt } from './attachment-storage'
+import { displayUploads } from '../conversation/upload-manifest'
 import { restoreHistoryMessage } from './message-file'
 
 export interface AttachmentSend {
@@ -97,9 +98,8 @@ export function recordTerminalAttachments(
 export function promptProjection(root?: string) {
   let lookup: ReturnType<typeof receiptReader> | undefined
   return (entry: JsonlEntry): JsonlEntry => {
-    if (!root) return entry
-    const row = restoreHistoryMessage(entry, root)
-    if (!row.uuid) return row
+    const row = displayUploads(root ? restoreHistoryMessage(entry, root) : entry)
+    if (!root || !row.uuid) return row
     const prompt = mainPromptText(row)
     if (!prompt || !/[\\/]/.test(prompt)) return row
     lookup ??= receiptReader(root)

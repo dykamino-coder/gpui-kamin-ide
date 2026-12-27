@@ -1,6 +1,7 @@
 import type { PtySession } from '../types/pty'
 import type { CliModTransport } from './cli-mod-transport'
 import { needsTerminalDelivery } from './terminal-delivery-policy'
+import { NOT_SHOWN } from './session-paste'
 import { getSessionInputSnapshot, sessionInputAllowed, submitCoordinatedText } from './session-input-coordinator'
 
 /** The messages of a CLI with the mod that go through its terminal: commands and
@@ -11,7 +12,7 @@ export function modTerminalDelivery(
 ): NonNullable<CliModTransport['terminalDelivery']> {
   return {
     needs: needsTerminalDelivery,
-    send(text, done, stopped) {
+    send(text, done, whenShown, stopped) {
       // The arm response carries a newer input snapshot than dispatch did.
       // Nothing reached the PTY yet: this is waiting, not a failed delivery.
       if (blocked()) return done('waiting')
@@ -20,12 +21,15 @@ export function modTerminalDelivery(
       // The interrupted line is back in the composer, a shell line with its mode:
       // the message must not run as a part of either.
       if (stopped) session.pty.write('\x15\x7f')
+      let why: string | undefined
       submitCoordinatedText(
         session,
         text,
-        (sent) => done(!sent && !sessionInputAllowed(session) ? 'waiting' : sent),
+        (sent) => done(!sent && !sessionInputAllowed(session) ? 'waiting' : sent, why),
         undefined,
         () => !blocked(),
+        undefined,
+        { whenShown, notShown: () => (why = NOT_SHOWN) },
       )
     },
   }

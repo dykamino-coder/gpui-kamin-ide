@@ -1,6 +1,4 @@
-// A long Antigravity history: its projected steps stay on disk and are read in
-// pages; only a bounded window of them is kept in memory, on first projection,
-// on resume, after a repeated old line, a /rewind far back and a rewritten file.
+// Project long histories in bounded windows, including after rewrites and rewind.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -107,4 +105,145 @@ describe('Antigravity step ledger of a long history', () => {
     project()
     expect(rows()).toHaveLength(STEPS + 1)
   })
+})
+
+it('retains orphan steps when the projection and cursor are both absent, but stops on EIO', () => {
+  fs.writeFileSync(input, history(2))
+  project()
+  const steps = output + '.steps'
+  const saved = fs.readFileSync(steps)
+  fs.unlinkSync(output)
+  fs.unlinkSync(output + '.cursor')
+  const stat = fs.statSync
+  const spy = vi.spyOn(fs, 'statSync').mockImplementation(
+    new Proxy(stat, {
+      apply(target, self, args) {
+        if (args[0] === steps) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(project).toThrow('EIO')
+    expect(fs.readFileSync(steps)).toEqual(saved)
+    expect(fs.existsSync(output)).toBe(false)
+  } finally {
+    spy.mockRestore()
+  }
+  project()
+  const dir = fs.readdirSync(root).find((entry) => entry.includes('.orphan-'))!
+  expect(fs.readFileSync(path.join(root, dir, 'steps'))).toEqual(saved)
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
+it('keeps the offset and pending records after EIO in ledger flush', async () => {
+  const { StepLedger } = await import('./antigravity-step-ledger')
+  const file = output + '.steps'
+  fs.writeFileSync(file, '0 a\n1 b\n')
+  const ledger = StepLedger.load(file)
+  ledger.set(2, { digest: 'c' })
+  const spy = vi.spyOn(fs, 'statSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('EIO'), { code: 'EIO' })
+  })
+  try {
+    expect(() => ledger.flush()).toThrow('EIO')
+    expect(fs.readFileSync(file, 'utf8')).toBe('0 a\n1 b\n')
+  } finally {
+    spy.mockRestore()
+  }
+  ledger.flush()
+  expect(fs.readFileSync(file, 'utf8')).toBe('0 a\n1 b\n2 c\n')
+})
+
+it.each(['{broken', '{}'])('resumes a damaged projection cursor and retains Bridge-only notes (%s)', (bad) => {
+  fs.writeFileSync(input, history(2))
+  const original = project()
+  original.note('fixture', 'info', 'retained note')
+  const before = fs.readFileSync(output)
+  const ledger = fs.readFileSync(output + '.steps')
+  fs.writeFileSync(output + '.cursor', bad)
+  fs.appendFileSync(input, turn(2))
+  project()
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1', 'question 2'])
+  expect(fs.readFileSync(output, 'utf8').match(/retained note/g)).toHaveLength(1)
+  const saved = fs.readdirSync(path.dirname(output)).find((f) => f.startsWith(path.basename(output) + '.damaged-'))!
+  const dir = path.join(path.dirname(output), saved)
+  expect(fs.readFileSync(path.join(dir, 'projection'))).toEqual(before)
+  expect(fs.readFileSync(path.join(dir, 'cursor'), 'utf8')).toBe(bad)
+  expect(fs.readFileSync(path.join(dir, 'steps'))).toEqual(ledger)
+})
+
+it('keeps a damaged cursor in place on a failed ledger read and retries recovery', () => {
+  fs.writeFileSync(input, history(2))
+  project()
+  fs.writeFileSync(output + '.cursor', '{')
+  const open = fs.openSync
+  const spy = vi.spyOn(fs, 'openSync').mockImplementation(
+    new Proxy(open, {
+      apply(target, self, args) {
+        if (args[0] === output + '.steps') throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(project).toThrow('EIO')
+    expect(fs.readFileSync(output + '.cursor', 'utf8')).toBe('{')
+  } finally {
+    spy.mockRestore()
+  }
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
+it('replays a refused first step exactly once even on the same mapper', () => {
+  fs.writeFileSync(input, history(1))
+  const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+  const spy = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  })
+  try {
+    expect(() => mapper.drain()).toThrow('ENOSPC')
+  } finally {
+    spy.mockRestore()
+  }
+  mapper.drain()
+  fs.appendFileSync(input, turn(1))
+  mapper.drain()
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
+it('discards a partial output suffix when cursor publication failed', () => {
+  fs.writeFileSync(input, history(1))
+  const mapper = project()
+  fs.appendFileSync(input, turn(1))
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  })
+  try {
+    expect(() => mapper.drain()).toThrow('ENOSPC')
+  } finally {
+    rename.mockRestore()
+  }
+  mapper.turnStarted()
+  mapper.drain()
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
+it('retries the same observation after the disk refused it', () => {
+  fs.writeFileSync(input, history(1))
+  const mapper = project()
+  const write = vi.spyOn(fs, 'appendFileSync').mockImplementationOnce(() => {
+    throw new Error('ENOSPC')
+  })
+  try {
+    expect(() => mapper.title('retry title')).toThrow('ENOSPC')
+  } finally {
+    write.mockRestore()
+  }
+  mapper.title('retry title')
+  expect(fs.readFileSync(output, 'utf8')).toContain('retry title')
 })

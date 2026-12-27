@@ -25,6 +25,7 @@ export interface EngineSessionHost {
 }
 
 export interface EngineLaunch {
+  pluginsLinked?(fingerprint: string): void
   ws: WS
   userName: string
   tokenId: string
@@ -66,6 +67,8 @@ export interface EngineDriver {
   readonly inputGrammar?: TerminalInputGrammar
   /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
   toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
+  /** Stable identity across turns, distinct for each child. */
+  fileCaller?(session: PtySession, params: unknown, name: string, input: Record<string, unknown>): string | undefined
   /** The model context a Bridge tool call came from: its name (one per agent and
    *  compaction), or the ids of the rules it already has. */
   callContext?(params: unknown, session: PtySession): string | Set<string> | undefined
@@ -110,6 +113,7 @@ export interface EngineDriver {
         }
     /** Validate the attached host's snapshot before allowing the next turn. */
     verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
+    readonly pluginsAtLaunch?: boolean
     readonly applyAtIdle?: boolean
     readonly reloadSkillsCommand?: string
     /** A failed overlay can still be reloaded from its last intact snapshot. */

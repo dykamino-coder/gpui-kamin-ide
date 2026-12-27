@@ -1,3 +1,4 @@
+import { TurnModels } from './turn-models'
 // ============================================================================
 // Normalized codex events → Bridge transcript entries (JsonlEntry shape). Owner decision: a codex session gets
 // its own Bridge transcript in the same entry format the viewer, watcher, pagination, mirror and export consume, marked `engine: "codex"` on every line. It is a projection of
@@ -15,7 +16,7 @@ import {
 } from '@kamin/bridge-contracts/engine-accounting'
 import type { ContentBlock, JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { projectActivity, toolCards } from './agent-activity'
-import { codexImageBlock } from './codex-media'
+import { codexImageBlock, userContent } from './codex-media'
 import { setupNotice } from './setup-notice'
 import { noteRowFields } from '../hooks/turn-end'
 
@@ -39,6 +40,7 @@ export interface CodexUsage {
 
 export type CodexTranscriptEntry = JsonlEntry & {
   engine: 'codex'
+  uploadEchoRemoved?: boolean
   /** System entry kind, as in Claude transcripts (`compact_boundary`, …). */
   subtype?: string
   level?: 'info' | 'warning' | 'error'
@@ -80,7 +82,7 @@ function resultContent(output: AgentToolOutput[], error?: string): string | Cont
 
 export class CodexTranscriptProjector {
   private parent: string | null
-  private model: string | undefined
+  private readonly models = new TurnModels()
 
   /** `parentUuid` continues an existing transcript (resume). */
   constructor(
@@ -96,15 +98,13 @@ export class CodexTranscriptProjector {
 
   /** The model the next turn runs on (a model change in the chat). */
   setModel(model: string | null): void {
-    this.model = model ?? undefined
+    this.models.next = model ?? undefined
   }
 
   /** Entries to append for one event, in order. */
   project(event: AgentEvent): CodexTranscriptEntry[] {
+    this.models.observe(event)
     switch (event.kind) {
-      case 'session.started':
-        this.model = event.model ?? undefined
-        return []
       case 'session.title': {
         const isCustom = event.source === 'custom'
         return [
@@ -120,16 +120,11 @@ export class CodexTranscriptProjector {
         ]
       }
       case 'model.rerouted':
-        this.model = event.to
         return [this.system(event, `Model rerouted from ${event.from} to ${event.to} (${event.reason})`, 'info')]
       case 'message.user': {
-        const content: string | ContentBlock[] = event.media?.length
-          ? [
-              ...(event.text ? [{ type: 'text' as const, text: event.text }] : []),
-              ...event.media.map((m) => codexImageBlock(m.url)),
-            ]
-          : event.text
-        return [this.entry(event, event.id, 'user', { role: 'user', content })]
+        const row = this.entry(event, event.id, 'user', { role: 'user', content: userContent(event) })
+        if ('uploadEchoRemoved' in event && event.uploadEchoRemoved === true) row.uploadEchoRemoved = true
+        return [row]
       }
       case 'message.assistant':
         return [this.assistant(event, event.id, event.image ? [event.image] : [{ type: 'text', text: event.text }])]
@@ -238,12 +233,12 @@ export class CodexTranscriptProjector {
   }
 
   private assistant(event: AgentEvent, uuid: string, content: ContentBlock[]): CodexTranscriptEntry {
-    const id = 'id' in event ? event.id : uuid
+    const model = this.models.of(event)
     return this.entry(event, uuid, 'assistant', {
       role: 'assistant',
-      id,
+      id: 'id' in event ? event.id : uuid,
       content,
-      ...(this.model ? { model: this.model } : {}),
+      ...(model ? { model } : {}),
     })
   }
 
@@ -263,7 +258,7 @@ export class CodexTranscriptProjector {
     const e = this.entry(event, `usage:${event.turnId}:${event.total.totalTokens}`, 'system')
     this.parent = parent
     e.subtype = ENGINE_USAGE_SUBTYPE
-    e.model = this.model
+    e.model = this.models.of(event)
     e.usage = {
       input_tokens: Math.max(0, u.inputTokens - cacheRead - cacheWrite),
       cache_read_input_tokens: cacheRead,

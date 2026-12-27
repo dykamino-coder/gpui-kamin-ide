@@ -15,9 +15,20 @@ export function codexBinding(session: PtySession): CodexSessionBinding | undefin
   return codexBindings.get(session)
 }
 
-/** Records a model or effort change of a codex chat (merged with earlier ones). */
-export function saveCodexChoice(session: PtySession, change: CodexChoice): void {
+// Read before applying even a live selection. A failed read must not leave
+// the active thread ahead of its persisted model or mode.
+export const choiceUnavailable = 'Cannot read ChatGPT settings. Check the disk and permissions, then retry.'
+
+export function saveCodexChoice(session: PtySession, change: CodexChoice, apply?: () => boolean): boolean {
   const threadId = codexBindings.get(session)?.agent.conversationId()
-  if (!threadId) return
-  writeCodexChoice(session.settingsDir, threadId, { ...loadCodexChoice(session.settingsDir, threadId), ...change })
+  if (!threadId) return apply?.() ?? true
+  let saved
+  try {
+    saved = loadCodexChoice(session.settingsDir, threadId)
+  } catch {
+    return false
+  }
+  if (apply && !apply()) return false
+  writeCodexChoice(session.settingsDir, threadId, { ...saved, ...change })
+  return true
 }

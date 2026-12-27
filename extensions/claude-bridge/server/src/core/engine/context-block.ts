@@ -37,6 +37,21 @@ function signingKey(create: boolean): Buffer | null {
 
 /** Only authenticated, length-delimited context added by Bridge is hidden. */
 export function withoutContextBlocks(text: string): string {
+  return stripSigned(text)
+}
+
+export function signedContexts(text: string): string[] {
+  const blocks: string[] = []
+  stripSigned(text, blocks)
+  return blocks
+}
+
+/** Remove a specific family of signed records without changing unrelated context. */
+export function withoutSignedPrefix(text: string, prefix: string): string {
+  return text.includes(prefix) ? stripSigned(text, undefined, prefix) : text
+}
+
+function stripSigned(text: string, blocks?: string[], prefix?: string): string {
   const marker = /(^|\n\n)<!-- bridge-context hmac=([a-f0-9]{64}) length=(\d+) -->\n/g
   if (!text.includes('<!-- bridge-context hmac=')) return text
   const key = signingKey(false)
@@ -48,6 +63,11 @@ export function withoutContextBlocks(text: string): string {
     const start = match.index + match[0].length
     const block = text.slice(start, start + length)
     if (block.length !== length || createHmac('sha256', key).update(block).digest('hex') !== match[2]) continue
+    if (prefix && !block.startsWith(prefix)) {
+      marker.lastIndex = start + length
+      continue
+    }
+    blocks?.push(block)
     // A leading block is separated from the user's text by a blank line.
     const end = match[1] === '' && text.startsWith('\n\n', start + length) ? start + length + 2 : start + length
     text = text.slice(0, match.index) + text.slice(end)

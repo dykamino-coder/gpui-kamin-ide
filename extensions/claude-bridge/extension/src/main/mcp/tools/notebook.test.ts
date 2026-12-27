@@ -14,8 +14,10 @@ const cells = ['first', 'second'].map(id => ({
   id, cell_type: 'code', metadata: {}, source: [id + ' source'], outputs: [], execution_count: 1,
 }))
 const original = JSON.stringify({ cells, nbformat: 4, nbformat_minor: 5, metadata: { name: 'A' } })
+const reader = { fileOwner: 'notebook-test' }
+const observe = () => readFile({ file_path: file }, reader)
 const edit = (input: Record<string, unknown>, signal?: AbortSignal) =>
-  notebookEdit({ notebook_path: file, ...input }, { signal })
+  notebookEdit({ notebook_path: file, ...input }, { ...reader, signal })
 const content = () => fs.readFileSync(file, 'utf8')
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-nb-'))
@@ -36,7 +38,7 @@ it('offers both selectors and does not require replacement text for delete', () 
 
 it('returns the stable ID needed for editing and preserves the UTF-8 BOM', async () => {
   fs.writeFileSync(file, '\ufeff' + original)
-  const result = await readFile({ file_path: file })
+  const result = await observe()
   expect(result.content[0]?.text).toContain('id=second')
   expect((await edit({ cell_id: 'second', new_source: '🌍' })).isError).toBeFalsy()
   expect(content().startsWith('\ufeff')).toBe(true)
@@ -44,6 +46,7 @@ it('returns the stable ID needed for editing and preserves the UTF-8 BOM', async
 })
 
 it('serializes inserts with other file tools and returns every inserted cell with a unique id', async () => {
+  await observe()
   const text = Array.from({ length: 12 }, (_, i) => 'текст ' + i)
   const results = await Promise.all([
     ...text.map(new_source => edit({ edit_mode: 'insert', cell_type: 'markdown', new_source })),
@@ -60,6 +63,7 @@ it('serializes inserts with other file tools and returns every inserted cell wit
 })
 
 it('keeps metadata and removes code-only fields when changing type', async () => {
+  await observe()
   expect((await edit({ cell_number: 0, new_source: '# md', cell_type: 'markdown' })).isError).toBeFalsy()
   expect(JSON.parse(content()).cells[0]).toEqual({ id: 'first', metadata: {}, cell_type: 'markdown', source: ['# md'] })
   expect((await edit({ cell_id: 'second', edit_mode: 'delete' })).isError).toBeFalsy()
@@ -79,6 +83,7 @@ it.each([
 it('refuses an ambiguous id', async () => {
   const duplicate = original.replace('"second"', '"first"')
   fs.writeFileSync(file, duplicate)
+  await observe()
   expect((await edit({ cell_id: 'first', edit_mode: 'delete' })).isError).toBe(true)
   expect(content()).toBe(duplicate)
 })
@@ -97,6 +102,7 @@ it('does not save after cancellation', async () => {
 })
 
 it('does not overwrite a concurrent external change', async () => {
+  await observe()
   const open = fsp.open
   vi.spyOn(fsp, 'open').mockImplementation(async (name, flags, mode) => {
     if (flags === 'r+') fs.writeFileSync(file, 'external')
@@ -108,7 +114,7 @@ it('does not overwrite a concurrent external change', async () => {
 
 it('shares rendered reads without confusing JSON with the rendered notebook or sharing response objects', async () => {
   const open = vi.spyOn(fsp, 'open')
-  const read = () => readFile({ file_path: file })
+  const read = observe
   const results = await Promise.all(Array.from({ length: 8 }, read))
   for (const r of results) expect(r.content[0]?.text).toContain('id=first')
   results[0]!.content[0]!.text = 'mutated'
@@ -124,6 +130,7 @@ it('shares rendered reads without confusing JSON with the rendered notebook or s
 
 it('keeps the UTF-8 BOM on a shorter replacement and truncates the tail', async () => {
   fs.writeFileSync(file, '\ufeff' + original + ' '.repeat(4096))
+  await observe()
   const open = vi.spyOn(fsp, 'open')
   expect((await edit({ cell_number: 1, new_source: '文字' })).isError).toBeFalsy()
   expect(open).toHaveBeenCalledOnce()
@@ -133,6 +140,7 @@ it('keeps the UTF-8 BOM on a shorter replacement and truncates the tail', async 
 })
 
 it('does not recreate a notebook removed immediately before commit', async () => {
+  await observe()
   const originalStat = fs.statSync(file)
   vi.spyOn(fsp, 'stat').mockResolvedValueOnce(originalStat).mockImplementationOnce(async () => {
     fs.unlinkSync(file)
@@ -165,4 +173,47 @@ it('names a picture that does not fit in the answer and keeps the text', async (
   expect(blocks.map(b => b.type)).toEqual(['text', 'text', 'text'])
   expect(blocks[1]!.text).toContain('[Image omitted: ')
   expect(blocks[2]!.text).toContain('second source')
+})
+it('pages by source lines across cells even with a warm cache', async () => {
+  const first = { cell_type: 'markdown', id: 'start', source: ('a'.repeat(1000) + '\n').repeat(600) }
+  const last = { cell_type: 'markdown', id: 'end', source: 'END_MARKER' }
+  fs.writeFileSync(file, JSON.stringify({ cells: [first, last], nbformat: 4, nbformat_minor: 5, metadata: {} }))
+  const page = async (offset: number) => (await readFile({ file_path: file, offset, limit: 20 })).content[0]!.text!
+  expect(await page(1)).not.toContain('END_MARKER')
+  expect(await page(1)).toContain('offset=21')
+  expect(await page(601)).toContain('id=end')
+  expect(await page(601)).toContain('END_MARKER')
+  expect((await readFile({ file_path: file, offset: 602 })).isError).toBe(true)
+})
+
+it('continues through one oversized stream until its last character', async () => {
+  withOutputs([{ output_type: 'stream', name: 'stdout', text: 'X'.repeat(650000) + 'DONE' }])
+  let offset = 1,
+    collected = 0
+  for (let i = 0; i < 20; i++) {
+    const r = await readFile({ file_path: file, offset })
+    const text = r.content.map((b) => b.text ?? '').join('')
+    expect(text.length).toBeLessThan(497952)
+    collected += [...text.matchAll(/^X+/gm)].reduce((sum, match) => sum + match[0].length, 0)
+    if (text.includes('DONE')) {
+      expect(collected).toBe(650000)
+      return
+    }
+    const next = Number(/offset=(\d+)/.exec(text)?.[1])
+    expect(next).toBeGreaterThan(offset)
+    offset = next
+  }
+  throw new Error('Missing notebook tail')
+})
+
+it('continues with the next picture when each picture fits on its own', async () => {
+  withOutputs(['A', 'B'].map((letter) => ({ output_type: 'display_data', data: { 'image/png': letter.repeat(2600) } })))
+  const page = (offset: number) => readFile({ file_path: file, offset }, { resultByteLimit: 4000 })
+  const first = await page(1)
+  expect(first.content[1]?.data).toBe('A'.repeat(2600))
+  expect(first.content.at(-1)?.text).toContain('offset=3')
+  const next = await page(3)
+  expect(next.content[0]?.text).toContain('id=first')
+  expect(next.content[1]?.data).toBe('B'.repeat(2600))
+  expect(next.content.at(-1)?.text).toContain('second source')
 })

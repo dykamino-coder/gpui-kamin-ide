@@ -46,7 +46,7 @@ export interface ComponentInvocation {
  *  expansion apart. Never throws: an unknown, non-invocable or unavailable
  *  command is delivered as typed. */
 export function componentInvocation(session: PtySession, text: string): ComponentInvocation | undefined {
-  const command = /^\s*\/([\w:/-]+)(?:\s+([\s\S]*))?$/.exec(text)
+  const command = /^\s*\/(\S+)(?:\s+([\s\S]*))?$/.exec(text)
   if (!command || !isAgentEngineId(session.engine)) return undefined
   const name = command[1]!
   const args = (command[2] ?? '').trim()

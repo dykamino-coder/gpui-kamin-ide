@@ -20,7 +20,7 @@ function remember(root: string, files: Map<string, FileDigest>) {
 }
 
 /** One digest of the tree's relative paths and file contents. */
-export async function treeFingerprint(root: string): Promise<string> {
+export async function treeFingerprint(root: string, plugins?: crypto.Hash): Promise<string> {
   const hash = crypto.createHash('sha256')
   const previous = trees.get(root)
   const files = new Map<string, FileDigest>()
@@ -51,6 +51,10 @@ export async function treeFingerprint(root: string): Promise<string> {
         }
         files.set(relative, known)
         hash.update(JSON.stringify([relative, known.digest]))
+        // Same identity as fingerprinting the plugin directory at launch,
+        // without a second traversal or a second read of the plugin files.
+        if (plugins && relative.startsWith('/plugins/'))
+          plugins.update(JSON.stringify([relative.slice('/plugins'.length), known.digest]))
       }
     }
   }

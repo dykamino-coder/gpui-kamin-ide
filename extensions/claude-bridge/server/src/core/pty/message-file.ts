@@ -4,6 +4,7 @@ import path from 'node:path'
 import { uploadDirectory, uploadRoots } from './session-uploads'
 import { createHash } from 'node:crypto'
 import { saveAttachmentBytes } from '@kamin/bridge-host/attachments'
+import { promptManifest } from '../conversation/upload-manifest'
 import { messageFilePrompt, withoutBridgeContext, withoutPasteWrapper } from '@kamin/bridge-submissions'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 
@@ -153,5 +154,6 @@ export function restoreHistoryMessage(entry: JsonlEntry, roots?: readonly string
 /** Preserve unchanged log rows: continuation classification uses their identity. */
 export function restoreHistoryItem<T extends { entry: JsonlEntry }>(item: T, roots?: readonly string[]): T {
   const entry = restoreHistoryMessage(item.entry, roots)
-  return entry === item.entry ? item : { ...item, entry }
+  const uploads = promptManifest(item.entry, roots)
+  return uploads ? { ...item, entry, uploads } : entry === item.entry ? item : { ...item, entry }
 }

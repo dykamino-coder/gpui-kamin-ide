@@ -32,10 +32,15 @@ export async function handleSessionCodexCollaboration(
   // A mode picked while a plan waits approves it with that mode, as
   // for every engine (plan-approval.ts); the approval switches it.
   if (msg.mode === 'default' && settlePlanApproval(session, { action: 'accept', content: { mode: msg.mode } })) return
-  if ((msg.mode === 'default' || msg.mode === 'plan') && binding.agent.chooseCollaboration(msg.mode)) {
-    saveCodexChoice(session, { collaborationMode: msg.mode })
-  } else {
-    binding.appendSystem('The selected Codex collaboration mode is unavailable.', 'warning')
+  const mode = msg.mode
+  if (
+    (mode !== 'default' && mode !== 'plan') ||
+    !saveCodexChoice(session, { collaborationMode: mode }, () => binding.agent.chooseCollaboration(mode))
+  ) {
+    binding.appendSystem(
+      'Cannot select this Codex mode. Check the available modes and saved settings, then retry.',
+      'warning',
+    )
   }
   sendToClient(ctx.ws, {
     type: 'session:codex-collaboration',

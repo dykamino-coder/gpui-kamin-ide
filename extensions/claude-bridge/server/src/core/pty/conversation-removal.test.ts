@@ -125,8 +125,8 @@ it.each([
   write(claude('history.jsonl'), JSON.stringify({ display: 'secret', sessionId: CHAT }) + '\n')
   vi.spyOn(process, 'cwd').mockReturnValue(home)
   const { rememberAttachments, submittedAttachments } = await import('../conversation/submission-attachments')
-  rememberAttachments('codex', PART, 'look', ['/a.png'])
-  rememberAttachments('claude', OTHER, 'look', ['/b.png'])
+  rememberAttachments('codex', PART, 'look', [{ path: '/a.png', name: 'a.png', ext: 'png' }])
+  rememberAttachments('claude', OTHER, 'look', [{ path: '/b.png', name: 'b.png', ext: 'png' }])
   for (const id of [CHAT, PART, OTHER]) await listed(id)
 
   const { status, body } = await remove(picked)
@@ -138,7 +138,7 @@ it.each([
   expect(transcripts()).toEqual([`${OTHER}.jsonl`])
   expect(fs.readFileSync(claude('history.jsonl'), 'utf8')).not.toContain('secret')
   expect(submittedAttachments('codex', PART, 'look')).toEqual([])
-  expect(submittedAttachments('claude', OTHER, 'look')).toEqual(['/b.png'])
+  expect(submittedAttachments('claude', OTHER, 'look')).toEqual([{ path: '/b.png', name: 'b.png', ext: 'png' }])
   expect(await rows()).toEqual([
     { session_id: CHAT, deleted: 1, title: null, chat_summary: null },
     { session_id: PART, deleted: 1, title: null, chat_summary: null },

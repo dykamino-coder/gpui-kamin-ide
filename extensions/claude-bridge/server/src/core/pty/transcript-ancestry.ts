@@ -1,5 +1,6 @@
 // Which transcript continues which: read from the parent links the CLI writes
 // into its records, never from file names or times.
+import { absent } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -219,15 +220,10 @@ export async function startedByClear(previous: string, next: string): Promise<bo
 
 /** The folder of `root` that holds the transcript of `id`. */
 export async function transcriptFolder(root: string, id: string): Promise<string | null> {
-  for (const name of await fsp.readdir(root).catch(() => [])) {
-    const dir = path.join(root, name)
-    if (
-      await fsp.access(path.join(dir, `${id}.jsonl`)).then(
-        () => true,
-        () => false,
-      )
-    )
-      return dir
+  for (const entry of (await fsp.readdir(root, { withFileTypes: true }).catch(absent)) ?? []) {
+    if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
+    const dir = path.join(root, entry.name)
+    if (await fsp.access(path.join(dir, `${id}.jsonl`)).then(() => true, absent)) return dir
   }
   return null
 }

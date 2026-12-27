@@ -6,7 +6,7 @@ import { JournalFile } from './journal-file'
 
 let dir: string
 let file: string
-const watch = { over: new AbortController().signal, refused: vi.fn(), lost: vi.fn() }
+const watch = { written: vi.fn(), over: new AbortController().signal, refused: vi.fn(), lost: vi.fn() }
 beforeEach(() => {
   vi.useFakeTimers()
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-file-'))
@@ -59,10 +59,12 @@ it('keeps refused rows in order and writes each once when the disk takes them ag
   await vi.advanceTimersByTimeAsync(60_000)
   expect(read()).toEqual(['r1'])
   expect(watch.refused).toHaveBeenCalledOnce()
+  expect(watch.written).toHaveBeenCalledOnce()
 
   disk.mockRestore()
   await vi.advanceTimersByTimeAsync(10_000)
   expect(await Promise.all([second, third])).toEqual([true, true])
+  expect(watch.written).toHaveBeenCalledTimes(3)
   expect(read()).toEqual(['r1', 'r2', 'r3', 'r4'])
   expect(journal.behind).toBe(false)
   expect(journal.append([row(5)])).toBe(true)
@@ -103,4 +105,18 @@ it.each([
   fs.writeFileSync(file, `${JSON.stringify(row(1))}\n${tail}`)
   new JournalFile(file, watch).append([row(3)])
   expect(read()).toEqual(rows)
+})
+
+it('refuses a stalled child synchronously without reserving rows for later flush', async () => {
+  const journal = new JournalFile(file, watch)
+  const disk = fullDisk(0)
+  for (let n = 0; n < 4; n++) {
+    expect(journal.tryAppend([row(n)])).toBe(false)
+  }
+  disk.mockRestore()
+  vi.spyOn(fs, 'writeSync').mockReturnValueOnce(0)
+  expect(journal.tryAppend([row(4)])).toBe(false)
+  expect(journal.behind).toBe(false)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(read()).toEqual([])
 })

@@ -10,7 +10,7 @@ import { noteForModel, pendingModelNotes, tellModel } from '../pty/model-notes'
 import { getSession } from '../pty/session-registry'
 import { warnLog } from '../logging'
 import { isRecord } from '../utils/is-record'
-import { dispatchHook } from './dispatcher'
+import { dispatchWithPostOnce } from './dispatch-post-once'
 import { runsInBackground } from './hook-capabilities'
 import { wakeText } from './hook-wake'
 import { openClientWs } from './reattach-wait'
@@ -23,15 +23,15 @@ const CONTEXT_LIMIT = 10_000
 const PENDING_LIMIT = 64_000
 
 /** Run a hook where it belongs; a background one is only started here. */
-export async function callHook(...call: Parameters<typeof dispatchHook>): Promise<HookExecutionResult> {
+export async function callHook(...call: Parameters<typeof dispatchWithPostOnce>): Promise<HookExecutionResult> {
   const [sessionId, hookId, payload, wsSource, tokenId, context] = call
   const hook = getHook(sessionId, hookId)
-  if (!hook || hook.blockedReason || !runsInBackground(hook.handler)) return dispatchHook(...call)
+  if (!hook || hook.blockedReason || !runsInBackground(hook.handler)) return dispatchWithPostOnce(...call)
   // A chat that ends has no turn to hold up. With its client away the hook has
   // not started yet, and what waits for a hook at the end waits for that.
-  if (hook.event === 'SessionEnd' && !openClientWs(wsSource)) return dispatchHook(...call)
+  if (hook.event === 'SessionEnd' && !openClientWs(wsSource)) return dispatchWithPostOnce(...call)
   // The caller's budget is how long it would wait; the hook has its own time.
-  dispatchHook(sessionId, hookId, payload, wsSource, tokenId, context, { detached: true })
+  dispatchWithPostOnce(sessionId, hookId, payload, wsSource, tokenId, context, { detached: true })
     .then((result) => deliver(hook, payload, result))
     .catch((error) => warnLog('Background hook result was not delivered', { sessionId, hookId, error: String(error) }))
   return { stdout: '', stderr: '', exitCode: 0, outcome: 'success', durationMs: 0 }

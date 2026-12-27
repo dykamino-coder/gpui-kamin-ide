@@ -6,6 +6,7 @@
 // that same entry to produce the synthetic notice models see, while the chat
 // renders the exact same entry as one divider line.
 
+import { readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -175,12 +176,8 @@ export function appendSingleEngineSwitch(nativeFile: string, afterByte: number, 
 
 export function readSingleEngineSwitches(nativeFile: string): SingleEngineSwitchRecord[] {
   const sidecar = singleEngineSwitchesPath(nativeFile)
-  let raw: string
-  try {
-    raw = fs.readFileSync(sidecar, 'utf8')
-  } catch {
-    return []
-  }
+  const raw = readIfPresent(() => fs.readFileSync(sidecar, 'utf8'))
+  if (raw === undefined) return []
   const out: SingleEngineSwitchRecord[] = []
   for (const line of raw.split('\n')) {
     if (!line.trim()) continue

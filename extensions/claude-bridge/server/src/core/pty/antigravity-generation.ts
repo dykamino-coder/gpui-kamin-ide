@@ -98,7 +98,7 @@ function prepareGenerationFiles(session: PtySession, roots?: UserConfigRoots) {
             description: plugin.description,
           }),
         )
-        for (const component of ['skills', 'agents', 'commands', 'rules'])
+        for (const component of ['skills', 'agents', 'commands'])
           replaceSkillsOverlay(
             path.join(target, component),
             path.join(source, component),
