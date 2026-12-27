@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { interceptOutput } from './shell-output.test-support'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,20 +12,26 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-it('keeps fragmented inline output independent of the source buffer', () => {
+it('keeps fragmented inline output independent of the source buffer', async () => {
   const c = new StreamCapture('stdout', dir)
   const byte = Buffer.alloc(1)
   for (let i = 0; i < INLINE_BYTES; i++) {
     byte[0] = 65 + i % 2
     c.push(byte)
   }
-  expect(c.finish() === 'AB'.repeat(INLINE_BYTES / 2)).toBe(true)
+  expect(await c.finish() === 'AB'.repeat(INLINE_BYTES / 2)).toBe(true)
   expect(fs.readdirSync(dir)).toEqual([])
 })
 
-it('batches small writes across wraps, large blocks and the final partial batch', () => {
+it('batches small writes across wraps, large blocks and the final partial batch', async () => {
   const c = new StreamCapture('stdout', dir)
-  const write = vi.spyOn(fs, 'writeSync')
+  let writes = 0
+  const write = interceptOutput({
+    write: async (file, part) => {
+      writes++
+      return (await file.write(part)).bytesWritten
+    },
+  })
   const input = Buffer.from('0123456789'.repeat(65000))
   let at = 0
   const send = (size: number) => {
@@ -38,8 +45,7 @@ it('batches small writes across wraps, large blocks and the final partial batch'
   send(1)
   send(2 * TAIL_BYTES)
   while (at < input.length) send(127)
-  const result = c.finish()
-  const writes = write.mock.calls.length
+  const result = await c.finish()
   write.mockRestore()
   expect(result.startsWith(input.subarray(0, HEAD_BYTES).toString())).toBe(true)
   expect(result.split('\n[Output too large:')[0]!.endsWith(input.subarray(-TAIL_BYTES).toString())).toBe(true)
@@ -48,20 +54,21 @@ it('batches small writes across wraps, large blocks and the final partial batch'
   expect(writes).toBeLessThan(50)
 })
 
-it('caps a pending write at the remaining file budget and still shows the true tail', () => {
+it('caps a pending write at the remaining file budget and still shows the true tail', async () => {
   const c = new StreamCapture('stdout', dir)
   const block = Buffer.alloc(1024 * 1024, 65)
   let saved = 0
   // Exercise the real cap without writing a quarter gigabyte in the test.
-  const spy = vi.spyOn(fs, 'writeSync').mockImplementation((_fd, buffer) => {
-    const count = Buffer.byteLength(buffer)
-    saved += count
-    return count
+  const spy = interceptOutput({
+    write: (_file, bytes) => {
+      saved += bytes.length
+      return bytes.length
+    },
   })
-  for (let i = block.length; i < FILE_CAP_BYTES; i += block.length) c.push(block)
+  for (let i = block.length; i < FILE_CAP_BYTES; i += block.length) await c.push(block)
   c.push(block.subarray(0, block.length - 7))
   c.push(Buffer.from('1234567after-limit'))
-  const text = c.finish()
+  const text = await c.finish()
   spy.mockRestore()
   expect(saved).toBe(FILE_CAP_BYTES)
   expect(text).toContain('after-limit')
