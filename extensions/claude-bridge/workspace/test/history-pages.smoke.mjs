@@ -310,6 +310,26 @@ test('virtual scroll beyond the live store releases and reloads cold pages', { t
   ] })
   const host = page.locator('.chat-panel').first()
   const key = n => host.locator('[data-row-key="m-' + n + '"]')
+  await host.evaluate(el => {
+    window.trace = []
+    const sample = (what) => {
+      const rows = el.querySelectorAll('[data-row-key]')
+      return [what,el.scrollTop,el.scrollHeight,el.clientHeight,rows[0]?.dataset.rowKey,rows[rows.length-1]?.dataset.rowKey]
+    }
+    let prev = ''
+    const record = what => {
+      const row = sample(what)
+      if (prev !== String(row)) window.trace.push([Math.round(performance.now()),...row])
+      prev = String(row)
+      if(window.trace.length>40) window.trace.shift()
+    }
+    el.addEventListener('wheel', () => record('wheel'), true)
+    el.addEventListener('scroll', () => record('scroll'), true)
+    const paint = () => {record('paint');requestAnimationFrame(paint)}
+    paint()
+  })
+  let stage = 'start'
+  try {
   await key(159).waitFor()
   const up = async () => {
     await host.hover()
@@ -319,12 +339,16 @@ test('virtual scroll beyond the live store releases and reloads cold pages', { t
   const reply = (beforePos, n) => send({type:'jsonl:segment-response',beforePos,fromTs:'',toTs:'',records:rows(n,40),nextPos:n*100})
   await up()
   await up()
+  stage = 'request-8000-1'
   await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 8000)
+  stage='after-8000'
   reply(8000,40)
   await key(79).waitFor()
   await up()
   await up()
+  stage = 'request-4000-2'
   await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 4000)
+  stage='after-'+stage
   reply(4000,0)
   await key(39).waitFor()
   await page.waitForTimeout(250)
@@ -337,10 +361,16 @@ test('virtual scroll beyond the live store releases and reloads cold pages', { t
   await key(159).waitFor()
   await up()
   await up()
+  stage = 'request-4000-3'
   await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 4000 &&
     fixture.receivedFrames().filter(frame => frame.type === f.type && frame.beforePos === f.beforePos).length >= 2)
+  stage='after-'+stage
   reply(4000,0)
   await key(0).waitFor()
   await page.evaluate(()=>window.__scrollChatToBottom())
   await key(159).waitFor()
+  } catch (error) {
+    console.log('COLD_TRACE',stage, JSON.stringify(fixture.receivedFrames().filter(f => f.type === 'jsonl:segment-request').map(f=>f.beforePos)), JSON.stringify(await page.evaluate(()=>window.trace)))
+    throw error
+  }
 })
