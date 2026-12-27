@@ -17,13 +17,11 @@ export class SwitchedOff {
     return this.saved.has(keyOf(config)) || (config.offInFile === true && !this.saved.has(onKey(config)))
   }
 
-  set(config: Named, off: boolean): void {
-    this.saved.set(keyOf(config), off)
-    this.saved.set(onKey(config), !off && config.offInFile === true)
+  set(config: Named, off: boolean) {
+    return this.saved.set([keyOf(config), off], [onKey(config), !off && config.offInFile === true])
   }
 
-  forget(config: Named): void {
-    this.saved.set(keyOf(config), false)
-    this.saved.set(onKey(config), false)
+  forget(config: Named) {
+    return this.saved.set([keyOf(config), false], [onKey(config), false])
   }
 }

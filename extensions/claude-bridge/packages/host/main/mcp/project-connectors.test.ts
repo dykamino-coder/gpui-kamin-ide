@@ -1,3 +1,4 @@
+import { flushStateWrites } from '../../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -203,6 +204,7 @@ describe('what comes with the repository', () => {
   it("stays off after Don't allow and is not asked about again", async () => {
     world.answers = ["Don't allow"]
     await manager(at('repo'))
+    await flushStateWrites()
     const restarted = await manager(at('repo'))
     expect(world.asked).toHaveLength(1)
     expect(restarted.getServers()).toMatchObject([{ enabled: false }])

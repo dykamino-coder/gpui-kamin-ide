@@ -79,9 +79,8 @@ export class McpServerManager {
     connect: wanted => this.connectEnabled(wanted),
   })
 
-  constructor(private readonly window: BrowserWindow) {
-    migrateLegacyConnectors()
-  }
+  private readonly migration = migrateLegacyConnectors()
+  constructor(private readonly window: BrowserWindow) {}
 
   /** What the transports may use. Built anew for every use: `onToolsChanged`
    *  may be set after construction, and a call brings its own signal and chat. */
@@ -143,6 +142,7 @@ export class McpServerManager {
   /** Finds the connectors and connects the enabled ones; their failures reach
    *  their status. Also the way to reload them (a plugin installed, a sync). */
   async initAll(): Promise<void> {
+    if (this.migration) await this.migration
     if (this.disposed) return
     await this.scan.run()
     if (this.disposed) return
@@ -158,7 +158,7 @@ export class McpServerManager {
 
   private askConsent(): void {
     this.consent.ask([...this.servers.values()].map(state => state.config).filter(config =>
-      awaitsConsent(config) && !this.switchedOff.has(config)), (id, allow) => { void this.toggleServer(id, allow) })
+      awaitsConsent(config) && !this.switchedOff.has(config)), (id, allow) => { void this.toggleServer(id, allow).catch(() => console.warn('[MCP] Decision was not saved')) })
   }
   // ─── Tool schema export ───────────────────────────────
 
@@ -259,7 +259,7 @@ export class McpServerManager {
   async addInstalledPreset(config: Omit<ExternalMcpServerConfig, 'id'>): Promise<ExternalMcpServerInfo> {
     const name = config.name.trim()
     const conflict = (other: string) => other.trim().toLowerCase() === name.toLowerCase()
-    addConnector({ ...config, name }, written => {
+    await addConnector({ ...config, name }, written => {
       if (this.disposed || !name) throw new Error('Connector unavailable')
       if (written.some(conflict) || this.getServers().some(s => conflict(s.name)))
         throw new Error('A connector with that name already exists')
@@ -268,9 +268,8 @@ export class McpServerManager {
   }
 
   /** Add a new external MCP server. Throws when it could not be saved. */
-  addServer(config: Omit<ExternalMcpServerConfig, 'id'>, saved = false): ExternalMcpServerInfo {
+  async addServer(config: Omit<ExternalMcpServerConfig, 'id'>, saved = false): Promise<ExternalMcpServerInfo> {
     const id = randomUUID()
-    // The same marks as after the next scan of the file it is written to.
     const fullConfig: ExternalMcpServerConfig = {
       ...config,
       id,
@@ -278,12 +277,13 @@ export class McpServerManager {
       sourceType: config.sourceType ?? 'user',
       sourcePath: config.sourcePath ?? bridgeHome().connectors,
     }
-    if (!saved) saveConnector(fullConfig, { create: true })
+    if (!saved) await saveConnector(fullConfig, { create: true })
 
     const state = newServerState(fullConfig)
 
+    await this.switchedOff.set(fullConfig, !fullConfig.enabled)
+    if (this.disposed) throw new Error('MCP manager is disposed')
     this.servers.set(id, state)
-    this.switchedOff.set(fullConfig, !fullConfig.enabled)
 
     if (fullConfig.enabled) void this.connections.connect(id)
 
@@ -292,19 +292,17 @@ export class McpServerManager {
   }
 
   /** Remove a server */
-  removeServer(id: string): void {
+  async removeServer(id: string): Promise<void> {
     const state = this.servers.get(id)
     if (!state) return
 
     const { url, name } = state.config
     // First: one that stays in its file would be back at the next start.
-    if (isOwnConnector(state.config)) removeConnector(name)
+    if (isOwnConnector(state.config)) await removeConnector(name)
     this.connections.disconnect(id)
     this.servers.delete(id)
     this.lazy.forget(state.config)
-    this.switchedOff.forget(state.config)
-    // Delete any OAuth tokens we had for this server — no point keeping
-    // orphan credentials around.
+    const forgotten = this.switchedOff.forget(state.config)
     if (url) {
       try {
         deleteTokens(url)
@@ -316,6 +314,7 @@ export class McpServerManager {
     // Explicit removal must reach live tabs even while another connector is
     // connecting. It has no process/exit callback when served from lazy cache.
     this.publication.offerNow()
+    await forgotten
   }
 
   /** Update an existing server's editable config (name / type / url / headers /
@@ -323,7 +322,7 @@ export class McpServerManager {
    *  saves it, and reconnects if enabled so the new
    *  endpoint takes effect immediately. Plugin/project-sourced servers are
    *  read-only (their config lives in files we don't own) → returns null. */
-  updateServer(id: string, patch: Partial<Omit<ExternalMcpServerConfig, 'id'>>): ExternalMcpServerInfo | null {
+  async updateServer(id: string, patch: Partial<Omit<ExternalMcpServerConfig, 'id'>>): Promise<ExternalMcpServerInfo | null> {
     const state = this.servers.get(id)
     if (!state) return null
     const prev = state.config
@@ -349,10 +348,8 @@ export class McpServerManager {
       autoDiscovered: prev.autoDiscovered,
     }
 
-    saveConnector(next, { create: true, oldName })
+    await saveConnector(next, { create: true, oldName })
 
-    // Tear the live transport down before swapping the endpoint, then reset the
-    // discovered surface so stale tools/status don't linger after an edit.
     this.connections.disconnect(id)
     state.config = next
     state.tools = []
@@ -360,8 +357,8 @@ export class McpServerManager {
     state.status = 'disconnected'
     state.error = undefined
 
-    this.switchedOff.forget(prev)
-    this.switchedOff.set(next, !next.enabled)
+    await Promise.all([this.switchedOff.forget(prev), this.switchedOff.set(next, !next.enabled)])
+    if (this.disposed || this.servers.get(id)?.config !== next) return null
 
     if (next.enabled) void this.connections.connect(id)
     this.publication.notifyChanged()
@@ -373,10 +370,10 @@ export class McpServerManager {
     const state = this.servers.get(id)
     if (!state) return
 
-    if (enabled) this.consent.allow(state.config)
-    state.config.enabled = enabled
-    this.switchedOff.set(state.config, !enabled)
-    // Decided on the page: the question about it goes away.
+    const config = state.config
+    await Promise.all([enabled && this.consent.allow(config), this.switchedOff.set(config, !enabled)])
+    if (this.disposed || this.servers.get(id)?.config !== config || this.switchedOff.has(config) === enabled) return
+    config.enabled = enabled
     if (state.config.consent) this.askConsent()
 
     if (enabled) {
@@ -468,18 +465,18 @@ export class McpServerManager {
   // ─── Sign-in: ./oauth-bridge.ts ─────────────────────
 
   /** What was learnt while connecting. Without it the connector still works till the next start. */
-  private keep(id: string): void {
+  private async keep(id: string) {
     const config = this.servers.get(id)?.config
     if (!config) return
     try {
-      saveConnector(config, { create: false })
+      await saveConnector(config, { create: false })
     } catch (error) {
       console.error(`[MCP] The connector "${config.name}" was not saved:`, error)
     }
   }
 
-  private signInChanged(id: string): void {
-    this.keep(id)
+  private async signInChanged(id: string) {
+    await this.keep(id)
     this.publication.notifyChanged()
   }
 
@@ -489,8 +486,8 @@ export class McpServerManager {
   }
 
   /** Merge newly registered OAuth credentials (Dynamic Client Registration). */
-  setOAuthClientCredentials(id: string, clientId: string, clientSecret?: string): void {
-    if (oauthBridge.setOAuthClientCredentialsFor(this.servers.get(id), clientId, clientSecret)) this.signInChanged(id)
+  async setOAuthClientCredentials(id: string, clientId: string, clientSecret?: string) {
+    if (oauthBridge.setOAuthClientCredentialsFor(this.servers.get(id), clientId, clientSecret)) await this.signInChanged(id)
   }
 
   /** Remove stored tokens for a server (logout). */
