@@ -39,14 +39,26 @@ export function without(places, box) {
 
 const NOTE = '<!-- bridge-context hmac='
 
+const unnumbered = (/** @type {string} */ shown) => shown.replace(/#\d+/g, '#')
+
+/** A prompt the server typed went to the CLI: with a note, it is known again when it comes back folded.
+ * @param {Returned} returned @param {{text: string, shown?: string}} item */
+export function noteSent(returned, { text, shown }) {
+  if (shown && text.includes(NOTE)) returned.noted = [{ text, shown: unnumbered(shown) }, ...returned.noted].slice(0, 8)
+}
+
 /** The composer after a change, when a prompt with Bridge's hidden note stands there: the server knows
  * the note by its signature. `again`: its message has left the conversation (/rewind), a prompt
- * recalled from the history has not. @param {Returned} returned
- * @param {{text: string, origin: {kind: string}}} change */
-export function carriesNote({ armed, places }, { text, origin }) {
+ * recalled from the history has not. A folded prompt does not show the note, and stays as it is; only
+ * from a menu does the CLI itself put one there (`menu`), a person cannot paste into it.
+ * @param {Returned} returned @param {{text: string, origin: {kind: string}}} change @param {boolean} menu */
+export function carriesNote({ armed, places, noted }, { text, origin }, menu) {
   if (origin.kind !== 'engine' && origin.kind !== 'history') return undefined
-  if (!without(places, text).includes(NOTE) || (armed?.shown && standsLast(armed.shown, text) === 0)) return undefined
-  return { text, again: origin.kind === 'engine' }
+  if (armed?.shown && standsLast(armed.shown, text) === 0) return undefined
+  const again = origin.kind === 'engine'
+  if (without(places, text).includes(NOTE)) return { text, again }
+  const folded = again && menu && noted.find(({ shown }) => shown === unnumbered(text.trim()))
+  return folded ? { text: folded.text, again } : undefined
 }
 
 /** The server knew these parts of `text` as its own. @param {Returned} returned

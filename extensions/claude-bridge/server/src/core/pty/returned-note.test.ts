@@ -79,3 +79,31 @@ it('does not touch the note of a message on its way into the composer', async ()
   expect(await shows(text)).toBe(text)
   expect(waiting()).toBeUndefined()
 })
+
+it.each([
+  ['from the menu of /rewind', true, true],
+  ['pasted by the person', false, false],
+])('carries the note again for a folded prompt %s, and leaves it there', async (_name, menu, again) => {
+  const send = vi.fn((_text: string, done: (sent: boolean) => void) => done(true))
+  f.transport.terminalDelivery = { needs: () => true, send }
+  const text = withContextBlock(WORDS, block(NOTE))
+  f.control!.submit(text, 'one')
+  await vi.waitFor(async () => {
+    await settle()
+    expect(send).toHaveBeenCalledOnce()
+  })
+  const lines = text.split('\n').length - 1
+  await shows(`[Pasted text #1 +${lines} lines]`)
+  await f.run('prompt.submit', { text, origin: { kind: 'composer' } }, () => ({}))
+  await f.turn('a', text)
+  await f.run('turn.complete', { turnId: 'a', isAborted: false })
+  await settle()
+  if (menu) f.dialog(true)
+  await settle()
+  const shown = `[Pasted text #2 +${lines} lines]`
+  await f.run('prompt.change', { text: shown, cursor: 0, origin: { kind: 'engine' } })
+  f.dialog(false)
+  await settle()
+  expect((await f.composer()).text).toBe(shown)
+  expect(waiting()).toBe(again ? block(NOTE) : undefined)
+})
