@@ -11,10 +11,15 @@ function key(name: string) {
   return process.platform === 'win32' ? name.toLowerCase() : name
 }
 
-export function noteLiveWrite(parent: string, id: string) {
-  if (!listings.size) return
-  const watchers = listings.get(key(path.resolve(parent)))
-  if (watchers) for (const notify of watchers) notify(key(id))
+// Bind the original parent at writer creation (/clear can change it).
+// Resolve observers only when the batch reaches disk, even after backoff.
+export function liveWriteNotice(parent: string, id: string) {
+  const file = key(path.resolve(parent))
+  const child = key(id)
+  return () => {
+    const watchers = listings.get(file)
+    if (watchers) for (const notify of watchers) notify(child)
+  }
 }
 
 export function watchLiveWrites(parent: string, over?: AbortSignal) {
