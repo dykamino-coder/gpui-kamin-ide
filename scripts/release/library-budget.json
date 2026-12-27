@@ -1,7 +1,7 @@
 {
  "workspace-host": {
   "packed": 485376,
-  "jsGzip": 479232,
+  "jsGzip": 480256,
   "modules": {
    "packages/client/composer/attachment-formats.ts": 1019,
    "packages/client/composer/draft.ts": 1716,
@@ -40,14 +40,14 @@
    "packages/client/host/refusal-restores.ts": 523,
    "packages/client/host/server-frames.ts": 121,
    "packages/client/host/session-close.ts": 913,
-   "packages/client/host/session-frames.ts": 5184,
+   "packages/client/host/session-frames.ts": 5378,
    "packages/client/host/session-help-snapshots.ts": 1275,
    "packages/client/host/session-idle-tracker.ts": 3992,
    "packages/client/host/session-record.ts": 1368,
    "packages/client/host/session-start-fields.ts": 419,
    "packages/client/host/session-tab.ts": 11368,
    "packages/client/host/subagent-cache.ts": 3137,
-   "packages/client/host/tab-activity.ts": 462,
+   "packages/client/host/tab-activity.ts": 903,
    "packages/client/host/tab-command-events.ts": 593,
    "packages/client/host/tab-connection.ts": 1092,
    "packages/client/host/tab-console.ts": 1460,

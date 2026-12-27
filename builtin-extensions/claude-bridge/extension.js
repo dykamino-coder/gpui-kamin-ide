@@ -58451,6 +58451,20 @@ var JsonlBatcher = class {
 var TabActivity = class extends SessionActivity {
   process;
   link;
+  /** A replacement owns no turn from the lost process. A live attachment
+   *  replays its own activity, and a transcript can replay old interruptions. */
+  replace(sessionId) {
+    if (!this.process || this.process === sessionId) return;
+    return this.read({
+      type: "session:activity",
+      sessionId,
+      hookDriven: true,
+      rawTitle: "",
+      isWorking: false,
+      promptReady: true,
+      waiting: false
+    });
+  }
   read(frame) {
     if (this.link && this.process !== frame.sessionId) this.link = null;
     this.process = frame.sessionId;
@@ -58633,6 +58647,11 @@ function sessionFrame(msg, ctx) {
       }
       emitPageEvent(ctx.window.webContents, "jsonl-status", ctx.tabId, { status: "searching" });
       ctx.noteIdentityConfirmed();
+      const idle = !msg.reattached && ctx.activity?.replace(msg.sessionId);
+      if (idle) {
+        emitPageEvent(ctx.window.webContents, "session:activity", ctx.tabId, idle);
+        ctx.notifyActivity(false, true);
+      }
       const inputBytes = msg.inputBytes;
       ctx.setState({
         status: "authenticated",
