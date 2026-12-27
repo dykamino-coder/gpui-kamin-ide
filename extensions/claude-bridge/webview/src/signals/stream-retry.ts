@@ -1,26 +1,41 @@
 // The API can recover before the advertised retry deadline. A deadline
 // only expires a notice when no newer progress has reached this tab.
 import { signal } from '@preact/signals'
+import type { StreamingStatus } from '@kamin/bridge-contracts/mcp-protocol'
 import { removeTabValue } from './tab-value'
 
-export const streamRetry = signal(new Map<string, string>())
+interface Retry {
+  text: string
+  cause?: { text: string; details: string }
+}
+
+export const streamRetry = signal(new Map<string, Retry>())
 
 const RETRY_SHOWN_MS = 6000
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
-export function clearStreamRetry(tabId: string): void {
+function cancelDeadline(tabId: string): void {
   const timer = timers.get(tabId)
-  if (timer === undefined) return
-  clearTimeout(timer)
+  if (timer !== undefined) clearTimeout(timer)
   timers.delete(tabId)
+}
+
+export function clearStreamRetry(tabId: string): void {
+  cancelDeadline(tabId)
   removeTabValue(streamRetry, tabId)
 }
 
-export function noteStreamRetry(tabId: string, info: { code: number; retryAfterMs?: number }): void {
+export function noteStreamRetry(tabId: string, info: StreamingStatus): void {
+  cancelDeadline(tabId)
+  if ('reconnect' in info) {
+    if (!info.reconnect) return removeTabValue(streamRetry, tabId)
+    const { attempt, limit, warning } = info.reconnect
+    const text = attempt && limit ? `Reconnecting… ${attempt}/${limit}` : 'Reconnecting…'
+    streamRetry.value = new Map(streamRetry.peek()).set(tabId, warning ? { text, cause: warning } : { text })
+    return
+  }
   const secs = info.retryAfterMs ? Math.ceil(info.retryAfterMs / 1000) : null
-  const text = `${info.code === 429 ? 'Rate limited' : `Anthropic busy (${info.code})`}: Claude is retrying${secs ? ` in ~${secs}s` : ''}…`
-  const old = timers.get(tabId)
-  if (old !== undefined) clearTimeout(old)
+  const text = `${info.code === 429 ? 'Rate limited' : `Provider busy (${info.code})`} · Retrying${secs ? ` in ~${secs}s` : ''}…`
   timers.set(tabId, setTimeout(() => clearStreamRetry(tabId), Math.max(RETRY_SHOWN_MS, info.retryAfterMs ?? 0)))
-  streamRetry.value = new Map(streamRetry.peek()).set(tabId, text)
+  streamRetry.value = new Map(streamRetry.peek()).set(tabId, { text })
 }

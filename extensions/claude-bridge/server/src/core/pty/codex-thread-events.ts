@@ -1,6 +1,8 @@
 // What each event of a ChatGPT thread means for its chat: the live view, the
 // status, the hooks, and last its row in the transcript.
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import type { StreamingStatus } from '@kamin/bridge-contracts/mcp-protocol'
+import { turnEndNotice } from '@kamin/bridge-client/chat-view'
 import { explainCodexEvent } from '../codex/codex-errors'
 import type { CodexAgentSession } from '../codex/codex-session'
 import { followActivity } from '../codex/follow-activity'
@@ -10,12 +12,74 @@ import { providerErrorType, recordApiError } from '../stats/api-errors'
 import type { CodexSessionBinding } from './codex-session-binding'
 import { beginCompaction, endCompaction } from './compaction-progress'
 import { ImageProgress } from './image-progress'
-import { publishSessionTitle } from './session-io'
+import { publishSessionTitle, sendToClient } from './session-io'
+
+type Reconnect = Extract<StreamingStatus, { reconnect: unknown }>['reconnect']
+
+// v2 ErrorNotification has willRetry but no numeric fields for the counter.
+// Only read numbers for display once the protocol has identified a retry.
+function counter(message: string) {
+  const pair = /(?:^|\s)(\d{1,4})\/(\d{1,4})(?=\s|$)/.exec(message)
+  if (!pair) return {}
+  const attempt = Number(pair[1])
+  const limit = Number(pair[2])
+  return attempt > 0 && attempt <= limit ? { attempt, limit } : {}
+}
 
 export class CodexThreadEvents {
   private readonly images = new ImageProgress()
+  private reconnect: Reconnect = null
 
   constructor(private readonly chat: CodexSessionBinding) {}
+
+  replayRetry(): void {
+    const { session } = this.chat
+    sendToClient(session.ws, { type: 'streaming:status', sessionId: session.id, reconnect: this.reconnect })
+  }
+
+  /** Consume transient notices before projection. A transport switch starts
+   *  a new retry sequence, but its cause belongs to the same live turn. */
+  private liveRetry(event: AgentEvent): boolean {
+    if (event.kind === 'notice') {
+      if (event.level === 'error' && event.willRetry) {
+        const warning = this.reconnect?.warning
+        this.reconnect = { ...counter(event.message), ...(warning ? { warning } : {}) }
+        this.replayRetry()
+        return true
+      }
+      if (event.level === 'warning' && !event.setup && !event.activity && !event.imageId) {
+        // Preview the same cause as a failed turn without creating a transcript
+        // row or offering a manual retry while the provider is still trying.
+        const cause = turnEndNotice({ type: 'system', level: 'error', content: event.message })
+        if (cause?.details) {
+          this.reconnect = { warning: { text: cause.text, details: cause.details } }
+          this.replayRetry()
+          return true
+        }
+      }
+      if (event.level !== 'error') return false
+    }
+    if (!this.reconnect) return false
+    if ((event.kind === 'message.assistant.delta' || event.kind === 'reasoning.delta') && !event.delta) return false
+    switch (event.kind) {
+      case 'notice': // final error
+      case 'turn.started':
+      case 'turn.completed':
+      case 'session.exited':
+      case 'message.assistant.delta':
+      case 'message.assistant':
+      case 'reasoning.delta':
+      case 'reasoning':
+      case 'image.started':
+      case 'tool.started':
+      case 'tool.completed':
+      case 'context.compacting':
+      case 'context.compaction':
+        this.reconnect = null
+        this.replayRetry()
+    }
+    return false
+  }
 
   /** Hears the thread and the subagents it spawned; returns how to stop. */
   follow(agent: CodexAgentSession): () => void {
@@ -46,15 +110,15 @@ export class CodexThreadEvents {
     chat.toConsole((console) => console.render(explainCodexEvent(raw, agent.hostRetired)))
     const partial = chat.stream.finish(raw)
     if (partial) transcripts.journal.add(partial)
+    chat.turns.observe(raw)
+    if (this.liveRetry(raw)) return
     if (raw.kind === 'session.exited') {
       endCompaction(session)
-      chat.turns.observe(raw)
       transcripts.journal.run(() => chat.queue.steers.ended())
       // Our own stop ends the thread; anything else is the app-server dying.
       if (raw.reason === 'codex app-server exited') chat.thread.recover(raw.code)
       return
     }
-    chat.turns.observe(raw)
     const event = explainCodexEvent(chat.messages.uploads.project(raw), agent.hostRetired)
     switch (event.kind) {
       case 'turn.started':
