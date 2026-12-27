@@ -2,6 +2,7 @@
 // edits, code actions, workspace symbols, selection ranges. Split from
 // language-feature-dtos.ts purely to keep that file under the 250-LOC ceiling;
 // the DTO types live in the shared single-source module api/language-feature-dtos.ts.
+import { needsConfirmation, pathOf } from "./workspace-resources.js"
 import { URI } from "vscode-uri"
 import type {
   CodeActionDto, CodeLensDto, ColorInformationDto, ColorPresentationDto,
@@ -63,12 +64,15 @@ function uriToFsPath(uri: unknown): string | undefined {
 /** Read a vscode.WorkspaceEdit (its `.entries()` → [uri, TextEdit[]][]) into a DTO. */
 export function toWorkspaceEditDto(result: unknown): WorkspaceEditDto | null {
   if (!result || typeof result !== "object") return null
-  const we = result as { entries?: () => [unknown, unknown][] }
-  if (typeof we.entries !== "function") return null
+  const we = result as { fileOps?: unknown[]; entries?: () => [unknown, unknown][] }
+  if (we.fileOps?.length || typeof we.entries !== "function") return null
   const edits: WorkspaceEditDto["edits"] = []
   for (const [uri, teList] of we.entries()) {
-    const resource = uriToFsPath(uri)
-    if (!resource || !Array.isArray(teList)) continue
+    // This DTO has no confirmation or resource-operation channel. Never
+    // downgrade a guarded edit into an unconditional or partial edit.
+    let resource: string
+    try { resource = pathOf(uri) } catch { return null }
+    if (!Array.isArray(teList) || teList.some(needsConfirmation)) return null
     for (const te of teList) {
       if (!te || typeof te !== "object") continue
       const e = te as { range?: unknown; newText?: unknown }
@@ -118,7 +122,9 @@ export function toCodeActionDtos(result: unknown): CodeActionDto[] {
     if (typeof a.kind === "string") dto.kind = a.kind
     else if (a.kind && typeof a.kind === "object" && "value" in a.kind && typeof a.kind.value === "string") dto.kind = a.kind.value
     if (a.isPreferred === true) dto.isPreferred = true
-    const edit = toWorkspaceEditDto(a.edit); if (edit && edit.edits.length > 0) dto.edit = edit
+    const edit = toWorkspaceEditDto(a.edit)
+    if (a.edit && !edit) continue
+    if (edit && edit.edits.length > 0) dto.edit = edit
     const cmd = commandDto(a.command); if (cmd) dto.command = cmd
     out.push(dto)
   }

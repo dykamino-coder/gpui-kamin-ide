@@ -74,10 +74,14 @@ export async function deletePath(absPath: string, recursive = true): Promise<voi
  *  security: the path is passed via an ENV var (read as `$env:KAMIN_TRASH_PATH`)
  *  rather than interpolated into the script, so no string-escaping is needed and
  *  the path can never break out of the literal into executable PowerShell. */
-export async function trashPath(absPath: string): Promise<void> {
-  const s = await stat(absPath)
+export async function trashPath(absPath: string, recursive = false): Promise<void> {
+  const s = await lstat(absPath)
+  if (s.isSymbolicLink()) throw new Error("Cannot safely recycle a link")
+  if (s.isDirectory() && !recursive && (await readdir(absPath)).length) {
+    throw Object.assign(new Error("Directory not empty"), { code: "ENOTEMPTY" })
+  }
   const method = s.isDirectory() ? "DeleteDirectory" : "DeleteFile"
-  const script = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${method}($env:KAMIN_TRASH_PATH,'OnlyErrorDialogs','SendToRecycleBin')`
+  const script = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${method}($env:KAMIN_TRASH_PATH,'OnlyErrorDialogs','SendToRecycleBin')`
   await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
     windowsHide: true,
     env: { ...process.env, KAMIN_TRASH_PATH: absPath },

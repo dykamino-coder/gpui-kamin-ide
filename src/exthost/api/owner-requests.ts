@@ -1,5 +1,6 @@
 //! A mirror is a read model. Only its current editor can commit a revision.
 import { isAbsolute } from "node:path"
+import { needsConfirmation } from "./workspace-resources.js"
 import { URI } from "vscode-uri"
 import type { DocumentHost, HostDocument } from "../host-services.js"
 
@@ -52,7 +53,7 @@ function convert(edit: Edit) {
   }
 }
 
-export async function applyOwned(host: DocumentHost, entries: [unknown, Edit[]][]): Promise<boolean> {
+export async function applyOwned(host: DocumentHost, entries: [unknown, Edit[]][], approve: (paths: string[]) => Promise<boolean>): Promise<boolean> {
   if (entries.length !== 1 || !entries[0]) return false
   const [target, batch] = entries[0]
   const uri = target instanceof URI ? target : URI.parse(String(target), true)
@@ -62,5 +63,6 @@ export async function applyOwned(host: DocumentHost, entries: [unknown, Edit[]][
   if (ref?.uri !== path) return false
   const edits = batch.map(convert)
   if (edits.some(edit => !edit)) return false
+  if (batch.some(needsConfirmation) && !await approve(["Edit " + path])) return false
   return !edits.length || await requestEditor(host, "kamin:editor:applyVersionedEdits", { ...ref, edits })
 }

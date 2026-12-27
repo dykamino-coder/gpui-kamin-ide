@@ -2,6 +2,7 @@
 // and the onDid{Open,Close,Change,Save}TextDocument events. Split from
 // ns-workspace.ts to hold the 250-LOC ceiling. Backed by the host document
 // mirror (DocumentHost) which the renderer's Monaco doc-sync feeds.
+import { pathOf } from "./workspace-resources.js"
 import { URI } from "vscode-uri"
 import type { HostDocument } from "../host-services.js"
 import { Range } from "./classes-core.js"
@@ -69,7 +70,7 @@ export function buildDocuments(h: NsHooks) {
         const snap: HostDocument = { uri: uri.toString(), languageId: "plaintext", version: 1, content: "" }
         return new TextDocument(uri, () => snap)
       }
-      const path = mirroredPath(docHost, uri.fsPath)
+      const path = mirroredPath(docHost, pathOf(uri))
       if (docHost.get(path)) return docFor(path)
       // Not open in an editor — load from disk and register it in the mirror
       // so it appears in textDocuments and gets change/close events.

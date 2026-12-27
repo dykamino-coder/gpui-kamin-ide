@@ -12,7 +12,7 @@ import { buildConfiguration } from "./ns-config.js"
 import type { DocumentsApi } from "./ns-documents.js"
 import { applyOwned, editorFailure, requestEditor } from "./owner-requests.js"
 import { Disposable, EventEmitter, noopEvent } from "./shared.js"
-import { applyResources } from "./workspace-resources.js"
+import { applyResources, pathOf } from "./workspace-resources.js"
 
 /** Map the host's string file type to VS Code's `FileType` value (number;
  *  `FileType` is a const-object enum, not a TS type). */
@@ -89,22 +89,22 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
     // vscode-uri URI; `.fsPath` gives the OS path the host service wants.
     fs: {
       async stat(uri: URI) {
-        const s = await fsHost.stat(uri.fsPath)
+        const s = await fsHost.stat(pathOf(uri))
         return { type: toFileType(s.type), ctime: s.ctimeMs, mtime: s.mtimeMs, size: s.size }
       },
-      readFile: (uri: URI) => fsHost.readFile(uri.fsPath),
-      writeFile: (uri: URI, content: Uint8Array) => fsHost.writeFile(uri.fsPath, content),
+      readFile: async (uri: URI) => fsHost.readFile(pathOf(uri)),
+      writeFile: async (uri: URI, content: Uint8Array) => fsHost.writeFile(pathOf(uri), content),
       async readDirectory(uri: URI): Promise<[string, number][]> {
-        const entries = await fsHost.readDirectory(uri.fsPath)
+        const entries = await fsHost.readDirectory(pathOf(uri))
         return entries.map(([name, t]) => [name, toFileType(t)])
       },
-      createDirectory: (uri: URI) => fsHost.createDirectory(uri.fsPath),
-      delete: (uri: URI, options?: { recursive?: boolean; useTrash?: boolean }) =>
-        fsHost.delete(uri.fsPath, options?.recursive ?? false, options?.useTrash ?? false),
-      rename: (source: URI, target: URI, options?: { overwrite?: boolean }) =>
-        fsHost.rename(source.fsPath, target.fsPath, options?.overwrite ?? false),
-      copy: (source: URI, target: URI, options?: { overwrite?: boolean }) => fsHost.copy(source.fsPath, target.fsPath, options?.overwrite ?? false),
-      isWritableFileSystem: () => true,
+      createDirectory: async (uri: URI) => fsHost.createDirectory(pathOf(uri)),
+      delete: async (uri: URI, options?: { recursive?: boolean; useTrash?: boolean }) =>
+        fsHost.delete(pathOf(uri), options?.recursive ?? false, options?.useTrash ?? false),
+      rename: async (source: URI, target: URI, options?: { overwrite?: boolean }) =>
+        fsHost.rename(pathOf(source), pathOf(target), options?.overwrite ?? false),
+      copy: async (source: URI, target: URI, options?: { overwrite?: boolean }) => fsHost.copy(pathOf(source), pathOf(target), options?.overwrite ?? false),
+      isWritableFileSystem: (scheme: string) => scheme === "file" ? true : undefined,
     },
     registerTextDocumentContentProvider: () => new Disposable(() => {}),
     registerFileSystemProvider: () => new Disposable(() => {}),
@@ -150,10 +150,12 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
       }
       if (!we || typeof we.entries !== "function") return false
       try {
+        const approve = async (paths: string[]) =>
+          await h.showMessage("warning", "Apply workspace changes?\n" + paths.join("\n"), ["Cancel", "Apply"]) === "Apply"
         const entries = we.entries()
-        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries)
+        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries, approve)
+        return !we.fileOps?.length || await applyResources(fsHost, we.fileOps, approve)
       } catch (err) { return editorFailure("WorkspaceEdit preflight", err) }
-      return !we.fileOps?.length || await applyResources(fsHost, we.fileOps)
     },
     openTextDocument: docs.openTextDocument,
     openNotebookDocument: () => Promise.resolve({ uri: undefined }),

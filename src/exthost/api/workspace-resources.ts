@@ -4,7 +4,11 @@ import { URI } from "vscode-uri"
 import type { HostFs } from "../host-services.js"
 import type { WorkspaceFileOp } from "./classes-core.js"
 
-function pathOf(value: unknown): string {
+export function needsConfirmation(item: unknown): boolean {
+  return (item as { metadata?: { needsConfirmation?: boolean } } | null)?.metadata?.needsConfirmation === true
+}
+
+export function pathOf(value: unknown): string {
   const uri = value instanceof URI ? value : URI.parse(String(value), true)
   if (uri.scheme !== "file" || !isAbsolute(uri.fsPath)) throw new Error("Expected an absolute file URI")
   return resolve(uri.fsPath)
@@ -46,10 +50,18 @@ export function editFailure(step: string, err: unknown): false {
   return false
 }
 
-export async function applyResources(fs: HostFs, ops: readonly WorkspaceFileOp[]): Promise<boolean> {
+export async function applyResources(fs: HostFs, ops: readonly WorkspaceFileOp[], approve: (paths: string[]) => Promise<boolean>): Promise<boolean> {
   let step = "preflight"
   try {
-    return await execute(fs, ops, type => { step = type })
+    // Freeze paths and options before any asynchronous prompt or service call.
+    const changes = ops.map(op => ({ ...op, options: { ...op.options } }))
+    const labels = changes.map(op => {
+      const name = pathOf(op.type === "rename" ? op.to : op.uri)
+      const source = op.type === "rename" ? pathOf(op.from) + " → " : ""
+      return op.type + " " + source + name + (op.options.overwrite ? " (overwrite)" : "")
+    })
+    if (changes.some(op => needsConfirmation(op) || op.options.overwrite) && !await approve(labels)) return false
+    return await execute(fs, changes, type => { step = type })
   } catch (err) { return editFailure(step, err) }
 }
 
@@ -81,7 +93,7 @@ async function execute(fs: HostFs, ops: readonly WorkspaceFileOp[], enter: (type
     enter(["create", "rename", "delete"].includes(op.type) ? op.type : "unsupported")
     const opts = op.options ?? {}
     if (from) await fs.rename(from, path, opts.overwrite ?? false)
-    else if (op.type === "delete") await fs.delete(path, opts.recursive ?? false, false)
+    else if (op.type === "delete") await fs.delete(path, opts.recursive ?? false, true)
     else {
       const source = opts.contents
       const bytes = source instanceof Uint8Array ? source : source ? await source.data() : new Uint8Array()
