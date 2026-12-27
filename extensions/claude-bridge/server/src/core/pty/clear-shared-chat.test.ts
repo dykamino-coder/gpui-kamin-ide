@@ -54,9 +54,9 @@ function sharedChat(back = false) {
   return { ref, native, settingsDir, log, file }
 }
 
-function open(chat: ReturnType<typeof sharedChat>) {
+function open(chat: ReturnType<typeof sharedChat>, resume = true) {
   const ws = new FrameSocket()
-  const config = { cwd: '/work', resumeConversationId: chat.native, conversation: chat.ref }
+  const config = { cwd: '/work', resumeConversationId: resume ? chat.native : undefined, conversation: chat.ref }
   const session = {
     id: randomUUID(),
     engine: 'claude',
@@ -124,9 +124,21 @@ it('opens the chat left without the words of the new one', async () => {
   expect(activeSegment(loadManifest(chat.ref.dir)!).nativeId).toBe(chat.native)
 })
 
-it('takes back a transcript copied before the engine reported the clear', () => {
+it('keeps a known journal until the engine reports the clear', () => {
   const chat = sharedChat()
   const { session } = open(chat)
+  const next = randomUUID()
+  fs.writeFileSync(transcriptPathOf(chat.settingsDir, next), cleared())
+  session.segmentPump!.flush()
+  expect(read(chat.log)).not.toContain('/clear')
+  clear(session, next)
+  expect(activeSegment(loadManifest(chat.ref.dir)!).nativeId).toBe(chat.native)
+})
+
+it('takes back a transcript copied before the engine reported the clear', () => {
+  const chat = sharedChat()
+  // A fresh launch does not know a native ID until the first hook.
+  const { session } = open(chat, false)
   const next = randomUUID()
   // The listing breaks equal mtimes by filename. A random UUID cannot order these writes.
   const earlier = new Date(Date.now() - 1_000)
