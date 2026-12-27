@@ -1,6 +1,12 @@
 import { withoutBridgeContext } from './bridge-context.js'
 import { promptEnding, type EndedPrompt } from './prompt-ending.js'
-import { isMainTranscriptRow, mainPromptText, normalizePrompt as norm, type TranscriptScope } from './prompt-text.js'
+import {
+  isMainTranscriptRow,
+  mainPromptText,
+  normalizePrompt as norm,
+  picturedPrompt,
+  type TranscriptScope,
+} from './prompt-text.js'
 
 export interface LocalQueueItem {
   id: string
@@ -114,14 +120,17 @@ export function matchSubmissionQueue(
   const rows = new Map<string, QueueRow[]>()
   const commands = new Map<string, QueueRow[]>()
   const attachments: QueueRow[] = []
+  const pictured = new Map<string, QueueRow[]>()
   // Index only requested keys. Never keep normalized copies of unrelated
   // large messages alive while walking the rest of the transcript.
   const pending = items.map((item) => {
     const text = item.uuid ? '' : norm(item.content)
     const command = item.uuid ? undefined : typedCommand(item.content)
     rows.set(text, [])
+    const pictures = item.uuid ? undefined : picturedPrompt(item.content)
     if (command !== undefined) commands.set(command, [])
-    return { item, text, command }
+    if (pictures !== undefined) pictured.set(pictures, [])
+    return { item, text, command, pictures }
   })
   // Hashing an unrelated trimmed history string can copy its entire backing text.
   // Only equal-length normalized keys can match any pending prompt.
@@ -145,16 +154,17 @@ export function matchSubmissionQueue(
     }
     if (entry.submissionId || !textFallback) continue
     let text: string
+    let sent: string | undefined
     let command: string | undefined
     let repeated: string | undefined
     const ended = promptEnding(entry)
     if (ended) {
       if (ended.kept || ended.prompt === undefined) continue
-      text = norm(ended.prompt)
+      text = norm((sent = ended.prompt))
     } else if (entry.type === 'attachment') {
       const prompt = mainPromptText(entry)
       if (prompt === undefined) continue
-      text = norm(prompt)
+      text = norm((sent = prompt))
     } else if (
       entry.type === 'system' &&
       isMainTranscriptRow(entry) &&
@@ -170,7 +180,7 @@ export function matchSubmissionQueue(
       const visible = withoutBridgeContext(raw)
       if (COMMAND_OUTPUT.test(visible)) continue
       command = recordedCommand(visible)
-      text = norm(visible)
+      text = norm((sent = visible))
       // Duplicated text blocks are still one user row, never two receipts.
       if (
         !command &&
@@ -186,12 +196,15 @@ export function matchSubmissionQueue(
     const echo = command && commands.get(command)
     const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
     const image = !command && IMAGE_PLACEHOLDER.test(text)
-    if (!exact && !echo && !duplicate && !image) continue
+    const pictures = pictured.size && !command && sent !== undefined ? picturedPrompt(sent) : undefined
+    const shown = pictures === undefined ? undefined : pictured.get(pictures)
+    if (!exact && !echo && !duplicate && !image && !shown) continue
     const row = { entry, ended, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
     exact?.push(row)
     if (echo) echo.push(row)
     if (duplicate && duplicate !== exact) duplicate.push(row)
     if (image) attachments.push(row)
+    shown?.push(row)
   }
   const matches: QueueMatch[] = []
   let cursor = 0
@@ -206,13 +219,14 @@ export function matchSubmissionQueue(
       used.add(match.position)
     }
   }
-  for (const { item, text, command } of pending) {
+  for (const { item, text, command, pictures } of pending) {
     let match = directMatches.get(item)
     if (!match && !item.uuid) match = firstEligible(rows.get(text)!, cursor, item, used)
     if (!match && !item.uuid && command !== undefined) {
       const echo = firstEligible(commands.get(command)!, cursor, item, used)
       if (echo) match = echo
     }
+    if (!match && pictures !== undefined) match = firstEligible(pictured.get(pictures)!, cursor, item, used)
     if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
       match = firstEligible(attachments, cursor, item, used)
     if (match) {
