@@ -1,5 +1,5 @@
 import type { Tagged } from './jsonl-replay'
-import { restoreMessageFileEntry } from './message-file'
+import { promptProjection } from './attachment-rows'
 import { sendFrameNow } from './session-wire'
 import { isTranscriptRecord } from '../../shared/jsonl-record'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -23,7 +23,7 @@ export async function handleJsonlSegmentRequest(
     return
   }
   const session = running()
-  const root = shown ? shown.root : (session?.conversation?.dir ?? session?.settingsDir)
+  const displayPrompt = promptProjection(shown ? shown.root : (session?.conversation?.dir ?? session?.settingsDir))
   /** The chat may start, wake or switch during a read: the reader is asked for anew. */
   const reader = () => (ctx.storedTranscript ? ctx.storedTranscript.reader() : running()?.jsonlWatcher)
   const { fromTs, toTs } = msg // WsMsgJsonlSegmentRequest — already narrowed
@@ -57,7 +57,7 @@ export async function handleJsonlSegmentRequest(
       let bytes = 0
       for (let i = page.records.length - 1; i >= 0; i--) {
         const row = page.records[i]! as Tagged
-        const restored = restoreMessageFileEntry(row, root)
+        const restored = displayPrompt(row)
         const size = restored === row ? row._posEnd! - row._pos! : Buffer.byteLength(JSON.stringify(restored))
         if (bytes + size > ctx.SEGMENT_RESPONSE_MAX_BYTES && i < page.records.length - 1) {
           page.records = page.records.slice(i + 1)
@@ -110,7 +110,7 @@ export async function handleJsonlSegmentRequest(
         if ((r as { subtype?: string }).subtype === 'compact_boundary') continue
         if (fromTs && ts < fromTs) continue
         if (toTs && ts >= toTs) continue
-        const restored = restoreMessageFileEntry(r, root)
+        const restored = displayPrompt(r)
         bytes += restored === r ? line.end - line.start : Buffer.byteLength(JSON.stringify(restored))
         if (bytes > ctx.SEGMENT_RESPONSE_MAX_BYTES) {
           truncated = true
