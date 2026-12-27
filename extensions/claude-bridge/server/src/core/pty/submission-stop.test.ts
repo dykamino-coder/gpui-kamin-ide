@@ -122,6 +122,46 @@ it('returns a message with its file that Escape in the console put back, and sen
   expect(send.mock.calls.map(([text]) => text)).toEqual(['next'])
 })
 
+it.each(['', '\n/work/a.txt'])(
+  'returns only the words of the person, and the next message carries the note of the switch again%s',
+  async (file) => {
+    const NOTE =
+      '\n\n<bridge-context>\n[Bridge system note: Model switched]\n' +
+      '<pasted_content id="0a1b">\nan older paste\n</pasted_content id="0a1b">\n</bridge-context>'
+    const f = await fixture(true)
+    const send = vi.fn((_text: string, done: (sent: boolean) => void) => done(true))
+    f.transport.terminalDelivery = { needs: () => true, send }
+    let carrier: string | undefined
+    const submit = (id: string, words: string) =>
+      f.control!.submit(words, id, words, () => {
+        carrier ??= id
+        return {
+          text: carrier === id ? words + NOTE : words,
+          accepted: () => {},
+          released: () => (carrier = carrier === id ? undefined : carrier),
+        }
+      })
+    submit('one', `first${file}`)
+    await queued()
+    await settle(f)
+    // The CLI wraps so long a paste; Escape in the console ends its hooks and puts it back.
+    const typed = send.mock.calls[0]![0]
+    const shown = `[Pasted text #1 +${typed.split('\n').length - 1} lines]`
+    const origin = { kind: 'engine' }
+    await f.run('prompt.change', { text: shown, cursor: 0, origin })
+    const text = `\n\n<pasted_content id="ad6f">\n${typed}\n</pasted_content id="ad6f">\n`
+    const hooks = f.run('prompt.submit', { text, origin: { kind: 'composer' } }, () => Promise.reject(new Error('cut')))
+    await expect(hooks).rejects.toThrow('cut')
+    await f.run('prompt.change', { text: shown, cursor: 0, origin })
+    await settle(f)
+    expect(states(f, 'one').at(-1)).toMatchObject({ state: 'cancelled', rejected: true, text: `first${file}` })
+    submit('two', 'second')
+    await queued()
+    await settle(f)
+    expect(send.mock.calls.map(([sent]) => sent)).toEqual([`first${file}${NOTE}`, `second${NOTE}`])
+  },
+)
+
 it('leaves alone what the person sends from the console while a stopped message waits', async () => {
   const f = await typed()
   const abort = vi.spyOn(f.transport, 'abort').mockReturnValue(true)

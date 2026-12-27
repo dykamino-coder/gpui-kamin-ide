@@ -11,10 +11,9 @@ const BLANK = /[\s\p{Cf}]/u
 
 /** @param {string} text */
 function parts(text) {
-  const plain = text
-    .normalize('NFC')
-    .replace(PASTED, '\n$2\n')
-    .replace(/\p{Cf}/gu, '')
+  let plain = text.normalize('NFC').replace(/\p{Cf}/gu, '')
+  // The history a message carries can hold pastes of its own.
+  for (let wrapped = ''; plain !== wrapped;) plain = (wrapped = plain).replace(PASTED, '\n$2\n')
   const paths = []
   const words = []
   for (const line of plain.replace(TAG, '').split('\n')) (PICTURE.test(line.trim()) ? paths : words).push(line)
