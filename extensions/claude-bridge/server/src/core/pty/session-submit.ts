@@ -25,8 +25,8 @@ import { withContextBlock, withLeadingContextBlock } from '../engine/context-blo
 import { peekServerStartNote } from './mcp-start-report'
 import { peekModelSwitchNote } from './model-switch-note'
 import { localCommandResponse } from './local-command-responses'
-import type { ComponentInvocation } from './user-components'
-import { deliveryGates, expandForDelivery } from './submission-expansion'
+import { deliveredInvocation, type ComponentInvocation } from './user-components'
+import { prepareInOrder, preparing, type Preparation } from './submission-expansion'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { titleSnippet } from './session-title'
 import { publishSessionTitle, deliverText } from './session-io'
@@ -48,13 +48,8 @@ function returnToSender(session: PtySession, id: string, text: string, warning: 
   })
 }
 
-export function submitTextToSession(
-  session: PtySession,
-  text: string,
-  submissionId?: string,
-  context?: unknown,
-  preparedFileText?: string,
-): void {
+export function submitTextToSession(session: PtySession, text: string, submissionId?: string, context?: unknown): void {
+  if (submissionId && preparing(session, submissionId)) return
   if (submissionId) registerSubmission(session, submissionId, text, context)
   const pendingHistory = !!session.conversation && pendingNativeDelivery(session.conversation)
   if (!acceptsInput(session) || pendingHistory) {
@@ -88,52 +83,52 @@ export function submitTextToSession(
       return
     }
   }
-  // Preserve order while a command waits for hooks or the first turn waits for the CLI.
-  const gate = deliveryGates.get(session)
-  if (gate) {
-    void gate.then(
-      () => submitTextToSession(session, text, submissionId, context, preparedFileText),
-      (error: Error) => {
-        if (submissionId) returnToSender(session, submissionId, text, error.message)
-      },
-    )
-    return
-  }
-  if (!preparedFileText && !TERMINAL_COMMAND.test(text) && Buffer.byteLength(text, 'utf8') > LONG_MESSAGE_FILE_BYTES) {
+  prepareInOrder(session, text, submissionId, prepareText)
+}
+
+function prepareText(entry: Preparation): void {
+  const { session, text, id } = entry
+  if (!TERMINAL_COMMAND.test(text) && Buffer.byteLength(text, 'utf8') > LONG_MESSAGE_FILE_BYTES) {
     const root = session.conversation?.dir ?? session.settingsDir
-    const ready = (
-      root ? prepareMessageFile(root, text) : Promise.reject(new Error('Session upload directory is unavailable'))
-    )
+    if (!root) return entry.fail('Not sent: session upload directory is unavailable.')
+    void prepareMessageFile(root, text)
       .then((input) => {
-        deliveryGates.delete(session)
-        if (submissionId) setSubmissionSentAsFile(session, submissionId)
-        submitTextToSession(session, text, submissionId, context, input)
+        if (!entry.owns()) return
+        if (id) setSubmissionSentAsFile(session, id)
+        expand(entry, input)
       })
-      .catch((error) => {
-        deliveryGates.delete(session)
-        if (submissionId)
-          returnToSender(
-            session,
-            submissionId,
-            text,
-            `Not sent: could not save the complete message file. ${error instanceof Error ? error.message : String(error)}`,
-          )
-      })
-    deliveryGates.set(session, ready)
+      .catch((error) =>
+        entry.fail(
+          'Not sent: could not save the complete message file. ' +
+            (error instanceof Error ? error.message : String(error)),
+        ),
+      )
     return
   }
-  // A local status read consumes neither a turn nor its pending handoff.
+  expand(entry)
+}
+
+function expand(entry: Preparation, preparedFileText?: string): void {
+  const { session, text, id } = entry
   if (session.agentInput?.showStatus && text.trim() === '/status') {
-    if (submissionId) beginSubmissionDelivery(session, submissionId)
-    session.agentInput.showStatus(text, submissionId)
-    return
+    return entry.finish(() => {
+      if (id) beginSubmissionDelivery(session, id)
+      session.agentInput!.showStatus!(text, id)
+    })
   }
-  expandForDelivery(session, text, submissionId, (invocation) =>
-    submitExpanded(session, text, submissionId, invocation, preparedFileText),
-  )
+  const invocation = deliveredInvocation(session, text)
+  const deliver = (value: ComponentInvocation | undefined) => {
+    if (!entry.owns()) return
+    if (id && replaySubmissionReceipt(session, id)) return entry.finish(() => {})
+    submitExpanded(entry, session, text, id, value, preparedFileText)
+  }
+  if (invocation instanceof Promise) {
+    void invocation.then(deliver).catch((error) => entry.fail(error))
+  } else deliver(invocation)
 }
 
 function submitExpanded(
+  entry: Preparation,
   session: PtySession,
   text: string,
   submissionId: string | undefined,
@@ -141,7 +136,7 @@ function submitExpanded(
   preparedFileText?: string,
 ): void {
   if (!acceptsInput(session) || (session.conversation && pendingNativeDelivery(session.conversation)))
-    return submitTextToSession(session, text, submissionId)
+    return entry.finish(() => submitTextToSession(session, text, submissionId))
   let deliveryText = invocation?.input ?? preparedFileText ?? text
   if (invocation?.notice && submissionId) setSubmissionNotice(session, submissionId, invocation.notice)
   // The first turn of an engine that joined the conversation carries the
@@ -205,20 +200,16 @@ function submitExpanded(
   if (session.conversation && !command && peekTurnContext(session.conversation)) {
     // A multi-line paste needs the CLI's prompt up (see whenPromptReady).
     if (!session.agentInput && !sessionCliControl(session) && !getSessionInputSnapshot(session).promptReady) {
-      const ready = whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS)
-        .then(() => {
-          deliveryGates.delete(session)
-          deliverText(session, text, submissionId, prepare, deliveryText)
-        })
-        .catch((error: Error) => {
-          if (submissionId) returnToSender(session, submissionId, text, error.message)
-        })
-      deliveryGates.set(session, ready)
+      void whenPromptReady(session, FIRST_TURN_PROMPT_WAIT_MS)
+        .then(() => entry.finish(deliver))
+        .catch((error: Error) => entry.fail(error))
       return
     }
-    return deliverText(session, text, submissionId, prepare, deliveryText)
   }
-  deliverText(session, text, submissionId, prepare, deliveryText)
+  entry.finish(deliver)
+  function deliver() {
+    deliverText(session, text, submissionId, prepare, deliveryText)
+  }
 }
 
 /** A joining Claude session's first turn waits at most this long for the prompt. */

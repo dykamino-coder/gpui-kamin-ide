@@ -36,8 +36,8 @@ import { notWaiting } from './submission-cut-in'
 import { TurnInterrupt } from './turn-interrupt'
 import { TurnPairing } from './turn-pairing'
 export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
+import { returnPreparing } from './submission-expansion'
 export { needsTerminalDelivery } from './terminal-delivery-policy'
-
 export class SessionCliControl {
   readonly parser: ProgramStatusParser
   private osc: ProgramStatus | undefined
@@ -337,7 +337,7 @@ export class SessionCliControl {
    *  dialog or picker open in the console owns a console Escape. */
   returnQueue(fromConsole: boolean, warning?: string): string[] {
     if (fromConsole && (this.osc === 'blocked' || sessionInputPanelOpen(this.session))) return []
-    return this.submissions?.returnQueued(warning) ?? []
+    return [...(this.submissions?.returnQueued(warning) ?? []), ...returnPreparing(this.session, warning)]
   }
 
   output(): void {
