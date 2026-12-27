@@ -19,11 +19,7 @@ pub(crate) struct Metrics {
 }
 
 impl RootView {
-    pub(crate) fn frame_metrics(
-        &mut self,
-        window: &mut Window,
-        cx: &mut gpui::Context<Self>,
-    ) -> Metrics {
+    pub(crate) fn frame_metrics(&mut self, window: &mut Window) -> Metrics {
         let viewport_w = f32::from(window.viewport_size().width);
         let viewport_h = f32::from(window.viewport_size().height);
         self.main_viewport = (viewport_w, viewport_h);
@@ -52,11 +48,11 @@ impl RootView {
         // и обработка такого кадра схлопывает размеры из
         // ratio и ОТРАВЛЯЕТ базу фактора — на восстановлении колонки
         // взрываются. Ниже пола адаптер не работает вовсе
-        let ready = self.restored_window(window, cx);
-        if !ready {
+        let visible = window.is_visible();
+        if !visible {
             self.viewport_settle = None;
         }
-        let settled = ready
+        let settled = visible
             && match self.viewport_settle {
                 // Ширина ещё меняется — перезапускаем отсчёт
                 Some((w, _)) if (w - viewport_w).abs() > 0.5 => {
@@ -135,9 +131,6 @@ impl RootView {
 
 #[derive(Default)]
 pub(crate) struct PanelScale {
-    waiting: bool,
-    posted: bool,
-    dispatched: bool,
     initial: f32,
     current: f32,
 }
@@ -199,6 +192,5 @@ impl RootView {
         self.layout.panel_viewport_width_px = Some(f64::from(width));
     }
 }
-mod placement;
 #[cfg(test)]
 mod tests;
