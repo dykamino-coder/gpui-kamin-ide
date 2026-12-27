@@ -61,7 +61,13 @@ export class SubmissionJournal {
   }
 
   prior(tab: string, id: string, address: unknown, digest: string): string | undefined {
+    const held = this.submissions.get(tab, id)
     const key = this.delivery?.key(tab, address as Address | undefined)
+    if (held?.digest === digest && !this.writing.has(held.receipt) &&
+        (!held.delivery || (this.delivery?.current(tab, held.delivery) && key === this.delivery.key(tab)))) {
+      this.announce(tab, held.receipt)
+      return digest
+    }
     const committed = key && this.submissions.identity(key, id)
     if (key && !committed) {
       for (const item of this.parked) if (item.tabId === key && item.receipt.id === id) return item.digest

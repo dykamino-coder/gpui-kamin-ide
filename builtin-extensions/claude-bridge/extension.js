@@ -74346,7 +74346,12 @@ var SubmissionJournal = class {
     this.persist();
   }
   prior(tab, id, address2, digest2) {
+    const held2 = this.submissions.get(tab, id);
     const key2 = this.delivery?.key(tab, address2);
+    if (held2?.digest === digest2 && !this.writing.has(held2.receipt) && (!held2.delivery || this.delivery?.current(tab, held2.delivery) && key2 === this.delivery.key(tab))) {
+      this.announce(tab, held2.receipt);
+      return digest2;
+    }
     const committed = key2 && this.submissions.identity(key2, id);
     if (key2 && !committed) {
       for (const item2 of this.parked) if (item2.tabId === key2 && item2.receipt.id === id) return item2.digest;
