@@ -115,3 +115,34 @@ fn click_on_visible_line_of_short_file_keeps_scroll(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[gpui::test]
+fn extension_hover_fits_content_before_wrapping(cx: &mut TestAppContext) {
+    use lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
+    let (input, cx) = editor(cx, 9, false);
+    let mut show = |i: usize, value: String| {
+        input.update(cx, |st, cx| {
+            st.present_hover(
+                i..i + 1,
+                Hover {
+                    contents: HoverContents::Markup(MarkupContent {
+                        kind: MarkupKind::Markdown,
+                        value,
+                    }),
+                    range: None,
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        cx.debug_bounds("editor-hover-size").unwrap().size
+    };
+    let word = show(0, "hover".into());
+    let short = show(1, "test hover".into());
+    let long = show(2, "test hover ".repeat(50));
+    eprintln!("hover word {word:?}, short {short:?}, long {long:?}");
+    assert_eq!(short.height, word.height);
+    assert!(short.width > word.width && short.width < long.width);
+    assert!(long.width <= px(500.) && long.height > short.height);
+}
