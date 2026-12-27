@@ -26,12 +26,10 @@ impl HoverPopover {
         hover: &lsp_types::Hover,
         cx: &mut App,
     ) -> Entity<Self> {
-        let hover = Rc::new(hover.clone());
-
         cx.new(|_| Self {
             editor,
             symbol_range,
-            hover,
+            hover: Rc::new(hover.clone()),
         })
     }
 }
@@ -69,7 +67,6 @@ pub(crate) struct Popover {
     style: StyleRefinement,
     editor: Entity<EditorState>,
     range: Range<usize>,
-    width_limit: Range<Pixels>,
     content_builder: Box<dyn Fn(&mut Window, &mut App) -> AnyElement>,
 }
 
@@ -95,7 +92,6 @@ impl Popover {
             editor,
             range,
             style: StyleRefinement::default(),
-            width_limit: px(200.)..px(500.),
             content_builder: Box::new(move |window, cx| (f)(window, cx).into_any_element()),
         }
     }
@@ -152,16 +148,15 @@ impl Element for Popover {
             }
         };
 
-        let max_width = self
-            .width_limit
-            .end
+        let max_width = px(500.)
             .min(window.bounds().size.width - SNAP_TO_EDGE * 2)
-            .max(px(200.));
+            .max(px(1.));
         let max_height = (window.bounds().size.height - SNAP_TO_EDGE * 2).min(px(320.));
 
         let mut popover = deferred(
             div()
                 .id("hover-popover-content")
+                .debug_selector(|| "editor-hover-size".into())
                 .flex_none()
                 .occlude()
                 .p_1()
@@ -176,7 +171,9 @@ impl Element for Popover {
         )
         .into_any_element();
 
-        let popover_size = popover.layout_as_root(AvailableSpace::min_size(), window, cx);
+        // KaminIDE patch: wrap at the viewport/500px cap, not the longest word.
+        let space = gpui::size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
+        let popover_size = popover.layout_as_root(space, window, cx);
         const SNAP_TO_EDGE: Pixels = px(8.);
         let top_space = trigger_bounds.top() - SNAP_TO_EDGE;
         let right_space = window.bounds().size.width - trigger_bounds.left() - SNAP_TO_EDGE;
@@ -189,7 +186,7 @@ impl Element for Popover {
             pos.y = trigger_bounds.bottom();
         }
         if popover_size.width > right_space {
-            pos.x = trigger_bounds.right() - popover_size.width;
+            pos.x = (trigger_bounds.right() - popover_size.width).max(SNAP_TO_EDGE);
         }
 
         let mut empty = div().into_any_element();

@@ -18,14 +18,31 @@ export class FileViews {
   readonly watches = new SharedWatches()
   constructor(private onError: (error: Error) => void) {}
 
-  create(): FileView {
-    if (this.views.size >= 32) throw new Error('Host file-view limit (32); restart the host to release views')
+  private create(previous?: FileView): FileView {
+    // A duplicate inherits the still-open page's ID. It needs an independent
+    // copy, even when older duplicates have occupied every recovery slot.
+    const full = this.views.size >= 32
+    const oldest = full ? [...this.views.values()].find(view => !view.sockets.size) : undefined
+    if (full && !oldest) throw new Error('Host file-view limit (32); close another page to free a view')
     const sockets = new Set<ClientView>()
     const view: FileView = { id: randomUUID(), sockets,
       watches: new FileWatches({ async postMessage(frame) {
         await Promise.all([...sockets].map(socket => socket.postMessage(frame)))
         return sockets.size > 0
       } }, this.onError, this.watches) }
+    try {
+      if (previous) {
+        view.panel = previous.panel && structuredClone(previous.panel)
+        const paths = previous.watches.paths()
+        for (const path of paths.files) view.watches.receive('file-viewer:watch', path)
+        for (const path of paths.trees) view.watches.receive('file-tree:watch', path)
+      }
+    } catch (error) { view.watches.dispose(); throw error }
+    // A failed copy must not cost another page its saved view.
+    if (oldest) {
+      oldest.watches.dispose()
+      this.views.delete(oldest.id)
+    }
     this.views.set(view.id, view)
     return view
   }
@@ -38,17 +55,7 @@ export class FileViews {
     const previous = remembered ?? [...this.views.values()].at(-1)
     let view = remembered?.sockets.size ? undefined : remembered
     if (!view && !remembered) view = [...this.views.values()].reverse().find(candidate => candidate.sockets.size === 0)
-    if (!view) {
-      view = this.create()
-      try {
-        if (previous) {
-          view.panel = previous.panel && structuredClone(previous.panel)
-          const paths = previous.watches.paths()
-          for (const path of paths.files) view.watches.receive('file-viewer:watch', path)
-          for (const path of paths.trees) view.watches.receive('file-tree:watch', path)
-        }
-      } catch (error) { view.watches.dispose(); this.views.delete(view.id); throw error }
-    }
+    if (!view) view = this.create(previous)
     try { view.watches.resume() }
     catch (error) {
       view.watches.suspend()

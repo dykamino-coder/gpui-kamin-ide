@@ -1,0 +1,1 @@
+Measure editor hover content at its natural width up to 500 pixels or the available window width. Keep short extension messages on one line and wrap longer messages inside the popover.

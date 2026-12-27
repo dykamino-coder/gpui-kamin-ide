@@ -3,6 +3,7 @@
 // every later request names (MCP-Protocol-Version, since 2025-06-18). The
 // stateless revision has no session: its headers come from stateless.ts.
 // https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#session-management
+import { setTimeout as delay } from 'node:timers/promises'
 import { MCP_HTTP_VERSION_HEADER_SINCE, mcpRevisionAtLeast } from '@kamin/bridge-contracts/mcp-revisions'
 import type { McpServerState, TransportContext } from './context'
 import type { SseCursor } from './sse-events'
@@ -127,10 +128,13 @@ export async function resumeHttpStream(
   signal: AbortSignal,
   dispatcher: unknown,
 ): Promise<Response> {
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(resolve, cursor.retryMs ?? 1000)
-    signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
-  })
+  try {
+    await delay(cursor.retryMs ?? 1000, undefined, { signal })
+  } catch (error) {
+    signal.throwIfAborted()
+    throw error
+  }
+  signal.throwIfAborted()
   const res = await fetch(url, {
     method: 'GET',
     headers: { ...headers, Accept: 'text/event-stream', 'Last-Event-ID': cursor.id! },

@@ -1,7 +1,8 @@
 // Authorization obligations of the revisions the client offers: the RFC 8707
 // resource parameter in authorization and token requests (2025-06-18) and
 // OpenID Connect discovery after RFC 8414 (2025-11-25).
-import { describe, expect, it } from 'vitest'
+import { getEventListeners } from 'node:events'
+import { describe, expect, it, vi } from 'vitest'
 import { authorize, discoverAuthorizationServerMetadata, refreshAccessToken } from './oauth-flow'
 import { canonicalResource, metadataCandidates } from './oauth-resource'
 
@@ -58,4 +59,40 @@ describe('MCP OAuth resource and discovery', () => {
     await refreshAccessToken(metadata.token_endpoint, 'synthetic-client', 'synthetic-refresh', undefined, fetchImpl, 'https://mcp.example.com')
     expect(bodies[1]!.get('resource')).toBe('https://mcp.example.com')
   }, 15_000)
+})
+
+it('does not open a browser after an already cancelled sign-in', async () => {
+  const openAuthorizationUrl = vi.fn(() => { throw new Error('Unexpected browser') })
+  await expect(authorize({
+    metadata, clientId: 'fixture', openAuthorizationUrl, signal: AbortSignal.abort(),
+  })).rejects.toThrow(/abort/i)
+  expect(openAuthorizationUrl).not.toHaveBeenCalled()
+})
+
+it('removes the callback listener even if opening the browser fails', async () => {
+  const { signal } = new AbortController()
+  await expect(authorize({
+    metadata, clientId: 'fixture', signal,
+    openAuthorizationUrl() { throw new Error('No browser') },
+  })).rejects.toThrow('No browser')
+  expect(getEventListeners(signal, 'abort')).toHaveLength(0)
+})
+
+it('cancels the pending exchange and discards a late answer', async () => {
+  const cancel = new AbortController()
+  const flow = authorize({
+    metadata, clientId: 'fixture', signal: cancel.signal,
+    openAuthorizationUrl: async url => {
+      const query = new URL(url).searchParams
+      const target = new URL(query.get('redirect_uri')!)
+      target.hostname = '127.0.0.1'
+      target.searchParams.set('state', query.get('state')!)
+      target.searchParams.set('code', 'fixture')
+      await (await fetch(target)).text()
+    },
+  }, async () => {
+    cancel.abort()
+    return tokenAnswer()
+  })
+  await expect(flow).rejects.toThrow(/abort/i)
 })

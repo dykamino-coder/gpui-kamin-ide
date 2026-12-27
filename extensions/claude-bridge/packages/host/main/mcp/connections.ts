@@ -58,6 +58,24 @@ export class Connections {
     return done
   }
 
+  /** A tool owns its wait. Other chats can still need the same handshake. */
+  async connectForCall(id: string, signal?: AbortSignal): Promise<void> {
+    if (!signal) return this.connect(id)
+    signal.throwIfAborted()
+    const connected = this.connect(id)
+    let cancel!: () => void
+    const stopped = new Promise<never>((_, reject) => {
+      cancel = () => reject(signal.reason)
+    })
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      if (signal.aborted) cancel()
+      await Promise.race([connected, stopped])
+    } finally {
+      signal.removeEventListener('abort', cancel)
+    }
+  }
+
   /** Connects the enabled connectors that `wanted` picks. */
   async connectEnabled(wanted: (state: McpServerState) => boolean): Promise<void> {
     const network: Promise<void>[] = []
