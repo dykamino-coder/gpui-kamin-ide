@@ -1,4 +1,4 @@
-import type { PublishedSubmissionReceipt, SubmissionReceiptFields } from '@kamin/bridge-submissions'
+import type { PublishedSubmissionReceipt } from '@kamin/bridge-submissions'
 import type { TurnRetry } from '@kamin/bridge-contracts/turn-retry'
 // All delivery paths share addressed receipts, including native agentInput.
 import type { PtySession } from '../types/pty'
@@ -8,14 +8,17 @@ import { parseSubmissionContext, type SubmissionContext } from '../types/submiss
 import { rememberAttachments } from '../conversation/submission-attachments'
 import { inputBudget, releasesInput } from './session-input-budget'
 import { publishSessionTitle } from './session-title-publication'
+import {
+  attachmentDisplay,
+  recordAttachmentRow,
+  recordTerminalAttachments,
+  type AttachmentSend,
+} from './attachment-rows'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { titleSnippet } from './session-title'
 
-interface Entry {
+interface Entry extends AttachmentSend {
   sentAsFile?: boolean
-  text: string
-  /** The composer draft that produced this submission (text and attachments). */
-  original?: NavigationDraft
-  receipt?: SubmissionReceiptFields
   delivering?: boolean
   recordedUuid?: string
   /** A line for the sender about how the message was handled (never part of its text). */
@@ -70,7 +73,8 @@ export function registerSubmission(session: PtySession, id: string, text: string
     )
     if (settled) items.delete(settled[0])
   }
-  items.set(id, { text, original: parseSubmissionContext(context)?.original })
+  const original = parseSubmissionContext(context)?.original
+  items.set(id, { text, original, attachmentDisplay: attachmentDisplay(session, text, original) })
   rememberSubmissionAttachments(session, items.get(id)!)
 }
 
@@ -111,7 +115,12 @@ export function recordSubmissionRow(session: PtySession, id: string, uuid: strin
   const entry = receipts.get(session)?.get(id)
   if (!entry || entry.recordedUuid || entry.receipt?.rejected || entry.receipt?.committed) return
   entry.recordedUuid = uuid
+  recordAttachmentRow(session, entry, uuid)
   if (entry.receipt?.state === 'read') publishSubmission(session, entry.receipt)
+}
+
+export function noteSubmissionRows(session: PtySession, rows: JsonlEntry[]): void {
+  recordTerminalAttachments(session, receipts.get(session), rows)
 }
 
 export function publishSubmission(session: PtySession, receipt: PublishedSubmissionReceipt): void {
@@ -135,6 +144,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   }
   if (entry.recordedUuid && receipt.state === 'read' && !receipt.rejected)
     receipt = { ...receipt, uuid: entry.recordedUuid, committed: true }
+  if (receipt.uuid && !receipt.rejected) recordAttachmentRow(session, entry, receipt.uuid)
   if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
   // A refused message goes back to a composer. The view that sent it may be
   // gone (reloaded, another window), so the refusal itself carries the draft.

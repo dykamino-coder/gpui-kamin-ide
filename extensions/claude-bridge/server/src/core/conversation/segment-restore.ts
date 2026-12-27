@@ -59,11 +59,11 @@ export async function ensureSegmentTranscript(segment: ConversationSegment): Pro
 
 /** Archive each resumed transcript once unless its source changes (INC-2026-0054). */
 export async function archiveConversation(ref: ConversationRef): Promise<void> {
-  await archiveTranscript(unifiedLogPath(ref), ref.id)
+  await archiveTranscript(unifiedLogPath(ref), ref.id, ref.dir)
   const lastDir = new Map<string, string>()
   for (const { nativeId, settingsDir } of manifestLayout(ref.dir)?.segments ?? []) {
     if (!nativeId || lastDir.get(nativeId) === settingsDir) continue
     lastDir.set(nativeId, settingsDir)
-    await archiveTranscript(transcriptPathOf(settingsDir, nativeId), nativeId)
+    await archiveTranscript(transcriptPathOf(settingsDir, nativeId), nativeId, settingsDir)
   }
 }
