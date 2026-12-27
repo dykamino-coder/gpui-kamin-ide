@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { resolveEnvVars } from '../mcp/discovery'
-import { readOwn, writeOwn } from '../own-files'
+import { changeOwn, readOwn } from '../own-files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
 
 export interface ConnectorFiles {
@@ -23,11 +23,6 @@ const said = (value: unknown): boolean => Array.isArray(value) ? value.length > 
 const pick = (from: Json, names: readonly string[]): Json =>
   Object.fromEntries(names.filter((name) => said(field(from, name))).map((name) => [name, field(from, name)]))
 
-const change = (file: 'connectors' | 'credentials' | 'settings', apply: (value: Json) => void): void => {
-  const value = readOwn(file)
-  apply(value)
-  writeOwn(file, value)
-}
 /** The object under a name, made when there is none. */
 const inside = (parent: Json, name: string): Json => {
   const present = field(parent, name)
@@ -50,10 +45,10 @@ const signInsOf = (credentials: Json): SignIn[] => Object.entries(objectOf(crede
 const signedIn = ({ entry }: SignIn): boolean => typeof entry.accessToken === 'string' && entry.accessToken !== ''
 
 /** The client that was registered for a connector: some services let only known programs register. */
-function takeRegistration(url: string, signIns: SignIn[]): void {
+async function takeRegistration(url: string, signIns: SignIn[]) {
   const { entry } = signIns.find((signIn) => address(signIn.entry.serverUrl) === url && signIn.entry.clientId) ?? {}
   if (!entry) return
-  change('credentials', (own) => {
+  await changeOwn('credentials', (own) => {
     const all = inside(own, 'mcpOAuth')
     if (Object.values(all).some((kept) => address(objectOf(kept).serverUrl) === url)) return
     const { serverName, serverUrl, clientId, clientSecret, discoveryState } = entry
@@ -75,10 +70,10 @@ function oneConnector({ mark, paths }: Context, signIns: SignIn[], name: string,
     signInAgain: (signIn.length > 0 && !signIn.some(({ mine }) => mine)) || undefined,
     theirs: mark(entry),
     ours: here === undefined ? undefined : mark(here),
-    take() {
+    async take() {
       const moved = paths.moved(entry)
-      change('connectors', (own) => put(serversIn(own), name, moved))
-      if (url) takeRegistration(url, signIns)
+      await changeOwn('connectors', (own) => put(serversIn(own), name, moved))
+      if (url) await takeRegistration(url, signIns)
       return mark(moved)
     },
   }
@@ -91,8 +86,8 @@ function findSignIns({ mark }: Context, signIns: SignIn[], connectors: Found[], 
     return {
       kind: 'sign-in', id: key, name: String(entry.serverName), description: `Made in Bridge for ${entry.serverUrl}`, needs,
       theirs: mark(entry), ours: signedIn({ key, entry: objectOf(here), mine: true }) ? mark(here) : undefined,
-      take() {
-        change('credentials', (own) => put(inside(own, 'mcpOAuth'), key, entry))
+      async take() {
+        await changeOwn('credentials', (own) => put(inside(own, 'mcpOAuth'), key, entry))
         return mark(entry)
       },
     }
@@ -114,9 +109,9 @@ function findAgreements({ mark }: Context, { settings, connectors }: ConnectorFi
     kind: 'setting', id: 'project-connectors', name: 'Agreements about connectors of projects',
     description: `What you allowed or refused in Claude Code, for ${Object.keys(folders).length} folders`,
     theirs: mark(theirs), ours: mark(here) === none ? undefined : mark(here),
-    take() {
-      if (Object.keys(objectOf(theirs.user)).length) change('settings', (own) => { Object.assign(own, theirs.user) })
-      change('connectors', (own) => {
+    async take() {
+      if (Object.keys(objectOf(theirs.user)).length) await changeOwn('settings', (own) => { Object.assign(own, theirs.user) })
+      await changeOwn('connectors', (own) => {
         const projects = inside(own, 'projects')
         for (const [folder, agreed] of Object.entries(folders)) Object.assign(inside(projects, folder), agreed)
       })

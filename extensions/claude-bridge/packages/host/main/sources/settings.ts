@@ -3,14 +3,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import { hookSupportRow, isHookEvent } from '@kamin/bridge-contracts/hook-events'
 import { bridgeHome } from '../bridge-home'
-import { readOwn, writeOwn } from '../own-files'
+import { changeOwn, readOwn } from '../own-files'
 import { field, isObject, objectOf, put, type Context, type Found, type Json } from './found'
-
-const changeSettings = (change: (settings: Json) => void): void => {
-  const settings = readOwn('settings')
-  change(settings)
-  writeOwn('settings', settings)
-}
 
 interface OneHook { event: string; matcher?: string; handler: Json }
 
@@ -25,8 +19,8 @@ function* hooksOf(hooks: unknown): Generator<OneHook> {
 }
 
 /** Without eplaced, when it is given. */
-function addHook({ event, matcher, handler }: OneHook, replaced?: Json): void {
-  changeSettings((settings) => {
+async function addHook({ event, matcher, handler }: OneHook, replaced?: Json) {
+  await changeOwn('settings', (settings) => {
     const hooks = settings.hooks ??= {}
     if (!isObject(hooks)) throw new Error('Expected a hooks object in settings.json')
     const groups = field(hooks, event) ?? []
@@ -81,9 +75,9 @@ export function findHooks({ mark, taken, paths }: Context, theirs: Json, about?:
       notes: [...notRunIn(hook.event), ...(about?.get(hook.handler)?.notes ?? [])],
       ours: own.has(id) ? id : kept && own.has(kept.ours) ? kept.ours : before?.ours,
       was: before?.id,
-      take() {
+      async take() {
         const moved = { ...hook, handler: paths.moved(hook.handler) }
-        addHook(moved, before?.hook.handler)
+        await addHook(moved, before?.hook.handler)
         return markOf(moved)
       },
     })
@@ -107,9 +101,9 @@ function findDenied({ mark }: Context, theirs: Json): Found[] {
   return [{
     kind: 'setting', id: 'permissions.deny', name: 'Denied tools and files', description: rules.join(', '), theirs: whole,
     ours: missing(own).length ? (own.length ? mark(own) : undefined) : whole,
-    take() {
+    async take() {
       // Bridge's own rules stay: dropping one would allow what it denies.
-      changeSettings((settings) => {
+      await changeOwn('settings', (settings) => {
         const have = listOf(settings)
         settings.permissions = { ...objectOf(settings.permissions), deny: [...have, ...missing(have)] }
       })
@@ -124,9 +118,9 @@ function findValue({ mark, paths }: Context, theirs: Json, id: string, name: str
   const own = readOwn('settings')[id]
   return [{
     kind: 'setting', id, name, description, notes, ...paths.ledInto(value), theirs: mark(value), ours: own === undefined ? undefined : mark(own),
-    take() {
+    async take() {
       const moved = paths.moved(value)
-      changeSettings((settings) => { settings[id] = moved })
+      await changeOwn('settings', (settings) => { settings[id] = moved })
       return mark(moved)
     },
   }]

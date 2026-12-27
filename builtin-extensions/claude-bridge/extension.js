@@ -1582,6 +1582,9 @@ function readJsonFile(file) {
     if (error.code === "ENOENT") return void 0;
     throw new UnreadableStateError(file, error);
   }
+  return parseState(file, raw);
+}
+function parseState(file, raw) {
   try {
     return JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch {
@@ -1708,15 +1711,38 @@ var init_settings_file = __esm({
       /** What the last read could not read. */
       inTheWay = false;
       told = false;
+      object(value2) {
+        if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
+          throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
+        this.inTheWay = this.told = false;
+        return value2;
+      }
+      /** Read inside the write queue so another edit cannot replace a field
+       *  between this one reading its value and committing its change. */
+      change(edit) {
+        return this.commit(async () => {
+          let data;
+          try {
+            const raw = await import_fs3.default.promises.readFile(this.file, "utf8").catch((error) => {
+              if (error.code !== "ENOENT") throw error;
+              return "{}";
+            });
+            data = this.object(parseState(this.file, raw));
+          } catch (error) {
+            if (!(error instanceof UnreadableStateError)) throw error;
+            if (!this.replaceable) throw new Error(`mend or delete ${this.file} first`);
+            this.inTheWay = true;
+            this.say(`Bridge could not read ${import_path5.default.basename(this.file)}. The next change keeps the old file beside the new one.`);
+            data = this.restore?.().value ?? {};
+          }
+          return edit(data) === false ? void 0 : data;
+        });
+      }
       /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
       read() {
         if (this.pending) return this.pending();
         try {
-          const value2 = readJsonFile(this.file);
-          if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
-            throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
-          this.inTheWay = this.told = false;
-          return value2;
+          return this.object(readJsonFile(this.file));
         } catch (error) {
           this.inTheWay = true;
           const restored = error instanceof UnreadableStateError && error.damaged ? this.restore?.() : void 0;
@@ -1753,11 +1779,14 @@ var init_settings_file = __esm({
       /** A connection becomes visible only after its exact snapshot commits. */
       commit(snapshot2, publish2, group, delayMs = 0) {
         return enqueueState(this.file, async () => {
+          const result = snapshot2();
+          const value2 = result instanceof Promise ? await result : result;
+          if (value2 === void 0) return;
           if (this.inTheWay) {
             await keepUnreadable(this.file, true);
             this.inTheWay = false;
           }
-          await replaceFile(this.file, jsonChunks(copyJson(snapshot2()), true));
+          await replaceFile(this.file, jsonChunks(copyJson(value2), true));
           publish2?.();
         }, group, delayMs);
       }
@@ -1788,6 +1817,14 @@ function readOwn(name) {
   const stored = ownFile(name).read();
   return stored === void 0 || stored === "unreadable" ? {} : stored;
 }
+async function changeOwn(name, edit) {
+  const target = ownFile(name);
+  try {
+    await target.change(edit);
+  } catch (error) {
+    throw new Error(`${import_path6.default.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error });
+  }
+}
 function writeOwn(name, value2) {
   const target = ownFile(name);
   try {
@@ -1817,9 +1854,9 @@ var init_own_files = __esm({
 });
 
 // ../packages/host/main/marketplace/known-store.ts
-function updateOwnMarketplaces(change2) {
+function updateOwnMarketplaces(change) {
   const known2 = readOwn("knownMarketplaces");
-  if (change2(known2) !== false) writeOwn("knownMarketplaces", known2);
+  if (change(known2) !== false) writeOwn("knownMarketplaces", known2);
 }
 var knownMarketplaces;
 var init_known_store = __esm({
@@ -6971,7 +7008,10 @@ var init_found = __esm({
 
 // ../packages/host/main/sources/ledger.ts
 function readLedger(source) {
-  const kept2 = objectOf(readOwn("sources")[source]);
+  return ledgerOf(readOwn("sources")[source]);
+}
+function ledgerOf(value2) {
+  const kept2 = objectOf(value2);
   return {
     taken: objectOf(kept2.taken),
     failed: objectOf(kept2.failed),
@@ -6980,19 +7020,25 @@ function readLedger(source) {
     ...kept2.fresh === true ? { fresh: true } : {}
   };
 }
-function changeLedger(source, change2) {
-  const all2 = readOwn("sources");
-  const ledger = readLedger(source);
-  change2(ledger);
-  all2[source] = { ...objectOf(all2[source]), ...ledger };
-  writeOwn("sources", all2);
+function changeLedger(source, change) {
+  return changeOwn("sources", (all2) => {
+    const ledger = ledgerOf(all2[source]);
+    change(ledger);
+    all2[source] = { ...objectOf(all2[source]), ...ledger };
+  });
 }
-function fingerprinter(keep) {
+async function fingerprinter(keep) {
   const credentials = readOwn("credentials");
   if (typeof credentials.sourcesSalt === "string") salt = credentials.sourcesSalt;
   else {
     salt ||= (0, import_node_crypto15.randomBytes)(16).toString("hex");
-    if (keep) writeOwn("credentials", { ...credentials, sourcesSalt: salt });
+    if (keep) await changeOwn("credentials", (data) => {
+      if (typeof data.sourcesSalt === "string") {
+        salt = data.sourcesSalt;
+        return false;
+      }
+      data.sourcesSalt = salt;
+    });
   }
   const key2 = salt;
   return (value2) => (0, import_node_crypto15.createHmac)("sha256", key2).update(Buffer.isBuffer(value2) ? value2 : JSON.stringify(ordered(value2)) ?? "").digest("hex").slice(0, 32);
@@ -7041,11 +7087,11 @@ function userSettingsText() {
   };
   return Object.keys(settings3).length ? JSON.stringify(settings3) : void 0;
 }
-function changeUserHooks(change2) {
+function changeUserHooks(change) {
   if (userHooks().broken) throw new Error("settings.json could not be read");
   const settings3 = readOwn("settings");
   settings3.hooks ??= {};
-  change2(settings3.hooks);
+  change(settings3.hooks);
   writeOwn("settings", settings3);
 }
 var isObject2;
@@ -22158,11 +22204,11 @@ function literalEdit(raw, start, before, after, all2) {
   const bytes = size === raw.length ? replacement : Buffer.concat([replacement, raw.subarray(index + needle.length)]);
   return { bytes, offset: index, size };
 }
-async function commitFileChange(file, handle, stat2, change2, signal) {
+async function commitFileChange(file, handle, stat2, change, signal) {
   if (!sameRevision(stat2, await import_promises23.default.stat(file))) throw changed();
   signal?.throwIfAborted();
   try {
-    await writeRange(handle, stat2.size, change2);
+    await writeRange(handle, stat2.size, change);
   } finally {
     invalidateFileCache(file);
   }
@@ -22212,15 +22258,15 @@ async function editExistingFile(file, stat2, before, after, all2, signal) {
     if (utf8 ? !(0, import_node_buffer.isUtf8)(raw) : raw.length % 2 !== 0) {
       return errorResult("Invalid " + encoding + " content. Edit would change bytes outside the selected text.");
     }
-    let change2 = utf8 ? literalEdit(raw, encoding === "utf8bom" ? 3 : 0, before, after, all2) : void 0;
-    if (!change2) {
+    let change = utf8 ? literalEdit(raw, encoding === "utf8bom" ? 3 : 0, before, after, all2) : void 0;
+    if (!change) {
       const result = editText(decodeText(raw).text, before, after, all2, utf8 ? "utf8" : "utf16le", MAX_READ_BYTES - raw.length);
       if ("error" in result) return errorResult(result.error);
       const bytes = encodeText(result.text, encoding);
       if (bytes.length > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
-      change2 = { bytes, offset: 0, size: bytes.length };
+      change = { bytes, offset: 0, size: bytes.length };
     }
-    await commitFileChange(file, handle, stat2, change2, signal);
+    await commitFileChange(file, handle, stat2, change, signal);
     return textResult("The file " + file + " has been updated successfully.");
   } finally {
     await handle.close();
@@ -49932,16 +49978,16 @@ async function manageBridgeExtension(input, context3) {
   const engine = context3.tabId ? engineOf(context3.tabId) : void 0;
   try {
     if (does === "install") {
-      const change3 = await install2(input, context3.cwd, approve);
-      return textResult(answer(does, change3.item?.id ?? "it", change3, engine));
+      const change2 = await install2(input, context3.cwd, approve);
+      return textResult(answer(does, change2.item?.id ?? "it", change2, engine));
     }
     const id = given2(input.id);
     if (!id) return errorResult(`${does} needs the id that list gives.`);
     const item2 = (await extensions.list(context3.cwd ? { cwd: context3.cwd } : {})).items.find((one) => one.id === id);
     if (!item2) return errorResult(`There is no extension ${id}. BridgeExtensions list gives the ids.`);
     if (does !== "update" && does !== "remove" && item2.enabled === (does === "enable")) return textResult(`${id} is ${item2.enabled ? "on" : "off"} already. Nothing was changed.`);
-    const change2 = does === "update" ? await operations.update(id, void 0, approve) : await operations[does](id, approve);
-    return textResult(answer(does, id, change2, engine));
+    const change = does === "update" ? await operations.update(id, void 0, approve) : await operations[does](id, approve);
+    return textResult(answer(does, id, change, engine));
   } catch (error) {
     const reason2 = error instanceof Error ? error.message : String(error);
     if (error instanceof NotApproved) return errorResult(`Nothing was changed. ${reason2}. Do not try it another way unless the user asks for it.`);
@@ -64107,8 +64153,8 @@ function onPluginState(listener) {
     listeners.delete(listener);
   };
 }
-function pluginStateChanged(change2) {
-  for (const listener of listeners) listener(change2);
+function pluginStateChanged(change) {
+  for (const listener of listeners) listener(change);
 }
 
 // ../packages/host/main/sync/hook-approvals.ts
@@ -67278,11 +67324,6 @@ var AGREED = ["enabledMcpjsonServers", "disabledMcpjsonServers", "enableAllProje
 var AGREED_EVERYWHERE = AGREED.slice(0, 3);
 var said = (value2) => Array.isArray(value2) ? value2.length > 0 : value2 === true;
 var pick = (from, names2) => Object.fromEntries(names2.filter((name) => said(field(from, name))).map((name) => [name, field(from, name)]));
-var change = (file, apply2) => {
-  const value2 = readOwn(file);
-  apply2(value2);
-  writeOwn(file, value2);
-};
 var inside2 = (parent, name) => {
   const present3 = field(parent, name);
   if (isObject(present3)) return present3;
@@ -67295,10 +67336,10 @@ var address = (url) => typeof url === "string" ? resolveEnvVars(url).replace(/\/
 var bridgeKey = (entry) => `${entry.serverName}|${(0, import_node_crypto20.createHash)("sha256").update(String(entry.serverUrl)).digest("hex").slice(0, 16)}`;
 var signInsOf = (credentials) => Object.entries(objectOf(credentials.mcpOAuth)).flatMap(([key2, entry]) => isObject(entry) && entry.serverUrl ? [{ key: key2, entry, mine: key2 === bridgeKey(entry) }] : []);
 var signedIn = ({ entry }) => typeof entry.accessToken === "string" && entry.accessToken !== "";
-function takeRegistration(url, signIns) {
+async function takeRegistration(url, signIns) {
   const { entry } = signIns.find((signIn) => address(signIn.entry.serverUrl) === url && signIn.entry.clientId) ?? {};
   if (!entry) return;
-  change("credentials", (own) => {
+  await changeOwn("credentials", (own) => {
     const all2 = inside2(own, "mcpOAuth");
     if (Object.values(all2).some((kept2) => address(objectOf(kept2).serverUrl) === url)) return;
     const { serverName, serverUrl, clientId, clientSecret, discoveryState } = entry;
@@ -67321,10 +67362,10 @@ function oneConnector({ mark, paths: paths2 }, signIns, name, entry, folder) {
     signInAgain: signIn.length > 0 && !signIn.some(({ mine }) => mine) || void 0,
     theirs: mark(entry),
     ours: here2 === void 0 ? void 0 : mark(here2),
-    take() {
+    async take() {
       const moved2 = paths2.moved(entry);
-      change("connectors", (own) => put(serversIn(own), name, moved2));
-      if (url) takeRegistration(url, signIns);
+      await changeOwn("connectors", (own) => put(serversIn(own), name, moved2));
+      if (url) await takeRegistration(url, signIns);
       return mark(moved2);
     }
   };
@@ -67341,8 +67382,8 @@ function findSignIns({ mark }, signIns, connectors, addressOf) {
       needs,
       theirs: mark(entry),
       ours: signedIn({ key: key2, entry: objectOf(here2), mine: true }) ? mark(here2) : void 0,
-      take() {
-        change("credentials", (own) => put(inside2(own, "mcpOAuth"), key2, entry));
+      async take() {
+        await changeOwn("credentials", (own) => put(inside2(own, "mcpOAuth"), key2, entry));
         return mark(entry);
       }
     };
@@ -67365,11 +67406,11 @@ function findAgreements({ mark }, { settings: settings3, connectors }) {
     description: `What you allowed or refused in Claude Code, for ${Object.keys(folders).length} folders`,
     theirs: mark(theirs),
     ours: mark(here2) === none ? void 0 : mark(here2),
-    take() {
-      if (Object.keys(objectOf(theirs.user)).length) change("settings", (own) => {
+    async take() {
+      if (Object.keys(objectOf(theirs.user)).length) await changeOwn("settings", (own) => {
         Object.assign(own, theirs.user);
       });
-      change("connectors", (own) => {
+      await changeOwn("connectors", (own) => {
         const projects = inside2(own, "projects");
         for (const [folder, agreed] of Object.entries(folders)) Object.assign(inside2(projects, folder), agreed);
       });
@@ -67473,7 +67514,7 @@ async function clearIncoming() {
   }
   await import_node_fs32.default.promises.rm(folder, { recursive: true, force: true });
 }
-async function copyTree2(from, to, change2) {
+async function copyTree2(from, to, change) {
   const files3 = await filesOf2(from, () => true);
   const part = import_node_path40.default.join(incoming(), (0, import_node_crypto21.randomUUID)());
   await import_node_fs32.default.promises.mkdir(incoming(), { recursive: true });
@@ -67487,7 +67528,7 @@ async function copyTree2(from, to, change2) {
       else if (link && !windows2) await import_node_fs32.default.promises.symlink(import_node_path40.default.relative(import_node_path40.default.dirname(import_node_path40.default.join(to, relative)), import_node_path40.default.join(to, link.to)), target);
       else await import_node_fs32.default.promises.copyFile(full, target);
     }
-    await change2?.(part);
+    await change?.(part);
     await import_node_fs32.default.promises.mkdir(import_node_path40.default.dirname(to), { recursive: true });
     const replaced = part + REPLACED;
     const had = import_node_fs32.default.existsSync(to);
@@ -67615,7 +67656,7 @@ function findMarketplaces({ mark }, { root, marketplaces: theirs }) {
         const copied = isInside2(root, from);
         const to = import_node_path42.default.join(bridgeHome().marketplaces, name);
         if (copied) await copyTree2(from, to);
-        updateOwnMarketplaces((known2) => put(known2, name, { ...entry, installLocation: copied ? to : from }));
+        await changeOwn("knownMarketplaces", (known2) => put(known2, name, { ...entry, installLocation: copied ? to : from }));
         return mark(entry.source);
       }
     }];
@@ -67636,25 +67677,25 @@ async function copyFiles(id, from, { root, form }) {
   await copyTree2(from, to, form && ((copy) => form.change(copy, from)));
   return to;
 }
-function bringValues(id, { settings: settings3, credentials }) {
+async function bringValues(id, { settings: settings3, credentials }) {
   const secrets = field(objectOf(credentials.pluginSecrets), id);
   const saved = field(objectOf(settings3.pluginConfigs), id);
   const on = field(objectOf(settings3.enabledPlugins), id);
-  const mine = readOwn("credentials");
-  const own = readOwn("settings");
-  const hasValues = field(objectOf(own.pluginConfigs), id) !== void 0 || field(objectOf(mine.pluginSecrets), id) !== void 0;
   const add = (target, group, value2) => {
     const all2 = { ...objectOf(target[group]) };
     put(all2, id, value2);
     target[group] = all2;
   };
-  if (secrets !== void 0 && !hasValues) {
+  let hasValues = field(objectOf(readOwn("settings").pluginConfigs), id) !== void 0;
+  if (!hasValues) await changeOwn("credentials", (mine) => {
+    hasValues = field(objectOf(mine.pluginSecrets), id) !== void 0;
+    if (secrets === void 0 || hasValues) return false;
     add(mine, "pluginSecrets", secrets);
-    writeOwn("credentials", mine);
-  }
-  if (saved !== void 0 && !hasValues) add(own, "pluginConfigs", saved);
-  if (typeof on === "boolean" && field(objectOf(own.enabledPlugins), id) === void 0) add(own, "enabledPlugins", on);
-  writeOwn("settings", own);
+  });
+  await changeOwn("settings", (own) => {
+    if (saved !== void 0 && !hasValues && field(objectOf(own.pluginConfigs), id) === void 0) add(own, "pluginConfigs", saved);
+    if (typeof on === "boolean" && field(objectOf(own.enabledPlugins), id) === void 0) add(own, "enabledPlugins", on);
+  });
 }
 async function onePlugin({ mark }, files3, id, rows2, own) {
   const { name, marketplace } = splitPluginId(id);
@@ -67685,11 +67726,12 @@ async function onePlugin({ mark }, files3, id, rows2, own) {
       const data = pluginDataDir(id);
       const theirData = files3.data && import_node_path42.default.join(files3.data, import_node_path42.default.basename(data));
       if (theirData && import_node_fs34.default.existsSync(theirData) && !import_node_fs34.default.existsSync(data)) await copyTree2(theirData, data);
-      bringValues(id, files3);
-      const installed3 = readOwn("installedPlugins");
-      const plugins = { ...objectOf(installed3.plugins) };
-      put(plugins, id, rows2.map((row) => ({ ...row, installPath: moved2.get(row.installPath) })));
-      writeOwn("installedPlugins", { ...installed3, version: 2, plugins });
+      await bringValues(id, files3);
+      await changeOwn("installedPlugins", (installed3) => {
+        const plugins = { ...objectOf(installed3.plugins) };
+        put(plugins, id, rows2.map((row) => ({ ...row, installPath: moved2.get(row.installPath) })));
+        Object.assign(installed3, { version: 2, plugins });
+      });
       return mark(versions(rows2));
     }
   };
@@ -67849,11 +67891,6 @@ init_hook_events();
 init_bridge_home();
 init_own_files();
 init_found();
-var changeSettings = (change2) => {
-  const settings3 = readOwn("settings");
-  change2(settings3);
-  writeOwn("settings", settings3);
-};
 function* hooksOf2(hooks) {
   for (const [event, groups] of Object.entries(objectOf(hooks))) {
     if (!Array.isArray(groups)) continue;
@@ -67863,8 +67900,8 @@ function* hooksOf2(hooks) {
     }
   }
 }
-function addHook({ event, matcher, handler: handler2 }, replaced) {
-  changeSettings((settings3) => {
+async function addHook({ event, matcher, handler: handler2 }, replaced) {
+  await changeOwn("settings", (settings3) => {
     const hooks = settings3.hooks ??= {};
     if (!isObject(hooks)) throw new Error("Expected a hooks object in settings.json");
     const groups = field(hooks, event) ?? [];
@@ -67910,9 +67947,9 @@ function findHooks({ mark, taken: taken2, paths: paths2 }, theirs, about) {
       notes: [...notRunIn(hook.event), ...about?.get(hook.handler)?.notes ?? []],
       ours: own.has(id) ? id : kept2 && own.has(kept2.ours) ? kept2.ours : before?.ours,
       was: before?.id,
-      take() {
+      async take() {
         const moved2 = { ...hook, handler: paths2.moved(hook.handler) };
-        addHook(moved2, before?.hook.handler);
+        await addHook(moved2, before?.hook.handler);
         return markOf(moved2);
       }
     });
@@ -67937,8 +67974,8 @@ function findDenied({ mark }, theirs) {
     description: rules.join(", "),
     theirs: whole,
     ours: missing3(own).length ? own.length ? mark(own) : void 0 : whole,
-    take() {
-      changeSettings((settings3) => {
+    async take() {
+      await changeOwn("settings", (settings3) => {
         const have = listOf3(settings3);
         settings3.permissions = { ...objectOf(settings3.permissions), deny: [...have, ...missing3(have)] };
       });
@@ -67959,9 +67996,9 @@ function findValue({ mark, paths: paths2 }, theirs, id, name, description, notes
     ...paths2.ledInto(value2),
     theirs: mark(value2),
     ours: own === void 0 ? void 0 : mark(own),
-    take() {
+    async take() {
       const moved2 = paths2.moved(value2);
-      changeSettings((settings3) => {
+      await changeOwn("settings", (settings3) => {
         settings3[id] = moved2;
       });
       return mark(moved2);
@@ -68338,7 +68375,7 @@ function stateOf({ theirs, ours }, taken2) {
 var keyOf3 = (kind, id) => `${kind}/${id}`;
 async function look(source, ledger, keep) {
   const { find, folders } = SOURCES[source];
-  const context3 = { mark: fingerprinter(keep), taken: ledger.taken, paths: sourcePaths(folders()) };
+  const context3 = { mark: await fingerprinter(keep), taken: ledger.taken, paths: sourcePaths(folders()) };
   const { found, ...rest } = await find(context3);
   return { found: found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), ...rest };
 }
@@ -68381,7 +68418,7 @@ function takeFromSource(source, keys, progress = () => {
       progress({ source, done, total: items2.length, name: item2.name });
       try {
         const ours = stateOf(item2, takenOf(item2, ledger)) === "same" ? item2.ours : await item2.take();
-        changeLedger(source, ({ taken: taken2, failed: failed2 }) => {
+        await changeLedger(source, ({ taken: taken2, failed: failed2 }) => {
           if (item2.was) delete taken2[keyOf3(item2.kind, item2.was)];
           taken2[key2] = { theirs: item2.theirs, ours };
           delete failed2[key2];
@@ -68390,18 +68427,18 @@ function takeFromSource(source, keys, progress = () => {
       } catch (error) {
         const failure3 = { name: item2.name, ...explain(error) };
         result.failed.push({ key: key2, ...failure3 });
-        changeLedger(source, ({ failed: failed2 }) => {
+        await changeLedger(source, ({ failed: failed2 }) => {
           failed2[key2] = failure3;
         });
       }
     }
     for (const key2 of chosen) {
       result.failed.push({ key: key2, name: key2.slice(key2.indexOf("/") + 1), error: "It is no longer there." });
-      changeLedger(source, ({ failed: failed2 }) => {
+      await changeLedger(source, ({ failed: failed2 }) => {
         delete failed2[key2];
       });
     }
-    changeLedger(source, (kept2) => {
+    await changeLedger(source, (kept2) => {
       Object.assign(kept2, { offered: true, left: 0 });
     });
     progress({ source, done: items2.length, total: items2.length, name: "" });
@@ -68420,24 +68457,24 @@ async function offerFrom(source, firstUse = false) {
   if (offered) return { left, ...first };
   const offer = await toChoose(source);
   if (offer.left) {
-    if (firstUse && !fresh) changeLedger(source, (ledger) => {
+    if (firstUse && !fresh) await changeLedger(source, (ledger) => {
       ledger.fresh = true;
     });
     return { ...offer, ...first };
   }
-  if (!offer.list?.unreadable.length) changeLedger(source, (ledger) => {
+  if (!offer.list?.unreadable.length) await changeLedger(source, (ledger) => {
     ledger.offered = true;
   });
   return { left: 0 };
 }
 async function putOff(source) {
   const { left } = await toChoose(source);
-  changeLedger(source, (ledger) => {
+  await changeLedger(source, (ledger) => {
     Object.assign(ledger, { offered: true, left });
   });
 }
-function giveUp(source, keys) {
-  changeLedger(source, ({ failed: failed2 }) => {
+async function giveUp(source, keys) {
+  await changeLedger(source, ({ failed: failed2 }) => {
     for (const key2 of keys) delete failed2[key2];
   });
 }
@@ -68448,9 +68485,9 @@ function registerSourcesIPC(reload, firstUse = false) {
   ipcMain.handle("sources:list", (_event, source) => listSource(source));
   ipcMain.handle("sources:offer", (_event, source) => offerFrom(source, firstUse));
   ipcMain.handle("sources:put-off", (_event, source) => putOff(source));
-  ipcMain.handle("sources:leave", (_event, source, keys) => {
+  ipcMain.handle("sources:leave", async (_event, source, keys) => {
     try {
-      giveUp(source, keys);
+      await giveUp(source, keys);
     } catch (error) {
       throw inWords(error);
     }
@@ -69117,8 +69154,8 @@ async function pluginRuns(root, name, manifest) {
   for (const monitor of await monitorDeclarations(root, manifest)) runs.push({ kind: "monitor", name: monitor.name, command: shownCommand(monitor.command) });
   return runs;
 }
-async function reviewPlugin(action, change2, source) {
-  const { data, key: key2 } = change2;
+async function reviewPlugin(action, change, source) {
+  const { data, key: key2 } = change;
   const one = async (id) => {
     const { name, marketplace } = splitPluginId(id);
     const row = data.plugins[id][0];
@@ -69135,7 +69172,7 @@ async function reviewPlugin(action, change2, source) {
     };
   };
   const own = await one(key2);
-  const needed = change2.dependencies.filter((id) => data.isStaged(id) || data.enabled[id] !== true);
+  const needed = change.dependencies.filter((id) => data.isStaged(id) || data.enabled[id] !== true);
   const others = await Promise.all(needed.map(async (id) => ({ id, ...await one(id) })));
   const declared4 = await data.catalog.entry(own.name, splitPluginId(key2).marketplace);
   const before = data.before(key2);
@@ -69162,8 +69199,8 @@ var STOP = new Error("Only looked at");
 async function look2(action, source, run2) {
   let seen;
   try {
-    await run2(async (change2) => {
-      seen = await reviewPlugin(action, change2, source);
+    await run2(async (change) => {
+      seen = await reviewPlugin(action, change, source);
       throw STOP;
     });
   } catch (error) {
@@ -69171,9 +69208,9 @@ async function look2(action, source, run2) {
   }
   return seen;
 }
-var asShown = (shown2) => async (change2) => {
+var asShown = (shown2) => async (change) => {
   if (!shown2) throw changedMeanwhile();
-  const now = await reviewPlugin(shown2.review.action, change2, shown2.review.source);
+  const now = await reviewPlugin(shown2.review.action, change, shown2.review.source);
   if (now.print !== shown2.print || JSON.stringify(now.review) !== JSON.stringify(shown2.review)) throw changedMeanwhile();
 };
 async function askAbout(see, approve) {
@@ -69333,12 +69370,12 @@ function mergeEntry(written2, config) {
   }
   return merged;
 }
-function changeConnectors(change2) {
+function changeConnectors(change) {
   const own = readOwn("connectors");
   const servers = own.mcpServers ?? {};
   if (!isEntry(servers)) throw new Error("Expected an object for mcpServers in mcp.json");
   const before = JSON.stringify(servers);
-  change2(servers);
+  change(servers);
   if (JSON.stringify(servers) !== before) writeOwn("connectors", { ...own, mcpServers: servers });
 }
 var put2 = (servers, name, value2) => {
@@ -69519,9 +69556,9 @@ var ExtensionOperations = class {
     if ("marketplace" in source) {
       return this.plugin("install", `the marketplace ${source.marketplace}`, async (check2) => {
         const installed3 = await installListed(source.name, source.marketplace, void 0, true, { check: check2 });
-        const change2 = await this.pluginChanged(installed3.key);
+        const change = await this.pluginChanged(installed3.key);
         await toldInstalled(installed3);
-        return change2;
+        return change;
       }, approve);
     }
     return this.next(async () => {
@@ -69543,8 +69580,8 @@ var ExtensionOperations = class {
     if (approve) return this.updateListed(plugin, approve);
     return this.next(async () => {
       const newer = await updatePlugin(plugin);
-      const change2 = await this.pluginChanged(plugin);
-      return newer ? change2 : { ...change2, unchanged: true };
+      const change = await this.pluginChanged(plugin);
+      return newer ? change : { ...change, unchanged: true };
     });
   }
   enable(id, approve) {
@@ -69558,9 +69595,9 @@ var ExtensionOperations = class {
     if (plugin) {
       return this.plugin("remove", void 0, async (check2) => {
         await uninstallPlugin(plugin, check2);
-        const change2 = await this.pluginChanged(plugin);
+        const change = await this.pluginChanged(plugin);
         await toldUninstalled(plugin);
-        return change2;
+        return change;
       }, approve);
     }
     const [kind, place] = ownPlace(id);
@@ -69664,9 +69701,9 @@ var ExtensionOperations = class {
     const refuse = replace ? void 0 : (id) => refuseTaken(`plugin/${id}`);
     return this.plugin("install", source, async (check2) => {
       const installed3 = await installFolder({ source: found.root, refuse, check: check2, ...from });
-      const change2 = await this.pluginChanged(installed3.key);
+      const change = await this.pluginChanged(installed3.key);
       await toldInstalled(installed3);
-      return change2;
+      return change;
     }, approve);
   }
   async pluginChanged(plugin) {
@@ -70244,7 +70281,7 @@ var failed = (error) => ({ report: null, waiting: [], error });
 var CompatibilityReports = class {
   constructor(sources) {
     this.sources = sources;
-    this.dispose = onPluginState((change2) => this.changed(change2 === "changed"));
+    this.dispose = onPluginState((change) => this.changed(change === "changed"));
   }
   sources;
   kept = /* @__PURE__ */ new Map();
