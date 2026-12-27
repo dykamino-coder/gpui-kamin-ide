@@ -32,6 +32,8 @@ import { InputBar } from './InputBar'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
+import { activeWidgets, showQuestion } from '../../signals/widgets'
+import { DEFAULT_WORKSPACE_PERMISSION } from '@kamin/bridge-contracts/permission-policy'
 import { tabActivity } from '../../signals/ui'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -69,6 +71,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(() => render(null, root))
+  activeWidgets.value = []
   root.remove()
   vi.unstubAllGlobals()
 })
@@ -84,6 +87,35 @@ it.each(['claude', 'codex', 'antigravity'] as const)('%s: Shift+Tab enters Plan 
   expect(event.defaultPrevented).toBe(true)
   expect(field().value).toBe('pending draft')
   expect(f.sent).not.toHaveBeenCalled()
+
+  const press = () => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
+  await act(() => {
+    tabs.value = [{ ...tabs.peek()[0]!, workspacePermission: 'readOnly', permissionSelection: {
+      origin: 'manual', workspace: 'readOnly', engine: 'readOnly', beforePlan: { workspace: 'acceptEdits', engine: 'acceptEdits' },
+    } }]
+  })
+  await act(() => { press() })
+  expect(f.mode).toHaveBeenNthCalledWith(2, id, 'acceptEdits', 's')
+  await act(() => {
+    tabs.value = [{ id, sessionId: 's', status: 'connected', engine, workspacePermission: 'readOnly' } as TabInfo]
+  })
+  await act(() => { press() })
+  expect(f.mode).toHaveBeenNthCalledWith(3, id, DEFAULT_WORKSPACE_PERMISSION, 's')
+})
+
+it.each(['claude', 'codex', 'antigravity'] as const)('%s: Shift+Tab leaves a busy turn and a waiting plan alone', async engine => {
+  const id = activeTabId.peek()!
+  tabs.value = [{ id, sessionId: 's', engine, status: 'connected', workspacePermission: 'readOnly' } as TabInfo]
+  tabActivity.value = new Map([[id, { rawTitle: 'Thinking', isWorking: true }]])
+  await act(() => render(<InputBar />, root))
+  const press = () => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }))
+  await act(() => { press() })
+  expect(f.mode).not.toHaveBeenCalled()
+  await act(() => { tabActivity.value = new Map() })
+  showQuestion(id, 'elicitation', 'p', { tabId: id, request: { requestId: 'p', toolName: 'ExitPlanMode', message: 'Plan' } })
+  await act(() => { press() })
+  expect(f.mode).not.toHaveBeenCalled()
+  expect(activeWidgets.peek()).toMatchObject([{ requestId: 'p', resolved: false }])
 })
 
 describe('InputBar busy placeholder and empty Enter parity', () => {
