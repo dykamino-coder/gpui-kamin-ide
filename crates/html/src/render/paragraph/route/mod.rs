@@ -41,7 +41,7 @@ pub(crate) type LineAtoms = Vec<(
 pub(crate) struct NativeRequest<'a> {
     pub style: &'a BoxStyle,
     pub built: &'a Cell<bool>,
-    pub first_line: Option<std::rc::Rc<Cell<usize>>>,
+    pub first_line: Option<crate::text::paragraph::FirstLineBreak>,
 }
 
 impl NativeRequest<'_> {

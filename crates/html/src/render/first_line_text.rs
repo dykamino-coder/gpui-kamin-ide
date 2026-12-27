@@ -10,9 +10,6 @@ pub(super) fn finish(pieces: &mut [Piece]) {
 }
 
 pub(super) fn text_offset(pieces: &[Piece], mut cut: usize) -> usize {
-    if cut == usize::MAX {
-        return cut;
-    }
     let mut styled = 0;
     for piece in pieces {
         if cut == 0 {
@@ -21,6 +18,11 @@ pub(super) fn text_offset(pieces: &[Piece], mut cut: usize) -> usize {
         let len = match piece {
             Piece::Text { text, style } => {
                 if !style.reset_context.inline_control {
+                    // Even an adapter without a measured soft wrap has the
+                    // mandatory break emitted by the paragraph collector.
+                    if let Some(end) = text.find('\n') {
+                        return styled + end.min(cut);
+                    }
                     styled += text.len().min(cut);
                 }
                 text.len()
@@ -52,4 +54,20 @@ fn atom_slots_do_not_consume_styled_text_bytes() {
         assert_eq!(text_offset(&pieces, cut), at);
     }
     assert_eq!(text_offset(&pieces, end + " 語".len()), "é  語".len());
+}
+
+#[test]
+fn first_line_fallback_stops_before_a_forced_break() {
+    use gpui::IntoElement;
+    let text = |value: &str| Piece::Text {
+        text: value.into(),
+        style: Default::default(),
+    };
+    let pieces = [
+        text("A"),
+        text("\n"),
+        text("B"),
+        Piece::Atom(gpui::Empty.into_any_element()),
+    ];
+    assert_eq!(text_offset(&pieces, usize::MAX), 1);
 }

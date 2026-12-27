@@ -1,13 +1,8 @@
-//! Сборка дерева: установка собственных слоёв `::first-line` и `::first-letter`
-//! блочного контейнера в его слитый стиль. CSS 2 §5.12.1–5.12.2 действуют и на
-//! inline-block, и на ячейки таблицы, поэтому особые пути отрисовки засевают
-//! содержимое теми же слоями, что и обычный блочный путь. Слой `::first-line`
-//! наследует вычисленные значения блока (CSS Pseudo 4 §2.1.3); у `::first-letter`
-//! разрешается только процентный кегль, em остаётся для `inline::max_font_size`.
+//! Install pseudo layers for block containers, inline blocks and cells.
+//! Letter percentages need the text parent after first-line inheritance.
 
 use crate::dom::Element;
-use crate::style::computed::{BoxStyle, Computed};
-use crate::style::values::value::Len;
+use crate::style::computed::BoxStyle;
 use crate::values::ValueCx;
 
 /// CSS 2 sections 5.12.1-5.12.2 apply to block containers, including
@@ -43,15 +38,5 @@ pub(crate) fn install_first_letter(element: &Element, merged: &mut BoxStyle) {
     merged.reset_text_box.first_letter = element
         .first_letter
         .as_ref()
-        .map(|l| resolve_first_letter_font_size(l.cascaded(), merged.inh.font.font_size));
-}
-
-fn resolve_first_letter_font_size(layer: &Computed, base: Option<Len>) -> Box<Computed> {
-    let mut layer = layer.clone();
-    if let (Some(Len::Px(base)), Some(Len::Pct(factor))) = (base, layer.inh.font.font_size) {
-        layer.inh.font.font_size = Some(Len::Px(base * factor));
-    }
-    // Leave em values for inline::max_font_size, which resolves them
-    // against the paragraph's parent rather than scaling them twice.
-    Box::new(layer)
+        .map(|l| Box::new(l.cascaded().clone()));
 }

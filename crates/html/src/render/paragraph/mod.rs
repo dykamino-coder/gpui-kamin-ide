@@ -46,7 +46,7 @@ fn paragraph_routed(
                 let request = NativeRequest {
                     style: &block,
                     built: &built,
-                    first_line: report,
+                    first_line: Some(report),
                 };
                 let para =
                     paragraph_pieces_routed(&nodes, &block, &opts, at, &first, Some(&request));

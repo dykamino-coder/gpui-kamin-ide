@@ -200,9 +200,11 @@ fn first_line_input(runs: &[Piece]) -> String {
             }
             assert_eq!(
                 crate::render::first_line_text::text_offset(runs, raw),
-                text.len()
+                text.find('\n').unwrap_or(text.len())
             );
         }
     }
     text
 }
+
+mod boundaries;

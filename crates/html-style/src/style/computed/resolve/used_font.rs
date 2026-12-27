@@ -141,7 +141,10 @@ impl Computed {
 
     /// Псевдоэлемент заменяет размер вместе с его независимой подгонкой.
     pub fn overlay_font_size(&mut self, pseudo: &Computed) {
-        self.inh.font.font_size = pseudo.inh.font.font_size.or(self.inh.font.font_size);
+        self.inh.font.font_size = match (self.inh.font.font_size, pseudo.inh.font.font_size) {
+            (Some(Len::Px(parent)), Some(Len::Pct(scale))) => Some(Len::Px(parent * scale)),
+            (parent, size) => size.or(parent),
+        };
         self.inh.font.font_size_adjust = pseudo
             .inh
             .font

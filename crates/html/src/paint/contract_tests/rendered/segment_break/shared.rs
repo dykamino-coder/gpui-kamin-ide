@@ -153,3 +153,35 @@ fn nested_initial() {
         }
     }
 }
+
+#[test]
+fn smaller_suffix_cannot_undo_first_wrap() {
+    let rule = "div::first-line{font-size:20px;color:red}";
+    let mut split = false;
+    for w in (15..63).step_by(4) {
+        let block = format!("width:{w}px;line-height:20px");
+        let expected = scene(&format!("{block};font-size:20px"), "", "A B")[0]
+            .0
+            .size
+            .height;
+        split |= expected == px(40.);
+        assert_eq!(scene(&block, rule, "A B")[0].0.size.height, expected, "{w}");
+    }
+    assert!(split);
+}
+
+#[test]
+fn relative_initial_uses_first_line_parent() {
+    let render = |size: &str| {
+        scene(
+            "line-height:20px",
+            &format!(
+                "div::first-line{{font-size:20px}}div::first-letter{{font-size:{size};background:red}}"
+            ),
+            "AB",
+        )
+    };
+    let expected = render("20px");
+    assert!(expected.len() > 1);
+    assert_eq!(render("100%"), expected);
+}

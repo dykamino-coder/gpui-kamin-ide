@@ -53,6 +53,19 @@ impl Paragraph {
             .as_ref()
             .map_or(true, |state| state.after_hard_break);
         let mut first_part = part.start == 0;
+        // Reverting the suffix to its ordinary font must never pull a word
+        // back onto the first line (CSS Pseudo 4, first-line styling).
+        if first_part
+            && let Some((line, resume)) = self.pinned_first()
+            && resume <= part.end
+            && self.text.is_char_boundary(resume)
+            && self.text.is_char_boundary(line.range.end)
+        {
+            head_of_part = self.text[..line.range.end].ends_with('\n');
+            first_part = !head_of_part;
+            start = resume;
+            out.push(line);
+        }
         let mut last_fit: Option<usize> = None;
         let opportunities = self.part_opportunities(&part);
         let mut i = 0usize;

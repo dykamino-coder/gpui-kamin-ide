@@ -2,8 +2,27 @@
 //! §first-line-styling): свой шрифт, кегль и высота строки с метриками,
 //! замеряемыми при раскладке; остальные строки берут струт абзаца.
 
-use super::Paragraph;
+use super::{Line, Paragraph};
 use gpui::{Font, Pixels, Window};
+use std::{cell::RefCell, rc::Rc};
+
+/// A soft wrap can discard spaces, so the visible end alone cannot locate
+/// the start of the next line. Keep the actual measured line and its resume.
+#[derive(Clone, Debug, Default)]
+pub struct FirstLineBreak {
+    measured: Rc<RefCell<Option<(Line, usize)>>>,
+    frozen: bool,
+}
+
+impl FirstLineBreak {
+    pub(crate) fn freeze(&mut self) -> usize {
+        self.frozen = true;
+        self.measured
+            .borrow()
+            .as_ref()
+            .map_or(usize::MAX, |(line, _)| line.range.end)
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct Strut {
@@ -11,7 +30,7 @@ pub(super) struct Strut {
     size: Pixels,
     height: f32,
     metrics: (f32, f32),
-    boundary: Option<std::rc::Rc<std::cell::Cell<usize>>>,
+    boundary: Option<FirstLineBreak>,
 }
 
 impl Paragraph {
@@ -26,24 +45,29 @@ impl Paragraph {
         self
     }
 
-    pub fn report_first_line(
-        mut self,
-        boundary: Option<std::rc::Rc<std::cell::Cell<usize>>>,
-    ) -> Self {
+    pub fn report_first_line(mut self, boundary: Option<FirstLineBreak>) -> Self {
         if let Some(strut) = &mut self.first_strut {
             strut.boundary = boundary;
         }
         self
     }
 
-    pub(super) fn publish_first_line(&self, end: usize) {
-        if let Some(boundary) = self.first_strut.as_ref().and_then(|s| s.boundary.as_ref()) {
-            boundary.set(if end < self.text.len() {
-                end
-            } else {
-                usize::MAX
-            });
+    fn boundary(&self) -> Option<&FirstLineBreak> {
+        self.first_strut.as_ref()?.boundary.as_ref()
+    }
+
+    pub(super) fn publish_first_line(&self, lines: &[Line]) {
+        if let Some(report) = self.boundary().filter(|b| !b.frozen) {
+            *report.measured.borrow_mut() = lines
+                .first()
+                .zip(lines.get(1))
+                .map(|(line, next)| (line.clone(), next.range.start));
         }
+    }
+
+    pub(super) fn pinned_first(&self) -> Option<(Line, usize)> {
+        let report = self.boundary().filter(|b| b.frozen)?;
+        report.measured.borrow().clone()
     }
 
     pub(super) fn measure_first_strut(&mut self, window: &mut Window) {
@@ -70,4 +94,34 @@ impl Paragraph {
         }
         (f32::from(self.line_height), self.strut_box)
     }
+}
+
+#[test]
+fn first_wrap_keeps_its_visible_end_and_skipped_space() {
+    use super::{Align, Wrap};
+    use gpui::{font, px};
+    let mut boundary = FirstLineBreak::default();
+    let paragraph = Paragraph::new(
+        "A B".into(),
+        vec![],
+        px(10.),
+        px(20.),
+        Align::Left,
+        Wrap::default(),
+    )
+    .first_line_box(font("monospace"), px(20.), 20.)
+    .report_first_line(Some(boundary.clone()));
+    assert_eq!(paragraph.lay(None, &[]).len(), 1);
+    paragraph.publish_first_line(&[Line::test(0..1, px(20.)), Line::test(2..3, px(20.))]);
+    assert_eq!(boundary.freeze(), 1);
+    let final_pass = paragraph.report_first_line(Some(boundary));
+    let lines = final_pass.lay(None, &[]);
+    assert_eq!(
+        lines
+            .iter()
+            .map(|line| line.range.clone())
+            .collect::<Vec<_>>(),
+        [0..1, 2..3]
+    );
+    assert_eq!(lines[0].width, px(20.));
 }

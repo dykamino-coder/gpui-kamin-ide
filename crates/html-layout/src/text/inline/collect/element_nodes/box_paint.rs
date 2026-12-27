@@ -6,7 +6,6 @@
 
 use crate::defaults::MEDIUM_FONT_SIZE_PX;
 use crate::dom::Element;
-use crate::style::cascade::materialize::box_style;
 use crate::style::computed::BoxStyle;
 use crate::style::values::value::{Color, Len, px_lossy_zero};
 use crate::text::inline::*;
@@ -32,19 +31,8 @@ pub(super) fn element_style(
     inherited: &BoxStyle,
     vcx: ValueCx<'_>,
 ) -> (BoxStyle, bool) {
-    let mut merged = box_style(inherited, &e.style, vcx);
+    let mut merged = super::special_nodes::inline_style(e, inherited, vcx);
     merged.self_node = e.node_id;
-    // CSS Pseudo 4 first-line inheritance follows the nested inline cascade.
-    if let Some(line) = inherited
-        .first_line_variant
-        .as_deref()
-        .or(inherited.reset_text_box.first_line.as_deref())
-    {
-        let parent = BoxStyle::from(line.clone());
-        let variant =
-            crate::style::cascade::inherit::inherit_unpainted(&parent, e.style.cascaded(), vcx);
-        merged.first_line_variant = Some(variant.style_rc().clone());
-    }
     let viewport = vcx.viewport;
     merged.resolve_decor_inset_viewport(viewport, vcx);
     // Относительный сдвиг строчного КОПИТСЯ вниз: вложенные

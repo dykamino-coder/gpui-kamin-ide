@@ -74,7 +74,7 @@ pub(super) async fn special_node(
     // `<span>`, и рамка рисовалась прогоном
     // (`display-contents-inline-001` «красное видно»).
     if e.style.used().reset_box_layout.display == Some(crate::style::computed::Display::Contents) {
-        let merged = box_style(inherited, &e.style, vcx);
+        let merged = inline_style(e, inherited, vcx);
         let start = cx.edges.start();
         let offset = out.len();
         out.extend(
@@ -85,4 +85,25 @@ pub(super) async fn special_node(
         return true;
     }
     false
+}
+
+// Text inheritance follows the inline ancestry even through display:contents.
+pub(super) fn inline_style(
+    e: &Element,
+    inherited: &BoxStyle,
+    vcx: crate::values::ValueCx<'_>,
+) -> BoxStyle {
+    let mut merged = box_style(inherited, &e.style, vcx);
+    // CSS Pseudo 4 first-line inheritance follows the nested inline cascade.
+    if let Some(line) = inherited
+        .first_line_variant
+        .as_deref()
+        .or(inherited.reset_text_box.first_line.as_deref())
+    {
+        let parent = BoxStyle::from(line.clone());
+        let variant =
+            crate::style::cascade::inherit::inherit_unpainted(&parent, e.style.cascaded(), vcx);
+        merged.first_line_variant = Some(variant.style_rc().clone());
+    }
+    merged
 }

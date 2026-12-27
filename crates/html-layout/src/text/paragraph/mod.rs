@@ -242,6 +242,7 @@ pub(crate) use kept::{AtomSource, LazyBuild};
 pub(crate) use kept::{KeptAtoms, KeptSlot};
 mod clamp;
 mod first_line;
+pub use first_line::FirstLineBreak;
 mod fit;
 mod fragment;
 pub(super) mod paint;

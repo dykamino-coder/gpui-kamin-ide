@@ -3,22 +3,24 @@
 
 use super::Split;
 use crate::hooks::Hooks;
+use crate::text::paragraph::FirstLineBreak;
 use gpui::{AnyElement, App, AvailableSpace, Bounds, LayoutId, Pixels, Style, Window, px, size};
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 pub struct FirstLine(pub Split);
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Cut {
     width: Pixels,
     at: usize,
     height: Pixels,
+    boundary: FirstLineBreak,
 }
 
 fn measure(build: &Split, width: Pixels, window: &mut Window, cx: &mut App) -> Cut {
     let space = size(AvailableSpace::Definite(width), AvailableSpace::MinContent);
-    let boundary = Rc::new(Cell::new(usize::MAX));
+    let mut boundary = FirstLineBreak::default();
     // The outer Taffy engine is measuring the host. Use an independent tree
     // for both passes. No layout id of the probe escapes to prepaint.
     let probe = |at, report, window: &mut Window, cx: &mut App| {
@@ -28,23 +30,28 @@ fn measure(build: &Split, width: Pixels, window: &mut Window, cx: &mut App) -> C
                 .height
         })
     };
-    let mut height = probe(usize::MAX, Some(boundary.clone()), window, cx);
-    let at = boundary.get();
+    let mut height = probe(usize::MAX, boundary.clone(), window, cx);
+    let at = boundary.freeze();
     if at != usize::MAX {
         // Later lines revert to the ordinary style. Their wraps, struts and
         // aligned atoms all participate in the final block size.
-        height = probe(at, None, window, cx);
+        height = probe(at, boundary.clone(), window, cx);
     }
-    Cut { width, at, height }
+    Cut {
+        width,
+        at,
+        height,
+        boundary,
+    }
 }
 
 impl Hooks for FirstLine {
-    type Layout = Rc<Cell<Option<Cut>>>;
+    type Layout = Rc<RefCell<Option<Cut>>>;
     type Prepaint = AnyElement;
 
     fn request_layout(&mut self, window: &mut Window, _: &mut App) -> (LayoutId, Self::Layout) {
         let build = self.0.clone();
-        let saved = Rc::new(Cell::new(None::<Cut>));
+        let saved = Rc::new(RefCell::new(None::<Cut>));
         let last = saved.clone();
         let layout_id = window.request_measured_layout(
             Style::default(),
@@ -54,11 +61,12 @@ impl Hooks for FirstLine {
                     _ => window.viewport_size().width,
                 });
                 let cut = last
-                    .get()
+                    .take()
                     .filter(|c| c.width == width)
                     .unwrap_or_else(|| measure(&build, width, window, cx));
-                last.set(Some(cut));
-                size(width, cut.height)
+                let height = cut.height;
+                last.replace(Some(cut));
+                size(width, height)
             },
         );
         (layout_id, saved)
@@ -73,10 +81,10 @@ impl Hooks for FirstLine {
     ) -> AnyElement {
         let width = bounds.size.width;
         let cut = saved
-            .get()
+            .take()
             .filter(|c| c.width == width || width <= px(0.))
             .unwrap_or_else(|| measure(&self.0, width, window, cx));
-        let mut child = (self.0)(cut.at, width, None);
+        let mut child = (self.0)(cut.at, width, cut.boundary);
         child.layout_as_root(
             size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
             window,

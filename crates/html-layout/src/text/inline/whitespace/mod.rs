@@ -68,22 +68,23 @@ fn trim_edge<'a>(pieces: impl Iterator<Item = &'a mut Piece>, leading: bool, sol
                 if text.is_empty() {
                     continue;
                 }
-                let trimmed = if leading {
-                    text.trim_start_matches(' ')
+                let edge = |c| c == ' ' || bidi_format(c);
+                let (start, end) = if leading {
+                    (0, text.len() - text.trim_start_matches(edge).len())
                 } else {
-                    text.trim_end_matches(' ')
+                    (text.trim_end_matches(edge).len(), text.len())
                 };
-                if trimmed.len() == text.len() {
-                    // Кусок упирается не в пробел: ряд оборвался, дальше не идём.
+                let only_edge = end - start == text.len();
+                // Directional marks affect bidi ordering even at a trimmed
+                // edge. Remove only collapsible spaces, preserving the marks.
+                if text[start..end].contains(' ') {
+                    let marks = text[start..end].replace(' ', "");
+                    text.replace_range(start..end, &marks);
+                }
+                if !only_edge {
                     return;
                 }
-                let rest = trimmed.to_string();
-                let empty = rest.is_empty();
-                *text = rest;
-                if !empty {
-                    return;
-                }
-                if style.metrics_if_trimmed {
+                if text.is_empty() && style.metrics_if_trimmed {
                     *style = spacer_style(style, 0.0);
                     text.push_str(SPACER);
                 }
