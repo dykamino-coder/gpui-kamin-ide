@@ -32,7 +32,7 @@ afterEach(() => new Promise<void>((resolve) => {
 
 interface Seen { method: string; headers: IncomingHttpHeaders }
 
-async function fixture(revision: McpHandshakeRevision, options: { expireOnce?: boolean; batch?: boolean; poll?: boolean } = {}) {
+async function fixture(revision: McpHandshakeRevision, options: { expireOnce?: boolean; batch?: boolean; poll?: boolean; json?: 'batch' | 'other' | 'late' | 'no-id'; nullError?: 'json' | 'sse'; ack?: 200 | 204 } = {}) {
   const seen: Seen[] = []
   let sessions = 0
   let expired = false
@@ -73,7 +73,7 @@ async function fixture(revision: McpHandshakeRevision, options: { expireOnce?: b
         return res.end()
       }
       if (body.id === undefined) {
-        res.writeHead(202)
+        res.writeHead(options.ack ?? 202)
         return res.end()
       }
       if (body.method === 'tools/list') {
@@ -81,13 +81,24 @@ async function fixture(revision: McpHandshakeRevision, options: { expireOnce?: b
         return res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'echo', inputSchema: { type: 'object' } }] } }))
       }
       const reply = { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'done' }] } }
+      const notice = { jsonrpc: '2.0', method: 'notifications/message', params: { level: 'info', data: 'x' } }
+      if (options.json && options.json !== 'late') res.setHeader('content-type', 'application/json')
+      if (options.json === 'batch') return res.end(JSON.stringify([notice, reply]))
+      if (options.nullError) {
+        const error = JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Cannot parse call' } })
+        if (options.nullError === 'json') return res.writeHead(200, { 'content-type': 'application/json' }).end(error)
+        return res.writeHead(200, { 'content-type': 'text/event-stream' }).end('data: ' + error + '\n\n')
+      }
+      if (options.json === 'no-id') return res.end(JSON.stringify({ ...reply, id: null }))
+      if (options.json === 'other') return res.end(JSON.stringify({ ...reply, id: body.id + 1 }))
       res.writeHead(200, { 'content-type': 'text/event-stream' })
+      if (options.json === 'late') return res.end('data: ' + JSON.stringify([reply, notice]) + '\n\n')
       if (options.poll && body.method === 'tools/call') {
         // 2025-11-25: prime with an event id, ask for a short retry, close before the reply.
         held = reply
         return res.end('id: e1\nretry: 10\ndata: \n\n')
       }
-      const frame = options.batch ? [{ jsonrpc: '2.0', method: 'notifications/message', params: { level: 'info', data: 'x' } }, reply] : reply
+      const frame = options.batch ? [notice, reply] : reply
       res.end(`data: ${JSON.stringify(frame)}\n\n`)
     })
   })
@@ -173,4 +184,31 @@ describe('Streamable HTTP per negotiated revision', () => {
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(seen.some((request) => request.method === 'DELETE')).toBe(false)
   })
+})
+
+it.each(['batch', 'late'] as const)('reads the whole %s frame including notices after the reply', async json => {
+  const { ctx, notifications } = await fixture('2025-03-26', { json })
+  await connectHttp(ctx, 'remote')
+  expect(await callHttpTool(ctx, 'remote', 'echo', {})).toMatchObject({ content: [{ text: 'done' }] })
+  expect(notifications).toEqual(['notifications/message'])
+})
+
+it.each(['other', 'no-id'] as const)('rejects a successful JSON reply with %s id', async json => {
+  const { ctx } = await fixture('2025-11-25', { json })
+  await connectHttp(ctx, 'remote')
+  await expect(callHttpTool(ctx, 'remote', 'echo', {})).rejects.toThrow(/matching reply/i)
+})
+
+it.each(['json', 'sse'] as const)('reports a null-id %s error from the single POST', async nullError => {
+  const { ctx } = await fixture('2025-11-25', { nullError })
+  await connectHttp(ctx, 'remote')
+  expect(await callHttpTool(ctx, 'remote', 'echo', {})).toMatchObject({
+    isError: true, content: [{ text: 'Error: Cannot parse call' }],
+  })
+})
+
+it.each([200, 204] as const)('accepts an empty HTTP %i response to initialized', async ack => {
+  const { ctx, state } = await fixture('2025-11-25', { ack })
+  await connectHttp(ctx, 'remote')
+  expect(state.tools).toEqual(['echo'])
 })

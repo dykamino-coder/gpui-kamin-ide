@@ -9,7 +9,7 @@
 // example for the browser, and fails to type-check an import of an internal
 // name.
 //
-//   node scripts/pack.mjs [--version <semver>] [--out <dir> | <dir>]
+//   node scripts/pack.mjs [--version <semver>] [--out <dir> | <dir>] [--browser-client <tgz>]
 //
 // <version> defaults to the Bridge server version of this checkout (the
 // release's other embedding packages carry the same one). The last stdout line
@@ -134,7 +134,7 @@ rmSync(consumer, { recursive: true, force: true })
 mkdirSync(path.join(consumer, 'src'), { recursive: true })
 writeFileSync(path.join(consumer, 'package.json'), JSON.stringify({ name: 'packed-consumer', private: true, type: 'module' }, null, 2))
 npm(['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', tarball], consumer)
-for (const file of ['headless.ts', 'run-headless.ts']) cpSync(path.join(client, 'examples', file), path.join(consumer, 'src', file))
+for (const file of ['headless.ts', 'run-headless.ts', 'browser.ts']) cpSync(path.join(client, 'examples', file), path.join(consumer, 'src', file))
 cpSync(path.join(client, 'test', 'composer-probe.fixture.ts'), path.join(consumer, 'src', 'composer-probe.ts'))
 // The ./http entry resolves by its export map, types and runtime both.
 writeFileSync(
@@ -238,4 +238,12 @@ cpSync(path.join(consumer, 'node_modules'), path.join(probe, 'node_modules'), { 
 const internal = spawnSync(process.execPath, [tsc, '-p', '.'], { cwd: probe, env, encoding: 'utf8' })
 if (internal.status === 0 || !/SessionCore/.test(internal.stdout)) throw new Error('The packed public entry exports an internal name: ' + internal.stdout)
 
+// Only after the standalone checks: the workspace socket ships in the browser SDK.
+const browserClient = option('--browser-client')
+if (browserClient) {
+  npm(['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts', path.resolve(browserClient)], consumer)
+  const test = 'packed-wires.fixture.mjs'
+  cpSync(path.join(client, 'test', test), path.join(consumer, test))
+  execFileSync(process.execPath, ['--test', test], { cwd: consumer, env, stdio: ['ignore', 2, 2] })
+}
 console.log(JSON.stringify({ consumer, runner: path.join(consumer, 'dist', 'run-headless.js'), tarball }))

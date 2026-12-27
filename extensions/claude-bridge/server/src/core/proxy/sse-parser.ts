@@ -66,28 +66,27 @@ export class SseStreamParser {
     if (this.failed) return []
     this.buf += chunk
     const out: AnthropicSseEvent[] = []
+    // Match the earliest blank line. Looking for LF pairs first can skip a
+    // preceding CRLF pair in the same chunk and combine two JSON payloads.
+    const boundary = /\r?\n\r?\n/g
     while (true) {
       // Only the new part can hold a boundary; step back over a boundary that
       // a chunk edge split (`\r\n\r\n` is four characters).
-      const from = Math.max(0, this.scanned - 3)
-      let sep = this.buf.indexOf('\n\n', from)
-      let width = 2
-      if (sep < 0) {
-        // Some servers use \r\n\r\n — handle both.
-        sep = this.buf.indexOf('\r\n\r\n', from)
-        width = 4
-      }
-      if (sep < 0) {
+      boundary.lastIndex = Math.max(0, this.scanned - 3)
+      const sep = boundary.exec(this.buf)
+      if (!sep) {
         this.scanned = this.buf.length
         break
       }
-      const block = this.buf.slice(0, sep)
-      this.buf = this.buf.slice(sep + width)
+      const block = this.buf.slice(0, sep.index)
+      this.buf = this.buf.slice(boundary.lastIndex)
       this.scanned = 0
       const evt = this.parseBlock(block)
       if (evt) out.push(evt)
     }
-    if (this.buf.length > this.maxEventLength) {
+    // A split separator can add up to three characters to a full event.
+    const extra = this.buf.length - this.maxEventLength
+    if (extra > 3 || (extra > 0 && !/^(?:\r?\n)?\r?$/.test(this.buf.slice(this.maxEventLength)))) {
       this.failed = true
       this.buf = ''
       this.scanned = 0
