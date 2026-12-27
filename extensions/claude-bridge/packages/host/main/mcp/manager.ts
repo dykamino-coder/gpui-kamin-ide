@@ -419,14 +419,13 @@ export class McpServerManager {
   /** Execute a tool on an external server */
   async callTool(toolName: string, input: Record<string, unknown>, signal?: AbortSignal, onProgress?: () => void, folder?: string, tabId?: string | null): Promise<McpResult> {
     if (this.disposed) throw new Error('MCP manager is disposed')
-    signal?.throwIfAborted()
+    const ctx = this.ctx(signal, tabId)
+    ctx.shutdownSignal?.throwIfAborted()
     const found = this.views.owner(toolName, folder)
-    // A stopped connector starts with the first call of one of its tools.
     if (found && found.state.status !== 'connected') {
       console.log(`[MCP] lazy start "${found.state.config.name}" for tool "${toolName}"`)
-      await this.connections.connect(found.id)
+      await this.connections.connectForCall(found.id, ctx.shutdownSignal)
     }
-    const ctx = this.ctx(signal, tabId)
     ctx.onProgress = onProgress
     ctx.shutdownSignal?.throwIfAborted()
     if (!found || this.servers.get(found.id) !== found.state || found.state.status !== 'connected' || !found.state.tools.includes(found.raw))

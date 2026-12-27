@@ -1,5 +1,5 @@
 // One polled data set of the dashboard: at most one request in flight, an
-// answer applied only if no newer measurement was applied first, and the time
+// answer applied only if it still owns the request, and the time
 // of the last success kept for display (audit J3).
 
 export interface PollState {
@@ -9,8 +9,7 @@ export interface PollState {
 
 export interface PollOptions {
   now?: () => number
-  /** A request older than this no longer blocks a new one; its late answer is
-   *  dropped if a newer one was applied first. */
+  /** A request older than this can be replaced by a new one. */
   stuckMs?: number
 }
 
@@ -20,34 +19,35 @@ export function createPoll<T>(
   apply: (value: T) => void,
   state: { value: PollState },
   options: PollOptions = {},
-): () => boolean {
+) {
   const now = options.now ?? Date.now
   const stuckMs = options.stuckMs ?? 30_000
-  let issued = 0
-  let applied = 0
-  let inFlight: { version: number; startedAt: number } | null = null
-  return () => {
+  let inFlight: { startedAt: number } | null = null
+  const poll = () => {
     if (inFlight && now() - inFlight.startedAt < stuckMs) return false
-    const version = ++issued
-    inFlight = { version, startedAt: now() }
+    const request = { startedAt: now() }
+    inFlight = request
     load()
       .then(
         (value) => {
-          if (version <= applied) return
-          applied = version
+          if (inFlight !== request) return
           apply(value)
           state.value = { lastSuccessAt: now(), error: null }
         },
         (error: unknown) => {
-          if (version <= applied) return
+          if (inFlight !== request) return
           state.value = { ...state.value, error: error instanceof Error ? error.message : String(error) }
         },
       )
       .finally(() => {
-        if (inFlight?.version === version) inFlight = null
+        if (inFlight === request) inFlight = null
       })
     return true
   }
+  poll.invalidate = () => {
+    inFlight = null
+  }
+  return poll
 }
 
 /** "12s ago", with the last error; stale when it failed or is over 15 s old. */
