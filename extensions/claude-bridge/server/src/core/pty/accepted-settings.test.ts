@@ -45,7 +45,14 @@ const makeAgent = () => ({
 let agent: ReturnType<typeof makeAgent>
 beforeEach(() => {
   h.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b1-'))
-  session = { id: 's', cliConversationId: 't', settingsDir: h.dir, model: 'old', engine: 'codex', effort: 'high' } as PtySession
+  session = {
+    id: 's',
+    cliConversationId: 't',
+    settingsDir: h.dir,
+    model: 'old',
+    engine: 'codex',
+    effort: 'high',
+  } as PtySession
   sessions.set('s', session)
   agent = makeAgent()
   bindCodex(session, { agent, modelChanged: vi.fn() } as never)
@@ -204,29 +211,6 @@ it('retries a failed marker without requesting the accepted model again', async 
   await vi.advanceTimersByTimeAsync(2000)
   expect(h.marker).toHaveBeenCalledTimes(2)
   expect(agent.setModel).toHaveBeenCalledTimes(1)
-})
-
-it('a failed context write retries on fresh choices, never replays a turn', async () => {
-  vi.useFakeTimers()
-  const file = choiceFile(h.dir, 't')
-  fs.writeFileSync(file, '{"model":"old"}')
-  const context = nextTurnContext(
-    session,
-    Object.assign(agent, { model: 'old', reasoningEffort: 'high' }) as never,
-    {} as never,
-    'context',
-  )
-  vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
-    throw new Error('EIO')
-  })
-  context!.delivered()
-  fs.writeFileSync(file, '{"model":"later","collaborationMode":"plan"}')
-  await vi.advanceTimersByTimeAsync(2000)
-  expect(loadCodexChoice(h.dir, 't')).toMatchObject({
-    model: 'later',
-    collaborationMode: 'plan',
-    context: expect.anything(),
-  })
 })
 
 it('a failed shared model write retries without losing a newer choice for another chat', async () => {

@@ -7,13 +7,13 @@ import type { PtySession } from '../types/pty'
 import { activeSegment, loadManifest, saveManifest, UnreadableManifestError } from '../conversation/manifest'
 import { engineOrLegacy } from '../engine/engines'
 import { sessionClosing } from '../hooks/session-end'
-import { rememberEffortSelection } from './effort-selection'
+import { rememberEffortSelection, prepareEffortSelection } from './effort-selection'
 import { EngineResumeUnsupportedError } from './engine-driver'
 import { engineDriver } from './engine-drivers'
 import { engineSwitchLaunchContext } from './engine-switch-launch'
 import { forgetInstructionsUpdate } from './instruction-note'
 import { closeToolNotificationStream } from './mcp-tool-notify'
-import { rememberModelSelection } from './model-selection'
+import { rememberModelSelection, prepareModelSelection } from './model-selection'
 import { forgetLiveModelSwitch, recordRestartModelSwitch } from './model-switch-record'
 import { sessionCliControl } from './session-cli-control'
 import { createSession } from './session-create'
@@ -116,12 +116,14 @@ async function restartResumed(
   const { model, effort } = settings
   const modelChanged = !!model && model !== session.model
   debugLog('Restarting session with new settings', { sessionId, model, effort, conversationId })
+  const saveEffort = effort && effort !== session.effort ? prepareEffortSelection(conversationId, effort) : undefined
+  const saveModel = modelChanged && model ? prepareModelSelection(conversationId, model) : undefined
   // Keep queued /model notices across effort-only restarts (the model did not
   // change again, so recordRestartModelSwitch will not recreate them).
   if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   // Later respawns would otherwise fall back to the older transcript level or model (a wake, a server restart).
-  if (effort && effort !== session.effort) rememberEffortSelection(conversationId, effort)
-  if (modelChanged && model) rememberModelSelection(conversationId, model)
+  saveEffort?.()
+  saveModel?.()
 
   // Mark as restarting so onExit handler doesn't send session:exit
   retiredSubmissions.set(session, retireSessionQueues(session))

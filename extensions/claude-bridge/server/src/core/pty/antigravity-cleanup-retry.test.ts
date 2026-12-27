@@ -57,9 +57,12 @@ it('a damaged metadata cache must not retain the healthy history of other delete
     .map((row) => JSON.parse(row).display)
   const links = Object.values(JSON.parse(fs.readFileSync(last, 'utf8')))
   expect(fs.readFileSync(meta, 'utf8')).toBe('{torn')
+  const later = JSON.stringify({ workspace: dir('a'), display: 'a later chat' })
+  fs.appendFileSync(history, later + '\n')
   fs.writeFileSync(meta, '{"conversations":{"a":{},"b":{},"keep":{}}}')
   await flushAntigravityForgets()
   expect(Object.keys(JSON.parse(fs.readFileSync(meta, 'utf8')).conversations)).toEqual(['keep'])
+  expect(fs.readFileSync(history, 'utf8')).toContain(later)
   expect({ remaining, links }).toEqual({ remaining: ['question-keep'], links: ['keep'] })
 })
 

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { replaceFile } from '../utils/replace-file'
 import { isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
 import { transcriptPathOf } from '../conversation/native-paths'
-import { warnLog } from '../logging'
+import { acceptedWrite } from '../utils/accepted-write'
 import type { ResumeSettings } from './engine-driver'
 import { lastModelEntryFromJsonlTail } from './session-resume-helpers'
 /** The model and effort chosen in a codex chat. codex records them in its
@@ -68,16 +68,35 @@ export function codexResumeSettings(settingsDir: string, threadId: string): Resu
   }
 }
 
+// Coalesce failed patches per thread. Each retry reads the latest file, so
+// saving a context hash cannot revert a model picked while the RPC was in flight.
+const pending = new Map<string, CodexChoice>()
+export function patchCodexChoice(settingsDir: string, threadId: string, change: CodexChoice): void {
+  const file = choiceFile(settingsDir, threadId)
+  const patch = { ...pending.get(file), ...change }
+  pending.set(file, patch)
+  void acceptedWrite(
+    file,
+    () => {
+      const choice = { ...loadCodexChoice(settingsDir, threadId), ...patch }
+      storeChoice(file, choice)
+      pending.delete(file)
+    },
+    () => pending.delete(file),
+  )
+}
+
 export function writeCodexChoice(settingsDir: string, threadId: string, choice: CodexChoice): void {
-  try {
+  const file = choiceFile(settingsDir, threadId)
+  pending.delete(file)
+  void acceptedWrite(file, () => {
     fs.mkdirSync(settingsDir, { recursive: true })
-    replaceFile(
-      choiceFile(settingsDir, threadId),
-      JSON.stringify({ ...choice, ...(choice.effort === 'max' ? { nativeEffort: true } : {}) }),
-    )
-  } catch (error) {
-    warnLog('codex choice not saved', { threadId, error: String(error) })
-  }
+    storeChoice(file, choice)
+  })
+}
+
+function storeChoice(file: string, choice: CodexChoice): void {
+  replaceFile(file, JSON.stringify({ ...choice, ...(choice.effort === 'max' ? { nativeEffort: true } : {}) }))
 }
 
 function isContextRecord(value: unknown): value is { prompt: string; model: string } {

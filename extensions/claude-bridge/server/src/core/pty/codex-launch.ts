@@ -32,7 +32,7 @@ async function codexModelCatalog(): Promise<EngineModelCatalog> {
     throw new Error(classifyCodexError((error as Error).message).message, { cause: error })
   }
 }
-import { choiceUnavailable, codexBinding, saveCodexChoice } from './codex-bindings'
+import { choiceUnavailable, codexBinding, prepareCodexChoice } from './codex-bindings'
 import { choiceFile, codexResumeSettings } from './codex-choice'
 import { codexEffort } from './codex-effort'
 import { codexModel, effectiveEffort } from './codex-session-context'
@@ -143,9 +143,10 @@ export const codexDriver: EngineDriver = {
       const next = codexModel(change.model)
       if (next) {
         const level = effectiveEffort(next, session.effort, codexRuntime().models)
-        if (!saveCodexChoice(session, { model: next, effort: level }))
-          return { kind: 'refused', reason: choiceUnavailable }
+        const commit = prepareCodexChoice(session, { model: next, effort: level })
+        if (!commit) return { kind: 'refused', reason: choiceUnavailable }
         await binding.agent.setModel(next)
+        commit()
         binding.modelChanged(next)
         session.model = next
         binding.agent.setEffort(level)
@@ -155,9 +156,11 @@ export const codexDriver: EngineDriver = {
     }
     const level = codexEffort(change.effort, codexRuntime().models.known(session.model)?.reasoningEfforts)
     if (level) {
-      if (!saveCodexChoice(session, { effort: level })) return { kind: 'refused', reason: choiceUnavailable }
+      const commit = prepareCodexChoice(session, { effort: level })
+      if (!commit) return { kind: 'refused', reason: choiceUnavailable }
       binding.agent.setEffort(level)
       session.effort = level
+      commit()
     } else binding.appendSystem('The selected Codex model does not support that reasoning effort.', 'warning')
     return { kind: 'applied' }
   },

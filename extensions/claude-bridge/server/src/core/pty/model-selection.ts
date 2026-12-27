@@ -16,7 +16,7 @@
 import path from 'path'
 
 import { getDataDir } from '../stats/database/lifecycle'
-import { debugLog } from '../logging'
+import { acceptedWrite, cancelWrite } from '../utils/accepted-write'
 import { readJsonStore, writeJsonStore } from '../utils/json-store'
 
 interface Selection {
@@ -36,21 +36,34 @@ function storePath(): string {
 const read = () => readJsonStore<Selection>(storePath())
 
 /** Remember an explicit user choice for a conversation. */
-export function rememberModelSelection(conversationId: string, model: string, at = new Date()): void {
+export function rememberModelSelection(
+  conversationId: string,
+  model: string,
+  at = new Date(),
+  prepared?: Record<string, Selection>,
+): void {
   if (!conversationId || !model) return
+  const file = storePath()
+  void acceptedWrite(file + ':' + conversationId, () => {
+    const store = prepared ?? read()
+    prepared = undefined
+    store[conversationId] = { model, at: at.toISOString() }
+    const ids = Object.keys(store)
+    if (ids.length > MAX_ENTRIES) {
+      // Oldest choices go first; they are the ones whose conversations have had
+      // the most chances to record an assistant response of their own.
+      ids
+        .sort((a, b) => ((store[a]?.at ?? '') < (store[b]?.at ?? '') ? -1 : 1))
+        .slice(0, ids.length - MAX_ENTRIES)
+        .forEach((id) => delete store[id])
+    }
+    writeJsonStore(file, store)
+  })
+}
+
+export function prepareModelSelection(id: string, value: string): () => void {
   const store = read()
-  store[conversationId] = { model, at: at.toISOString() }
-  const ids = Object.keys(store)
-  if (ids.length > MAX_ENTRIES) {
-    // Oldest choices go first; they are the ones whose conversations have had
-    // the most chances to record an assistant response of their own.
-    ids
-      .sort((a, b) => (store[a]!.at < store[b]!.at ? -1 : 1))
-      .slice(0, ids.length - MAX_ENTRIES)
-      .forEach((id) => delete store[id])
-  }
-  writeJsonStore(storePath(), store)
-  debugLog('Model selection remembered', { conversationId, model })
+  return () => rememberModelSelection(id, value, new Date(), store)
 }
 
 export function readModelSelection(conversationId: string): { model: string; at: string } | null {
@@ -62,10 +75,12 @@ export function readModelSelection(conversationId: string): { model: string; at:
 
 export function forgetModelSelection(conversationId: string): void {
   if (!conversationId) return
+  const file = storePath()
+  cancelWrite(file + ':' + conversationId)
   const store = read()
   if (!(conversationId in store)) return
   delete store[conversationId]
-  writeJsonStore(storePath(), store)
+  writeJsonStore(file, store)
 }
 
 /**
