@@ -66,9 +66,9 @@ export async function followReportedChat(session: PtySession, source: unknown, n
   if (typeof nativeId !== 'string' || !nativeId) return
   if (source === 'fork' && session.conversation) {
     const sourceChat = session.conversation
-    const branch = await forkSharedLog(session, nativeId, true)
-    if (session.conversation !== sourceChat || session.conversation.id === branch?.id) return
-    leaveSharedConversation(session, nativeId, false, branch)
+    await forkSharedLog(session, nativeId, true, (branch) => {
+      if (session.conversation === sourceChat) leaveSharedConversation(session, nativeId, false, branch)
+    })
   } else if (source === 'clear') leaveSharedConversation(session, nativeId, false)
   else if (session.conversation) rememberSubmissionIdentity(session, nativeId)
   // An inline /resume writes nothing to the resumed transcript; this hook is

@@ -86,7 +86,12 @@ export async function discardFork(ref: ConversationRef) {
 // The native file identifies the fork even when its parent chat has changed.
 const creating = new Map<string, Promise<ConversationRef | undefined>>()
 
-export async function forkSharedLog(session: PtySession, nativeId: string, partial: boolean) {
+export async function forkSharedLog(
+  session: PtySession,
+  nativeId: string,
+  partial: boolean,
+  onCreated?: (ref: ConversationRef) => void,
+) {
   const source = session.conversation
   if (!source) return
   if (!/^[\w-]+$/.test(nativeId)) throw new Error('Invalid fork identity')
@@ -102,7 +107,11 @@ export async function forkSharedLog(session: PtySession, nativeId: string, parti
   const fork = createFork({ id, dir }, session, nativeId, partial)
   creating.set(dir, fork)
   try {
-    return await fork
+    const branch = await fork
+    // Only the creator can move the session. A replay of an earlier
+    // SessionStart still identifies that chat but must not reactivate it.
+    onCreated?.(branch)
+    return branch
   } finally {
     creating.delete(dir)
   }

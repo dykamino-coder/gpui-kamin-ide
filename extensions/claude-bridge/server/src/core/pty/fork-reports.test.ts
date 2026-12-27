@@ -86,6 +86,9 @@ it.each(['duplicate', 'nested', 'rotation', 'concurrent'])('%s after a partial f
       const next = id()
       fs.writeFileSync(file(next), lines(copy(c, next), row(next, 'NEXT')))
       await report('fork', next)
+      const newest = s.conversation!.id
+      await report('fork', child)
+      expect(s.conversation!.id).toBe(newest)
     } else {
       const next = id()
       fs.writeFileSync(
