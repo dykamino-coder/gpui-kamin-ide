@@ -2,6 +2,8 @@
 export interface CachedSegmentIndex {
   boundaries: { ts: string }[]
   counts: number[]
+  /** Always complete when supplied. Older servers omit it. */
+  toolUsage?: { name: string; count: number; failed: number; lastTs: string }[]
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript (server task-history-index). */
   lists?: object | undefined
@@ -25,4 +27,10 @@ export function mergeSegmentIndex(
     ...(prev.childAgents && { childAgents: prev.childAgents }),
     ...index,
   }
+}
+
+/** The answer without an index. None ever arrives for a chat before its first
+ *  message: that chat has no tool calls, any other chat's are still unknown. */
+export function noSegmentIndex(beforeFirstTurn: boolean): CachedSegmentIndex {
+  return { boundaries: [], counts: [], ...(beforeFirstTurn ? { toolUsage: [] } : {}) }
 }

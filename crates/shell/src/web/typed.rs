@@ -43,6 +43,20 @@ pub(crate) fn send(id: &str, ch: char, mods: u32) {
     }
 }
 
+/// A character with no key press of its own: dictation, a text expander, the
+/// emoji panel. After a key that the page has handled Chromium drops the next
+/// lone CHAR, and Backspace or an arrow leaves it in that state. So each such
+/// character comes with the key Windows names for this text.
+pub(crate) fn send_without_key(id: &str, ch: char) {
+    const VK_PACKET: i32 = 0xE7;
+    if delivery(ch) == Delivery::Composition {
+        return commit_composition(id, ch);
+    }
+    super::keyboard::press(id, VK_PACKET, 0, false);
+    send_char(id, ch, 0);
+    super::keyboard::press(id, VK_PACKET, 0, true);
+}
+
 /// KEYEVENT_CHAR: `windows_key_code` = код символа, как у WM_CHAR — из него CEF
 /// и возьмёт текст (поле `character` он не читает, см. шапку).
 fn send_char(id: &str, ch: char, mods: u32) {
