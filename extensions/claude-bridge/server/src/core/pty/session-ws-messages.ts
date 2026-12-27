@@ -7,6 +7,8 @@ import type { ClientToServerMsg } from '../types/ws'
 import { publishClaudePermissions } from './claude-permissions'
 import { changePermissionMode } from './permission-mode-change'
 import { sendActionError } from './session-error'
+import { hibernationBlocker } from './session-hibernation'
+import { pluginsPending } from './session-plugin-change'
 import { inputBudget } from './session-input-budget'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sendToClient } from './session-io'
@@ -71,6 +73,18 @@ export async function receiveSocketMessage(socket: ChatSocket, raw: Buffer | str
   if (msg.type === 'session:ping') return void sendFrameNow(ws, { type: 'session:pong' }) // liveness: at once, wakes nothing
   // In arrival order: an answer for an earlier resume is void; one while this resume awaits its token is kept.
   if (msg.type === 'session:resume' || msg.type === 'session:create') configMailbox.reset()
+  // Input can beat the deferred idle check. Sleep before reserving its place
+  // so it joins the ordinary wake queue, including the delivery receipt.
+  if (
+    socket.sleep.settled &&
+    socket.bound &&
+    (msg.type === 'session:submitText' ||
+      msg.type === 'session:warm' ||
+      (msg.type === 'session:input' && !isTerminalResponseInput(msg.data)))
+  ) {
+    const session = getSession(socket.authenticatedSessionId!)
+    if (session && pluginsPending(session) && !hibernationBlocker(session, Date.now(), 0)) socket.sleep.hibernate()
+  }
   const waited = holdWhileWaiting(socket, msg)
   if (waited === false) return
   deliveries.track(msg)

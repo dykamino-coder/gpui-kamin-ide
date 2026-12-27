@@ -5421,7 +5421,7 @@ var init_engine_capabilities = __esm({
       fileRules: "tool-result",
       // `/reload-skills` after the turn (claude-driver.ts); plugins are arguments of its launch,
       // their hooks are in a file it watches (claude-client-hooks.ts).
-      extensionPickup: { plugin: "next-start", skill: "after-turn", command: "after-turn", agent: "unverified", hook: "at-once" },
+      extensionPickup: { plugin: "after-turn", skill: "after-turn", command: "after-turn", agent: "unverified", hook: "at-once" },
       network: {
         trust: "node",
         caEnv: ["NODE_EXTRA_CA_CERTS"],
@@ -49898,11 +49898,10 @@ function pickup(id, item2, engine) {
   const own = facts[kind];
   const contents = kind === "plugin" ? item2?.contents : void 0;
   if (!contents) return PICKUP[own];
-  const agents2 = contents.agents && facts.agent !== own ? ' Its agents come after "Reconnect session" in the header of the chat.' : "";
-  if (own !== "next-start" || !(contents.hooks || contents.mcpServers)) return PICKUP[own] + agents2;
+  const agents2 = contents.agents && facts.agent === "next-start" ? ' Its agents come after "Reconnect session" in the header of the chat.' : "";
+  if (own === "at-once" || !(contents.hooks || contents.mcpServers)) return PICKUP[own] + agents2;
   if (!(contents.skills || contents.commands || contents.agents || contents.lspServers)) return PICKUP[contents.hooks ? facts.hook : "at-once"];
-  const early = [contents.hooks && "hooks", contents.mcpServers && "connectors"].filter(Boolean).join(" and ");
-  return `${PICKUP[own]} Its ${early} do not wait for that.`;
+  return PICKUP[own] + agents2;
 }
 function answer(action, id, { item: item2, server }, engine) {
   if (action === "update" && server.state === "not-needed") return `${id} is up to date. Nothing was changed, and the user was not asked.`;
@@ -49969,7 +49968,7 @@ var init_manage_extension = __esm({
     DONE = { install: "Installed", update: "Updated", enable: "Turned on", disable: "Turned off", remove: "Removed" };
     PICKUP = {
       "at-once": "This chat has the change now.",
-      "after-turn": "This chat takes the change once this turn has ended.",
+      "after-turn": "Changes apply when this chat is idle.",
       "next-start": 'This chat takes the change after the user presses "Reconnect session" in its header; the conversation stays. New chats have it.',
       unverified: 'New chats have the change. It is not known whether this chat takes it before the user presses "Reconnect session" in its header.'
     };
@@ -58548,6 +58547,7 @@ var JsonlBatcher = class {
 
 // ../packages/client/host/tab-activity.ts
 var TabActivity = class extends SessionActivity {
+  pluginsPending;
   process;
   link;
   /** A replacement owns no turn from the lost process. A live attachment
@@ -58566,10 +58566,13 @@ var TabActivity = class extends SessionActivity {
   }
   read(frame) {
     if (this.link && this.process !== frame.sessionId) this.link = null;
+    if (this.pluginsPending && (this.process !== frame.sessionId || frame.hibernation)) this.pluginsPending = false;
+    if (typeof frame.pluginsPending === "boolean") this.pluginsPending = frame.pluginsPending;
     this.process = frame.sessionId;
     if (frame.cliLink === null) this.link = null;
     else if (frame.cliLink) this.link = { state: frame.cliLink.state, since: Date.now() - frame.cliLink.silentMs };
     const update = super.read(frame);
+    if (this.pluginsPending !== void 0) update.pluginsPending = this.pluginsPending;
     return this.link === void 0 ? update : { ...update, cliLink: this.link };
   }
 };
