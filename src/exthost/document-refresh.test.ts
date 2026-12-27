@@ -106,9 +106,9 @@ it("maps consecutive edits against the old lines even after moving the caret bac
 
 it("reports a distant first edit after repeated full blocks and a partial block", () => {
   const { send, changes } = setup()
-  const prefix = "x\n".repeat(999_990) + "z"
+  const prefix = `${"x\n".repeat(999_990)}z`
   send(prefix, 0)
-  send(prefix + "!", 1)
+  send(`${prefix}!`, 1)
   expect(changes).toHaveBeenCalledExactlyOnceWith([{
     range: new Range(999_990, 1, 999_990, 1), rangeOffset: prefix.length, rangeLength: 0, text: "!",
   }])
