@@ -94,7 +94,6 @@ fn letter_style(
     let mut letter = crate::style::cascade::inherit::inherit(own, style, vcx);
     letter.inline_decoration = own.inline_decoration.clone();
     letter.self_node = own.self_node;
-    letter.decor_box = own.decor_box;
     if let Some(bg) = style.reset_background.background {
         letter.inline_decoration.band_color = Some(bg);
         // The letter's own band: no element box owns it.
