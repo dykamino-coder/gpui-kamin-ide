@@ -66,8 +66,28 @@ pub(crate) fn close(
 }
 
 pub(crate) fn strip(id: &'static str, scroll: &gpui::ScrollHandle) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
+    strip_style(div(), id, scroll)
+}
+
+pub(crate) fn file_strip(
+    scroll: &gpui::ScrollHandle,
+    active: usize,
+    reveal: bool,
+) -> gpui::Stateful<gpui::Div> {
+    // The absolute probe is the first child in the scroll handle.
+    strip_style(
+        reveal_tab(scroll, active + 1, reveal),
+        "editor-tabs-strip",
+        scroll,
+    )
+}
+
+fn strip_style(
+    base: gpui::Div,
+    id: &'static str,
+    scroll: &gpui::ScrollHandle,
+) -> gpui::Stateful<gpui::Div> {
+    base.id(id)
         .relative()
         .flex()
         .items_center()
@@ -78,4 +98,37 @@ pub(crate) fn strip(id: &'static str, scroll: &gpui::ScrollHandle) -> gpui::Stat
         .py(px(m::SPACE_1))
         .overflow_x_scroll()
         .track_scroll(scroll)
+}
+
+/// Overflow buttons change the strip width in the same frame as selection.
+/// Correct the offset against measured children, without undoing a wheel scroll.
+pub(crate) fn reveal_tab(scroll: &gpui::ScrollHandle, active: usize, reveal: bool) -> gpui::Div {
+    let before = scroll.offset();
+    let width = scroll.bounds().size.width;
+    let max = scroll.max_offset();
+    let scroll = scroll.clone();
+    if reveal {
+        scroll.scroll_to_item(active);
+    }
+    div().on_children_prepainted(move |_, window, _| {
+        let view = scroll.bounds();
+        if !reveal && view.size.width == width && scroll.max_offset() == max {
+            return;
+        }
+        let Some(tab) = scroll.bounds_for_item(active) else {
+            return;
+        };
+        let mut offset = scroll.offset();
+        if tab.left() + offset.x < view.left() || tab.size.width > view.size.width {
+            offset.x = view.left() - tab.left();
+        } else if tab.right() + offset.x > view.right() {
+            offset.x = view.right() - tab.right();
+        }
+        if offset != scroll.offset() {
+            scroll.set_offset(offset);
+        }
+        if before != offset || max != scroll.max_offset() {
+            window.on_next_frame(|window, _| window.refresh());
+        }
+    })
 }

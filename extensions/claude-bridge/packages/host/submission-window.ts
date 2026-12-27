@@ -23,6 +23,28 @@ export type Receipt = SubmissionUpdate & { text?: string }
 /** The composer draft a message was sent from, as the draft store held it at
  *  acceptance: its revision and a digest of its text and attachments. */
 export interface DraftRef { revision: number; digest: string }
+export type Address = Pick<import('./submission-state.js').Delivery, 'conversation' | 'engine' | 'cwd'>
+
+/** Only routing fields can come from a page. Attempt and receipt state belong to the journal. */
+export function submissionAddress(target: Address, supplied?: unknown): Address {
+  if (supplied === undefined) {
+    const { conversation, engine, cwd } = target
+    return { conversation, engine, cwd }
+  }
+  const { conversationId, engine, cwd } = supplied as Record<string, unknown>
+  if (typeof conversationId !== 'string' || conversationId.length > 1024 || typeof engine !== 'string' || !engine ||
+      engine.length > 128 || typeof cwd !== 'string' || cwd.length > 32768) throw new Error('Invalid submission address')
+  return { conversation: conversationId, engine, cwd }
+}
+
+export function sameChat(route: Address, target?: Address) {
+  return route.conversation === target?.conversation && route.cwd === target.cwd
+}
+
+export function matches(route: Address, target: Address) {
+  return sameChat(route, target) && route.engine === target.engine
+}
+
 export interface Held {
   delivery?: import('./submission-state.js').Delivery
   readonly tabId: string
@@ -148,10 +170,10 @@ export class SubmissionWindow {
 
   /** A message that is over leaves memory now; its identity stays a
    *  duplicate barrier, as for an evicted one. */
-  retire(held: Held): void {
+  retire(held: Held, owner = held.tabId): void {
     if (this.tabs.get(held.tabId)?.get(held.id) !== held) return
     this.detach(held)
-    if (held.digest) this.drop(held.tabId, held.id, held.digest)
+    if (held.digest) this.drop(owner, held.id, held.digest)
   }
 
   forgetTab(tabId: string): void {

@@ -28,7 +28,9 @@ fn tell(id: &str) {
     if !super::browsers::exists(id) {
         return;
     }
-    TOLD.lock().unwrap().insert(id.into(), Instant::now());
+    let now = Instant::now();
+    TOLD.lock().unwrap().insert(id.into(), now);
+    super::respawn::PULL.at(now + LOST);
     super::diag_why::tick("pull/dispatched");
     super::diag_outbox::dispatched(id);
     super::browsers::execute_script(id, "window.__kaminPull()");
@@ -42,7 +44,16 @@ pub(super) fn came(id: &str) {
 
 /// Once a second: pages that were told and did not come, while messages wait.
 pub(super) fn retry() {
-    let lost = lost(&TOLD.lock().unwrap(), Instant::now());
+    let lost = {
+        let told = TOLD.lock().unwrap();
+        let now = Instant::now();
+        for at in told.values() {
+            if *at + LOST > now {
+                super::respawn::PULL.at(*at + LOST);
+            }
+        }
+        lost(&told, now)
+    };
     for id in lost {
         if super::outbox::waits(&id) {
             tell(&id);

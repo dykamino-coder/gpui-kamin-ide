@@ -223,3 +223,19 @@ test('an orphan carries its original project through a disconnect and a reload',
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(next.returned, [[['tab', 'text', 'orphan'], true, '/project/sub']])
 })
+
+test('an offline message keeps its original address and returns to the same composer on an engine switch', async t => {
+  const p = page(t)
+  const destination = { conversationId: 'a', cwd: '/project', engine: 'claude' }
+  p.open()
+  p.frame('tab:list-changed', [[{ id: 'tab', ...destination }]])
+  p.send('one')
+  assert.deepEqual(p.sent[0][4], destination)
+  p.ack('one')
+  p.send('two')
+  p.send('three')
+  p.frame('tab:list-changed', [[{ id: 'tab', ...destination, engine: 'codex' }]])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(p.returned.find(([args]) => args[2] === 'three'), [['tab', 'text', 'three'], false, '/project'])
+  assert.match(p.notices.at(-1)!, /engine changed/i)
+})

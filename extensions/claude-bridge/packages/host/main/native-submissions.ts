@@ -15,7 +15,7 @@ import {
   type SubmissionStorage,
 } from '../submission-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
-import type { DraftRef } from '../submission-window'
+import type { Address, DraftRef } from '../submission-window'
 
 /** Same scope as the drafts: the profile's server and token. */
 const NATIVE_ROOT = 'kaminide-native'
@@ -107,7 +107,7 @@ class ChatFiledStorage implements SubmissionStorage {
       consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows]) => [tabOf.get(chat)!, rows]),
       settled: (dormant.settled ?? [])
         .filter(([chat]) => mine(chat))
-        .map(([chat, id, digest]) => [tabOf.get(chat)!, id, digest]),
+        .map(([chat, id, digest]) => [chat.startsWith('conversation-') ? chat : tabOf.get(chat)!, id, digest]),
     }
     this.dormant = {
       submissions: dormant.submissions.filter((item) => !mine(item.tabId)),
@@ -122,6 +122,7 @@ class ChatFiledStorage implements SubmissionStorage {
     // Session keys are hashed. Resolve once per tab, only for this write.
     const keys = new Map<string, string>()
     const chat = (tabId: string) => {
+      if (tabId.startsWith('conversation-')) return tabId
       if (!keys.has(tabId)) keys.set(tabId, this.ctx.chat(tabId))
       return keys.get(tabId)!
     }
@@ -182,7 +183,7 @@ export class NativeSubmissions {
   onQuestions(changed: () => void): void { this.presentation.questions.onChange = changed }
   unsettledQuestions(tabId: string) { return this.presentation.unsettledQuestions(tabId) }
 
-  /** Every session ended at once (disconnect): nothing of them stays. */
+  /** A disconnect ends the sessions, but cannot settle deliveries. */
   forgetSessions(): void { this.presentation.forgetSessions() }
 
   /** Every frame the host sends its views. */
@@ -198,11 +199,7 @@ export class NativeSubmissions {
     return this.presentation.accept(frame as ClientFrame, draft)
   }
 
-  decision(tab: string, id: string) {
-    const journal = this.presentation.journal
-    const held = journal.submissions.get(tab, id)
-    return held && !journal.writing.has(held.receipt) ? held.delivery?.card : undefined
-  }
+  decision(tab: string, id: string) { return this.presentation.journal.decision(tab, id) }
   /** A message for a chat this host does not have: its text goes back. */
   refuseForMissingChat(args: unknown[]): void { this.presentation.refuseForMissingChat(args) }
 
@@ -213,10 +210,10 @@ export class NativeSubmissions {
 
   /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
   async submitMessage(tab: string, text: string, id: string,
-    composer?: { source: unknown; draft: DraftRef | undefined; accepted(): void; card?: import('../submission-state').Delivery['card'] }): Promise<boolean> {
+    composer?: { source: unknown; address?: Address; draft: DraftRef | undefined; accepted(): void; card?: import('../submission-state').Delivery['card'] }): Promise<boolean> {
     if (!this.delivery || !this.ctx.delivery?.target(tab)) return false
-    const args = [tab, text, id, composer?.source]
-    if (!await this.presentation.accept({ kind: 'send', channel: 'pty-submit-text', args }, composer?.draft, composer?.card)) return false
+    const args = [tab, text, id, composer?.source, composer?.address]
+    if (!await this.presentation.acceptSubmission(args, composer?.draft, composer?.card)) return false
     composer?.accepted()
     await this.delivery.dispatch(tab, id)
     return true

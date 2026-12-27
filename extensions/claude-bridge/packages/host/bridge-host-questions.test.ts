@@ -33,6 +33,34 @@ it('reconstructs the approval and mode from the first durable write on a replace
   await second.flush()
 })
 
+it('keeps a card addressed to the chat and engine at admission when the tab changes during the write', async () => {
+  const { submitCard } = await import('./chat-questions')
+  const tabs = { getConnection: () => ({ getConversationId: () => 'chat' }) } as never
+  const initial = { engine: 'original', cwd: '/work', conversation: 'chat' }
+  let target = initial
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const saved: import('./submission-state').SubmissionState[] = []
+  const send = vi.fn(() => true)
+  const wake = vi.fn()
+  const ledger = await submissionsFor(() => {}, undefined, {
+    storage: { load: () => ({ submissions: [], consumedRows: [] }), save: state => {
+      saved.push(structuredClone(state))
+      return gate
+    } },
+    delivery: { target: () => ({ ...target, session: undefined }), send, wake,
+      restore: vi.fn(() => true), rescue: () => 'rescued', steer: vi.fn() },
+  })
+  const pending = submitCard(tabs, ledger, 'tab', 'blue', 'ask-old')
+  target = { ...initial, engine: 'next', conversation: 'different' }
+  release()
+  expect(await pending).toBe(true)
+  expect(saved[0]?.submissions[0]?.delivery).toMatchObject({ ...initial, card: { key: 'ask-old' } })
+  expect(wake).not.toHaveBeenCalledWith('tab')
+  expect(send).not.toHaveBeenCalled()
+  await ledger.flush()
+})
+
 async function chatHost() {
   const { host, attach, file } = pageHostOf({
     tabs: { getConnection: (id: string) => (id === 'tab' ? { replayJsonlToRenderer() {} } : undefined) },

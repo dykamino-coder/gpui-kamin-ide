@@ -48,7 +48,9 @@ export async function connectPluginStdio(ctx: TransportContext, id: string, sign
   try {
     await connectStdio(ctx, id)
   } catch (error) {
-    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error
+    // The exited child has already released its transport slot. Only the
+    // failure of this launch can authorize the one bootstrap retry.
+    if (!state.permanentFailure || signal.aborted || (error as { exitCode?: number } | null)?.exitCode !== 1) throw error
     const modules = await incompleteInstall(state)
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error
     // No retry loop: keep the old tree intact, let the same launcher perform

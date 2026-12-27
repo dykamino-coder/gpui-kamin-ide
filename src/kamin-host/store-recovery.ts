@@ -1,7 +1,8 @@
 //! Keep exact recovery copies. Never include parser diagnostics or file contents in notices.
 import { createHash, randomUUID } from "node:crypto"
-import { copyFileSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync, constants } from "node:fs"
+import { copyFileSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, constants } from "node:fs"
 import { basename, dirname, join } from "node:path"
+import { renameWithRetrySync } from "./rename.js"
 
 export type Fields = Record<string, unknown>
 export type Repair = (fields: Fields, invalid: () => void) => void
@@ -80,14 +81,14 @@ export function recover(path: string, previous: string | undefined, repair?: Rep
 
 // Linking the old inode before atomic replacement avoids copying a large index.
 // This short publication step also runs in the synchronous exit path.
-export function retainPrevious(path: string, previous: string): void {
+export function retainPrevious(path: string, previous: string, mode: "live" | "exit" = "live"): void {
   const temp = `${previous}.${randomUUID()}`
   try { linkSync(path, temp) }
   catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EEXIST") throw err
     copyFileSync(path, temp, constants.COPYFILE_EXCL)
   }
-  try { renameSync(temp, previous) }
+  try { renameWithRetrySync(temp, previous, mode) }
   finally { rmSync(temp, { force: true }) }
 }
 

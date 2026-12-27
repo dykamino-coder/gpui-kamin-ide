@@ -10,9 +10,7 @@ import type { QueueEntry } from '@kamin/bridge-submissions'
 
 // A restored send stays hidden until its chat's local transcript has been checked.
 let dir: string
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-submissions-restore-'))
-})
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-submissions-restore-')) })
 afterEach(async () => { await flushStateWrites(); fs.rmSync(dir, { recursive: true, force: true }) })
 
 const config = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
@@ -40,19 +38,30 @@ const receipts = (frames: Array<{ channel?: string; args?: unknown[] }>, tabId: 
 const shown = (published: Array<[string, ...unknown[]]>, tabId: string) =>
   receipts(published.map(([channel, ...args]) => ({ channel, args })), tabId)
 
-it.each(['same', 'switch', 'close', 'cancel', 'escape'])('maps an offline send to a new native tab on restart: %s', async mode => {
+it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an offline send to a new native tab on restart: %s', async mode => {
   const target = { engine: 'original', cwd: '/project', conversation: 'chat', session: undefined as string | undefined }
   const send = vi.fn(() => true), restore = vi.fn(() => true), rescue = vi.fn(() => 'rescued')
-  const port = { target: () => target, send, restore, rescue, wake: vi.fn(), steer: vi.fn() }
+  const port = { target: () => target, send, restore, rescue, notice: vi.fn(), wake: vi.fn(), steer: vi.fn() }
   const first = host(new Map([['old', 'session-a']]), undefined, undefined, port).ledger
   const original = { text: 'original', attachments: [{ name: 'a.txt', ext: 'txt', path: '/project/a.txt' }] }
   await first.accept({ kind: 'send', channel: 'pty-submit-text', args: ['old', 'expanded', 'one', original] })
   await first.delivery!.control('submission-action', ['old', 'one', 'steer'])
-  await first.accept({ kind: 'send', channel: 'pty-submit-text', args: ['old', 'later', 'two'] })
+  const later = { ...original, text: 'later' }
+  await first.accept({ kind: 'send', channel: 'pty-submit-text', args: ['old', 'later', 'two', later] })
+  if (mode === 'switched') target.engine = 'replacement'
   const second = host(new Map([['new', 'session-a']]), undefined, undefined, port).ledger
   second.bound('new')
   expect(receipts(second.snapshot(), 'new').map(r => r.state)).toEqual(['queued', 'queued'])
-  if (mode === 'switch') target.engine = 'replacement'
+  if (mode === 'switch') {
+    await second.flush()
+    target.engine = 'replacement'
+    second.observe({ kind: 'event', channel: 'tab:list-changed', args: [[{ id: 'new' }]] })
+  }
+  if (mode.startsWith('switch')) {
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith('new', [original, later], ['one', 'two']))
+    expect(rescue).not.toHaveBeenCalled()
+    expect(port.notice).toHaveBeenCalledWith('new', expect.stringMatching(/engine changed/i))
+  }
   if (mode === 'close') second.observe({ kind: 'event', channel: 'tab:closed', args: ['new'] })
   if (mode === 'cancel') await second.delivery!.control('submission-action', ['new', 'one', 'cancel'])
   if (mode === 'escape') await second.delivery!.control('session:escape', ['new'])
@@ -65,7 +74,7 @@ it.each(['same', 'switch', 'close', 'cancel', 'escape'])('maps an offline send t
     expect(send).toHaveBeenNthCalledWith(1, 'new', 'expanded', 'one', original)
     expect(port.steer).toHaveBeenCalledWith('new', 'one')
   } else {
-    expect(restore).toHaveBeenCalledWith(mode === 'close' || mode === 'switch' ? 'rescued' : 'new', expect.arrayContaining([original]),
+    expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'rescued' : 'new', expect.arrayContaining([original]),
       mode === 'cancel' ? ['one'] : ['one', 'two'])
     if (mode === 'close') expect(rescue).toHaveBeenCalledWith('/project')
   }
@@ -157,29 +166,21 @@ async function sentBeforeRestart(text: string): Promise<number> {
   return sentAt
 }
 const prompt = (text: string, at: number): QueueEntry => ({
-  type: 'user',
-  uuid: 'row-1',
-  timestamp: new Date(at + 1000).toISOString(),
-  message: { content: text },
+  type: 'user', uuid: 'row-1', timestamp: new Date(at + 1000).toISOString(), message: { content: text },
 })
 
 it('only reads the local transcript for chats with uncertain deliveries', async () => {
   const sentAt = await sentBeforeRestart('check a single pending chat')
   const reads: string[] = []
-  const after = host(new Map([['pending', 'chat-a']]), async (id) => {
-    reads.push(id)
-    return [prompt('check a single pending chat', sentAt)]
-  })
+  const pending = prompt('check a single pending chat', sentAt)
+  const after = host(new Map([['pending', 'chat-a']]), async id => { reads.push(id); return [pending] })
   for (let i = 0; i < 40; i++) after.ledger.bound('idle-' + i)
   after.ledger.bound('pending')
   await Promise.resolve()
   expect(reads).toEqual(['pending'])
   expect(receipts(after.ledger.snapshot(), 'pending')[0]).toMatchObject({ committed: true })
   await after.ledger.flush()
-  const again = host(new Map([['restored', 'chat-a']]), async (id) => {
-    reads.push(id)
-    return []
-  })
+  const again = host(new Map([['restored', 'chat-a']]), async id => { reads.push(id); return [] })
   again.ledger.bound('restored')
   expect(reads).toEqual(['pending'])
 })
@@ -208,8 +209,7 @@ it('a restored receipt the transcript on disk does not show is shown as uncertai
   await sentBeforeRestart('never reached the CLI')
   const after = host(new Map([['tab-new', 'chat-a']]), async () => [])
   after.ledger.bound('tab-new')
-  await Promise.resolve()
-  await Promise.resolve()
+  await new Promise(resolve => setImmediate(resolve))
   const [restored] = receipts(after.ledger.snapshot(), 'tab-new')
   expect(restored).toMatchObject({ id: 'm1', state: 'uncertain', cancelable: false })
   expect(shown(after.published, 'tab-new').at(-1)).toMatchObject({ id: 'm1', state: 'uncertain' })

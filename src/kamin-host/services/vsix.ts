@@ -5,17 +5,18 @@
 // shell out to it rather than pulling a JS zip dependency — same mechanism the
 // compat-corpus harness uses.
 import { execFile } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs"
 import { readFile, rm, stat } from "node:fs/promises"
 import { extname, join, resolve, sep } from "node:path"
 import { promisify } from "node:util"
+import { movePath } from "./file-io.js"
 
 // ASYNC extraction. Extracting a .vsix (tar over a zip) + deleting a prior
 // install were done with `spawnSync`/`rmSync` — blocking the WHOLE host event
 // loop for the full extract/delete (arbitrarily long for a big extension), so
 // the entire UI went "Not Responding" during a sideload install. execFile + the
 // promise fs keep the loop responsive; the cheap one-shot fs ops (mkdir/mkdtemp/
-// rename/stat/read) stay sync.
+// stat/read) stay sync.
 const execFileAsync = promisify(execFile)
 
 const SYS_TAR = process.platform === "win32"
@@ -74,18 +75,14 @@ export async function installVsixArchive(vsixPath: string, userExtDir: string): 
     const id = readManifestId(extracted)
     const dir = join(userExtDir, safeFolder(id))
     assertInside(dir, userExtDir)
-    // The installed version leaves only once the new one is in its place.
-    const previous = join(staging, "previous")
-    if (existsSync(dir)) renameSync(dir, previous)
-    try {
-      renameSync(extracted, dir)
-    } catch (err) {
-      if (existsSync(previous)) renameSync(previous, dir)
-      throw err
-    }
+    // Use the same rollback as workspace moves. Its backup must outlive
+    // this extraction directory when Windows refuses to put it back.
+    await movePath(extracted, dir)
     return { dir, id }
   } finally {
-    await rm(staging, { recursive: true, force: true })
+    // A cleanup failure must not hide the recovery path or undo a committed install.
+    try { await rm(staging, { recursive: true, force: true }) }
+    catch (error) { console.warn(`Could not remove VSIX extraction directory ${staging}`, error) }
   }
 }
 

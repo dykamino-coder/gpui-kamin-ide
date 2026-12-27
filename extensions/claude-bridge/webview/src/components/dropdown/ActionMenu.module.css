@@ -1,0 +1,45 @@
+.menu {
+  padding: 4px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  background: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.item:is(:hover, :focus-visible) {
+  background: var(--menu-row-bg-highlight);
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.item i {
+  width: 16px;
+  flex: none;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.item .check {
+  margin-left: auto;
+  color: var(--accent-primary);
+}
+
+.danger,
+.danger i {
+  color: var(--accent-red);
+}

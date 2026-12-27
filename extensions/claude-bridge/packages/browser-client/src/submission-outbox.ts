@@ -1,4 +1,4 @@
-import { identified, SubmissionRecords, type Args, type Destination, type Pending, type SubmissionStorage } from './submission-storage.js'
+import { addressed, engineChanged, identified, SubmissionRecords, type Args, type Destination, type Pending, type SubmissionStorage } from './submission-storage.js'
 
 export interface ReplayOptions {
   /** Opt into replay on hosts that partition storage by the signed-in identity. */
@@ -51,10 +51,7 @@ export class SubmissionOutbox {
     return true
   }
 
-  clear() {
-    this.stop()
-    this.records?.load(true)
-  }
+  clear() { this.stop(); this.records?.load(true) }
 
   stop() {
     this.connected = false
@@ -193,7 +190,9 @@ export class SubmissionOutbox {
     this.restoring.add(key)
     const run = async () => {
       if (!records.current(key) || (orphan && !this.connected)) return
-      await this.options.returnSubmission!(item.args, orphan, item.cwd, item.order)
+      const switched = engineChanged(item, this.routes.get(item.args[0]))
+      await this.options.returnSubmission!(item.args, orphan && !switched, item.cwd, item.order)
+      if (switched) this.options.cancelNotice?.(item.args[0], 'The engine changed. Your message is back in the input.')
       records.remove(key)
     }
     const work = globalThis.navigator?.locks ? navigator.locks.request(key, run) : run()
@@ -223,7 +222,7 @@ export class SubmissionOutbox {
       item.attempted = true
       records.save(key, item)
       this.sent.set(tab, key)
-      try { this.ports.submit(item.args) }
+      try { this.ports.submit(addressed(item)) }
       catch {
         // A synchronous throw, unlike a lost receipt, did not post a frame.
         item.attempted = previousAttempt
