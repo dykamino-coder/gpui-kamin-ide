@@ -14,16 +14,20 @@ pub fn write_attributes(
     copy: bool,
     new_id: Option<String>,
     redirected: bool,
-    size: Option<super::viewport::Size>,
+    size: Option<super::viewport::Overrides>,
 ) {
     if let Some(id) = new_id {
         out.push_str(&format!(" id=\"{id}\""));
     }
-    if let Some((w, h)) = size {
-        out.push_str(&format!(" width=\"{w}\" height=\"{h}\""));
+    let patches = size.unwrap_or_default();
+    if let Some(w) = patches.width {
+        out.push_str(&format!(" width=\"{w}\""));
+    }
+    if let Some(h) = patches.height {
+        out.push_str(&format!(" height=\"{h}\""));
     }
     for (k, v) in &e.attrs {
-        if size.is_some() && matches!(k.as_str(), "width" | "height") {
+        if patches.replaces(k) {
             continue;
         }
         if (copy && k == "id") || (redirected && matches!(k.as_str(), "href" | "xlink:href")) {
@@ -69,7 +73,7 @@ pub fn write_attributes(
                     // `clip-path` из `style=` уже ушёл синтезированным
                     // `<clipPath>`: в usvg объявление `style` перебивает
                     // презентационный атрибут и погасило бы нашу ссылку.
-                    (size.is_some() && matches!(name, "width" | "height"))
+                    patches.replaces(name)
                         || matches!(
                             name,
                             "transform"

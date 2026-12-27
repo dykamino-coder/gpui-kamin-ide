@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 #[derive(Default)]
 pub struct MaskResources {
+    pub(crate) reserved_prefix: Cell<usize>,
     definitions: RefCell<Arc<MaskDefinitions>>,
     prepared: Cell<bool>,
 }

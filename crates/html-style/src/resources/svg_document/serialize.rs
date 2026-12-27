@@ -52,7 +52,7 @@ pub fn serialize(e: &Element, vcx: ValueCx<'_>) -> String {
 
 /// Writes `e` as its own document of synthesized ids.
 pub fn write_element(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
-    write_in(e, out, &super::ClipIds::for_document(e), vcx);
+    write_in(e, out, &super::ClipIds::for_values(e, vcx), vcx);
 }
 
 /// Writes `e` inside a document whose synthesized ids come from `ids`.
@@ -63,9 +63,9 @@ pub fn write_in(e: &Element, out: &mut String, ids: &super::ClipIds, vcx: ValueC
 }
 
 pub(super) fn write_children(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
-    let ids = super::ClipIds::for_document(e);
+    let ids = super::ClipIds::for_values(e, vcx);
     let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)), vcx);
-    let cx = SerializeCx::root(e);
+    let cx = SerializeCx::root(e, vcx);
     let presented = if e.tag.eq_ignore_ascii_case("clippath") {
         None
     } else {
@@ -96,12 +96,17 @@ fn write_with<'a>(
     vcx: ValueCx<'_>,
 ) {
     let mut child_cx = if !cx.copy && std::ptr::eq(doc.root, e) {
-        SerializeCx::root(e)
+        SerializeCx::root(e, vcx)
+    } else if cx.new_id.is_some() {
+        SerializeCx {
+            new_id: None,
+            instance_view: None,
+            ..cx
+        }
     } else {
-        cx.descend(e)
+        cx.descend(e, vcx)
     };
-    let href = doc.reference(e, child_cx, ids, vcx);
-    let size = doc.use_size(e, cx.view_box, vcx);
+    let (href, size) = doc.reference(e, child_cx, ids, vcx);
     crate::work::add!(SvgSerializeNodes, 1);
     // Синтезированный `<clipPath>` пишется ПЕРЕД элементом (см. `synth_clip`).
     let clip_id = synth_clip(e, out, ids, cx, vcx);
@@ -111,7 +116,7 @@ fn write_with<'a>(
     // вкатывается в сам transform парой translate. Одно значение — x,
     // второй осью служит середина fill-box (css-transforms §4);
     // доли — от fill-box (атрибуты width/height фигуры).
-    let (combined, attr_bad) = element_transform(e, cx.view_box);
+    let (combined, attr_bad) = element_transform(e, child_cx, vcx);
     // A detached clip is rasterized as geometry, independent of its
     // presentation paints (CSS Masking 1, clipping paths).
     let exported = if doc.root.tag.eq_ignore_ascii_case("clippath") {
@@ -159,7 +164,7 @@ fn write_with<'a>(
         view_box_ratio(e).unwrap_or_else(|| size_of(e))
     } else {
         cx.instance_view
-            .unwrap_or_else(|| viewport::content(e, cx.view_box, None, vcx))
+            .unwrap_or_else(|| viewport::resolve(e, child_cx, None, vcx).0)
     };
     if e.tag.eq_ignore_ascii_case("clippath") {
         child_cx.in_clip = true;
@@ -219,3 +224,6 @@ mod instance_tests;
 mod presentation_tests;
 #[cfg(test)]
 mod viewport_tests;
+
+#[cfg(test)]
+mod clone_tests;

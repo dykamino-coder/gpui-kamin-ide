@@ -115,7 +115,13 @@ fn grammar_and_limits() {
                 })
                 .unwrap();
             for axis in ["width", "height"] {
-                let actual = super::axis(el, axis, 200., doc.values().with_viewport(SIZE));
+                let actual = super::axis(
+                    el,
+                    super::SerializeCx::root(el, doc.values()),
+                    axis,
+                    200.,
+                    doc.values().with_viewport(SIZE),
+                );
                 check(
                     format!("{tag} {axis} {text}: {actual:?}"),
                     actual.is_some_and(|v| (v - expected).abs() < 0.01),
@@ -187,7 +193,7 @@ fn bounded(page: &str, limit: usize) -> String {
     let root = svg(&nodes).unwrap();
     let ids = ClipIds::for_document(root);
     let mut graph = Instances::new(root, SIZE, doc.values());
-    let mut cx = SerializeCx::root(root);
+    let mut cx = SerializeCx::root(root, doc.values());
     cx.view_box = SIZE;
     let mut out =
         String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">"#);

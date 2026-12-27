@@ -11,7 +11,8 @@ use crate::style::values::svg_paint::SvgPaint;
 use std::collections::{HashMap, HashSet};
 
 #[derive(PartialEq, Eq, Hash)]
-struct InstanceKey {
+struct InstanceKey<'a> {
+    font: (&'a str, [u32; 3]),
     target: *const Element,
     color: [u32; 4],
     viewport: [u32; 4],
@@ -32,7 +33,7 @@ struct Target<'a> {
 pub(super) struct Instances<'a> {
     pub(super) root: &'a Element,
     targets: HashMap<&'a str, Target<'a>>,
-    copies: HashMap<InstanceKey, usize>,
+    copies: HashMap<InstanceKey<'a>, usize>,
     pending: Vec<(&'a Element, SerializeCx<'a>)>,
     budget: InstanceBudget,
     redirects: Vec<(std::ops::Range<usize>, &'a str)>,
@@ -61,7 +62,7 @@ impl<'a> Instances<'a> {
             dynamic: false,
         };
         if super::subtree_has(root, "use") {
-            let mut cx = SerializeCx::root(root);
+            let mut cx = SerializeCx::root(root, vcx);
             cx.view_box = viewport;
             let indexed = doc.index(root, cx, vcx);
             doc.dynamic = indexed.dynamic;
@@ -91,9 +92,9 @@ impl<'a> Instances<'a> {
         }
         for node in &e.children {
             if let Node::Element(child) = node {
-                let mut next = source.descend(child);
+                let mut next = source.descend(child, vcx);
                 if !std::ptr::eq(e, self.root) {
-                    next.view_box = viewport::content(e, source.view_box, None, vcx);
+                    next.view_box = viewport::resolve(e, source, None, vcx).0;
                 }
                 let part = self.index(child, next, vcx);
                 t.viewport |= part.viewport;
@@ -141,25 +142,40 @@ impl<'a> Instances<'a> {
         false
     }
 
-    pub(super) fn use_size(&self, e: &Element, parent: Size, vcx: ValueCx<'_>) -> Option<Size> {
-        let target = self.targets.get(link(e)?)?;
-        viewport::size(target.root, parent, Some(e), vcx)
-    }
-
     pub(super) fn reference(
         &mut self,
         e: &Element,
         cx: SerializeCx<'a>,
         ids: &ClipIds,
         vcx: ValueCx<'_>,
+    ) -> (Option<String>, Option<viewport::Overrides>) {
+        let Some(&target) = link(e).and_then(|id| self.targets.get(id)) else {
+            return (None, None);
+        };
+        let mut used = cx.descend(target.root, vcx);
+        let (view, size) = viewport::resolve(target.root, used, Some((e, cx)), vcx);
+        used.instance_view = Some(view);
+        let href = self.specialize(e, target, used, view, ids, vcx);
+        (href, size)
+    }
+
+    fn specialize(
+        &mut self,
+        e: &Element,
+        target: Target<'a>,
+        used: SerializeCx<'a>,
+        view: Size,
+        ids: &ClipIds,
+        vcx: ValueCx<'_>,
     ) -> Option<String> {
-        let target = *self.targets.get(link(e)?)?;
-        // Percentage transforms are lowered to pixels in this viewport.
-        // A nested SVG in the target establishes a new viewport as usual.
-        let view = viewport::content(target.root, cx.view_box, Some(e), vcx);
-        let source_view = viewport::content(target.root, target.source.view_box, None, vcx);
+        let source_view = viewport::resolve(target.root, target.source, None, vcx).0;
+        let font = |f: crate::style::computed::FontCx<'_>| {
+            [f.font_px, f.metric_px, f.line_px.unwrap_or(-1.)].map(f32::to_bits)
+        };
+        let font_changed = font(used.font) != font(target.source.font)
+            || used.font.family != target.source.font.family;
         let new_viewport = (target.viewport || target.links)
-            && (view != source_view || cx.view_box != target.source.view_box);
+            && (view != source_view || used.view_box != target.source.view_box || font_changed);
         if !self.dynamic && !new_viewport {
             return None;
         }
@@ -167,7 +183,6 @@ impl<'a> Instances<'a> {
             return Some(String::new());
         }
         // Declarations on the target mask parent inputs.
-        let used = cx.descend(target.root);
         let original = target.source;
         let paint_changed = used.fill != original.fill || used.stroke != original.stroke;
         let color_changed = used.color != original.color;
@@ -184,7 +199,8 @@ impl<'a> Instances<'a> {
         };
         let key = InstanceKey {
             target: std::ptr::from_ref(target.root),
-            viewport: [cx.view_box.0, cx.view_box.1, view.0, view.1].map(f32::to_bits),
+            font: (used.font.family, font(used.font)),
+            viewport: [used.view_box.0, used.view_box.1, view.0, view.1].map(f32::to_bits),
             color: [c.r, c.g, c.b, c.a].map(f32::to_bits),
             fill: used.fill.map(std::ptr::from_ref),
             stroke: used.stroke.map(std::ptr::from_ref),
@@ -202,8 +218,7 @@ impl<'a> Instances<'a> {
                 SerializeCx {
                     copy: true,
                     new_id: Some(serial),
-                    instance_view: Some(view),
-                    ..cx
+                    ..used
                 },
             ));
             serial

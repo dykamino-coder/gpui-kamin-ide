@@ -36,7 +36,7 @@ pub fn serialize_viewport(
     } else {
         e
     };
-    let ids = crate::resources::svg_document::ClipIds::for_document(e);
+    let ids = crate::resources::svg_document::ClipIds::for_values(e, vcx);
     let mut out = String::new();
     // Канва с запасом влево/вверх (`nx`, `ny` — переполнение в минус).
     let (cw, ch) = (w + nx, h + ny);
@@ -78,7 +78,7 @@ pub fn serialize_viewport(
     let (w0, h0) = viewport;
     let grown = w > w0 + 0.5 || h > h0 + 0.5 || shifted;
     // The root's presented properties come from the cascade (`export_presented`).
-    let mut cx = SerializeCx::root(e);
+    let mut cx = SerializeCx::root(e, vcx);
     cx.view_box = view_box_ratio(e).unwrap_or(viewport);
     let mut doc = super::Instances::new(e, cx.view_box, vcx);
     let exported = super::export_presented(e, cx);
