@@ -1,6 +1,7 @@
 import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
 import type { JsonlEntry, ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
+import type { ToolUsage } from '@kamin/bridge-contracts/tool-usage-index'
 import type { ChildAgentRecord } from './child-agent-index'
 import {
   NON_RENDERING_ENTRY_TYPES as NON_RENDERING,
@@ -18,6 +19,7 @@ export interface SegmentIndex {
   /** Byte ranges of the file the chat left with /rewind, compactions included. */
   left?: [number, number][]
   agentRows?: unknown[]
+  toolUsage?: ToolUsage[]
   /** The Todos and Plan lists of the whole transcript. */
   lists?: TaskHistory
   /** The lists did not change up to this place of the file: sent in place of `lists`. */
