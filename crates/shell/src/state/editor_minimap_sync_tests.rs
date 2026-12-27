@@ -209,3 +209,6 @@ fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
         assert!(root.take_undo().is_some());
     });
 }
+
+#[path = "editor_fallback_tests.rs"]
+mod fallback;

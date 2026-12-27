@@ -71,12 +71,40 @@ pub(crate) enum Save {
 
 /// Stage bytes beside the resolved target. A missing path needs explicit consent.
 pub(crate) fn save(path: &Path, text: &str, expected: Option<Revision>) -> io::Result<Save> {
+    write_revision(path, text, expected, false)
+}
+
+/// Only call after the journal writer confirmed this exact editor version.
+pub(crate) fn save_recovered(
+    path: &Path,
+    text: &str,
+    expected: Option<Revision>,
+) -> io::Result<Save> {
+    write_revision(path, text, expected, true)
+}
+
+pub(crate) fn retryable(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::PermissionDenied
+            | io::ErrorKind::Unsupported
+            | io::ErrorKind::WouldBlock
+            | io::ErrorKind::ResourceBusy
+    ) || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33 | 1175))
+}
+
+fn write_revision(
+    path: &Path,
+    text: &str,
+    expected: Option<Revision>,
+    recovered: bool,
+) -> io::Result<Save> {
     let mut options = OpenOptions::new();
     options.read(true).write(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(5); // Deny other writers but allow the atomic replacement.
+        options.share_mode(if recovered { 1 } else { 5 }); // Deny other writers but allow the atomic replacement.
     }
     let mut file = match options.open(path) {
         Ok(file) => file,
@@ -112,7 +140,32 @@ pub(crate) fn save(path: &Path, text: &str, expected: Option<Revision>) -> io::R
     if expected != Some(previous) {
         return Ok(Save::Conflict(Some(previous)));
     }
-    commit::install(path, text.as_bytes(), Some((&file, &original)))?;
+    if recovered {
+        use std::io::{Seek as _, Write as _};
+        if crate::disk_entry::info(&file)? != crate::disk_entry::info(&File::open(path)?)? {
+            return Err(io::Error::other(
+                "File replaced while waiting to save. Your edits are still in this tab.",
+            ));
+        }
+        let mut overwrite = |bytes: &[u8]| -> io::Result<()> {
+            file.rewind()?;
+            file.write_all(bytes)?;
+            #[cfg(test)]
+            tests::interrupt_here();
+            file.set_len(bytes.len() as u64)?;
+            file.sync_all()
+        };
+        if let Err(error) = overwrite(text.as_bytes()) {
+            if let Err(rollback) = overwrite(&original) {
+                return Err(io::Error::other(format!(
+                    "{error}. Rollback failed ({rollback}). The full edit is in recovery."
+                )));
+            }
+            return Err(error);
+        }
+    } else {
+        commit::install(path, text.as_bytes(), Some((&file, &original)))?;
+    }
     Ok(Save::Saved(Revision::of(text.as_bytes())))
 }
 

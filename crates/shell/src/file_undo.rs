@@ -9,20 +9,33 @@ use std::{
     fs::{self, File},
     io,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 #[derive(Clone)]
 pub struct Record {
     pub(crate) project: String,
     action: FsUndo,
-    object: Option<Arc<Object>>,
+    object: Option<Object>,
 }
 
+#[derive(Clone)]
 struct Object {
-    // Pin the identifier even if another process removes the entry.
-    file: File,
+    identity: disk_entry::Info,
+    size: u64,
+    modified: std::time::SystemTime,
     revision: Option<[u8; 32]>,
+}
+
+impl Object {
+    fn capture(file: &File, revision: Option<[u8; 32]>) -> io::Result<Self> {
+        let meta = file.metadata()?;
+        Ok(Self {
+            identity: disk_entry::info(file)?,
+            size: meta.len(),
+            modified: meta.modified()?,
+            revision,
+        })
+    }
 }
 
 pub(crate) fn open(path: &Path) -> io::Result<File> {
@@ -51,7 +64,7 @@ fn revision(path: &Path) -> io::Result<[u8; 32]> {
     let mut hash = Sha256::new();
     let mut pending = vec![path.to_path_buf()];
     while let Some(path) = pending.pop() {
-        let mut file = open(&path)?;
+        let file = open(&path)?;
         let meta = file.metadata()?;
         hash.update(format!(
             "{:?} {:?} {:?}",
@@ -67,7 +80,6 @@ fn revision(path: &Path) -> io::Result<[u8; 32]> {
             pending.extend(children);
         } else {
             hash.update(meta.len().to_le_bytes());
-            io::copy(&mut file, &mut hash)?;
         }
     }
     Ok(hash.finalize().into())
@@ -95,7 +107,7 @@ impl Record {
                 } => None,
                 _ => Some(revision(path)?),
             };
-            Some(Arc::new(Object { file, revision }))
+            Some(Object::capture(&file, revision)?)
         } else {
             None
         };
@@ -109,21 +121,25 @@ impl Record {
         match (target(&self.action), self.object.as_ref()) {
             (None, None) => Ok(true),
             (Some(path), Some(old)) => {
+                let file = open(path)?;
+                let props = file.metadata()?;
+                if props.len() != old.size
+                    || props.modified()? != old.modified
+                    || disk_entry::info(&file)? != old.identity
+                {
+                    return Ok(false);
+                }
                 if matches!(self.action, FsUndo::Create(_)) {
-                    let props = old.file.metadata()?;
                     if (props.is_file() && props.len() != 0)
                         || (props.is_dir() && fs::read_dir(path)?.next().is_some())
                     {
                         return Ok(false);
                     }
                 }
-                Ok(
-                    disk_entry::info(&old.file)? == disk_entry::info(&open(path)?)?
-                        && match old.revision {
-                            Some(before) => revision(path)? == before,
-                            None => true,
-                        },
-                )
+                Ok(match old.revision {
+                    Some(before) => revision(path)? == before,
+                    None => true,
+                })
             }
             _ => Ok(false),
         }
@@ -153,10 +169,7 @@ pub(crate) fn created(
         } else {
             props.len() == 0
         };
-        // A writable creation handle held in the undo history would
-        // prevent later Windows saves that deny concurrent writers.
-        let pin = open(path)?;
-        if !empty || disk_entry::info(&file)? != disk_entry::info(&pin)? {
+        if !empty || disk_entry::info(&file)? != disk_entry::info(&open(path)?)? {
             return Err(io::Error::other(
                 "Created item changed before undo registration",
             ));
@@ -165,10 +178,7 @@ pub(crate) fn created(
         Ok(Record {
             project: project.into(),
             action,
-            object: Some(Arc::new(Object {
-                file: pin,
-                revision,
-            })),
+            object: Some(Object::capture(&file, revision)?),
         })
     };
     if let Ok(record) = capture() {

@@ -213,11 +213,36 @@ fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
         }
         Ok(())
     } else {
-        let mut input = std::fs::File::open(src)?;
-        let mut output = std::fs::File::create_new(dst)?;
-        io::copy(&mut input, &mut output)?;
-        output.set_permissions(input.metadata()?.permissions())
+        copy_new(src, dst)
     }
+}
+
+#[cfg(windows)]
+fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
+    use windows::{
+        Win32::Storage::FileSystem::{COPY_FILE_FAIL_IF_EXISTS, CopyFileExW},
+        core::HSTRING,
+    };
+    // SAFETY: the source and destination UTF-16 buffers live for the call.
+    // No progress callback, cancellation pointer or context is supplied.
+    unsafe {
+        CopyFileExW(
+            &HSTRING::from(src),
+            &HSTRING::from(dst),
+            None,
+            None,
+            None,
+            COPY_FILE_FAIL_IF_EXISTS,
+        )
+    }
+    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
+}
+#[cfg(not(windows))]
+fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
+    let mut input = std::fs::File::open(src)?;
+    let mut output = std::fs::File::create_new(dst)?;
+    io::copy(&mut input, &mut output)?;
+    output.set_permissions(input.metadata()?.permissions())
 }
 
 #[cfg(test)]

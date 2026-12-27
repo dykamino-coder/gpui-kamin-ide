@@ -32,7 +32,7 @@ async fn reply(
 }
 
 /// The answer of the editor journal, or `false` at the deadline.
-async fn written(
+pub(super) async fn written(
     journal: smol::channel::Receiver<bool>,
     deadline: Instant,
     pause: &impl AsyncFn(Duration),

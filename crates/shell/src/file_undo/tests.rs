@@ -41,3 +41,42 @@ fn file_guard_pin_does_not_block_the_first_save() {
     assert!(record.checked().is_err());
     assert_eq!(fs::read(path).unwrap(), b"written");
 }
+
+thread_local! {pub(super) static READ:std::cell::Cell<u64>=const{std::cell::Cell::new(0)};}
+
+#[test]
+fn review_guard_history_does_not_lock_ancestors() {
+    let dir = crate::test_temp::dir("undo-parent");
+    let parent = dir.join("parent");
+    let path = parent.join("sub").join("f.txt");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let (tx, rx) = smol::channel::unbounded();
+    created(&tx, Some("a"), &path, File::create_new(&path).unwrap());
+    let record = rx.try_recv().unwrap();
+    fs::rename(&parent, dir.join("renamed")).unwrap();
+    drop(record);
+}
+
+#[test]
+fn review_guard_paste_checks_metadata_only() {
+    let dir = crate::test_temp::dir("paste-sparse");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("sparse");
+    File::create_new(&path)
+        .unwrap()
+        .set_len(64 * 1024 * 1024)
+        .unwrap();
+    READ.set(0);
+    let record = Record::capture(
+        "a".into(),
+        FsUndo::Paste {
+            dst: dir.display().to_string(),
+            cut_src: None,
+        },
+    )
+    .unwrap();
+    assert!(record.clone().checked().is_ok());
+    assert_eq!(READ.get(), 0);
+    fs::write(&path, b"later").unwrap();
+    assert!(record.checked().is_err());
+}

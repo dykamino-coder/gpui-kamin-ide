@@ -103,3 +103,32 @@ fn file_guard_two_entries_with_one_target_are_distinct() {
     assert_eq!(std::fs::read(target).unwrap(), b"kept");
     assert!(alias.is_symlink());
 }
+
+#[cfg(windows)]
+#[test]
+fn review_guard_copy_preserves_named_streams_and_times() {
+    use std::fs;
+    let dir = crate::test_temp::dir("copy-streams");
+    fs::create_dir_all(&dir).unwrap();
+    let src = dir.join("sample.txt");
+    let dst = dir.join("duplicate.txt");
+    fs::write(&src, "original").unwrap();
+    fs::write(
+        dir.join("sample.txt:Zone.Identifier"),
+        "[ZoneTransfer]\r\nZoneId=3\r\n",
+    )
+    .unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&src)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    super::copy_recursive(&src, &dst).unwrap();
+    assert_eq!(
+        fs::read(dir.join("duplicate.txt:Zone.Identifier")).unwrap(),
+        b"[ZoneTransfer]\r\nZoneId=3\r\n"
+    );
+    assert_eq!(fs::metadata(dst).unwrap().modified().unwrap(), old);
+}

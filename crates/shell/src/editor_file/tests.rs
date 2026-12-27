@@ -129,7 +129,7 @@ fn file_guard_interruption_keeps_a_complete_revision() {
 }
 
 #[test]
-fn file_guard_linked_files_are_not_split_or_overwritten() {
+fn file_guard_unprotected_linked_files_are_not_split_or_overwritten() {
     let path = &Scratch::new("links", b"before").0;
     let link = path.with_extension("hard");
     fs::hard_link(path, &link).unwrap();

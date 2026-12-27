@@ -1,4 +1,4 @@
-//! Flush the complete revision before publishing its name. No in-place fallback.
+//! Flush the complete revision before publishing its name. Return before any in-place fallback.
 use crate::disk_entry;
 use std::{
     fs::{self, File},
@@ -46,9 +46,7 @@ pub(super) fn install(path: &Path, bytes: &[u8], before: Option<(&File, &[u8])>)
     if let Some((old, _)) = before
         && disk_entry::info(old)?.links != 1
     {
-        return Err(io::Error::other(
-            "This file has hard links. Save to another name to keep all linked files intact.",
-        ));
+        return Err(io::ErrorKind::Unsupported.into());
     }
     let (mut stage, mut writer) = Stage::new(&dest)?;
     writer.write_all(bytes)?;
@@ -94,12 +92,30 @@ pub(super) fn install(path: &Path, bytes: &[u8], before: Option<(&File, &[u8])>)
             ));
         }
         drop(current);
-        replace(&stage.0, &dest)?;
+        if let Err(error) = replace(&stage.0, &dest) {
+            repair(&mut stage, &dest, error)?;
+        }
     } else {
         disk_entry::move_new(&stage.0, &dest)?;
     }
     stage.0.clear();
     Ok(())
+}
+
+// ReplaceFileW with no backup: 1175 retains both original names.
+// 1176 removes the destination and 1177 moves it to a different name.
+// Never delete the remaining staged revision in either of those cases.
+fn repair(stage: &mut Stage, dest: &Path, error: io::Error) -> io::Result<()> {
+    if !cfg!(windows) || !matches!(error.raw_os_error(), Some(1176 | 1177)) {
+        return Err(error);
+    }
+    let preserved = std::mem::take(&mut stage.0);
+    disk_entry::move_new(&preserved, dest).map_err(|e| {
+        io::Error::other(format!(
+            "Could not restore the file name ({error}, {e}). Your complete revision is at {}",
+            preserved.display()
+        ))
+    })
 }
 
 #[cfg(windows)]
@@ -118,7 +134,7 @@ fn replace(from: &Path, to: &Path) -> io::Result<()> {
             None,
         )
     }
-    .map_err(io::Error::other)
+    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
 }
 #[cfg(unix)]
 fn replace(from: &Path, to: &Path) -> io::Result<()> {
@@ -156,5 +172,44 @@ fn permissions(old: &File, new: &File) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn review_guard_lost_destination_is_restored_or_named() {
+    let dir = crate::test_temp::dir("replacement-repair");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("dest");
+    let temp = dir.join("new");
+    for code in [1176, 1177] {
+        fs::write(&temp, b"revision").unwrap();
+        repair(
+            &mut Stage(temp.clone()),
+            &path,
+            io::Error::from_raw_os_error(code),
+        )
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"revision");
+        fs::write(&temp, b"another").unwrap();
+        let e = repair(
+            &mut Stage(temp.clone()),
+            &path,
+            io::Error::from_raw_os_error(code),
+        )
+        .unwrap_err();
+        assert!(e.to_string().contains(temp.to_str().unwrap()));
+        assert_eq!(fs::read(&temp).unwrap(), b"another");
+        assert_eq!(fs::read(&path).unwrap(), b"revision");
+        assert!(
+            repair(
+                &mut Stage(temp.clone()),
+                &path,
+                io::Error::from_raw_os_error(1175)
+            )
+            .is_err()
+        );
+        assert!(!temp.exists());
+        fs::remove_file(&path).unwrap();
     }
 }
