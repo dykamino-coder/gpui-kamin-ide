@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
+import { liveWriteNotice, watchLiveWrites } from './subagent-writes'
 import { JournalFile } from './journal-file'
 import { warnLog } from '../logging'
 
@@ -80,6 +81,10 @@ export class CodexSubagentTranscripts {
     if (!/^[\w-]{1,128}$/.test(agentId)) return undefined
     const file = this.transcript()
     return path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents', `agent-${agentId}.jsonl`)
+  }
+
+  watchLive() {
+    return watchLiveWrites(this.transcript(), this.over)
   }
 
   /** Only an exit actually written to disk confirms completion. */
@@ -157,6 +162,7 @@ export class CodexSubagentTranscripts {
       const projector = new CodexTranscriptProjector(this.cwd)
       const rows = new JournalFile(file, {
         over: this.over,
+        written: liveWriteNotice(this.transcript(), agentId),
         refused: (error) => warnLog('codex subagent transcript append failed', { agentId, error: String(error) }),
         lost: (count) => warnLog('codex subagent transcript rows lost', { agentId, rows: count }),
       })

@@ -18,6 +18,80 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
+it.each(['listing', 'list retry', 'delayed append'])(
+  'protects live rows across thread/list during %s',
+  async (mode) => {
+    const retry = mode === 'list retry'
+    const stop = new AbortController()
+    const file = () => path.join(dir, 't1.jsonl')
+    const published = path.join(dir, 't1', 'subagents', 'agent-c1.jsonl')
+    const current = new CodexSubagentTranscripts(file, '/w', stop.signal)
+    const replay = new CodexSubagentTranscripts(file, '/w', stop.signal)
+    const release = Promise.withResolvers<void>()
+    let lists = 0
+    const host = {
+      rpc: {
+        request: async (method: string) => {
+          if (method === 'thread/list') {
+            if (++lists === 1 && retry) throw new Error('EIO')
+            await release.promise
+            return { data: [{ id: 'c1' }, { id: 'c2' }] }
+          }
+          return { data: [{ turnId: 'cu', item: { type: 'agentMessage', id: 'a', text: 'older answer' } }] }
+        },
+      },
+    }
+    const write = () =>
+      current.write('c1', {
+        kind: 'message.assistant',
+        id: 'live',
+        text: 'LIVE DATA',
+        turnId: 'active',
+        threadId: 'c1',
+        at: Date.now(),
+      })
+    const delayed = mode === 'delayed append'
+    try {
+      if (delayed) {
+        const open = fs.openSync
+        let refused = 0
+        const fault = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, attrs) => {
+          if (file === published && flags === 'a') {
+            refused++
+            throw Object.assign(new Error('EIO'), { code: 'EIO' })
+          }
+          return open(file, flags, attrs)
+        })
+        try {
+          write()
+        } finally {
+          fault.mockRestore()
+        }
+        expect(refused).toBe(1)
+        expect(fs.existsSync(published)).toBe(false)
+      }
+      const pending = restoreSubagentHistory(
+        host as unknown as Parameters<typeof restoreSubagentHistory>[0],
+        't1',
+        replay,
+      )
+      if (retry) await pending
+      if (!delayed) write()
+      await vi.waitFor(() => expect(fs.readFileSync(published, 'utf8')).toContain('LIVE DATA'), { timeout: 5000 })
+      const before = fs.readFileSync(published, 'utf8')
+      release.resolve()
+      await pending
+      await vi.waitFor(() => expect(replay.has('c2')).toBe(true), { timeout: 6000 })
+      expect(lists).toBe(retry ? 2 : 1)
+      expect(fs.readFileSync(published, 'utf8')).toBe(before)
+    } finally {
+      release.resolve()
+      stop.abort()
+    }
+  },
+  15000,
+)
+
 it.each([false, true])('Codex, live writer starts between attempts=%s', async (live) => {
   const stop = new AbortController()
   const file = () => path.join(dir, 't1.jsonl')

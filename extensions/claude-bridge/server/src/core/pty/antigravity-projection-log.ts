@@ -1,7 +1,7 @@
 // The projection of one Antigravity conversation on disk: the chat's entries,
 // the cursor they were written up to and the ledger of projected steps, and the
 // entries Bridge itself adds between the steps of agy.
-import { recoverSteps } from './antigravity-step-commit'
+import { commitSteps, recoverSteps } from './antigravity-step-commit'
 import { requireEmptyProjection } from './antigravity-projection-repair'
 import { present } from '../utils/file-state'
 import fs from 'node:fs'
@@ -80,6 +80,13 @@ export abstract class AntigravityProjectionLog {
       fs.writeFileSync(steps, '', { mode: 0o600 })
       this.ledger = StepLedger.load(steps)
       this.saveCursor()
+    }
+    // An empty generation needs no splice. Publish its new source and
+    // empty ledger together before the first append, so a failed pass
+    // will restore the zero-length prefix on retry or reopen.
+    if (this.sourceChanged() && !this.cursor.output && fs.statSync(output).size === 0) {
+      this.cursor = { input: 0, output: 0, parent: null, source: this.input }
+      commitSteps(output, this.cursor, this.ledger)
     }
   }
 
