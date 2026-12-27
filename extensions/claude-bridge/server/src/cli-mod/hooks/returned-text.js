@@ -8,7 +8,7 @@
 //
 // Bridge shows those messages itself, so they must not stay there: the next text typed into
 // the composer, or an Enter, would send them again.
-import { sameText } from './own-text.js'
+import { pictured, sameText } from './own-text.js'
 
 /** How long after its cause a text is still expected back. It comes at once; a loaded host shows it later. */
 export const RETURN_MS = 5000
@@ -131,6 +131,9 @@ export function deliveredPrompt(returned, { text, turnId, origin }) {
     item.taken = text
   }
   if (!item) {
+    // The CLI has just cleared the composer that held ours: it may be ours in a form unknown here.
+    // Then nothing says that it was not sent, nor that it was.
+    if (typed && own?.gone !== undefined && !pictured(own)) leftComposer(returned)
     returned.others.push(text)
     if (returned.others.length > KEPT) returned.others.shift()
     return undefined

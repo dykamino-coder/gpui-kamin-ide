@@ -272,3 +272,29 @@ it('compares the attachments of a prompt and of its receipt by one function', ()
   const body = (run: unknown) => String(run).replace(/[\s;()]/g, '')
   expect(body(byModule)).toBe(body(byReceipt))
 })
+
+it('does not give back a message whose prompt went out in a form it does not know, and ends it as unconfirmed', async () => {
+  for (const stopped of [false, true]) {
+    const f = await typed()
+    const text = 'look at\n/work/a.txt'
+    await f.run('prompt.change', { text, cursor: 0, origin: { kind: 'engine' } })
+    if (stopped) f.control!.interrupt()
+    await settle(f)
+    await f.run('prompt.change', { text: '', cursor: 0, origin: { kind: 'clear' } })
+    const next = vi.fn(() => ({}))
+    await f.run('prompt.submit', { text: 'a form of a later CLI', origin: { kind: 'composer' } }, next)
+    expect(next).toHaveBeenCalledOnce()
+    await f.turn('turn-one', 'a form of a later CLI')
+    await settle(f)
+    // Another Enter in the console.
+    await f.run('prompt.change', { text: '', cursor: 0, origin: { kind: 'clear' } })
+    await f.run('turn.complete', { turnId: 'turn-one', isAborted: false })
+    for (let i = 0; i < 6; i++) {
+      f.pass(3000)
+      await settle(f, 1)
+      ;(f.control as unknown as { submissions: { changed(): void } }).submissions.changed()
+    }
+    expect(states(f, 'one').some(({ rejected }) => rejected)).toBe(false)
+    expect(states(f, 'one').at(-1)?.state).toBe('uncertain')
+  }
+})

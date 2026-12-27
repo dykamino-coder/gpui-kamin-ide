@@ -16,6 +16,10 @@ export class SubmissionStop {
     private readonly queue: SubmissionQueue,
     private readonly abort: () => boolean,
   ) {
+    queue.mod.onTyped = (id, text) => {
+      const item = queue.items.get(id)
+      if (item) item.text = text
+    }
     queue.mod.onReturned = (id) => {
       const item = queue.items.get(id)
       this.wanted.delete(id)

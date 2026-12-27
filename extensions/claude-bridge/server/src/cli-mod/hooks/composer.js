@@ -1,6 +1,6 @@
 // Bridge's texts in the CLI's composer: where the CLI put them back, by its own events, and
 // what the composer holds without them.
-import { lastRows, mayShow, numbers, standsLast } from './own-text.js'
+import { lastRows, mayShow, numbers, pictured, standsLast } from './own-text.js'
 import { leftComposer, RETURN_MS } from './returned-text.js'
 
 /** @typedef {import('./returned-text.js').Returned} Returned */
@@ -78,8 +78,7 @@ export function watched(returned, box, change) {
   if (own.gone !== undefined) {
     // A second Enter: the first one was none (Ctrl+C), or its prompt would be here. A picture is read
     // for longer, but its number tells whose the prompt is.
-    const pictures = own.shown !== own.text && own.shown?.startsWith('[Image #')
-    if (change === 'clear' && !pictures) neverSent(returned)
+    if (change === 'clear' && !pictured(own)) neverSent(returned)
     return
   }
   // Only its event shows a folded paste or a picture; anything else stands there word for word.
