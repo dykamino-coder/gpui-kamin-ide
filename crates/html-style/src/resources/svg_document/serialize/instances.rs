@@ -2,6 +2,7 @@
 //! One queue and namespace cover the complete rasterizer input.
 
 use super::context::deferred;
+use super::limits::InstanceBudget;
 use super::{Element, Node, SerializeCx, ValueCx, write_with};
 use crate::resources::svg_document::ClipIds;
 use crate::style::values::svg_paint::SvgPaint;
@@ -11,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 struct InstanceKey {
     target: *const Element,
     color: [u32; 4],
+    viewport: [u32; 2],
     fill: Option<*const SvgPaint>,
     stroke: Option<*const SvgPaint>,
 }
@@ -30,7 +32,7 @@ pub(super) struct Instances<'a> {
     targets: HashMap<&'a str, Target<'a>>,
     copies: HashMap<InstanceKey, usize>,
     pending: Vec<(&'a Element, SerializeCx<'a>)>,
-    remaining: usize,
+    budget: InstanceBudget,
     dynamic: bool,
 }
 
@@ -51,13 +53,15 @@ impl<'a> Instances<'a> {
             targets: HashMap::new(),
             copies: HashMap::new(),
             pending: Vec::new(),
-            remaining: 100_000,
+            budget: InstanceBudget::default(),
             dynamic: false,
         };
         if super::subtree_has(root, "use") {
             let mut cx = SerializeCx::root(root);
             cx.view_box = viewport;
-            doc.dynamic = doc.index(root, cx).dynamic;
+            let indexed = doc.index(root, cx);
+            doc.dynamic = indexed.dynamic;
+            doc.budget = InstanceBudget::for_source(indexed.size);
         }
         doc
     }
@@ -129,11 +133,15 @@ impl<'a> Instances<'a> {
         e: &Element,
         cx: SerializeCx<'a>,
         ids: &ClipIds,
+        vcx: ValueCx<'_>,
     ) -> Option<String> {
-        if !self.dynamic {
+        let target = *self.targets.get(link(e)?)?;
+        // Percentage transforms are lowered to pixels in this viewport.
+        // A nested SVG in the target establishes a new viewport as usual.
+        let new_viewport = cx.view_box != target.source.view_box;
+        if !self.dynamic && !new_viewport {
             return None;
         }
-        let target = *self.targets.get(link(e)?)?;
         if target.links && self.reaches(target.root, e) {
             return Some(String::new());
         }
@@ -143,7 +151,8 @@ impl<'a> Instances<'a> {
         let original = target.source;
         let paint_changed = used.fill != original.fill || used.stroke != original.stroke;
         let color_changed = used.color != original.color;
-        if !(paint_changed && (target.changes_color || target.links)
+        if !(new_viewport
+            || paint_changed && (target.changes_color || target.links)
             || color_changed && (target.dynamic || target.links))
         {
             return None;
@@ -151,6 +160,7 @@ impl<'a> Instances<'a> {
         let c = used.color;
         let key = InstanceKey {
             target: std::ptr::from_ref(target.root),
+            viewport: [cx.view_box.0.to_bits(), cx.view_box.1.to_bits()],
             color: [c.r, c.g, c.b, c.a].map(f32::to_bits),
             fill: used.fill.map(std::ptr::from_ref),
             stroke: used.stroke.map(std::ptr::from_ref),
@@ -160,15 +170,12 @@ impl<'a> Instances<'a> {
         } else {
             // The copy budget cannot invalidate an authored link. If a
             // complete specialization does not fit, retain native geometry.
-            self.remaining = self.remaining.checked_sub(target.size)?;
+            self.budget.reserve(target.size, vcx)?;
             let serial = self.copies.len() + 1;
             self.copies.insert(key, serial);
             self.pending.push((
                 target.root,
                 SerializeCx {
-                    // Geometry remains in the source viewport. Only
-                    // presentation inputs come from the use parent.
-                    view_box: original.view_box,
                     copy: true,
                     new_id: Some(serial),
                     ..cx

@@ -42,7 +42,7 @@ pub fn with_inherited_font(e: &Element, inherited: &Computed) -> Element {
     if copy.style.cascaded().inh.ui.image_pixelated.is_none() {
         copy.style.used_mut().inh.ui.image_pixelated = inherited.inh.ui.image_pixelated;
     }
-    if copy.style.cascaded().inh.ui.color.is_none() {
+    if !copy.style.cascaded().declares_color() {
         copy.style.used_mut().inh.ui.color = inherited.inh.ui.color;
     }
     copy
@@ -146,7 +146,6 @@ pub(crate) fn canvas_limit_keywords(e: &Element) -> Element {
     copy
 }
 
-#[cfg(test)]
 #[test]
 fn inline_svg_preserves_the_materialized_color_function() {
     use crate::dom::Node;

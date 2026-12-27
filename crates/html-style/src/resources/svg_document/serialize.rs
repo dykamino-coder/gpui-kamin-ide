@@ -8,6 +8,7 @@ mod attributes;
 pub(super) use attributes::write_attributes;
 
 mod instances;
+mod limits;
 use instances::Instances;
 mod presentation;
 use presentation::export_presented;
@@ -64,7 +65,11 @@ pub(super) fn write_children(e: &Element, out: &mut String, vcx: ValueCx<'_>) {
     let ids = super::ClipIds::for_document(e);
     let mut doc = Instances::new(e, view_box_ratio(e).unwrap_or_else(|| size_of(e)));
     let cx = SerializeCx::root(e);
-    let presented = export_presented(e, cx);
+    let presented = if e.tag.eq_ignore_ascii_case("clippath") {
+        None
+    } else {
+        export_presented(e, cx)
+    };
     if let Some(style) = &presented {
         out.push_str("<g style=\"");
         escape_attr(style, out);
@@ -94,7 +99,7 @@ fn write_with<'a>(
     } else {
         cx.descend(e)
     };
-    let href = doc.reference(e, child_cx, ids);
+    let href = doc.reference(e, child_cx, ids, vcx);
     crate::work::add!(SvgSerializeNodes, 1);
     // Синтезированный `<clipPath>` пишется ПЕРЕД элементом (см. `synth_clip`).
     let clip_id = synth_clip(e, out, ids, cx, vcx);
@@ -105,7 +110,13 @@ fn write_with<'a>(
     // второй осью служит середина fill-box (css-transforms §4);
     // доли — от fill-box (атрибуты width/height фигуры).
     let (combined, attr_bad) = element_transform(e, cx.view_box);
-    let exported = export_presented(e, child_cx);
+    // A detached clip is rasterized as geometry, independent of its
+    // presentation paints (CSS Masking 1, clipping paths).
+    let exported = if doc.root.tag.eq_ignore_ascii_case("clippath") {
+        Some("fill:white;stroke:none".to_owned())
+    } else {
+        export_presented(e, child_cx)
+    };
     write_attributes(
         e,
         out,
