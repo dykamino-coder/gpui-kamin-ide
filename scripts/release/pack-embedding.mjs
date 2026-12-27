@@ -32,7 +32,9 @@ for (const item of packages) {
   const cwd = path.join(root, item.directory)
   if (item.build) execFileSync(process.execPath, ['build.mjs'], { cwd, stdio: 'inherit' })
   const scratch = item.scratch ? fs.mkdtempSync(path.join(out, '.pack-')) : out
-  const lines = execFileSync(process.execPath, [item.pack, '--version', version, '--out', scratch], { cwd, encoding: 'utf8' }).trim().split('\n')
+  const args = [item.pack, '--version', version, '--out', scratch]
+  if (item.scratch) args.push('--browser-client', path.join(out, `kaminide-bridge-browser-client-${version}.tgz`))
+  const lines = execFileSync(process.execPath, args, { cwd, encoding: 'utf8' }).trim().split('\n')
   let printed = lines.at(-1)
   if (item.scratch) {
     const packed = JSON.parse(printed).tarball
