@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { PublishedSubmissionReceipt, SubmissionReceiptFields } from '@kamin/bridge-submissions'
 import type { TurnRetry } from '@kamin/bridge-contracts/turn-retry'
 // All delivery paths share addressed receipts, including native agentInput.
@@ -38,6 +39,15 @@ const queueOwners = new WeakMap<PtySession, (id: string) => boolean>()
 // Terminal tombstones contain IDs only: no draft text, context or attachments.
 const dismissed = new WeakMap<PtySession, Set<string>>()
 const MAX_RECEIPTS = 256
+const windows = new WeakMap<PtySession, string>()
+
+/** Equal generations prove that no accepted id has been forgotten since
+ * the first snapshot. A new session object always starts a new generation. */
+export function receiptWindow(session: PtySession): string {
+  let generation = windows.get(session)
+  if (!generation) windows.set(session, (generation = randomUUID()))
+  return generation
+}
 
 /** A queue and its outcomes have one retention boundary. Other command
  * traffic must not evict a receipt while that queue still advertises its ID. */
@@ -46,7 +56,7 @@ export function retainQueueReceipts(session: PtySession, owns: (id: string) => b
 }
 
 export function forgetQueueReceipt(session: PtySession, id: string): void {
-  receipts.get(session)?.delete(id)
+  if (receipts.get(session)?.delete(id)) windows.delete(session)
 }
 
 function entries(session: PtySession): Map<string, Entry> {
@@ -68,7 +78,7 @@ export function registerSubmission(session: PtySession, id: string, text: string
         item.receipt &&
         (item.receipt.committed || item.receipt.rejected || ['read', 'cancelled'].includes(String(item.receipt.state))),
     )
-    if (settled) items.delete(settled[0])
+    if (settled) forgetQueueReceipt(session, settled[0])
   }
   items.set(id, { text, original: parseSubmissionContext(context)?.original })
   rememberSubmissionAttachments(session, items.get(id)!)

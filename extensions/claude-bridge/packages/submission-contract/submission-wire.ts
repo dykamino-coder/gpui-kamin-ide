@@ -43,6 +43,8 @@ export interface SubmissionReceiptFields {
   capable?: boolean
   createdAt?: number
   known?: string[]
+  /** Changes whenever the server loses any id from this session's inventory. */
+  receiptWindow?: string
   navigation?: NavigationPanel
   actionRejected?: boolean
   localResponse?: string
