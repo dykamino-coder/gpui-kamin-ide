@@ -52,6 +52,7 @@ export { STOPPED_CALL } from './session/stopped-call.js'
 export { recentToolUsage } from './session/recent-tool-usage.js'
 export { activeBranchIds, branchView, type BranchRow, type BranchView } from './session/active-branch.js'
 export { BranchSegments } from './session/branch-segments.js'
+export { rewoundFrom } from './session/rewind-row.js'
 export { ConversationMessageCounter, countConversationMessages } from './session/conversation-messages.js'
 export {
   asUserRecord, conversationContent, conversationRecordKind, conversationText, isAssistantNotice, isConversationMessage,

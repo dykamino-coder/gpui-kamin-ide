@@ -10,6 +10,7 @@ import { branchView } from '@kamin/bridge-client/transcript'
 import { SegmentIndexBuilder } from '../pty/segment-index-builder'
 import * as logging from '../logging'
 import { SegmentPump } from './segment-pump'
+import { abandonedRanges, activeRows } from './active-history'
 import { readLogEntries } from './log-read'
 import { unifiedLogPath } from './conversation-ref'
 import { saveManifest } from './manifest'
@@ -69,6 +70,36 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     expect(branchView(rows.map((item) => item.entry)).abandoned).toEqual(new Set([abandoned.uuid, reply.uuid]))
   },
 )
+
+it('leaves the dropped turn as soon as the CLI stores the rewind, also one made on another engine', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rewind-notice-'))
+  roots.push(dir)
+  const file = path.join(dir, 'log.jsonl')
+  const log = UnifiedLog.of(file)
+  const a = row('user', null, 'first')
+  const b = row('assistant', a.uuid, 'first answer')
+  const dropped = row('user', b.uuid, 'dropped')
+  const reply = row('assistant', dropped.uuid, 'dropped answer')
+  log.append([a, b, dropped, reply])
+  const from = log.size()
+  // Claude's own session holds the other engine's messages under projected names.
+  log.append([
+    {
+      type: 'system',
+      subtype: 'informational',
+      uuid: randomUUID(),
+      parentUuid: recordUuid(b.uuid),
+      content: '',
+      pluginRow: { name: 'kamin-bridge.rewind', data: { from: recordUuid(dropped.uuid) } },
+    } as unknown as JsonlEntry,
+  ])
+  const rows = readLogEntries(file)
+  expect(rows.at(-1)!.entry).toMatchObject({ parentUuid: b.uuid, pluginRow: { data: { from: dropped.uuid } } })
+  const range = [rows.find(({ entry }) => entry.uuid === dropped.uuid)!.offset, from]
+  expect(await abandonedRanges(file)).toEqual([range])
+  const delivered = await Array.fromAsync(activeRows(file), ({ entry }) => entry.message?.content)
+  expect(delivered.filter(Boolean)).toEqual(['first', 'first answer'])
+})
 
 it('maps a projected parent on return, after restart and when looking up a fork point', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'return-pump-'))

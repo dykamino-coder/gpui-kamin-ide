@@ -1,3 +1,4 @@
+import { rewoundFrom } from '@kamin/bridge-client/transcript'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { warnLog } from '../logging'
 import { recordUuid } from './record-uuid'
@@ -49,6 +50,8 @@ export class LogBatch {
     if (!row) return
     if (typeof uuid === 'string' && uuid) {
       if (!row.isSidechain && row.subtype !== 'compact_boundary') row.parentUuid = this.parent(row.parentUuid)
+      const from = rewoundFrom(row)
+      if (from !== undefined) row.pluginRow = { ...row.pluginRow, data: { from: this.known(from) ?? from } }
       this.added.set(uuid, uuid)
       const projected = recordUuid(uuid)
       if (projected !== uuid) this.added.set(projected, uuid)
@@ -68,17 +71,17 @@ export class LogBatch {
     return this.lookup ? this.log.index.offsetOf(uuid) : undefined
   }
 
+  /** The row's name in the log. A skipped row can lead to the same point. A fork can rename it. */
+  private readonly known = (key: string): string | undefined =>
+    this.added.get(key) ?? this.log.index.sourceOf(this.log.joinFor?.(key) ?? key)
+
   // Resolve renamed copies before walking native links omitted by the pump.
   // A dangling parent would hide every earlier rewind from the branch walk.
   private parent(id?: string | null): string | null {
     if (typeof id !== 'string' || !id) return this.last
     if (!this.lookup || id === this.last) return id
     const { index, native } = this.log
-    const known = (key: string) => {
-      // A skipped row can lead to the same point. A fork can rename it.
-      return this.added.get(key) ?? index.sourceOf(this.log.joinFor?.(key) ?? key)
-    }
-    const found = known(id) ?? native?.(id, known)
+    const found = this.known(id) ?? native?.(id, this.known)
     if (found) return found
     if (!warned.has(index)) {
       warned.add(index)

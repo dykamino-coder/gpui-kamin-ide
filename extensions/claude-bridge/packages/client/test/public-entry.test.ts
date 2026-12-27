@@ -136,6 +136,7 @@ const TRANSCRIPT = [
   'activeBranchIds',
   'BranchRow',
   'BranchSegments',
+  'rewoundFrom',
   'branchView',
   'BranchView',
   'TranscriptUserRow',

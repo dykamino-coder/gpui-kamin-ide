@@ -17,6 +17,7 @@ import {
   turnEnded,
   turnStarted,
 } from './returned-text.js'
+import { firstDropped, storeRewind } from './rewind.js'
 import { CLI_MOD_VERSION } from './version.js'
 import { moduleRequest, STOPPED_BEFORE_RUN } from './protocol.js'
 /** @typedef {import('./exchange.js').State} State */
@@ -111,6 +112,12 @@ export function registerTransport(on, state) {
       if (state.inputDelivery.returned.stood) void tick($, state)
     }
     return next(e)
+  })
+  on('session.load', async ($, e, next) => {
+    const from = state.active ? await firstDropped($, e) : undefined
+    const result = await next(e)
+    if (from !== undefined && result?.id === e.id) await storeRewind($, from)
+    return result
   })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {

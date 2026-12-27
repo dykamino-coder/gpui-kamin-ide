@@ -12,6 +12,7 @@ const CONDITION_MODULES = [
   'returned-text.js',
   'composer.js',
   'own-text.js',
+  'rewind.js',
   'protocol.js',
   'version.js',
 ]
