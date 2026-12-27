@@ -11,6 +11,7 @@ pub(in crate::resources::svg_document) struct SerializeCx<'a> {
     pub(super) fill: Option<&'a SvgPaint>,
     pub(super) stroke: Option<&'a SvgPaint>,
     pub(super) new_id: Option<usize>,
+    pub(super) instance_view: Option<super::viewport::Size>,
     pub(super) copy: bool,
     pub(super) boundary: bool,
     pub(in crate::resources::svg_document) view_box: (f32, f32),
@@ -25,6 +26,7 @@ impl Default for SerializeCx<'_> {
             fill: None,
             stroke: None,
             new_id: None,
+            instance_view: None,
             copy: false,
             boundary: false,
             view_box: DEFAULT_REPLACED_SIZE_PX,
@@ -86,6 +88,7 @@ impl<'a> SerializeCx<'a> {
                 .or(self.stroke)
                 .filter(|p| deferred(p)),
             new_id: None,
+            instance_view: None,
             boundary: false,
             ..self
         }

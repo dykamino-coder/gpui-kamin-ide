@@ -42,7 +42,7 @@ pub fn with_inherited_font(e: &Element, inherited: &Computed) -> Element {
     if copy.style.cascaded().inh.ui.image_pixelated.is_none() {
         copy.style.used_mut().inh.ui.image_pixelated = inherited.inh.ui.image_pixelated;
     }
-    if copy.style.cascaded().inh.ui.color.is_none() {
+    if !copy.style.cascaded().declares_color() {
         copy.style.used_mut().inh.ui.color = inherited.inh.ui.color;
     }
     copy
@@ -144,4 +144,28 @@ pub(crate) fn canvas_limit_keywords(e: &Element) -> Element {
         }
     }
     copy
+}
+
+#[test]
+fn inline_svg_preserves_the_materialized_color_function() {
+    use crate::dom::Node;
+    fn find<'a>(nodes: &'a [Node], tag: &str) -> Option<&'a Element> {
+        nodes.iter().find_map(|node| match node {
+            Node::Element(e) if e.tag == tag => Some(e),
+            Node::Element(e) => find(&e.children, tag),
+            _ => None,
+        })
+    }
+    let parsed = crate::document::parsed::parse(
+        r#"<div style="color:red">x<svg width="20" height="20" color="color-mix(in srgb,currentColor,blue)"><rect width="5" height="5" fill="currentColor"/></svg></div>"#,
+        "",
+    );
+    let vcx = parsed.values();
+    crate::style::cascade::materialize::materialize(&parsed.nodes, &Default::default(), vcx);
+    let div = find(&parsed.nodes, "div").unwrap();
+    let svg = find(&div.children, "svg").unwrap();
+    let copy = with_inherited_font(svg, &div.style.used());
+    let out =
+        crate::resources::svg_document::serialize::serialize_sized(&copy, 20., 20., 0., 0., vcx);
+    assert!(out.contains("color:rgba(128,0,128,1)"), "{out}");
 }

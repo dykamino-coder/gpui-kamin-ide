@@ -174,3 +174,13 @@ fn decoded_clip_urls_resolve_like_paint_servers() {
         matches_rect(&written(&page, 2).0, 1, "black");
     }
 }
+
+#[test]
+fn imported_symbol_sizes_override_each_axis_in_the_caller() {
+    let page = r##"<svg style="display:none"><symbol id="a" width="10" height="10"><rect width="2" height="2" style="translate:50% 50%"/></symbol></svg><svg width="20" height="20"><use href="#%61" width="40%"/><use href="#a" width="80%" height="80%"/></svg>"##;
+    let out = written(page, 1).0;
+    let data = pixels(&out);
+    for (x, y) in [(4, 5), (8, 8)] {
+        assert_eq!(data[(20 * y + x) * 4 + 3], 255, "{out}");
+    }
+}

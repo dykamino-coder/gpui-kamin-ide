@@ -34,22 +34,30 @@ fn materialized_root_resolves_color_only_once() {
 }
 
 #[test]
-fn translate_uses_the_source_viewport_independent_of_reference_order() {
-    let inner = r##"<svg y="50" width="80" height="40"><use href="#r"/></svg>"##;
-    let outer = r##"<use href="#r"/>"##;
+fn translate_uses_each_instance_viewport_independent_of_reference_order() {
+    let inner = r##"<svg y="50" width="80" height="40"><use color="blue" href="#r"/></svg>"##;
+    let outer = r##"<use color="blue" href="#r"/>"##;
     for refs in [format!("{inner}{outer}"), format!("{outer}{inner}")] {
-        for fill in ["red", "MIX"] {
+        for target in [r#"color="red" fill="red""#, r#"fill="MIX""#] {
             let page = paint(&format!(
-                r#"<svg width="200" height="100" fill="MIX"><defs><rect id="r" color="red" fill="{fill}" width="5" height="5" style="translate:50% 0"/></defs>{refs}</svg>"#
+                r#"<svg width="200" height="100"><defs><rect id="r" {target} width="5" height="5" style="translate:50% 0"/></defs>{refs}</svg>"#
             ));
             let doc = DocumentValues::detached(Default::default());
             let nodes = parse_current(&page, "", Default::default(), &doc);
             let out =
                 super::serialize_sized(svg(&nodes).unwrap(), 200., 100., 0., 0., doc.values());
-            assert!(
-                out.contains("translate(100 0)") && !out.contains("translate(40 0)"),
-                "{out}"
-            );
+            let tree = resvg::usvg::Tree::from_str(&out, &Default::default()).unwrap();
+            let mut pix = resvg::tiny_skia::Pixmap::new(200, 100).unwrap();
+            resvg::render(&tree, Default::default(), &mut pix.as_mut());
+            let expected = if target.contains("red") {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            };
+            for (x, y) in [(40, 50), (100, 0)] {
+                let at = (200 * y + x) * 4;
+                assert_eq!(pix.data()[at..at + 4], expected, "{out}");
+            }
         }
     }
 }
@@ -128,19 +136,36 @@ fn a_color_function_also_overrides_inherited_color() {
 }
 
 #[test]
-fn exhausted_specializations_leave_the_native_link_intact() {
+fn large_instance_sets_preserve_the_visible_color() {
     let page = expanded("", 100, "")
         .replace(r#"id="a" color="red""#, r#"id="a""#)
         .replace(r#"fill="red""#, r#"fill="MIX""#);
     let out = super::color_tests::exported(&paint(&page.replace("rgb(0,0,0)", "green")), "");
-    let tree = roxmltree::Document::parse(&out).unwrap();
-    let links: Vec<_> = tree
-        .descendants()
-        .filter(|n| n.has_tag_name("use"))
-        .map(|n| n.attribute("href").unwrap())
-        .collect();
-    assert_eq!(links.len(), 100);
-    assert!(links[..99].iter().all(|link| *link != "#a"));
-    assert_eq!(links[99], "#a");
-    assert!(pixels(&out).chunks_exact(4).any(|p| p[3] != 0));
+    let data = pixels(&out);
+    assert_eq!(data[3], 255);
+    assert!(
+        data[0].abs_diff(50) <= 1 && data[2].abs_diff(128) <= 1,
+        "{:?}",
+        &data[..4]
+    );
+}
+
+#[test]
+fn clipping_geometry_ignores_paint() {
+    for style in ["fill='none'", "stroke='red' stroke-width='4' fill='none'"] {
+        let doc = DocumentValues::detached(Default::default());
+        let page = format!(
+            r#"<svg width="0" height="0"><clipPath id="c" {style}><rect width="10" height="10"/></clipPath></svg><div style="width:20px;height:20px;background:red;clip-path:url(#c)"></div>"#
+        );
+        let nodes = parse_current(&page, "", Default::default(), &doc);
+        doc.masks.collect(&nodes, doc.values());
+        let body = doc.masks.markup("c").unwrap();
+        let out = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><g fill="#ffffff">{body}</g></svg>"##
+        );
+        same(
+            &out,
+            r#"<svg><rect width="10" height="10" fill="white"/></svg>"#,
+        );
+    }
 }
