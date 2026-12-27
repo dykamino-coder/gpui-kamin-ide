@@ -28,3 +28,9 @@ export function mergeSegmentIndex(
     ...index,
   }
 }
+
+/** The answer without an index. None ever arrives for a chat before its first
+ *  message: that chat has no tool calls, any other chat's are still unknown. */
+export function noSegmentIndex(beforeFirstTurn: boolean): CachedSegmentIndex {
+  return { boundaries: [], counts: [], ...(beforeFirstTurn ? { toolUsage: [] } : {}) }
+}

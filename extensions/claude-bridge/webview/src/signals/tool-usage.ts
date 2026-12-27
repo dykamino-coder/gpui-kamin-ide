@@ -6,7 +6,8 @@ export { TOOL_USAGE_SEEN_MAX } from '@kamin/bridge-contracts/tool-usage-index'
 
 // A complete snapshot replaces the window, never adds to it. Live growth is
 // announced by the same forward reader that indexed the file. Only a page
-// still waiting for an index or attached to an older server folds rows.
+// still waiting for an index, holding the empty snapshot of a new chat or
+// attached to an older server folds rows.
 interface UsageState {
   complete?: ToolUsage[]
   window?: ToolUsageIndex
@@ -26,7 +27,7 @@ export function toolUsageScope(tabId: string): 'complete' | 'loading' | 'window'
 
 export function toolUsageForTab(tabId: string | null): ToolUsage[] {
   const state = tabId ? byTab.get(tabId) : undefined
-  const usage = state?.complete?.slice() ?? state?.window?.snapshot() ?? []
+  const usage = state?.complete?.length ? state.complete.slice() : state?.window?.snapshot() ?? []
   return usage.sort((a, b) =>
     b.lastTs.localeCompare(a.lastTs) || b.count - a.count || a.name.localeCompare(b.name))
 }
@@ -39,7 +40,7 @@ export function acceptToolUsage(tabId: string, usage: ToolUsage[] | undefined): 
 
 export function recordToolUsage(tabId: string, entries: unknown[]): void {
   const state = byTab.get(tabId) ?? {}
-  if (state.complete) return
+  if (state.complete?.length) return
   const window = state.window ??= new ToolUsageIndex()
   byTab.set(tabId, state)
   let changed = false
