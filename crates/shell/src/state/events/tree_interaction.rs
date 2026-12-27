@@ -179,6 +179,9 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::UndoFsOp) => self.undo_fs(),
             ShellEvent::Ed(EdEvent::FsDeletePermanent(path)) => {
+                if !self.allow_file_removal(&path) {
+                    return;
+                }
                 // `fs.delete` оригинала: без корзины и без undo
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
