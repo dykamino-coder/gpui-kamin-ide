@@ -16,6 +16,7 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{WebSocket, connect};
 
 use crate::endpoint::{Endpoint, EventListener, HostRequestHandler, RequestResult};
+use crate::request::{Completion, RequestError};
 
 pub const RETRY_DELAY_MS: u64 = 700; // host-rpc.ts:17
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -116,14 +117,37 @@ impl WsClient {
 
     /// A request that times out is forgotten: a late answer matches nothing.
     fn request_within(&self, method: &str, params: Vec<Value>, timeout: Duration) -> RequestResult {
-        let (id, rx) = self.endpoint.start_request(method, params);
+        self.classified_within(method, params, timeout)
+            .map_err(RequestError::message)
+    }
+
+    pub fn request_classified(
+        &self,
+        method: &str,
+        params: Vec<Value>,
+    ) -> Result<Value, RequestError> {
+        self.classified_within(method, params, REQUEST_TIMEOUT)
+    }
+
+    fn classified_within(
+        &self,
+        method: &str,
+        params: Vec<Value>,
+        timeout: Duration,
+    ) -> Result<Value, RequestError> {
+        let (tx, rx) = channel();
+        let id = self
+            .endpoint
+            .start(method, params, Completion::Classified(tx));
         match rx.recv_timeout(timeout) {
             Ok(r) => r,
             Err(RecvTimeoutError::Timeout) => {
                 self.endpoint.cancel(id);
-                Err(format!("request timeout: {method}"))
+                Err(RequestError::Unanswered(format!(
+                    "request timeout: {method}"
+                )))
             }
-            Err(RecvTimeoutError::Disconnected) => Err(LOST.into()),
+            Err(RecvTimeoutError::Disconnected) => Err(RequestError::Unanswered(LOST.into())),
         }
     }
 
