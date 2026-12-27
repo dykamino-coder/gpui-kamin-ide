@@ -27,23 +27,10 @@ pub fn run(silent: bool) -> Result<()> {
         Receipt::load(&dir, h)?;
         fs::remove_file(dir.join(LIST))?;
     }
-    let links = r#"
-      $w=New-Object -ComObject WScript.Shell
-      foreach ($folder in @('Programs','Desktop')){
-        $p=[Environment]::GetFolderPath($folder)
-        if (!$p){continue}
-        $link=Join-Path $p 'KaminIDE.lnk'
-        if (!(Test-Path -LiteralPath $link) -or ((Get-Item -LiteralPath $link).Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
-        if ($w.CreateShortcut($link).TargetPath -eq $env:KAMIN_LINK_TARGET) {
-            Remove-Item -LiteralPath $link
-        }
-      }"#;
-    let _ = crate::bounded::status(
-        quiet_cmd(
-            "powershell",
-            &["-NoProfile", "-NonInteractive", "-Command", links],
-        )
-        .env("KAMIN_LINK_TARGET", dir.join(crate::retired::APP)),
+    let links = crate::shortcuts::removal_script(&dir);
+    let _ = quiet(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", &links],
     );
     for key in [
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI",
