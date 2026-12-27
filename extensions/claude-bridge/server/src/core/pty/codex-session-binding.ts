@@ -158,7 +158,7 @@ export class CodexSessionBinding implements SessionAgentInput {
     this.transcripts.open(threadId, session.model)
     if (resumeThreadId) this.transcripts.restoreSubagents(this.agent)
     // The thread left must not lead a later resume to this one (no successor link).
-    if (!resumeThreadId) leaveSharedConversation(session, threadId, true)
+    leaveSharedConversation(session, threadId, true)
     declareConversationIdentity(session, threadId, undefined, false)
     if (!session.conversation) session.jsonlWatcher?.followFixedTranscript?.(this.transcriptPath)
     this.toConsole((console) =>

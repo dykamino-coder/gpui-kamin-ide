@@ -122,6 +122,8 @@ export class TranscriptSuccession {
     else if (this.sub) {
       this.sub = { ...this.sub, dir: this.at.slugDir }
       this.unsubscribe = compactionScanner.subscribe(this.sub)
+      const file = this.newer.enter(this.at.slugDir)
+      if (file) this.discovered(file)
     }
   }
 }
