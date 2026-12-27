@@ -1,11 +1,29 @@
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { mainPromptText } from '@kamin/bridge-submissions'
-import { signedContexts } from '../engine/context-block'
+import { signedContexts, withoutSignedPrefix } from '../engine/context-block'
 import { parseUploads, type Uploads } from './submission-attachments'
 
 const prefix = '<bridge-context>\nBridge uploads v1 '
 const suffix = '\n</bridge-context>'
+
+/** Only the outgoing history projection loses the manifest. The native
+ * row is still needed for receipt recovery and engine handoff. */
+export function displayUploads(row: JsonlEntry): JsonlEntry {
+  if (!mainPromptText(row)?.includes(prefix)) return row
+  const queued = row.type === 'attachment' ? row.attachment : undefined
+  const content = queued ? queued.prompt : row.message?.content
+  const visible =
+    typeof content === 'string'
+      ? withoutSignedPrefix(content, prefix)
+      : content?.map((block) =>
+          block.type === 'text' && typeof block.text === 'string'
+            ? { ...block, text: withoutSignedPrefix(block.text, prefix) }
+            : block,
+        )
+  if (queued) return { ...row, attachment: { ...queued, prompt: visible } }
+  return { ...row, message: { ...row.message, content: visible } }
+}
 
 export interface UploadManifest {
   cacheOwner?: string

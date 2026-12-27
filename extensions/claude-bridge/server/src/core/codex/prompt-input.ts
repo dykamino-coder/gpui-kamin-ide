@@ -49,7 +49,10 @@ export class CodexUploads {
     this.echoes.delete(id)
     // When an item precedes its RPC acceptance, keep the inline original.
     if (!sent || event.kind !== 'message.user' || !event.media?.length) return event
-    const media = event.media.filter(({ url }, index) => !url.startsWith('data:') || sent[index] !== digest(url))
-    return media.length === event.media.length ? event : { ...event, media }
+    // Remove only a complete, ordered echo of this submission. Otherwise
+    // preserve the whole sequence for matching after the journal row binds.
+    const media = event.media
+    if (!sent.every((hash, i) => media[i] && digest(media[i].url) === hash)) return event
+    return Object.assign({ ...event, media: media.slice(sent.length) }, { uploadEchoRemoved: true })
   }
 }
