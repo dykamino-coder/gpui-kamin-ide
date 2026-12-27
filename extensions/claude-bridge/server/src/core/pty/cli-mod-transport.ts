@@ -36,6 +36,8 @@ export class CliModTransport {
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
   onInputState: (state: InputState) => void = () => {}
+  /** The text to type waits: what stands in the composer is not Bridge's. */
+  onDraft: () => void = () => {}
   readonly directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mod-'))
   readonly socketPath = path.join(this.directory, 'cli.sock')
   private server: http.Server
@@ -127,7 +129,8 @@ export class CliModTransport {
           for (const seen of noteProgress(this.pending, data.inputEvents)) {
             if (!Number.isSafeInteger(seen.sequence) || seen.sequence < this.observationSequence) continue
             this.observationSequence = seen.sequence
-            this.onInputState(seen.state)
+            if (seen.state === 'draft') this.onDraft()
+            else this.onInputState(seen.state)
           }
           for (const observation of Array.isArray(data.inputObservations) ? data.inputObservations.slice(0, 128) : []) {
             if (!Number.isSafeInteger(observation.sequence) || observation.sequence <= this.observationSequence)
@@ -307,21 +310,18 @@ export class CliModTransport {
     deferred?: () => void,
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
+    const ends = { accepted, dropped, deferred }
     const typed = (stopped = false) =>
-      this.arm(submissionId!, typing(this.terminalDelivery!, text, { accepted, dropped, deferred }, stopped), fallback)
+      this.arm(submissionId!, typing(this.terminalDelivery!, text, ends, stopped), fallback, text)
     if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
     const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
     return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped)
   }
 
   steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string, deferred?: () => void) {
+    const ends = { accepted, dropped, deferred }
     if (submissionId && this.terminalDelivery && TERMINAL_COMMAND.test(text))
-      return this.arm(
-        submissionId,
-        typing(this.terminalDelivery!, text, { accepted, dropped, deferred }),
-        dropped,
-        true,
-      )
+      return this.arm(submissionId, typing(this.terminalDelivery, text, ends), dropped, text, true)
     return this.enqueuePrompt('steer', text, dropped, accepted, submissionId)
   }
 
@@ -343,9 +343,9 @@ export class CliModTransport {
     return true
   }
 
-  arm(submissionId: string, accepted: () => void, fallback: () => void, duringTurn?: true): boolean {
+  arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string, duringTurn?: true): boolean {
     if (!this.healthy() || this.pending.size >= 64) return false
-    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn }
+    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text }
     return this.enqueue({ command, claimed: false, fallback, accepted })
   }
 

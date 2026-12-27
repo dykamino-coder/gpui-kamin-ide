@@ -3,7 +3,8 @@ import type { InputState } from './cli-mod-transport'
 export type Command =
   | { id: number; kind: 'submit' | 'steer'; text: string; submissionId?: string }
   | { id: number; kind: 'abort'; turnId: string }
-  | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true }
+  /** `text`: what will be typed once the composer is free, so that the module knows it when it comes back. */
+  | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true; text?: string }
 export type Pending = {
   command: Command
   claimed: boolean
@@ -17,12 +18,13 @@ export type Pending = {
 }
 
 /** Reports on commands the module has not answered yet; each one restarts its silence limit.
- * `waiting` and `ready` also tell what the composer does. `submitted`: the CLI runs the
+ * `waiting` and `ready` also tell what the composer does; `draft`: it holds a text that is not
+ * Bridge's, which says nothing of the CLI's work. `submitted`: the CLI runs the
  * prompt's hooks, before any turn exists; a slow hook is not a silent CLI. */
 export function* noteProgress(
   pending: Map<number, Pending>,
   events: unknown,
-): Generator<{ sequence: number; state: InputState }> {
+): Generator<{ sequence: number; state: InputState | 'draft' }> {
   for (const event of Array.isArray(events) ? events.slice(0, 128) : []) {
     const item = pending.get(event.id)
     if (!item?.claimed || !['submitted', 'waiting', 'ready'].includes(event.state)) continue

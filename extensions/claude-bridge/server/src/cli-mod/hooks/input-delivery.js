@@ -1,7 +1,17 @@
 // A transport lease is not evidence that the CLI composer accepts input.
 // Every dialog remains user-owned. Informational chat commands never reach here.
+import {
+  armed,
+  createReturned,
+  expected,
+  noteDelivered,
+  promptAnswered,
+  returning,
+  withoutDelivered,
+} from './returned-text.js'
+
 export function createInputDelivery() {
-  return { jobs: new Map(), completed: new Map(), inFlight: new Set(), running: false }
+  return { jobs: new Map(), completed: new Map(), inFlight: new Set(), running: false, returned: createReturned() }
 }
 
 export function enqueueInput(delivery, command, state) {
@@ -35,6 +45,22 @@ async function reportSubmitted($, delivery, state) {
   for (const id of delivery.inFlight) state.inputEvents.push({ id, state: 'submitted' })
 }
 
+/** Takes the texts Bridge delivered out of the composer, and answers what is left there:
+ * the person's own. @param {number} [now] only the texts the CLI may be giving back now */
+async function ownDraft($, delivery, now) {
+  // The answer of `prompt.fill` leaves the draft out for a module that never reads it.
+  const { text } = await $.prompt.read()
+  const rest = withoutDelivered(delivery.returned, text, now)
+  if (rest !== text) await $.prompt.fill({ text: rest, mode: 'replace' })
+  return rest
+}
+
+function waits(delivery, state, id, job, reason, now) {
+  if (job.waitingAt !== undefined && now - job.waitingAt < 1000) return
+  state.inputEvents.push({ id, state: 'waiting', reason, sequence: delivery.sequence })
+  job.waitingAt = now
+}
+
 export async function advanceInput($, delivery, state) {
   if (delivery.running) return
   delivery.running = true
@@ -42,6 +68,8 @@ export async function advanceInput($, delivery, state) {
     // Observe even without a job: otherwise a manual dialog keeps the server
     // blocked after the user closes it and no queued command can probe again.
     const input = await $.prompt.fill({ text: '', mode: 'insert' })
+    const now = await $.clock.now()
+    if (input.isFilled && expected(delivery.returned, now)) await ownDraft($, delivery, now)
     // A local command (/compact) works without a turn while its composer still fills.
     const ready = input.isFilled && state.turnId === null && !state.commands
     const observed =
@@ -68,7 +96,6 @@ export async function advanceInput($, delivery, state) {
       delivery.jobs.delete(id)
       finish(delivery, state, id, rejected)
     }
-    const now = await $.clock.now()
     // Unlike OSC negotiation, fill consults the CLI's actual dialog store.
     // Empty insert asks for readiness without replacing the user's draft.
     if (job.phase === 'ready') {
@@ -81,29 +108,41 @@ export async function advanceInput($, delivery, state) {
           return // A missing composer is not a confirmed request for user action.
         }
         job.since = undefined
-        if (job.waitingAt === undefined || now - job.waitingAt >= 1000) {
-          state.inputEvents.push({
-            id,
-            state: 'waiting',
-            reason: observed,
-            sequence: delivery.sequence,
-          })
-          job.waitingAt = now
-        }
+        waits(delivery, state, id, job, observed, now)
         return // Known user/turn wait has no lost-signal timeout.
       }
       job.since = undefined
+      // The server types into the composer after this: whatever stands there would go with the text.
+      if (job.command.kind === 'arm') {
+        if (returning(delivery.returned, job.command.submissionId, now)) {
+          if (job.waitingAt !== undefined && now - job.waitingAt < 1000) return
+          // Not silence: the CLI is at work on the prompt before.
+          state.inputEvents.push({ id, state: 'submitted' })
+          job.waitingAt = now
+          return
+        }
+        if (await ownDraft($, delivery)) return waits(delivery, state, id, job, 'draft', now)
+      }
       if (!joins) state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
-      if (job.command.kind === 'arm') complete()
-      else {
+      if (job.command.kind === 'arm') {
+        armed(delivery.returned, job.command)
+        complete()
+      } else {
         // Turn-start may take time; heartbeat/abort must keep working meanwhile.
         delivery.jobs.delete(id)
         delivery.inFlight.add(id)
+        const delivered = noteDelivered(delivery.returned, job.command.text)
         void $.prompt
           .submit({ text: job.command.text, asUser: true, ...(job.command.kind === 'steer' ? { wait: false } : {}) })
           .then(
-            (result) => finish(delivery, state, id, result.drop !== undefined, STOPPED.test(String(result.drop))),
-            () => finish(delivery, state, id, true),
+            async (result) => {
+              finish(delivery, state, id, result.drop !== undefined, STOPPED.test(String(result.drop)))
+              promptAnswered(delivered, result.drop !== undefined, await $.clock.now())
+            },
+            () => {
+              finish(delivery, state, id, true)
+              promptAnswered(delivered, false, now)
+            },
           )
       }
     }

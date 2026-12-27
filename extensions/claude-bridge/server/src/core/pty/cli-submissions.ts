@@ -18,7 +18,7 @@ import {
 import { launchRefusal } from './launch-phase'
 import { isTerminalResponseInput } from './session-input-coordinator'
 import { sendToClient } from './session-io'
-import { cutInByDefault, mayCutIn } from './submission-cut-in'
+import { cutInByDefault, DRAFT_WAIT, mayCutIn } from './submission-cut-in'
 import { SubmissionAlarm } from './submission-deadline'
 import { overdueDelivery } from './submission-overdue'
 import { forgetQueueReceipt } from './submission-receipts'
@@ -48,6 +48,7 @@ export class CliSubmissions {
     this.queue = new SubmissionQueue(session, mod, busy, dialogEpoch, () => this.changed())
     this.holds = new SubmissionHolds(this.queue)
     this.alarm = new SubmissionAlarm(this.queue, this.holds)
+    mod.onDraft = () => this.queue.waiting(DRAFT_WAIT)
   }
 
   get capable(): boolean {
