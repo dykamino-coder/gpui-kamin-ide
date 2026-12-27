@@ -178,3 +178,46 @@ it('continues the first live answer while 32 other previews are active', () => {
   write(page, 'b')
   expect(page.frames.at(-1)).toBe('streaming:delta b')
 })
+
+it('waits for room for the refused snapshot across small write completions', async () => {
+  const page = chat(1)
+  const ws = page.session.ws
+  const socket = ws as unknown as { bufferedAmount: number }
+  const start = 'д'.repeat(100 * 1024)
+  page.handlers.onSnapshot!(answer(start))
+  socket.bufferedAmount = WS_SEND_MAX_BUFFER
+  write(page, 'b')
+  const done = socketWriteCompleted(ws)
+  const serialize = vi.spyOn(JSON, 'stringify')
+  try {
+    for (let i = 0; i < 100; i++) {
+      socket.bufferedAmount -= 128
+      done()
+      await Promise.resolve()
+    }
+    const count = serialize.mock.calls.filter(([row]) => (row as { type?: string })?.type === 'streaming:entry').length
+    expect(count).toBeLessThanOrEqual(1)
+    expect(page.frames).toHaveLength(1)
+  } finally {
+    serialize.mockRestore()
+  }
+  write(page, 'c')
+  socket.bufferedAmount = 0
+  done()
+  await Promise.resolve()
+  expect(page.frames.at(-1) === 'streaming:entry ' + start + 'bc').toBe(true)
+})
+
+it('a smaller replacement fits before the previous blocked frame would', async () => {
+  const page = chat(1)
+  const ws = page.session.ws
+  const socket = ws as unknown as { bufferedAmount: number }
+  socket.bufferedAmount = WS_SEND_MAX_BUFFER - 512
+  page.handlers.onSnapshot!(answer('a'.repeat(204800)))
+  expect(page.frames).toHaveLength(0)
+  page.handlers.onSnapshot!(answer('short'))
+  socket.bufferedAmount -= 128
+  socketWriteCompleted(ws)()
+  await Promise.resolve()
+  expect(page.frames).toEqual(['streaming:entry short'])
+})

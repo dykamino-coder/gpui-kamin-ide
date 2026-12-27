@@ -1,7 +1,7 @@
 import { STREAM_STUB_TTL_MS, appendStreamingText, type StreamingTextDelta } from '@kamin/bridge-client/transcript'
 import type { PtySession } from '../types/pty'
 import { onSocketWritable } from '../utils/socket-writes'
-import { trySendToClient } from './session-io'
+import { trySendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 
 interface LiveEntry {
   message: { id: string; content: unknown[] }
@@ -12,6 +12,8 @@ type Cursor = {
   last: number
   socket?: PtySession['ws']
   blocked?: PtySession['ws']
+  /** Bytes of the last refused snapshot. Deltas only append to it. */
+  required?: number
   stop?: () => void
 }
 const live = new WeakMap<PtySession, Map<string, Cursor>>()
@@ -25,9 +27,9 @@ function sent(session: PtySession, cursor: Cursor, outcome: ReturnType<typeof tr
   if (outcome === 'backpressured' && ws && cursor.entry.__streaming) {
     cursor.blocked = ws
     cursor.stop = onSocketWritable(ws, () => {
-      if (session.ws === ws && !session.isRestarting && (!session.state || session.state === 'running'))
-        snapshot(session, cursor)
-      else cursor.stop?.()
+      if (session.ws !== ws || session.isRestarting || (session.state && session.state !== 'running'))
+        return cursor.stop?.()
+      if ((ws.bufferedAmount ?? 0) + (cursor.required ?? 0) <= WS_SEND_MAX_BUFFER) snapshot(session, cursor)
     })
   }
 }
@@ -36,10 +38,13 @@ function snapshot(session: PtySession, cursor: Cursor) {
   cursor.stop?.()
   cursor.stop = undefined
   cursor.blocked = undefined
+  cursor.required = undefined
   sent(
     session,
     cursor,
-    trySendToClient(session.ws, { type: 'streaming:entry', sessionId: session.id, entry: cursor.entry }),
+    trySendToClient(session.ws, { type: 'streaming:entry', sessionId: session.id, entry: cursor.entry }, (bytes) => {
+      cursor.required = bytes
+    }),
   )
 }
 
@@ -53,6 +58,8 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   const reuse = entry.__streaming && pending?.stop && pending.blocked === session.ws
   if (!reuse) forgetStream(session, id)
   const cursor: Cursor = reuse ? pending! : { entry, last: 0 }
+  // A replacement may be shorter. The prior size belongs to the old entry.
+  if (reuse) cursor.required = undefined
   if (!defer && !reuse) snapshot(session, cursor)
   if (!entry.__streaming) return
   // The synthesizer mutates its next block before notifying us of a delta.
