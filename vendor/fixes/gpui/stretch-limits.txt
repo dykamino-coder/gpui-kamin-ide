@@ -1,0 +1,1 @@
+Forward stretch limits separately from percentages so the parent can account for resolved item margins.

@@ -958,6 +958,8 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     pub item_max_size_keywords: Size<Option<AvailableSpace>>,
     /// Explicit intrinsic min-width/min-height for flex items.
     pub item_min_size_keywords: Size<Option<AvailableSpace>>,
+    /// KaminIDE patch: stretch flags on the minimum and maximum sizing constraints.
+    pub item_stretch_limits: [Size<bool>; 2],
     /// Is it a compressible replaced element that is not a replaced element (a form control with
     /// an intrinsic size)? <https://drafts.csswg.org/css-sizing-3/#compressible>
     pub item_is_compressible_replaced: bool,
@@ -1227,14 +1229,9 @@ impl<S: CheapCloneStr> Style<S> {
         item_is_table: false,
         item_fit_content_inline: false,
         item_is_replaced: false,
-        item_max_size_keywords: Size {
-            width: None,
-            height: None,
-        },
-        item_min_size_keywords: Size {
-            width: None,
-            height: None,
-        },
+        item_max_size_keywords: Size { width: None, height: None },
+        item_min_size_keywords: Size { width: None, height: None },
+        item_stretch_limits: [Size { width: false, height: false }; 2],
         item_is_compressible_replaced: false,
         box_sizing: BoxSizing::BorderBox,
         direction: Direction::Ltr,
@@ -1946,6 +1943,9 @@ impl<S: CheapCloneStr> FlexboxItemStyle for Style<S> {
     fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
         self.item_min_size_keywords
     }
+    fn stretch_limits(&self) -> [Size<bool>; 2] {
+        self.item_stretch_limits
+    }
 }
 
 #[cfg(feature = "flexbox")]
@@ -1986,6 +1986,9 @@ impl<T: FlexboxItemStyle> FlexboxItemStyle for &'_ T {
     #[inline(always)]
     fn min_size_keywords(&self) -> Size<Option<AvailableSpace>> {
         (*self).min_size_keywords()
+    }
+    fn stretch_limits(&self) -> [Size<bool>; 2] {
+        (*self).stretch_limits()
     }
 }
 
@@ -2297,14 +2300,9 @@ mod tests {
             item_is_table: false,
             item_fit_content_inline: false,
             item_is_replaced: false,
-            item_max_size_keywords: Size {
-                width: None,
-                height: None,
-            },
-            item_min_size_keywords: Size {
-                width: None,
-                height: None,
-            },
+            item_max_size_keywords: Size { width: None, height: None },
+            item_min_size_keywords: Size { width: None, height: None },
+            item_stretch_limits: [Size { width: false, height: false }; 2],
             item_is_compressible_replaced: false,
             box_sizing: Default::default(),
             #[cfg(feature = "float_layout")]

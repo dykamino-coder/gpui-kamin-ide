@@ -1423,25 +1423,7 @@ impl ToTaffy<taffy::style::Style> for Style {
                 .unwrap_or_default(),
             ..Default::default()
         };
-        if let Some(keyword) = self.sizing_keywords[0] {
-            out.size.width = keyword.to_native(scale_factor);
-        }
-        if let Some(keyword) = self.sizing_keywords[1] {
-            out.size.height = keyword.to_native(scale_factor);
-        }
-        let intrinsic_keyword = |keyword: Option<crate::CssSizingKeyword>| match keyword {
-            Some(crate::CssSizingKeyword::MinContent) => Some(taffy::AvailableSpace::MinContent),
-            Some(crate::CssSizingKeyword::MaxContent) => Some(taffy::AvailableSpace::MaxContent),
-            _ => None,
-        };
-        out.item_min_size_keywords = taffy::Size {
-            width: intrinsic_keyword(self.min_sizing_keywords[0]),
-            height: intrinsic_keyword(self.min_sizing_keywords[1]),
-        };
-        out.item_max_size_keywords = taffy::Size {
-            width: intrinsic_keyword(self.max_sizing_keywords[0]),
-            height: intrinsic_keyword(self.max_sizing_keywords[1]),
-        };
+        self.apply_sizing_keywords(&mut out, scale_factor);
         if let Some(names) = self.grid_line_names.as_deref() {
             apply_grid_line_names(&mut out, names);
         }

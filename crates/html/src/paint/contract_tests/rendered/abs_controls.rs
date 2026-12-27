@@ -152,3 +152,21 @@ fn source_probe_negative_fixed_control() {
         );
     }
 }
+
+#[test]
+fn sizing_basis_static_control_height_tracks_its_container() {
+    for (value, expected) in [
+        ("calc(50% - 1px)", [49., 99.]),
+        ("min(50%, 75px)", [50., 75.]),
+    ] {
+        let heights = [100, 200].map(|height| {
+            checked_box(
+                &format!("position:relative;height:{height}px"),
+                &format!("position:absolute;height:{value};width:12px"),
+            )
+            .size
+            .height
+        });
+        assert_eq!(heights, expected.map(gpui::px), "{value}");
+    }
+}

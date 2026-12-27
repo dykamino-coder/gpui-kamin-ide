@@ -133,18 +133,16 @@ pub trait FlexboxItemStyle: CoreStyle {
     /// (css-sizing-3 §3.2), measured by the flex container.
     #[inline(always)]
     fn max_size_keywords(&self) -> crate::geometry::Size<Option<crate::style::AvailableSpace>> {
-        crate::geometry::Size {
-            width: None,
-            height: None,
-        }
+        crate::geometry::Size { width: None, height: None }
+    }
+    /// KaminIDE patch: stretch uses the margin box in both limit slots.
+    fn stretch_limits(&self) -> [crate::geometry::Size<bool>; 2] {
+        [crate::geometry::Size { width: false, height: false }; 2]
     }
     /// Explicit intrinsic minima, independently measured by flex layout.
     #[inline(always)]
     fn min_size_keywords(&self) -> crate::geometry::Size<Option<crate::style::AvailableSpace>> {
-        crate::geometry::Size {
-            width: None,
-            height: None,
-        }
+        crate::geometry::Size { width: None, height: None }
     }
 }
 

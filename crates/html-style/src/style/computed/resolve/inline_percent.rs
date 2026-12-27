@@ -19,27 +19,31 @@ impl Computed {
         };
         let own = &self.reset_box_layout;
         let waits = |l: &Option<Len>| l.is_some_and(Len::needs_basis);
-        let width = waits(&own.width) && !(keep_stretch && own.stretch_size[0]);
+        // Width and both limits can each be stretch or an authored 100%.
+        let resolve_size = [(own.width, 0), (own.min_width, 2), (own.max_width, 3)]
+            .map(|(l, i)| waits(&l) && !(keep_stretch && own.stretch_size[i]));
         let p = &own.padding;
-        let sides = [&p.top, &p.right, &p.bottom, &p.left];
-        if !width
-            && !waits(&own.min_width)
-            && !waits(&own.max_width)
-            && !sides.into_iter().any(waits)
+        if !resolve_size.contains(&true)
+            && ![&p.top, &p.right, &p.bottom, &p.left]
+                .into_iter()
+                .any(waits)
         {
             return;
         }
-        let own = &mut self.reset_box_layout;
+        let own = &mut *self.reset_box_layout;
         let resolve = |l: &mut Option<Len>| {
             if let Some(v) = l.filter(|l| l.needs_basis()).and_then(|l| cx.px(l, vcx)) {
                 *l = Some(Len::Px(v));
             }
         };
-        if width {
-            resolve(&mut own.width);
+        for (l, needed) in [&mut own.width, &mut own.min_width, &mut own.max_width]
+            .into_iter()
+            .zip(resolve_size)
+        {
+            if needed {
+                resolve(l);
+            }
         }
-        resolve(&mut own.min_width);
-        resolve(&mut own.max_width);
         let p = &mut own.padding;
         for side in [&mut p.top, &mut p.right, &mut p.bottom, &mut p.left] {
             resolve(side);
