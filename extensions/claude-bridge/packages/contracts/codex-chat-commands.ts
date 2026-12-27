@@ -1,4 +1,4 @@
-import { withBridgePrompts, type ChatCommandEntry } from './bridge-prompt-commands'
+import { withBridgePrompts, type ChatCommandEntry } from './bridge-prompt-commands.js'
 
 /** Commands handled by the Codex chat driver (session-codex.ts), rather than
  * sent to the model as prompts. Each one runs through app-server as the Claude

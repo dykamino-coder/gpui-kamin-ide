@@ -12,6 +12,7 @@ export interface McpIpcContext {
 
 export function registerMcpIPC(ctx: McpIpcContext): void {
   const mgr = () => ctx.getMcpServerManager()
+  const signIns = new Map<string, AbortController>()
 
   ipcMain.handle('mcp:get-servers', () => {
     return mgr()?.getServers() ?? []
@@ -54,10 +55,12 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
   })
 
   ipcMain.handle('mcp:remove-server', (_event: IpcMainInvokeEvent, id: string) => {
+    signIns.get(id)?.abort()
     return mgr()?.removeServer(id)
   })
 
   ipcMain.handle('mcp:toggle-server', (_event: IpcMainInvokeEvent, id: string, enabled: boolean) => {
+    if (!enabled) signIns.get(id)?.abort()
     return mgr()?.toggleServer(id, enabled)
   })
 
@@ -81,10 +84,21 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
     const server = mcpServerManager.getServers().find(s => s.id === id)
     if (!server?.oauth) return { ok: false, error: 'Server is not configured for OAuth' }
 
+    signIns.get(id)?.abort()
+    const attempt = new AbortController()
+    signIns.set(id, attempt)
+    const { signal } = attempt
+    const check = () => {
+      signal.throwIfAborted()
+      if (mgr() !== mcpServerManager) throw new Error('Connector manager restarted. Please retry.')
+    }
     try {
-      const { discoverAuthorizationServerMetadata, authorize, registerOAuthClient } = await import('../mcp/oauth-flow')
+      const { discoverAuthorizationServerMetadata, authorize, registerOAuthClient, oauthRequest } = await import('../mcp/oauth-flow')
       const { registrationFor } = await import('../mcp/oauth-store')
-      const metadata = await discoverAuthorizationServerMetadata(server.oauth.authServerUrl)
+      const request = oauthRequest(signal)
+      check()
+      const metadata = await discoverAuthorizationServerMetadata(server.oauth.authServerUrl, request)
+      check()
       const callbackPort = server.oauth.callbackPort && server.oauth.callbackPort > 0
         ? server.oauth.callbackPort
         : 38976
@@ -111,7 +125,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
               client_name: clientName,
               redirect_uris: [redirectUri],
               scope: server.oauth.scope,
-            })
+            }, request)
             break
           } catch (e) {
             lastErr = e instanceof Error ? e : new Error(String(e))
@@ -119,6 +133,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
           }
         }
         if (!registered) throw lastErr ?? new Error('DCR failed for all allowlisted client_name values')
+        check()
         clientId = registered.client_id
         clientSecret = registered.client_secret
         await mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret)
@@ -126,7 +141,9 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
       if (!clientId || clientId.trim() === '') {
         return { ok: false, error: 'This service accepts only programs it knows, and there is no client ID for it. Edit the connector and enter its client ID and secret.' }
       }
+      check()
       const tokens = await authorize({
+        signal,
         metadata,
         clientId,
         clientSecret,
@@ -136,19 +153,24 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         resource: canonicalResource(server.url),
         openAuthorizationUrl: async (url) => { await ctx.openUrlInBrowser(url) },
       })
+      check()
       await mcpServerManager.saveOAuthTokens(id, {
         ...tokens,
         authServerUrl: server.oauth.authServerUrl,
         lastRefreshAt: Date.now(),
       })
+      check()
       await mcpServerManager.toggleServer(id, true)
       return { ok: true }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      if (signIns.get(id) === attempt) signIns.delete(id)
     }
   })
 
   ipcMain.handle('mcp:oauth-disconnect', async (_event: IpcMainInvokeEvent, id: string) => {
+    signIns.get(id)?.abort()
     await mgr()?.clearOAuthTokens(id)
     return { ok: true }
   })

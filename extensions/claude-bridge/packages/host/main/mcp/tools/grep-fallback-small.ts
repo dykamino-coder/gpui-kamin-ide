@@ -2,7 +2,8 @@ import { setImmediate as yieldLoop } from 'node:timers/promises'
 import path from 'node:path'
 import { VCS_DIRECTORIES } from './fs-shared'
 import { excludedDirectory } from './grep-globs'
-import { NewestFiles } from './file-order'
+import { checkFiles } from './local-search/checked-files'
+import { NewestFiles, type DenyPath } from './file-order'
 import { isLiteral } from './local-search/rg-regex'
 import { readWithinBudget } from './local-search/bounded-read'
 import { defaultBudget, walk, WalkAbort, WalkBudgetExceeded } from './local-search/walk'
@@ -38,8 +39,9 @@ export function rankSmallTree(
   limit: number,
   globs: string[],
   expired: () => boolean,
-  denied?: ((file: string) => boolean) | null,
-): string[] | null {
+  denied?: DenyPath | null,
+  signal?: AbortSignal,
+): string[] | null | Promise<string[] | null> {
   if (!isLiteral(regex)) return null
   const skip = new Set([...VCS_DIRECTORIES, 'node_modules'])
   for (const glob of globs) {
@@ -55,6 +57,11 @@ export function rankSmallTree(
     if (expired()) throw new WalkAbort()
     if (performance.now() > budget.deadline) throw new WalkBudgetExceeded('time')
   }
+  const pending: string[] = []
+  const read = (file: string) => {
+    check()
+    budget.bytes -= rank(file, budget.bytes)
+  }
   const done = walk(root, budget, {
     route: JSON.stringify(globs),
     dir: (file) => {
@@ -63,11 +70,14 @@ export function rankSmallTree(
     },
     file: (file) => {
       check()
-      if (VCS_DIRECTORIES.includes(path.basename(file)) || denied?.(file)) return
-      budget.bytes -= rank(file, budget.bytes)
+      if (VCS_DIRECTORIES.includes(path.basename(file))) return
+      if (denied) pending.push(file)
+      else read(file)
     },
   })
-  return done || expired() ? newest.paths() : null
+  if (!denied) return done || expired() ? newest.paths() : null
+  if (!done) return null
+  return checkFiles(pending, denied, signal, budget.deadline, read, () => newest.paths())
 }
 
 // Probe storage asynchronously. On fast storage, group small literal

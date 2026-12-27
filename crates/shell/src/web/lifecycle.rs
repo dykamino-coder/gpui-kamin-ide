@@ -46,9 +46,14 @@ pub(super) fn reap_hidden_at(
             let Ok(mut m) = HIDDEN_AT.lock() else {
                 continue;
             };
-            now.duration_since(*m.entry(id.clone()).or_insert(now)) >= HIDDEN_TTL
+            let deadline = *m.entry(id.clone()).or_insert(now) + HIDDEN_TTL;
+            if deadline > now {
+                respawn::REAP.at(deadline);
+            }
+            now >= deadline
         };
         if expired {
+            respawn::REAP.at(now + std::time::Duration::from_secs(1));
             if handoff::pending(&id) {
                 continue;
             }

@@ -6,10 +6,11 @@
 // with a real editor). Flat dotted keys throughout — the vscode-api layer
 // (ns-config.ts) handles section prefixing and sub-tree reconstruction.
 import { existsSync, readFileSync } from "node:fs"
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
 import { JsonStore } from "../json-store.js"
+import { renameWithRetry } from "../rename.js"
 import { repairConfig } from "./store-repairs.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "./workspace.js"
 
@@ -124,7 +125,7 @@ async function doWriteWorkspaceSetting(folder: string, key: string, value: unkno
   await mkdir(dirname(p), { recursive: true })
   const tmp = `${p}.${String(process.pid)}.${String(++wsTmpSeq)}.tmp` // unique — no interleave
   await writeFile(tmp, updated)
-  await rename(tmp, p)
+  await renameWithRetry(tmp, p)
   const reparsed: unknown = parseJsonc(updated, [], { allowTrailingComma: true })
   return reparsed && typeof reparsed === "object" ? (reparsed as Record<string, unknown>) : {}
 }
