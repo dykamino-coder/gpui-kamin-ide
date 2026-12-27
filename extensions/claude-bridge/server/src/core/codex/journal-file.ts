@@ -15,6 +15,8 @@ const RETRY_MAX_MS = 10_000
 export interface JournalWatch {
   /** Aborted when the chat is over: one last attempt, then nothing is written. */
   over?: AbortSignal
+  /** One complete batch reached the file, including a successful delayed flush. */
+  written?(): void
   /** The disk began to refuse rows. */
   refused(error: unknown): void
   /** The rows waiting at `over` that could not be written. */
@@ -127,6 +129,7 @@ export class JournalFile {
     } finally {
       fs.closeSync(fd)
     }
+    this.watch.written?.()
   }
 
   private open(): number {

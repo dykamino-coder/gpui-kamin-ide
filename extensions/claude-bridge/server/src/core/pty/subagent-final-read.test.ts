@@ -18,9 +18,10 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
-it.each([false, true])(
-  'protects live rows across thread/list, first request fails=%s',
-  async (retry) => {
+it.each(['listing', 'list retry', 'delayed append'])(
+  'protects live rows across thread/list during %s',
+  async (mode) => {
+    const retry = mode === 'list retry'
     const stop = new AbortController()
     const file = () => path.join(dir, 't1.jsonl')
     const published = path.join(dir, 't1', 'subagents', 'agent-c1.jsonl')
@@ -40,13 +41,7 @@ it.each([false, true])(
         },
       },
     }
-    try {
-      const pending = restoreSubagentHistory(
-        host as unknown as Parameters<typeof restoreSubagentHistory>[0],
-        't1',
-        replay,
-      )
-      if (retry) await pending
+    const write = () =>
       current.write('c1', {
         kind: 'message.assistant',
         id: 'live',
@@ -55,6 +50,33 @@ it.each([false, true])(
         threadId: 'c1',
         at: Date.now(),
       })
+    const delayed = mode === 'delayed append'
+    try {
+      if (delayed) {
+        const open = fs.openSync
+        let refused = 0
+        const fault = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, attrs) => {
+          if (file === published && flags === 'a') {
+            refused++
+            throw Object.assign(new Error('EIO'), { code: 'EIO' })
+          }
+          return open(file, flags, attrs)
+        })
+        try {
+          write()
+        } finally {
+          fault.mockRestore()
+        }
+        expect(refused).toBe(1)
+        expect(fs.existsSync(published)).toBe(false)
+      }
+      const pending = restoreSubagentHistory(
+        host as unknown as Parameters<typeof restoreSubagentHistory>[0],
+        't1',
+        replay,
+      )
+      if (retry) await pending
+      if (!delayed) write()
       await vi.waitFor(() => expect(fs.readFileSync(published, 'utf8')).toContain('LIVE DATA'), { timeout: 5000 })
       const before = fs.readFileSync(published, 'utf8')
       release.resolve()

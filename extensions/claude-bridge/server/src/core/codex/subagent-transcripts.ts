@@ -155,6 +155,7 @@ export class CodexSubagentTranscripts {
       if (!describe(file, role)) throw new Error('Missing Codex subagent metadata')
       fs.renameSync(tmp, file)
       created = false
+      if (resume) noteLiveWrite(this.transcript(), agentId, this.repairs)
       resume?.(projector)
       return true
     } finally {
@@ -163,12 +164,10 @@ export class CodexSubagentTranscripts {
     }
   }
 
-  /** `agentType`: the codex role the subagent was spawned with, shown as a
-   *  Claude subagent's type is. */
+  /** The role the child was spawned with is its agent type. */
   write(agentId: string, event: AgentEvent, agentType?: string | null): void {
     const file = this.file(agentId)
     if (!file || this.over?.aborted) return
-    noteLiveWrite(this.transcript(), agentId, this.repairs)
     restoring.delete(file)
     let agent = this.agents.get(agentId)
     if (!agent) {
@@ -180,7 +179,9 @@ export class CodexSubagentTranscripts {
     if (!agent.stalled) {
       agent.described ||= describe(file, agent.role)
       const rows = output(agent.projector, agentId, event)
-      if (!agent.described || (rows.length && !agent.rows.tryAppend(rows))) {
+      // Only a standalone writer without RPC needs its first refused batch kept.
+      const saved = !rows.length || (this.repairs ? agent.rows.tryAppend(rows) : agent.rows.append(rows) === true)
+      if (!agent.described || !saved) {
         agent.stalled = new Map()
         // Another session can take over even before the first retry.
         try {
@@ -201,6 +202,7 @@ export class CodexSubagentTranscripts {
   private writer(file: string, agentId: string, projector = new CodexTranscriptProjector(this.cwd)): Subagent {
     const rows = new JournalFile(file, {
       over: this.over,
+      written: () => noteLiveWrite(this.transcript(), agentId, this.repairs),
       refused: (error) => warnLog('codex subagent transcript append failed', { agentId, error: String(error) }),
       lost: (count) => warnLog('codex subagent transcript rows lost', { agentId, rows: count }),
     })
