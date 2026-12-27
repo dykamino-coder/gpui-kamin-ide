@@ -83,6 +83,7 @@ export async function restoreSubagentHistory(
   live: readonly string[] = [],
 ): Promise<number> {
   const { over } = transcripts
+  const writes = transcripts.watchLive()
   // Retries must compare with the file from the first attempt. A live writer
   // can take over during the backoff, even in a different parent session.
   const originals = new Map<string, string | undefined>()
@@ -93,7 +94,8 @@ export async function restoreSubagentHistory(
       list = remaining ?? (await children(host, threadId))
     } catch (error) {
       if (delay === 250) warnLog('Codex child list unavailable', { threadId, error: String(error) })
-      if (!/requires experimentalApi|method not found/i.test(String(error))) schedule(undefined, delay)
+      if (/requires experimentalApi|method not found/i.test(String(error))) writes.close()
+      else schedule(undefined, delay)
       return 0
     }
     let restored = 0
@@ -101,7 +103,7 @@ export async function restoreSubagentHistory(
     for (const child of list) {
       if (over?.aborted) break
       try {
-        if (live.includes(child.id) || transcripts.has(child.id)) continue
+        if (live.includes(child.id) || writes.has(child.id) || transcripts.has(child.id)) continue
         if (await transcripts.restore(child.id, history(host, child, over), child.agentRole, originals)) restored++
       } catch (error) {
         if (delay === 250) warnLog('Codex child history incomplete', { threadId: child.id, error: String(error) })
@@ -109,11 +111,12 @@ export async function restoreSubagentHistory(
       }
     }
     if (retry.length) schedule(retry, delay)
+    else writes.close()
     return restored
   }
 
   function schedule(retry: ChildThread[] | undefined, delay: number) {
-    if (!over || over.aborted) return
+    if (!over || over.aborted) return writes.close()
     const stop = () => clearTimeout(timer)
     const timer = setTimeout(() => {
       over.removeEventListener('abort', stop)
