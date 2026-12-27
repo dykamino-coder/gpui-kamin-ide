@@ -57,17 +57,18 @@ await step("folder with a link", async () => {
 await step("file added while the folder is copied", async () => {
   await cut("big"); await session(dstId); await pick(dst, "hold")
   if (dry) return
-  const before = new Set(fs.readdirSync(join(dst, "hold")))
-  const seen = () => fs.readdirSync(join(dst, "hold")).some(n => !before.has(n)) || fs.readdirSync(dst).length > 1
+  const copied = () => { try { return fs.readdirSync(at("big")).length } catch { return 0 } }
   await key("ctrl-v")
-  let started = false; const end = Date.now() + 20000
-  while (!started && Date.now() < end) { started = seen(); if (!started) await wait(2) }
-  const finished = fs.existsSync(at("big"))
-  fs.writeFileSync(join(src, "big", "late.txt"), "LATE")
-  await wait(500); await until(() => !fs.existsSync(join(src, "big")), 25000)
-  const kept = fs.existsSync(join(src, "big", "late.txt")), count = fs.existsSync(join(src, "big")) ? fs.readdirSync(join(src, "big")).length : 0
-  const arrived = fs.existsSync(at("big", "late.txt"))
-  note("file added while the folder is copied", started && !finished && (kept || arrived), { caughtDuringCopy: started && !finished, lateFileInSource: kept, lateFileInCopy: arrived, sourceFiles: count, destination: fs.readdirSync(join(dst, "hold")) })
+  const end = Date.now() + 40000
+  while (copied() < 2500 && Date.now() < end) await wait(5)
+  const seen = copied()
+  // The copy has passed this name already, and f0.bin too.
+  fs.writeFileSync(join(src, "big", "a-late.txt"), "LATE"); fs.writeFileSync(join(src, "big", "f0.bin"), "CHANGED")
+  let quiet = 0, last = -1; while (quiet < 40 && Date.now() < end + 30000) { const c = copied(); quiet = c === last ? quiet + 1 : 0; last = c; await wait(200) }
+  await shot("after-late-file")
+  const source = fs.existsSync(join(src, "big")) ? fs.readdirSync(join(src, "big")).length : 0
+  const late = fs.existsSync(join(src, "big", "a-late.txt")) || fs.existsSync(at("big", "a-late.txt"))
+  note("file added while the folder is copied", seen >= 2500 && seen < 6000 && late && source === 6001, { filesCopiedWhenChanged: seen, sourceFiles: source, lateFileKept: late, copyFiles: copied(), destination: fs.readdirSync(join(dst, "hold")) })
 })
 await step("other copy after the cut", async () => {
   await cut("plain.txt")
