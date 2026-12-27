@@ -5,6 +5,8 @@ import {
   mainPromptText,
   normalizePrompt as norm,
   picturedPrompt,
+  pictureSources,
+  samePictured,
   type TranscriptScope,
 } from './prompt-text.js'
 
@@ -29,6 +31,7 @@ export interface QueueEntry extends TranscriptScope {
   submissionId?: string
   engine?: string | undefined
   uuid?: string
+  parentUuid?: string | null
   _ord?: number
   timestamp?: string | undefined
   content?: unknown
@@ -70,12 +73,19 @@ type QueueRow = {
   ord: number
   ts: number
   position: number
-  pictures?: string[]
+  /** What the row says and the files of its pictures, when it can be a prompt with pictures. */
+  pictured?: { text: string; sources?: string[] | undefined }
 }
 
 // Positions are sorted, but timestamps and ordinal cutoffs can differ for
 // adjacent submissions. Skip only the prefix already claimed by earlier items.
-function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, used: ReadonlySet<number>): QueueRow | undefined {
+function firstEligible(
+  rows: QueueRow[],
+  cursor: number,
+  item: LocalQueueItem,
+  used: ReadonlySet<number>,
+  pictured?: true,
+): QueueRow | undefined {
   let lo = 0,
     hi = rows.length
   while (lo < hi) {
@@ -85,7 +95,7 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, u
   }
   for (; lo < rows.length; lo++) {
     const row = rows[lo]!
-    if (used.has(row.position) || row.pictures?.some((at) => at[0] !== '[' && !`\n${item.content}\n`.includes(`\n${at}\n`))) continue
+    if (used.has(row.position) || (pictured && !samePictured(item.content, row.pictured!.text, row.pictured!.sources))) continue
     if (!(row.ord > item.afterOrd) || (item.requireOrdinal && typeof row.entry._ord !== 'number')) continue
     if (item.requireUuid && !row.entry.uuid) continue
     if (item.uuid && row.entry.uuid !== item.uuid) continue
@@ -120,7 +130,7 @@ export function matchSubmissionQueue(
     const text = item.uuid ? '' : norm(item.content)
     const command = item.uuid ? undefined : typedCommand(item.content)
     rows.set(text, [])
-    const pictures = item.uuid ? undefined : picturedPrompt(item.content)[0]
+    const pictures = item.uuid ? undefined : picturedPrompt(item.content)
     if (command !== undefined) commands.set(command, [])
     if (pictures !== undefined) pictured.set(pictures, [])
     return { item, text, command, pictures }
@@ -188,10 +198,11 @@ export function matchSubmissionQueue(
     const exact = textLengths.has(text.length) ? rows.get(text) : undefined
     const echo = command && commands.get(command)
     const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
-    const pictures = pictured.size && !command && sent !== undefined ? picturedPrompt(sent) : []
-    const shown = pictured.get(pictures[0]!)
+    const pictures = pictured.size && !command && sent !== undefined ? picturedPrompt(sent) : undefined
+    const shown = pictures === undefined ? undefined : pictured.get(pictures)
     if (!exact && !echo && !duplicate && !shown) continue
-    const row = { entry, ended, position, ord, pictures: pictures.slice(1), ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
+    const told = shown && { pictured: { text: sent!, sources: pictureSources(entries[position + 1], entry.uuid) } }
+    const row = { entry, ended, position, ord, ...told, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
     exact?.push(row)
     if (echo) echo.push(row)
     if (duplicate && duplicate !== exact) duplicate.push(row)
@@ -217,7 +228,7 @@ export function matchSubmissionQueue(
       const echo = firstEligible(commands.get(command)!, cursor, item, used)
       if (echo) match = echo
     }
-    if (!match && pictures !== undefined) match = firstEligible(pictured.get(pictures)!, cursor, item, used)
+    if (!match && pictures !== undefined) match = firstEligible(pictured.get(pictures)!, cursor, item, used, true)
     if (match) {
       matches.push({ item, entry: match.entry, ...(match.ended ? { ended: match.ended } : {}) })
       used.add(match.position)

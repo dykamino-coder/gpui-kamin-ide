@@ -3,7 +3,7 @@
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
 import { createInputDelivery, enqueueInput, advanceInput, stopInput } from './input-delivery.js'
-import { boxChanged, carriesNote, stoppedAt, takeParts } from './composer.js'
+import { boxChanged, carriesNote, takeParts } from './composer.js'
 import {
   answeredAt,
   answerOrStop,
@@ -13,6 +13,7 @@ import {
   leftComposer,
   otherDropped,
   promptAnswered,
+  stopRead,
   turnEnded,
   turnStarted,
 } from './returned-text.js'
@@ -248,12 +249,11 @@ export function registerTransport(on, state) {
     return next(e)
   })
   on('turn.complete', ($, e, next) => {
-    const stopped = e.agentId ? [] : turnEnded(state.inputDelivery.returned, e)
-    if (stopped.length)
-      void Promise.all([$.prompt.read(), $.clock.now()]).then(
-        ([{ text }, now]) => stoppedAt(stopped, text, now),
-        () => stoppedAt(stopped, '?', 0),
-      )
+    const { returned } = state.inputDelivery
+    if (!e.agentId && turnEnded(returned, e)) {
+      const read = () => stopRead(returned)
+      void $.prompt.read().then(read, read)
+    }
     if (!e.agentId && state.turnId === e.turnId) {
       state.turnId = null
       state.compacting = false

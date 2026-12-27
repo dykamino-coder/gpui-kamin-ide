@@ -1,84 +1,100 @@
-// Which text in the CLI is Bridge's. The CLI rewrites what the server types: a tab
-// becomes four spaces, invisible characters go, a long paste stands in the composer as
-// `[Pasted text #1 +5 lines]`, the path of a picture becomes `[Image #1]` in front. The
-// numbers are the CLI's own and change when it gives a text back. In doubt a text is the
-// person's.
+// Which text in the CLI is Bridge's: only one that is proven to be. Claude Code (2.1.354, live)
+// rewrites what the server types in a fixed way, so nothing here is compared by likeness. A tab
+// becomes four spaces, invisible characters go, blanks around the whole text are cut. A long paste
+// stands in the composer as `[Pasted text #1 +5 lines]` and goes out wrapped. The row that is a
+// picture's path leaves the text for `[Image #1]` in front, unless the CLI cannot read the picture.
+// The numbers are the CLI's own: no two pastes share one. Any other text is the person's.
 
-const TAG = /\[Image #\d+\]/g
 const PICTURE = /^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)$/i
-const PASTED = /\s*<pasted_content id="(\w+)">\n([\s\S]*?)\n<\/pasted_content id="\1">\s*/g
-const BLANK = /[\s\p{Cf}]/u
+const TAG = /\[(?:Pasted text|Image) #(\d+)/g
+const IMAGES = /^(?:\[Image #\d+\] ?)*/
+const FOLDED = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/
+const WRAPPED = /^\s*<pasted_content id="(\w+)">\n([\s\S]*)\n<\/pasted_content id="\1">\s*$/
 
 /** @param {string} text */
-function parts(text) {
-  let plain = text.normalize('NFC').replace(/\p{Cf}/gu, '')
-  // The history a message carries can hold pastes of its own.
-  for (let wrapped = ''; plain !== wrapped;) plain = (wrapped = plain).replace(PASTED, '\n$2\n')
-  const paths = []
-  const words = []
-  for (const line of plain.replace(TAG, '').split('\n')) (PICTURE.test(line.trim()) ? paths : words).push(line)
-  const pictures = paths.length + (plain.match(TAG)?.length ?? 0)
-  return { paths, pictures, words: words.join('\n').replace(/\s+/g, ' ').trim() }
+const rewritten = (text) =>
+  text
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '    ')
+    .replace(/<\\(\/?pasted_content)/g, '<$1')
+    .normalize('NFC')
+    .replace(/\p{Cf}/gu, '')
+    .trim()
+
+/** The pictures' rows the CLI took out of the text that was sent: each other row of it was seen, in
+ * the same order, and nothing else was. Undefined when it is another text. The chat's receipts are
+ * compared by the same function (submission-contract/prompt-text.ts).
+ * @param {readonly string[]} sent @param {readonly string[]} seen @returns {string[] | undefined} */
+export function takenRows(sent, seen) {
+  const taken = []
+  let at = 0
+  for (const row of sent) {
+    if (at < seen.length && row === seen[at]) at++
+    else if (PICTURE.test(row.trim())) taken.push(row)
+    else return undefined
+  }
+  return at === seen.length ? taken : undefined
 }
 
-/** A prompt the CLI took is the whole text the server sent. A picture counts by its path
- * where the CLI left one. @param {string} sent @param {string} seen */
-export function sameText(sent, seen) {
-  const own = parts(sent)
-  const other = parts(seen)
+/** The CLI's numbers in a text. @param {string} text */
+export function numbers(text) {
+  return [...text.matchAll(TAG)].map((tag) => Number(tag[1]))
+}
+
+/** The pictures in front, and the text behind them. @param {string} seen */
+function parts(seen) {
+  const text = seen.trim()
+  const tags = IMAGES.exec(text)?.[0] ?? ''
+  return { pictures: numbers(tags), rest: text.slice(tags.length) }
+}
+
+/** @param {string} sent @param {string} rest @param {number} pictures */
+function same(sent, rest, pictures) {
+  const own = rewritten(sent)
+  const other = rewritten(rest)
+  if (!pictures) return own === other && own !== ''
+  // A picture's row leaves blank ones behind.
+  const rows = (/** @type {string} */ text) => text.split('\n').filter((row) => row.trim())
+  return takenRows(rows(own), rows(other))?.length === pictures
+}
+
+/** The prompt the CLI took is the whole text the server sent. `shown`: how that one stood in the
+ * composer, which tells its pictures from others.
+ * @param {string} sent @param {string} seen @param {string} [shown] */
+export function sameText(sent, seen, shown) {
+  if (same(sent, seen, 0)) return true // also a text that quotes a tag
+  const { pictures, rest } = parts(seen)
+  const own = shown === undefined ? pictures : numbers(shown)
   return (
-    own.words === other.words &&
-    own.pictures === other.pictures &&
-    (own.words !== '' || own.pictures > 0) &&
-    other.paths.every((path) => own.paths.includes(path))
+    pictures.every((number) => own.includes(number)) && same(sent, WRAPPED.exec(rest)?.[2] ?? rest, pictures.length)
   )
 }
 
-/** Where the last rows of `box` are `words`, blanks aside; -1 when they are not.
- * @param {string} words @param {string} box */
-function tailAt(words, box) {
-  let at = box.length
-  for (let i = words.length; i > 0; i--) {
-    if (BLANK.test(words[i - 1])) continue
-    while (at > 0 && BLANK.test(box[at - 1])) at--
-    if (box[at - 1] !== words[i - 1]) return -1
-    at--
-  }
-  while (at > 0 && box[at - 1] !== '\n' && BLANK.test(box[at - 1])) at--
-  return at
+/** The CLI can show the text the server sent like this. It proves nothing about a folded paste, whose
+ * words are not seen, nor about a picture: the caller knows whose the numbers are.
+ * @param {string} sent @param {string} seen @param {boolean} [fold] */
+export function mayShow(sent, seen, fold = true) {
+  if (same(sent, seen, 0)) return true
+  const { pictures, rest } = parts(seen)
+  const folded = fold && FOLDED.exec(rest)
+  if (!folded) return same(sent, rest, pictures.length)
+  const rows = Number(folded[1] ?? 0) + 1 + pictures.length
+  return [sent, sent.trim()].some((text) => text.split(/\r\n?|\n/).length === rows)
 }
 
-/** Where the text the server sent stands as the last rows of the composer; -1 when it does not.
- * @param {string} sent @param {string} box */
-export function standsLast(sent, box) {
-  const lines = sent.normalize('NFC').replace(/\r\n?/g, '\n').split('\n')
-  const words = lines.filter((line) => !PICTURE.test(line.trim()))
-  const found = standing(words, lines.length - words.length, box)
-  // A picture the CLI could not read stays there as its path.
-  return found < 0 && words.length < lines.length ? standing(lines, 0, box) : found
+/** The last rows of `box`, as many as `rows` has, and where they begin.
+ * @param {string} box @param {string} rows */
+export function lastRows(box, rows) {
+  const lines = box.trimEnd().split('\n')
+  const tail = lines.splice(-rows.trim().split('\n').length).join('\n')
+  return { tail, start: lines.length ? lines.join('\n').length + 1 : 0 }
 }
 
-/** @param {string[]} lines @param {number} pictures @param {string} box */
-function standing(lines, pictures, box) {
-  const rows = lines.length - 1
-  const pasted = new RegExp(`\\[Pasted text #\\d+${rows ? ` \\+${rows} lines?` : ''}\\]\\s*$`).exec(box)
-  // A shell line loses its mark: the composer shows it as a mode.
-  let at = pasted ? pasted.index : tailAt(lines.join('\n').replace(/^!\s*/, ''), box)
-  if (at > 0 && box[at - 1] === '!') at--
-  if (at < 0) return at
-  if (pictures) {
-    const tags = new RegExp(`(?:\\[Image #\\d+\\]\\s*){${pictures}}$`).exec(box.slice(0, at))
-    if (!tags) return -1
-    at = tags.index
-  }
-  return at === 0 || box[at - 1] === '\n' ? at : -1
-}
-
-const NUMBERED = /\[(?:Pasted text|Image) #\d+/g
-
-/** The CLI numbers what it folds: a prompt it hands back unread keeps the numbers it was `shown` with,
- * and another paste of the same size has its own. @param {string} shown @param {string} rows */
-export function sameNumbers(shown, rows) {
-  const own = shown.match(NUMBERED) ?? []
-  return (rows.match(NUMBERED) ?? []).every((tag) => own.includes(tag))
+/** Where a text of Bridge's stands as the last rows of the composer; -1 when it does not. `shown`: how
+ * the CLI had it there, which must be the same to the letter and the number. A shell line loses its
+ * mark. @param {string} shown @param {string} box */
+export function standsLast(shown, box) {
+  const { tail, start } = lastRows(box, shown)
+  const rows = rewritten(tail)
+  return rows !== '' && rows === rewritten(shown) ? start : -1
 }

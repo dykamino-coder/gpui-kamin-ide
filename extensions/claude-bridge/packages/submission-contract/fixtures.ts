@@ -44,6 +44,12 @@ const pictureCases: ReceiptCase[] = [
           message: { content: [{ type: 'text', text: '[Image #1] [Image #2] [Image #3] look' }, picture, picture, picture] },
         }),
         row('elsewhere', 2.5, '', { message: { content: 'look\n/elsewhere/p.png' } }),
+        row('named', 2.7, '', { message: { content: [{ type: 'text', text: `${stored}` }, picture] } }),
+        row('files', 2.8, '', {
+          isMeta: true,
+          parentUuid: 'named',
+          message: { content: Array.from({ length: Number(count) }, () => ({ type: 'text', text: '[Image: source: /elsewhere/p.png]' })) },
+        }),
         row('elsewhere two', 2.6, '', { message: { content: '[Image #1] look\n/elsewhere/q.png' } }),
       ],
       confirmed: [],
@@ -61,6 +67,37 @@ const pictureCases: ReceiptCase[] = [
 
 // The same raw records exercise each application's real receipt path.
 export const receiptCases: ReceiptCase[] = [
+  {
+    name: 'one picture twice is not the two that were sent',
+    items: [item('one', `look\n${upload}p.png\n${upload}q.png`)],
+    batches: [
+      {
+        entries: [
+          row('twice', 1, '', { message: { content: `look\n${upload}p.png\n${upload}p.png` } }),
+          row('swapped', 2, '', { message: { content: `look\n${upload}q.png\n${upload}p.png` } }),
+          row('twice, one read', 3, '', { message: { content: `[Image #1] look\n${upload}p.png\n${upload}p.png` } }),
+          row('twice, both read', 4, '', { message: { content: '[Image #2] [Image #3] look' } }),
+          row('its files', 5, '', {
+            isMeta: true,
+            parentUuid: 'twice, both read',
+            message: { content: [1, 2].map(() => ({ type: 'text', text: `[Image: source: ${upload}p.png]` })) },
+          }),
+        ],
+        confirmed: [],
+      },
+      {
+        entries: [
+          row('stored', 6, '', { message: { content: '[Image #4] [Image #5] look' } }),
+          row('its own files', 7, '', {
+            isMeta: true,
+            parentUuid: 'stored',
+            message: { content: ['p', 'q'].map((name) => ({ type: 'text', text: `[Image: source: ${upload}${name}.png]` })) },
+          }),
+        ],
+        confirmed: ['one'],
+      },
+    ],
+  },
   {
     name: 'assistant before the user record',
     items: [item('one')],

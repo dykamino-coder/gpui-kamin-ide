@@ -3,7 +3,9 @@
 import { expect, it, vi } from 'vitest'
 import { fixture } from './cli-mod-module.test-support'
 import { STOPPED_BEFORE_RUN } from '../../cli-mod/hooks/protocol.js'
+import { takenRows as byModule } from '../../cli-mod/hooks/own-text.js'
 import { STOPPED_BEFORE_RUN as SHOWN } from '@kamin/bridge-submissions'
+import { takenRows as byReceipt } from '../../../../packages/submission-contract/prompt-text'
 
 const CHECKED = 'the turn was interrupted while the prompt was checked'
 const REMOVED = 'the prompt was removed from the queue before it ran'
@@ -62,6 +64,26 @@ it('does not type a stopped prompt that the CLI then refuses, and types one nobo
     await settle(f, 6)
     expect(send).toHaveBeenCalledTimes(stop ? 0 : 1)
     expect(states(f, 'one').at(-1)?.state).toBe(stop ? 'cancelled' : 'sending')
+  }
+})
+
+it('types a message given to a turn that was stopped meanwhile, unless the person stopped it too', async () => {
+  for (const stop of [true, false]) {
+    const f = await fixture(true)
+    const send = vi.fn((_text: string, done: (sent: boolean) => void) => done(true))
+    f.transport.terminalDelivery = { needs: () => false, send }
+    let answer!: (result: object) => void
+    f.submit.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const [accepted, dropped] = [vi.fn(), vi.fn()]
+    await f.turn('one', 'first')
+    f.transport.steer('next', accepted, dropped, 'two')
+    await settle(f)
+    await f.run('turn.complete', { turnId: 'one', isAborted: true })
+    if (stop) f.transport.stop('two', dropped, () => {})
+    answer({ drop: NO_INPUT })
+    await settle(f, 6)
+    expect(send.mock.calls.map(([text]) => text)).toEqual(stop ? [] : ['next'])
+    expect([accepted.mock.calls.length, dropped.mock.calls.length > 0]).toEqual(stop ? [0, true] : [1, false])
   }
 })
 
@@ -149,7 +171,8 @@ it.each(['', '\n/work/a.txt'])(
     const shown = `[Pasted text #1 +${typed.split('\n').length - 1} lines]`
     const origin = { kind: 'engine' }
     await f.run('prompt.change', { text: shown, cursor: 0, origin })
-    const text = `\n\n<pasted_content id="ad6f">\n${typed}\n</pasted_content id="ad6f">\n`
+    const within = typed.replace(/<(\/?pasted_content)/g, '<\\$1')
+    const text = `\n\n<pasted_content id="ad6f">\n${within}\n</pasted_content id="ad6f">\n`
     const hooks = f.run('prompt.submit', { text, origin: { kind: 'composer' } }, () => Promise.reject(new Error('cut')))
     await expect(hooks).rejects.toThrow('cut')
     await f.run('prompt.change', { text: shown, cursor: 0, origin })
@@ -177,6 +200,26 @@ it('leaves alone what the person sends from the console while a stopped message 
   }
   expect(abort).not.toHaveBeenCalled()
   expect(states(f, 'one').at(-1)?.state).toBe('sending')
+})
+
+const TWO = 'inspect\n/work/a.png\n/work/b.png'
+const TWICE = 'inspect\n/work/a.png\n/work/a.png'
+it('neither drops nor confirms a message by a prompt with one of its pictures twice', async () => {
+  const f = await fixture(true)
+  f.transport.terminalDelivery = { needs: () => true, send: (_text, done) => done(true) }
+  f.control!.submit(TWO, 'one')
+  await queued()
+  await settle(f)
+  expect(f.control!.interrupt()).toBe(true)
+  await settle(f)
+  const next = vi.fn(() => ({ text: TWICE }))
+  const run = f.run('prompt.submit', { text: TWICE, origin: { kind: 'composer' } }, next)
+  expect(await run).toEqual({ text: TWICE })
+  expect(next).toHaveBeenCalledOnce()
+  const timestamp = new Date().toISOString()
+  const row = { type: 'user', uuid: 'other', timestamp, message: { role: 'user', content: TWICE } }
+  f.control!.transcript([row] as never)
+  expect(states(f, 'one').at(-1)).not.toMatchObject({ state: 'read' })
 })
 
 it('does not end the turn that begins in the same poll as the answer to a stop', async () => {
@@ -223,4 +266,9 @@ it('returns a message the CLI dropped after it was called unconfirmed', async ()
 
 it("gives the CLI the reason by which the chat knows the person's own stop", () => {
   expect(SHOWN).toBe(STOPPED_BEFORE_RUN)
+})
+
+it('compares the attachments of a prompt and of its receipt by one function', () => {
+  const body = (run: unknown) => String(run).replace(/[\s;()]/g, '')
+  expect(body(byModule)).toBe(body(byReceipt))
 })

@@ -2,8 +2,9 @@
 // back. Claude Code (2.1.354, live) puts a prompt into its composer again when a hook
 // refused it or Esc met it before its hooks ended: as the last rows, under what the person
 // typed meanwhile. When its turn is stopped before the answer it comes back only into an
-// empty composer, joined with those queued behind it. `prompt.change` of the origin
-// `engine` reports each, and nothing else says that a text in the composer is Bridge's.
+// empty composer, joined with those queued behind it, and before the module can read it.
+// `prompt.change` of the origin `engine` reports each, and nothing else says that a text in the
+// composer is Bridge's.
 //
 // Bridge shows those messages itself, so they must not stay there: the next text typed into
 // the composer, or an Enter, would send them again.
@@ -17,19 +18,31 @@ const KEPT = 32
 
 /** `phase`: its hooks run, it waits for its turn, it runs, or it ended and may come back.
  * `until`: how long it may; `awaited`: until then the next text is not typed, the two would meet
- * in the composer. `shown`: how it stood there. `joined`: the turn it was sent into; `again`: that
+ * in the composer. `shown`: how it stood there; `taken`: how the CLI took it, which its turn repeats. `joined`: the turn it was sent into; `again`: that
  * turn was stopped, and the CLI submits the prompt anew. `over`: the turn it was queued behind
  * ended, so it starts next or was read in that turn. `twin`: the person sent the same words. `stop`: drops it while its hooks run.
- * @typedef {{text: string, submission?: string, phase: 'hooks' | 'queued' | 'turn' | 'refused' | 'stopped', shown?: string, turnId?: string, joined?: string, again?: boolean, over?: boolean, twin?: boolean, until?: number, awaited?: number, stop?: () => void}} Delivered */
-/** `armed`: the text the server types into the composer next, until the CLI takes it from there;
+ * @typedef {{text: string, submission?: string, phase: 'hooks' | 'queued' | 'turn' | 'refused' | 'stopped', shown?: string, taken?: string, turnId?: string, joined?: string, again?: boolean, over?: boolean, twin?: boolean, until?: number, awaited?: number, stop?: () => void}} Delivered */
+/** `armed`: the text the server types into the composer next, until the CLI takes it from there; `shown`:
+ * how it stands there, `gone`: it did and does no more. `last`: the greatest number the CLI gave a paste;
+ * `expecting`: a turn was stopped a moment ago, and what it gives back comes now or never.
  * `taken`: how long another one waits for that; `stopping`: told whether it was dropped, once the CLI
  * takes it. `places`: Bridge's texts to take out of the composer, which held `box` then; `back`:
  * submissions whose text came back unread; `others`: prompts of the person on their way.
- * @typedef {{armed?: {text: string, submission?: string, shown?: string}, taken?: number, stopping?: (dropped: boolean) => void, back: string[], places: import('./composer.js').Place[], box: string, others: string[], now: number, delivered: Delivered[]}} Returned */
+ * @typedef {{armed?: {text: string, submission?: string, shown?: string, gone?: boolean}, last: number, expecting: boolean, taken?: number, stopping?: (dropped: boolean) => void, back: string[], places: import('./composer.js').Place[], box: string, others: string[], now: number, delivered: Delivered[]}} Returned */
 
 /** @returns {Returned} */
 export function createReturned() {
-  return { armed: undefined, back: [], places: [], box: '', others: [], now: 0, delivered: [] }
+  return {
+    armed: undefined,
+    last: 0,
+    expecting: false,
+    back: [],
+    places: [],
+    box: '',
+    others: [],
+    now: 0,
+    delivered: [],
+  }
 }
 
 /** The composer is free and the server types `text` next: nothing is expected back into it now.
@@ -105,16 +118,17 @@ export function noteDelivered(returned, text, submission) {
  * @param {Returned} returned @param {{text: string, turnId?: string | null, origin?: {kind?: string}}} prompt */
 export function deliveredPrompt(returned, { text, turnId, origin }) {
   const typed = origin?.kind === 'composer'
-  let item = typed ? returned.delivered.find((sent) => sent.again && sameText(sent.text, text)) : undefined
+  let item = typed ? returned.delivered.find((sent) => sent.again && sent.taken === text) : undefined
   const own = returned.armed
-  if (!item && typed && own && sameText(own.text, text)) {
+  if (!item && typed && own && sameText(own.text, text, own.shown ?? '')) {
     returned.armed = undefined
     // The hooks of one typed before were given up with Esc, or the next would still wait for them.
     returned.delivered = returned.delivered.filter(
       ({ phase, again, awaited }) => phase !== 'hooks' || again || awaited === undefined,
     )
     item = noteDelivered(returned, own.text, own.submission)
-    item.shown = own.shown
+    item.shown = own.shown ?? text
+    item.taken = text
   }
   if (!item) {
     returned.others.push(text)
@@ -167,9 +181,14 @@ export function otherDropped({ others }, text) {
  * it is nobody's.
  * @param {Returned} returned @param {string} turnId @param {string} [text] */
 export function turnStarted(returned, turnId, text = '') {
-  const other = returned.others.findIndex((sent) => sameText(sent, text))
+  // The turn has the text of its prompt, blanks around it aside.
+  const same = (/** @type {string} */ taken) => taken.trim() === text.trim()
+  const other = returned.others.findIndex(same)
   if (other >= 0) returned.others.splice(other, 1)
-  const item = returned.delivered.find((sent) => !sent.turnId && sent.phase !== 'refused' && sameText(sent.text, text))
+  const item = returned.delivered.find((sent) => {
+    if (sent.turnId || sent.phase === 'refused') return false
+    return sent.taken === undefined ? sameText(sent.text, text) : same(sent.taken)
+  })
   if (!item) return undefined
   if (other >= 0) {
     item.twin = true
@@ -184,21 +203,31 @@ export function turnStarted(returned, turnId, text = '') {
   return item.twin ? undefined : item.submission
 }
 
-/** Answers what a stopped turn may give back: its own prompt and those queued behind it.
+/** Answers whether a stopped turn may give anything back: its own prompt and those queued behind it.
+ * Then no text is typed until the composer has been read: what came back is known by then.
  * @param {Returned} returned @param {{turnId: string, isAborted?: boolean}} turn */
 export function turnEnded(returned, { turnId, isAborted }) {
   if (!isAborted) {
     returned.delivered = returned.delivered.filter((item) => item.turnId !== turnId)
     for (const item of returned.delivered) item.over = item.phase === 'queued' || item.phase === 'stopped'
-    return []
+    return false
   }
-  return returned.delivered.filter((item) => {
+  for (const item of returned.delivered) {
     if (item.phase === 'hooks' && item.joined === turnId) {
       item.again = true
       item.stop = undefined // it would end only the hooks that are gone
     }
-    if (item.phase !== 'queued' && item.turnId !== turnId) return false
+    if (item.phase !== 'queued' && item.turnId !== turnId) continue
     item.phase = 'stopped'
-    return true
-  })
+    item.awaited = Infinity
+    returned.expecting = true
+  }
+  return returned.expecting
+}
+
+/** The composer was read after a turn was stopped: what is not back yet never comes.
+ * @param {Returned} returned */
+export function stopRead(returned) {
+  returned.expecting = false
+  for (const item of returned.delivered) if (item.phase === 'stopped') item.awaited = undefined
 }
