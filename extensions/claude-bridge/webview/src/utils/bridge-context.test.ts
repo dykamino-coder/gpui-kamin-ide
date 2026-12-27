@@ -7,6 +7,14 @@ import { receiveSubmission, submissions } from '../signals/submissions'
 const block = '<bridge-context>\nBridge note…\n<conversation-history>\nUser: old\n</conversation-history>\n</bridge-context>'
 
 describe('bridge context in the chat', () => {
+  it.each(['claude', 'codex', 'antigravity'])('%s hides upload metadata from chat and the copy/save source', engine => {
+    const inner = '<bridge-context>\nBridge uploads v1 {"owner":"chat","id":"id","attachments":[{"path":"secret.png"}]}\n</bridge-context>'
+    const content = `hello\n\n<!-- bridge-context hmac=${'b'.repeat(64)} length=${inner.length} -->\n${inner}`
+    const key = 'uploads-' + engine
+    appendJsonlEntries(key, [{ type:'user', engine, uuid:key, parentUuid:null, message:{role:'user',content} } as unknown as JsonlEntryData])
+    expect(jsonlEntriesByTab.value.get(key)?.[0]?.message?.content).toBe('hello')
+  })
+
   it('shows only what the user wrote', () => {
     expect(withoutBridgeContext(`what was it?\n\n${block}`)).toBe('what was it?')
     expect(withoutBridgeContext('plain <b>text</b>')).toBe('plain <b>text</b>')

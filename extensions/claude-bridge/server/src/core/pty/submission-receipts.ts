@@ -16,6 +16,7 @@ import {
   type AttachmentSend,
 } from './attachment-rows'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { combinedDraft } from './combined-draft'
 import { titleSnippet } from './session-title'
 
 interface Entry extends AttachmentSend {
@@ -222,14 +223,8 @@ export function latestTurnMessage(session: PtySession): TurnRetry | undefined {
     if (!receipt.cutIn) break
   }
   if (!parts.length) return undefined
-  const hasDraft = parts.some(({ entry }) => entry.original)
-  const draft = hasDraft
-    ? parseNavigationDraft({
-        text: parts.map(({ entry }) => entry.original?.text ?? entry.text).join('\n\n'),
-        attachments: parts.flatMap(({ entry }) => entry.original?.attachments ?? []),
-      })
-    : undefined
-  if (hasDraft && (!draft || draft.attachments.length > 32)) return undefined
+  const draft = combinedDraft(parts.map((part) => part.entry))
+  if (draft === null) return undefined
   return {
     uuids: parts.map((part) => part.uuid),
     text: parts.map((part) => part.entry.text).join('\n\n'),

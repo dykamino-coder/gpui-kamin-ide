@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
+import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { legacyUploads } from './legacy-uploads'
 import { replaceFile } from '../utils/replace-file'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -39,13 +41,15 @@ export function forgetAttachments(engines: Iterable<string>, ids: ReadonlySet<st
 
 /** One history batch. Most sessions never uploaded a file. Remember missing
  * directories only for this batch, never cache permission to read a path. */
-export function attachmentLookup() {
+export function attachmentLookup(log = '') {
+  const legacy = legacyUploads(log)
   const directories = new Map<string, string | null>()
   return (
     engine: string,
     nativeId: string,
     uuid: string,
     sharedId?: string,
+    entry?: JsonlEntry,
   ): { owner: string; cacheOwner?: string; id?: string; attachments: Uploads } | undefined => {
     if (!uuid) return
     let name: string | undefined
@@ -61,7 +65,11 @@ export function attachmentLookup() {
       if (!dir) continue
       name ??= receiptName(uuid)
       const file = path.join(dir, name)
-      if (!fs.statSync(file, { throwIfNoEntry: false })) continue
+      if (!fs.statSync(file, { throwIfNoEntry: false })) {
+        const attachments = entry && legacy(entry, dir)
+        if (attachments) return { owner: id, attachments }
+        continue
+      }
       try {
         const value = JSON.parse(fs.readFileSync(file, 'utf8'))
         const draft = parseNavigationDraft({ text: '', attachments: value?.attachments })

@@ -188,7 +188,7 @@ export async function nativeMedia(
     }
     return resolved
   }
-  const submittedAttachments = attachmentLookup()
+  const submittedAttachments = attachmentLookup(log)
   const result: LogItem[] = []
   for (const item of items) {
     const { entry } = item
@@ -202,7 +202,7 @@ export async function nativeMedia(
       item.uploads && [entry.sessionId, conversationId].includes(item.uploads.owner)
         ? item.uploads
         : entry.type === 'user' && entry.uuid
-          ? submittedAttachments(engine, entry.sessionId ?? '', entry.uuid, conversationId)
+          ? submittedAttachments(engine, entry.sessionId ?? '', entry.uuid, conversationId, entry)
           : undefined
     const uploads = manifest?.attachments ?? []
     // The journal is immutable. Only rebuild messages whose media needs conversion.
