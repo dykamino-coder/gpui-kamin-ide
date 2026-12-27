@@ -189,3 +189,11 @@ export function useTabPolicy<T extends PermissionDisplayPolicy>(
     policy(tabs.value.find((tab) => tab.id === activeTabId.value)),
   ).value;
 }
+
+/** A shortcut uses the same Console selection as the permission menu. */
+export function togglePlanPermission(tab: TabInfo): ChatPermissionPolicy {
+  const current = pendingTabPermission(tab) ?? consoleTabPermission(tab);
+  if (current !== "readOnly") return "readOnly";
+  const before = tab.permissionSelection?.beforePlan?.workspace;
+  return before && before !== "readOnly" ? before : DEFAULT_WORKSPACE_PERMISSION;
+}
