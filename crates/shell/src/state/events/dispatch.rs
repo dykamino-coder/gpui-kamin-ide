@@ -207,7 +207,7 @@ impl RootView {
             | ShellEvent::Term(TermEvent::TermProfilesChanged)
             | ShellEvent::Term(TermEvent::TermEnsureShell)
             | ShellEvent::Term(TermEvent::TermExited { .. })
-            | ShellEvent::Term(TermEvent::TermRestart)
+            | ShellEvent::Term(TermEvent::TermRestart { .. })
             | ShellEvent::Term(TermEvent::TermClipboard { .. })
             | ShellEvent::Term(TermEvent::TermTabScroll { .. })
             | ShellEvent::Term(TermEvent::TermSetDefaultShell { .. })

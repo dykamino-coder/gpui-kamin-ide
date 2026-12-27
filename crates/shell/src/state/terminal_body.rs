@@ -209,7 +209,9 @@ impl RootView {
                                         )),
                                 )
                                 .when_some(t.exit, |el, code| {
-                                    el.child(crate::ui::term_exit::term_exit(code, p, &self.tx))
+                                    el.child(crate::ui::term_exit::term_exit(
+                                        t.id, code, p, &self.tx,
+                                    ))
                                 }),
                         ),
                 )
