@@ -1,5 +1,12 @@
-// Stop an idle process without closing its chat. The socket wakes it on
-// demand. A plugin update skips the idle delay, never the work checks.
+// Each idle CLI costs about 170 MB. Sleep archives the transcript and releases
+// the MCP endpoint while the chat stays open. On the next message the socket
+// resumes the conversation with the same settings directory and launch config.
+// A plugin change skips the idle delay. A turn, tool, background job, question
+// or scheduled wakeup still keeps the process awake.
+//
+// A ChatGPT chat also sleeps, releasing its thread until the next message.
+// Otherwise the idle reaper ends it every half hour and the open tab immediately
+// resumes it. The maxAwake limit counts only running CLI processes.
 import fs from 'node:fs'
 import os from 'node:os'
 import { warnLog } from '../logging'
