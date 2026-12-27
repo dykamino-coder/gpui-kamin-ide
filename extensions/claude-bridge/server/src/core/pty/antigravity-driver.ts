@@ -84,7 +84,7 @@ export const antigravityDriver: EngineDriver = {
   prepareSegmentResume: async ({ nativeId, settingsDir }) =>
     !!nativeId && hasAntigravityConversation(settingsDir, nativeId),
   async prepareNativeResume(dir, id) {
-    if (!hasAntigravityConversation(dir, id)) throw new Error('Antigravity native transcript is unavailable')
+    if (!(await hasAntigravityConversation(dir, id))) throw new Error('Antigravity native transcript is unavailable')
   },
   forgetNative: forgetAntigravityConversation,
   launch: launchAntigravity,

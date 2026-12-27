@@ -60,7 +60,7 @@ export async function appendMultiEngineSwitch(
   fromModel: string | null,
   toModel: string,
   op: 'sync' | 'syncOpen',
-): Promise<{ marker: SwitchMarkerEntry; delivered: boolean; undo: () => void }> {
+): Promise<{ marker: SwitchMarkerEntry; delivered: boolean; undo: () => void | Promise<void> }> {
   const conv = session.conversation!
   const { driver, switched } = await switchContext(engine, fromModel, toModel)
   const manifest = loadManifest(conv.dir)
@@ -121,7 +121,7 @@ export async function appendMultiEngineSwitch(
     scheduleConversationSync(conv)
     return { marker, delivered, undo }
   } catch (error) {
-    undo()
+    await undo()
     throw error
   }
 }
@@ -152,7 +152,7 @@ export async function recordRestartModelSwitch(
   session: PtySession,
   fromModel: string | null,
   toModel: string,
-): Promise<() => void> {
+): Promise<() => void | Promise<void>> {
   if (!toModel || toModel === fromModel) return () => {}
   const engine = engineOrLegacy(session.engine)
   if (session.conversation) {

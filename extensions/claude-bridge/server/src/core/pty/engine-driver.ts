@@ -182,7 +182,7 @@ export interface EngineDriver {
   ): Promise<SettingsOutcome>
   /** False: the native conversation `nativeId` cannot be resumed (it was never
    *  written), so a restart starts the chat afresh. Absent: assumed resumable. */
-  hasNativeConversation?(settingsDir: string, nativeId: string): boolean
+  hasNativeConversation?(settingsDir: string, nativeId: string): boolean | Promise<boolean>
   /** The leaving session's chat got a logical id on its first switch. */
   conversationAssigned?(session: PtySession, conversationId: string): void
   /** The conversation was deleted: drop what the engine kept for it. */

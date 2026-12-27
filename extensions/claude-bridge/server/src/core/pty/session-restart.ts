@@ -61,7 +61,7 @@ export async function restartWithSettings(
   if (!session) throw new Error('Session not found')
   const driver = engineDriver(engineOrLegacy(session.engine))
   const id = session.cliConversationId
-  if (id && (session.conversation || driver.hasNativeConversation?.(session.settingsDir, id) !== false))
+  if (id && (session.conversation || (await driver.hasNativeConversation?.(session.settingsDir, id)) !== false))
     return restartResumed(sessionId, settings, ws, userName, tokenId)
   // The client registered its tools and sent the chat's context once, at
   // create: the fresh start keeps them (a copy, the old session is torn down).
@@ -165,7 +165,7 @@ async function restartResumed(
     model: session.model ?? session.launchConfig?.model ?? null,
     effort: session.effort ?? session.launchConfig?.effort ?? null,
   }
-  let undoSwitch: (() => void) | undefined
+  let undoSwitch: (() => void | Promise<void>) | undefined
   let undoSegment: (() => void) | undefined
   const record = async () => {
     if (!modelChanged || !model) return

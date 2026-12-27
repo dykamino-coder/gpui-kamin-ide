@@ -1,4 +1,5 @@
 // Bridge's first imports kept the user's text in a field agy no longer reads.
+import { isBusy, retryBusy } from './antigravity-busy'
 import fs from 'node:fs'
 import Database from 'better-sqlite3'
 import { warnLog } from '../logging'
@@ -62,13 +63,18 @@ export function repairJournal(db: Database.Database): void {
   try {
     db.transaction(() => repairImportedUserInputs(db)).immediate()
   } catch (error) {
+    if (isBusy(error)) throw error
     warnLog('Antigravity journal repair failed', { error: error instanceof Error ? error.message : String(error) })
   }
 }
 
 /** Repair a native conversation before the CLI opens it, even when Bridge
  * has nothing new to deliver into it. Idempotent. */
-export function repairAntigravityJournal(id: string): void {
+export function repairAntigravityJournal(id: string): Promise<void> {
+  return retryBusy(() => repairSavedJournal(id))
+}
+
+function repairSavedJournal(id: string): void {
   const file = antigravityDatabase(id)
   if (!file || !fs.existsSync(file)) return
   let db: Database.Database | undefined
@@ -87,6 +93,7 @@ export function repairAntigravityJournal(id: string): void {
     db = new Database(file, { timeout: 0, fileMustExist: true })
     repairJournal(db)
   } catch (error) {
+    if (isBusy(error)) throw error
     warnLog('Antigravity journal repair could not open the conversation', {
       error: error instanceof Error ? error.message : String(error),
     })

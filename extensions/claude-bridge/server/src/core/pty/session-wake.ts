@@ -117,8 +117,10 @@ export async function wakeConversationSession(
   const nativeId =
     old.cliConversationId &&
     (old.conversation ||
-      engineDriver(engineOrLegacy(old.engine)).hasNativeConversation?.(old.settingsDir, old.cliConversationId) !==
-        false)
+      (await engineDriver(engineOrLegacy(old.engine)).hasNativeConversation?.(
+        old.settingsDir,
+        old.cliConversationId,
+      )) !== false)
       ? old.cliConversationId
       : undefined
   const resumeId =
