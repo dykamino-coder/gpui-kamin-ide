@@ -54852,7 +54852,7 @@ var SessionLink = class {
     this.retry.cancel();
   }
   closed(code, reason2) {
-    this.release();
+    this.release()?.release?.();
     this.retry.clearStability();
     this.host.closed(code, reason2, this.intentional);
   }
