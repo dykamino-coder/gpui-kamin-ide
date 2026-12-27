@@ -23,9 +23,6 @@ pub(crate) fn key(id: &str, keystroke: &gpui::Keystroke, up: bool) {
 
 /// Только код клавиши; возвращает флаги модификаторов.
 pub(super) fn code(id: &str, keystroke: &gpui::Keystroke, up: bool) -> u32 {
-    use cef::sys::cef_key_event_type_t as T;
-    use cef::{KeyEvent, KeyEventType};
-
     let alt_gr = is_alt_gr(keystroke);
     let mods = if alt_gr {
         let shift = keystroke.modifiers.shift;
@@ -37,24 +34,32 @@ pub(super) fn code(id: &str, keystroke: &gpui::Keystroke, up: bool) -> u32 {
         .or_else(|| keystroke.key_char.as_deref().and_then(char_vk))
         .or_else(|| char_vk(&keystroke.key));
     if let Some(vk) = vk {
-        let event = KeyEvent {
-            size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
-            type_: KeyEventType::from(if up {
-                T::KEYEVENT_KEYUP
-            } else {
-                T::KEYEVENT_RAWKEYDOWN
-            }),
-            modifiers: mods,
-            windows_key_code: vk,
-            native_key_code: 0,
-            is_system_key: 0,
-            character: 0,
-            unmodified_character: 0,
-            focus_on_editable_field: 0,
-        };
-        on_browser(id, move |host| host.send_key_event(Some(&event)));
+        press(id, vk, mods, up);
     }
     mods
+}
+
+/// One RAWKEYDOWN or KEYUP with a Windows key code.
+pub(super) fn press(id: &str, vk: i32, mods: u32, up: bool) {
+    use cef::sys::cef_key_event_type_t as T;
+    use cef::{KeyEvent, KeyEventType};
+
+    let event = KeyEvent {
+        size: std::mem::size_of::<cef::sys::_cef_key_event_t>(),
+        type_: KeyEventType::from(if up {
+            T::KEYEVENT_KEYUP
+        } else {
+            T::KEYEVENT_RAWKEYDOWN
+        }),
+        modifiers: mods,
+        windows_key_code: vk,
+        native_key_code: 0,
+        is_system_key: 0,
+        character: 0,
+        unmodified_character: 0,
+        focus_on_editable_field: 0,
+    };
+    on_browser(id, move |host| host.send_key_event(Some(&event)));
 }
 
 fn text(id: &str, keystroke: &gpui::Keystroke, mods: u32) {

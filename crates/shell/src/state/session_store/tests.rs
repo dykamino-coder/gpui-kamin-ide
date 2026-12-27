@@ -133,7 +133,7 @@ fn store_display_failure_is_not_duplicated(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn store_display_only_slow_start_shows_error(cx: &mut TestAppContext) {
+fn store_display_slow_start_is_a_wait_not_an_error(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let clock = cx.background_executor.clone();
     let (tx, _) = smol::channel::unbounded();
@@ -148,10 +148,12 @@ fn store_display_only_slow_start_shows_error(cx: &mut TestAppContext) {
     clock.advance_clock(std::time::Duration::from_millis(2));
     clock.run_until_parked();
     view.update(cx, |root, cx| {
-        assert_eq!(
-            root.list_message(),
-            Some(crate::ui::sessions_list::UNAVAILABLE)
-        );
+        let failed = |error: &str| ShellEvent::SessionListFailed(error.into());
+        assert_eq!(root.list_message(), Some("Loading sessions…"));
+        root.apply(failed("request timeout: kamin:sessions:list"), cx);
+        assert_eq!(root.list_message(), Some("Loading sessions…"));
+        root.apply(failed("STORE_UNAVAILABLE"), cx);
+        assert!(root.list_message().unwrap().contains("in use by another"));
         root.apply(snapshot(), cx);
         assert!(root.list_message().is_none());
     });
