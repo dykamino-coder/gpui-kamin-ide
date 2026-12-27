@@ -4,13 +4,13 @@ import fs from 'node:fs'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createBrowserSocket, type BridgeSocketOptions } from '@kamin/bridge-browser-client/socket'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
-test('a page recovers unconfirmed sends across socket loss and reload, once in order', async t => {
+async function fixture(t: TestContext) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-page-delivery-'))
   const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
   fs.mkdirSync(home)
@@ -37,10 +37,6 @@ test('a page recovers unconfirmed sends across socket loss and reload, once in o
     await new Promise<void>(resolve => upstream.close(() => resolve()))
     await new Promise<void>(resolve => http.close(() => resolve()))
   })
-  const { ready } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
-  const login = await fetch(ready.origin + '/auth/login', { method: 'POST',
-    headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
-  const headers = { Origin: ready.origin, Cookie: login.headers.get('set-cookie')!.split(';')[0] }
   const disk = new Map<string, string>()
   const storage = {
     get length() { return disk.size },
@@ -50,17 +46,29 @@ test('a page recovers unconfirmed sends across socket loss and reload, once in o
     removeItem: (key: string) => { disk.delete(key) },
   }
   const posts: string[] = []
+  let runtime = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
+  const endpoint = runtime.ready.origin.replace('http:', 'ws:') + '/bridge'
+  async function restart() {
+    runtime.child.send('shutdown')
+    await runtime.exited
+    runtime = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
+  }
   async function open() {
+    const { ready } = runtime
+    const login = await fetch(ready.origin + '/auth/login', { method: 'POST',
+      headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
+    const headers = { Origin: ready.origin, Cookie: login.headers.get('set-cookie')!.split(';')[0] }
     const frames: any[] = [], received = new EventEmitter()
     let drop = false
     let readyPage!: () => void
     const connected = new Promise<void>(resolve => { readyPage = resolve })
     const options = {
-      url: ready.origin.replace('http:', 'ws:') + '/bridge',
+      url: endpoint,
       submissionStorage: () => storage, receiptTimeoutMs: 1500,
       onState(state: string) { if (state === 'connected') readyPage() },
-      createSocket(url: string) {
-        const socket = new WebSocket(url, { headers })
+      createSocket() {
+        // Stable public address, fresh loopback port behind it on each boot.
+        const socket = new WebSocket(ready.origin.replace('http:', 'ws:') + '/bridge', { headers })
         const send = socket.send.bind(socket)
         socket.send = ((text: string) => {
           const f = JSON.parse(text)
@@ -83,17 +91,27 @@ test('a page recovers unconfirmed sends across socket loss and reload, once in o
     page.connect()
     await connected
     page.postMessage({ kind: 'send', channel: 'workspace:sync', args: [] })
+    await waitFrame(frames, received, f => f.channel === 'workspace:snapshot-end', 'full page snapshot')
     return { page, lose: () => { drop = true }, wait: (f: (value: any) => boolean) => waitFrame(frames, received, f, 'page reply'),
       ack: (id: string) => waitFrame(frames, received, f => f.channel === 'session:submission' && f.args[1].id === id, id) }
   }
-  let view = await open()
-  view.page.postMessage({ kind: 'invoke', id: 1, generation: 'page', channel: 'tab:create', args: [{ cwd: root, engine: 'claude' }] })
+  const view = await open()
+  view.page.postMessage({ kind: 'invoke', id: 1, generation: 'page', channel: 'session:resume',
+    args: [{ cwd: root, engine: 'claude', conversationId: '00000000-0000-4000-8000-000000000001' }] })
   const tab = (await view.wait(f => f.kind === 'invoke-reply' && f.id === 1)).result
   await view.wait(f => f.channel === 'connection-state-changed' && f.args[0] === tab && f.args[1].status === 'connected')
   const original = { text: 'first', attachments: [{ path: path.join(root, 'file.txt'), name: 'file.txt', ext: 'txt' }] }
-  const submit = (id: string) => view.page.postMessage({ kind: 'send', channel: 'pty-submit-text',
+  const send = (target: typeof view, id: string) => target.page.postMessage({ kind: 'send', channel: 'pty-submit-text',
     args: id === 'first' ? [tab, id + '\n' + original.attachments[0].path, id, original] : [tab, id, id] })
   const delivered = (id: string) => waitFrame(sent, events, f => f.submissionId === id, id)
+  return { view, tab, send, delivered, disk, storage, posts, sent, open, restart, upstream }
+}
+
+test('a page recovers unconfirmed sends across socket loss and reload, once in order', async t => {
+  const f = await fixture(t)
+  const { disk, sent, posts, open, delivered, storage } = f
+  let view = f.view
+  const submit = (id: string) => f.send(view, id)
   view.page.suspend()
   submit('first')
   submit('second')
@@ -135,6 +153,62 @@ test('a page recovers unconfirmed sends across socket loss and reload, once in o
   assert.equal(disk.size, 0)
   assert.equal(sent.filter(f => f.submissionId === 'resume').length, 1)
   storage.setItem = () => { throw new Error('Quota') }
-  assert.throws(() => submit('full'), /Free storage/)
-  assert.ok(!posts.includes('full'))
+  view.lose()
+  submit('full')
+  view.page.suspend()
+  view.page.resume()
+  await view.ack('full')
+  await delivered('full')
+  assert.equal(sent.filter(f => f.submissionId === 'full').length, 1)
+})
+
+test('a host restart after acceptance but before the page hears the receipt keeps the duplicate barrier', async t => {
+  const f = await fixture(t)
+  f.send(f.view, 'restart')
+  f.view.page.dispose()
+  await f.delivered('restart')
+  assert.equal(f.disk.size, 1)
+  await f.restart()
+  const next = await f.open()
+  const outcome = await next.ack('restart')
+  assert.equal(outcome.args[1].state, 'uncertain')
+  assert.equal(f.disk.size, 0)
+  assert.equal(f.sent.length, 1)
+  // The restored host may still be checking its transcript at snapshot-end.
+  assert.ok(f.posts.every(id => id === 'restart'))
+})
+
+test('two documents reopening the same pending chat share one delivery', async t => {
+  const f = await fixture(t)
+  f.view.page.suspend()
+  f.send(f.view, 'shared')
+  const [a, b] = await Promise.all([f.open(), f.open()])
+  await Promise.all([a.ack('shared'), b.ack('shared'), f.delivered('shared')])
+  f.view.page.resume()
+  await f.view.ack('shared')
+  f.send(a, 'after')
+  await f.delivered('after')
+  assert.deepEqual(f.sent.map(frame => frame.submissionId), ['shared', 'after'])
+  await a.ack('after')
+  assert.equal(f.disk.size, 0)
+})
+
+test('a replay after the server has answered reconciles even a completed receipt', async t => {
+  const f = await fixture(t)
+  f.send(f.view, 'answered')
+  const pending = [...f.disk]
+  await f.delivered('answered')
+  for (const peer of f.upstream.clients) peer.send(JSON.stringify({
+    type: 'session:submission', sessionId: 'fixture-session', id: 'answered', state: 'read',
+    text: 'answered', committed: true, localResponse: 'done',
+  }))
+  await f.view.wait(frame => frame.channel === 'session:submission' && frame.args[1].state === 'read')
+  f.view.page.dispose()
+  assert.equal(pending.length, 1)
+  for (const [key, value] of pending) f.disk.set(key, value)
+  const next = await f.open()
+  assert.equal((await next.ack('answered')).args[1].state, 'read')
+  assert.equal(f.disk.size, 0)
+  assert.deepEqual(f.posts, ['answered'])
+  assert.equal(f.sent.length, 1)
 })

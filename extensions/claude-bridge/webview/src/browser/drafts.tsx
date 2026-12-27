@@ -4,7 +4,11 @@ import { invShown, sub } from '../lib/bridge-transport'
 import { vscodeApi } from '../lib/webview-api'
 import { installInputDraftPort } from '../lib/input-draft-port'
 import { connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge-client/composer'
-import { withReturned } from '@kamin/bridge-submissions'
+import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
+import { receiveSubmission } from '../signals/submissions'
+import { withoutBridgeContext } from '../utils/bridge-context'
+import { activateSession } from './shell/session-actions'
+import { returnInto, withReturned } from '@kamin/bridge-submissions'
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId } from '../signals/tabs'
@@ -86,6 +90,37 @@ export function connectDrafts(): void {
     edit: (id, change) => { void client.edit(id, change) },
     restore: (id, value) => client.restore(id, value),
     ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
+}
+
+// A local cancellation is never sent. Keep its recovery record until the
+// draft client has saved the edit, including when the page was offline.
+const cancelled = new Set<string>()
+export async function returnSubmission([tab, text, id, original]: [string, string, string, ...unknown[]], orphan: boolean) {
+  const draft = draftOf(original)?.draft ?? { text: withoutBridgeContext(text), attachments: [] }
+  if (orphan) {
+    // Never send a missing chat's text to the currently selected conversation.
+    const bridge = window.kaminBridge
+    const target = await bridge.createTab({ ...await bridge.getConfig(), cwd: '' })
+    if (!target || !await client.restore(target, draft)) throw new Error('Could not restore the pending message')
+    setNotice(target, 'The original chat closed before delivery was confirmed. Check the conversation before sending this draft.')
+    activateSession(target)
+    return
+  }
+  if (!cancelled.has(id)) {
+    receiveSubmission(tab, { id, state: 'cancelled', rejected: true, kept: null })
+    await client.edit(tab, current => returnInto(current, draft, undefined, false).verdict === 'held'
+      ? current : withReturned(current, draft).draft)
+    cancelled.add(id)
+  }
+  if (client.status(tab) === 'saving') {
+    await new Promise<void>(resolve => {
+      const stop = revision.subscribe(() => {
+        if (client.status(tab) !== 'saving') { queueMicrotask(() => stop()); resolve() }
+      })
+    })
+  }
+  if (client.status(tab) !== 'saved') throw new Error('Cancelled message has not been saved yet')
+  cancelled.delete(id)
 }
 
 /** What the person chose in a notice settles the reason shown with it too. */

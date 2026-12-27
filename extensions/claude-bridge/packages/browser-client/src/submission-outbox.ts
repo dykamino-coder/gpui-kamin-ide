@@ -1,102 +1,181 @@
-// Only identified submissions have a durable duplicate barrier at the host.
-// Store their complete argument list before postMessage returns to the editor.
-type Args = [string, string, string, ...unknown[]]
-export type SubmissionStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
-interface Pending { args: Args; order: number }
-const identified = (args: unknown): args is Args => Array.isArray(args)
-  && typeof args[0] === 'string' && !!args[0] && typeof args[1] === 'string' && typeof args[2] === 'string' && !!args[2]
+import { identified, SubmissionRecords, type Args, type Pending, type SubmissionStorage } from './submission-storage.js'
+
+export interface ReplayOptions {
+  /** Opt into replay on hosts that partition storage by the signed-in identity. */
+  submissionStorage?: () => SubmissionStorage
+  /** Reconnect a silent socket with outstanding receipts. */
+  receiptTimeoutMs?: number
+  /** Return a cancelled send or rescue an orphan into a new chat's draft. */
+  returnSubmission?: (args: Args, orphan: boolean) => Promise<void>
+}
+
+interface Ports {
+  submit(args: Args): void
+  action(tab: string, id: string, action: 'steer' | 'cancel'): void
+  cancel(tab: string, id: string): void
+  buffered(): number
+  restart(): void
+}
 
 export class SubmissionOutbox {
-  private readonly pending = new Map<string, Pending>()
-  private readonly sent = new Set<string>()
-  private readonly prefix: string
-  private order = 0
-  private connected = false
-  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  private records?: SubmissionRecords
+  private owner?: string
+  private readonly sent = new Map<string, string>()
+  private readonly restoring = new Set<string>()
+  private timer?: ReturnType<typeof setTimeout>
+  private buffered = 0
   private tabs?: Set<string>
+  private snapshot = false
+  private connected = false
 
-  constructor(private readonly store: () => SubmissionStorage, url: string,
-    private readonly send: (args: Args) => void, private readonly restart: () => void,
-    private readonly timeout = 15_000) {
-    this.prefix = 'bridge:submission:' + url + ':'
-    let storage: SubmissionStorage
-    try { storage = this.store() } catch { return }
-    const saved: Pending[] = []
-    for (let i = 0; i < storage.length; i++) {
-      const key = storage.key(i)
-      if (!key?.startsWith(this.prefix)) continue
-      try {
-        const item = JSON.parse(storage.getItem(key) ?? 'null')
-        if (identified(item?.args) && Number.isSafeInteger(item.order) && key === this.key(item.args)) saved.push(item)
-      } catch { /* An unreadable record cannot authorize a command. */ }
-    }
-    for (const item of saved.sort((a, b) => a.order - b.order)) {
-      this.pending.set(this.key(item.args), item)
-      this.order = item.order
-    }
-  }
+  constructor(private readonly options: ReplayOptions, private readonly url: string, private readonly ports: Ports) {}
 
-  private key(args: Args) { return this.prefix + JSON.stringify([args[0], args[2]]) }
-
-  remember(channel: unknown, args: unknown): boolean {
-    if (channel !== 'pty-submit-text' || !identified(args)) return false
-    const key = this.key(args)
-    this.order = Math.max(Date.now(), this.order + 1)
-    const item = { args, order: this.order }
-    try {
-      const raw = JSON.stringify(item)
-      this.store().setItem(key, raw)
-      this.pending.set(key, JSON.parse(raw))
-    } catch {
-      throw new Error('Could not save the message in this browser. Free storage space and try again.')
-    }
-    this.tabs ??= new Set()
-    this.tabs.add(args[0])
-    this.pump()
+  open(owner: unknown, wait: (args: Args) => void): boolean {
+    // An older host supplies no owner. Never carry a queue across unverified
+    // sessions. Such a host keeps its original direct send path.
+    if (this.records && owner !== this.owner) return false
+    if (typeof owner !== 'string' || !owner) return true
+    this.owner = owner
+    this.records ??= new SubmissionRecords(this.options.submissionStorage!, this.url, owner)
+    this.records.load()
+    // Name even completed receipts in the first snapshot after a reload.
+    for (const { args } of this.records.pending.values()) wait(args)
+    this.connected = true
+    this.snapshot = true
+    this.progress()
     return true
   }
 
-  open(wait: (args: Args) => void) {
-    this.connected = true
-    // Include even completed receipts in the first snapshot after a reload.
-    for (const { args } of this.pending.values()) wait(args)
-    this.pump()
+  clear() {
+    this.stop()
+    this.records?.load(true)
   }
 
   stop() {
     this.connected = false
+    this.tabs = undefined
+    this.snapshot = false
     this.sent.clear()
-    for (const timer of this.timers.values()) clearTimeout(timer)
-    this.timers.clear()
+    clearTimeout(this.timer)
+  }
+
+  remember(channel: unknown, args: unknown): boolean {
+    const records = this.records
+    if (!records) return false
+    if (channel === 'pty-submit-text' && identified(args)) {
+      records.load()
+      records.add(args)
+      this.pump()
+      return true
+    }
+    if (channel !== 'submission-action' || !Array.isArray(args)) return false
+    const [tab, id, action] = args
+    if (action !== 'cancel' && action !== 'steer') return false
+    const key = records.key(tab, id)
+    const item = records.current(key)
+    if (!item) return false
+    if (action === 'cancel' && !item.attempted) {
+      item.returning = true
+      records.save(key, item)
+      this.ports.cancel(tab, id)
+      this.restore(key, item, false)
+    } else {
+      item.actions.push(action)
+      records.save(key, item)
+    }
+    return true
   }
 
   heard(channel?: string, args?: unknown[]) {
+    if (!this.connected) return
+    const records = this.records!
+    if (channel === 'workspace:snapshot-start') this.snapshot = true
     if (channel === 'tab:list-changed' && Array.isArray(args?.[0])) {
       this.tabs = new Set(args[0].map(tab => tab.id))
+      this.pump()
+    }
+    if (channel === 'workspace:snapshot-end') {
+      this.snapshot = false
       this.pump()
     }
     if (channel !== 'session:submission' || !args) return
     const receipt = args[1] as { id?: string; state?: string }
     if (!receipt?.id || !receipt.state || typeof args[0] !== 'string') return
-    const key = this.key([args[0], '', receipt.id])
-    if (!this.pending.delete(key)) return
-    try { this.store().removeItem(key) } catch { /* A replay still carries the original identity. */ }
-    this.sent.delete(args[0])
-    clearTimeout(this.timers.get(args[0]))
-    this.timers.delete(args[0])
+    const tab = args[0]
+    const key = records.key(tab, receipt.id)
+    if (!records.pending.has(key) || records.pending.get(key)?.returning) return
+    const item = records.current(key)
+    if (this.sent.get(tab) === key) this.sent.delete(tab)
+    if (item) {
+      // The durable receipt lets actions follow their own message, before
+      // the next message can leave this chat.
+      if (receipt.state !== 'cancelled') {
+        for (const action of item.actions) {
+          try { this.ports.action(tab, receipt.id, action) }
+          catch { this.ports.restart(); return }
+        }
+      }
+      records.remove(key)
+    }
     this.pump()
+  }
+
+  private restore(key: string, item: Pending, orphan: boolean) {
+    if (this.restoring.has(key) || !this.options.returnSubmission) return
+    const records = this.records!
+    this.restoring.add(key)
+    const run = async () => {
+      if (!records.current(key) || (orphan && !this.connected)) return
+      await this.options.returnSubmission!(item.args, orphan)
+      records.remove(key)
+    }
+    const work = globalThis.navigator?.locks ? navigator.locks.request(key, run) : run()
+    void work.catch(() => { /* Keep the recovery record until the next snapshot. */ })
+      .finally(() => this.restoring.delete(key))
   }
 
   private pump() {
     if (!this.connected) return
-    for (const [key, { args }] of this.pending) {
-      const tab = args[0]
-      if (!this.tabs?.has(tab) || this.sent.has(tab)) continue
-      // A different document may already have received the receipt.
-      try { if (this.store().getItem(key) === null) { this.pending.delete(key); continue } } catch { /* Use the retained copy. */ }
-      this.sent.add(tab)
-      this.timers.set(tab, setTimeout(this.restart, this.timeout))
-      try { this.send(args) } catch { /* Retain the identity and reconnect on timeout. */ }
+    if (this.snapshot || !this.tabs) {
+      this.progress()
+      return
     }
+    const records = this.records!
+    for (const [key, previous] of records.ordered()) {
+      const tab = previous.args[0]
+      if (this.sent.has(tab) && this.tabs.has(tab)) continue
+      const item = records.current(key)
+      if (!item) continue
+      if (!this.tabs.has(tab) || item.returning) {
+        this.sent.delete(tab)
+        this.restore(key, item, !this.tabs.has(tab))
+        continue
+      }
+      const previousAttempt = item.attempted
+      item.attempted = true
+      records.save(key, item)
+      this.sent.set(tab, key)
+      try { this.ports.submit(item.args) }
+      catch {
+        // A synchronous throw, unlike a lost receipt, did not post a frame.
+        item.attempted = previousAttempt
+        records.save(key, item)
+        this.ports.restart()
+        return
+      }
+    }
+    this.progress()
+  }
+
+  // Measure silence, not total transfer time. Sampling the browser's send
+  // buffer also covers a large upload on a link with no inbound traffic.
+  progress() {
+    clearTimeout(this.timer)
+    if (!this.connected || !this.records?.pending.size || (!this.snapshot && this.tabs && !this.sent.size)) return
+    this.buffered = this.ports.buffered()
+    this.timer = setTimeout(() => {
+      if (this.ports.buffered() < this.buffered) this.progress()
+      else this.ports.restart()
+    }, this.options.receiptTimeoutMs ?? 15_000)
   }
 }
