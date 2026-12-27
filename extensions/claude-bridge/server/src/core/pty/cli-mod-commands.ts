@@ -1,7 +1,17 @@
 // What the server asks of the module in the CLI, from its request to the module's
 // answer: prompts, the arm before a text is typed, the end of a turn.
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { promptCommand, typing, type Command, type Pending, type TerminalDelivery } from './cli-mod-command'
+import {
+  promptCommand,
+  settleAcks,
+  typing,
+  type Command,
+  type Pending,
+  type Take,
+  type TerminalDelivery,
+  type TypedEnds,
+} from './cli-mod-command'
+import { typedText } from './typed-text'
 
 export abstract class CliModCommands {
   readonly storesPrompts = true
@@ -16,14 +26,23 @@ export abstract class CliModCommands {
   private readonly shown = new Map<string, () => void>()
   /** The message whose text went to the composer, not yet its Enter. */
   private pasted?: string
+  /** The CLI never read this message, whoever stopped it. */
+  onReturned: (submissionId: string) => void = () => {}
+  /** A prompt with a note of Bridge's stands in the composer: where the note is (returned-note.ts). */
+  onNote: (text: string, again: boolean) => [number, number][] = () => []
+  /** `rejected`: the CLI's own answer; otherwise nothing more is known of the message. */
+  onUncertain: (submissionId?: string, rejected?: true) => void = () => {}
+  private parts: Take[] = []
+  /** The message goes through the composer, in this form. */
+  onTyped: (submissionId: string, text: string) => void = () => {}
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
   abstract healthy(): boolean
   /** Something waits for the module. */
   protected abstract wake(): void
 
-  protected takeCommands(): Command[] {
-    const commands: Command[] = []
+  protected takeCommands(): (Command | Take)[] {
+    const commands: (Command | Take)[] = this.parts.splice(0)
     for (const pending of this.pending.values()) {
       // Same-instance recovery repeats IDs, not deliveries: the module keeps
       // pending jobs and completed receipts. Arms can also repair a lost poll.
@@ -35,6 +54,22 @@ export abstract class CliModCommands {
       }
     }
     return commands
+  }
+
+  /** What the module reports of texts and commands. */
+  protected settle({ acks, notes }: Record<string, unknown>): void {
+    for (const { text, again } of Array.isArray(notes) ? notes.slice(0, 8) : []) {
+      const parts = typeof text === 'string' ? this.onNote(text, again === true) : []
+      if (parts.length) this.parts.push({ id: 0, kind: 'take', text, parts })
+    }
+    if (this.parts.length) this.wake()
+    settleAcks(
+      this.pending,
+      acks,
+      (id) => this.onUncertain(id, true),
+      (id) => this.onReturned(id),
+      this.stood,
+    )
   }
 
   progressAt(submissionId: string): number | undefined {
@@ -54,13 +89,7 @@ export abstract class CliModCommands {
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
     const ends = { accepted, dropped, deferred }
-    const typed = (stopped = false) =>
-      this.arm(
-        submissionId!,
-        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), this.shows(submissionId!), stopped),
-        fallback,
-        text,
-      )
+    const typed = (stopped = false) => this.type(submissionId!, text, ends, fallback, stopped)
     if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
     const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
     return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped, dropped)
@@ -75,23 +104,18 @@ export abstract class CliModCommands {
   ) {
     const ends = { accepted, dropped, deferred }
     if (submissionId && this.terminalDelivery && TERMINAL_COMMAND.test(text))
-      return this.arm(
-        submissionId,
-        typing(this.terminalDelivery, text, ends, this.entered(submissionId), this.shows(submissionId)),
-        dropped,
-        text,
-        true,
-      )
+      return this.type(submissionId, text, ends, dropped, false, true)
     // The turn it was meant for was stopped meanwhile: it is the next message then.
-    const typed = () =>
-      this.arm(
-        submissionId!,
-        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), this.shows(submissionId!), true),
-        dropped,
-        text,
-      ) || dropped()
+    const typed = () => this.type(submissionId!, text, ends, dropped, true) || dropped()
     const stopped = submissionId && this.terminalDelivery ? () => void typed() : undefined
     return this.enqueuePrompt('steer', text, dropped, accepted, submissionId, stopped, dropped)
+  }
+
+  private type(id: string, sent: string, ends: TypedEnds, fallback: () => void, stopped: boolean, duringTurn?: true) {
+    const text = typedText(sent)
+    this.onTyped(id, text)
+    const enter = typing(this.terminalDelivery!, text, ends, this.entered(id), this.shows(id), stopped)
+    return this.arm(id, enter, fallback, text, duringTurn)
   }
 
   private enqueuePrompt(

@@ -5,6 +5,7 @@
 import { unread } from './cli-submission-outcomes'
 import type { SubmissionQueue } from './cli-submission-queue'
 import { final, type Submission } from './cli-submission-state'
+import { takeNotes } from './returned-note'
 
 export class SubmissionStop {
   /** Stopped, and the CLI may still begin their turns. */
@@ -16,6 +17,11 @@ export class SubmissionStop {
     private readonly queue: SubmissionQueue,
     private readonly abort: () => boolean,
   ) {
+    queue.mod.onNote = (text, again) => takeNotes(queue.session, text, again)
+    queue.mod.onTyped = (id, text) => {
+      const item = queue.items.get(id)
+      if (item) item.text = text
+    }
     queue.mod.onReturned = (id) => {
       const item = queue.items.get(id)
       this.wanted.delete(id)

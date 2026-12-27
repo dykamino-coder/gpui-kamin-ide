@@ -5,7 +5,8 @@
 // a `prompt.change` of the origin `engine`; a placeholder keeps its number when its prompt
 // comes back unread and gets a new one after a stopped turn.
 import { expect, vi } from 'vitest'
-import { createState, registerTransport } from '../../cli-mod/hooks/transport.js'
+import { createState } from '../../cli-mod/hooks/exchange.js'
+import { registerTransport } from '../../cli-mod/hooks/transport.js'
 import { CLI_MOD_VERSION } from './cli-mod-transport'
 
 export const FILE = '/home/workspace/.bridge-uploads/0f3c/payload/hookfile.txt'

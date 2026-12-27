@@ -1,6 +1,6 @@
 // Bridge's texts in the CLI's composer: where the CLI put them back, by its own events, and
 // what the composer holds without them.
-import { lastRows, mayShow, numbers, standsLast } from './own-text.js'
+import { lastRows, mayShow, numbers, pictured, standsLast } from './own-text.js'
 import { leftComposer, RETURN_MS } from './returned-text.js'
 
 /** @typedef {import('./returned-text.js').Returned} Returned */
@@ -35,6 +35,37 @@ export function without(places, box) {
     rest = before.endsWith('\n') ? before.slice(0, -1) + after : before + (before ? after : after.replace(/^\n/, ''))
   }
   return rest
+}
+
+const NOTE = '<!-- bridge-context hmac='
+
+const unnumbered = (/** @type {string} */ shown) => shown.replace(/#\d+/g, '#')
+
+/** A prompt the server typed went to the CLI: with a note, it is known again when it comes back folded.
+ * @param {Returned} returned @param {{text: string, shown?: string}} item */
+export function noteSent(returned, { text, shown }) {
+  if (shown && text.includes(NOTE)) returned.noted = [{ text, shown: unnumbered(shown) }, ...returned.noted].slice(0, 8)
+}
+
+/** The composer after a change, when a prompt with Bridge's hidden note stands there: the server knows
+ * the note by its signature. `again`: its message has left the conversation (/rewind), a prompt
+ * recalled from the history has not. A folded prompt does not show the note, and stays as it is; only
+ * from a menu does the CLI itself put one there (`menu`), a person cannot paste into it.
+ * @param {Returned} returned @param {{text: string, origin: {kind: string}}} change @param {boolean} menu */
+export function carriesNote({ armed, places, noted }, { text, origin }, menu) {
+  if (origin.kind !== 'engine' && origin.kind !== 'history') return undefined
+  if (armed?.shown && standsLast(armed.shown, text) === 0) return undefined
+  const again = origin.kind === 'engine'
+  if (without(places, text).includes(NOTE)) return { text, again }
+  const folded = again && menu && noted.find(({ shown }) => shown === unnumbered(text.trim()))
+  return folded ? { text: folded.text, again } : undefined
+}
+
+/** The server knew these parts of `text` as its own. @param {Returned} returned
+ * @param {{text: string, parts: [number, number][]}} command */
+export function takeParts(returned, { text, parts }) {
+  const places = parts.map(([start, end]) => ({ start, text: text.slice(start, end) }))
+  returned.places.push(...afterChange(places, text, returned.box))
 }
 
 /** The armed text has come into the composer: only now does Enter send it. The CLI reads the pictures
@@ -78,8 +109,7 @@ export function watched(returned, box, change) {
   if (own.gone !== undefined) {
     // A second Enter: the first one was none (Ctrl+C), or its prompt would be here. A picture is read
     // for longer, but its number tells whose the prompt is.
-    const pictures = own.shown !== own.text && own.shown?.startsWith('[Image #')
-    if (change === 'clear' && !pictures) neverSent(returned)
+    if (change === 'clear' && !pictured(own)) neverSent(returned)
     return
   }
   // Only its event shows a folded paste or a picture; anything else stands there word for word.

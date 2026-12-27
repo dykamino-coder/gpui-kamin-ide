@@ -8,7 +8,7 @@
 //
 // Bridge shows those messages itself, so they must not stay there: the next text typed into
 // the composer, or an Enter, would send them again.
-import { sameText } from './own-text.js'
+import { pictured, sameText } from './own-text.js'
 
 /** How long after its cause a text is still expected back. It comes at once; a loaded host shows it later. */
 export const RETURN_MS = 5000
@@ -27,8 +27,8 @@ const KEPT = 32
  * `expecting`: a turn was stopped a moment ago, and what it gives back comes now or never.
  * `taken`: how long another one waits for that; `stopping`: told whether it was dropped, once the CLI
  * takes it. `places`: Bridge's texts to take out of the composer, which held `box` then; `back`:
- * submissions whose text came back unread; `stood`: one whose text now stands in the composer; `others`: prompts of the person on their way.
- * @typedef {{armed?: {text: string, submission?: string, shown?: string, gone?: number}, last: number, expecting: boolean, taken?: number, stopping?: (dropped: boolean) => void, back: string[], stood?: string, places: import('./composer.js').Place[], box: string, others: string[], now: number, delivered: Delivered[]}} Returned */
+ * submissions whose text came back unread; `stood`: one whose text now stands in the composer; `others`: prompts of the person on their way; `noted`: typed texts with a note, and how they stood there.
+ * @typedef {{armed?: {text: string, submission?: string, shown?: string, gone?: number}, last: number, expecting: boolean, taken?: number, stopping?: (dropped: boolean) => void, back: string[], stood?: string, places: import('./composer.js').Place[], box: string, others: string[], noted: {text: string, shown: string}[], now: number, delivered: Delivered[]}} Returned */
 
 /** @returns {Returned} */
 export function createReturned() {
@@ -40,6 +40,7 @@ export function createReturned() {
     places: [],
     box: '',
     others: [],
+    noted: [],
     now: 0,
     delivered: [],
   }
@@ -131,6 +132,9 @@ export function deliveredPrompt(returned, { text, turnId, origin }) {
     item.taken = text
   }
   if (!item) {
+    // The CLI has just cleared the composer that held ours: it may be ours in a form unknown here.
+    // Then nothing says that it was not sent, nor that it was.
+    if (typed && own?.gone !== undefined && !pictured(own)) leftComposer(returned)
     returned.others.push(text)
     if (returned.others.length > KEPT) returned.others.shift()
     return undefined
