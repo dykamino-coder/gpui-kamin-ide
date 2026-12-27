@@ -51,7 +51,7 @@ it('recovers chips after both the working directory and the native transcript we
   expect(show(row).attachmentKinds).toEqual(['folder'])
   expect(show(typed).attachmentKinds).toBeUndefined()
   const archive = path.dirname(archivedTranscriptPath(id)!)
-  expect(dropArchivedTranscript(id)).toBe(true)
+  expect(dropArchivedTranscript(id, new Set([path.basename(path.dirname(file))]))).toBe(true)
   expect(fs.existsSync(archive)).toBe(false)
 })
 

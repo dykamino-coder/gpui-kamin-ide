@@ -58,6 +58,7 @@ export function userConfigSnapshot(tokenHash: string, cwd?: string, roots?: User
         project && path.join(project, component),
         reject,
         render,
+        component !== 'skills',
       )
     },
   }

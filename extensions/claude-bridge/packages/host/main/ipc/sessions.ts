@@ -1,3 +1,4 @@
+import { forTabs } from '../config/reading-layout'
 import { ipcMain, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent } from '@kaminide/host-compat'
 import type { TabManager } from '../tab-manager'
 import { requestedTabId } from '../tab-id'
@@ -131,8 +132,9 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       try { persisted = loadTabsState(config.token) ?? [] } catch { persisted = null }
     }
     const active = tm()?.activeSwitch()
+    const tabs = tm()?.listTabs() ?? []
     return {
-      config, layout: ctx.configStore.getLayout(), tabs: tm()?.listTabs() ?? [], persisted, activeTabId: active?.tabId ?? null,
+      config, layout: forTabs(ctx.configStore.getLayout(), tabs), tabs, persisted, activeTabId: active?.tabId ?? null,
       ...(active ? { activeSwitch: { seq: active.seq, generation: active.generation } } : {}),
     }
   })

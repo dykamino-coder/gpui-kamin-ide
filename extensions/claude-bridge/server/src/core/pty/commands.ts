@@ -1,4 +1,5 @@
 // Session-scoped projection of the execution owners. Never consumes BashOutput.
+import { sessionPolicyChanged } from './session-use'
 import { pendingMcpCalls } from './session-mcp-call'
 import { holdForPerson, reconcileReportedCalls } from './mcp-call-report'
 import { mcpTasks } from './mcp-tasks'
@@ -77,8 +78,10 @@ export async function acceptCommandReport(session: PtySession, report: CommandRe
     }))
   // Cached metadata outlives its executor, not the socket and its chat listeners.
   const latest = { shells, ws: new WeakRef(session.ws) }
+  const wasRunning = reports.get(key)?.shells.some((shell) => shell.running) ?? false
   reports.delete(key)
   reports.set(key, latest)
+  if (wasRunning !== shells.some((shell) => shell.running)) sessionPolicyChanged(session.id)
   // Bounded metadata, refreshed when the execution owner changes.
   while (reports.size > MAX_RETAINED) reports.delete(reports.keys().next().value!)
   for (const shell of shells) {

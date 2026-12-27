@@ -1,6 +1,7 @@
 import type { PtySession } from '../types/pty'
 import { drainMcpTasks, settleAbandonedTasks } from './mcp-tasks'
 import { sessionCliControl } from './session-cli-control'
+import { replayStreams } from './stream-delivery'
 import { replaySubmissionReceipts } from './submission-receipts'
 import { notifySessionAttachmentChanged } from './session-input-coordinator'
 import { engineOrLegacy } from '../engine/engines'
@@ -20,6 +21,7 @@ export function replayReattachedSession(session: PtySession): void {
   sessionCliControl(session)?.replay()
   session.agentInput?.replay?.()
   replaySubmissionReceipts(session)
+  replayStreams(session)
   session.lastActivityAt = new Date()
   notifySessionAttachmentChanged(session)
   engineDriver(engineOrLegacy(session.engine)).reattached?.(session, 'bound')

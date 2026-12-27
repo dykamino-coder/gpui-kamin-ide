@@ -3,12 +3,14 @@
 // beside it with the byte they follow (switch-record.ts). The first engine
 // switch writes them into the log, which moves every row behind them.
 
+import { present } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { copyBoundedSync } from '../utils/bounded-copy'
 import { readSingleEngineSwitches, type SingleEngineSwitchRecord } from './switch-record'
-import { allRows, logRows } from './log-rows'
+import { allRows } from './log-rows'
+import { activeRows } from './active-history'
 import { wholeLinesEnd, wholeLinesEndOf, type LogItem } from './log-read'
 
 const COPY_CHUNK = 64 * 1024
@@ -19,7 +21,7 @@ const STAGE_CHUNK = 1024 * 1024
  *  moves the later rows: a mark that then points into a row goes before it. */
 function switchesIn(file: string, switchesSource: string): SingleEngineSwitchRecord[] {
   const switches = readSingleEngineSwitches(switchesSource)
-  if (!switches.length || !fs.existsSync(file)) return switches
+  if (!switches.length || !present(file)) return switches
   const fd = fs.openSync(file, 'r')
   try {
     const size = fs.fstatSync(fd).size
@@ -46,7 +48,7 @@ export async function* rowsWithSwitches(
 ): AsyncGenerator<LogItem> {
   const switches = switchesIn(file, switchesSource).filter((s) => s.afterByte >= from && s.afterByte <= to)
   const marker = ({ entry, afterByte }: SingleEngineSwitchRecord) => ({ entry, offset: afterByte, end: afterByte })
-  for await (const row of logRows(file, from, to)) {
+  for await (const row of activeRows(file, from, to)) {
     while (switches[0] && switches[0].afterByte <= row.offset) yield marker(switches.shift()!)
     yield row
   }
@@ -203,7 +205,7 @@ export function seedUnifiedLog(
   // (unreadable source, full disk) refuses the switch.
   const staged = `${file}.${process.pid}.seed`
   try {
-    if (switches.length > 0 && fs.existsSync(source)) {
+    if (switches.length > 0 && present(source)) {
       const inserted = writeSeedWithSwitches(staged, source, switches)
       fs.renameSync(staged, file)
       return inserted
@@ -212,7 +214,7 @@ export function seedUnifiedLog(
       // A bounded file copy (its CLI may still write it), not a read into memory: hundreds of MB.
       copyBoundedSync(source, staged)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || fs.existsSync(source)) throw error
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || present(source)) throw error
       /* an empty chat has no transcript yet */
       fs.writeFileSync(staged, '', { mode: 0o600 })
     }

@@ -580,7 +580,7 @@ describe('interactive CLI control', () => {
       vi.advanceTimersByTime(3000)
       expect(f.write.mock.calls.some(([text]) => text === '\r')).toBe(false)
       if (delay < 50) expect(f.write.mock.calls.some(([text]) => text.includes('/model'))).toBe(false)
-      expect(done).toHaveBeenCalledExactlyOnceWith('waiting')
+      expect(done).toHaveBeenCalledExactlyOnceWith('waiting', undefined)
     } finally {
       f.control.close()
       vi.clearAllTimers()

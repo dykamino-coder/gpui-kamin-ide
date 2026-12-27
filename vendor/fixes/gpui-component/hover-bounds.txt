@@ -1,0 +1,1 @@
+KaminIDE patch: anchor editor hover content at the pointer on the visible part of the symbol. Limit width and height to the editor viewport, including in narrow splits and on horizontally scrolled lines. Keep the rendered bounds and pointer retention region aligned.

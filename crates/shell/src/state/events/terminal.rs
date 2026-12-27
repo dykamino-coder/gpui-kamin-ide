@@ -42,7 +42,7 @@ impl RootView {
             ShellEvent::Term(TermEvent::TermProfilesChanged) => {}
             ShellEvent::Term(TermEvent::TermEnsureShell) => {
                 self.term.spawn_pending = false;
-                if self.terminal_shown() && self.term.terminals.is_empty() {
+                if self.term.wants_shell(self.terminal_shown()) {
                     let id = self.term.term_default_shell.as_deref().unwrap_or_default();
                     if let Some(profile) = crate::term::profile_by_id(id) {
                         let cwd = self.term.pending_cwd.take();
@@ -182,3 +182,7 @@ mod tests {
         assert_eq!(tabs, [43]);
     }
 }
+
+#[cfg(test)]
+#[path = "first_shell_tests.rs"]
+mod first_shell_tests;

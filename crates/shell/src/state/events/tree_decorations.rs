@@ -5,7 +5,6 @@
 //! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
 
 use crate::events::{CzEvent, EdEvent, TreeEvent};
-use crate::file_names::norm_path;
 use crate::host_link::{self, ShellEvent};
 use crate::root::RootView;
 use crate::state::fs_ops::{fs_paste, report_failure};
@@ -14,8 +13,9 @@ use gpui::Context;
 impl RootView {
     /// Copy или Cut: пути уходят в буфер ОС, у себя помним, вырезаны ли они.
     fn take_files(&mut self, paths: Vec<String>, is_cut: bool) {
+        self.fs_clipboard = None;
         match crate::os_clipboard::write_files(&paths) {
-            Ok(()) => self.fs_clipboard = Some((paths, is_cut)),
+            Ok(sequence) => self.fs_clipboard = is_cut.then_some((sequence, paths)),
             Err(error) => {
                 let first = paths.first().map_or("", String::as_str);
                 report_failure(&self.tx, "put on the clipboard", first, &error);
@@ -23,19 +23,32 @@ impl RootView {
         }
     }
 
-    /// Копия или перенос файлов в папку: в фоне, с undo на каждый путь.
+    /// Offer undo only for copies and moves reversible by rename.
     fn put_files(&self, sources: Vec<String>, target_dir: String, is_cut: bool) {
         let tx = self.tx.clone();
+        let project = self.undo_project();
         std::thread::spawn(move || {
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
-                    Ok(dst) => {
-                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
+                    Ok(paste) => {
+                        let dst = paste.path;
+                        if is_cut {
+                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
+                                src.clone(),
+                                dst.display().to_string(),
+                            )));
+                        }
+                        if !paste.undoable {
+                            continue;
+                        }
+                        crate::file_undo::record(
+                            &tx,
+                            project.as_deref(),
                             crate::host_link::FsUndo::Paste {
                                 dst: dst.display().to_string(),
                                 cut_src: is_cut.then_some(src),
                             },
-                        )));
+                        );
                     }
                     Err(e) => {
                         let what = if is_cut { "move" } else { "copy" };
@@ -87,7 +100,35 @@ impl RootView {
                 };
                 host_link::request_decorations(self.tx.clone(), paths);
             }
-            ShellEvent::Cz(CzEvent::IndexStatus(indexing)) => {
+            ShellEvent::Cz(CzEvent::IndexStatus(indexing, walked, recovered)) => {
+                if let Some(folder) = &recovered {
+                    if !self
+                        .workspace
+                        .as_deref()
+                        .is_some_and(|root| crate::ui::file_list::same_path(root, folder))
+                    {
+                        return;
+                    }
+                    let paths = self
+                        .ed
+                        .editor_tabs
+                        .iter()
+                        .map(|tab| tab.path.clone())
+                        .collect();
+                    self.apply_editor(ShellEvent::Ed(EdEvent::FilesChanged(paths)), cx);
+                }
+                if let Some(id) = walked {
+                    self.sov.index_walked(id, recovered.is_some());
+                    self.retry_indexed_search();
+                    if recovered.is_some()
+                        && self.sov.quickopen_open
+                        && let Some(input) = &self.sov.quickopen_input
+                    {
+                        let query = input.read(cx).value().to_string();
+                        self.sov.qo_gen = self.sov.qo_gen.wrapping_add(1);
+                        host_link::request_find_file(self.tx.clone(), query, self.sov.qo_gen);
+                    }
+                }
                 self.tree_mut(cx, |tree| tree.indexing = indexing);
             }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
@@ -127,17 +168,9 @@ impl RootView {
             ShellEvent::Ed(EdEvent::FsCut(paths)) => self.take_files(paths, true),
             ShellEvent::Ed(EdEvent::FsCopy(paths)) => self.take_files(paths, false),
             ShellEvent::Ed(EdEvent::FsPaste(target_dir)) => {
-                // Буфер ОС — источник правды: Copy и Cut дерева кладут пути и
-                // туда. Свой буфер помнит только, что те же пути вырезаны.
-                let os_files = crate::os_clipboard::read_files();
-                let own = self.fs_clipboard.take_if(|(paths, _)| {
-                    os_files.is_empty()
-                        || paths
-                            .iter()
-                            .map(|p| norm_path(p))
-                            .eq(os_files.iter().map(|p| norm_path(p)))
-                });
-                let (sources, is_cut) = own.unwrap_or((os_files, false));
+                let (sequence, sources) = crate::os_clipboard::snapshot();
+                let is_cut =
+                    crate::os_clipboard::consume_cut(&mut self.fs_clipboard, sequence, &sources);
                 if sources.is_empty() {
                     let _ = self
                         .tx
@@ -151,9 +184,6 @@ impl RootView {
                             sticky: false,
                         }));
                     return;
-                }
-                if !is_cut {
-                    self.fs_clipboard = Some((sources.clone(), false)); // cut одноразовый
                 }
                 self.put_files(sources, target_dir, is_cut);
             }

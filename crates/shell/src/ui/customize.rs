@@ -28,6 +28,7 @@ pub fn customize_panel(
     active: &str,
     // (backgroundToasts, skipDeleteConfirm); None = не загружены
     prefs: Option<(bool, bool)>,
+    skip_paste_warning: bool,
     extensions: Option<&Vec<crate::ui::extensions_panel::ExtDesc>>,
     // Кэш иконок расширений (id → data-URL), как `iconCache` оригинала
     ext_icons: &std::collections::HashMap<String, Option<String>>,
@@ -80,6 +81,16 @@ pub fn customize_panel(
                     "Off (default) asks before a session — or a whole project folder with every session in it — is removed. Turn on to delete straight away. Files deleted from the file tree still ask.",
                     skip_delete_confirm,
                     loaded,
+                    tx,
+                    p,
+                )], p))
+                .child(section("Terminal", vec![pref_row(
+                    "pref-skip-terminal-paste-warning",
+                    "skipTerminalPasteWarning",
+                    "Paste several lines into the terminal without asking",
+                    "Off by default. KaminIDE shows the text first, because every line break can run a command.",
+                    skip_paste_warning,
+                    true,
                     tx,
                     p,
                 )], p))

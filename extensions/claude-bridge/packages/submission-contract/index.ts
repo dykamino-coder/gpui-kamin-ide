@@ -13,6 +13,7 @@ export {
   type TranscriptScope,
 } from './prompt-text.js'
 export {
+  STOPPED_BEFORE_RUN,
   promptEnding,
   promptEndingText,
   promptRefusal,

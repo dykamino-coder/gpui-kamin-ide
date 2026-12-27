@@ -19,6 +19,7 @@ import {
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { combinedDraft } from './combined-draft'
 import { titleSnippet } from './session-title'
+import { AcceptedTurns } from './accepted-turns'
 
 interface Entry extends AttachmentSend {
   uploads?: SubmissionUploads
@@ -54,6 +55,7 @@ export function receiptWindow(session: PtySession): string {
   if (!generation) windows.set(session, (generation = randomUUID()))
   return generation
 }
+const turns = new AcceptedTurns<PtySession, Entry>(MAX_RECEIPTS)
 
 /** A queue and its outcomes have one retention boundary. Other command
  * traffic must not evict a receipt while that queue still advertises its ID. */
@@ -167,6 +169,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
   // Delivered into the running turn: every later receipt of that delivery says so.
   const cutIn = receipt.cutIn || (receipt.state !== 'queued' && !receipt.rejected && entry.receipt?.cutIn)
+  turns.observe(session, entry, receipt, !!cutIn)
   entry.receipt = {
     ...receipt,
     ...(cutIn ? { cutIn: true } : {}),
@@ -212,15 +215,7 @@ function closeReceipt(session: PtySession, id: string, receiptMissing = false): 
 /** The message the latest turn answers, with those sent into that turn: what
  *  Retry of a turn cut by a restart sends. Undefined when none is confirmed. */
 export function latestTurnMessage(session: PtySession): TurnRetry | undefined {
-  const parts: { uuid: string; entry: Entry }[] = []
-  for (const entry of [...(receipts.get(session)?.values() ?? [])].reverse()) {
-    const { receipt } = entry
-    if (receipt?.state !== 'read' || receipt.rejected || receipt.localResponse !== undefined) continue
-    const uuid = entry.recordedUuid ?? receipt.uuid
-    if (!uuid) return undefined
-    parts.unshift({ uuid, entry })
-    if (!receipt.cutIn) break
-  }
+  const parts = turns.latest(session, receipts.get(session)?.values())
   if (!parts.length) return undefined
   const draft = combinedDraft(parts.map((part) => part.entry))
   if (draft === null) return undefined

@@ -86,8 +86,8 @@ pub struct RootView {
     pub tool_menu_sub: bool,
     /// Открытое контекст-меню узла дерева.
     pub file_menu: Option<crate::ui::file_menu::FileMenu>,
-    /// Файловый буфер Cut/Copy: (paths, is_cut) — мультиселект поддержан.
-    pub fs_clipboard: Option<(Vec<String>, bool)>,
+    /// Одноразовый Cut: номер изменения буфера ОС и исходные пути.
+    pub fs_clipboard: Option<(u32, Vec<String>)>,
     /// Панельная модель: pinned/active per слот.
     pub activity: crate::activity::ActivityModel,
     /// Открытый пикер тулзов: (слот, x, y, вверх).
@@ -114,7 +114,7 @@ pub struct RootView {
     /// RMB-меню таба тула: (слот, id, x, y).
     pub tool_tab_menu: Option<(crate::activity::PanelSlot, String, f32, f32)>,
     /// Undo-стек файл-операций (Ctrl+Z), кап 50.
-    pub fs_undo: Vec<crate::host_link::FsUndo>,
+    pub fs_undo: Vec<crate::file_undo::Record>,
     /// Сессия в процессе открытия (спиннер на чипе до open в снапшоте).
     pub switching_to: Option<String>,
     /// Шторка переключения чата: (когда поднята, когда чат подтвердил показ).

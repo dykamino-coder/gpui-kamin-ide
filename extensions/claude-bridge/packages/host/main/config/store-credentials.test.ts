@@ -1,3 +1,4 @@
+import { forStorage, forTabs } from './reading-layout'
 import { flushStateWrites } from '../../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -146,4 +147,54 @@ test('notification preferences accept only booleans and persist no unrelated fie
   await flushStateWrites()
   expect(JSON.parse(fs.readFileSync(file, 'utf8')).notifications).toEqual({ backgroundToasts: false })
   expect(new ConfigStore(root).getNotifications().backgroundToasts).toBe(false)
+})
+
+test('reading changes from separate pages merge on disk and stay with their account', async () => {
+  const { root } = fixture()
+  const store = new ConfigStore(root)
+  const place = { atBottom: false, changedAt: 20, scrollTop: 12, anchor: { key: 'a', offset: -3 } }
+  const key = JSON.stringify(['one', 'row', 'thinking-1'])
+  await store.setLayout({ reading: { places: [['one', place]], steps: [[key, false]] } })
+  await store.setLayout({ reading: { places: [['two', place]] } })
+  await store.setLayout({ reading: { places: [['one', { ...place, changedAt: 10, scrollTop: 50 }]] } })
+  const reopened = new ConfigStore(root)
+  const places = [['one', place], ['two', place]]
+  expect(reopened.getLayout().reading).toEqual({ places, steps: [[key, false]] })
+  await reopened.setLayout({ turnSteps: 'expanded' })
+  expect(reopened.getLayout().reading).toEqual({ places, steps: [] })
+  await reopened.set({ ...reopened.get(), token: 'other-fixture' })
+  expect(reopened.getLayout().reading).toBeUndefined()
+})
+
+test('a restarted desktop gets its own conversation under the new tab ID', () => {
+  const place = { atBottom: false, scrollTop: 98 }
+  const key = (id: string) => JSON.stringify([id, 'same-row', null])
+  const saved = forStorage({ reading: { places: [['old', place]], steps: [[key('old'), true]] } },
+    id => ({ id, conversationId: 'kept' }))
+  const tabs = [{ id: 'old', conversationId: 'other' }, { id: 'new', conversationId: 'kept' }]
+  expect(forTabs(saved, tabs).reading).toEqual({ places: [['new', place]], steps: [[key('new'), true]] })
+})
+
+test('a reused tab receives neither temporary choices nor a delayed position owned by another chat', () => {
+  const place = { scrollTop: 81, atBottom: false }
+  const tab = { id: 'T', conversationId: 'B' }
+  const saved = forStorage({ reading: {
+    places: [['chat:A', place], ['tab:T', place]],
+    steps: [[JSON.stringify(['T', 'same', null]), true]],
+  } }, () => ({ id: 'T' }))
+  expect(forTabs(saved, [tab]).reading).toEqual({ places: [], steps: [] })
+  expect(forTabs(saved, [tab, { id: 'new', conversationId: 'A' }]).reading?.places).toEqual([['new', place]])
+})
+
+test('tab choices captured before confirmation stay unbound even when received after it', () => {
+  const owner = { id: 'T', conversationId: 'B' }
+  const key = (part: string | null) => JSON.stringify(['tab:T', 'same', part])
+  const saved = forStorage({ reading: {
+    steps: [[key(null), true], [key('thinking-0'), false]],
+  } }, () => owner)
+  const reply = forTabs(saved, [owner], true)
+  expect(reply.reading?.steps).toEqual([])
+  owner.conversationId = 'C'
+  expect(reply.reading?.owners).toEqual([{ id: 'T', conversationId: 'B' }])
+  expect(forTabs(saved, [{ id: 'T' }]).reading?.steps).toHaveLength(2)
 })

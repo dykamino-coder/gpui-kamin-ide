@@ -109,3 +109,36 @@ it('does not hand a chat of an engine this server does not run to another one', 
   await expect(recoverManifest(ref)).rejects.toThrow(UnknownEngineError)
   expect(fs.existsSync(ref.dir)).toBe(false)
 })
+
+it.each(['statSync', 'readFileSync'] as const)('does not rebuild over an existing manifest on %s EIO', async (op) => {
+  log(said('user', 'before', 1), moved(['claude', 'opus'], ['codex', 'gpt'], 2))
+  fs.mkdirSync(ref.dir, { recursive: true })
+  const file = path.join(ref.dir, 'conversation.json')
+  fs.writeFileSync(file, '{"original":true}')
+  const fail = () => {
+    throw Object.assign(new Error('EIO'), { code: 'EIO' })
+  }
+  const { statSync, readFileSync } = fs
+  if (op === 'statSync')
+    vi.spyOn(fs, op).mockImplementation(
+      new Proxy(statSync, {
+        apply(target, self, args) {
+          return String(args[0]) === file ? fail() : Reflect.apply(target, self, args)
+        },
+      }),
+    )
+  else
+    vi.spyOn(fs, op).mockImplementation(
+      new Proxy(readFileSync, {
+        apply(target, self, args) {
+          return String(args[0]) === file ? fail() : Reflect.apply(target, self, args)
+        },
+      }),
+    )
+  try {
+    await expect(recoverManifest(ref)).rejects.toThrow('EIO')
+  } finally {
+    vi.restoreAllMocks()
+  }
+  expect(fs.readFileSync(file, 'utf8')).toBe('{"original":true}')
+})

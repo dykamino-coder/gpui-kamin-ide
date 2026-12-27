@@ -41,6 +41,17 @@ export const pendingAttachments = signal<FileAttachment[]>([])
 
 export const tabActivity = signal<Map<string, { rawTitle: string; isWorking: boolean }>>(new Map())
 
+export const pendingPlugins = signal(new Map<string, true>())
+
+export function notePendingPlugins(tabId: string, pending: boolean | undefined): void {
+  const current = pendingPlugins.peek()
+  if (pending === undefined || current.has(tabId) === pending) return
+  const next = new Map(current)
+  if (pending) next.set(tabId, true)
+  else next.delete(tabId)
+  pendingPlugins.value = next
+}
+
 /** Tabs whose server stopped the idle CLI (`asleep`) or is starting it again
  *  (`waking`); absent = awake. Typing into an asleep chat warms it up. */
 export const tabHibernation = signal<Map<string, 'asleep' | 'waking'>>(new Map())

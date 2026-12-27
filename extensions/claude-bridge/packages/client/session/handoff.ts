@@ -135,6 +135,11 @@ export class SubmissionLedger {
     }
   }
 
+  /** Only a confirmed handoff proves the old CLI never took this message. */
+  waitingForTransfer(id: string): { text: string; original?: unknown } | undefined {
+    return this.ready.has(id) ? this.pending.get(id) : undefined
+  }
+
   action(
     id: string,
     action: string,

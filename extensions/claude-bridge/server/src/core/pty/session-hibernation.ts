@@ -1,16 +1,12 @@
-// One CLI per open chat costs ~170 MB even at rest. A chat nobody used for a
-// while gets its CLI stopped (the ordinary teardown: transcript archived, MCP
-// endpoint released); the chat stays open in the client. The next message
-// respawns the CLI with `--resume` from the same settings directory and launch
-// config (session-ws.ts owns the per-socket half). The decision here only
-// says *whether* a session may sleep; anything that still runs inside the
-// process — a turn, a tool, an MCP task, a question to the user, a scheduled
-// wakeup — keeps it awake.
+// Each idle CLI costs about 170 MB. Sleep archives the transcript and releases
+// the MCP endpoint while the chat stays open. On the next message the socket
+// resumes the conversation with the same settings directory and launch config.
+// A plugin change skips the idle delay. A turn, tool, background job, question
+// or scheduled wakeup still keeps the process awake.
 //
-// A ChatGPT (codex) chat sleeps the same way: its thread is let go and resumed
-// by the next message. Kept awake, it was ended by the idle reaper instead,
-// and the open client resumed it at once, every half hour, for as long as the
-// tab stayed open. The awake bound (maxAwake) counts CLI processes only.
+// A ChatGPT chat also sleeps, releasing its thread until the next message.
+// Otherwise the idle reaper ends it every half hour and the open tab immediately
+// resumes it. The maxAwake limit counts only running CLI processes.
 import fs from 'node:fs'
 import os from 'node:os'
 import { warnLog } from '../logging'
@@ -20,6 +16,7 @@ import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionWork, type SessionWork } from './session-work'
 import { sessions } from './session-core'
 import type { PtySession } from '../types/pty'
+import { pluginReloadPending, pluginsPending } from './session-plugin-change'
 import { boundSessionDeadline } from './session-policy'
 import { sessionPolicyChanged } from './session-use'
 import { eventBus } from '../events/bus'
@@ -142,6 +139,7 @@ export interface HibernationHandle {
   awakeSessionId(): string | null
   /** Stop the CLI; false when the socket is busy (startup, switch) or gone. */
   hibernate(): boolean
+  pluginWait?(id: string, waiting: boolean): void
 }
 const handles = new Set<HibernationHandle>()
 let stopPressure: (() => void) | undefined
@@ -157,14 +155,19 @@ export function registerHibernationHandle(handle: HibernationHandle) {
       if (id) sessionPolicyChanged(id)
     }
   })
+  let waiting: string | undefined
   const binding = boundSessionDeadline(handle.awakeSessionId, 'core.pty.session-hibernation', (session, now) => {
     const config = hibernationConfig()
-    if (config.idleMs <= 0) return
-    const idleMs =
-      config.maxAwake > 0 && !runsNoCli(session) && awakeClaudeCount() > config.maxAwake
-        ? Math.min(config.idleMs, config.evictIdleMs)
-        : config.idleMs
-    const blocker = hibernationBlocker(session, now, idleMs)
+    const pending = pluginsPending(session)
+    const pressure = config.maxAwake > 0 && !runsNoCli(session) && awakeClaudeCount() > config.maxAwake
+    const idleMs = pressure ? Math.min(config.idleMs, config.evictIdleMs) : config.idleMs
+    const blocker = hibernationBlocker(session, now, pending ? 0 : idleMs)
+    const blocked = (pending && !!blocker) || pluginReloadPending(session)
+    if (blocked !== (waiting === session.id)) {
+      waiting = blocked ? session.id : undefined
+      handle.pluginWait?.(session.id, blocked)
+    }
+    if (!pending && config.idleMs <= 0) return
     if (!blocker) sleep({ handle, session })
     else if (blocker === 'recent') return session.lastActivityAt.getTime() + idleMs
     else if (blocker === 'scheduled-wakeup') return session.scheduledWakeupAt! + SCHEDULED_WAKEUP_MARGIN_MS

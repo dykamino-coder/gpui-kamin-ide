@@ -3,7 +3,9 @@
 import fs from 'node:fs'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { anchorOf, type LineAnchor } from './pump-anchor'
-import { KEEP_RAW_BYTES, type SkippedLine } from './skipped-lines'
+import type { PumpPosition, SegmentPumpOptions } from './pump-options'
+import type { PumpParents } from './pump-parents'
+import { KEEP_RAW_BYTES, type SkippedLines, type SkippedLine } from './skipped-lines'
 
 const READ_CHUNK = 64 * 1024
 /** Entries appended to the log per batch (source bytes). */
@@ -132,4 +134,36 @@ function readFully(fd: number, buf: Buffer, position: number, length: number): n
     read += n
   }
   return read
+}
+
+/** A longer line is skipped instead of buffered. */
+const MAX_LINE_BYTES = 64 * 1024 * 1024
+
+/** Publish a position only after the corresponding shared rows and skipped
+ * lines have both been committed. A paused ancestry search keeps its cursor. */
+export function* copyBatches(
+  fd: number,
+  file: string,
+  from: number,
+  to: number,
+  options: SegmentPumpOptions,
+  omitted: SkippedLines,
+  parents: PumpParents,
+  limited: boolean,
+): Generator<PumpPosition> {
+  const { log, maxLineBytes = MAX_LINE_BYTES, onCopiedRange } = options
+  for (const { entries, skipped, end, last } of lineBatches(fd, file, from, to, maxLineBytes)) {
+    // The skipped lines are kept before the position moves past them.
+    omitted.keep(skipped)
+    if (entries.length > 0) {
+      const before = log.size()
+      log.append(entries, false, parents.lookup(fd, end, limited), options.joinFor)
+      const after = log.size()
+      if (after > before) onCopiedRange?.({ from: before, to: after })
+    }
+    const position = { file, pos: end, ...(last && { tail: anchorAt(fd, last) }) }
+    parents.clear()
+    omitted.committed()
+    yield position
+  }
 }

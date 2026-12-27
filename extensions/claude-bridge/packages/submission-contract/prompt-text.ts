@@ -57,12 +57,76 @@ export function hasPromptAttachment(text: string): boolean {
   return text.split(/\r?\n/).some((line) => ATTACHMENT.test(line.trim()))
 }
 
+/** Joiners and variation selectors: the Claude CLI keeps or drops one by the letters around it. */
+const JOINERS = /[\u200c\u200d\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+
+/** What the person wrote of a prompt, as far as the CLI keeps it. A tag of a paste that was in the
+ * text itself comes back escaped. */
+function visiblePrompt(text: string): string {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text)).replace(JOINERS, '')
+  return visible.includes('<\\') ? withoutPasteWrapper(visible.replace(/<\\(\/?pasted_content)/g, '<$1')) : visible
+}
+
 // Compare the whole prompt. A preview or common prefix is not a receipt.
 export function normalizePrompt(text: string): string {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text)).trim()
+  const visible = visiblePrompt(text).trim()
   // Most transcript text already has canonical spaces. Avoid rebuilding every
   // word of a large historical prompt just to compare it with one pending send.
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, ' ') : visible
+}
+
+const PICTURE = /^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)$/i
+const PICTURE_TAG = /\[Image #\d+\]/g
+
+/** The pictures' rows the CLI took out of the text that was sent: each other row of it was seen, in
+ * the same order, and nothing else was. Undefined when it is another text. The CLI's module compares
+ * by the same function (server/src/cli-mod/hooks/own-text.js, which can import nothing from here). */
+export function takenRows(sent: readonly string[], seen: readonly string[]): string[] | undefined {
+  const taken: string[] = []
+  let at = 0
+  for (const row of sent) {
+    if (at < seen.length && row === seen[at]) at++
+    else if (PICTURE.test(row.trim())) taken.push(row)
+    else return undefined
+  }
+  return at === seen.length ? taken : undefined
+}
+
+function picturedRows(text: string): { tags: number; rows: string[] } {
+  const visible = visiblePrompt(text)
+  const rows = visible.replace(PICTURE_TAG, '').split('\n').map(normalizePrompt)
+  return { tags: visible.match(PICTURE_TAG)?.length ?? 0, rows: rows.filter(Boolean) }
+}
+
+/** A key that a prompt with pictures and the row the CLI stored of it share: Claude Code takes a
+ * line that is a picture's path out of the text and puts `[Image #n]` in front instead, unless it
+ * cannot read the picture. An equal key is no receipt yet: `samePictured` says so. */
+export function picturedPrompt(text: string): string | undefined {
+  const { tags, rows } = picturedRows(text)
+  const words = rows.filter((row) => !PICTURE.test(row))
+  const pictures = tags + rows.length - words.length
+  return pictures ? `${pictures} ${words.join(' ')}` : undefined
+}
+
+/** `seen` is the row of the prompt that was sent, picture for picture. A tag names no file: the
+ * CLI writes the files it took into a row of their own (`sources`). */
+export function samePictured(sent: string, seen: string, sources?: readonly string[]): boolean {
+  const own = picturedRows(sent)
+  const row = picturedRows(seen)
+  const taken = takenRows(own.rows, row.rows)
+  if (taken?.length !== row.tags - own.tags) return false
+  return !sources || taken.join('\n') === sources.map(normalizePrompt).join('\n')
+}
+
+const SOURCE = /^\[Image: source: (.*)\]$/
+
+/** The files of the pictures of the prompt `uuid`, from the row the CLI stores next to it. A picture
+ * from the clipboard has none. */
+export function pictureSources(row: PromptSource | undefined, uuid: string | undefined): string[] | undefined {
+  const content = row?.isMeta && uuid && row.parentUuid === uuid ? row.message?.content : undefined
+  if (!Array.isArray(content) || !content.length) return
+  const sources = content.map((block) => SOURCE.exec(String(block?.text))?.[1])
+  return sources.every((source) => source !== undefined) ? (sources as string[]) : undefined
 }
 
 export interface TranscriptScope {
@@ -79,6 +143,7 @@ export function isMainTranscriptRow(row: TranscriptScope): boolean {
 
 interface PromptSource extends TranscriptScope {
   type: string
+  parentUuid?: string | null
   message?: { content?: unknown }
   attachment?: { type?: string; prompt?: unknown }
 }

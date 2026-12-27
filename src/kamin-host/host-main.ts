@@ -26,7 +26,10 @@ function argValue(name: string): string | null {
 /** Raw filesystem surface the child reaches over RPC — mirrors the in-process
  *  `workspace.fs` wiring. `delete` honors the recursive flag (vscode default
  *  false → non-empty dir throws). */
-function buildHostFs(): HostFs {
+export function buildHostFs(
+  emit: (channel: string, payload: unknown) => void,
+  project: () => string | undefined,
+): HostFs {
   return {
     stat: (p) => fsIo.statPath(p),
     readFile: (p) => fsIo.readBytes(p),
@@ -35,8 +38,11 @@ function buildHostFs(): HostFs {
     createDirectory: (p) => fsIo.makeDir(p),
     // useTrash — семантика vscode workspace.fs.delete: корзина вместо
     // перманентного удаления (опция раньше терялась мостом — ревью).
-    delete: (p, recursive, useTrash) => (useTrash ? fsIo.trashPath(p) : fsIo.deletePath(p, recursive)),
-    rename: (src, dst, overwrite) => fsIo.movePath(src, dst, overwrite),
+    delete: (p, recursive, useTrash) => (useTrash ? fsIo.trashPath(p, recursive) : fsIo.deletePath(p, recursive)),
+    rename: (src, dst, overwrite) => {
+      const owner = project()
+      return fsIo.movePath(src, dst, overwrite, move => { emit("kamin:fs:moved", { ...move, project: owner }) })
+    },
     copy: (src, dst, overwrite) => fsIo.copyPath(src, dst, overwrite),
   }
 }
@@ -68,10 +74,11 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   mkdirSync(userExtDir, { recursive: true })
 
   let ws: WsRpcServer | null = null
-  const notices: unknown[] = []
+  const notices: [string, unknown][] = []
   const broadcast = (channel: string, payload: unknown): boolean => {
     if (ws?.broadcast(channel, payload)) return true
-    if (channel === "kamin:notification:show" && String((payload as { id?: string }).id).startsWith("storage:")) notices.push(payload)
+    const storage = channel === "kamin:notification:show" && String((payload as { id?: string }).id).startsWith("storage:")
+    if (storage || channel === "kamin:fs:moved") notices.push([channel, payload])
     return false
   }
   const request = <T,>(method: string, ...params: unknown[]): Promise<T> =>
@@ -87,7 +94,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
 
   const exthost = forkExtHost({
     dataDir, builtinDir, userExtDir, broadcast, request,
-    fs: buildHostFs(),
+    fs: buildHostFs(broadcast, () => sessions.sessionsAvailable() ? sessions.getActiveSession()?.projectId : undefined),
     // Await the index walk before returning: the child's `workspaceContains`
     // activation pass calls this at boot, and a half-built (or empty, mid-walk)
     // list would make extensions like rust-analyzer (workspaceContains:Cargo.toml)
@@ -141,7 +148,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
 
   ws = await startWsRpcServer(methods, {
     connected: client => {
-      for (const payload of notices.splice(0)) client.emit("kamin:notification:show", payload)
+      for (const [channel, payload] of notices.splice(0)) client.emit(channel, payload)
     },
   })
 

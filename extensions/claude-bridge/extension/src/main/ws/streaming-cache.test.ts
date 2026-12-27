@@ -99,12 +99,32 @@ it('keeps overlapping answers separate, including late deltas and final frames',
   expect(streams.snapshot()).toEqual([b])
 })
 
+it('retains the first growing answer while another 32 are active in a muted tab', () => {
+  const streams = new LiveStreamCache()
+  try {
+    for (let i = 0; i < 33; i++) streams.set(stub(String(i)), true)
+    streams.append({ msgId: '0', blockIdx: 0, appendText: 'first', offset: 0, kind: 'text' }, true)
+    expect(streams.takeWithheld().find(row => row.message?.id === '0')?.message?.content)
+      .toEqual([{ type: 'text', text: 'first' }])
+  } finally { streams.clearText() }
+})
+
+it('bounds undated compaction markers without evicting a live answer', () => {
+  const streams = new LiveStreamCache()
+  try {
+    streams.set(stub('answer'), true)
+    for (let i = 0; i < 50; i++) streams.set({ ...stub(String(i)), __compaction: true }, true)
+    expect(streams.snapshot().filter(row => row.__compaction)).toHaveLength(16)
+    expect(streams.snapshot()[0]?.message?.id).toBe('answer')
+  } finally { streams.clearText() }
+})
+
 it('bounds lost snapshots and retires idle text without dropping a growing answer', () => {
   const streams = new LiveStreamCache()
   vi.useFakeTimers()
   try {
     for (let i = 0; i < 50; i++) streams.set(stub(String(i)), true)
-    expect(streams.snapshot()).toHaveLength(16)
+    expect(streams.snapshot()).toHaveLength(50)
     vi.advanceTimersByTime(STREAM_STUB_TTL_MS - 1)
     streams.append({ msgId: '34', blockIdx: 0, appendText: 'alive', kind: 'text' }, true)
     streams.set(stub('next'), true)

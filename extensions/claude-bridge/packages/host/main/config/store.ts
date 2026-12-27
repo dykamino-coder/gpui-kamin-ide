@@ -8,6 +8,8 @@
 import fs from "fs"
 import path from "path"
 import { tokenHash } from "../../sync-namespace"
+import { workspaceScope } from "../../workspace-credentials"
+import { mergeReading } from "./reading-layout"
 import { SettingsFile } from "../settings-file"
 import { SavedSessionList } from "./saved-session-list"
 import { isAgentEngine, LEGACY_ENGINE, type AgentEngine, type ConnectionConfig, type SavedSession } from "../../shared/types"
@@ -32,6 +34,7 @@ interface StoreData {
    *  restart open on it before any socket has answered. */
   defaultEngineByToken?: Record<string, AgentEngine>
   layout: LayoutState
+  reading?: { scope: string; value: NonNullable<LayoutState["reading"]> }
   notifications: NotificationsConfig
   /** One-shot marker: the Electron Bridge's saved sessions have been imported. */
   migratedFromElectron?: boolean
@@ -99,11 +102,24 @@ export class ConfigStore {
   }
 
   getLayout(): LayoutState {
-    return this.data.layout ?? {}
+    const { layout = {}, reading } = this.data
+    return reading?.scope === this.readingScope() ? { ...layout, reading: reading.value } : layout
+  }
+
+  private readingScope(): string {
+    const { serverUrl, token } = this.get()
+    return workspaceScope("", serverUrl, token)
   }
 
   setLayout(patch: Partial<LayoutState>): Promise<boolean> {
-    this.data.layout = { ...this.getLayout(), ...patch }
+    const { reading, ...layout } = patch ?? {}
+    if (reading || layout.turnSteps) {
+      const previous = this.getLayout().reading
+      if (reading || previous) this.data.reading = {
+        scope: this.readingScope(), value: mergeReading(previous, reading, !!layout.turnSteps),
+      }
+    }
+    this.data.layout = { ...this.data.layout, ...layout }
     return this.persist()
   }
 

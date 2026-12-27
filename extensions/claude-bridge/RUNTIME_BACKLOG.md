@@ -3,6 +3,11 @@
 
 - [INC-0337](runtime-issues/INC-2026-0337.md) Verify Enter and reload while a returned message or another page’s draft awaits a choice.
 
+- [INC-2026-0321](runtime-issues/INC-2026-0321.md) — replay Antigravity steps from the durable cursor. Awaiting maintainer review.
+- [INC-2026-0324](runtime-issues/INC-2026-0324.md) — recover stalled ChatGPT subagent history without queuing events. Awaiting maintainer review.
+- [INC-2026-0307](runtime-issues/INC-2026-0307.md) — finish subagent transcripts after transient failures. Awaiting maintainer review.
+- [INC-2026-0297](runtime-issues/INC-2026-0297.md) — preserve chat history on storage read failures. Awaiting maintainer review.
+- [INC-2026-0340](runtime-issues/INC-2026-0340.md) — Cancel can lose a waiting message during CLI startup. The stand owner will verify draft recovery after a model change.
 ## ChatGPT verification — 2026-12-27
 
 - [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.

@@ -46,7 +46,17 @@ afterEach(() => {
   fs.rmSync(state.root, { recursive: true, force: true })
 })
 
-it('keeps an unchanged consumed once hook across a changed upload and preserves plugin ownership', async () => {
+it('passes the final tool result to a relayed post hook', async () => {
+  write('user/settings.json', { hooks: { PostToolUse: [{ matcher: 'Read', hooks: [command('review')] }] } })
+  const own = session()
+  registerAntigravityHooks(own)
+  await antigravityUserHooks(own, 'PreToolUse', tool)
+  await antigravityUserHooks(own, 'PostToolUse', { ...tool, result: 'published snapshot' })
+  expect(state.dispatch).toHaveBeenCalledOnce()
+  expect(state.dispatch.mock.calls[0]![2]).toMatchObject({ tool_response: 'published snapshot' })
+})
+
+it('ignores settings once across a changed upload and preserves plugin ownership', async () => {
   write('user/settings.json', {
     hooks: { PreToolUse: [{ matcher: 'Read', hooks: [command('user', { once: true })] }] },
   })
@@ -68,8 +78,7 @@ it('keeps an unchanged consumed once hook across a changed upload and preserves 
   registerAntigravityHooks(own)
   await antigravityUserHooks(own, 'PreToolUse', tool)
   const calls = state.dispatch.mock.calls.map((call) => listSession('alice').find((hook) => hook.id === call[1]))
-  // The first registry ids were replaced, but exactly two new declarations run.
-  expect(state.dispatch).toHaveBeenCalledTimes(4)
+  expect(state.dispatch).toHaveBeenCalledTimes(5)
   expect(calls.slice(-2).map((hook) => hook?.handler)).toEqual([command('second'), command('plugin')])
   const plugin = listSession('alice').find((hook) => hook.source.kind === 'plugin')!
   expect(plugin.source).toMatchObject({ kind: 'plugin', pluginId: 'checks@local' })
@@ -77,7 +86,7 @@ it('keeps an unchanged consumed once hook across a changed upload and preserves 
   expect(state.dispatch.mock.calls.at(-1)?.[4]).toBe('owner-a')
   registerAntigravityHooks({ ...own, id: 'bob', bearerHash: 'bob' })
   await antigravityUserHooks({ ...own, id: 'bob', bearerHash: 'bob' }, 'PreToolUse', tool)
-  expect(state.dispatch).toHaveBeenCalledTimes(4)
+  expect(state.dispatch).toHaveBeenCalledTimes(5)
 })
 
 it('deduplicates prompt notifications and defers post-tool context without replacing the result', async () => {
@@ -202,7 +211,7 @@ it('does not run again a post hook the client already ran on the result (PP-1)',
   expect(offered).toEqual([
     expect.objectContaining({
       required: true,
-      payload: expect.objectContaining({ tool_name: 'mcp__user-tools__Read' }),
+      payload: expect.objectContaining({ tool_name: 'Read' }),
     }),
   ])
   noteClientRan(own.id, 'Read', tool.toolCall.args, { ran: [{ hookId: offered[0]!.hookId }] })

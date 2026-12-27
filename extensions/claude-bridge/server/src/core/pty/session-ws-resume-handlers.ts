@@ -1,3 +1,4 @@
+import { storageFailure } from '../utils/file-state'
 import { acquireResumeLock } from './session-resume-lock'
 import { sendFrameNow } from './session-wire'
 import { loadCompactLinksFor } from './compact-links'
@@ -190,7 +191,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       errorLog('Failed to resume session', { error: errMsg })
       ctx.sendError(
         ctx.ws,
-        `Failed to resume session: ${errMsg}`,
+        storageFailure(err) ?? `Failed to resume session: ${errMsg}`,
         err instanceof SessionAdmissionError && err.kind === 'token' ? 4002 : undefined,
         'Max sessions reached',
       )
@@ -203,7 +204,8 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
       resumeEnd = 'auth_failed'
       ctx.sendError(
         ctx.ws,
-        `Session startup failed: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`,
+        storageFailure(error) ??
+          `Session startup failed: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`,
       )
     }
   } finally {

@@ -2,10 +2,7 @@
 // row with its place, the rows of each model message, the answers Bridge
 // recovered. A start would read the whole log without it: 0.5 s for 100 MB.
 //
-// The log is the truth. The index knows how far it has followed the log, by
-// the file's inode and the hash of the last line covered. A tail it lacks (a
-// crash between the two writes, rows of an older Bridge version) is read on the
-// next use; a log that was cut or replaced makes it start again.
+// The inode and last line hash distinguish a missing tail from a replaced log.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -177,6 +174,9 @@ export class LogIndex {
     return this.guard(() => this.db().offsetOf(uuid))
   }
 
+  sourceOf(uuid: string) {
+    return this.guard(() => this.db().sourceOf(uuid))
+  }
   rowsOf(message: string): LineRange[] {
     return this.guard(() => this.db().rowsOf(message))
   }

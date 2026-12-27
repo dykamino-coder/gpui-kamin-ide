@@ -13,7 +13,6 @@ import { createHash } from 'node:crypto'
 import fsp from 'fs/promises'
 import { claudeImageContext } from './claude-image-context'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
-import { warnLog } from '../logging'
 import { publishRepair } from './repair-publication'
 import { readRange } from './jsonl-lines'
 import { LongWork } from '../utils/long-work'
@@ -28,29 +27,8 @@ import {
   type Entry,
 } from './jsonl-repair-rows'
 
-export interface JsonlRepairStats {
-  repaired: boolean
-  droppedUnparseable: number
-  droppedSynthetic: number
-  relinkedParents: number
-  /** Answers the CLI never finished, with the results of their tool calls. */
-  droppedUnfinished: number
-}
-
-export const NO_REPAIR: JsonlRepairStats = Object.freeze({
-  repaired: false,
-  droppedUnparseable: 0,
-  droppedSynthetic: 0,
-  relinkedParents: 0,
-  droppedUnfinished: 0,
-}) as JsonlRepairStats
-
-export interface TailRepairOptions {
-  /** Initial tail window. */
-  windowBytes?: number
-  /** Upper bound the window may grow to while looking for the last finished answer. */
-  maxWindowBytes?: number
-}
+import { NO_REPAIR, type JsonlRepairStats, type TailRepairOptions } from './jsonl-repair-types'
+export { NO_REPAIR, type JsonlRepairStats, type TailRepairOptions } from './jsonl-repair-types'
 
 const DEFAULT_WINDOW = 4 * 1024 * 1024
 const DEFAULT_MAX_WINDOW = 16 * 1024 * 1024
@@ -72,7 +50,7 @@ export async function repairJsonlTail(jsonlPath: string, opts: TailRepairOptions
   try {
     st = await fsp.stat(jsonlPath)
   } catch (error) {
-    warnLog('Cannot inspect transcript for repair', { jsonlPath, error: String(error) })
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     return NO_REPAIR
   }
   if (st.size === 0) return NO_REPAIR

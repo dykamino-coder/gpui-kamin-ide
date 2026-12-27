@@ -2,105 +2,24 @@
 // The session transport: prompts in, turn lifecycle out. Read receipts need no
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
-import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
+import { boxChanged, carriesNote, noteSent } from './composer.js'
+import { exchange, tick } from './exchange.js'
+import {
+  answeredAt,
+  answerOrStop,
+  deliveredPrompt,
+  hooksCut,
+  hooksStarted,
+  leftComposer,
+  otherDropped,
+  promptAnswered,
+  stopRead,
+  turnEnded,
+  turnStarted,
+} from './returned-text.js'
 import { CLI_MOD_VERSION } from './version.js'
-import { moduleRequest, readModuleAnswer } from './protocol.js'
-/** @typedef {{id: number, rejected?: boolean, stopped?: boolean}} Ack */
-/** @typedef {{turnId: string | null}} Turn */
-/** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
-
-/** @param {import('claude-code').EngineInterface} $ @param {State} state @param {string} route @param {boolean} [wait] @param {boolean} [recover] */
-export async function exchange($, state, route, wait = false, recover = true) {
-  const acks = state.acks.splice(0)
-  const turns = state.turns.splice(0)
-  const inputEvents = state.inputEvents.splice(0)
-  const inputObservations = state.inputObservations.splice(0)
-  try {
-    const request = (path) =>
-      moduleRequest($, state, path, {
-        turnId: state.turnId,
-        acks,
-        turns,
-        inputEvents,
-        inputObservations,
-        // The server holds an idle poll open until a command arrives (long poll).
-        ...(wait && path === '/poll' ? { wait: true } : {}),
-      })
-    const response = await request(route)
-    if (response.status === 409 && route !== '/hello' && recover) {
-      // A suspended CLI can outlive the server's lease. Register the SAME
-      // instance again; retained input jobs and completed ids must survive.
-      const hello = await request('/hello')
-      if (!hello.ok) throw new Error('Bridge transport registration unavailable')
-      // /hello accepted these reports. A failed subsequent poll must not
-      // restore them, nor replay a prompt already claimed by this module.
-      acks.length = turns.length = inputEvents.length = inputObservations.length = 0
-      return await exchange($, state, route, wait, false)
-    }
-    if (!response.ok) throw new Error('Bridge transport unavailable')
-    return readModuleAnswer(response)
-  } catch (error) {
-    state.acks.unshift(...acks)
-    state.turns.unshift(...turns)
-    state.inputEvents.unshift(...inputEvents)
-    state.inputObservations.unshift(...inputObservations)
-    if (state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 512)
-      state.active = false
-    throw error
-  }
-}
-
-/** Empty answers in a row after which the module stops asking every period
- * and lets the server hold its poll open (long poll). */
-const IDLE_POLLS = 5
-
-/** One period, one exchange, as before; once idle the exchange is a long poll.
- * Acks and turns raised while that poll is held go out at once on a
- * second request instead of waiting behind it.
- * @param {import('claude-code').EngineInterface} $ @param {State} state */
-function tick($, state) {
-  if (!state.active) return
-  void advanceInput($, state.inputDelivery, state).catch(() => {
-    /* A missing signal never grants delivery. */
-  })
-  const news = state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 0
-  if (state.polling) {
-    if (!state.waiting || state.reporting || !news) return
-    state.reporting = true
-    return poll($, state, false).finally(() => {
-      state.reporting = false
-    })
-  }
-  state.polling = true
-  state.waiting = !news && state.emptyPolls >= IDLE_POLLS
-  return poll($, state, state.waiting).finally(() => {
-    state.polling = false
-    state.waiting = false
-  })
-}
-
-/** @param {import('claude-code').EngineInterface} $ @param {State} state @param {boolean} wait */
-async function poll($, state, wait) {
-  if (state.acks.length + state.turns.length) state.emptyPolls = 0
-  try {
-    const { commands } = await exchange($, state, '/poll', wait)
-    if (commands.length) state.emptyPolls = 0
-    else if (!wait) state.emptyPolls++
-    for (const command of commands) {
-      if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
-        enqueueInput(state.inputDelivery, command, state)
-      } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
-        void $.turn.abort({ turnId: command.turnId }).then(
-          () => state.acks.push({ id: command.id }),
-          () => state.acks.push({ id: command.id, rejected: true }),
-        )
-      }
-    }
-    await advanceInput($, state.inputDelivery, state)
-  } catch {
-    // Keep unsent reports for the next tick after a temporary transport loss.
-  }
-}
+import { moduleRequest, STOPPED_BEFORE_RUN } from './protocol.js'
+/** @typedef {import('./exchange.js').State} State */
 
 /** The server must know before the CLI asks for the summary, which is not an
  * answer for the chat. A lost report leaves the server its own recognition.
@@ -109,35 +28,6 @@ async function reportCompaction($, state, agentId, open) {
   if (!state.active) return
   if (!agentId) state.summarizing = open
   await moduleRequest($, state, '/compaction', { agentId: agentId ?? null, open }).catch(() => {})
-}
-
-/** @returns {State} */
-export function createState() {
-  return {
-    turnId: null,
-    commands: 0,
-    compacting: false,
-    summarizing: false,
-    active: false,
-    polling: false,
-    waiting: false,
-    reporting: false,
-    emptyPolls: 0,
-    socketPath: '',
-    session: '',
-    instance: '',
-    version: '',
-    acks: [],
-    turns: [],
-    inputEvents: [],
-    inputObservations: [],
-    inputDelivery: createInputDelivery(),
-    conditionEnabled: false,
-    conditionSeen: null,
-    conditionSequence: 0,
-    conditionAgents: new Map(),
-    conditionLocal: null,
-  }
 }
 
 /** @param {Parameters<import('claude-code').Register>[0]} on @param {State} state */
@@ -162,6 +52,7 @@ export function registerTransport(on, state) {
   // Compaction and other local commands have no turn: this is their only start and end.
   on('command.run', async ($, e, next) => {
     state.commands++
+    leftComposer(state.inputDelivery.returned)
     try {
       return await next(e)
     } finally {
@@ -181,14 +72,52 @@ export function registerTransport(on, state) {
     await reportCompaction($, state, e.agent_id, false)
     return next(e)
   })
+  // The prompts the server typed into the composer: the CLI can give them back there.
+  on('prompt.submit', async ($, e, next) => {
+    if (!state.active) return next(e)
+    const { returned } = state.inputDelivery
+    const delivered = deliveredPrompt(returned, e)
+    if (!delivered) {
+      const result = await next(e)
+      if (result?.drop !== undefined) otherDropped(returned, e.text)
+      return result
+    }
+    noteSent(returned, delivered)
+    void $.clock.now().then((now) => hooksStarted(delivered, now))
+    try {
+      const result = await answerOrStop(returned, delivered, () => next(e), STOPPED_BEFORE_RUN)
+      promptAnswered(delivered, result?.drop !== undefined)
+      void $.clock.now().then((now) => answeredAt(delivered, now))
+      return result
+    } catch (error) {
+      void $.clock.now().then((now) => hooksCut(delivered, now))
+      throw error
+    }
+  })
+  on('prompt.change', ($, e, next) => {
+    if (state.active) {
+      boxChanged(state.inputDelivery.returned, e)
+      const note = carriesNote(state.inputDelivery.returned, e, state.inputDelivery.observed === 'dialog')
+      if (note) state.notes.push(note)
+      // The server waits for this one to press Enter. A dialog that has come meanwhile is told first.
+      if (state.inputDelivery.returned.stood) void tick($, state)
+    }
+    return next(e)
+  })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {
       state.turnId = e.turnId
-      if (state.active) state.turns.push({ turnId: state.turnId })
+      const submissionId = turnStarted(state.inputDelivery.returned, e.turnId, e.text)
+      if (state.active) state.turns.push({ turnId: e.turnId, ...(submissionId ? { submissionId } : {}) })
     }
     return next(e)
   })
   on('turn.complete', ($, e, next) => {
+    const { returned } = state.inputDelivery
+    if (!e.agentId && turnEnded(returned, e)) {
+      const read = () => stopRead(returned)
+      void $.prompt.read().then(read, read)
+    }
     if (!e.agentId && state.turnId === e.turnId) {
       state.turnId = null
       state.compacting = false

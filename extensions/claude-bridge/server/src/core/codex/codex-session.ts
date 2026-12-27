@@ -126,7 +126,7 @@ export class CodexAgentSession implements AgentSession, ThreadSink {
     for (const event of this.normalizer.normalize(method, params, emittedAtMs)) {
       if (event.kind === 'context.compacting' || event.kind === 'context.compaction')
         event.trigger = askedCompaction && askedCompaction === event.turnId ? 'manual' : 'auto'
-      this.events.emit(event)
+      this.events.emit(this.sender.annotate(event))
     }
     if (method === 'turn/completed' && turnId) this.turn.ended(turnId)
   }
