@@ -7,7 +7,7 @@ fn uri(ws: &mut Socket, expected: &str, path: &str) -> u64 {
         panic!()
     };
     let RpcFrame::Req { id, method, params } = serde_json::from_str(&data).unwrap() else {
-        panic!()
+        panic!("expected {expected}, received {data}")
     };
     assert_eq!(method, expected);
     let value = params[0].get("uri").unwrap_or(&params[0]);
@@ -41,8 +41,11 @@ impl RootView {
             response(ws, 83, true);
             0
         });
+        // relink_editors checkpoints through sync_documents too. Keep every
+        // publication on this root's socket even during another host test.
+        self.ed.owners.test_client = Some(client.clone());
         let sender = self.ed.owners.sender.clone();
-        self.sync_documents_on(&client, cx);
+        self.sync_documents(cx);
         let tab = &mut self.ed.editor_tabs[0];
         let old = tab.path.clone();
         let pending = self.ed.owners.mirrors[&old].clone();
@@ -54,12 +57,12 @@ impl RootView {
             Work::Save(tab.edit_revision),
         );
         tab.dirty = false;
-        self.sync_documents_on(&client, cx);
+        self.sync_documents(cx);
         let clean = self.ed.owners.mirrors[&old].clone();
         sender.reply(&client, 82, vec![(old.clone(), clean)], true);
         self.relink_editors(&old, &to, cx);
-        self.sync_documents_on(&client, cx);
-        self.sync_documents_on(&client, cx);
+        self.sync_documents(cx);
+        self.sync_documents(cx);
         let current = self.ed.owners.mirrors[&to].clone();
         sender.reply(&client, 83, vec![(to, current)], false);
         release.send(()).unwrap();
