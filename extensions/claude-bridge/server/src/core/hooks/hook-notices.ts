@@ -96,8 +96,7 @@ export function releaseHookSummary(sessionId: string): void {
   state.timestamp = new Date().toISOString()
 }
 
-/** The switch was abandoned before the leaving engine stopped: what the
- * joining engine queued is not this chat's state; nothing is written. */
+/** The switch was abandoned before the leaving engine stopped: nothing of the joining one is written. */
 export function abandonHookSummary(sessionId: string): void {
   const state = sessions.get(keyOf(sessionId))
   if (!state?.held) return
@@ -137,15 +136,17 @@ export function queueConfigurationNotice(session: Pick<PtySession, 'id'>, source
   addItem(notices(session.id), { kind: 'component', source, reason })
 }
 
-/** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session. */
+/** A hook Bridge ran failed or gave no receipt: one entry per hook and kind of failure in a session,
+ *  or per `occasion` where each one is news of its own. */
 export function queueHookExecutionNotice(
   sessionId: string,
   hook: Pick<RegisteredHook, 'event' | 'source' | 'matcher'>,
   outcome: string,
   detail: string,
+  occasion = '',
 ): void {
   const state = notices(sessionId)
-  const key = JSON.stringify(['execution', hook.event, sourceLabel(hook.source), hook.matcher ?? '', outcome])
+  const key = JSON.stringify(['execution', hook.event, sourceLabel(hook.source), hook.matcher ?? '', outcome, occasion])
   if (state.single.has(key)) return
   const text = detail.trim().slice(0, 400)
   state.single.set(key, {
@@ -262,9 +263,8 @@ export function flushHookNotices(
   }
 }
 
-// Notices the conversation log does not hold (a chat without a unified log, or
-// a failed write) are replayed with stable UUIDs, never imported into a native
-// model's conversation. A fresh chat need not have a file yet.
+// Notices the conversation log does not hold (no unified log, or a failed write)
+// are replayed with stable UUIDs, never imported into a model's conversation.
 export function hookNoticeEntries(sessionId: string): JsonlEntry[] {
   const key = keyOf(sessionId)
   const state = sessions.get(key)

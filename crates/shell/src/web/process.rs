@@ -60,7 +60,7 @@ cef::wrap_app! {
                 // Эмуляция RDP/WARP для стендов: без GPU-композитинга
                 // Chromium шлёт кадры только `on_paint` — так проверяется
                 // software-путь отрисовки.
-                if std::env::var_os("KAMIN_CEF_FORCE_SW").is_some() {
+                if crate::environment::var_os("KAMIN_CEF_FORCE_SW").is_some() {
                     cl.append_switch(Some(&"disable-gpu-compositing".into()));
                 }
             }
@@ -128,7 +128,7 @@ pub fn init() {
                 windows::Win32::UI::WindowsAndMessaging::SM_REMOTESESSION,
             )
         } != 0;
-        if remote || std::env::var_os("KAMIN_CEF_FORCE_SW").is_some() {
+        if remote || crate::environment::var_os("KAMIN_CEF_FORCE_SW").is_some() {
             super::set_sw_mode(true);
         }
     }
@@ -178,7 +178,7 @@ pub fn init() {
         // консоль/DOM чата). Только dev: в packaged-раскладке порт не открыт.
         // `KAMIN_CEF_CDP=<port>` picks another port, so two instances on one
         // machine can both be inspected.
-        remote_debugging_port: match std::env::var("KAMIN_CEF_CDP") {
+        remote_debugging_port: match crate::environment::var("KAMIN_CEF_CDP") {
             Ok(value) => value.parse::<u16>().map_or(9224, i32::from),
             Err(_) if cfg!(debug_assertions) => 9224,
             Err(_) => 0,

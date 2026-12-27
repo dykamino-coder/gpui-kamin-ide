@@ -74,7 +74,7 @@ pub fn parse_latest(body: &Value, current: &str) -> Option<UpdateInfo> {
 /// Фоновая проверка канала (env `KAMIN_GPUI_UPDATE_URL`); тишина если канала
 /// нет или сеть/формат не сложились (не dev-шум).
 pub fn check_in_background(tx: Sender<ShellEvent>) {
-    let Ok(url) = std::env::var("KAMIN_GPUI_UPDATE_URL") else {
+    let Ok(url) = crate::environment::var("KAMIN_GPUI_UPDATE_URL") else {
         return;
     };
     std::thread::Builder::new()

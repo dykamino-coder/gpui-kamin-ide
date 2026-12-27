@@ -27,18 +27,18 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-it('cleans up after a failed rename without changing the original', () => {
-  writeJsonAtomic(settings, { keep: true })
-  vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw Error('busy') })
-  expect(() => writeJsonAtomic(settings, {})).toThrow('busy')
+it('cleans up after a failed rename without changing the original', async () => {
+  await writeJsonAtomic(settings, { keep: true })
+  vi.spyOn(fs.promises, 'rename').mockImplementationOnce(() => { throw Error('busy') })
+  await expect(writeJsonAtomic(settings, {})).rejects.toThrow('busy')
   expect(readJsonObject(settings)).toEqual({ keep: true })
   expect(fs.readdirSync(path.dirname(settings))).toEqual(['settings.json'])
 })
 
-it.skipIf(process.platform === 'win32')('preserves a linked file and creates private settings', () => {
-  writeJsonAtomic(settings, {})
+it.skipIf(process.platform === 'win32')('preserves a linked file and creates private settings', async () => {
+  await writeJsonAtomic(settings, {})
   fs.symlinkSync(settings, store)
-  writeJsonAtomic(store, { keep: true })
+  await writeJsonAtomic(store, { keep: true })
   expect(fs.lstatSync(store).isSymbolicLink()).toBe(true)
   expect(readJsonObject(settings)).toEqual({ keep: true })
   expect(fs.statSync(settings).mode & 0o777).toBe(0o600)
@@ -47,14 +47,14 @@ it.skipIf(process.platform === 'win32')('preserves a linked file and creates pri
 it('checks both plugin files before migrating a legacy option', async () => {
   const id = 'fixture@local'
   const save = () => handlers.get('plugins:save-options')!({}, id, {})
-  writeJsonAtomic(path.join(root, '.kbridge/plugins/installed_plugins.json'), { plugins: { [id]: [{ installPath: root }] } })
+  await writeJsonAtomic(path.join(root, '.kbridge/plugins/installed_plugins.json'), { plugins: { [id]: [{ installPath: root }] } })
   const original = { pluginConfigs: { [id]: { options: { legacy: 'synthetic' } } }, unrelated: 42 }
-  writeJsonAtomic(settings, original)
+  await writeJsonAtomic(settings, original)
   fs.writeFileSync(store, '{"test":')
   await expect(save()).rejects.toThrow('Expected a JSON object')
   expect(readJsonObject(settings)).toEqual(original)
   expect(fs.readFileSync(store, 'utf8')).toBe('{"test":')
-  writeJsonAtomic(store, { other: true })
+  await writeJsonAtomic(store, { other: true })
   await save()
   expect(readJsonObject(store)).toEqual({ other: true, pluginSecrets: { [id]: { legacy: 'synthetic' } } })
   expect(readJsonObject(settings)).toEqual({ pluginConfigs: { [id]: { options: {} } }, unrelated: 42 })

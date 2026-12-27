@@ -54,7 +54,8 @@ export function settleFromTranscript<T extends HeldReceipt>(
     if (item.uuid) consumed.add(`uuid:${item.uuid}`)
     if (item.matchedRow) consumed.add(item.matchedRow)
   }
-  const matches = matchReceiptsToTranscript(next, entries, consumed, 'view')
+  // A message that was turned away is not settled here: its host gives it back.
+  const matches = matchReceiptsToTranscript(next, entries, consumed, 'view').filter((match) => !match.ended)
   if (matches.length === 0) return { list: next, settled }
   const rowById = new Map(matches.map(({ id, entry }) => [id, queueRowIdentity(entry)]))
   return {

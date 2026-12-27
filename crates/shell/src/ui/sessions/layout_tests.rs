@@ -22,6 +22,7 @@ impl Render for Projects {
             None,
             None,
             crate::ui::sessions_list::ListView {
+                message: None,
                 scroll: &self.scroll,
                 height: 280.,
             },

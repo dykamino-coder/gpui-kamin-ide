@@ -40,6 +40,14 @@ impl RootView {
         cx: &mut gpui::Context<Self>,
     ) {
         let tx = self.tx.clone();
+        if self.session_select.store.waiting
+            && matches!(
+                modal.action,
+                ModalAction::DeleteProject(_) | ModalAction::DeleteSession(_)
+            )
+        {
+            return;
+        }
         match modal.action {
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
