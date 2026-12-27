@@ -8,7 +8,11 @@ import { ConversationCostPublisher } from './conversation-cost-publisher'
 
 it('counts main prompts and answers once across mixed engines, compactions and split messages', () => {
   const f = new ConversationStatisticsFold()
-  const record = (row: object) => f.accept(row as CostEntry)
+  const index = new SegmentIndexBuilder()
+  const record = (row: object) => {
+    index.add(row as JsonlEntry)
+    f.accept(row as CostEntry, index.toolCalls)
+  }
   const user = { type: 'user', uuid: 'u', message: { content: 'Start' } }
   record(user)
   record(user)
