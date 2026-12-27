@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { SynthAssistantEntry } from '../proxy/entry-synthesizer'
 import { DEFAULT_STREAMING_SETTINGS } from '../proxy/streaming-settings'
+import { CodexLiveStream } from './codex-live-stream'
 import { LiveAnswerFrames } from './claude-live-stream'
 
 beforeEach(() => void vi.useFakeTimers())
@@ -74,4 +75,26 @@ it.each([0, 1])('thinking and side requests stay hidden when the person chose so
   expect(shown({ showThinkingStream: false }, answer('hm', { __streaming: false }, 'thinking'))).toBe(1)
   expect(shown({ showSideQuests: false }, answer('x', { isSidechain: true }))).toBe(0)
   expect(shown({ showSideQuests: true }, answer('x', { isSidechain: true }))).toBe(1)
+})
+
+it('starts a fresh snapshot after the client stub expires',()=>{const page=chat(1);page.handlers.onSnapshot!(answer('a'));vi.advanceTimersByTime(21000);write(page,'b');expect(page.frames).toEqual(['streaming:entry a','streaming:entry ab'])})
+it.each(['proxy','thread'])('replaces missed %s text and starts a new socket with the full answer', (source) => {
+  const page=chat(1)
+  const thread = new CodexLiveStream(page.session)
+  const writeText=(delta:string) => source==='proxy'
+    ? page.handlers.onDelta!({msgId:'m',blockIdx:0,kind:'text',appendText:delta})
+    : thread.delta({kind:'message.assistant.delta',id:'m',threadId:'t',turnId:'one',at:1,delta})
+  if (source==='proxy') page.handlers.onSnapshot!(answer('a'))
+  else writeText('a')
+  const ws=page.session.ws as unknown as {bufferedAmount:number}
+  ws.bufferedAmount=32*1024*1024
+  writeText('b')
+  ws.bufferedAmount=0
+  writeText('c')
+  expect(page.frames).toEqual(['streaming:entry a','streaming:entry abc'])
+  const next=chat(1)
+  page.session.ws=next.session.ws
+  writeText('d')
+  writeText('e')
+  expect(next.frames).toEqual(['streaming:entry abcd','streaming:delta e'])
 })
