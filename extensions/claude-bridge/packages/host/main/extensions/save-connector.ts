@@ -18,7 +18,7 @@ export async function saveConnector(
   const config = { ...BLANK, name, type, url, headers, command, args, env, workingDirectory, oauth, description } as Given
   const before = connectors.getServers().find((server) => server.name === name && isOwnConnector(server))
   if (before && !replace) refuseTaken(`connector/${name}`)
-  const saved = before ? connectors.updateServer(before.id, config) : connectors.addServer({ ...config, enabled: true })
+  const saved = await (before ? connectors.updateServer(before.id, config) : connectors.addServer({ ...config, enabled: true }))
   if (!saved) throw new Error(`The connector ${name} was not saved.`)
   if (saved.enabled) await connectors.testServer(saved.id)
   return name
