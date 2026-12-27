@@ -2,6 +2,9 @@ import type { ExtensionReview } from '@kamin/bridge-contracts/extension-review'
 
 /** Trusted runtime metadata for a tool, separate from model-supplied input. */
 export interface ToolCallContext {
+  /** Verified conversation and caller, empty when the engine cannot identify one. */
+  fileOwner?: string
+  afterRead?: ((commit: () => void) => void) | undefined
   /** Owned by one live connection session, never supplied by the model. */
   todos?: { json?: string; readonly revision?: number }
   checkTaskChanges?: (ids: string[], createdIds: string[]) => Promise<string | undefined>

@@ -1,3 +1,4 @@
+import { fileVersion, requireViewed, viewed } from './file-versions'
 import type { Stats } from 'node:fs'
 import fsp, { type FileHandle } from 'node:fs/promises'
 import { resolveToolPath } from '../../utils/working-directory'
@@ -33,13 +34,15 @@ async function parseNotebook(handle: FileHandle, stat: Stats, signal?: AbortSign
 // Hold one descriptor through validation and commit so a path replacement
 // cannot redirect a notebook edit to another file.
 async function mutateNotebook(
-  file: string, signal: AbortSignal | undefined, visit: (notebook: Notebook) => McpResult,
+  file: string, context: ToolCallContext | undefined, visit: (notebook: Notebook) => McpResult,
 ): Promise<McpResult> {
+  const signal = context?.signal
   const stat = await notebookStat(file)
   signal?.throwIfAborted()
   const handle = await fsp.open(file, 'r+')
   try {
     const { notebook, raw, encoding } = await parseNotebook(handle, stat, signal)
+    requireViewed(context, file, raw)
     const result = visit(notebook)
     if (result.isError) return result
 
@@ -51,6 +54,7 @@ async function mutateNotebook(
     const bytes = size <= raw.length ? raw.subarray(offset, size) : Buffer.allocUnsafe(size - offset)
     if (bytes.write(serialized) !== bytes.length) throw new Error('Incomplete notebook encoding')
     await commitFileChange(file, handle, stat, { bytes, offset, size }, signal)
+    if (context?.fileOwner) viewed(context, file, fileVersion(raw.subarray(0, offset), bytes))
     return result
   } finally {
     await handle.close()
@@ -79,14 +83,17 @@ export async function notebookRead(input: Record<string, unknown>, context?: Too
       // Other callers may still need the same read after this caller cancels.
       const handle = await fsp.open(notebookPath, 'r')
       try {
-        const { notebook } = await parseNotebook(handle, stat)
-        return JSON.stringify(renderNotebook(notebookPath, notebook))
+        const { notebook, raw } = await parseNotebook(handle, stat)
+        return { text: JSON.stringify(renderNotebook(notebookPath, notebook)), version: fileVersion(raw) }
       } finally {
         await handle.close()
       }
     })
     signal?.throwIfAborted()
-    return { content: withinLimit(JSON.parse(rendered) as McpResult['content'], context?.resultByteLimit) }
+    const content = withinLimit(JSON.parse(rendered.content) as McpResult['content'], context?.resultByteLimit)
+    if (rendered.version && content.reduce((n, b) => n + (b.text?.length ?? 0), 0) <= 497952)
+      viewed(context, notebookPath, rendered.version)
+    return { content }
   } catch (err) {
     return failure(err, notebookPath)
   }
@@ -107,7 +114,7 @@ export async function notebookEdit(input: Record<string, unknown>, context?: Too
   if (id === undefined && index === undefined && mode !== 'insert') return errorResult('cell_id or cell_number is required')
 
   const signal = context?.signal
-  return withFileAccess(file, 'write', signal, () => mutateNotebook(file, signal, notebook => {
+  return withFileAccess(file, 'write', signal, () => mutateNotebook(file, context, notebook => {
     const cells = notebook.cells
     let position = index ?? cells.length
     if (id !== undefined) {

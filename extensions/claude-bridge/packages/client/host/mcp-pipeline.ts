@@ -63,6 +63,7 @@ export interface McpCallOffer {
   taskCompletionHook?: boolean
   taskCreationHook?: boolean
   taskDeadlineMs?: number
+  fileOwner?: string
   serverSkillCatalog?: boolean
   progress?: boolean
   /** Post hooks this host runs on the result before sending it (post-tool-hooks.ts). */
@@ -127,6 +128,7 @@ export async function handleMcpCall<D extends string>(
   let toolStartedAt = performance.now()
   tools.diagnostic('execution-started', correlation)
   let result: unknown
+  let commitRead: (() => void) | undefined
   try {
     if (publishSkills && msg.toolName === 'ListWorkspaceSkills' && !Object.keys(msg.input).length) await publishSkills()
     const execute = await tools.executor()
@@ -158,6 +160,8 @@ export async function handleMcpCall<D extends string>(
       // The server moves the deadline by the time the card was open; so does this copy of it.
       taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== undefined ? msg.taskDeadlineMs + Math.round(waitedMs) : undefined,
       shellOwner: ctx.commandOwner?.(),
+      fileOwner: msg.fileOwner ?? '',
+      afterRead: msg.toolName === 'Read' ? commit => { commitRead = commit } : undefined,
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,
       onOutput: (chunk) => {
@@ -180,12 +184,14 @@ export async function handleMcpCall<D extends string>(
   tools.diagnostic('execution-finished', { ...correlation, durationMs: Date.now() - start })
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   let ran: PostHookRun[] | undefined
+  const original = result
   if (postHooks) {
     const cwd = ctx.workingDirectory?.()
     ;({ result, ran } = await runPostToolHooks(ctx.runHook!, postHooks, { ...correlation, input: msg.input, cwd }, result))
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return
   }
   try {
+    if (result === original && !controller.signal.aborted) commitRead?.()
     const delivery = ctx.deliverResult({
       type: 'mcp:response',
       requestId: msg.requestId,

@@ -79,6 +79,8 @@ export interface McpExecuteOptions {
   resultByteLimit: number
   taskDeadlineMs: number | undefined
   shellOwner: string | undefined
+  fileOwner: string
+  afterRead?: ((commit: () => void) => void) | undefined
   serverSkillCatalog: boolean
   onProgress?: (() => void) | undefined
   onOutput: (chunk: string) => void

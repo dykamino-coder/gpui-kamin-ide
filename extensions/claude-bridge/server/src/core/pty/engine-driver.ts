@@ -66,6 +66,8 @@ export interface EngineDriver {
   readonly inputGrammar?: TerminalInputGrammar
   /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
   toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
+  /** Stable identity across turns, distinct for each child. */
+  fileCaller?(session: PtySession, params: unknown, name: string, input: Record<string, unknown>): string | undefined
   /** The model context a Bridge tool call came from: its name (one per agent and
    *  compaction), or the ids of the rules it already has. */
   callContext?(params: unknown, session: PtySession): string | Set<string> | undefined

@@ -6,7 +6,8 @@ import { notebookRead } from './notebook'
 import { MAX_CACHEABLE_FILE_BYTES, readTextCached, rememberRange, streamTail } from '../../utils/file-read-cache'
 import { formatKb, formatRead } from './read-format'
 import { readImage } from './read-image'
-import { lineWindow, readLineWindow } from './read-range'
+import { viewed } from './file-versions'
+import { lineWindow, readLineWindow, MAX_LINE_LENGTH } from './read-range'
 import { invalidUnicode, pathError } from './file-input'
 import { withFileAccess } from './file-access'
 import { EDIT_SIZE_ERROR } from './edit-text'
@@ -30,8 +31,6 @@ import {
 export type { McpResult } from './fs-shared'
 export { grepSearch } from './grep-tool'
 
-// Only join callers queued before stat starts. A later Read must always see
-// a fresh revision, even if an earlier stat is still in flight.
 const queuedStats = new Map<string, Promise<fs.Stats>>()
 function readStat(file: string): Promise<fs.Stats> {
   const existing = queuedStats.get(file)
@@ -109,15 +108,22 @@ export async function readFile(input: Record<string, unknown>, context?: ToolCal
     const file = await readTextCached(filePath, stat)
     context?.signal?.throwIfAborted()
     const hit = file.range
-    if (hit && hit.offset === offset && hit.limit === limit && hit.showTotal === showTotal) return textResult(hit.text)
+    if (hit && hit.offset === offset && hit.limit === limit && hit.showTotal === showTotal) {
+      if (hit.complete && file.version) viewed(context, filePath, file.version)
+      return textResult(hit.text)
+    }
     if (file.binary) return binaryReadError(filePath)
     const raw = file.content
     if (raw.length === 0 || raw.trim().length === 0) {
+      if (!offset && file.version) viewed(context, filePath, file.version)
       return textResult('<system-reminder>Warning: File exists but has empty contents.</system-reminder>')
     }
-    const result = formatRead(lineWindow(file, offset, limit), offset, showTotal)
+    const page = lineWindow(file, offset, limit)
+    const result = formatRead(page, offset, showTotal)
+    const complete = !offset && !page.more && page.lines.every(line => line.length <= MAX_LINE_LENGTH)
+    if (!result.isError && complete && file.version) viewed(context, filePath, file.version)
     const text = result.content[0]?.text
-    if (!result.isError && text) rememberRange(filePath, file, { offset, limit, showTotal, text })
+    if (!result.isError && text) rememberRange(filePath, file, { offset, limit, showTotal, text, complete })
     return result
   }).catch(err => fsError(err, filePath))
 }
@@ -147,7 +153,7 @@ export async function writeFile(input: Record<string, unknown>, context?: ToolCa
   if (invalidUnicode(content)) return errorResult('Invalid Unicode in Write content.')
 
   return withFileAccess(filePath, 'write', context?.signal, async () => {
-    const size = await writeContents(filePath, content, context?.signal)
+    const size = await writeContents(filePath, content, context)
     return textResult('Successfully wrote ' + size + ' bytes to ' + filePath)
   }).catch(err => fsError(err, filePath))
 }
@@ -175,7 +181,7 @@ export async function editFile(input: Record<string, unknown>, context?: ToolCal
       // Native Edit: an empty old_string creates a new file.
       if ((err as NodeJS.ErrnoException)?.code === 'ENOENT' && oldString === '') {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR)
-        await createFile(filePath, newString, context?.signal)
+        await createFile(filePath, newString, context)
         return textResult(`The file ${filePath} has been created successfully.`)
       }
       throw err
@@ -186,7 +192,7 @@ export async function editFile(input: Record<string, unknown>, context?: ToolCal
       )
     }
 
-    return editExistingFile(filePath, stat, oldString, newString, replaceAll, context?.signal)
+    return editExistingFile(filePath, stat, oldString, newString, replaceAll, context)
   }).catch(err => fsError(err, filePath))
 }
 
