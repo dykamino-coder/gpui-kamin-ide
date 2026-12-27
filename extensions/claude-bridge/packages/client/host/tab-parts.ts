@@ -48,6 +48,8 @@ export function tabElicitations<S extends TabSocket>(tab: TabSession<S>): TabEli
       }
     },
     plans: {
+      previousPermission: () => tab.permissions.codexCollaboration?.selected === 'plan'
+        ? tab.permissions.getPermissionSelection()?.beforePlan?.workspace : undefined,
       conversation: () => tab.identity.conversationId,
       approve: (plan, mode) => {
         const { permissions } = tab
