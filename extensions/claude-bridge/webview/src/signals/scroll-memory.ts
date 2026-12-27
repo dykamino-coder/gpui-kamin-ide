@@ -14,6 +14,7 @@ import type { LayoutState } from '@kamin/bridge-contracts/types'
 import type { ScrollAnchor } from '../components/jsonl-viewer/scroll-anchor'
 import { readingKey, storageOwner, type Owners } from './reading-key'
 import { receivedPlaces } from './restored-places'
+import { tabs } from './tabs'
 import { vscodeApi } from '../lib/webview-api'
 
 export interface TabScroll {
@@ -24,11 +25,14 @@ export interface TabScroll {
   anchor?: ScrollAnchor | null
 }
 
+/** As the page's own state keeps it: by tab, with the chat it was read in. */
+type KeptPlace = TabScroll & { owner?: string }
+
 const STATE_KEY = 'scroll'
 const KEPT_TABS = 32
 const SAVE_AFTER_MS = 150
 
-function load(): Array<[string, TabScroll]> {
+function load(): Array<[string, KeptPlace]> {
   let saved: unknown
   try {
     saved = (vscodeApi.getState() as Record<string, unknown> | null | undefined)?.[STATE_KEY]
@@ -36,7 +40,7 @@ function load(): Array<[string, TabScroll]> {
     return [] // no readable saved state: the page starts without saved places
   }
   if (!saved || typeof saved !== 'object') return []
-  return Object.entries(saved as Record<string, TabScroll>).filter(
+  return Object.entries(saved as Record<string, KeptPlace>).filter(
     ([, place]) => typeof place?.scrollTop === 'number' && typeof place.atBottom === 'boolean',
   )
 }
@@ -47,7 +51,37 @@ class Places extends Map<string, TabScroll> {
   override has(tab: string) { return super.has(readingKey(tab)) }
   override delete(tab: string) { return super.delete(readingKey(tab)) }
 }
-export const tabScrollMemory = new Places(load())
+const loaded = load()
+export const tabScrollMemory = new Places(loaded.filter(([, place]) => !place.owner))
+/** Left by the document before this one, for tabs this one does not know yet. */
+const left = new Map(loaded.filter(([, place]) => place.owner))
+
+/** A tab is known now: the place read in it, and in the same chat, is its place again. */
+export function adoptPlaces(owners: Owners): void {
+  for (const { id } of owners) {
+    const kept = left.get(id)
+    if (!kept) continue
+    left.delete(id)
+    const { owner, ...place } = kept
+    if (owner === readingKey(id, owners)) restorePlaces([[id, place]], owners)
+  }
+}
+
+/** The tabs these chats were read in are closed: the host keeps their places. */
+export function endPlaces(owners: readonly string[]): void {
+  for (const owner of owners) Map.prototype.delete.call(tabScrollMemory, owner)
+}
+
+/** By tab: a chat of the same id in another tab can belong to another connection. */
+function keptPlaces(): Record<string, KeptPlace> {
+  const kept: [string, KeptPlace][] = [...left]
+  const open = tabs.peek().filter(t => t.conversationId)
+  for (const [owner, place] of tabScrollMemory) {
+    if (!owner.startsWith('chat:')) kept.push([owner, place])
+    else for (const t of open) if ('chat:' + t.conversationId === owner) kept.push([t.id, { ...place, owner }])
+  }
+  return Object.fromEntries(kept.slice(-KEPT_TABS))
+}
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -86,7 +120,7 @@ export function save(): void {
   if (places.length) writePlaces?.({ reading: { places } })
   try {
     const state = (vscodeApi.getState() as Record<string, unknown> | null | undefined) ?? {}
-    vscodeApi.setState({ ...state, [STATE_KEY]: Object.fromEntries(tabScrollMemory) })
+    vscodeApi.setState({ ...state, [STATE_KEY]: keptPlaces() })
   } catch (error) {
     // A document already handing off its final state refuses new writes.
     console.warn('[bridge] reading place not saved', error)

@@ -63,3 +63,24 @@ it('restores the newest reading choice across windows in either order', async ()
   restorePlaces([['first', newer], ['second', older], ['legacy', newer]])
   for (const id of ['first', 'second', 'legacy']) expect(tabScrollMemory.get(id)).toEqual(newer)
 })
+
+it('gives a place to the tab it was read in, not to the same chat of another connection', async () => {
+  const kept = { ...place, changedAt: 10 }
+  api.state = { scroll: { mine: { ...kept, owner: 'chat:A' }, gone: { ...kept, owner: 'chat:B' }, reused: { ...kept, owner: 'chat:C' } } }
+  const { tabs } = await import('./tabs')
+  const { adoptPlaces, tabScrollMemory } = await import('./scroll-memory')
+  const open = [['mine', 'A'], ['other', 'B'], ['reused', 'D']].map(([id, conversationId]) => ({ id, conversationId }))
+  tabs.value = open as typeof tabs.value
+  adoptPlaces(open)
+  expect(open.map(({ id }) => tabScrollMemory.get(id))).toEqual([kept, undefined, undefined])
+})
+
+it('keeps the place of a chat by its tab for the next document', async () => {
+  api.state = undefined
+  const { tabs } = await import('./tabs')
+  const { rememberScroll } = await import('./scroll-memory')
+  tabs.value = [{ id: 'mine', conversationId: 'A' }] as typeof tabs.value
+  rememberScroll('mine', place)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(api.state).toEqual({ scroll: { mine: { ...place, owner: 'chat:A', changedAt: expect.any(Number) } } })
+})

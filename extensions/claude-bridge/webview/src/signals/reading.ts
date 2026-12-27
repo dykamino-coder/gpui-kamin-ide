@@ -1,43 +1,72 @@
 import { effect } from '@preact/signals'
 import type { KaminBridgeApi, LayoutState } from '@kamin/bridge-contracts/types'
-import type { Owners } from './reading-key'
+import { readingKey, type Owners } from './reading-key'
 import { receivedPlaces } from './restored-places'
 import { tabs } from './tabs'
-import { bindPlaces, restorePlaces, save } from './scroll-memory'
-import { bindStepChoices, restoreSteps, stepReset } from './turn-steps'
+import { adoptPlaces, bindPlaces, endPlaces, restorePlaces, save } from './scroll-memory'
+import { bindStepChoices, endSteps, restoreSteps, stepMark } from './turn-steps'
 
-export function restoreReading(reset: number, reading: LayoutState['reading'], owners?: Owners): void {
-  const snapshot = reading?.owners ?? owners
-  if (reset === stepReset) restoreSteps(reading?.steps, snapshot)
-  restorePlaces(reading?.places, snapshot)
+// What this page holds of a chat's place and folds lives as long as the tab it
+// was read in. The host keeps it for the connection, and gives it to the next tab.
+let asked = 0
+let applied = 0
+
+/** A read of the reading state that starts now. */
+export interface ReadingAsk {
+  turn: number
+  /** The folds this page has changed by now: the reply knows them. */
+  since: number
+}
+export const askReading = (): ReadingAsk => ({ turn: ++asked, since: stepMark() })
+
+/** The page or the open folder went away: no reply asked before is for it any more. */
+export const dropReplies = (): void => { applied = asked }
+
+/** The one way a reply of the host gets into the page. An older one than the last does not. */
+export function takeReading({ turn, since }: ReadingAsk, reading: LayoutState['reading'], owners?: Owners): void {
+  if (turn <= applied) return
+  applied = turn
+  if (!reading) return
+  const snapshot = reading.owners ?? owners
+  restoreSteps(reading.steps, snapshot, since)
+  restorePlaces(reading.places, snapshot)
 }
 
-const identities = (owners: Owners) => new Map(owners.map(t => [t.id, t.conversationId]))
+const pair = ({ id, conversationId }: Owners[number]) => JSON.stringify([id, conversationId])
 
-// The start reply covers only the tabs already open. A resumed chat can
-// acquire its conversation id after the page and even its rows have mounted.
-export function watchReading(bridge: Pick<KaminBridgeApi, 'getLayout'>, initial: Owners) {
-  let known = identities(initial)
-  let generation = 0
+/** Follows the open chats. `initial`: those the start reply has covered. A resumed chat can
+ *  acquire its conversation id after the page and even its rows have mounted. */
+export function watchReading(bridge: Pick<KaminBridgeApi, 'getLayout'>, initial: Owners): () => void {
+  let open: Owners = initial
+  adoptPlaces(initial)
   const stop = effect(() => {
-    const owners = tabs.value.map(({ id, conversationId }) => ({ id, conversationId }))
-    const changed = owners.filter(t => known.get(t.id) !== t.conversationId)
+    const now = tabs.value.map(({ id, conversationId }) => ({ id, conversationId }))
+    const before = new Set(open.map(pair))
+    const still = new Set(now.map(pair))
+    const kept = new Set(now.filter(t => before.has(pair(t))).map(t => readingKey(t.id, now)))
+    const ended = open.filter(t => !still.has(pair(t))).map(t => readingKey(t.id, open)).filter(owner => !kept.has(owner))
+    const fresh = now.filter(t => !before.has(pair(t)))
+    const reused = fresh.filter(t => open.some(({ id }) => id === t.id))
+    open = now
+    if (ended.length) {
+      save()
+      endPlaces(ended)
+      endSteps(ended)
+    }
+    adoptPlaces(fresh)
     // A reused, mounted tab needs its own local place even when there is
     // nothing newer to restore from the host.
-    receivedPlaces(changed.filter(t => known.has(t.id)).map(t => t.id))
-    known = identities(owners)
-    if (!changed.some(t => t.conversationId) || !bridge.getLayout) return
-    const ticket = ++generation
-    const reset = stepReset
+    receivedPlaces(reused.map(t => t.id))
+    if (!fresh.some(t => t.conversationId) || !bridge.getLayout) return
+    const ask = askReading()
     void bridge.getLayout().then(layout => {
-      if (generation !== ticket || !layout?.reading) return
       // Older hosts return bare tab ids. Never rebind a reply to the new
       // occupant of a tab while the layout read was in flight.
-      if (!layout.reading.owners && owners.some(t => known.get(t.id) !== t.conversationId)) return
-      restoreReading(reset, layout.reading, owners)
+      if (!layout?.reading?.owners && now.some(t => !open.some(o => pair(o) === pair(t)))) return
+      takeReading(ask, layout?.reading, now)
     }, () => { /* Keep the local reading state if the host is unavailable. */ })
   })
-  return () => { generation++; stop() }
+  return () => { dropReplies(); stop() }
 }
 
 export function bindReading(bridge: Pick<KaminBridgeApi, 'setLayout'>): () => void {
