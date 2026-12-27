@@ -1,6 +1,6 @@
 // Only the very text the CLI put back is taken out of its composer: a person's text of the
 // same words or size stays (returned-text.test-support.ts plays the CLI).
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { cli } from './returned-text.test-support'
 
 const LONG = 'alpha\nbeta\ngamma\ndelta\nepsilon\nzeta'
@@ -202,4 +202,64 @@ it('takes out two pictures and a folded paste of a stopped turn', async () => {
     await f.stop('a', prompt!)
     expect(f.composer()).toBe('')
   }
+})
+
+it.each([
+  ['erased by keys', 'status', false],
+  ['erased by keys', LONG, false],
+  ['cleared by Ctrl+C', 'status', true],
+  ['cleared by Ctrl+C', LONG, true],
+])('gives back a message %s, and the same words after it are of the person: %j', async (_how, text, told) => {
+  for (const stopped of [false, true]) {
+    const f = await cli()
+    await f.armed(text)
+    await f.paste(text)
+    await f.pass()
+    if (stopped) await f.stopMessage('m1')
+    if (told) await f.put('', 'clear')
+    else f.clear()
+    await f.pass()
+    await f.paste(text)
+    await f.pass()
+    const again = await f.take()
+    const next = vi.fn(() => ({ text: again.text }))
+    await f.submit(again.text, undefined, next)
+    await f.start('a', again.text)
+    await f.pass()
+    expect({ calls: next.mock.calls.length, turns: f.turns, returned: f.returned }).toEqual({
+      calls: 1,
+      turns: ['a undefined'],
+      returned: ['m1'],
+    })
+  }
+})
+
+it('knows its picture by the number when the CLI reads it past another Enter', async () => {
+  const f = await cli()
+  await f.armed('look\n/work/a.png')
+  await f.paste('look\n/work/a.png')
+  const { text } = await f.take()
+  f.key('mine')
+  await f.take()
+  await f.submit(text)
+  await f.start('a', text)
+  await f.pass()
+  expect({ turns: f.turns, returned: f.returned }).toEqual({ turns: ['a m1'], returned: [] })
+})
+
+it('ends the stop of a message that Ctrl+C cleared, and drops it if the CLI still takes it', async () => {
+  const f = await cli()
+  await f.armed('status')
+  await f.paste('status')
+  await f.pass()
+  await f.stopMessage('m1')
+  const { text } = await f.take()
+  await f.pass()
+  expect(f.returned).toEqual([])
+  await f.pass(6000)
+  expect(f.returned).toEqual(['m1'])
+  const next = vi.fn()
+  expect(await f.submit(text, undefined, next)).toHaveProperty('drop')
+  await f.pass()
+  expect({ calls: next.mock.calls.length, returned: f.returned }).toEqual({ calls: 0, returned: ['m1'] })
 })
