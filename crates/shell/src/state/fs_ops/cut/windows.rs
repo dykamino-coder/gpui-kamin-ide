@@ -8,6 +8,7 @@ use std::{
 };
 use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*, System::IO::DeviceIoControl};
 
+mod verify;
 pub(super) struct Guard(File, std::path::PathBuf);
 #[derive(PartialEq)]
 pub(super) struct Stamp {
@@ -20,10 +21,20 @@ pub(super) struct Stamp {
 }
 
 impl Stamp {
+    pub(super) fn lost_link(&self, now: &Self) -> bool {
+        !self.directory
+            && !self.link
+            && !now.directory
+            && !now.link
+            && self.size == now.size
+            && self.written == now.written
+            && self.id.links > now.id.links
+            && self.id.same_object(now.id)
+    }
     pub(super) fn matches(&self, now: &Self) -> bool {
         if self.directory && !self.link {
             // Child additions and removals update directory timestamps.
-            self.id == now.id && now.directory && !now.link
+            self.id.same_object(now.id) && now.directory && !now.link
         } else {
             self == now
         }
@@ -42,6 +53,15 @@ impl Guard {
         let rights = 0x80000000 | if delete { DELETE.0 } else { 0 };
         options()
             .access_mode(rights)
+            .open(path)
+            .map(|file| Self(file, path.into()))
+    }
+    // Publishing children needs FILE_ADD_FILE on the new directory. Still
+    // deny deletion or renaming of the directory while it is being populated.
+    pub(super) fn destination_dir(path: &Path) -> io::Result<Self> {
+        options()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
             .open(path)
             .map(|file| Self(file, path.into()))
     }

@@ -47,11 +47,19 @@ fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<Entry> {
     };
     let source = original.stamp()?;
     let mut children = Vec::new();
-    if source.link {
+    let copy = if source.link {
         original.copy_link(dst)?;
-    } else if source.directory {
-        fs::create_dir(dst)?;
         let output = Guard::open(dst, false)?;
+        if fs::read_link(src)? != fs::read_link(dst)? {
+            return Err(changed(dst));
+        }
+        output.stamp()?
+    } else if source.directory {
+        if cut {
+            original.check_folder()?;
+        }
+        fs::create_dir(dst)?;
+        let output = Guard::destination_dir(dst)?;
         let folder = output.stamp()?;
         if !folder.directory || folder.link {
             return Err(changed(dst));
@@ -66,15 +74,16 @@ fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<Entry> {
         if !folder.matches(&Guard::open(dst, false)?.stamp()?) {
             return Err(changed(dst));
         }
+        folder
+    } else if cut {
+        let published = original.publish(dst)?;
+        #[cfg(test)]
+        super::cut_tests::after_publish(dst);
+        published
     } else {
         super::copy_new(src, dst)?;
-    }
-    let copy = if cut {
-        Guard::open(dst, false)?
-    } else {
-        Guard::shared(dst)?
-    }
-    .stamp()?;
+        Guard::shared(dst)?.stamp()?
+    };
     if source.link != copy.link
         || source.directory != copy.directory
         || (cut && !source.link && !source.directory && source.size != copy.size)
@@ -97,11 +106,20 @@ impl Entry {
     fn retire(&self, src: &Path, dst: &Path) -> io::Result<()> {
         let source = Guard::open(src, true)?;
         let copy = Guard::open(dst, false)?;
-        if !self.source.matches(&source.stamp()?) {
-            return Err(changed(src));
-        }
         if !self.copy.matches(&copy.stamp()?) {
             return Err(changed(dst));
+        }
+        let now = source.stamp()?;
+        if !self.source.matches(&now) {
+            // Removing an earlier sibling can change the link count and change time.
+            // Only accept that difference after checking all the held data again.
+            if !self.source.lost_link(&now) {
+                return Err(changed(src));
+            }
+            source.verify(&copy)?;
+        }
+        if now.directory && !now.link {
+            source.check_folder()?;
         }
         let mut result = Ok(());
         for entry in &self.children {
@@ -109,6 +127,9 @@ impl Entry {
             result = result.and(next);
         }
         result?;
-        source.remove(&self.source)
+        if now.directory && !now.link {
+            source.check_folder()?;
+        }
+        source.remove(&now)
     }
 }

@@ -134,3 +134,59 @@ fn cut_review_copy_with_writer() {
     let pasted = super::fs_paste(log.to_str().unwrap(), dst.to_str().unwrap(), false).unwrap();
     assert_eq!(fs::read(&pasted).unwrap(), b"line");
 }
+
+thread_local! {
+    static RACE:std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
+}
+pub(super) fn after_publish(dst: &std::path::Path) {
+    if RACE.replace(false) {
+        fs::write(dst, b"BBBB").unwrap();
+    }
+}
+
+#[test]
+fn cut_integrity_hard_link_siblings() {
+    let (src, dst) = fixture("cut-links");
+    fs::write(src.join("a"), "original").unwrap();
+    fs::hard_link(src.join("a"), src.join("b")).unwrap();
+    cross_volume(&src, &dst, || {}).unwrap();
+    assert!(!src.exists());
+    for f in ["a", "b"] {
+        assert_eq!(fs::read(dst.join(f)).unwrap(), b"original");
+    }
+}
+
+#[test]
+fn cut_integrity_edit_before_first_path_stamp() {
+    let (src, dst) = fixture("cut-early");
+    fs::write(src.join("edit"), b"AAAA").unwrap();
+    RACE.set(true);
+    let result = cross_volume(&src, &dst, || {});
+    assert_eq!(fs::read(dst.join("edit")).unwrap(), b"BBBB");
+    assert_eq!(fs::read(src.join("edit")).unwrap(), b"AAAA");
+    assert!(result.is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn cut_integrity_directory_stream() {
+    let (src, dst) = fixture("cut-ads");
+    let stream = src.with_file_name("from:notes");
+    fs::write(&stream, "notes").unwrap();
+    fs::write(src.join("file"), "payload").unwrap();
+    let result = cross_volume(&src, &dst, || {});
+    assert_eq!(fs::read(stream).unwrap(), b"notes");
+    assert_eq!(fs::read(src.join("file")).unwrap(), b"payload");
+    assert!(result.is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn cut_integrity_file_stream() {
+    let (src, dst) = fixture("cut-file-stream");
+    fs::write(src.join("item"), "item").unwrap();
+    fs::write(src.join("item:notes"), "notes").unwrap();
+    cross_volume(&src, &dst, || {}).unwrap();
+    assert_eq!(fs::read(dst.join("item:notes")).unwrap(), b"notes");
+    assert!(!src.exists());
+}
