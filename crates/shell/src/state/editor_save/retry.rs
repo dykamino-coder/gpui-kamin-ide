@@ -23,6 +23,7 @@ impl RootView {
                 .and_then(|owner| self.ed.owners.journal.draft_receipt(owner, path, text))
             else {
                 self.unprotected_save();
+                self.write_finished(cx);
                 return;
             };
             Some(rx)
@@ -49,6 +50,7 @@ impl RootView {
                     root.attempt_save(editor, expected, next, cx);
                 } else {
                     root.unprotected_save();
+                    root.write_finished(cx);
                 }
             });
         })

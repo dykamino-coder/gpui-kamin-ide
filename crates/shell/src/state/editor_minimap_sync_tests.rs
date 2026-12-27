@@ -22,6 +22,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
         input,
         minimap,
         minimap_stale: false,
+        reload_error: None,
         dirty: false,
         base: None,
         edit_revision: 0,
@@ -216,3 +217,8 @@ fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
 
 #[path = "editor_fallback_tests.rs"]
 mod fallback;
+
+#[path = "editor_mirror_tests.rs"]
+mod mirror;
+#[path = "editor_reload_tests.rs"]
+mod reload;

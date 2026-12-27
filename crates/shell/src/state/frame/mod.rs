@@ -7,6 +7,7 @@ pub mod focus;
 pub mod inputs;
 pub mod overlay;
 pub mod panels;
+pub(crate) mod reload;
 pub mod webviews;
 
 #[cfg(test)]

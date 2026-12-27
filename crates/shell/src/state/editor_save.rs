@@ -7,6 +7,7 @@ use crate::state::fs_ops::{rename_new, restore_from_trash};
 use crate::state::model::RootView;
 use gpui::Context;
 mod retry;
+mod write;
 impl RootView {
     /// Сохраняем только полный буфер. Подтверждение привязано и к редактору,
     /// и к версии на диске, которую пользователь разрешил заменить.
@@ -14,8 +15,24 @@ impl RootView {
         let Some(tab) = self.ed.editor_tabs.get(self.ed.editor_active) else {
             return;
         };
-        if let Some(base) = tab.base {
-            self.save_revision(tab.revision(), Some(base), cx);
+        self.save_buffer(tab.revision(), cx);
+    }
+
+    fn save_buffer(&mut self, editor: (gpui::EntityId, u64), cx: &mut Context<Self>) {
+        if self.ed.writes.busy {
+            self.ed
+                .writes
+                .pending
+                .push_back(Box::new(move |view, cx| view.save_buffer(editor, cx)));
+            return;
+        }
+        // An earlier save may have advanced the baseline before our turn.
+        let base = self
+            .all_documents()
+            .find(|t| t.revision() == editor)
+            .and_then(|t| t.base);
+        if let Some(base) = base {
+            self.save_revision(editor, Some(base), cx);
         }
     }
 
@@ -25,86 +42,13 @@ impl RootView {
         expected: Option<crate::editor_file::Revision>,
         cx: &mut Context<Self>,
     ) {
+        if self.ed.writes.busy {
+            self.ed.writes.pending.push_back(Box::new(move |view, cx| {
+                view.save_revision(editor, expected, cx)
+            }));
+            return;
+        }
         self.attempt_save(editor, expected, 0, cx);
-    }
-
-    fn attempt_save(
-        &mut self,
-        editor: (gpui::EntityId, u64),
-        expected: Option<crate::editor_file::Revision>,
-        attempt: u8,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::editor_file::Save;
-        use crate::ui::modal::{Modal, ModalAction};
-
-        let Some(tab) = self.ed.editor_tabs.get_mut(self.ed.editor_active) else {
-            return;
-        };
-        if self.modal.is_some() || !tab.dirty || tab.base.is_none() || tab.revision() != editor {
-            return;
-        }
-        let name = basename_of(&tab.path);
-        let text = tab.input.read(cx).text().to_string();
-        let write = if attempt == retry::RECOVERED {
-            crate::editor_file::save_recovered
-        } else {
-            crate::editor_file::save
-        };
-        match write(tab.path.as_ref(), &text, expected) {
-            Ok(Save::Saved(base)) => {
-                tab.base = Some(base);
-                tab.dirty = false;
-                tab.publish_save(&self.ed.owners.sender);
-                self.checkpoint(cx);
-                self.push_syslog("info", "editor", &format!("Saved {name}"));
-            }
-            Ok(Save::Conflict(disk)) => {
-                let (title, body, confirm) = if disk.is_some() {
-                    (
-                        "File changed on disk",
-                        format!("Replace the current contents of “{name}” with your edits?"),
-                        "Overwrite",
-                    )
-                } else {
-                    (
-                        "File no longer exists",
-                        format!("Create “{name}” again with your edits?"),
-                        "Recreate",
-                    )
-                };
-                let _ = self.tx.try_send(ShellEvent::OpenModal(Modal {
-                    title: title.into(),
-                    body: body.into(),
-                    confirm_label: confirm.into(),
-                    cancel_label: Some("Keep editing".into()),
-                    danger: true,
-                    prompt: None,
-                    placeholder: None,
-                    validate: None,
-                    action: ModalAction::OverwriteEditor { editor, disk },
-                }));
-            }
-            Err(e) if attempt < retry::RECOVERED && crate::editor_file::retryable(&e) => {
-                let path = tab.path.clone();
-                self.retry_save(editor, expected, attempt, &path, &text, cx);
-            }
-            Err(e) => {
-                self.push_syslog("error", "editor", &format!("Save failed: {e}"));
-                let _ = self
-                    .tx
-                    .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                        id: "save-failed".into(),
-                        severity: "error".into(),
-                        title: None,
-                        message: format!("Save failed: {e}"),
-                        actions: Vec::new(),
-                        duration_ms: None,
-                        sticky: false,
-                    }));
-            }
-        }
-        cx.notify();
     }
 
     /// Pinned-табы всегда слева (stable sort — внутренний порядок цел);

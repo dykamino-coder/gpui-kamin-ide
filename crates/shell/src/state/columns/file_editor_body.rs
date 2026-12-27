@@ -47,6 +47,11 @@ impl RootView {
         // (`MonacoEditor.tsx:345-347`): flex 1, центр, padding
         // space-5, accent-red, моно, fs-sm
         let read_error = self.ed.editor_errors.get(&apath).cloned();
+        let reload = self
+            .ed
+            .editor_tabs
+            .get(self.ed.editor_active)
+            .and_then(|t| t.reload_error.clone().map(|reason| (reason, !t.dirty)));
         let preview = readonly && read_error.is_none();
         div()
             .flex()
@@ -60,6 +65,27 @@ impl RootView {
             .relative()
             .rounded(px(m::RADIUS_PANEL_BODY))
             .overflow_hidden()
+            .when_some(reload, |d, (reason, clean)| {
+                let tx = self.tx.clone();
+                let path = apath.clone();
+                d.child(
+                    div()
+                        .id("editor-reload-error")
+                        .flex_shrink_0()
+                        .text_color(rgba(p.accent_red))
+                        .text_size(px(m::FS_SM))
+                        .child(format!("Reload failed. {reason}"))
+                        .when(clean, |row| {
+                            row.cursor_pointer()
+                                .child(" Retry")
+                                .on_click(move |_, _, _| {
+                                    let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
+                                        crate::events::EdEvent::FilesChanged(vec![path.clone()]),
+                                    ));
+                                })
+                        }),
+                )
+            })
             .when_some(read_error, |d, err| {
                 d.child(
                     div()

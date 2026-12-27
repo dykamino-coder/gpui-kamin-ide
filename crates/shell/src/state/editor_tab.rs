@@ -13,6 +13,7 @@ pub struct EditorTab {
     pub minimap: Entity<CodeEditorState>,
     /// Буфер менялся после последней синхронизации зеркала.
     pub minimap_stale: bool,
+    pub(crate) reload_error: Option<String>,
     pub dirty: bool,
     pub(crate) base: Option<crate::editor_file::Revision>,
     /// Подтверждение закрытия относится только к показанной версии буфера.
