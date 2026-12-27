@@ -105,13 +105,15 @@ fn location_distinguishes_first_install_and_registered_legacy() {
     assert!(validate_root(dir.ancestors().last().unwrap()).is_err());
     assert!(same_copy(dir, &b.path().join(SETUP)).is_err());
     assert!(valid_name(Path::new("../outside")).is_err());
-    for rel in [APP, "notes.txt"] {
-        fs::write(dir.join(rel), "old").unwrap();
-    }
+    fs::write(dir.join("notes.txt"), "old").unwrap();
     assert_eq!(
         choose(dir.into(), false, false).unwrap(),
         dir.join("KaminIDE")
     );
+    for rel in [APP, "notes.txt"] {
+        fs::write(dir.join(rel), "old").unwrap();
+    }
+    assert_eq!(choose(dir.into(), false, false).unwrap(), dir);
     assert_eq!(choose(dir.into(), true, false).unwrap(), dir);
     install(&fresh(dir), &[], true);
     assert_eq!(fs::read(dir.join(APP)).unwrap(), b"installed");
@@ -136,10 +138,14 @@ fn junction_never_grants_ownership() {
         .status()
         .unwrap();
     assert!(status.success());
+    let app = link.join("app");
+    fs::create_dir_all(&app).unwrap();
+    validate_root(&app).unwrap();
+    same_copy(&app, &b.path().join("app").join(SETUP)).unwrap();
     let foreign = b.path().join("x.kamin-old-mine");
     fs::write(&foreign, "mine").unwrap();
     let mut old = Receipt {
-        root: a.path().to_owned(),
+        root: a.path().canonicalize().unwrap(),
         ..Default::default()
     };
     old.files.insert(
@@ -148,14 +154,15 @@ fn junction_never_grants_ownership() {
     );
     old.retire(&mut Receipt::default());
     assert!(foreign.exists());
-    assert!(
-        Install::begin(
-            &old,
-            vec![APP.into(), SETUP.into(), "runtime/foo".into()],
-            false,
-            |_| Ok(())
-        )
-        .is_err()
-    );
-    fs::remove_dir(link).unwrap();
+    install(&old, &["runtime/foo"], false);
+    assert!(foreign.exists());
+    assert!(link.join("foo").exists());
+    assert!(!b.path().join("foo").exists());
+    fs::remove_dir(a.path().join("runtime.before-KaminIDE-1")).unwrap();
 }
+
+#[path = "recovery_tests.rs"]
+mod recovery_tests;
+
+#[path = "timing_tests.rs"]
+mod timing_tests;

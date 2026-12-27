@@ -25,6 +25,7 @@ mod location;
 mod payload;
 mod procs;
 mod publish;
+mod recovery;
 mod retired;
 mod shortcuts;
 mod steps;
@@ -50,6 +51,9 @@ fn main() {
     if has("/uninstall") {
         if let Err(e) = uninstall::run(has("/S")) {
             steps::klog(&format!("uninstall FAILED: {e:#}"));
+            if !has("/S") {
+                uninstall::failed(&e);
+            }
             std::process::exit(1);
         }
         return;

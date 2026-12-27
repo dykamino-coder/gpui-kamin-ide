@@ -93,9 +93,7 @@ pub fn kill_in(dir: &Path, images: &[&str], old: &crate::retired::Receipt) -> Ki
     let mut report = KillReport::default();
     os::scan(images, true, |pid, exe, terminate| {
         let image = resolve(exe);
-        let known = image
-            .strip_prefix(&old.root)
-            .is_ok_and(|rel| old.files.contains_key(rel));
+        let known = owns_image(old, &image);
         if !known || !selected(&dir, images, &image) {
             report.foreign += 1;
             return;
@@ -211,3 +209,9 @@ mod os {
 #[cfg(test)]
 #[path = "procs_tests.rs"]
 mod tests;
+
+pub fn owns_image(old: &crate::retired::Receipt, exe: &Path) -> bool {
+    resolve(exe)
+        .strip_prefix(resolve(&old.root))
+        .is_ok_and(|rel| old.legacy || old.files.contains_key(rel))
+}

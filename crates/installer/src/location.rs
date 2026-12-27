@@ -1,6 +1,6 @@
 //! Место установки выбираем до распаковки, остановки программ и изменения реестра.
 use crate::{
-    retired::{self, APP, LIST, Receipt},
+    retired::{self, APP},
     steps,
 };
 use anyhow::{Context, Result, ensure};
@@ -60,11 +60,14 @@ pub fn same_copy(dir: &Path, exe: &Path) -> Result<()> {
 
 pub fn choose(mut dir: PathBuf, registered: bool, inventory: bool) -> Result<PathBuf> {
     retired::validate_root(&dir)?;
-    if inventory {
-        ensure!(registered, "Missing InstallDir");
+    if inventory && registered {
         return Ok(dir);
     }
-    if registered && retired::existing(&dir, APP.as_ref())?.is_some_and(|p| p.is_file()) {
+    if retired::existing(&dir, APP.as_ref())
+        .ok()
+        .flatten()
+        .is_some_and(|p| p.is_file())
+    {
         return Ok(dir);
     }
     while dir.try_exists()? && fs::read_dir(&dir)?.next().transpose()?.is_some() {
@@ -82,7 +85,6 @@ pub fn install(updating: bool, downloaded: bool, version: &str) -> Result<PathBu
         .unwrap_or_else(crate::default_install_dir);
     let hash = registered("Inventory")?;
     if updating {
-        ensure!(saved.is_some(), "Unregistered update");
         same_copy(&original, &std::env::current_exe()?)?;
         ensure!(
             hash.is_some()
@@ -92,17 +94,15 @@ pub fn install(updating: bool, downloaded: bool, version: &str) -> Result<PathBu
     }
     let dir = choose(original, saved.is_some(), hash.is_some())?;
     let _ = crate::ui::DESTINATION.set(dir.display().to_string());
-    let created_root = !dir.try_exists()?;
     fs::create_dir_all(&dir)?;
-    let legacy = saved.is_some() && hash.is_none() && dir.join(APP).is_file();
-    let mut old = match hash {
-        Some(h) if retired::existing(&dir, LIST.as_ref())?.is_some() => Receipt::load(&dir, &h)?,
-        _ => Receipt {
-            created_root,
-            root: dir.canonicalize()?,
-            ..Default::default()
-        },
-    };
+    let mut old = crate::recovery::inventory(&dir, hash.as_deref(), true)?;
+    let legacy = old.binding.is_none()
+        && ((saved.is_some() && hash.is_some())
+            || retired::existing(&dir, APP.as_ref())
+                .ok()
+                .flatten()
+                .is_some_and(|p| p.is_file()));
+    old.legacy = legacy;
     if legacy {
         old.files.insert(APP.into(), String::new());
     }

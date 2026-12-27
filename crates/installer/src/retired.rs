@@ -13,6 +13,8 @@ pub const SETUP: &str = "kaminide-setup.exe";
 pub const APP: &str = "kaminide-gpui.exe";
 #[derive(Serialize, Deserialize, Default, Clone)]
 pub struct Receipt {
+    #[serde(skip)]
+    pub legacy: bool,
     pub installing: bool,
     pub root: PathBuf,
     pub created_root: bool,
@@ -28,7 +30,7 @@ pub fn fingerprint(path: &Path) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn ordinary(meta: &fs::Metadata) -> bool {
+pub fn ordinary(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -48,18 +50,16 @@ pub fn validate_root(root: &Path) -> Result<()> {
         !root.components().any(|c| matches!(c, Component::ParentDir)),
         "Invalid directory"
     );
-    for p in root.ancestors().collect::<Vec<_>>().into_iter().rev() {
-        if let Some(meta) = metadata(p)? {
-            ensure!(
-                ordinary(&meta) && meta.is_dir(),
-                "Unsafe directory {}",
-                p.display()
-            );
-        }
+    if root.try_exists()? {
+        let target = root.canonicalize()?;
+        ensure!(
+            target.is_dir() && target.file_name().is_some(),
+            "Invalid installation root"
+        );
     }
     Ok(())
 }
-fn metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {
+pub fn metadata(path: &Path) -> io::Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(m) => Ok(Some(m)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -122,13 +122,14 @@ impl Receipt {
                 continue;
             }
             if let Ok(Some(file)) = existing(&self.root, rel)
-                && ((!rel.to_string_lossy().starts_with("kamin-update-")
-                    && rel.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-                        matches!(
-                            s.to_ascii_lowercase().as_str(),
-                            "exe" | "dll" | "pak" | "bin" | "node" | "wasm"
-                        )
-                    }))
+                && ((hash.is_empty() && rel.to_string_lossy().contains(".kamin-old-"))
+                    || (!rel.to_string_lossy().starts_with("kamin-update-")
+                        && rel.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+                            matches!(
+                                s.to_ascii_lowercase().as_str(),
+                                "exe" | "dll" | "pak" | "bin" | "node" | "wasm"
+                            )
+                        }))
                     || fingerprint(&file).as_ref().ok() == Some(hash))
                 && fs::remove_file(file).is_err()
             {

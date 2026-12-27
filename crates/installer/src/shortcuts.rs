@@ -11,22 +11,35 @@ pub(crate) fn creation_script(install_dir: &Path) -> String {
 }
 
 fn creation_script_for_folders(install_dir: &Path, folders: &str, register: bool) -> String {
-    let save = if register {
-        r#"$s.Save(); if (Test-Path -LiteralPath $link) {
-        $key=if ($p -eq [Environment]::GetFolderPath('Desktop')) {'DesktopLink'} else {'ProgramsLink'}
-        Set-ItemProperty -LiteralPath 'HKCU:\Software\KaminIDE-GPUI' -Name $key -Value (Get-FileHash -LiteralPath $link).Hash
-    }"#
+    let remember = if register {
+        r#"$key=if ($p -eq [Environment]::GetFolderPath('Desktop')) {'DesktopLink'} else {'ProgramsLink'}
+        Set-ItemProperty -LiteralPath 'HKCU:\Software\KaminIDE-GPUI' -Name $key -Value (Get-FileHash -LiteralPath $link).Hash"#
     } else {
-        "$s.Save()"
+        ""
     };
     let target = powershell_literal(&install_dir.join("kaminide-gpui.exe").display().to_string());
     let working_directory = powershell_literal(&install_dir.display().to_string());
 
     format!(
-        "$w = New-Object -ComObject WScript.Shell; \
-         foreach ($p in {folders}) {{ \
-           $link = Join-Path $p 'KaminIDE.lnk'; if (Test-Path -LiteralPath $link) {{ continue }}; $s = $w.CreateShortcut($link); \
-           $s.TargetPath = {target}; $s.WorkingDirectory = {working_directory}; {save} }}"
+        r#"
+        $ErrorActionPreference = 'Stop'
+        $w = New-Object -ComObject WScript.Shell
+        foreach ($p in {folders}) {{
+           if (!$p) {{continue}}
+           $link = Join-Path $p 'KaminIDE.lnk'
+           $present = Test-Path -LiteralPath $link
+           if ($present -and ((Get-Item -LiteralPath $link).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{continue}}
+           $s = $w.CreateShortcut($link)
+           if (!$present -or $s.TargetPath -ne {target}) {{
+               if ($present) {{
+                   if (!$s.TargetPath -or [IO.Path]::GetExtension($s.TargetPath) -ne '.exe' -or (Test-Path -LiteralPath $s.TargetPath)) {{continue}}
+                   $s.Arguments = ''
+               }}
+               $s.TargetPath = {target}; $s.WorkingDirectory = {working_directory}; $s.Save()
+           }}
+           {remember}
+        }}
+    "#
     )
 }
 
@@ -81,6 +94,27 @@ mod tests {
             powershell_literal(&shortcut_dir.display().to_string())
         );
         let script = creation_script_for_folders(&install_dir, &folders, false);
+        let other = root.join("other");
+        std::fs::create_dir(&other).unwrap();
+        let foreign = other.join("kaminide-gpui.exe");
+        std::fs::write(&foreign, []).unwrap();
+        let create_other = creation_script_for_folders(&other, &folders, false);
+        let run = |text: &str| {
+            assert!(
+                Command::new("powershell")
+                    .args(["-NoProfile", "-Command", text])
+                    .status()
+                    .unwrap()
+                    .success()
+            )
+        };
+        run(&create_other);
+        let link = shortcut_dir.join("KaminIDE.lnk");
+        let before = std::fs::read(&link).unwrap();
+        run(&script);
+        assert_eq!(std::fs::read(&link).unwrap(), before);
+        std::fs::remove_file(foreign).unwrap();
+        run(&script);
         let status = Command::new("powershell")
             .args(["-NoProfile", "-Command", &script])
             .status()

@@ -15,37 +15,35 @@ pub fn run(silent: bool) -> Result<()> {
         me.file_name() == Some(SETUP.as_ref()),
         "Not the registered uninstaller"
     );
-    let hash = registered("Inventory")?.context("Missing inventory")?;
-    let mut old = Receipt::load(&dir, &hash)?;
+    let hash = registered("Inventory")?;
+    let mut old = crate::recovery::inventory(&dir, hash.as_deref(), false)?;
     let own = crate::retired::fingerprint(&me)?;
-    old.files
-        .remove(std::path::Path::new(SETUP))
-        .context("Unknown uninstaller")?;
+    old.files.remove(std::path::Path::new(SETUP));
     crate::procs::kill_in(&dir, &crate::unlock::IMAGES, &old);
-    let mut left = Receipt::default();
-    old.retire(&mut left);
-    ensure!(
-        left.files.is_empty(),
-        "Some files are busy. Retry uninstall."
-    );
-    Receipt::load(&dir, &hash)?;
-    fs::remove_file(dir.join(LIST))?;
-    for (key, folder) in [("DesktopLink", "Desktop"), ("ProgramsLink", "Programs")] {
-        if let Some(hash) = registered(key)? {
-            let script = r#"
-                $link=Join-Path ([Environment]::GetFolderPath($env:KAMIN_LINK_FOLDER)) 'KaminIDE.lnk'
-                if ((Get-FileHash -LiteralPath $link).Hash -eq $env:KAMIN_LINK_HASH) {
-                    Remove-Item -LiteralPath $link
-                }"#;
-            let _ = quiet_cmd(
-                "powershell",
-                &["-NoProfile", "-NonInteractive", "-Command", script],
-            )
-            .env("KAMIN_LINK_FOLDER", folder)
-            .env("KAMIN_LINK_HASH", hash)
-            .status();
-        }
+    retire_after_wait(&old, || {
+        crate::unlock::wait_processes_gone(&dir, 30);
+    })?;
+    if let Some(h) = &old.binding {
+        Receipt::load(&dir, h)?;
+        fs::remove_file(dir.join(LIST))?;
     }
+    let links = r#"
+      $w=New-Object -ComObject WScript.Shell
+      foreach ($folder in @('Programs','Desktop')){
+        $p=[Environment]::GetFolderPath($folder)
+        if (!$p){continue}
+        $link=Join-Path $p 'KaminIDE.lnk'
+        if (!(Test-Path -LiteralPath $link) -or ((Get-Item -LiteralPath $link).Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+        if ($w.CreateShortcut($link).TargetPath -eq $env:KAMIN_LINK_TARGET) {
+            Remove-Item -LiteralPath $link
+        }
+      }"#;
+    let _ = quiet_cmd(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", links],
+    )
+    .env("KAMIN_LINK_TARGET", dir.join(crate::retired::APP))
+    .status();
     for key in [
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI",
         r"HKCU\Software\Classes\Directory\shell\OpenWithKaminIDE",
@@ -59,10 +57,7 @@ pub fn run(silent: bool) -> Result<()> {
     let script = r#"
         Start-Sleep -Seconds 3
         $p=$env:KAMIN_REMOVE_STUB
-        for ($item=Get-Item -LiteralPath $p; $item; $item=$item.Parent) {
-          if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 1 }
-          if ($item -is [IO.FileInfo]) { $item=$item.Directory; if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 1 } }
-        }
+        if ((Get-Item -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 1}
         if ((Get-FileHash -LiteralPath $p).Hash -eq $env:KAMIN_STUB_SHA) {
           [IO.File]::Delete($p)
           if ($env:KAMIN_REMOVE_ROOT -eq 'true') { [IO.Directory]::Delete([IO.Path]::GetDirectoryName($p), $false) }
@@ -76,4 +71,29 @@ pub fn run(silent: bool) -> Result<()> {
     .env("KAMIN_STUB_SHA", own)
     .spawn()?;
     Ok(())
+}
+
+pub fn retire_after_wait(old: &Receipt, wait: impl FnOnce()) -> Result<()> {
+    wait();
+    let mut left = Receipt::default();
+    old.retire(&mut left);
+    ensure!(
+        left.files.is_empty(),
+        "Some files are busy. Retry uninstall."
+    );
+    Ok(())
+}
+pub fn failed(error: &anyhow::Error) {
+    #[cfg(windows)]
+    {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},
+            core::{HSTRING, w},
+        };
+        let text = format!("Could not uninstall KaminIDE. {error:#}");
+        // SAFETY: both strings live until the dialog closes.
+        unsafe {
+            let _ = MessageBoxW(None, &HSTRING::from(text), w!("KaminIDE"), MB_ICONERROR);
+        }
+    }
 }

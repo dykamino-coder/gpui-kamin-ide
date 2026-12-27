@@ -66,14 +66,13 @@ impl Install {
                 name != Path::new(LIST) && pending.insert(name.clone()),
                 "Invalid payload name"
             );
+            crate::recovery::clear_links(root, &name)?;
             for parent in name
                 .ancestors()
                 .skip(1)
                 .filter(|p| !p.as_os_str().is_empty())
             {
-                if existing(root, parent)?.is_none() {
-                    plan.dirs.insert(parent.to_owned());
-                }
+                plan.dirs.insert(parent.to_owned());
             }
             if let Some(dest) = existing(root, &name)? {
                 if legacy
@@ -87,8 +86,11 @@ impl Install {
                                 .is_some_and(|path| Some(path) == dest.canonicalize().ok())
                         })
                 {
-                    ensure!(dest.is_file(), "Expected file {}", dest.display());
-                    replace.insert(name.clone());
+                    if dest.is_file() {
+                        replace.insert(name.clone());
+                    } else {
+                        preserve(&dest)?;
+                    }
                 } else {
                     preserve(&dest)?;
                 }
@@ -130,9 +132,31 @@ impl Install {
         }
         tmp.flush()?;
         existing(root, name)?;
-        if !self.replace.contains(name) {
-            tmp.persist_noclobber(&dest)?;
-        } else if let Err(failure) = tmp.persist(&dest) {
+        let replace = self.replace.contains(name);
+        let mut pending = Some(tmp);
+        let result = crate::recovery::retry(
+            || {
+                let file = pending
+                    .take()
+                    .expect("temporary file available until published");
+                let result = if replace {
+                    file.persist(&dest)
+                } else {
+                    file.persist_noclobber(&dest)
+                };
+                result.map_err(|e| {
+                    pending = Some(e.file);
+                    e.error
+                })
+            },
+            |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+        );
+        if let Err(error) = result {
+            if !replace {
+                return Err(error.into());
+            }
+            existing(root, name)?;
+            let tmp = pending.context("Missing temporary file")?;
             // Windows позволяет переименовать занятый образ даже при запрете замены.
             let backup = tempfile::Builder::new()
                 .prefix(".kamin-old-")
@@ -140,7 +164,7 @@ impl Install {
                 .into_temp_path();
             fs::rename(&dest, &backup)?;
             let saved = backup.keep()?;
-            if let Err(err) = failure.file.persist_noclobber(&dest) {
+            if let Err(err) = tmp.persist_noclobber(&dest) {
                 let _ = move_new(&saved, &dest);
                 return Err(err.into());
             }
@@ -164,7 +188,7 @@ impl Install {
     }
 }
 
-fn preserve(path: &Path) -> Result<()> {
+pub fn preserve(path: &Path) -> Result<()> {
     let name = path
         .file_name()
         .context("Missing file name")?
