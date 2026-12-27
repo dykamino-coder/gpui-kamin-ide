@@ -52,6 +52,7 @@ pub(super) fn before_guarded(id: &str, done: impl FnOnce() -> bool + Send + 'sta
             previous.done = Box::new(done);
             return;
         }
+        super::respawn::HANDOFF.at(Instant::now() + Duration::from_secs(2));
         pending.insert(
             id.into(),
             Pending {
@@ -111,6 +112,13 @@ fn take_completed(
 pub(super) fn watchdog() {
     let expired: Vec<_> = {
         let mut pending = PENDING.lock().unwrap();
+        let now = Instant::now();
+        for item in pending
+            .values()
+            .filter(|p| now.duration_since(p.started) < Duration::from_secs(2))
+        {
+            super::respawn::HANDOFF.at(item.started + Duration::from_secs(2));
+        }
         let ids: Vec<_> = pending
             .iter()
             .filter(|(_, p)| p.started.elapsed() >= Duration::from_secs(2))

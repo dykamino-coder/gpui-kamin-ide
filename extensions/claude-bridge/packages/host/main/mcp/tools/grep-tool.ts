@@ -10,6 +10,7 @@ import type { ToolCallContext } from '../executor'
 import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_GREP_COLUMNS, VCS_DIRECTORIES } from './fs-shared'
 import { ripgrepPath } from './ripgrep-path'
 import { needsLinearRegex } from './local-search/rg-regex'
+import type { DenyPath } from './file-order'
 import { localGrep, type LocalGrepOutput } from './local-search/local-grep'
 import { checkSearchRoot, SearchFifo } from './local-search/search-fifo'
 import { excludedSubtrees, requestsDependencies, splitGlobs } from './grep-globs'
@@ -38,9 +39,8 @@ export interface GrepOptions {
   onProgress?: () => void
   /** True for an output line of a file the user's Read deny rules cover. */
   deniedLine?: (line: string) => boolean | Promise<boolean>
-  deniedPath?: (file: string) => boolean
+  deniedPath?: DenyPath
 }
-
 
 type GrepInput = Record<string, unknown>
 
@@ -120,12 +120,11 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
     else options.deniedLine = deniedLineFilter(options, denied)
   }
   try {
-    const local = localGrep({
+    const local = await localGrep({
       ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_GREP_COLUMNS,
       contentLimit: denied ? undefined : pageWindow(options),
       fileWindow: pageWindow(options),
-      denied: options.outputMode === 'files_with_matches' ? denied ?? undefined : undefined,
-    })
+    }, undefined, options.deniedPath, signal)
     if (local) return ripgrepResult({ ...local, stderr: '', truncated: false, timedOut: false }, options, signal)
     checkSearchRoot(options.searchPath)
   } catch (error) {
@@ -191,7 +190,7 @@ function unsupportedByFallback(o: GrepOptions): string[] {
   return out
 }
 
-async function grepFallback(o: GrepOptions, denied: ((file: string) => boolean) | null, signal?: AbortSignal): Promise<McpResult> {
+async function grepFallback(o: GrepOptions, denied: DenyPath | null, signal?: AbortSignal): Promise<McpResult> {
   signal?.throwIfAborted()
   const unsupported = unsupportedByFallback(o)
   if (unsupported.length) {
