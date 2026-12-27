@@ -194,10 +194,18 @@ it.each([
   await vi.waitFor(() => expect(read(chat.log)).toContain('Last turn'))
   const next = randomUUID()
   const file = transcriptPathOf(chat.settingsDir, next)
-  const copied = read(chat.file).trim().split('\n').slice(0, rewind ? 1 : 2).map((text) => {
-    const entry = JSON.parse(text)
-    return JSON.stringify({ ...entry, sessionId: next, forkedFrom: { sessionId: chat.native, messageUuid: entry.uuid } })
-  })
+  const copied = read(chat.file)
+    .trim()
+    .split('\n')
+    .slice(0, rewind ? 1 : 2)
+    .map((text) => {
+      const entry = JSON.parse(text)
+      return JSON.stringify({
+        ...entry,
+        sessionId: next,
+        forkedFrom: { sessionId: chat.native, messageUuid: entry.uuid },
+      })
+    })
   fs.writeFileSync(file, copied.join('\n') + '\n')
   session.segmentPump!.flush()
   session.jsonlWatcher!.poke!({ session_id: next, source: 'fork' })
