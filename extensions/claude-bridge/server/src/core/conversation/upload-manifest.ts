@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { mainPromptText } from '@kamin/bridge-submissions'
-import { parseNavigationDraft } from '@kamin/bridge-submissions/navigation'
 import { signedContexts } from '../engine/context-block'
-import type { Uploads } from './submission-attachments'
+import { parseUploads, type Uploads } from './submission-attachments'
 
 const prefix = '<bridge-context>\nBridge uploads v1 '
 const suffix = '\n</bridge-context>'
@@ -36,13 +35,13 @@ export function promptManifest(entry: JsonlEntry, roots?: readonly string[]): Up
     if (!block.startsWith(prefix) || !block.endsWith(suffix)) continue
     try {
       const { owner, id, attachments } = JSON.parse(block.slice(prefix.length, -suffix.length))
-      const draft = parseNavigationDraft({ text: '', attachments })
-      if (typeof owner === 'string' && typeof id === 'string' && id && draft?.attachments.length)
+      const files = parseUploads(attachments)
+      if (typeof owner === 'string' && typeof id === 'string' && id && files?.length)
         return {
           cacheOwner: owner,
           owner: entry.sessionId && roots?.some((root) => rootKey(root) === owner) ? entry.sessionId : owner,
           id,
-          attachments: draft.attachments,
+          attachments: files,
         }
     } catch {
       // A malformed block is not authority to open a file.

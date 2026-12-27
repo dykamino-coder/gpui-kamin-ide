@@ -13,7 +13,9 @@ import type { LogItem } from './log-read'
 import { remoteMedia } from './remote-media'
 import { LEGACY_AGENT_ENGINE } from '../engine/engines'
 import { containsMedia, uploadBlocks } from './upload-blocks'
-import { uploadFile, attachmentLookup, isPromptImage, type Uploads } from './submission-attachments'
+import { uploadFile, attachmentLookup, claimUploads, type Uploads } from './submission-attachments'
+
+type UploadCache = (file: Uploads[number]) => string[]
 
 export const MEDIA_URI = 'bridge-media://'
 
@@ -108,20 +110,21 @@ export async function nativeMedia(
   const saved = new Set<string>()
   const data = async (
     block: Extract<ContentBlock, { type: 'image' | 'attachment' }>,
-    workspace: boolean,
-    cacheFor?: (path: string) => string,
+    upload?: Uploads[number],
+    cacheFor?: UploadCache,
   ) => {
     const url = block.source.type === 'url' && !/^data:/i.test(block.source.url) ? block.source.url : undefined
-    const cache =
-      workspace && url && cacheFor
-        ? cacheFor(url)
-        : url && dir
-          ? path.join(dir, 'media', `path-${createHash('sha256').update(url).digest('hex')}.json`)
-          : undefined
-    const stored = cache && (await cachedMedia(cache))
-    if (stored) return stored
+    const files = upload && cacheFor ? cacheFor(upload) : []
+    if (!upload && url && dir)
+      files.push(path.join(dir, 'media', `path-${createHash('sha256').update(url).digest('hex')}.json`))
+    for (const file of files) {
+      const stored = await cachedMedia(file)
+      if (stored) return stored
+    }
+    if (upload?.uploadId) throw new Error('Original upload is unavailable')
+    const cache = files[0]
     const source =
-      workspace && url && readAttachment
+      upload && url && readAttachment
         ? await readAttachment(url).then((value) => fromBase64(value.data, value.media_type))
         : await mediaData(block, readAttachment)
     if (cache) await saveMedia(cache, source)
@@ -130,16 +133,10 @@ export async function nativeMedia(
   const blocks = async (
     content: string | ContentBlock[],
     uploads: Uploads,
-    cacheFor?: (path: string) => string,
+    cacheFor?: UploadCache,
   ): Promise<string | ContentBlock[]> => {
-    const originals = new Set<string>()
-    if (uploads.length && Array.isArray(content))
-      for (const block of content) {
-        if (block.type !== 'image' && block.type !== 'attachment') continue
-        const bytes = block.source.type === 'base64' ? block.source.data : inlineMedia(block.source.url)?.data
-        if (bytes) originals.add(bytes)
-      }
-    const expanded = uploadBlocks(content, uploads)
+    const slots = new Map<ContentBlock, Uploads[number]>()
+    const expanded = uploadBlocks(content, uploads, slots)
     if (typeof content === 'string' && expanded.length === 1) return content
     const resolved: ContentBlock[] = []
     for (const block of expanded) {
@@ -147,12 +144,7 @@ export async function nativeMedia(
         if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, []) }
         if (block.type !== 'image' && block.type !== 'attachment') return block
         try {
-          const url = block.source.type === 'url' ? block.source.url : undefined
-          const source = await data(
-            block,
-            uploads.some((a) => a.path === url && isPromptImage(a)),
-            cacheFor,
-          )
+          const source = await data(block, slots.get(block), cacheFor)
           // Available pixels belong in the target's native history. Its own
           // context management decides how to fit them alongside earlier text.
           if (source.media_type.startsWith('image/')) {
@@ -175,20 +167,11 @@ export async function nativeMedia(
           }
         }
       }
-      const value = await resolve()
-      if (
-        value.type === 'image' &&
-        value.source.type === 'base64' &&
-        originals.has(value.source.data) &&
-        Array.isArray(content) &&
-        !content.includes(block)
-      )
-        continue
-      resolved.push(value)
+      resolved.push(await resolve())
     }
     return resolved
   }
-  const submittedAttachments = attachmentLookup(log)
+  const submittedAttachments = attachmentLookup()
   const result: LogItem[] = []
   for (const item of items) {
     const { entry } = item
@@ -198,24 +181,34 @@ export async function nativeMedia(
       continue
     }
     const engine = entry.engine ?? LEGACY_AGENT_ENGINE
-    const manifest =
-      item.uploads && [entry.sessionId, conversationId].includes(item.uploads.owner)
-        ? item.uploads
-        : entry.type === 'user' && entry.uuid
-          ? submittedAttachments(engine, entry.sessionId ?? '', entry.uuid, conversationId, entry)
-          : undefined
+    const uuid = entry.type === 'user' && entry.uuid
+    const signed = item.uploads
+    const manifest = uuid
+      ? (submittedAttachments(engine, entry.sessionId ?? '', uuid, conversationId) ??
+        (signed &&
+        [entry.sessionId, conversationId].includes(signed.owner) &&
+        claimUploads(engine, signed.cacheOwner ?? signed.owner, uuid, signed.attachments)
+          ? signed
+          : undefined))
+      : undefined
     const uploads = manifest?.attachments ?? []
     // The journal is immutable. Only rebuild messages whose media needs conversion.
     if (!uploads.length && !containsMedia(content)) {
       result.push(item)
       continue
     }
-    const id = manifest?.id
-    const resolved = await blocks(
-      content,
-      uploads,
-      manifest && id ? (file) => uploadFile(engine, manifest.cacheOwner ?? manifest.owner, id, file) : undefined,
-    )
+    const cacheFor: UploadCache | undefined =
+      manifest && uuid
+        ? (file) => {
+            const id = manifest.id ?? uuid
+            if (file.uploadId) return [uploadFile(engine, manifest.cacheOwner ?? manifest.owner, id, file.uploadId)]
+            // UUID-bound receipts from the transition release used the shared
+            // conversation before the native journal id was known.
+            const owners = new Set([conversationId ?? manifest.owner, manifest.owner])
+            return [...owners].map((owner) => uploadFile(engine, owner, id, file.path))
+          }
+        : undefined
+    const resolved = await blocks(content, uploads, cacheFor)
     result.push({ ...item, entry: { ...entry, message: { ...entry.message!, content: resolved } } })
   }
   return result

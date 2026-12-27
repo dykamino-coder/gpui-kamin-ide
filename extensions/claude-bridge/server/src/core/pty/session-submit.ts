@@ -1,14 +1,12 @@
 import {
   beginSubmissionDelivery,
-  submissionOriginal,
-  submissionNativeId,
+  submissionUploads,
   publishSubmission,
   registerSubmission,
   replaySubmissionReceipt,
   setSubmissionNotice,
   setSubmissionSentAsFile,
 } from './submission-receipts'
-import { uploadContext } from '../conversation/upload-manifest'
 import { acceptsInput } from './prompt-wait'
 import type { PtySession } from '../types/pty'
 import { getSessionInputSnapshot, whenPromptReady } from './session-input-coordinator'
@@ -190,15 +188,7 @@ function submitExpanded(
       : context
         ? withContextBlock(deliveryText, context)
         : deliveryText
-    const manifest =
-      !command &&
-      submissionId &&
-      uploadContext(
-        ref?.id ?? submissionNativeId(session) ?? session.cliConversationId ?? undefined,
-        session.settingsDir,
-        submissionId,
-        submissionOriginal(session, submissionId)?.attachments,
-      )
+    const manifest = !command && submissionId && submissionUploads(session, submissionId)?.context()
     const wrap = invocation ? withLeadingContextBlock : withContextBlock
     return {
       text: manifest ? wrap(input, manifest) : input,

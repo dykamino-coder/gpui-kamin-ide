@@ -74,7 +74,6 @@ it('matches a Claude paste to its upload before injecting the image into Codex',
       expect(JSON.stringify(result)).toContain('/client/docs.png')
       expect(JSON.stringify(result)).toContain('/client/readme.txt')
       expect(JSON.stringify(result)).not.toContain('Attachment unavailable')
-      readAttachment.mockClear()
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

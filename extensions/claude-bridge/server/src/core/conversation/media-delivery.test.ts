@@ -51,7 +51,7 @@ it.each(directions)('maps uploaded pixels for %s → %s independently of their s
   }
   const original = `Keep whitespace.  \n${file}\n`
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  for (const uuid of ['upload-0', 'upload-1', 'repeat'])
+  for (const uuid of ['upload-0', 'upload-1'])
     rememberAttachments(from, 'foreign', uuid, [{ path: file, name: 'pasted-image.png', ext: 'png' }])
   const shapes = [
     original,
@@ -95,9 +95,10 @@ it.each(directions)('maps uploaded pixels for %s → %s independently of their s
         { type: 'tool_result', tool_use_id: 'read', is_error: true },
       ])
   }
-  expect(reads).toBe(1)
+  // Two different submissions and a native URL cannot share a snapshot by path.
+  expect(reads).toBe(3)
   // A stopped source and a repeated delivery still have the exact original bytes.
-  const repeated = row('repeat', 'user', original)
+  const repeated = row('upload-1', 'user', original)
   repeated.entry.engine = from as never
   expect(
     JSON.stringify(await nativeMedia([repeated], { log: path.join(dir, 'log'), conversationId: 'chat' })),

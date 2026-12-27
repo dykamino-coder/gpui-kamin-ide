@@ -3,10 +3,7 @@
 import type { EngineDriver } from './engine-driver'
 import type { PtySession } from '../types/pty'
 import type { AttachmentReader } from '../conversation/media'
-import { saveMedia } from '../conversation/media-sidecar'
-import { rootKey } from '../conversation/upload-manifest'
-import { uploadFile } from '../conversation/submission-attachments'
-import { submissionNativeId } from './submission-receipts'
+import { submissionUploads } from './submission-receipts'
 import { sendMcpCall } from './session-mcp-call'
 import { sendToClient } from './session-io'
 import type { WebSocket } from 'ws'
@@ -71,16 +68,11 @@ export function preparationWorkspaceAttachments(ws: WebSocket): AttachmentReader
 }
 
 export function workspaceAttachments(session: PtySession, id?: string): AttachmentReader {
-  return async (file) => {
-    const owner =
-      session.conversation?.id ??
-      submissionNativeId(session) ??
-      session.cliConversationId ??
-      (session.settingsDir && rootKey(session.settingsDir))
-    const data = originalImage(await sendMcpCall(session, 'Read', { file_path: file }, AbortSignal.timeout(30_000)))
-    if (id && owner && session.engine) await saveMedia(uploadFile(session.engine, owner, id, file), data)
-    return data
-  }
+  const uploads = id && submissionUploads(session, id)
+  let index = 0
+  if (uploads) return (file) => uploads.image(file, index++)
+  return async (file) =>
+    originalImage(await sendMcpCall(session, 'Read', { file_path: file }, AbortSignal.timeout(30_000)))
 }
 
 export function withWorkspaceAttachments(driver: EngineDriver, session?: PtySession | AttachmentReader): EngineDriver {

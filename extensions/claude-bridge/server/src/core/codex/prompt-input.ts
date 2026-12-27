@@ -14,10 +14,10 @@ const digest = (url: string) => createHash('sha256').update(url).digest('hex')
 /** Read only explicit composer files on their owning client. The app-server
  * runs elsewhere, so it cannot use localImage with a workspace path. */
 export class CodexUploads {
-  private readonly echoes = new Map<string, Set<string>>()
+  private readonly echoes = new Map<string, string[]>()
   prompt(text: string, draft: NavigationDraft | undefined, read: AttachmentReader, id?: string): CodexPrompt {
-    const paths = new Set(draft?.attachments.filter(isPromptImage).map((a) => a.path))
-    if (!paths.size) return text
+    const paths = draft?.attachments.filter(isPromptImage).map((a) => a.path) ?? []
+    if (!paths.length) return text
     // Read inside the turn queue. A second send cannot overtake a slow photo.
     return async () => {
       const images: Image[] = []
@@ -31,7 +31,10 @@ export class CodexUploads {
         images.push({ type: 'image', url: `data:${mime};base64,${data}` })
       }
       if (id) {
-        this.echoes.set(id, new Set(images.map((image) => digest(image.url))))
+        this.echoes.set(
+          id,
+          images.map((image) => digest(image.url)),
+        )
         if (this.echoes.size > 256) this.echoes.delete(this.echoes.keys().next().value!)
       }
       return [...textInput(text), ...images]
@@ -46,7 +49,7 @@ export class CodexUploads {
     this.echoes.delete(id)
     // When an item precedes its RPC acceptance, keep the inline original.
     if (!sent || event.kind !== 'message.user' || !event.media?.length) return event
-    const media = event.media.filter(({ url }) => !url.startsWith('data:') || !sent.has(digest(url)))
+    const media = event.media.filter(({ url }, index) => !url.startsWith('data:') || sent[index] !== digest(url))
     return media.length === event.media.length ? event : { ...event, media }
   }
 }
