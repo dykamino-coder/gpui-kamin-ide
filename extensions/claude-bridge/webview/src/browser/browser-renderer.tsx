@@ -21,9 +21,6 @@ import { installExternalLinkHandler } from '../lib/external-links'
 import { installCommandApi } from '../lib/command-api'
 import { connectDrafts } from './drafts'
 
-/** @lintignore Called as `mount` is. */
-export { restartSwitchOrder as connectedAgain } from '../signals/tabs'
-
 /** @lintignore Called through the `import('./browser-renderer')` namespace in browser-entry.ts. */
 export function mount(root: HTMLElement, signOut: () => void): void {
   connectDrafts()

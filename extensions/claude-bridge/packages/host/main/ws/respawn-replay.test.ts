@@ -107,7 +107,7 @@ describe('BR-04 replay from a replacement child', () => {
     const { manager, internal } = child()
     const cursor = { head: 'synthetic-head', pos: 100 }
     vi.spyOn(internal.session.history, 'getMirrorCursor').mockResolvedValue(cursor)
-    internal.session.connection.generation = generation
+    internal.session.ports = { ...internal.session.ports, respawned: generation > 1 }
     const readTail = vi.fn(async () => file
       ? [{ type: 'user', sentAsFile: file === 'original', message: { content: '<!-- bridge-message-file:' + 'f'.repeat(64) + ' -->' } }]
       : [{ type: 'assistant', message: { content: [{ type: 'tool_use', name: tool }] } }])

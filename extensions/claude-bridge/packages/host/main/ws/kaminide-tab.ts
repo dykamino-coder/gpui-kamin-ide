@@ -15,6 +15,7 @@ import { sessionHelpCard } from '@kamin/bridge-contracts/session-commands'
 import { recordConversationIdentity } from '../../incident-diagnostics'
 import { SessionTodos } from '../../shared/session-todos'
 import type { ConnectionConfig } from '../../shared/types'
+import { hostGeneration, hostOrder } from '../host-generation'
 import { PermissionManager } from '../mcp/permission-manager'
 import { backgroundShellSnapshot, disposeBackgroundShells, stopBackgroundShellForOwner } from '../mcp/tools/shell-background-panel'
 import { showOwnedNotice, tabConditionOwner } from '../notifications/toast-window'
@@ -32,10 +33,6 @@ type Skills = Parameters<typeof sessionHelpCard>[1]
 
 /** What this host's tabs tell it, and what it supplies to them. */
 export type TabHooks = LibraryTabHooks<ConnectionManager>
-
-// The supervising kamin-host owns the cross-respawn generation and injects it into every child.
-const parsedGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? '0', 10)
-const GENERATION = Number.isSafeInteger(parsedGeneration) && parsedGeneration >= 0 ? parsedGeneration : 0
 
 /** Run a server's hook command here with the full PATH and environment. */
 async function runHook(msg: any, cwd: string | undefined, tabId: string): Promise<HookResult> {
@@ -56,7 +53,8 @@ async function runHook(msg: any, cwd: string | undefined, tabId: string): Promis
 export const kaminTabPorts: SessionTabPorts<WebSocket, Skills> = {
   socket: sessionSocket,
   opened: relayQuestions,
-  generation: GENERATION,
+  generation: hostOrder(),
+  respawned: hostGeneration() > 1,
   recordIdentity: recordConversationIdentity,
   notices: {
     offerChoice: offerResumeChoice,
