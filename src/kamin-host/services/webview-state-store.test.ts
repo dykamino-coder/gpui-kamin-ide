@@ -53,15 +53,15 @@ it.runIf(process.platform === "win32")("limits synchronous draft and backup wait
   vi.mocked(renameSync).mockImplementation(() => { throw failure })
   try {
     for (const write of [
-      () => saveViewState(root, key, { draft: "blocked" }),
-      () => retainPrevious(file(), join(root, "previous")),
+      () => { saveViewState(root, key, { draft: "blocked" }) },
+      () => { retainPrevious(file(), join(root, "previous")) },
     ]) {
       wait.mockClear()
       expect(write).toThrow(failure)
       expect(wait.mock.calls.map(call => call[3])).toEqual([10, 30])
     }
     wait.mockClear()
-    expect(() => retainPrevious(file(), join(root, "previous"), "exit")).toThrow(failure)
+    expect(() => { retainPrevious(file(), join(root, "previous"), "exit") }).toThrow(failure)
     expect(wait.mock.calls.map(call => call[3])).toEqual([10, 30, 90])
   } finally {
     clock.mockRestore()
