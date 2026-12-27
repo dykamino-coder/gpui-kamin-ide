@@ -5,8 +5,7 @@ use gpui::Context;
 
 impl RootView {
     pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
-        let needs_frame =
-            super::frame_need::needs_frame(&event, &self.webviews_alive, self.terminal_shown());
+        let needs_frame = self.needs_event_frame(&event);
         match &event {
             #[cfg(debug_assertions)]
             ShellEvent::NativeAcceptance { .. } => self.apply_native_acceptance(event, cx),
@@ -83,7 +82,8 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::FsDeletePermanent { .. }) => {
                 self.apply_tree_interaction(event)
             }
-            ShellEvent::Ed(EdEvent::FsDelete { .. })
+            ShellEvent::Ed(EdEvent::Document { .. })
+            | ShellEvent::Ed(EdEvent::FsDelete { .. })
             | ShellEvent::Ed(EdEvent::FilesChanged { .. }) => self.apply_editor(event, cx),
             ShellEvent::ToggleFindInFiles
             | ShellEvent::CloseFindInFiles
@@ -204,12 +204,13 @@ impl RootView {
             | ShellEvent::Cz(CzEvent::ThemeRead { .. })
             | ShellEvent::RunCommand { .. }
             | ShellEvent::Cz(CzEvent::CheckForUpdates) => self.apply_extensions_updates(event, cx),
-            ShellEvent::Term(TermEvent::TermWakeup)
+            ShellEvent::Term(TermEvent::TermWakeup { .. })
+            | ShellEvent::Term(TermEvent::TermError { .. })
             | ShellEvent::Term(TermEvent::TermInput { .. })
             | ShellEvent::Term(TermEvent::TermProfilesChanged)
             | ShellEvent::Term(TermEvent::TermEnsureShell)
             | ShellEvent::Term(TermEvent::TermExited { .. })
-            | ShellEvent::Term(TermEvent::TermRestart)
+            | ShellEvent::Term(TermEvent::TermRestart { .. })
             | ShellEvent::Term(TermEvent::TermClipboard { .. })
             | ShellEvent::Term(TermEvent::TermTabScroll { .. })
             | ShellEvent::Term(TermEvent::TermSetDefaultShell { .. })
@@ -242,9 +243,7 @@ impl RootView {
             | ShellEvent::ToolPress { .. }
             | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
-        if self.ed.owners.changed {
-            self.checkpoint(cx);
-        }
+        self.checkpoint_if_changed(cx);
         needs_frame
     }
 }

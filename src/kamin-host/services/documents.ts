@@ -18,6 +18,9 @@ export interface DocChange {
 }
 
 export interface DocState {
+  owner?: string
+  complete?: boolean | undefined
+  dirty?: boolean
   /** Absolute fsPath — the renderer's editor key. */
   uri: string
   languageId: string
@@ -42,13 +45,15 @@ export function syncDocOpen(doc: DocState, owner?: string): void {
   const tabs = owners.get(doc.uri) ?? new Set<string | undefined>()
   tabs.add(owner)
   owners.set(doc.uri, tabs)
-  publishOpen(doc)
+  const { owner: _untrusted, ...snapshot } = doc
+  publishOpen(owner && typeof doc.complete === "boolean" ? { ...snapshot, owner } : snapshot)
 }
 
 // Extensions can read a file before its first tab opens. Disk reads own no
 // tab and must never overwrite a newer editor buffer while awaiting I/O.
 export function openFromDisk(doc: DocState): void {
-  if (!docs.has(doc.uri)) publishOpen(doc)
+  const { owner: _discard, ...snapshot } = doc
+  if (!docs.has(doc.uri)) publishOpen(snapshot)
 }
 
 function publishOpen(doc: DocState): void {
@@ -67,6 +72,8 @@ export function syncDocChange(uri: string, changes: readonly DocChange[], versio
     content = content.slice(0, c.rangeOffset) + c.text + content.slice(c.rangeOffset + c.rangeLength)
   }
   const updated = { ...d, content, version }
+  // Legacy deltas carry no owner. Wait for a fresh full snapshot.
+  if (d.owner) { updated.complete = false; updated.dirty = true }
   docs.set(uri, updated)
   for (const fn of changeListeners) fn(updated, changes)
 }
@@ -90,7 +97,11 @@ export function syncDocClose(uri: string, owner?: string): void {
   const tabs = owners.get(uri)
   if (tabs) {
     tabs.delete(owner)
-    if (tabs.size) return
+    if (tabs.size) {
+      const current = docs.get(uri)
+      if (current && owner && current.owner === owner) docs.set(uri, { ...current, complete: false })
+      return
+    }
     owners.delete(uri)
   }
   const d = docs.get(uri)
@@ -99,9 +110,13 @@ export function syncDocClose(uri: string, owner?: string): void {
   for (const fn of closeListeners) fn(d)
 }
 
-export function syncDocSave(uri: string): void {
+export function syncDocSave(uri: string, owner?: string, version?: number): void {
   const d = docs.get(uri)
-  if (d) for (const fn of saveListeners) fn(d)
+  if (d?.complete !== true || !owner || d.owner !== owner || d.version !== version) return
+  if (!Number.isSafeInteger(d.version) || d.version < 0) return
+  const saved = { ...d, dirty: false }
+  docs.set(uri, saved)
+  for (const fn of saveListeners) fn(saved)
 }
 
 export function listDocs(): DocState[] {

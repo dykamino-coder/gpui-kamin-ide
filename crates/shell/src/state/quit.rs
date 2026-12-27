@@ -1,7 +1,7 @@
 //! Сохраняем состояние перед закрытием, не блокируя обработку событий окна.
 use super::model::RootView;
 use crate::host_link::{self, ShellEvent};
-use crate::ui::modal::{Modal, ModalAction};
+use crate::ui::modal::ModalAction;
 use gpui::Context;
 use kamin_ws::{PendingRequest, WsClient};
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ async fn reply(
 }
 
 /// The answer of the editor journal, or `false` at the deadline.
-async fn written(
+pub(super) async fn written(
     journal: smol::channel::Receiver<bool>,
     deadline: Instant,
     pause: &impl AsyncFn(Duration),
@@ -83,35 +83,8 @@ async fn save(
     false
 }
 
-fn save_warning() -> Modal {
-    Modal {
-        title: "Session save not confirmed".into(),
-        body: "Recent layout or settings changes may be lost. Keep the window open and close it again to retry.".into(),
-        confirm_label: "Quit without saving".into(),
-        cancel_label: Some("Keep open".into()),
-        danger: true, prompt: None, placeholder: None, validate: None,
-        action: ModalAction::QuitWithoutSaving,
-    }
-}
-
-fn unsaved_warning(paths: &[&str]) -> Option<Modal> {
-    let first = crate::file_names::basename_of(paths.first()?);
-    let body = match paths.len() {
-        1 => format!("“{first}” has unsaved changes. They will be lost."),
-        count => {
-            format!("{count} files, including “{first}”, have unsaved changes. They will be lost.")
-        }
-    };
-    Some(Modal {
-        title: "Quit without saving your edits?".into(),
-        body: body.into(),
-        confirm_label: "Discard and quit".into(),
-        cancel_label: Some("Keep editing".into()),
-        action: ModalAction::DiscardAndQuit(Default::default()),
-        ..save_warning()
-    })
-}
-
+mod warnings;
+use warnings::{save_warning, unsaved_warning};
 impl RootView {
     /// Файлы с несохранёнными правками: вкладки этой и остальных сессий.
     pub(crate) fn unsaved_files(&self) -> Vec<&str> {
@@ -180,6 +153,7 @@ impl RootView {
         let journal = self.ed.owners.journal.flush();
         let checkpoint = self.ed.owners.generation;
         self.saving_for_quit = Some(handoff);
+        crate::web::startup_log("[exit] final save started".into());
         let active = self.quit_session().map(str::to_owned);
         let layout = self.layout.clone();
         let link = host_link::current_link();
@@ -236,22 +210,21 @@ impl RootView {
     }
 }
 
-/// Сколько штатный выход ждёт кадра, прежде чем закрыть окно без него.
-const QUIT_FRAME_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
-
 impl RootView {
-    /// Свёрнутое окно может не получить кадр. Тогда закрываем его по таймеру.
+    /// Remove even a minimized window on the next executor turn.
+    /// Recheck consent before removing it, just as a regular frame does.
     pub(crate) fn finish_quit(&mut self, cx: &mut Context<Self>) {
+        crate::web::startup_log("[exit] requested window removal".into());
         self.pending_quit = true;
-        cx.notify();
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(QUIT_FRAME_WAIT).await;
-            let unframed = this.update(cx, |this, cx| this.allow_removal(cx));
-            if unframed.unwrap_or(false) {
-                // Главное окно — то, чей корень `Root`; у тостов корень свой.
+            if this
+                .update(cx, |root, cx| root.allow_removal(cx))
+                .unwrap_or(false)
+            {
                 cx.update(|cx| {
                     for handle in cx.windows() {
                         if handle.downcast::<gpui_component::Root>().is_some() {
+                            crate::shutdown::closing();
                             let _ = handle.update(cx, |_, window, _| window.remove_window());
                         }
                     }
