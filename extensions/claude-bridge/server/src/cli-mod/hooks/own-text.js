@@ -1,6 +1,6 @@
 // Which text in the CLI is Bridge's: only one that is proven to be. Claude Code (2.1.354, live)
 // rewrites what the server types in a fixed way, so nothing here is compared by likeness. A tab
-// becomes four spaces, invisible characters and terminal codes go, blanks around the whole text are cut. A long paste
+// becomes four spaces, invisible characters go, blanks around the whole text are cut. A long paste
 // stands in the composer as `[Pasted text #1 +5 lines]` and goes out wrapped. The row that is a
 // picture's path leaves the text for `[Image #1]` in front, unless the CLI cannot read the picture.
 // The numbers are the CLI's own: no two pastes share one. Any other text is the person's.
@@ -11,19 +11,14 @@ const IMAGES = /^(?:\[Image #\d+\] ?)*/
 const FOLDED = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/
 const WRAPPED = /^\s*<pasted_content id="(\w+)">\n([\s\S]*)\n<\/pasted_content id="\1">\s*$/
 
-// eslint-disable-next-line no-control-regex -- the codes themselves
-const CODES = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\^_])|[\x80-\x9f]/g
-
 /** @param {string} text */
 const rewritten = (text) =>
   text
-    .replace(CODES, '')
-    .replace(/\p{Cs}/gu, '\ufffd')
     .replace(/\r\n?/g, '\n')
     .replace(/\t/g, '    ')
     .replace(/<\\(\/?pasted_content)/g, '<$1')
     .normalize('NFC')
-    .replace(/\p{Cf}/gu, '')
+    .replace(/[\p{Cf}\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, '')
     .trim()
 
 /** The pictures' rows the CLI took out of the text that was sent: each other row of it was seen, in
@@ -44,6 +39,11 @@ export function takenRows(sent, seen) {
 /** The CLI's numbers in a text. @param {string} text */
 export function numbers(text) {
   return [...text.matchAll(TAG)].map((tag) => Number(tag[1]))
+}
+
+/** The CLI put pictures of the text into the composer. @param {{text: string, shown?: string}} own */
+export function pictured({ text, shown }) {
+  return shown !== undefined && shown !== text && shown.startsWith('[Image #')
 }
 
 /** The pictures in front, and the text behind them. @param {string} seen */

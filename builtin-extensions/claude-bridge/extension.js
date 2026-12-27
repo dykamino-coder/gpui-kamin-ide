@@ -2986,8 +2986,12 @@ function withoutPasteWrapper(text8) {
   const unwrapped = text8.replace(WRAPPED, (_all, _id, inner) => inner);
   return unwrapped === text8 ? text8 : unwrapped.trim();
 }
+function visiblePrompt(text8) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text8)).replace(JOINERS, "");
+  return visible.includes("<\\") ? withoutPasteWrapper(visible.replace(/<\\(\/?pasted_content)/g, "<$1")) : visible;
+}
 function normalizePrompt(text8) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text8)).trim();
+  const visible = visiblePrompt(text8).trim();
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
 }
 function takenRows(sent, seen) {
@@ -3001,7 +3005,7 @@ function takenRows(sent, seen) {
   return at2 === seen.length ? taken2 : void 0;
 }
 function picturedRows(text8) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text8));
+  const visible = visiblePrompt(text8);
   const rows2 = visible.replace(PICTURE_TAG, "").split("\n").map(normalizePrompt);
   return { tags: visible.match(PICTURE_TAG)?.length ?? 0, rows: rows2.filter(Boolean) };
 }
@@ -3047,12 +3051,13 @@ function messageFilePrompt(entry) {
   const text8 = mainPromptText(row);
   return text8?.includes("<!-- bridge-message-file:") ? text8 : void 0;
 }
-var WRAPPED, PICTURE, PICTURE_TAG, SOURCE, LONG_MESSAGE_FILE_BYTES;
+var WRAPPED, JOINERS, PICTURE, PICTURE_TAG, SOURCE, LONG_MESSAGE_FILE_BYTES;
 var init_prompt_text = __esm({
   "../packages/submission-contract/prompt-text.ts"() {
     "use strict";
     init_bridge_context();
     WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+    JOINERS = /[\u200c\u200d\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu;
     PICTURE = /^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)$/i;
     PICTURE_TAG = /\[Image #\d+\]/g;
     SOURCE = /^\[Image: source: (.*)\]$/;

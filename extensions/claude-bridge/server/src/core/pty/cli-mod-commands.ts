@@ -9,7 +9,9 @@ import {
   type Pending,
   type Take,
   type TerminalDelivery,
+  type TypedEnds,
 } from './cli-mod-command'
+import { typedText } from './typed-text'
 
 export abstract class CliModCommands {
   readonly storesPrompts = true
@@ -31,6 +33,8 @@ export abstract class CliModCommands {
   /** `rejected`: the CLI's own answer; otherwise nothing more is known of the message. */
   onUncertain: (submissionId?: string, rejected?: true) => void = () => {}
   private parts: Take[] = []
+  /** The message goes through the composer, in this form. */
+  onTyped: (submissionId: string, text: string) => void = () => {}
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
   abstract healthy(): boolean
@@ -85,13 +89,7 @@ export abstract class CliModCommands {
   ): boolean {
     if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
     const ends = { accepted, dropped, deferred }
-    const typed = (stopped = false) =>
-      this.arm(
-        submissionId!,
-        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), this.shows(submissionId!), stopped),
-        fallback,
-        text,
-      )
+    const typed = (stopped = false) => this.type(submissionId!, text, ends, fallback, stopped)
     if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
     const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
     return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped, dropped)
@@ -106,23 +104,18 @@ export abstract class CliModCommands {
   ) {
     const ends = { accepted, dropped, deferred }
     if (submissionId && this.terminalDelivery && TERMINAL_COMMAND.test(text))
-      return this.arm(
-        submissionId,
-        typing(this.terminalDelivery, text, ends, this.entered(submissionId), this.shows(submissionId)),
-        dropped,
-        text,
-        true,
-      )
+      return this.type(submissionId, text, ends, dropped, false, true)
     // The turn it was meant for was stopped meanwhile: it is the next message then.
-    const typed = () =>
-      this.arm(
-        submissionId!,
-        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), this.shows(submissionId!), true),
-        dropped,
-        text,
-      ) || dropped()
+    const typed = () => this.type(submissionId!, text, ends, dropped, true) || dropped()
     const stopped = submissionId && this.terminalDelivery ? () => void typed() : undefined
     return this.enqueuePrompt('steer', text, dropped, accepted, submissionId, stopped, dropped)
+  }
+
+  private type(id: string, sent: string, ends: TypedEnds, fallback: () => void, stopped: boolean, duringTurn?: true) {
+    const text = typedText(sent)
+    this.onTyped(id, text)
+    const enter = typing(this.terminalDelivery!, text, ends, this.entered(id), this.shows(id), stopped)
+    return this.arm(id, enter, fallback, text, duringTurn)
   }
 
   private enqueuePrompt(

@@ -57,9 +57,19 @@ export function hasPromptAttachment(text: string): boolean {
   return text.split(/\r?\n/).some((line) => ATTACHMENT.test(line.trim()))
 }
 
+/** Joiners and variation selectors: the Claude CLI keeps or drops one by the letters around it. */
+const JOINERS = /[\u200c\u200d\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+
+/** What the person wrote of a prompt, as far as the CLI keeps it. A tag of a paste that was in the
+ * text itself comes back escaped. */
+function visiblePrompt(text: string): string {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text)).replace(JOINERS, '')
+  return visible.includes('<\\') ? withoutPasteWrapper(visible.replace(/<\\(\/?pasted_content)/g, '<$1')) : visible
+}
+
 // Compare the whole prompt. A preview or common prefix is not a receipt.
 export function normalizePrompt(text: string): string {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text)).trim()
+  const visible = visiblePrompt(text).trim()
   // Most transcript text already has canonical spaces. Avoid rebuilding every
   // word of a large historical prompt just to compare it with one pending send.
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, ' ') : visible
@@ -83,7 +93,7 @@ export function takenRows(sent: readonly string[], seen: readonly string[]): str
 }
 
 function picturedRows(text: string): { tags: number; rows: string[] } {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text))
+  const visible = visiblePrompt(text)
   const rows = visible.replace(PICTURE_TAG, '').split('\n').map(normalizePrompt)
   return { tags: visible.match(PICTURE_TAG)?.length ?? 0, rows: rows.filter(Boolean) }
 }

@@ -8,6 +8,7 @@ import { NOT_SHOWN } from './session-paste'
 import { getSessionInputSnapshot, sessionInputAllowed, submitCoordinatedText } from './session-input-coordinator'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
+import { typedText } from './typed-text'
 
 export function deliver(queue: SubmissionQueue, item: Submission, steering: boolean): void {
   const { mod } = queue
@@ -68,6 +69,7 @@ export function deliver(queue: SubmissionQueue, item: Submission, steering: bool
 /** A turn runs and the CLI queues messages itself: this one waits there under its id. */
 function joinNativeQueue(queue: SubmissionQueue, item: Submission, command: boolean): void {
   const { mod, session } = queue
+  if (mod.shows) item.text = typedText(item.text)
   const disarm = () =>
     mod.arm(
       '',

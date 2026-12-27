@@ -18,6 +18,10 @@ export class SubmissionStop {
     private readonly abort: () => boolean,
   ) {
     queue.mod.onNote = (text, again) => takeNotes(queue.session, text, again)
+    queue.mod.onTyped = (id, text) => {
+      const item = queue.items.get(id)
+      if (item) item.text = text
+    }
     queue.mod.onReturned = (id) => {
       const item = queue.items.get(id)
       this.wanted.delete(id)
