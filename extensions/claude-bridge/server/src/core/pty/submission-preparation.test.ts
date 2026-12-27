@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { returnSessionQueue } from './cli-control-registry'
 import { submitTextToSession } from './session-io'
+import { holdSessionPublication } from './session-publication'
 import { inputBudget } from './session-input-budget'
 import { deliveryGates } from './submission-expansion'
 import { prepareMessageFile } from './message-file'
@@ -60,4 +61,26 @@ it('Escape while a permission change is pending preserves the gate for later mes
   pending.resolve()
   await new Promise((done) => setImmediate(done))
   expect(submit.mock.calls.map((row) => row[0])).toEqual(['new'])
+})
+
+it('keeps the returned draft when preparation fails during the publication hold of a successful switch', async () => {
+  const gate = Promise.withResolvers<void>()
+  const frames: { id?: string; rejected?: boolean }[] = []
+  const session = {
+    id: 'leaving',
+    state: 'running',
+    agentInput: { submit: vi.fn() },
+    ws: { readyState: 1, bufferedAmount: 0, send: (raw: string) => frames.push(JSON.parse(raw)) },
+  } as unknown as PtySession
+  deliveryGates.set(session, gate.promise)
+  const original = { text: 'first', attachments: [{ name: 'a.png', path: '/a.png', ext: 'png' }] }
+  submitTextToSession(session, 'first', 'a', { original })
+  const held = holdSessionPublication(session.id)
+  try {
+    gate.reject(new Error('workspace disconnected'))
+    await new Promise((done) => setImmediate(done))
+  } finally {
+    held.finish(true)
+  }
+  expect(frames.filter((row) => row.rejected)).toMatchObject([{ id: 'a', restore: original }])
 })

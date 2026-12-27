@@ -1,0 +1,55 @@
+import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
+import { isPromptImage, type Uploads } from './submission-attachments'
+
+export function uploadBlocks(
+  content: string | ContentBlock[],
+  uploads: Uploads,
+  slots = new Map<ContentBlock, Uploads[number]>(),
+): ContentBlock[] {
+  const expanded: ContentBlock[] = typeof content === 'string' ? [{ type: 'text', text: content }] : [...content]
+  // Native inline images occupy their ordered positions in the submitted list.
+  // Two distinct uploads can have identical bytes or even the same filename.
+  const inline: ContentBlock[] = []
+  const explicit = new Map<string, ContentBlock[]>()
+  for (const block of expanded) {
+    if (block.type !== 'image' && block.type !== 'attachment') continue
+    const source = block.source
+    if (source.type === 'url' && !source.url.startsWith('data:')) {
+      const matches = explicit.get(source.url) ?? []
+      matches.push(block)
+      explicit.set(source.url, matches)
+    } else if (
+      block.type === 'image' ||
+      (source.type === 'base64' ? source.media_type.startsWith('image/') : source.url.startsWith('data:image/'))
+    )
+      inline.push(block)
+  }
+  for (const upload of uploads) {
+    const file = upload.path
+    const existing = explicit.get(file)?.shift()
+    if (isPromptImage(upload)) {
+      if (existing) slots.set(existing, upload)
+      else if (!inline.shift()) {
+        const block: ContentBlock = { type: 'attachment', source: { type: 'url', url: file } }
+        expanded.push(block)
+        slots.set(block, upload)
+      }
+    } else if (!existing) {
+      const kind = upload.ext === '/' ? 'folder' : 'file'
+      expanded.push({ type: 'text', text: '\nWorkspace ' + kind + ': ' + JSON.stringify(file) })
+    }
+  }
+  return expanded
+}
+
+export function containsMedia(content: string | ContentBlock[]): boolean {
+  return (
+    Array.isArray(content) &&
+    content.some(
+      (block) =>
+        block.type === 'image' ||
+        block.type === 'attachment' ||
+        (block.type === 'tool_result' && containsMedia(block.content)),
+    )
+  )
+}

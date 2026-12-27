@@ -1,5 +1,6 @@
 import {
   beginSubmissionDelivery,
+  submissionUploads,
   publishSubmission,
   registerSubmission,
   replaySubmissionReceipt,
@@ -26,6 +27,7 @@ import { peekServerStartNote } from './mcp-start-report'
 import { peekModelSwitchNote } from './model-switch-note'
 import { localCommandResponse } from './local-command-responses'
 import { deliveredInvocation, type ComponentInvocation } from './user-components'
+import { workspaceAttachments } from './conversation-media'
 import { prepareInOrder, preparing, type Preparation } from './submission-expansion'
 import { deriveSessionTitle, parseRenameCommand } from './session-rename'
 import { titleSnippet } from './session-title'
@@ -116,7 +118,11 @@ function expand(entry: Preparation, preparedFileText?: string): void {
       session.agentInput!.showStatus!(text, id)
     })
   }
-  const invocation = deliveredInvocation(session, text)
+  if (!entry.owns()) return
+  const capture = id && submissionUploads(session, id)?.prepare(workspaceAttachments(session))
+  // A cancellation may have released the next message during the workspace read.
+  const invoke = () => (entry.owns() ? deliveredInvocation(session, text) : undefined)
+  const invocation = capture ? capture.then(invoke) : invoke()
   const deliver = (value: ComponentInvocation | undefined) => {
     if (!entry.owns()) return
     if (id && replaySubmissionReceipt(session, id)) return entry.finish(() => {})
@@ -182,8 +188,10 @@ function submitExpanded(
       : context
         ? withContextBlock(deliveryText, context)
         : deliveryText
+    const manifest = !command && submissionId && submissionUploads(session, submissionId)?.context()
+    const wrap = invocation ? withLeadingContextBlock : withContextBlock
     return {
-      text: input,
+      text: manifest ? wrap(input, manifest) : input,
       accepted: () => {
         if (!command) noteTextTaken(session, text)
         // Only accepted user input supplies a blank chat's fallback title.
