@@ -30,8 +30,7 @@ interface Page<T> {
   nextCursor?: string | null
 }
 
-async function children(host: CodexHost, threadId: string): Promise<ChildThread[]> {
-  const found: ChildThread[] = []
+async function* childPages(host: CodexHost, threadId: string) {
   let cursor: string | null | undefined
   do {
     const page = await host.rpc.request<Page<ChildThread>>('thread/list', {
@@ -44,13 +43,26 @@ async function children(host: CodexHost, threadId: string): Promise<ChildThread[
       ...(cursor ? { cursor } : {}),
     })
     if (cursor && page.nextCursor === cursor) throw new Error('Repeated Codex child cursor')
-    found.push(...page.data.filter((thread) => typeof thread?.id === 'string'))
+    yield page.data.filter((thread) => typeof thread?.id === 'string')
     cursor = page.nextCursor
-  } while (cursor && found.length < MAX_SUBAGENTS)
+  } while (cursor)
+}
+
+async function children(host: CodexHost, threadId: string): Promise<ChildThread[]> {
+  const found: ChildThread[] = []
+  for await (const page of childPages(host, threadId)) {
+    found.push(...page)
+    if (found.length >= MAX_SUBAGENTS) break
+  }
   return found.slice(0, MAX_SUBAGENTS)
 }
 
-async function* history(host: CodexHost, child: ChildThread, over?: AbortSignal): AsyncGenerator<AgentEvent> {
+export async function* history(
+  host: CodexHost,
+  child: ChildThread,
+  over?: AbortSignal,
+  live = false,
+): AsyncGenerator<AgentEvent> {
   const normalizer = new CodexEventNormalizer()
   const seconds = child.updatedAt ?? child.createdAt
   const at = typeof seconds === 'number' ? seconds * 1000 : Date.now()
@@ -69,7 +81,7 @@ async function* history(host: CodexHost, child: ChildThread, over?: AbortSignal)
       yield* normalizer.normalize('item/completed', { threadId: child.id, turnId: row.turnId, item: row.item }, at)
     cursor = page.nextCursor
   } while (cursor && !over?.aborted)
-  if (!over?.aborted)
+  if (!live && !over?.aborted)
     yield { kind: 'session.exited', threadId: child.id, at, code: null, signal: null, reason: 'finished' }
 }
 
@@ -113,14 +125,92 @@ export async function restoreSubagentHistory(
   }
 
   function schedule(retry: ChildThread[] | undefined, delay: number) {
-    if (!over || over.aborted) return
-    const stop = () => clearTimeout(timer)
-    const timer = setTimeout(() => {
-      over.removeEventListener('abort', stop)
-      void attempt(retry, Math.min(10_000, delay * 2))
-    }, delay)
-    timer.unref()
-    over.addEventListener('abort', stop, { once: true })
+    if (over) retryLater(over, delay, (next) => attempt(retry, next))
   }
   return attempt(undefined, 250)
+}
+
+function retryLater(over: AbortSignal, delay: number, run: (next: number) => Promise<unknown>) {
+  if (over.aborted) return
+  const stop = () => clearTimeout(timer)
+  const timer = setTimeout(() => {
+    over.removeEventListener('abort', stop)
+    void run(Math.min(10_000, delay * 2))
+  }, delay)
+  timer.unref()
+  over.addEventListener('abort', stop, { once: true })
+}
+
+export interface ChildRepair extends ChildThread {
+  originals: Map<string, string | undefined>
+}
+
+/** One retry per parent, however many events the disk refuses. Keep only
+ * child identities. If more children finish than we can hold, rediscover
+ * them one page at a time instead of growing a queue of closed threads. */
+export class ChildRepairs {
+  private readonly pending = new Map<string, ChildRepair>()
+  private scan = false
+  private busy = false
+
+  constructor(
+    private readonly host: () => CodexHost,
+    private readonly parent: string,
+    private readonly over: AbortSignal,
+    private readonly recover: (host: CodexHost, child: ChildRepair) => Promise<void>,
+  ) {}
+
+  request(child: ChildRepair): void {
+    if (this.over.aborted) return
+    if (this.pending.size < MAX_SUBAGENTS || this.pending.has(child.id)) this.pending.set(child.id, child)
+    else this.scan = true
+    if (!this.busy) {
+      this.busy = true
+      retryLater(this.over, 250, this.run)
+    }
+  }
+
+  forget(id: string): void {
+    this.pending.delete(id)
+  }
+
+  private readonly run = async (delay: number): Promise<void> => {
+    const scan = this.scan
+    this.scan = false
+    let failure: unknown
+    try {
+      const host = this.host()
+      const attempt = async (child: ChildRepair, discovered = false) => {
+        try {
+          await this.recover(host, child)
+          if (this.pending.get(child.id) === child) this.pending.delete(child.id)
+        } catch (error) {
+          // A full volume blocks every writer. One bad thread blocks only itself.
+          if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error
+          failure ??= error
+          if (discovered && !this.pending.has(child.id)) this.request(child)
+        }
+      }
+      for (const child of [...this.pending.values()]) {
+        if (this.over.aborted) return
+        if (this.pending.get(child.id) === child) await attempt(child)
+      }
+      if (scan) {
+        for await (const page of childPages(host, this.parent)) {
+          for (const { id, agentRole, model } of page) {
+            if (this.over.aborted) return
+            if (!this.pending.has(id)) await attempt({ id, agentRole, model, originals: new Map() }, true)
+          }
+        }
+      }
+    } catch (error) {
+      this.scan ||= scan
+      failure = error
+    } finally {
+      if (failure && delay === 500)
+        warnLog('Codex child replay deferred', { threadId: this.parent, error: String(failure) })
+      this.busy = this.scan || !!this.pending.size
+      if (this.busy) retryLater(this.over, delay, this.run)
+    }
+  }
 }

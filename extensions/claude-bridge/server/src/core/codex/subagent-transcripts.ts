@@ -9,6 +9,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
+import type { CodexHost } from './codex-host'
+import { ChildRepairs, history, type ChildRepair } from './subagent-history'
 import { JournalFile } from './journal-file'
 import { warnLog } from '../logging'
 
@@ -16,6 +18,9 @@ interface Subagent {
   projector: CodexTranscriptProjector
   rows: JournalFile
   described: boolean
+  stalled?: Map<string, string | undefined>
+  model?: string | null
+  role?: string | null
 }
 
 // A live writer supersedes an in-flight replay, even in another session.
@@ -67,14 +72,21 @@ function version(file: string) {
 
 export class CodexSubagentTranscripts {
   private readonly agents = new Map<string, Subagent>()
+  private readonly repairs?: ChildRepairs
 
-  /** `transcript()`: the parent thread's transcript file (changes on /clear). */
+  /** Parent thread file. Each live writer stays with its original thread. */
   constructor(
     private readonly transcript: () => string,
     private readonly cwd?: string,
     /** Aborted when the chat is over. */
     readonly over?: AbortSignal,
-  ) {}
+    host?: () => CodexHost,
+  ) {
+    if (host && over)
+      this.repairs = new ChildRepairs(host, path.basename(transcript(), '.jsonl'), over, (source, child) =>
+        this.recover(source, child),
+      )
+  }
 
   private file(agentId: string): string | undefined {
     if (!/^[\w-]{1,128}$/.test(agentId)) return undefined
@@ -94,6 +106,7 @@ export class CodexSubagentTranscripts {
     events: AsyncIterable<AgentEvent>,
     role?: string | null,
     originals?: Map<string, string | undefined>,
+    resume?: (projector: CodexTranscriptProjector) => void,
   ): Promise<boolean> {
     const file = this.file(agentId)
     if (!file || restoring.has(file) || this.over?.aborted) return false
@@ -109,8 +122,8 @@ export class CodexSubagentTranscripts {
       await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
       const handle = await fs.promises.open(tmp, 'wx', 0o600)
       created = true
+      const projector = new CodexTranscriptProjector(this.cwd)
       try {
-        const projector = new CodexTranscriptProjector(this.cwd)
         let batch = ''
         let bytes = 0
         let deadline = performance.now() + 8
@@ -135,10 +148,11 @@ export class CodexSubagentTranscripts {
         await handle.close()
       }
       if (!active() || prior !== version(file)) return false
-      if (!complete(tmp, agentId)) throw new Error('Incomplete Codex subagent replay')
+      if (!resume && !complete(tmp, agentId)) throw new Error('Incomplete Codex subagent replay')
       if (!describe(file, role)) throw new Error('Missing Codex subagent metadata')
       fs.renameSync(tmp, file)
       created = false
+      resume?.(projector)
       return true
     } finally {
       if (restoring.get(file) === ticket) restoring.delete(file)
@@ -150,24 +164,63 @@ export class CodexSubagentTranscripts {
    *  Claude subagent's type is. */
   write(agentId: string, event: AgentEvent, agentType?: string | null): void {
     const file = this.file(agentId)
-    if (!file) return
+    if (!file || this.over?.aborted) return
     restoring.delete(file)
     let agent = this.agents.get(agentId)
     if (!agent) {
-      const projector = new CodexTranscriptProjector(this.cwd)
-      const rows = new JournalFile(file, {
-        over: this.over,
-        refused: (error) => warnLog('codex subagent transcript append failed', { agentId, error: String(error) }),
-        lost: (count) => warnLog('codex subagent transcript rows lost', { agentId, rows: count }),
-      })
-      agent = { projector, rows, described: false }
+      agent = this.writer(file, agentId)
       this.agents.set(agentId, agent)
     }
-    agent.described ||= describe(file, agentType)
-    const rows = output(agent.projector, agentId, event)
-    if (rows.length) void agent.rows.append(rows)
-    // A finished subagent keeps its file; its projector is not needed any more.
-    if (event.kind === 'session.exited') this.agents.delete(agentId)
+    agent.role ||= agentType
+    if (event.kind === 'session.started') agent.model = event.model
+    if (!agent.stalled) {
+      agent.described ||= describe(file, agent.role)
+      const rows = output(agent.projector, agentId, event)
+      if (!agent.described || (rows.length && !agent.rows.tryAppend(rows))) {
+        agent.stalled = new Map()
+        // Another session can take over even before the first retry.
+        try {
+          agent.stalled.set(file, version(file))
+        } catch {
+          // If stat also failed, restore records the first readable version.
+        }
+      }
+    }
+    if (event.kind === 'session.exited') {
+      this.agents.delete(agentId)
+      if (event.reason !== 'finished' && event.reason !== 'closed') return this.repairs?.forget(agentId)
+    }
+    if (agent.stalled)
+      this.repairs?.request({ id: agentId, agentRole: agent.role, model: agent.model, originals: agent.stalled })
+  }
+
+  private writer(file: string, agentId: string, projector = new CodexTranscriptProjector(this.cwd)): Subagent {
+    const rows = new JournalFile(file, {
+      over: this.over,
+      refused: (error) => warnLog('codex subagent transcript append failed', { agentId, error: String(error) }),
+      lost: (count) => warnLog('codex subagent transcript rows lost', { agentId, rows: count }),
+    })
+    return { projector, rows, described: false }
+  }
+
+  private async recover(host: CodexHost, child: ChildRepair): Promise<void> {
+    const agent = this.agents.get(child.id)
+    const file = this.file(child.id)
+    if (!file || (agent ? !agent.stalled : this.has(child.id))) return
+    // Resume from the replay's parent uuid, with a fresh writer. The old
+    // writer can still have a pending truncation for the replaced inode.
+    const resume = agent
+      ? (projector: CodexTranscriptProjector) => {
+          this.agents.set(child.id, {
+            ...this.writer(file, child.id, projector),
+            described: true,
+            role: agent.role,
+            model: agent.model,
+          })
+        }
+      : undefined
+    const events = history(host, child, this.over, !!agent)
+    await this.restore(child.id, events, child.agentRole, child.originals, resume)
   }
 }
 

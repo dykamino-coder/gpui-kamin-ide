@@ -104,3 +104,17 @@ it.each([
   new JournalFile(file, watch).append([row(3)])
   expect(read()).toEqual(rows)
 })
+
+it('refuses a stalled child synchronously without reserving rows for later flush', async () => {
+  const journal = new JournalFile(file, watch)
+  const disk = fullDisk(0)
+  for (let n = 0; n < 4; n++) {
+    expect(journal.tryAppend([row(n)])).toBe(false)
+  }
+  disk.mockRestore()
+  vi.spyOn(fs, 'writeSync').mockReturnValueOnce(0)
+  expect(journal.tryAppend([row(4)])).toBe(false)
+  expect(journal.behind).toBe(false)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(read()).toEqual([])
+})
