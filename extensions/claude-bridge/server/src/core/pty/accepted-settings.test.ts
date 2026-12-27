@@ -119,7 +119,8 @@ it('post-accept storage failure cannot turn a successful RPC into uncertain deli
     taken = vi.fn(),
     released = vi.fn()
   const rpc = {
-    request: vi.fn(async (_method: string) => {
+    request: vi.fn(async (method: string) => {
+      expect(method).toBe('turn/start')
       failRead(choice)
       return { turn: { id: 'turn1', status: 'inProgress' } }
     }),
@@ -135,7 +136,7 @@ it('post-accept storage failure cannot turn a successful RPC into uncertain deli
     model: 'old',
     reasoningEffort: 'high',
     send: (text: string, id: string, context: Parameters<TurnSender['deliver']>[2]) =>
-      sender.deliver([{ type: 'text', text }], id, context),
+      sender.deliver([{ type: 'text', text, text_elements: [] }], id, context),
   })
   const chat = {
     agent,
@@ -155,7 +156,6 @@ it('post-accept storage failure cannot turn a successful RPC into uncertain deli
     prepare: () => ({ text: 'hi', accepted: taken, released }),
   })
   vi.restoreAllMocks()
-  expect(rpc.request.mock.calls[0]?.[0]).toBe('turn/start')
   expect(fs.readFileSync(choice, 'utf8')).toBe('{"model":"old","collaborationMode":"plan"}')
   expect({
     receipt: q.receipt.mock.calls[0]?.[1]?.state,
@@ -180,6 +180,16 @@ it('failed combined Claude restart must not leave a new effort for the next wake
   expect(sessions.get('s')).toBe(session)
   expect(effortForResumeWithSelection('t', { effort: 'high', timestamp: '2025-01-01' })).toBe('high')
 })
+it('/model refuses a shared-store failure before changing the live model', async () => {
+  failRead(path.join(h.dir, 'model-selection.json'))
+  const command = codexChatCommand('/model new')!
+  const runtime = { models: { list: async () => [{ model: 'new' }] } }
+  const result = await command.run({ agent, session, runtime } as never, command.args, 'msg3')
+  expect(result).toMatch(/settings.*retry/i)
+  expect(agent.setModel).not.toHaveBeenCalled()
+  expect(h.marker).not.toHaveBeenCalled()
+})
+
 it('/plan gives a retryable settings error even with a supported mode', async () => {
   fs.writeFileSync(choiceFile(h.dir, 't'), '{"model":"old"}')
   failRead(choiceFile(h.dir, 't'))
