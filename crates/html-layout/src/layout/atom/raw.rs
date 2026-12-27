@@ -74,7 +74,9 @@ pub(super) fn atom_element_raw(
     ) {
         return absolute_atom(inherited, e, opts);
     }
-    if let Some(el) = control_atom(e, &box_style(inherited, &e.style, vcx), inherited, opts) {
+    if crate::layout::box_kind::native_control(&e.tag)
+        && let Some(el) = control_atom(e, &box_style(inherited, &e.style, vcx), inherited, opts)
+    {
         return Some(el);
     }
     if let Some(math) = crate::layout::mathml::element(e, inherited, opts) {

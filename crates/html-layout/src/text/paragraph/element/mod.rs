@@ -1,5 +1,6 @@
 //! impl Element/IntoElement for Paragraph: раскладка, prepaint, отрисовка.
 
+mod absolute_frame;
 mod inline_anchor;
 mod layout;
 mod painting;

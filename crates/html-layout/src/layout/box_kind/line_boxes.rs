@@ -11,8 +11,10 @@ use crate::style::values::value::Len;
 /// descendants without contributing any line of its own. Walk each descendant
 /// with its text owner and the containing block of the line.
 pub(crate) fn empty_line(children: &[Node], cx: Option<MarginCx<'_>>) -> bool {
-    let mut pending = vec![(children, None::<&Element>)];
-    while let Some((children, owner)) = pending.pop() {
+    let mut pending = Vec::new();
+    let mut group = (children, None::<&Element>, false);
+    loop {
+        let (children, owner, in_inline) = group;
         for node in children {
             match node {
                 Node::Text(t) => {
@@ -33,7 +35,9 @@ pub(crate) fn empty_line(children: &[Node], cx: Option<MarginCx<'_>>) -> bool {
                     match style.reset_box_layout.display {
                         Some(Display::None) => continue,
                         Some(Display::Contents) => {
-                            pending.push((&child.children, Some(child)));
+                            if !child.children.is_empty() {
+                                pending.push((&child.children[..], Some(child), in_inline));
+                            }
                             continue;
                         }
                         _ => {}
@@ -44,7 +48,12 @@ pub(crate) fn empty_line(children: &[Node], cx: Option<MarginCx<'_>>) -> bool {
                     if atomic_inline(&style) {
                         return false;
                     }
-                    // Block children participate in the separate strut walk.
+                    // The strut walk sees direct blocks. A block still inside
+                    // an inline splits it, so the walk cannot skip the subtree
+                    // as an invisible line (CSS 2.1 section 9.2.1.1).
+                    if in_inline && super::breaks_inline(node) {
+                        return false;
+                    }
                     if inline_marked_block(child)
                         || !(child.inline || style.reset_context.inline_display == Some(true))
                     {
@@ -53,12 +62,17 @@ pub(crate) fn empty_line(children: &[Node], cx: Option<MarginCx<'_>>) -> bool {
                     if replaced_inline(&child.tag) || !empty_edges(&style, cx) {
                         return false;
                     }
-                    pending.push((&child.children, Some(child)));
+                    if !child.children.is_empty() {
+                        pending.push((&child.children[..], Some(child), true));
+                    }
                 }
             }
         }
+        let Some(next) = pending.pop() else {
+            return true;
+        };
+        group = next;
     }
-    true
 }
 
 fn empty_edges(style: &Computed, cx: Option<MarginCx<'_>>) -> bool {

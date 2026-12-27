@@ -107,8 +107,8 @@ pub(crate) fn decorate_atom(
             el,
             inline::OverlayAt {
                 lifted_margin: if y_set { 0. } else { e.marks.lifted_margin },
-                edges: abs_cb,
-                next_line: inherited.reset_context.band_kid
+                inline_insets: abs_cb.then_some((x_set, y_set)),
+                next_line: (abs_cb || inherited.reset_context.band_kid)
                     && !crate::layout::positioned::static_position::hypothetical_inline_level(e),
                 line_probe: line_box.filter(|_| !abs_cb && x_set != y_set),
                 ..Default::default()

@@ -30,17 +30,12 @@ pub(super) fn absolute_atom(
     let vcx = opts.cx.vcx();
     let mut merged = box_style(inherited, &e.style, vcx);
     anchor::prepare_inline_abs(&mut merged, e, inherited, &opts.cx);
-    // Содержащий блок — позиционированный СТРОЧНЫЙ предок в этом абзаце
-    // (CSS 2.1 §10.1 п.4): края по обеим осям считает `lines.rs` от
-    // прямоугольника его фрагментов, коробка идёт без пустышки и слоёв.
+    // The nearest positioned inline supplies the size on both axes.
+    // Insets only determine which coordinates use the static position.
     let offer = opts.cx.position.inline_cb.as_ref();
     let inline_cb = offer.is_some_and(|o| o.take())
         && e.style.used().reset_positioned.position
-            == Some(crate::style::computed::Position::Absolute)
-        && (edge_set(e.style.used().reset_positioned.inset.left)
-            || edge_set(e.style.used().reset_positioned.inset.right))
-        && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom));
+            == Some(crate::style::computed::Position::Absolute);
     if inline_cb && let Some(o) = offer {
         o.note_taken();
     }
@@ -89,7 +84,7 @@ pub(super) fn absolute_atom(
         e.node_id, &merged, inner, opts,
     );
     let inner = anchor::place::place_in_context(inner, &merged, inherited, &opts.cx);
-    if anchor::trials::inline::is_root(e, opts) {
+    if inline_cb || anchor::trials::inline::is_root(e, opts) {
         return Some(inner);
     }
     // Незамещаемая коробка с РОВНО ОДНОЙ заданной осью — тем же щупом, что

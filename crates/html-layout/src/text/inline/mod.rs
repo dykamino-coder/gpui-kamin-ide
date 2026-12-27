@@ -129,9 +129,8 @@ pub struct OverlayAt {
     /// ширину правее точки (CSS 2.1 §10.3.7 «set 'right' to the static
     /// position»: статическая позиция — край гипотетической коробки).
     pub bidi_hang: bool,
-    /// Абсолют с краями по ОБЕИМ осям, чей содержащий блок — позиционированный
-    /// строчный предок в этом же абзаце (`render.rs: atom_element_raw`).
-    pub edges: bool,
+    /// Definite inset axes (x, y) for an absolute using an inline ancestor.
+    pub inline_insets: Option<(bool, bool)>,
     /// Содержащий блок такого абсолюта — строчная коробка (`mark_inline_cb`).
     pub cb: Option<InlineCb>,
     /// Пустой кусок-метка края содержимого такой коробки `(id, начало?)`:

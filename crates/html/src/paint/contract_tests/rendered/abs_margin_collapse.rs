@@ -157,3 +157,20 @@ fn frame_basis_nested_inline_with_calculated_padding_separates_margins() {
     }
     assert_eq!(top("0", 10), top("0", 0));
 }
+
+#[test]
+fn inline_frame_block_split_keeps_the_preceding_margin_in_flow() {
+    for (start, end) in [
+        ("<span>", "</span>"),
+        ("<span><span>", "</span></span>"),
+        ("<span style='position:relative'>", "</span>"),
+        ("<span dir='rtl'><i>", "</i></span>"),
+        ("<span><i style='display:contents'>", "</i></span>"),
+    ] {
+        let html = format!(
+            "<div style='background:lime'><div style='height:1px;margin-bottom:20px'></div>\
+             {start}<b style='display:block;height:10px;background:red'></b>{end}</div>"
+        );
+        assert_eq!(green_height_and_red_top(&html), (31., 21.), "{html}");
+    }
+}

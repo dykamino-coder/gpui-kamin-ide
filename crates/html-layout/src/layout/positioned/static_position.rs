@@ -89,10 +89,21 @@ pub fn cb_padding_shifts_replaced(e: &Element, inherited: &Computed) -> bool {
 /// него в обычном потоке. Как только задан хотя бы один край, отсчёт идёт от
 /// содержащего блока, и пустышка в строке уже не нужна.
 pub fn at_static_position(c: &Computed) -> bool {
+    // Only an absolute without insets can use an inline static probe.
+    // Leave ordinary atoms and fixed boxes off the sizing path entirely.
+    let p = &c.reset_positioned;
+    if p.position != Some(crate::style::computed::Position::Absolute)
+        || edge_set(p.inset.top)
+        || edge_set(p.inset.right)
+        || edge_set(p.inset.bottom)
+        || edge_set(p.inset.left)
+    {
+        return false;
+    }
     // A zero-sized inline probe cannot supply a percentage basis, including
     // percentages nested in calculations or in a sizing constraint.
     let b = &c.reset_box_layout;
-    let relative_size = [
+    ![
         b.width,
         b.height,
         b.min_width,
@@ -110,15 +121,7 @@ pub fn at_static_position(c: &Computed) -> bool {
     ]
     .into_iter()
     .flatten()
-    .any(Len::needs_basis);
-    // Только `absolute`: у `fixed` содержащий блок — окно, и слой ему строит
-    // сборщик дерева; пустышка в потоке ломала бы этот слой.
-    c.reset_positioned.position == Some(crate::style::computed::Position::Absolute)
-        && !relative_size
-        && !edge_set(c.reset_positioned.inset.top)
-        && !edge_set(c.reset_positioned.inset.right)
-        && !edge_set(c.reset_positioned.inset.bottom)
-        && !edge_set(c.reset_positioned.inset.left)
+    .any(Len::needs_basis)
 }
 
 /// An absolute box with no inset whose percentage size keeps it off the static

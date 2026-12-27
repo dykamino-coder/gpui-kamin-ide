@@ -213,6 +213,7 @@ mod collect;
 mod continuations;
 mod first_line;
 mod floats;
+mod inline_frames;
 use collect::collect;
 
 mod positioned_float;
