@@ -119,7 +119,7 @@ export async function fixture(t: TestContext) {
         frame.peer !== peer, 'reconnect'),
     ledger,
     control: () => waitFrame(wires, events, f => f.action === 'steer', 'steer'),
-    remove: () => state.save([{ ...record, id: 'other' }], 'other'),
+    remove: (next = conversationId) => state.save([{ ...record, id: 'other', conversationId: next }], 'other'),
     switchEngine: () => state.save([{ ...record, engine: 'codex' }], tab),
     replace: () => state.save([{ ...record, conversationId: conversationId.replace(/2$/, '3') }], tab) }
 }

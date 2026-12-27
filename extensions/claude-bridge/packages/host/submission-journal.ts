@@ -1,10 +1,11 @@
+import { ChatRecords } from './chat-records.js'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { flushStateWrites } from './state-writer.js'
 import { TranscriptClaims } from '@kamin/bridge-client/transcript'
 import { endSubmission, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { PendingReturns, type Returned } from './draft-recovery.js'
 import { durable, observation, owner, Reservations } from './submission-lifetime.js'
-import { type DurableSubmission, type SubmissionStorage } from './submission-state.js'
+import { deliveryKey, type DurableSubmission, type SubmissionStorage } from './submission-state.js'
 import { SubmissionWindow, type Address, type Held, type SentDraft, type Receipt, type WindowLimits } from './submission-window.js'
 
 /** Receipt status changes are written together: one write per burst. */
@@ -34,9 +35,10 @@ export function consumeCommitted(receipt: Receipt): void {
  *  waiting to go back, with their one durable copy. */
 export class SubmissionJournal {
   delivery?: import('./host-delivery.js').HostDelivery
-  /** By tab and id; its accept budget counts unfinished ones only. */
   readonly submissions: SubmissionWindow
   readonly reservations = new Reservations()
+  readonly chats = new ChatRecords(() => { if (this.history) this.persist() })
+  history?: () => string[]
   get parked() { return this.submissions.parked }
 
   hasRoom(bytes: number) {
@@ -60,7 +62,9 @@ export class SubmissionJournal {
       this.announce(tab, held.receipt)
       return digest
     }
-    const settled = this.submissions.settled(key ?? tab, id)
+    const old = address as Address | undefined
+    const settled = this.submissions.settled(key ?? tab, id) ??
+      (old?.conversation ? this.submissions.settled(deliveryKey({ ...old, chatKey: undefined }), id) : undefined)
     if (settled && settled[2] === digest && key === this.delivery?.key(tab)) {
       // Only committed messages had address-keyed barriers in the older format.
       const outcome = settled[3] ?? (key ? 'committed' : 'uncertain')
@@ -88,15 +92,16 @@ export class SubmissionJournal {
   constructor(readonly publish: Publish, private storage: SubmissionStorage | undefined,
     limits: WindowLimits, returned?: Returned) {
     this.returns = new PendingReturns(returned)
-    // A native UUID still owns its transcript row after the receipt is evicted.
-    // Keep that evidence in the same bounded, durable ledger as text matches.
+    // Transcript claims survive eviction of the receipt.
     this.submissions = new SubmissionWindow(limits, (tabId, uuid) => {
       this.rows.remember(tabId, [{ entry: { type: 'user', uuid } }])
     })
   }
 
   load(): ReturnType<SubmissionStorage['load']> | undefined {
-    return this.storage?.load()
+    const state = this.storage?.load()
+    this.chats.load(state?.chats)
+    return state
   }
 
   receipts(tabId: string): SubmissionUpdate[] {
@@ -132,7 +137,6 @@ export class SubmissionJournal {
     else finish()
   }
 
-  /** Return the unsent draft without retaining a receipt. */
   refuse(args: unknown[], warning: string): void {
     const tabId = args[0] as string, id = args[2] as string
     this.publishReturn(tabId, endSubmission({ id, text: args[1] as string },
@@ -142,10 +146,7 @@ export class SubmissionJournal {
     })
   }
 
-  /** No model read it: its draft goes back to its owner, once, and the message
-   *  leaves the journal. The draft is on disk with a mark of this message before
-   *  any view hears of it. The caller commits: until that write is done, the mark
-   *  keeps a restart from returning the message again. */
+  /** The draft marker precedes notification and prevents a second return after restart. */
   giveBack(held: Held, warning: string): void {
     this.publishReturn(held.tabId, endSubmission({ id: held.id, text: held.receipt.text },
       { end: 'returned', warning, restore: held.source }), () => {
@@ -153,7 +154,6 @@ export class SubmissionJournal {
     })
   }
 
-  /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false): void {
     if (!this.storage || this.timer) return
     this.timer = setTimeout(() => this.commit(!retry), retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS)
@@ -168,7 +168,6 @@ export class SubmissionJournal {
   }
 
   private pending?: Promise<boolean>
-
   accept(row: DurableSubmission, address: unknown, refused: () => void): boolean | Promise<boolean> {
     this.delivery?.address(row, address as Address | undefined)
     const { tabId, receipt } = row
@@ -208,7 +207,7 @@ export class SubmissionJournal {
   }
 
   flush() {
-    if (this.timer || this.storageFailed) return this.save()
+    if (this.timer || this.storageFailed || this.chats.dirty) return this.save()
     return this.pending
   }
 
@@ -239,9 +238,13 @@ export class SubmissionJournal {
     try {
       const submissions = [...this.submissions.all()].filter(h => h.digest !== undefined).map(durable)
       submissions.push(...this.parked, ...this.reservations.items())
-      const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() })
-      if (!commit) return saved()
-      return this.pending = commit.then(saved, failed)
+      const settled = this.submissions.droppedIdentities()
+      const refs = new Set([...settled.map(s => s[0]), ...submissions.map(owner)])
+      const catalog = this.chats.snapshot(refs, this.history?.())
+      const commit = this.storage.save({ chats: catalog.rows, submissions, consumedRows: this.rows.snapshot(), settled })
+      const done = () => { catalog.saved(); return saved() }
+      if (!commit) return done()
+      return this.pending = commit.then(done, failed)
     } catch { return failed() }
   }
 }

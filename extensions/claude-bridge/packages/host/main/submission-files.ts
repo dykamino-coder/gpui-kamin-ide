@@ -16,6 +16,7 @@ const NATIVE_ROOT = 'kaminide-native'
 
 export interface NativeSubmissionsContext {
   delivery?: DeliveryPort
+  history?(): string[]
   storageDir: () => string
   config: () => { serverUrl?: string; token?: string }
   /** Every view hears a receipt (session:submission) and a resolved question. */
@@ -64,11 +65,24 @@ export class ChatFiledStorage implements SubmissionStorage {
       this.dormant = this.store.load(keepUnreadable)
       // Older attempts were filed by the tab's chat key.
       for (const item of this.dormant.submissions) {
-        if (item.delivery?.conversation && (item.delivery.attempt || item.receipt.committed || item.receipt.state === 'cancelled'))
+        if (item.delivery?.chatKey || item.delivery?.conversation)
           item.tabId = deliveryKey(item.delivery)
       }
     }
     return this.dormant
+  }
+
+  catalog() {
+    if (!this.readable()) return
+    const state = this.stored()
+    const rows = state.chats
+    delete state.chats
+    return rows
+  }
+
+  references() {
+    const dormant = this.stored()
+    return [...dormant.submissions.map(s => s.tabId), ...(dormant.settled ?? []).map(s => s[0])]
   }
 
   readable(): boolean {
@@ -95,6 +109,7 @@ export class ChatFiledStorage implements SubmissionStorage {
         .map(([chat, ...entry]): Settled => [chat.startsWith('conversation-') ? chat : tabOf.get(chat)!, ...entry]),
     }
     this.dormant = {
+      chats: dormant.chats,
       submissions: dormant.submissions.filter((item) => !mine(item.tabId)),
       consumedRows: dormant.consumedRows.filter(([chat]) => !mine(chat)),
       settled: (dormant.settled ?? []).filter(([chat]) => !barrier(chat)),
@@ -112,12 +127,13 @@ export class ChatFiledStorage implements SubmissionStorage {
       if (!keys.has(tabId)) keys.set(tabId, this.ctx.chat(tabId))
       return keys.get(tabId)!
     }
-    const submissions = state.submissions.map(item => ({ ...item, tabId: item.delivery?.attempt && item.delivery.conversation ? item.tabId : chat(item.tabId) }))
+    const submissions = state.submissions.map(item => ({ ...item, tabId: item.delivery?.chatKey ?? chat(item.tabId) }))
     const consumedRows = state.consumedRows.map(([tabId, rows]): [string, string[]] => [chat(tabId), rows])
     const settled = (state.settled ?? []).map(([tabId, ...entry]): Settled => [chat(tabId), ...entry])
     // Only load() can transfer dormant identities to the active ledger.
     const held = new Set(keys.values())
     return this.store.save({
+      chats: [...(dormant.chats ?? []), ...(state.chats ?? [])],
       submissions: [...submissions, ...dormant.submissions],
       consumedRows: boundClaims([...dormant.consumedRows.filter(([key]) => !held.has(key)), ...consumedRows]),
       settled: [...settled, ...(dormant.settled ?? [])],

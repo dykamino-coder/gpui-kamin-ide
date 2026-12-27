@@ -4,7 +4,7 @@ import { canRestore } from '@kamin/bridge-client/session/handoff'
 // overwriting a concurrent append. The host journal arbitrates duplicate sends.
 export type SubmissionStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
 export type Args = [string, string, string, ...unknown[]]
-export interface Destination { continuedFrom?: string[]; conversationId?: string; cwd?: string; engine?: string }
+export interface Destination { chatKey?: string; continuedFrom?: string[]; conversationId?: string; cwd?: string; engine?: string }
 export interface Pending extends Destination {
   args: Args
   order: number
@@ -16,9 +16,9 @@ export interface Pending extends Destination {
 
 
 /** Address as seen by the composer, including on the first retry after a reload. */
-export function addressed({ args, conversationId, engine, cwd }: Pending): Args {
+export function addressed({ args, chatKey, conversationId, engine, cwd }: Pending): Args {
   if (!engine) return args
-  return [args[0], args[1], args[2], args[3], { conversationId: conversationId ?? '', engine, cwd: cwd ?? '' }]
+  return [args[0], args[1], args[2], args[3], { ...(chatKey && { chatKey }), conversationId: conversationId ?? '', engine, cwd: cwd ?? '' }]
 }
 
 export const identified = (args: unknown): args is Args => Array.isArray(args)
@@ -70,6 +70,7 @@ export class SubmissionRecords {
     const value = storage.getItem(key)
     try { item = JSON.parse(value ?? 'null') } catch { return }
     if (identified(item?.args) && key === this.key(item.args[0], item.args[2])
+      && (item.chatKey === undefined || typeof item.chatKey === 'string')
       && (item.conversationId === undefined || typeof item.conversationId === 'string')
       && (item.engine === undefined || typeof item.engine === 'string')
       && (item.cwd === undefined || typeof item.cwd === 'string')
@@ -111,7 +112,10 @@ export class SubmissionRecords {
 
   moved(item: Pending) {
     const route = this.routes.get(item.args[0])
-    return !route || (item.conversationId ?? '') !== (route.conversationId ?? '') || item.engine !== route.engine || item.cwd !== route.cwd
+    if (!route || item.engine !== route.engine) return true
+    if (item.chatKey) return item.chatKey !== route.chatKey || !!item.conversationId && item.conversationId !== route.conversationId
+    return !!item.engine && !item.conversationId && !!route.chatKey ||
+      (item.conversationId ?? '') !== (route.conversationId ?? '') || item.cwd !== route.cwd
   }
 
   // Routing an edit and replaying a send require different evidence.
@@ -119,8 +123,8 @@ export class SubmissionRecords {
   // to this chat, including a server-confirmed successor of its journal.
   recovery(item: Pending) {
     for (const [id, route] of this.routes) {
-      if (item.cwd !== route.cwd) continue
-      const same = canRestore(item.conversationId, route.conversationId, route.continuedFrom, id === item.args[0])
+      const same = item.chatKey ? item.chatKey === route.chatKey :
+        item.cwd === route.cwd && canRestore(item.conversationId, route.conversationId, route.continuedFrom)
       if (same) {
         const args: Args = [...item.args]
         args[0] = id
@@ -129,8 +133,8 @@ export class SubmissionRecords {
     }
   }
 
-  // An empty id is provisional only until the first identity of this
-  // same tab. Persist the binding even if its first frame is in flight.
+  // A tab can have held several other chats between snapshots. Only
+  // the immutable chat key proves continuity across that gap.
   learn(channel: string, value: unknown) {
     const routes = this.routes
     const list = channel === 'tab:list-changed'
@@ -138,14 +142,14 @@ export class SubmissionRecords {
     if (list) routes.clear()
     for (const tab of list ? value as Array<Destination & { id: string }> : [value as Destination & { id: string }]) {
       if (!tab?.id) continue
-      const { conversationId, cwd, engine, continuedFrom } = tab
-      routes.set(tab.id, { conversationId, cwd, engine, continuedFrom })
+      const { chatKey, conversationId, cwd, engine, continuedFrom } = tab
+      routes.set(tab.id, { chatKey, conversationId, cwd, engine, continuedFrom })
     }
     for (const [key, row] of this.pending) {
       const current = routes.get(row.args[0])
-      if (row.conversationId || !current?.conversationId) continue
+      if (!row.chatKey || current?.chatKey !== row.chatKey || row.conversationId || !current.conversationId) continue
       const item = this.current(key)
-      if (!item || item.conversationId || item.engine !== current.engine || item.cwd !== current.cwd) continue
+      if (!item || item.conversationId || item.chatKey !== current.chatKey || item.engine !== current.engine) continue
       item.conversationId = current.conversationId
       this.save(key, item)
     }
@@ -155,4 +159,18 @@ export class SubmissionRecords {
   ordered() {
     return [...this.pending].sort(([, a], [, b]) => a.order - b.order)
   }
+}
+
+export interface ReplayOptions {
+  /** Opt into replay on hosts that partition storage by the signed-in identity. */
+  submissionStorage?: () => SubmissionStorage
+  /** Reconnect a silent socket with outstanding receipts. */
+  receiptTimeoutMs?: number
+  /** Return a cancelled send or rescue an orphan into a new chat's draft. */
+  returnSubmission?: (args: Args, orphan: boolean, cwd?: string, order?: number) => Promise<void>
+  /** An ordered read behind any acceptance still writing its receipt. */
+  hasSubmission?: (tab: string, id: string) => Promise<boolean>
+  /** True even after a tab is gone and its receipt has left the visible window. */
+  admission?: (tab: string, id: string, address: unknown) => Promise<boolean | undefined>
+  cancelNotice?: (tab: string, message: string) => void
 }

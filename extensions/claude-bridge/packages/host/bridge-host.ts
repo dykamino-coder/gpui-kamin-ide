@@ -91,6 +91,7 @@ export class BridgeHost extends PageHost {
     this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
 
     const { drafts, submissions } = messageLedgers({
+      history: () => config.getSavedSessions().map(s => s.conversationId),
       config: () => config.get(), tabs, broadcast: (channel, ...args) => this.broadcast(channel, ...args), ...opts.ledgers,
     })
     this.drafts = drafts
@@ -100,7 +101,7 @@ export class BridgeHost extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs, (tabId) => submissions.unsettledQuestions(tabId))
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
-    this.releases.push(config.history.onDidChange(() => this.broadcast('saved-sessions:changed')))
+    this.releases.push(config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())
 
@@ -216,6 +217,8 @@ export class BridgeHost extends PageHost {
 
   /** The embedder's own delivery storage (`ledgers.submissions`): its restored
    *  tabs get back what they had on its way. */
+  flushChatRecords() { return this.submissions?.flushRecords() ?? true }
+
   restoreDelivery(tabIds: Set<string>): void {
     for (const { tabId, draft } of this.submissions?.restore(tabIds) ?? []) this.drafts?.clearSent(tabId, draft)
   }
@@ -225,13 +228,10 @@ export class BridgeHost extends PageHost {
     this.submissions?.forgetSessions()
   }
 
-  /** Ask the chat for a new title; false when it cannot take a message now. */
   regenerateTitle(tabId: string): boolean {
-    if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false
-    return this.tabManager.acts.submitText(tabId, '/rename')
+    return this.tabManager.getTab(tabId)?.connection.isIdentityHeld() === false && this.tabManager.acts.submitText(tabId, '/rename')
   }
 
-  /** A page asked for a new title of a chat (an embedder may route it). */
   protected titleRequested(tabId: string): void {
     this.regenerateTitle(tabId)
   }

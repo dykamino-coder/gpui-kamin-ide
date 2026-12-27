@@ -96,3 +96,43 @@ test('the host returns a stale page send to the continued chat and leaves the vi
   assert.deepEqual(await a.invoke('tab:get-active'), visible)
   assert.deepEqual(f.sent(), [])
 })
+
+test('two empty chats and a continued chat keep distinct keys after host death', async t => {
+  const f = await fixture(t)
+  const a = await f.start()
+  await a.connect()
+  const initial = (await a.invoke('tab:list')).find((r: any) => r.id === tab)
+  assert.ok(initial.chatKey)
+  const ids: string[] = []
+  for (let i = 0; i < 2; i++) ids.push(await a.invoke('tab:create', { cwd: f.root, backgroundDraft: true }))
+  const successor = conversationId.replace(/2$/, '7')
+  a.peer.send(JSON.stringify({ type: 'session:restarted', sessionId: 'continued', conversationId: successor,
+    historyKept: true, revision: 1, continues: conversationId, engine: 'codex' }))
+  await a.wait(frame => frame.channel === 'session-restarted' && frame.args[1].sessionId === 'continued', 'switch')
+  const snapshot = (rows: any[]) => [tab, ...ids].map(id => rows.find(row => row.id === id).chatKey)
+  const before = snapshot(await a.invoke('tab:list'))
+  assert.equal(before[0], initial.chatKey)
+  assert.ok(before.every(Boolean))
+  assert.equal(new Set(before).size, 3)
+  await a.kill()
+  const b = await f.start()
+  await b.connect()
+  const rows = await b.invoke('tab:list')
+  assert.equal(rows.find((row: any) => row.id === tab).conversationId, successor)
+  assert.deepEqual(snapshot(rows), before)
+})
+
+test('a queued send follows a reopened conversation across a change of tab id', async t => {
+  const f = await fixture(t)
+  const a = await f.start()
+  const key = (await a.invoke('tab:list'))[0].chatKey
+  a.message('one')
+  await a.receipt('one', 'queued')
+  await a.kill()
+  await f.remove()
+  const b = await f.start()
+  assert.deepEqual((await b.invoke('tab:list')).map((row: any) => [row.id, row.chatKey]), [['other', key]])
+  await b.connect()
+  await f.wire('one')
+  assert.deepEqual(f.sent(), ['one'])
+})

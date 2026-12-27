@@ -190,9 +190,16 @@ async function walk(order: string[], disk: Disk) {
   if (connected) next.push('disconnect')
   if (!open || disk.unreadable || !session && wire) next.push('reconnect')
   next.push('restart', 'read EIO')
+  // Canonicalize the random names, preserving equality between owners.
+  const names = new Map<string, number>()
+  function canonical(_key: string, value: unknown) {
+    if (typeof value !== 'string' || !value.startsWith('conversation-')) return value
+    if (!names.has(value)) names.set(value, names.size)
+    return 'record-' + names.get(value)
+  }
   const key = JSON.stringify([open, recovery, engine, session, connected, composer, wire, accepted, acknowledged, sends,
     disk.marker, disk.unreadable, volatileReceipt, !!disk.first, !!draft, !!transfer, disk.file.settled, disk.file.submissions.map(r =>
-      [r.tabId, r.delivery, r.receipt.state, r.receipt.committed])])
+      [r.tabId, r.delivery, r.receipt.state, r.receipt.committed])], canonical)
   return { next, key }
 }
 
@@ -209,6 +216,7 @@ test('ownership across admission, close, return, handoff and host failure', asyn
   for (let depth = 0; depth <= 9; depth++) {
     const more: string[][] = []
     for (const order of layer) {
+      if (t.signal.aborted) return
       disk = new Disk()
       const state = await walk(order, disk).catch(cause => {
         throw new Error('Shortest failing order: ' + order.join(' -> ') + ': ' + String(cause), { cause })

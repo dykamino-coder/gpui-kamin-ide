@@ -47,6 +47,7 @@ export interface TabInfo extends PermissionState {
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume dedup)
   /** Older ids the server has explicitly continued in this open chat. */
+  chatKey?: string
   continuedFrom?: string[]
   sessionId?: string // server-side PTY session ID
   settingsDir?: string // server-side settings directory path

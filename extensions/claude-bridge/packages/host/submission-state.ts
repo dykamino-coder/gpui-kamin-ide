@@ -1,3 +1,4 @@
+import { readRecords, recordKey, type ChatRecord } from './chat-records.js'
 import { createHash } from 'node:crypto'
 import { enqueueState, jsonChunks, replaceFile } from './state-writer.js'
 import fs from 'node:fs'
@@ -7,6 +8,7 @@ import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from '@kamin/bridge-client/transcript'
 import { workspaceScope } from './workspace-credentials.js'
 
 export interface Delivery {
+  chatKey?: string
   conversation: string
   engine: string
   cwd: string
@@ -19,11 +21,12 @@ export interface Delivery {
 
 function deliverySnapshot(value: Delivery): Delivery {
   const { conversation, engine, cwd, steer, attempt } = value
+  if (value.chatKey !== undefined && !recordKey(value.chatKey)) throw new Error('Invalid submission chat key')
   if (typeof conversation !== 'string' || conversation.length > 1024 || !text(engine, 128) || typeof cwd !== 'string' || cwd.length > 32768 ||
       (value.returnTo !== undefined && !text(value.returnTo, 128)) || !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
         (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
     throw new Error('Invalid submission delivery')
-  return { conversation, engine, cwd, ...(steer ? { steer } : {}),
+  return { ...(value.chatKey && { chatKey: value.chatKey }), conversation, engine, cwd, ...(steer ? { steer } : {}),
     ...(value.returnTo ? { returnTo: value.returnTo } : {}),
     ...(value.returning ? { returning: true } : {}),
     ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),
@@ -31,8 +34,8 @@ function deliverySnapshot(value: Delivery): Delivery {
 }
 
 /** Closed tabs have no durable identity. An unanswered send still has an owner. */
-export function deliveryKey({ conversation, engine, cwd }: Pick<Delivery, 'conversation' | 'engine' | 'cwd'>): string {
-  return 'conversation-' + createHash('sha256').update(JSON.stringify([conversation, engine, cwd])).digest('hex')
+export function deliveryKey({ chatKey, conversation, engine, cwd }: Pick<Delivery, 'chatKey' | 'conversation' | 'engine' | 'cwd'>): string {
+  return chatKey ?? 'conversation-' + createHash('sha256').update(JSON.stringify([conversation, engine, cwd])).digest('hex')
 }
 
 export interface DurableSubmission {
@@ -52,6 +55,7 @@ export interface DurableSubmission {
  * Old three-field entries are still duplicate barriers. */
 export type Settled = [owner: string, id: string, digest: string, outcome?: 'committed' | 'cancelled' | 'uncertain']
 export interface SubmissionState {
+  chats?: ChatRecord[]
   submissions: DurableSubmission[]
   consumedRows: Array<[string, string[]]>
   /** Finished submissions whose receipts left memory: tab, id and text digest,
@@ -59,6 +63,7 @@ export interface SubmissionState {
   settled?: Settled[]
 }
 export interface SubmissionStorage {
+  catalog?(): ChatRecord[] | undefined
   load(): SubmissionState
   save(state: SubmissionState): void | Promise<void>
 }
@@ -92,6 +97,8 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
     this.scope = workspaceScope(root, serverUrl, token)
   }
 
+  private records?: ChatRecord[]
+  catalog() { return this.records }
   private preserve?: (file: string) => Promise<unknown>
 
   load(preserveInvalidJson?: (file: string) => Promise<unknown>): SubmissionState {
@@ -129,7 +136,9 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
         if (this.resolved) throw new Error('invalid journal owner')
         return undefined
       }
-      return this.validate(state)
+      const snapshot = this.validate(state)
+      this.records = snapshot.chats
+      return snapshot
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { submissions: [], consumedRows: [] }
       throw new Error('Workspace submission state is unreadable; restore storage before starting')
@@ -152,7 +161,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
         }
         // Short ledgers are the common case. Keep native encoding for bounded
         // receipts and stream large prompts, attachments and transcript claims.
-        const small = snapshot.submissions.length <= 64 && !snapshot.settled?.length &&
+        const small = !snapshot.chats?.length && snapshot.submissions.length <= 64 && !snapshot.settled?.length &&
           snapshot.consumedRows.length === 0 && snapshot.submissions.every(item =>
             !item.source && item.bytes <= 2048 && !item.receipt.warning && item.receipt.id.length <= 128)
         const data = small ? JSON.stringify(snapshot) : ledgerChunks(snapshot)
@@ -236,6 +245,6 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       ids.add(identity(item[0], item[1]))
       return [...item] as Settled
     })
-    return { submissions, consumedRows, ...settled.length ? { settled } : {} }
+    return { submissions, consumedRows, ...(state.chats !== undefined && { chats: readRecords(state.chats) }), ...settled.length ? { settled } : {} }
   }
 }

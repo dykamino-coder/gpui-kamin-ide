@@ -1,18 +1,6 @@
-import { addressed, identified, SubmissionRecords, type Args, type Pending, type SubmissionStorage } from './submission-storage.js'
+import { addressed, identified, SubmissionRecords, type Args, type Pending, type ReplayOptions } from './submission-storage.js'
 
-export interface ReplayOptions {
-  /** Opt into replay on hosts that partition storage by the signed-in identity. */
-  submissionStorage?: () => SubmissionStorage
-  /** Reconnect a silent socket with outstanding receipts. */
-  receiptTimeoutMs?: number
-  /** Return a cancelled send or rescue an orphan into a new chat's draft. */
-  returnSubmission?: (args: Args, orphan: boolean, cwd?: string, order?: number) => Promise<void>
-  /** An ordered read behind any acceptance still writing its receipt. */
-  hasSubmission?: (tab: string, id: string) => Promise<boolean>
-  /** True even after a tab is gone and its receipt has left the visible window. */
-  admission?: (tab: string, id: string, address: unknown) => Promise<boolean | undefined>
-  cancelNotice?: (tab: string, message: string) => void
-}
+export type { ReplayOptions } from './submission-storage.js'
 
 interface Ports {
   submit(args: Args): void
@@ -219,6 +207,18 @@ export class SubmissionOutbox {
         continue
       }
       if (item.actions.includes('cancel')) { this.cancel(key, item); continue }
+      if (item.chatKey && item.attempted && this.options.admission) {
+        const scope = this.restoring
+        this.sent.set(tab, key)
+        void this.options.admission(tab, item.args[2], addressed(item)[4]).then(known => {
+          if (scope !== this.restoring || this.sent.get(tab) !== key) return
+          if (known === true) return this.heard('session:submission', [tab, { id: item.args[2], state: 'queued' }])
+          if (known !== false) return this.ports.restart()
+          const latest = records.current(key)
+          if (latest && !records.moved(latest) && !latest.actions.includes('cancel')) this.ports.submit(addressed(latest))
+        }).catch(() => { if (scope === this.restoring) this.ports.restart() })
+        continue
+      }
       const previousAttempt = item.attempted
       item.attempted = true
       records.save(key, item)

@@ -25,26 +25,23 @@ export type Receipt = SubmissionUpdate & { text?: string; sessionId?: string }
 /** The composer draft a message was sent from, as the draft store held it at
  *  acceptance: its revision and a digest of its text and attachments. */
 export interface DraftRef { revision: number; digest: string }
-export type Address = Pick<import('./submission-state.js').Delivery, 'conversation' | 'engine' | 'cwd'>
+export type Address = Pick<import('./submission-state.js').Delivery, 'chatKey' | 'conversation' | 'engine' | 'cwd'>
 
 /** Only routing fields can come from a page. Attempt and receipt state belong to the journal. */
 export function submissionAddress(target: Address, supplied?: unknown): Address {
   if (supplied === undefined) {
-    const { conversation, engine, cwd } = target
-    return { conversation, engine, cwd }
+    return { conversation: target.conversation, engine: target.engine, cwd: target.cwd, ...(target.chatKey && { chatKey: target.chatKey }) }
   }
-  const { conversationId, engine, cwd } = supplied as Record<string, unknown>
+  const { conversationId, engine, cwd, chatKey } = supplied as Record<string, unknown>
+  if (chatKey !== undefined && (typeof chatKey !== 'string' || !/^conversation-[a-f0-9-]{36}$/.test(chatKey))) throw new Error('Invalid chat key')
   if (typeof conversationId !== 'string' || conversationId.length > 1024 || typeof engine !== 'string' || !engine ||
       engine.length > 128 || typeof cwd !== 'string' || cwd.length > 32768) throw new Error('Invalid submission address')
-  return { conversation: conversationId, engine, cwd }
-}
-
-export function sameChat(route: Address, target?: Address) {
-  return route.conversation === target?.conversation && route.cwd === target.cwd
+  return { conversation: conversationId, engine, cwd, ...(typeof chatKey === 'string' && { chatKey }) }
 }
 
 export function matches(route: Address, target: Address) {
-  return sameChat(route, target) && route.engine === target.engine
+  return (route.chatKey ? route.chatKey === target.chatKey && (!route.conversation || route.conversation === target.conversation)
+    : !!route.conversation && route.conversation === target.conversation && route.cwd === target.cwd) && route.engine === target.engine
 }
 
 export interface Held {
@@ -217,7 +214,6 @@ export class SubmissionWindow {
     if (!persistent) this.history.forget(tabId)
   }
 
-  bindHistory(tab: string, key: string) { return this.history.bind(tab, key) }
   settled(tab: string, id: string) { return this.history.get(tab, id) }
   droppedIdentities() { return this.history.entries() }
   restoreDropped(identities: Iterable<Settled>): void {

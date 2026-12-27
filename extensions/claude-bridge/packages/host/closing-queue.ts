@@ -36,7 +36,7 @@ export function closingQueue(journal: SubmissionJournal, tab: string, session: s
   const pending = new Map<string, Delivery['attempt']>()
   const local = new Set<Delivery>()
   for (const { receipt, delivery } of journal.submissions.of(tab)) {
-    if (!delivery?.conversation || settled(receipt)) continue
+    if (!(delivery?.chatKey || delivery?.conversation) || settled(receipt)) continue
     const attempt = delivery.attempt
     if (receipt.state === 'queued' && !attempt?.sent && !attempt?.answered) {
       delivery.returning = true

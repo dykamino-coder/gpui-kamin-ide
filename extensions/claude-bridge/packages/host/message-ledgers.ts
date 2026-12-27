@@ -7,6 +7,7 @@ import { bridgeStatePath } from './main/bridge-state'
 import type { ConfigStore } from './main/config/store'
 import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
 import { NativeSubmissions } from './main/native-submissions'
+import { chatReaders } from './main/tabs/tab'
 import { bindSentDrafts } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
 import { submissionAddress } from './submission-window'
@@ -15,8 +16,9 @@ import type { SubmissionStorage } from './submission-state'
 /** How much of a chat's mirror a restored receipt is settled against. */
 const RESTORE_SETTLE_RECORDS = 200
 
-export function messageLedgers({ config, tabs, broadcast, root, submissions: storage }: {
+export function messageLedgers({ config, history, tabs, broadcast, root, submissions: storage }: {
   config: () => ReturnType<ConfigStore['get']>
+  history?: () => string[]
   tabs: TabManager
   broadcast: (channel: string, ...args: unknown[]) => void
   root?: string
@@ -41,7 +43,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
     keptNotice: (tabId, update) => broadcast('session:submission', tabId, update),
   })
   const submissions: NativeSubmissions = new NativeSubmissions({
-    storageDir, config, root, storage,
+    storageDir, config, root, storage, history,
     publish: broadcast,
     entries: (tabId) => tabs.getConnection(tabId)?.getChatEntries() ?? [],
     chat: (tabId) => drafts.chat(tabId), returned: drafts.returned,
@@ -53,7 +55,8 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
         const tab = tabs.getTab(id)
         if (!tab) return
         const c = tab.connection
-        return { continuedFrom: tab.continuedFrom, conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
+        return { chatKey: tab.restoredKey, continuedFrom: tab.predecessor ? [tab.predecessor] : undefined,
+          conversation: tab.conversationId ?? c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
           session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
       wake, notice, draftOwner: drafts.chat,
@@ -66,6 +69,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
       rescue: cwd => tabs.createTab({ ...config(), cwd }, { dormant: true, background: true }),
     },
   })
+  chatReaders.set(tabs.hooks, id => submissions.record(id))
   tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)
   bindSentDrafts(submissions, drafts, notice)
   ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {

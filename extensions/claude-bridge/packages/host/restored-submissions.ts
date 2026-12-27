@@ -1,7 +1,7 @@
 import { endSubmission, LOST_RECEIPT_WARNING, lostAfterSnapshot, reconcileReturn, type QueueEntry } from '@kamin/bridge-submissions'
 import { acceptObserved } from './submission-lifetime.js'
 import type { SubmissionJournal } from './submission-journal.js'
-import { deliveryKey, type DurableSubmission } from './submission-state.js'
+import type { DurableSubmission } from './submission-state.js'
 import type { DraftRef } from './submission-window.js'
 import type { TranscriptReceipts } from './transcript-receipts.js'
 
@@ -56,10 +56,10 @@ export class RestoredSubmissions {
         this.journal.persist()
         continue
       }
-      if (delivery && item.delivery?.conversation) {
-        const key = deliveryKey(item.delivery)
+      if (delivery && (item.delivery?.chatKey || item.delivery?.conversation)) {
+        const key = delivery.key(item.tabId, item.delivery)!
         const owner = tabIds.has(item.tabId) && delivery.key(item.tabId) === key ? item.tabId : owners.get(key)
-        if (owner && (item.delivery.attempt || item.tabId === key || item.tabId === owner)) item.tabId = owner
+        if (owner) item.tabId = owner
         else if (item.delivery.attempt || item.tabId === key || item.receipt.committed || item.receipt.state === 'cancelled') {
           this.journal.submissions.park(item)
           continue
@@ -80,7 +80,7 @@ export class RestoredSubmissions {
         delete item.draft
         route.returning = true
       }
-      if (item.delivery?.conversation === '') item.delivery.returning = true
+      if (!item.delivery?.chatKey && item.delivery?.conversation === '') item.delivery.returning = true
       if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
       acceptObserved(this.journal, item)
       const receipt = { ...item.receipt, cancelable: false }
@@ -172,22 +172,23 @@ export class RestoredSubmissions {
   }
 
   rebind(tab: string, awaitDisk: boolean): boolean {
-    const key = this.journal.delivery?.identify(tab)
-    if (!key || this.bindings.get(tab) === key && !this.journal.parked.size) return false
-    this.bindings.set(tab, key)
+    const route = this.journal.delivery?.capture(tab)
+    if (!route?.chatKey) return false
+    const key = route.chatKey, binding = JSON.stringify([key, route.engine, route.conversation])
+    if (this.bindings.get(tab) === binding && !this.journal.parked.size) return false
+    this.bindings.set(tab, binding)
     let moved = false
     for (const held of this.journal.submissions.of(tab)) {
-      if (!held.delivery?.conversation || deliveryKey(held.delivery) === key) continue
-      if (held.delivery.attempt || held.receipt.state !== 'queued') this.journal.detach(held)
-      else moved = true
+      if (!held.delivery || this.journal.delivery?.current(tab, held.delivery)) continue
+      if (!held.delivery.attempt?.sent && held.receipt.state === 'queued') moved = true
+      else if (!this.journal.delivery?.belongs(tab, held.delivery)) this.journal.detach(held)
     }
     if (![...this.journal.parked].some(item => item.tabId === key)) return moved
     this.forgetTab(tab)
-    this.bindings.set(tab, key)
+    this.bindings.set(tab, binding)
     this.attach(new Set([tab]), [], awaitDisk)
     return true
   }
-
   disconnected(tabId: string): void {
     this.serverKnown.delete(tabId)
     this.proof.delete(tabId)

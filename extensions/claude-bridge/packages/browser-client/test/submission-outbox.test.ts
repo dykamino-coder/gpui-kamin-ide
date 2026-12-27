@@ -229,7 +229,7 @@ test('an orphan carries its original project through a disconnect and a reload',
 
 test('an offline message keeps its original address and returns to the same composer on an engine switch', async t => {
   const p = page(t)
-  const destination = { conversationId: 'a', cwd: '/project', engine: 'claude' }
+  const destination = { chatKey: 'conversation-00000000-0000-4000-8000-000000000001', conversationId: 'a', cwd: '/project', engine: 'claude' }
   p.open()
   p.frame('tab:list-changed', [[{ id: 'tab', ...destination }]])
   p.send('one')

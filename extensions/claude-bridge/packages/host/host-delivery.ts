@@ -1,6 +1,6 @@
 import { canReturn, closingQueue, parkClosed } from './closing-queue.js'
-import { confirmReturns, identify, pendingAddress } from './submission-lifetime.js'
-import { canReplay, canRestore } from '@kamin/bridge-client/session/handoff'
+import { confirmReturns } from './submission-lifetime.js'
+import { canReplay } from '@kamin/bridge-client/session/handoff'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { DeliveryPort, Target, SubmissionJournal } from './submission-journal.js'
 import { matches, submissionAddress, type Address, type Held } from './submission-window.js'
@@ -20,34 +20,36 @@ export class HostDelivery {
 
   constructor(private journal: SubmissionJournal, private port: DeliveryPort, private active: () => boolean) {}
 
-  identify(tab: string) { return identify(this.journal, tab, this.port.target(tab)) }
+  private target(tab: string) { return this.journal.chats.bind(tab, this.port.target(tab)) }
   closingQueue(tab: string, session: string) {
-    this.identify(tab)
     return closingQueue(this.journal, tab, session)
   }
 
   capture(tab: string, supplied?: unknown) {
-    const target = this.port.target(tab)
-    return target && submissionAddress(target, supplied)
+    const target = this.target(tab)
+    if (!target) return
+    const route = submissionAddress(target, supplied)
+    const chatKey = this.journal.chats.lookup(route) ?? (!route.conversation && !target.conversation ? target.chatKey : undefined)
+    return chatKey ? { ...route, chatKey } : route
   }
 
   current(tab: string, route: Address) {
-    const target = this.port.target(tab)
+    const target = this.target(tab)
     return target && matches(route, target)
   }
 
   belongs(tab: string, route: Address) {
-    const current = this.port.target(tab)
-    return !!current && route.cwd === current.cwd && canRestore(route.conversation, current.conversation, current.continuedFrom, true)
+    const key = this.journal.chats.lookup(route)
+    return !!key && key === this.key(tab)
   }
 
-  key(tab: string, target: Address | undefined = this.port.target(tab)): string | undefined {
-    return target?.conversation ? deliveryKey(target) : undefined
+  key(tab: string, target = this.target(tab) as Address | undefined): string | undefined {
+    return target && (this.journal.chats.lookup(target) ?? (target.conversation ? deliveryKey(target) : undefined))
   }
 
   address(held: Pick<Held, 'tabId' | 'receipt' | 'delivery'>, target = this.capture(held.tabId)): void {
     if (!target) return
-    held.delivery = pendingAddress(target, this.port.target(held.tabId))
+    held.delivery = { ...target }
     held.receipt.requireSubmissionId = true
     held.receipt.actions = ['cancel']
   }
@@ -70,7 +72,7 @@ export class HostDelivery {
       h.receipt.state === 'uncertain' && !h.receipt.committed))
       this.waiting.add(tab)
     if (this.local(tab).length) queueMicrotask(() => {
-      const target = this.port.target(tab)
+      const target = this.target(tab)
       if (target && this.local(tab).some(h => !h.delivery.returning && matches(h.delivery, target))) this.port.wake(tab)
       void this.pump(tab)
     })
@@ -78,9 +80,9 @@ export class HostDelivery {
 
   retry(held: Held, inventory: Parameters<typeof canReplay>[1]): void {
     const route = held.delivery
-    const target = this.port.target(held.tabId)
+    const target = this.target(held.tabId)
     if (!route || !target || target.session !== inventory.sessionId || !matches(route, target) ||
-        !canReplay(route.attempt, inventory, held.id, route.conversation, target.conversation)) return
+        !canReplay(route.attempt, inventory, held.id, route.chatKey ?? route.conversation, target.chatKey ?? target.conversation)) return
     this.windows.set(held.tabId, { session: target.session!, generation: inventory.receiptWindow! })
     delete route.attempt
     Object.assign(held.receipt, { state: 'queued', actions: ['cancel'], cancelable: true, warning: undefined })
@@ -92,6 +94,7 @@ export class HostDelivery {
   disconnected(tab: string): void { this.windows.delete(tab); this.waiting.add(tab) }
 
   closed(tab: string): void {
+    this.journal.chats.close(tab)
     this.windows.delete(tab)
     this.waiting.delete(tab)
     void this.rescue(this.local(tab))
@@ -130,7 +133,7 @@ export class HostDelivery {
         for (const h of this.local(tab)) h.delivery.returning = true
         this.waiting.delete(tab)
       }
-      const session = this.port.target(tab)?.session
+      const session = this.target(tab)?.session
       if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some(h =>
         h.delivery?.attempt?.session === session && !h.delivery.attempt.answered)) this.waiting.delete(tab)
       // A restored local send needs the generation announced immediately after creation.
@@ -146,8 +149,8 @@ export class HostDelivery {
     if (typeof tab !== 'string') return
     if (channel === 'session:escape') {
       const rows = this.local(tab)
-      const session = this.port.target(tab)?.session
-      if (rows.length) return this.restore(tab, rows).then(() => !!session && this.port.target(tab)?.session === session)
+      const session = this.target(tab)?.session
+      if (rows.length) return this.restore(tab, rows).then(() => !!session && this.target(tab)?.session === session)
     }
     if (channel !== 'submission-action') return
     const held = this.local(tab).find(row => row.id === id)
@@ -197,15 +200,13 @@ export class HostDelivery {
     if (!this.local(tab).length || !this.active()) return
     const previous = this.running.get(tab)
     if (previous) return previous.then(() => this.pump(tab))
-    const target = this.port.target(tab)
+    const target = this.target(tab)
     if (!target) return
     const rows = this.local(tab)
     const orphaned = rows.filter(h => !this.belongs(tab, h.delivery))
-    if (orphaned.length) {
-      return this.rescue(orphaned)?.then(() => this.pump(tab))
-    }
+    if (orphaned.length) return this.rescue(orphaned)?.then(() => this.pump(tab))
     const changed = rows.filter(h => h.delivery.returning || !matches(h.delivery, target) ||
-      (!h.delivery.conversation && !target.session))
+      (!h.delivery.chatKey && !h.delivery.conversation && !target.session))
     if (!changed.length && (!target.session || this.waiting.has(tab))) return
     const work = changed.length ? this.restore(tab, changed) : this.transmit(tab, target, rows)
     const done = work.finally(() => this.running.delete(tab))
@@ -224,7 +225,7 @@ export class HostDelivery {
     let disconnected = false
     for (const h of rows) {
       this.preparing.delete(h)
-      const current = this.port.target(tab)
+      const current = this.target(tab)
       if (!saved || disconnected || !current || h.delivery.returning || current.session !== session || !matches(h.delivery, current) ||
           this.returning.has(h.delivery) || h.receipt.state !== 'queued' || this.journal.submissions.get(tab, h.id) !== h) {
         delete h.delivery.attempt
@@ -241,5 +242,6 @@ export class HostDelivery {
       }
     }
     if (!disconnected || !await this.journal.save()) this.journal.persist()
+    if (!this.current(tab, target) && this.local(tab).length) void this.pump(tab)
   }
 }

@@ -37,6 +37,9 @@ export class NativeSubmissions {
     }, ctx.entries, ctx.storage ?? storage, undefined, ctx.returned)
     presentation.questions.onChange = () => { if (active()) this.changed?.() }
     const port = ctx.delivery
+    presentation.journal.chats.load(ctx.storage?.catalog?.())
+    const history = ctx.history
+    if (history) presentation.journal.history = () => [...history(), ...(storage?.references() ?? [])]
     if (port) presentation.journal.delivery = new HostDelivery(presentation.journal, {
       ...port, target: tab => active() ? port.target(tab) : undefined,
     }, active)
@@ -52,6 +55,25 @@ export class NativeSubmissions {
     this.account.presentation.forgetSessions()
     this.account = this.open(scopeOf(this.ctx))
   }
+
+  record(tab: string) {
+    this.select()
+    const journal = this.presentation.journal
+    if (this.storage) {
+      const records = this.storage.catalog()
+      if (this.storage.blocked) return
+      journal.chats.load(records)
+    }
+    this.delivery?.key(tab)
+    return journal.chats.projection(tab)
+  }
+
+  flushRecords() {
+    const journal = this.presentation.journal
+    return journal.chats.dirty ? journal.save() : true
+  }
+
+  pruneRecords() { if (this.account.active()) this.presentation.journal.persist() }
 
   private get storage() { return this.account.storage }
   private get presentation() { return this.account.presentation }
@@ -136,6 +158,8 @@ export class NativeSubmissions {
   /** The chat owns its accepted drafts even when the tab changes. */
   bound(tabId: string): DraftRef[] {
     this.select()
+    this.record(tabId)
+    if (this.blocked) return []
     if (this.presentation.restored.rebind(tabId, !!this.ctx.transcriptOnDisk)) this.settleFromDisk(tabId)
     if (!this.storage) return []
     if (!this.storage.readable()) return []
@@ -145,6 +169,8 @@ export class NativeSubmissions {
     this.account.restored.add(key ?? chat)
     this.storage.restoring = new Map([[chat, tabId]])
     if (key) this.storage.restoring.set(key, tabId)
+    const old = this.delivery?.capture(tabId)
+    if (old?.conversation) this.storage.restoring.set(deliveryKey({ ...old, chatKey: undefined }), tabId)
     try {
       return this.restore(new Set([tabId])).map(item => item.draft)
     } finally {
@@ -161,14 +187,15 @@ export class NativeSubmissions {
     const pending = journal.reservations.busy
     if (pending) await pending
     if (account.storage || !account.active()) throw new Error('Workspace submission journal unavailable')
-    const key = address?.conversation && deliveryKey(address)
+    const key = address && journal.delivery?.key(tab, address)
+    const legacy = address?.conversation && deliveryKey({ ...address, chatKey: undefined })
     const known = () => {
       for (const row of journal.submissions.all())
-        if (row.digest && row.receipt.id === id && (!key || (row.delivery && deliveryKey(row.delivery) === key))) return true
+        if (row.digest && row.receipt.id === id && (!key || (row.delivery && journal.delivery?.key(tab, row.delivery) === key))) return true
       for (const row of journal.parked)
-        if (row.receipt.id === id && (!key || row.tabId === key)) return true
+        if (row.receipt.id === id && (!key || row.tabId === key || row.tabId === legacy)) return true
       return journal.submissions.droppedIdentities().some(([owner, prior]) =>
-        id === prior && (!key || key === owner || owner === tab))
+        id === prior && (!key || key === owner || legacy === owner || owner === tab))
     }
     return { admitted: known() }
   }

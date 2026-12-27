@@ -8,6 +8,8 @@ import { workspaceScope } from '@kamin/bridge-host/workspace-credentials'
 export interface OpenSession {
   id: string
   cwd: string
+  chatKey?: string
+  continuedFrom?: string[]
   conversationId?: string
   sessionTitle?: string
   workspacePermission?: string
@@ -73,6 +75,9 @@ function project(tab: OpenSession): OpenSession {
   for (const key of ['conversationId', 'sessionTitle', 'workspacePermission', 'engine', 'model', 'effort'] as const) {
     if (tab[key] !== undefined) result[key] = tab[key]
   }
+  if (typeof tab.chatKey === 'string' && /^conversation-[a-f0-9-]{36}$/.test(tab.chatKey)) result.chatKey = tab.chatKey
+  if (!result.chatKey && Array.isArray(tab.continuedFrom))
+    result.continuedFrom = tab.continuedFrom.filter(id => text(id, 128))
   // Only a well-formed choice is kept; anything else restores as before.
   const selection = permissionSelection(tab.permissionSelection)
   if (selection) result.permissionSelection = selection
@@ -110,6 +115,7 @@ export class WorkspaceSessionState {
 
   load(): Pick<SessionState, 'active' | 'tabs'> {
     this.last = undefined
+    this.keys = new Map()
     this.committed = new Map()
     this.recovery.skipped = 0
     this.recovery.reasons = {}
@@ -139,6 +145,7 @@ export class WorkspaceSessionState {
         const active = state.active === null ? null : ids.has(state.active) ? state.active as string : tabs[0]?.id ?? null
         if (state.active !== active) this.notice('Active session unavailable; selected first readable session')
         this.writable = true
+        this.keys = new Map(tabs.map(tab => [tab.id, tab.chatKey]))
         this.committed = new Map(tabs.map(tab => [tab.id, tab.conversationId]))
         if (file !== this.file) this.notice('Recovered sessions from last readable backup')
         return { active, tabs }
@@ -178,11 +185,13 @@ export class WorkspaceSessionState {
       // membership. Running inside the queue keeps a slow transfer in order.
       const state = reconcile ? this.snapshot(await reconcile(snapshot.tabs), active) : snapshot
       await this.commit(state)
+      this.keys = new Map(state.tabs.map(tab => [tab.id, tab.chatKey]))
       this.committed = new Map(state.tabs.map(tab => [tab.id, tab.conversationId]))
     }, this)
   }
 
   // Only the actual writer knows which of several queued snapshots won.
+  keys: ReadonlyMap<string, string | undefined> = new Map()
   committed: ReadonlyMap<string, string | undefined> = new Map()
 
   private async commit(state: SessionState) {

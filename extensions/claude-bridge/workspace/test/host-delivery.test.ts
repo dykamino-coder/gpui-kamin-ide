@@ -100,7 +100,7 @@ for (const closed of ['live', 'before restart', 'conversation replaced']) test('
   } else {
     await host.kill()
     if (closed === 'conversation replaced') await f.replace()
-    else await f.remove()
+    else await f.remove(conversationId.replace(/2$/, '4'))
     host = await f.start()
     if (closed === 'conversation replaced') {
       assert.equal(await host.invoke('submission:draft', tab, 'one'), null)

@@ -15,8 +15,8 @@ export function canReplay(attempt: Attempt | undefined, inventory: Inventory, id
 // changed while preserving the chat, or the server may have explicitly
 // continued its journal under a successor id. Check the folder separately.
 export function canRestore(original: string | undefined, current: string | undefined,
-  continuedFrom: readonly string[] | undefined, sameTab: boolean) {
-  if (!original) return sameTab
+  continuedFrom: readonly string[] | undefined) {
+  if (!original) return false
   return current === original || !!continuedFrom?.includes(original)
 }
 

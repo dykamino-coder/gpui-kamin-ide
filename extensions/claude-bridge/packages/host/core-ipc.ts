@@ -177,11 +177,9 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
   tabManager.hooks.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId)
     if (!tab) return
-    if (tab.conversationId !== conversationId) {
-      // Only a server-confirmed successor keeps the original conversation.
-      // A tab id alone is insufficient when another chat replaces this one.
-      tab.continuedFrom = conversationId && continues && continues === tab.conversationId
-        ? [...(tab.continuedFrom ?? []).filter(id => id !== conversationId), continues] : undefined
+    if (tab.conversationId !== conversationId || !conversationId) {
+      tab.predecessor = conversationId && continues === tab.conversationId ? continues : undefined
+      tab.restoredKey = conversationId ? undefined : 'conversation-' + randomUUID()
     }
     confirmConversation(tab, conversationId)
     if (conversationId === null) {
