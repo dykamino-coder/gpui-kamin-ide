@@ -5,11 +5,20 @@ use crate::host_link::{self, ShellEvent};
 use serde_json::Value;
 use smol::channel::Sender;
 
-fn report(method: &str, result: Result<Value, String>, tx: Option<&Sender<ShellEvent>>) {
+use kamin_ws::RequestError;
+mod session_failure;
+fn report(method: &str, result: Result<Value, RequestError>, tx: Option<&Sender<ShellEvent>>) {
     if let Err(error) = result {
-        let message = format!("host RPC {method} failed: {error}");
+        let uncertain = matches!(&error, RequestError::Unanswered(_));
+        let message = format!("host RPC {method} failed: {}", error.message());
         eprintln!("{message}");
         if let Some(tx) = tx {
+            if method.starts_with("kamin:sessions:") {
+                if uncertain {
+                    let _ = tx.try_send(ShellEvent::SessionRefresh);
+                }
+                toast(tx, "error", session_failure::message(method, uncertain));
+            }
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::SystemLog(
                 "error",
                 "host RPC".into(),
@@ -23,15 +32,15 @@ fn report(method: &str, result: Result<Value, String>, tx: Option<&Sender<ShellE
 pub(crate) fn request_on(client: &kamin_ws::WsClient, method: &str, args: Vec<Value>) {
     report(
         method,
-        client.request(method, args),
+        client.request_classified(method, args),
         host_link::event_tx().as_ref(),
     );
 }
 
-fn ask(method: &str, args: Vec<Value>) -> Result<Value, String> {
+fn ask(method: &str, args: Vec<Value>) -> Result<Value, RequestError> {
     host_link::client()
-        .ok_or_else(|| "host is not connected".to_string())
-        .and_then(|client| client.request(method, args))
+        .ok_or_else(|| RequestError::Unanswered("host is not connected".into()))
+        .and_then(|client| client.request_classified(method, args))
 }
 
 /// Блокирующий запрос по действию человека: отказ виден на экране, с причиной.
@@ -42,10 +51,16 @@ pub(crate) fn request_shown(
     failed: &str,
 ) -> bool {
     let result = ask(method, args);
-    let refusal = result.as_ref().err().map(|e| format!("{failed}: {e}"));
+    let refusal = result.as_ref().err().map(|e| match e {
+        RequestError::Rejected(message) | RequestError::Unanswered(message) => {
+            format!("{failed}: {message}")
+        }
+    });
     report(method, result, Some(tx));
     let Some(message) = refusal else { return true };
-    toast(tx, "error", message);
+    if !method.starts_with("kamin:sessions:") {
+        toast(tx, "error", message);
+    }
     false
 }
 
@@ -71,9 +86,18 @@ pub(crate) fn fire_then(
     args: Vec<Value>,
     tx: Sender<ShellEvent>,
     completion: Option<Box<ShellEvent>>,
+    seq: u64,
 ) {
     std::thread::spawn(move || {
-        request(method, args, Some(&tx));
+        let id = args.first().and_then(Value::as_str).map(str::to_owned);
+        let result = ask(method, args);
+        if result.is_err()
+            && method.starts_with("kamin:sessions:")
+            && let Some(id) = id
+        {
+            let _ = tx.try_send(ShellEvent::SessionMutationFailed(method, id, seq));
+        }
+        report(method, result, Some(&tx));
         if let Some(event) = completion {
             let _ = tx.try_send(*event);
         }
@@ -142,6 +166,7 @@ mod tests {
             vec![json!("session")],
             tx,
             Some(Box::new(ShellEvent::CloseSessionMenu)),
+            0,
         );
         assert_eq!(
             received.recv_timeout(Duration::from_secs(5)).unwrap(),
@@ -168,4 +193,34 @@ mod tests {
         assert!(matches!(completion, Some(ShellEvent::CloseSessionMenu)));
         assert!(rx.try_recv().is_err(), "completion must be sent once");
     }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    #[test]
+    fn failure_is_visible_outside_diagnostic_log() {
+        let (tx, rx) = smol::channel::unbounded();
+        report(
+            "kamin:sessions:deactivate",
+            Err(RequestError::Rejected("STORE_UNAVAILABLE".into())),
+            Some(&tx),
+        );
+        assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
+            |ev| matches!(ev,ShellEvent::Toast(t) if t.message.contains("still open") && !t.message.contains("STORE_UNAVAILABLE"))
+        ));
+    }
+}
+
+#[test]
+fn list_retry_unanswered_mutation_makes_no_claim() {
+    let (tx, rx) = smol::channel::unbounded();
+    report(
+        "kamin:sessions:deactivate",
+        Err(RequestError::Unanswered(
+            "request timeout: kamin:sessions:deactivate".into(),
+        )),
+        Some(&tx),
+    );
+    assert!(std::iter::from_fn(||rx.try_recv().ok()).any(|ev|matches!(ev,ShellEvent::Toast(t) if t.message.contains("no reply") && t.message.contains("automatically") && !t.message.contains("still open"))));
 }
