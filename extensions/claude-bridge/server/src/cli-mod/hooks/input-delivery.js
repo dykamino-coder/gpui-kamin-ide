@@ -91,6 +91,12 @@ async function ownDraft($, { returned }, arm) {
   return rest
 }
 
+/** The server presses Enter on this word. */
+export function reportStood({ returned }, state) {
+  if (returned.stood) state.acks.push({ stood: returned.stood })
+  returned.stood = undefined
+}
+
 function waits(delivery, state, id, job, reason, now) {
   if (job.waitingAt !== undefined && now - job.waitingAt < 1000) return
   state.inputEvents.push({ id, state: 'waiting', reason, sequence: delivery.sequence })
@@ -107,8 +113,9 @@ export async function advanceInput($, delivery, state) {
     const now = await $.clock.now()
     delivery.returned.now = now
     const { places, armed: own } = delivery.returned
-    if (input.isFilled && (places.length || (own && !own.gone))) await ownDraft($, delivery)
+    if ((input.isFilled && places.length) || (own && !own.gone)) await ownDraft($, delivery)
     for (const returned of delivery.returned.back.splice(0)) state.acks.push({ returned })
+    reportStood(delivery, state)
     // A local command (/compact) works without a turn while its composer still fills.
     const ready = input.isFilled && state.turnId === null && !state.commands
     const observed =

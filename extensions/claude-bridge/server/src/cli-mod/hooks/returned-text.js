@@ -27,8 +27,8 @@ const KEPT = 32
  * `expecting`: a turn was stopped a moment ago, and what it gives back comes now or never.
  * `taken`: how long another one waits for that; `stopping`: told whether it was dropped, once the CLI
  * takes it. `places`: Bridge's texts to take out of the composer, which held `box` then; `back`:
- * submissions whose text came back unread; `others`: prompts of the person on their way.
- * @typedef {{armed?: {text: string, submission?: string, shown?: string, gone?: boolean}, last: number, expecting: boolean, taken?: number, stopping?: (dropped: boolean) => void, back: string[], places: import('./composer.js').Place[], box: string, others: string[], now: number, delivered: Delivered[]}} Returned */
+ * submissions whose text came back unread; `stood`: one whose text now stands in the composer; `others`: prompts of the person on their way.
+ * @typedef {{armed?: {text: string, submission?: string, shown?: string, gone?: boolean}, last: number, expecting: boolean, taken?: number, stopping?: (dropped: boolean) => void, back: string[], stood?: string, places: import('./composer.js').Place[], box: string, others: string[], now: number, delivered: Delivered[]}} Returned */
 
 /** @returns {Returned} */
 export function createReturned() {

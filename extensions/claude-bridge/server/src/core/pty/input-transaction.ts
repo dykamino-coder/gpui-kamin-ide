@@ -20,6 +20,10 @@ export const INPUT_HARD_MAX_MS = 2000
  *  taken the Enter. */
 const POST_ENTER_SETTLE_MS = 80
 
+/** How long the composer may take to show a pasted text, with the pictures the CLI reads first. */
+const SHOWN_MAX_MS = 10_000
+export const NOT_SHOWN = 'Not sent: the CLI did not show the message in its composer in time.'
+
 /** True once Enter reached the CLI, false when the text was dropped before that
  *  (Ctrl+C, a failed preparation, teardown). */
 export type SubmissionWritten = (sent: boolean, boundary?: InputSurface) => void
@@ -28,8 +32,10 @@ export interface InputSubmission {
   text: string
   written?: SubmissionWritten
   prepare?: PrepareSubmission
-  /** The CLI has not shown the pasted text for a while; the wait goes on. */
+  /** The CLI has not shown the pasted text for a while; the wait goes on, or with `whenShown` ends. */
   unseen?: () => void
+  /** Tells when the CLI's composer holds the text. Without it the terminal's output is all there is. */
+  whenShown?: (seen: () => void) => () => void
   /** A driver's native immediate-submit key; normal messages use Enter. */
   submitKey?: SubmitKey
   /** Rechecks the driver's screen immediately before each write. */
@@ -167,18 +173,32 @@ export class InputTransaction implements SessionInputContext {
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
     try {
-      this.cancelPaste = waitForPaste(
-        this.session,
-        this.observe,
-        body,
-        INPUT_HARD_MAX_MS,
-        (shown) => this.pasted(shown),
-        this.submission.unseen,
-      )
+      this.cancelPaste = this.submission.whenShown
+        ? this.untilShown(this.submission.whenShown)
+        : waitForPaste(
+            this.session,
+            this.observe,
+            body,
+            INPUT_HARD_MAX_MS,
+            (shown) => this.pasted(shown),
+            this.submission.unseen,
+          )
     } catch {
       return this.finish(false)
     }
     if (!this.write(`\x1b[200~${body}\x1b[201~`)) this.finish(false)
+  }
+
+  private untilShown(whenShown: (seen: () => void) => () => void): () => void {
+    const late = setTimeout(() => {
+      this.submission.unseen?.()
+      this.pasted(false)
+    }, SHOWN_MAX_MS)
+    const forget = whenShown(() => this.pasted(true))
+    return () => {
+      clearTimeout(late)
+      forget()
+    }
   }
 
   private pasted(shown: boolean): void {

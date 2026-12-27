@@ -37,14 +37,23 @@ export function without(places, box) {
   return rest
 }
 
+/** The armed text has come into the composer: only now does Enter send it. The CLI reads the pictures
+ * of a paste first, and an Enter that comes meanwhile can be lost.
+ * @param {Returned} returned @param {string} box */
+function stands(returned, box) {
+  if (returned.armed.shown === undefined) returned.stood = returned.armed.submission
+  returned.armed.shown = box
+}
+
 /** What the module has seen of the armed text. It stands there as the CLI showed it first, and once
  * it does not, a text there is the person's, also one of the same words or the same size.
  * @param {Returned} returned @param {string} box */
-export function watched({ armed: own }, box) {
+export function watched(returned, box) {
+  const own = returned.armed
   if (!own || own.gone) return
   // Only its event shows a folded paste or a picture; anything else stands there word for word.
   if (own.shown === undefined) {
-    if (standsLast(own.text.replace(/^!/, ''), box) === 0) own.shown = box
+    if (standsLast(own.text.replace(/^!/, ''), box) === 0) stands(returned, box)
   } else if (standsLast(own.shown, box) < 0) own.gone = true
 }
 
@@ -112,7 +121,7 @@ export function boxChanged(returned, { text, origin }) {
   if (origin.kind === 'engine') {
     // One after another its pictures can get their tags; a paste of the person's has other numbers.
     const more = own && !own.gone && numbers(own.shown ?? '').every((number) => numbers(text).includes(number))
-    if (more && numbers(text).length && mayShow(own.text, text, own.shown === undefined)) own.shown = text
+    if (more && numbers(text).length && mayShow(own.text, text, own.shown === undefined)) stands(returned, text)
   }
   watched(returned, text)
   if (origin.kind !== 'engine') return
