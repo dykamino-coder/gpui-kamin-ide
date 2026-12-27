@@ -63,6 +63,36 @@ pub(crate) fn update_hover_pill_state(
     }
 }
 
+#[gpui::test]
+fn executor_timer_closes_inactive_pill_in_virtual_time(cx: &mut gpui::TestAppContext) {
+    use crate::{host_link::ShellEvent, state::model::RootView};
+    use gpui::AppContext as _;
+    cx.update(gpui_component::init);
+    let (tx, _rx) = smol::channel::unbounded();
+    let clock = cx.background_executor.clone();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    view.update(cx, |root, cx| {
+        root.hover_pill = Some("test".into());
+        root.hover_pill_anchor = Some("test".into());
+        root.apply(
+            ShellEvent::HoverPill {
+                id: "test".into(),
+                source: HoverPillSource::Anchor,
+                hovered: false,
+            },
+            cx,
+        );
+    });
+    clock.run_until_parked();
+    clock.advance_clock(std::time::Duration::from_millis(159));
+    clock.run_until_parked();
+    view.update(cx, |root, _| {
+        assert_eq!(root.hover_pill.as_deref(), Some("test"))
+    });
+    clock.advance_clock(std::time::Duration::from_millis(2));
+    clock.run_until_parked();
+    view.update(cx, |root, _| assert!(root.hover_pill.is_none()));
+}
 #[cfg(test)]
 mod tests {
     use super::*;

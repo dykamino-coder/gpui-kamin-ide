@@ -25,6 +25,16 @@ function finish(delivery, state, id, rejected = false, stopped = false) {
   state.acks.push(ack)
 }
 
+/** `prompt.submit` answers only after the prompt's hooks have run. No turn exists
+ * until then, so nothing else tells the server that this CLI is at work on it. */
+async function reportSubmitted($, delivery, state) {
+  if (!delivery.inFlight.size || state.turnId !== null) return
+  const now = await $.clock.now()
+  if (now - (delivery.reportedAt ?? -Infinity) < 1000) return
+  delivery.reportedAt = now
+  for (const id of delivery.inFlight) state.inputEvents.push({ id, state: 'submitted' })
+}
+
 export async function advanceInput($, delivery, state) {
   if (delivery.running) return
   delivery.running = true
@@ -51,6 +61,7 @@ export async function advanceInput($, delivery, state) {
       state.inputObservations ??= []
       state.inputObservations.push({ sequence: (delivery.sequence = (delivery.sequence ?? 0) + 1), state: observed })
     }
+    await reportSubmitted($, delivery, state)
     if (!delivery.jobs.size) return
     const [id, job] = delivery.jobs.entries().next().value
     const complete = (rejected = false) => {

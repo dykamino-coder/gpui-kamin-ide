@@ -71,7 +71,7 @@ export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVe
 
 export interface SubmissionClientState {
   engine?: string
-  kept?: { bytes: number } | null
+  kept?: KeptMessage | null
   fallbackQueue?:
     | {
         afterOrd: number
@@ -81,6 +81,15 @@ export interface SubmissionClientState {
       }
     | undefined
 }
+
+/** What a card says of a message the host keeps: its size, how it begins and
+ *  how many files it has. */
+export interface KeptMessage {
+  bytes: number
+  preview?: string | undefined
+  files?: number | undefined
+}
+export const KEPT_PREVIEW_CHARS = 200
 
 export interface SubmissionPresentation {
   preview?: string

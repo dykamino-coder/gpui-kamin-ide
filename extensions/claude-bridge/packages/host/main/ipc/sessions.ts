@@ -19,6 +19,7 @@ export interface SessionsIpcContext {
   getTabManager: () => TabManager | null
   getMainWindow: () => BrowserWindow | null
   getUserCwd: () => string | null
+  afterOpening?: () => Promise<void>
   claimedRestore?: (tabId: string, id: string) => void
   forgetDeliverySessions?: () => void
 }
@@ -63,13 +64,19 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
     return { ...config, ...(cwd ? { cwd } : {}), engine }
   }
 
+  // Only the workspace owns a persistent open set. Keep desktop calls synchronous.
+  function opened(id: string): string | Promise<string> {
+    return ctx.afterOpening ? ctx.afterOpening().then(() => id) : id
+  }
+
   // ─── Tabs ──────────────────────────────────────────
   ipcMain.handle('tab:create', (_event: IpcMainInvokeEvent, config: ConnectionConfig) => {
     const problem = tabConfigProblem(config)
     if (problem) throw new Error(`tab:create: ${problem}`)
     const { tabId: requested, ...tabConfig } = config
     const id = requestedTabId(requested)
-    return requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {})
+    const created = requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {})
+    return opened(created)
   })
 
   ipcMain.on('tab:close', (_event: IpcMainEvent, tabId: string) => {
@@ -192,7 +199,8 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
       const cwd = config.cwd || ctx.getUserCwd()
       if (cwd) resumeConfig.cwd = cwd
       const { label, permission } = savedOpening(ctx.configStore, config.conversationId)
-      return manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...(id ? { id } : {}), toRead: true, ...permission })
+      const resumed = manager.resumeSession({ ...resumeConfig, sessionLabel: resumeConfig.sessionLabel ?? label }, { ...(id ? { id } : {}), toRead: true, ...permission })
+      return opened(resumed)
     },
   )
 
