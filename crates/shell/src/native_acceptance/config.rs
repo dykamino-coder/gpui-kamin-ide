@@ -14,7 +14,7 @@ pub(crate) struct Config {
 impl Config {
     pub(crate) fn from_env() -> Self {
         static CONFIG: std::sync::OnceLock<Config> = std::sync::OnceLock::new();
-        *CONFIG.get_or_init(|| Self::read(|name| std::env::var(name).ok()))
+        *CONFIG.get_or_init(|| Self::read(|name| crate::environment::var(name).ok()))
     }
 
     fn read(_env: impl Fn(&str) -> Option<String>) -> Self {
