@@ -111,7 +111,7 @@ impl RootView {
             reply.finish(self, None, cx);
             return;
         };
-        self.ed.writes.busy = true;
+        batch.start(self);
         let check = cx.background_executor().spawn(async move { batch.check() });
         cx.spawn(async move |this, cx| {
             let done = match check.await {

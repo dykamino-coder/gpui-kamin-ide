@@ -8,47 +8,49 @@ use crate::state::model::RootView;
 use gpui::Context;
 mod retry;
 mod write;
-impl RootView {
-    /// Сохраняем только полный буфер. Подтверждение привязано и к редактору,
-    /// и к версии на диске, которую пользователь разрешил заменить.
-    pub(crate) fn save_editor(&mut self, cx: &mut Context<Self>) {
-        let Some(tab) = self.ed.editor_tabs.get(self.ed.editor_active) else {
-            return;
-        };
-        self.save_buffer(tab.revision(), cx);
-    }
 
-    fn save_buffer(&mut self, editor: (gpui::EntityId, u64), cx: &mut Context<Self>) {
-        if self.ed.writes.busy {
-            self.ed
-                .writes
-                .pending
-                .push_back(Box::new(move |view, cx| view.save_buffer(editor, cx)));
-            return;
+type Version = (gpui::EntityId, u64);
+type Baseline = Option<crate::editor_file::Revision>;
+
+enum Intent {
+    Current(String),
+    Overwrite(Version, Baseline),
+}
+
+impl Intent {
+    fn matches(&self, tab: &super::editor_tab::EditorTab) -> bool {
+        match self {
+            Self::Current(owner) => tab.document_owner == *owner,
+            Self::Overwrite(version, _) => tab.revision() == *version,
         }
-        // An earlier save may have advanced the baseline before our turn.
-        let base = self
-            .all_documents()
-            .find(|t| t.revision() == editor)
-            .and_then(|t| t.base);
-        if let Some(base) = base {
-            self.save_revision(editor, Some(base), cx);
+    }
+}
+
+impl RootView {
+    pub(crate) fn save_editor(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.ed.editor_tabs.get(self.ed.editor_active) {
+            self.enqueue_save(Intent::Current(tab.document_owner.clone()), cx);
         }
     }
 
     pub(super) fn save_revision(
         &mut self,
-        editor: (gpui::EntityId, u64),
-        expected: Option<crate::editor_file::Revision>,
+        editor: Version,
+        expected: Baseline,
         cx: &mut Context<Self>,
     ) {
+        self.enqueue_save(Intent::Overwrite(editor, expected), cx);
+    }
+
+    fn enqueue_save(&mut self, intent: Intent, cx: &mut Context<Self>) {
         if self.ed.writes.busy {
-            self.ed.writes.pending.push_back(Box::new(move |view, cx| {
-                view.save_revision(editor, expected, cx)
-            }));
+            self.ed
+                .writes
+                .pending
+                .push_back(Box::new(move |view, cx| view.enqueue_save(intent, cx)));
             return;
         }
-        self.attempt_save(editor, expected, 0, cx);
+        self.attempt_save(intent, 0, cx);
     }
 
     /// Pinned-табы всегда слева (stable sort — внутренний порядок цел);

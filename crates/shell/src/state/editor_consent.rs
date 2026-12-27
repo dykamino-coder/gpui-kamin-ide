@@ -22,7 +22,7 @@ impl RootView {
             .collect()
     }
     pub(super) fn discard_and_quit(&mut self, allowed: &[(EntityId, u64)], cx: &mut Context<Self>) {
-        if self.ed.writes.delay_quit(false) {
+        if self.ed.writes.delay_quit(false, cx) {
             return;
         }
         if self.dirty_revisions().iter().any(|r| !allowed.contains(r)) {

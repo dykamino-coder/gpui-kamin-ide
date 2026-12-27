@@ -1,34 +1,44 @@
 //! A manual save and all its guarded retries occupy one queue position.
 use super::*;
 impl RootView {
-    pub(super) fn attempt_save(
-        &mut self,
-        editor: (gpui::EntityId, u64),
-        expected: Option<crate::editor_file::Revision>,
-        attempt: u8,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn attempt_save(&mut self, intent: Intent, attempt: u8, cx: &mut Context<Self>) {
         use crate::editor_file::Save;
         use crate::ui::modal::{Modal, ModalAction};
 
-        let tab = self.all_documents().find(|t| t.revision() == editor);
+        let tab = self.all_documents().find(|t| intent.matches(t));
         let Some(tab) = tab.filter(|t| {
-            self.modal.is_none()
+            (attempt > 0 || self.modal.is_none())
                 && !self.pending_quit
                 && self.saving_for_quit.is_none()
                 && t.dirty
                 && t.base.is_some()
         }) else {
             if attempt != 0 {
+                self.push_syslog(
+                    "warning",
+                    "editor",
+                    "The buffer or overwrite confirmation changed before retry.",
+                );
                 self.write_finished(cx);
             }
             return;
         };
+        let editor = tab.revision();
+        let expected = match &intent {
+            Intent::Current(_) => tab.base,
+            Intent::Overwrite(_, disk) => *disk,
+        };
         let path = tab.path.clone();
         let owner = tab.document_owner.clone();
         let snapshot = tab.input.read(cx).text().clone();
-        self.ed.writes.busy = true;
+        self.ed.writes.start(vec![path.clone()], Default::default());
+        #[cfg(test)]
+        let gate = self.ed.writes.gate.take();
         let worker = cx.background_executor().spawn(async move {
+            #[cfg(test)]
+            if let Some(gate) = gate {
+                let _ = gate.recv().await;
+            }
             let text = snapshot.to_string();
             let write = if attempt == retry::RECOVERED {
                 crate::editor_file::save_recovered
@@ -96,12 +106,8 @@ impl RootView {
                     Ok(Save::Conflict(_)) => {
                         view.push_syslog("warning", "editor", "Save conflict on an older revision")
                     }
-                    Err(e)
-                        if current
-                            && attempt < retry::RECOVERED
-                            && crate::editor_file::retryable(&e) =>
-                    {
-                        view.retry_save(editor, expected, attempt, &path, &text, cx);
+                    Err(e) if attempt < retry::RECOVERED && crate::editor_file::retryable(&e) => {
+                        view.retry_save(intent, editor, attempt, &path, &text, cx);
                         return;
                     }
                     Err(e) => {

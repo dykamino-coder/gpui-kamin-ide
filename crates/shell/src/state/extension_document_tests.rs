@@ -141,11 +141,21 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
         "owner": tab.document_owner,
         "version": 0,
         "complete": true,
-        "edits": [edit(2,3),edit(0,1)]
+        "edits": [edit(2,3),edit(0,0)]
     });
     let action = Action::parse("kamin:editor:applyVersionedEdits", &[batch]).unwrap();
     root.update(cx, |r, _| r.ed.editor_tabs = vec![tab]);
-    assert!(perform(&root, &mut visual, action.clone()));
+    let result = std::rc::Rc::new(std::cell::Cell::new(None));
+    root.update(&mut visual, |r, cx| {
+        r.submit_document(
+            action.clone(),
+            crate::state::extension_documents::Reply::Test(result.clone()),
+            cx,
+        );
+        input.update(cx, |st, cx| st.set_selected_range(84..86, cx));
+    });
+    visual.run_until_parked();
+    assert_eq!(result.get(), Some(true));
     root.update(cx, |r, _| {
         assert_eq!(r.ed.editor_tabs[0].edit_revision, 1);
         assert!(r.ed.editor_tabs[0].dirty);
@@ -156,10 +166,10 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
         let st = input.read(cx);
         assert_eq!(
             (st.selected_range(), st.cursor(), st.scroll_offset()),
-            (80..82, 82, before)
+            (85..87, 87, before)
         );
     });
-    assert!(text(&input, &mut visual).starts_with("!b!"));
+    assert!(text(&input, &mut visual).starts_with("!ab!"));
     assert_eq!(std::fs::read(&path).unwrap(), b"original");
     visual.update(|window, cx| {
         use gpui::Focusable as _;

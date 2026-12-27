@@ -140,3 +140,91 @@ fn edit_during_extension_preflight_cancels_the_write(cx: &mut TestAppContext) {
         assert_eq!(tab.input.read(cx).text().to_string(), "after");
     });
 }
+
+#[gpui::test]
+fn queued_ctrl_s_saves_the_latest_revision(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (tx, _) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let a = fixture("alpha", cx);
+    let b = fixture("beta", cx);
+    let path = b.path.clone();
+    cx.update(|window, cx| {
+        root.update(cx, |view, cx| {
+            view.ed.editor_tabs = vec![a, b];
+            view.save_editor(cx);
+            view.ed.editor_active = 1;
+            view.save_editor(cx);
+            let tab = &mut view.ed.editor_tabs[1];
+            tab.input
+                .update(cx, |st, cx| st.set_value("beta!", window, cx));
+            tab.edit_revision += 1;
+            view.ed.editor_active = 0;
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(std::fs::read(path).unwrap(), b"beta!");
+}
+
+#[gpui::test]
+fn ctrl_s_retry_after_typing(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (tx, _) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let tab = fixture("alpha", cx);
+    let path = tab.path.clone();
+    let link = format!("{path}-link");
+    std::fs::hard_link(&path, &link).unwrap();
+    root.update(cx, |view, cx| {
+        view.ed.editor_tabs.push(tab);
+        view.save_editor(cx);
+    });
+    cx.run_until_parked();
+    std::fs::remove_file(link).unwrap();
+    cx.update(|window, cx| {
+        root.update(cx, |view, cx| {
+            assert!(view.ed.writes.busy);
+            let tab = &mut view.ed.editor_tabs[0];
+            tab.input
+                .update(cx, |st, cx| st.set_value("alpha!", window, cx));
+            tab.edit_revision += 1;
+        })
+    });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(std::fs::read(path).unwrap(), b"alpha!");
+}
+
+#[gpui::test]
+fn slow_write_names_file_on_exit_after_three_seconds(cx: &mut TestAppContext) {
+    use crate::host_link::ShellEvent;
+    let cx = window(cx);
+    let (tx, rx) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let (release, gate) = smol::channel::bounded(1);
+    let tab = fixture("alpha", cx);
+    let path = tab.path.clone();
+    let b = fixture("beta", cx);
+    root.update(cx, |view, cx| {
+        view.ed.editor_tabs = vec![tab, b];
+        view.ed.writes.gate = Some(gate);
+        view.save_editor(cx);
+        view.ed.editor_active = 1;
+        view.request_quit(false, cx);
+    });
+    let messages = || {
+        std::iter::from_fn(|| rx.try_recv().ok()).filter(|event|
+        matches!(event,ShellEvent::Toast(t) if t.message.contains(&crate::file_names::basename_of(&path)))).count()
+    };
+    cx.run_until_parked();
+    for (millis, count) in [(2999, 0), (1, 1), (3000, 0)] {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(millis));
+        cx.run_until_parked();
+        assert_eq!(messages(), count);
+    }
+    release.try_send(()).unwrap();
+    cx.run_until_parked();
+    assert_eq!(std::fs::read(path).unwrap(), b"alpha");
+}

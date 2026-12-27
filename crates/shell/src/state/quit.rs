@@ -133,7 +133,7 @@ impl RootView {
     }
 
     pub(crate) fn request_quit(&mut self, handoff: bool, cx: &mut Context<Self>) {
-        if self.ed.writes.delay_quit(handoff) {
+        if self.ed.writes.delay_quit(handoff, cx) {
             return;
         }
         if self.pending_quit {
@@ -152,7 +152,7 @@ impl RootView {
     }
 
     pub(crate) fn save_and_quit(&mut self, handoff: bool, cx: &mut Context<Self>) {
-        if self.ed.writes.delay_quit(handoff) {
+        if self.ed.writes.delay_quit(handoff, cx) {
             return;
         }
         self.checkpoint(cx);
@@ -220,7 +220,7 @@ impl RootView {
     /// Remove even a minimized window on the next executor turn.
     /// Recheck consent before removing it, just as a regular frame does.
     pub(crate) fn finish_quit(&mut self, cx: &mut Context<Self>) {
-        if self.ed.writes.delay_quit(false) {
+        if self.ed.writes.delay_quit(false, cx) {
             return;
         }
         crate::web::startup_log("[exit] requested window removal".into());

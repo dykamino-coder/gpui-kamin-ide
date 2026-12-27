@@ -1,14 +1,12 @@
 //! Install a validated extension edit as one undo step.
 use super::RootView;
+use super::protocol::Replacement;
 use gpui::Context;
-use std::ops::Range;
 
 pub(super) fn replace(
     view: &mut RootView,
     owner: &str,
-    next: String,
-    range: Range<usize>,
-    selection: Range<usize>,
+    next: Replacement,
     cx: &mut Context<RootView>,
 ) -> bool {
     let Some(tab) = view.document_mut(owner) else {
@@ -16,9 +14,8 @@ pub(super) fn replace(
     };
     let input = tab.input.clone();
     let state = input.read(cx);
-    if state.selected_range() != range {
-        return false;
-    }
+    let range = state.selected_range();
+    let selection = next.remap(range.clone());
     let backwards = state.cursor() == range.start;
     let offset = state.scroll_offset();
     let Some(handle) = cx
@@ -31,7 +28,7 @@ pub(super) fn replace(
     if handle
         .update(cx, |_, window, cx| {
             input.update(cx, |state, cx| {
-                state.replace_all(next, window, cx);
+                state.replace_all(next.text, window, cx);
                 let selection = if backwards {
                     selection.end..selection.start
                 } else {

@@ -7,7 +7,10 @@ use gpui_component::input::Rope;
 use ropey::extra::esoterica::ropes_are_instances;
 use std::{
     collections::{HashMap, HashSet},
-    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 struct Buffer {
@@ -37,8 +40,8 @@ pub(super) struct Batch {
     buffers: Vec<Buffer>,
     all: bool,
     edits: Option<Vec<protocol::Edit>>,
-    range: Range<usize>,
-    replacement: Option<(String, Range<usize>)>,
+    progress: Arc<AtomicUsize>,
+    replacement: Option<protocol::Replacement>,
 }
 
 fn loaded(view: &RootView) -> bool {
@@ -56,7 +59,7 @@ impl Batch {
             buffers: Vec::new(),
             all: matches!(action, Action::SaveAll),
             edits: None,
-            range: 0..0,
+            progress: Default::default(),
             replacement: None,
         };
         let tabs = match &action {
@@ -72,7 +75,6 @@ impl Batch {
                     return None;
                 }
                 if let Action::Apply(_, edits) = action {
-                    batch.range = tab.input.read(cx).selected_range();
                     batch.edits = Some(edits);
                 }
                 vec![tab]
@@ -133,9 +135,17 @@ impl Batch {
             .is_some_and(|t| b.matches(t, cx))
     }
 
+    pub(super) fn start(&self, view: &mut RootView) {
+        view.ed.writes.start(
+            self.buffers.iter().map(|b| b.path.clone()).collect(),
+            self.progress.clone(),
+        );
+    }
+
     pub(super) fn check(mut self) -> Result<Self, String> {
         let mut paths = HashSet::new();
-        for b in &self.buffers {
+        for (i, b) in self.buffers.iter().enumerate() {
+            self.progress.store(i, Ordering::Relaxed);
             let path = &b.path;
             let failure = |err: std::io::Error| format!("Cannot verify {path}: {err}");
             if self.all && !paths.insert(std::fs::canonicalize(path).map_err(failure)?) {
@@ -150,11 +160,10 @@ impl Batch {
         }
         if let Some(edits) = self.edits.as_mut() {
             let text = self.buffers[0].text.to_string();
-            let (next, selection) =
-                protocol::apply_selected(&text, std::mem::take(edits), self.range.clone())
-                    .ok_or("Invalid extension edit")?;
-            if next != text {
-                self.replacement = Some((next, selection));
+            let next =
+                protocol::prepare(&text, std::mem::take(edits)).ok_or("Invalid extension edit")?;
+            if next.text != text {
+                self.replacement = Some(next);
             }
         }
         Ok(self)
@@ -163,7 +172,8 @@ impl Batch {
     pub(super) fn commit(self) -> (Self, Writes) {
         let mut results = Vec::new();
         if self.writes() {
-            for b in &self.buffers {
+            for (i, b) in self.buffers.iter().enumerate() {
+                self.progress.store(i, Ordering::Relaxed);
                 let result = editor_file::save(b.path.as_ref(), &b.text.to_string(), Some(b.base));
                 let ok = matches!(result, Ok(Save::Saved(_)));
                 results.push(result);
@@ -210,10 +220,10 @@ impl Batch {
     }
 
     pub(super) fn apply(&mut self, view: &mut RootView, cx: &mut Context<RootView>) -> bool {
-        let Some((next, selection)) = self.replacement.take() else {
+        let Some(next) = self.replacement.take() else {
             return true;
         };
         let owner = &self.buffers[0].owner;
-        super::apply::replace(view, owner, next, self.range.clone(), selection, cx)
+        super::apply::replace(view, owner, next, cx)
     }
 }
