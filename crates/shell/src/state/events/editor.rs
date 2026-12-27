@@ -187,12 +187,10 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::PathMoved(from, to)) => self.relink_editors(&from, &to, cx),
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
-                let clean = self.ed.editor_tabs.iter().filter(|tab| !tab.dirty);
-                queue_file_reloads(
-                    paths,
-                    clean.map(|tab| tab.path.as_str()),
-                    &mut self.ed.pending_reload,
-                );
+                let mut pending = std::mem::take(&mut self.ed.pending_reload);
+                let clean = self.ed.all_tabs().filter(|tab| !tab.dirty);
+                queue_file_reloads(paths, clean.map(|tab| tab.path.as_str()), &mut pending);
+                self.ed.pending_reload = pending;
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}
