@@ -17,6 +17,7 @@ import { resolveCodexCommand } from './binary'
 import { buildCodexEnv, prepareCodexHome } from './codex-home'
 import { CodexHost } from './codex-host'
 import { CodexAgentSession } from './codex-session'
+import { CODEX_TOOL_NAMING } from './bridge-servers'
 import { bridgeMcpThreadConfig, codexLockdownConfig, mergeTables, toConfigOverrides } from './config-toml'
 import { followActivity } from './follow-activity'
 import { buildPatchedCatalog, type ModelCatalog } from './model-catalog'
@@ -67,7 +68,7 @@ const spawn = (mode: Mode, message: string, id: string): object[][] =>
 const callTool = (mode: Mode, tool: string, file: string, id: string): object[][] =>
   mode === 'v1-direct'
     ? [
-        [{ type: 'search', query: `mcp__bridge ${tool}` }],
+        [{ type: 'search', query: `mcp__bridge_more ${tool}` }],
         [{ type: 'mcp-call', name: tool, callId: id, arguments: { path: file } }],
       ]
     : [
@@ -77,7 +78,7 @@ const callTool = (mode: Mode, tool: string, file: string, id: string): object[][
             name: 'exec',
             namespace: 'functions',
             callId: id,
-            input: `text(Object.keys(tools).sort().join(',')); await tools.mcp__bridge__${tool}({ path: '${file}' })`,
+            input: `text(Object.keys(tools).sort().join(',')); await tools.${CODEX_TOOL_NAMING.name(tool)}({ path: '${file}' })`,
           },
         ],
       ]
