@@ -1,3 +1,4 @@
+import { forStorage, forTabs } from './reading-layout'
 import { flushStateWrites } from '../../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -146,4 +147,29 @@ test('notification preferences accept only booleans and persist no unrelated fie
   await flushStateWrites()
   expect(JSON.parse(fs.readFileSync(file, 'utf8')).notifications).toEqual({ backgroundToasts: false })
   expect(new ConfigStore(root).getNotifications().backgroundToasts).toBe(false)
+})
+
+test('reading changes from separate pages merge on disk and stay with their account', async () => {
+  const { root } = fixture()
+  const store = new ConfigStore(root)
+  const place = { atBottom: false, scrollTop: 12, anchor: { key: 'a', offset: -3 } }
+  const key = JSON.stringify(['one', 'row', 'thinking-1'])
+  await store.setLayout({ reading: { places: [['one', place]], steps: [[key, false]] } })
+  await store.setLayout({ reading: { places: [['two', place]] } })
+  const reopened = new ConfigStore(root)
+  const places = [['one', place], ['two', place]]
+  expect(reopened.getLayout().reading).toEqual({ places, steps: [[key, false]] })
+  await reopened.setLayout({ turnSteps: 'expanded' })
+  expect(reopened.getLayout().reading).toEqual({ places, steps: [] })
+  await reopened.set({ ...reopened.get(), token: 'other-fixture' })
+  expect(reopened.getLayout().reading).toBeUndefined()
+})
+
+test('a restarted desktop gets its own conversation under the new tab ID', () => {
+  const place = { atBottom: false, scrollTop: 98 }
+  const key = (id: string) => JSON.stringify([id, 'same-row', null])
+  const saved = forStorage({ reading: { places: [['old', place]], steps: [[key('old'), true]] } },
+    id => ({ id, conversationId: 'kept' }))
+  const tabs = [{ id: 'old', conversationId: 'other' }, { id: 'new', conversationId: 'kept' }]
+  expect(forTabs(saved, tabs).reading).toEqual({ places: [['new', place]], steps: [[key('new'), true]] })
 })

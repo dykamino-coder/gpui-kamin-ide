@@ -14,6 +14,7 @@ import {
   initializing,
   initFailure,
 } from '../signals/ui'
+import { bindReading, restoreReading } from '../signals/reading'
 import { hydrateTurnSteps } from '../signals/turn-steps'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
@@ -71,6 +72,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
   }, [role])
 
   useEffect(() => {
+    const stopReading = role === 'chat' ? bindReading(bridge) : undefined
     // Restore names before publishing the first tab. Older hosts still
     // deliver the layout separately, without delaying the rest of startup.
     function hydrateLayout(l?: LayoutState): void {
@@ -79,6 +81,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
         filePanelSplit.value = l.filePanelSplit
       hydrateTurnSteps(l?.turnSteps)
+      if (role === 'chat') restoreReading(l?.reading)
       keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
     }
 
@@ -233,6 +236,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       run(true)
     })
     return () => {
+      stopReading?.()
       disposed = true
       stopHistory?.()
       unsubFolder?.()
