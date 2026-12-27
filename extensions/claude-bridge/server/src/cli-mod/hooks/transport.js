@@ -3,6 +3,7 @@
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
 import { createInputDelivery, enqueueInput, advanceInput } from './input-delivery.js'
+import { deliveredPrompt, hooksStarted, promptAnswered, turnEnded, turnStarted } from './returned-text.js'
 import { CLI_MOD_VERSION } from './version.js'
 import { moduleRequest, readModuleAnswer } from './protocol.js'
 /** @typedef {{id: number, rejected?: boolean, stopped?: boolean}} Ack */
@@ -162,6 +163,7 @@ export function registerTransport(on, state) {
   // Compaction and other local commands have no turn: this is their only start and end.
   on('command.run', async ($, e, next) => {
     state.commands++
+    state.inputDelivery.returned.armed = undefined // the command has left the composer
     try {
       return await next(e)
     } finally {
@@ -181,14 +183,31 @@ export function registerTransport(on, state) {
     await reportCompaction($, state, e.agent_id, false)
     return next(e)
   })
+  // The prompts the server typed into the composer: the CLI can give them back there.
+  on('prompt.submit', async ($, e, next) => {
+    const delivered = state.active ? deliveredPrompt(state.inputDelivery.returned, e) : undefined
+    if (!delivered) return next(e)
+    void $.clock.now().then((now) => hooksStarted(delivered, now))
+    let dropped = true
+    try {
+      const result = await next(e)
+      dropped = result?.drop !== undefined
+      return result
+    } finally {
+      const ended = dropped
+      void $.clock.now().then((now) => promptAnswered(delivered, ended, now))
+    }
+  })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {
       state.turnId = e.turnId
+      turnStarted(state.inputDelivery.returned, e.turnId)
       if (state.active) state.turns.push({ turnId: state.turnId })
     }
     return next(e)
   })
   on('turn.complete', ($, e, next) => {
+    if (!e.agentId) void $.clock.now().then((now) => turnEnded(state.inputDelivery.returned, e, now))
     if (!e.agentId && state.turnId === e.turnId) {
       state.turnId = null
       state.compacting = false
