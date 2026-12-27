@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -10,6 +10,7 @@ import { initSchema } from '../stats/database/schema'
 import { pagedIndexStore, type PagedIndexStore } from '../stats/database/paged-index-store'
 import { accumulateJsonlStats, checkpointJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import { JsonlWatcher } from './jsonl-watcher'
+import { HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
 import { partsOf } from './jsonl-watcher.test-support'
 import { ConversationCostPublisher } from './conversation-cost-publisher'
 import { CHECKPOINT_BYTES, PagedIndexCache } from './paged-index-cache'
@@ -105,10 +106,10 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
       resetJsonlStats(session)
       publisher.reset(file)
     },
-    (entry, end, path, start) => {
+    (entry, end, path, start, toolCalls) => {
       folded.push(entry.uuid)
       accumulateJsonlStats(session, entry)
-      publisher.accept(entry, end, path)
+      publisher.accept(entry, end, path, toolCalls)
       if (entry.uuid === 'prompt') {
         applyTitle(entry)
         w.noteTitle('prompt', start, end)
@@ -154,6 +155,32 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
   }
 }
 
+it('restores Tools from a recorded Antigravity journal with both calls outside the page', async () => {
+  // Sanitized stand recording shared with engine-chat-records.test.ts.
+  const fixture = join(__dirname, '../../../../packages/client/test/view/fixtures/engine-chat-records.json')
+  const { antigravity }: { antigravity: JsonlEntry[] } = JSON.parse(await readFile(fixture, 'utf8'))
+  const tail = Array.from({ length: HISTORY_PAGE_RECORDS }, (_, i) =>
+    line({ type: 'user', uuid: `tail-${i}`, message: { role: 'user', content: 'next' } }),
+  ).join('')
+  const text = pad() + antigravity.map(line).join('') + tail
+  const file = await journal(text)
+  const page = await readHistoryPage(file, Buffer.byteLength(text))
+  expect(page.records).toHaveLength(HISTORY_PAGE_RECORDS)
+  expect(page.records.every((row) => row.uuid.startsWith('tail-'))).toBe(true)
+
+  const store = memoryStore()
+  const first = await scan(file, store, 'v1', true)
+  const restored = await scan(file, store)
+  expect(restored.folded).toEqual([])
+  for (const { result } of [first, restored]) {
+    expect(result.index).toHaveProperty('toolUsage', [
+      { name: 'Agent', count: 1, failed: 0, lastTs: '2026-12-14T11:01:36Z' },
+      { name: 'read_file', count: 1, failed: 1, lastTs: '2026-12-14T11:02:01Z' },
+    ])
+    expect(result.publisher.statistics.totals.toolCalls).toBe(2)
+  }
+})
+
 it('restores complete counts, compact boundaries and agent state, then folds only appended rows', async () => {
   const file = await journal(pad() + prompt + boundary + usage + agent + response(5))
   const store = memoryStore()
@@ -163,6 +190,7 @@ it('restores complete counts, compact boundaries and agent state, then folds onl
   expect(inflateSync(encoded!).toString()).not.toContain('PRIVATE_')
   const cached = await scan(file, store)
   expect(cached.folded).toEqual([])
+  expect(cached.result.index).toMatchObject({ toolUsage: [{ name: 'Agent', count: 1, failed: 0 }] })
   expect(cached.result).toEqual(first.result)
   await appendFile(file, response(7) + usage + receipt + agent)
   const tail = await scan(file, store)
@@ -175,6 +203,34 @@ it('restores complete counts, compact boundaries and agent state, then folds onl
     compactions: 1,
     tokens: 42,
   })
+})
+
+it.each(['paged', 'full'])('publishes new tool results and calls once on the %s live tail', async (mode) => {
+  const file = await journal(agent + boundary)
+  const indexes: unknown[] = []
+  const watcher = new JsonlWatcher(
+    Date.now(),
+    () => true,
+    (status) => {
+      if (status.segmentIndex) indexes.push(status.segmentIndex)
+    },
+  )
+  const parts = partsOf(watcher)
+  parts.at.filePath = file
+  try {
+    watcher.replayAll(mode === 'paged' ? { mode } : undefined)
+    await expect.poll(() => indexes.at(-1)).toMatchObject({ toolUsage: [{ count: 1, failed: 0 }] })
+    const failure = receipt.replace('"tool_result"', '"tool_result","is_error":true')
+    await appendFile(file, failure + agent.replaceAll('launch', 'next').replace('ask', 'again'))
+    await parts.tail.check()
+    const expected = { toolUsage: [{ name: 'Agent', count: 2, failed: 1 }] }
+    await expect.poll(() => indexes.at(-1)).toMatchObject(expected)
+    indexes.length = 0
+    watcher.replayAll()
+    await expect.poll(() => indexes.at(-1)).toMatchObject(expected)
+  } finally {
+    watcher.stop()
+  }
 })
 
 it("restores the engine's name that is not the chat's beside the title", async () => {

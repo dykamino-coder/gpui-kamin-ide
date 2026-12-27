@@ -110,6 +110,7 @@
     "./terminal-colors": "./terminal-colors.ts",
     "./todo-view": "./todo-view.ts",
     "./todos": "./todos.ts",
+    "./tool-usage-index": "./tool-usage-index.ts",
     "./transcript-roles": "./transcript-roles.ts",
     "./tls-trust": "./tls-trust.ts",
     "./transport-failure": "./transport-failure.ts",

@@ -102,8 +102,6 @@ export function makeContext(extPath: string, subscriptions: Disposable[], extens
   // once-VSIX-packaged extension dir). storageUri is undefined with no folder.
   const logUri = URI.file(storage.logDir(extId))
   const globalStorageUri = URI.file(storage.globalStorageDir(extId))
-  const wsStorageDir = storage.storageDir(extId)
-  const storageUri = wsStorageDir ? URI.file(wsStorageDir) : undefined
 
   // SecretStorage change events: bridge the host's per-key fire to a vscode
   // Event<{key}>. The subscription is torn down with the extension (unload).
@@ -147,10 +145,15 @@ export function makeContext(extPath: string, subscriptions: Disposable[], extens
     },
     asAbsolutePath: (rel: string) => join(extPath, rel),
     logUri,
-    storageUri,
+    // Extensions survive folder switches. Resolve both aliases in the same
+    // live workspace scope as the Memento on every access.
+    get storageUri() {
+      const dir = storage.storageDir(extId)
+      return dir ? URI.file(dir) : undefined
+    },
     globalStorageUri,
     kaminProfile: { isDefault: storage.isDefaultProfile?.() ?? false },
-    storagePath: storageUri?.fsPath,
+    get storagePath() { return this.storageUri?.fsPath },
     globalStoragePath: globalStorageUri.fsPath,
     logPath: logUri.fsPath,
     extensionMode: ExtensionMode.Production,
