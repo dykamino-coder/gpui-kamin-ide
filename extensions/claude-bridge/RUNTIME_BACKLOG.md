@@ -1,4 +1,5 @@
 # Runtime backlog: что осталось и как продолжать
+- [INC-2026-0321](runtime-issues/INC-2026-0321.md) — replay Antigravity steps from the durable cursor. Awaiting maintainer review.
 - [INC-2026-0307](runtime-issues/INC-2026-0307.md) — finish subagent transcripts after transient failures. Awaiting maintainer review.
 - [INC-2026-0297](runtime-issues/INC-2026-0297.md) — preserve chat history on storage read failures. Awaiting maintainer review.
 ## ChatGPT verification — 2026-12-27

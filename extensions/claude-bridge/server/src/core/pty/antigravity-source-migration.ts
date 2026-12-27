@@ -1,6 +1,7 @@
 // Moving a projection from one native file of a conversation to another:
 // older versions projected transcript.jsonl, whose DONE rows are previews, and
 // transcript_full.jsonl holds the same steps whole.
+import { projectionSidecars } from './antigravity-step-commit'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Cursor } from './antigravity-cursor'
@@ -41,7 +42,7 @@ export function migrateSource({ input, output, cursor, project }: Migration): { 
   const temporary: string[] = []
   const replay = (source: string, suffix: string, legacyOffsets = false) => {
     const target = `${output}.migrate-${suffix}`
-    const files = ['', '.cursor', '.cursor.tmp', '.steps', '.steps.prev', '.steps.next'].map((end) => target + end)
+    const files = ['', ...projectionSidecars].map((end) => target + end)
     temporary.push(...files)
     for (const file of files) fs.rmSync(file, { force: true })
     const origins = new Map<string, string>()

@@ -7,6 +7,7 @@ import { warnLog } from '../logging'
 import { runAntigravityCommand } from './antigravity-catalog'
 import { forgetAntigravityTraces } from './antigravity-forget'
 import { prepareAntigravityHome } from './antigravity-home'
+import { projectionSidecars } from './antigravity-step-commit'
 import { hasAntigravitySteps } from './antigravity-database'
 import { savedTranscript, transcriptPointer, validAntigravityId } from './antigravity-transcript-path'
 import { ConversationDeletionError } from './deletion-error'
@@ -53,6 +54,5 @@ export async function forgetAntigravityConversation(dir: string, id: string): Pr
   fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
   await forgetAntigravityTraces(appDir, dir, id)
   const projected = nativeTranscriptPath({ settingsDir: dir, nativeId: id })
-  if (projected)
-    for (const side of ['.cursor', '.steps', '.steps.prev', '.steps.next']) fs.rmSync(projected + side, { force: true })
+  if (projected) for (const side of projectionSidecars) fs.rmSync(projected + side, { force: true })
 }
