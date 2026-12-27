@@ -45,6 +45,7 @@ export interface HostFileStat {
 /** Raw filesystem ops over ABSOLUTE paths. The `vscode.workspace.fs`
  *  layer converts `Uri` → fsPath before calling these. */
 export interface HostFs {
+  recycler?(): { put(path: string, recursive: boolean): Promise<void>; close(): void }
   stat(absPath: string): Promise<HostFileStat>
   readFile(absPath: string): Promise<Uint8Array>
   createExclusive?(absPath: string, data: Uint8Array): Promise<void>

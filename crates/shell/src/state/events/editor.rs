@@ -73,11 +73,7 @@ impl RootView {
                     self.run_modal_action(modal, None, cx);
                     return;
                 }
-                // Запоминаем, кто был в фокусе, и просим автофокус Confirm
-                self.modal_focus_return = crate::ui::focus_ring::focused_id();
-                self.modal_autofocus_pending = true;
-                self.modal = Some(modal);
-                self.modal_at = Some(std::time::Instant::now());
+                self.present_modal(modal);
             }
             ShellEvent::OpenToolPicker(slot, x, y, up) => {
                 let open = self.toggles_picker(slot);
@@ -139,7 +135,7 @@ impl RootView {
             ShellEvent::Ed(EdEvent::CloseEditorTabMenu) => self.ed.editor_tab_menu = None,
             ShellEvent::OpenSaveLayoutPrompt => {
                 self.layout_popover = false;
-                self.modal = Some(Modal {
+                self.present_modal(Modal {
                     title: "Save layout".into(),
                     body: "".into(),
                     confirm_label: "OK".into(),

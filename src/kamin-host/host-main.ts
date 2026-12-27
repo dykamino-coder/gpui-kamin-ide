@@ -35,7 +35,7 @@ function buildHostFs(): HostFs {
     createDirectory: (p) => fsIo.makeDir(p),
     // useTrash — семантика vscode workspace.fs.delete: корзина вместо
     // перманентного удаления (опция раньше терялась мостом — ревью).
-    delete: (p, recursive, useTrash) => (useTrash ? fsIo.trashPath(p) : fsIo.deletePath(p, recursive)),
+    delete: (p, recursive, useTrash) => (useTrash ? fsIo.trashPath(p, recursive) : fsIo.deletePath(p, recursive)),
     rename: (src, dst, overwrite) => fsIo.movePath(src, dst, overwrite),
     copy: (src, dst, overwrite) => fsIo.copyPath(src, dst, overwrite),
   }
