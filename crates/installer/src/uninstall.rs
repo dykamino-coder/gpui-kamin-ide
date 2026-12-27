@@ -55,22 +55,12 @@ pub fn run(silent: bool) -> Result<()> {
     }
     let _ = crate::ui::show_remaining(&dir, &me, silent);
     // Путь передаётся как данные. Сверяем отпечаток после освобождения образа.
-    let script = r#"
-        Start-Sleep -Seconds 3
-        $p=$env:KAMIN_REMOVE_STUB
-        if ((Get-Item -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint) {exit 1}
-        if ((Get-FileHash -LiteralPath $p).Hash -eq $env:KAMIN_STUB_SHA) {
-          [IO.File]::Delete($p)
-          if ($env:KAMIN_REMOVE_ROOT -eq 'true') { [IO.Directory]::Delete([IO.Path]::GetDirectoryName($p), $false) }
-        }"#;
-    quiet_cmd(
-        "powershell",
-        &["-NoProfile", "-NonInteractive", "-Command", script],
-    )
-    .env("KAMIN_REMOVE_ROOT", old.created_root.to_string())
-    .env("KAMIN_REMOVE_STUB", me)
-    .env("KAMIN_STUB_SHA", own)
-    .spawn()?;
+    let tmp = std::env::temp_dir();
+    let mut cleanup = stub_command(&dir.join(SETUP), &own, &tmp);
+    cleanup
+        .env("KAMIN_REMOVE_ROOT", old.created_root.to_string())
+        .env("KAMIN_CHECK_INVENTORY", old.binding.is_some().to_string())
+        .spawn()?;
     Ok(())
 }
 
@@ -97,4 +87,56 @@ pub fn failed(error: &anyhow::Error) {
             let _ = MessageBoxW(None, &HSTRING::from(text), w!("KaminIDE"), MB_ICONERROR);
         }
     }
+}
+
+fn stub_command(
+    path: &std::path::Path,
+    hash: &str,
+    temp: &std::path::Path,
+) -> std::process::Command {
+    let mut cmd = quiet_cmd(
+        "powershell.exe",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("remove_stub.ps1"),
+        ],
+    );
+    cmd.current_dir(temp)
+        .env("KAMIN_REMOVE_LOG", temp.join("kaminide-install.log"))
+        .env("KAMIN_REMOVE_STUB", path)
+        .env("KAMIN_REMOVE_ROOT", "false")
+        .env("KAMIN_STUB_SHA", hash)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    cmd
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn cleanup_retries_busy_stub_and_refuses_replacement() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join(SETUP);
+    fs::write(&file, "original").unwrap();
+    let hash = crate::retired::fingerprint(&file).unwrap();
+    let mut cmd = stub_command(&file, &hash, temp.path());
+    fs::write(&file, "replacement").unwrap();
+    assert!(!crate::bounded::status(&mut cmd).unwrap().success());
+    assert_eq!(fs::read(&file).unwrap(), b"replacement");
+    fs::write(&file, "original").unwrap();
+    let locked = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&file)
+        .unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        drop(locked);
+    });
+    assert!(crate::bounded::status(&mut cmd).unwrap().success());
+    release.join().unwrap();
+    assert!(!file.exists());
 }

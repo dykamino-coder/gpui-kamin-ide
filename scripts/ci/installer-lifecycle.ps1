@@ -45,7 +45,11 @@ function Invoke-Setup([string]$File, [string[]]$Flags) {
     $proc = Start-Process -FilePath $File -ArgumentList $Flags -WorkingDirectory $run -PassThru
     if (!$proc.WaitForExit(240000) -or $proc.ExitCode -ne 0) { throw "Setup failed: $Flags" }
     if ($Flags -contains '/uninstall') {
-        Wait-ForCondition { !(Test-Path -LiteralPath $stub) } 'detached uninstaller'
+        try { Wait-ForCondition { !(Test-Path -LiteralPath $stub) } 'detached uninstaller' }
+        finally {
+            Get-Content -LiteralPath $log | Select-Object -Skip $offset |
+                Where-Object { $_ -like 'stub cleanup:*' } | Select-Object -Last 8 | Write-Output
+        }
         return
     }
     # A successful launcher may have delegated the actual install to a breakaway process.
