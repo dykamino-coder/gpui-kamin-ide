@@ -1,6 +1,6 @@
 // Shared registry and offline client catalog from interactive /help in Antigravity CLI 1.5.20.
 // Aliases shown by that panel remain discoverable in the chat composer too.
-import { withBridgePrompts } from './bridge-prompt-commands'
+import { withBridgePrompts } from './bridge-prompt-commands.js'
 
 const commands: readonly [string, string][] = [
   ['add-dir', 'Add a directory to the workspace'],

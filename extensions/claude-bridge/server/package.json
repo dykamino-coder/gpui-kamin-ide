@@ -28,6 +28,7 @@
     "native-format-map:decisions": "tsx test-support/native-format-map/main.ts decisions",
     "pretest": "node test-support/test-prerequisites.mjs && npm --prefix src/ui run build",
     "test": "vitest run",
+    "test:load": "node test-support/load/run.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "knip": "node --test ../../../scripts/ci/bridge-knip.integration.mjs && node ../../../scripts/ci/bridge-knip.mjs server",

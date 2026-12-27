@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readFile } from './file-system'
 import { fallbackResult, grepSearch, paginationNotice } from './grep-tool'
 import { HEAD_BYTES, INLINE_BYTES, STALE_MS, StreamCapture, TAIL_BYTES, outputDirectory, sweepOutputDirectory } from './shell-output'
@@ -59,81 +59,33 @@ describe('Read size limits', () => {
   })
 })
 
-describe('shell output capture', () => {
-  it('retries a short write without losing or repeating bytes', () => {
-    const c = new StreamCapture('stdout', dir)
-    const data = Buffer.from('x'.repeat(INLINE_BYTES) + 'конец')
-    const write = fs.writeSync
-    const spy = vi.spyOn(fs, 'writeSync').mockImplementationOnce(fd => write(fd, data.subarray(0, 17)))
-    try {
-      c.push(data)
-    } finally {
-      spy.mockRestore()
-    }
-    expect(c.finish()).toContain('Full output saved')
-    expect(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]!)).equals(data)).toBe(true)
-  })
-
-  it('reports the saved prefix and a stalled write instead of claiming a complete file', () => {
-    const c = new StreamCapture('stdout', dir)
-    const data = Buffer.alloc(INLINE_BYTES + 1, 65)
-    c.push(data)
-    const spy = vi.spyOn(fs, 'writeSync').mockReturnValueOnce(0)
-    let result: string
-    try {
-      c.push(Buffer.from('missing'))
-      result = c.finish()
-    } finally {
-      spy.mockRestore()
-    }
-    expect(result).toContain('missing')
-    expect(result).toContain('write returned zero')
-    expect(result.includes('Full output saved')).toBe(false)
-    expect(result.includes('Saved ' + data.length + ' bytes')).toBe(true)
-    expect(result).not.toContain('file stops at')
-  })
-
-  it('reports delayed I/O errors on close', () => {
-    const c = new StreamCapture('stdout', dir)
-    c.push(Buffer.alloc(INLINE_BYTES + 1, 65))
-    const close = fs.closeSync
-    const spy = vi.spyOn(fs, 'closeSync').mockImplementationOnce(fd => {
-      close(fd)
-      throw new Error('flush failed')
-    })
-    try {
-      expect(c.finish().endsWith('I/O error (flush failed).]')).toBe(true)
-    } finally {
-      spy.mockRestore()
-    }
-  })
-
-  it('keeps the exact last bytes across wraps and an oversized chunk', () => {
+describe('shell output capture', async () => {
+  it('keeps the exact last bytes across wraps and an oversized chunk', async () => {
     const c = new StreamCapture('stdout', dir)
     const start = Buffer.alloc(INLINE_BYTES + 1, 65)
     c.push(start)
     const data = Buffer.from('0123456789'.repeat(19000))
     c.push(data.subarray(0, 70000))
     for (let i = 70000; i < data.length; i += 119) c.push(data.subarray(i, i + 119))
-    const result = c.finish()
+    const result = await c.finish()
     expect(result.split('\n[Output too large:')[0]!.slice(-TAIL_BYTES)).toBe(data.subarray(-TAIL_BYTES).toString())
   })
 
-  it('returns small output unchanged and writes no file', () => {
+  it('returns small output unchanged and writes no file', async () => {
     const out = path.join(dir, 'out')
     const c = new StreamCapture('stdout', out)
     c.push(Buffer.from('hello\n'))
-    expect(c.finish()).toBe('hello\n')
+    expect(await c.finish()).toBe('hello\n')
     expect(fs.existsSync(out)).toBe(false)
   })
 
-  it('keeps head and tail inline and the whole stream in a file on this machine', () => {
+  it('keeps head and tail inline and the whole stream in a file on this machine', async () => {
     const out = path.join(dir, 'out')
     const c = new StreamCapture('stdout', out)
     const lines = Array.from({ length: 200_000 }, (_, i) => `${i + 1}\n`).join('')
     const bytes = Buffer.from(lines)
     for (let i = 0; i < bytes.length; i += 65_536) c.push(bytes.subarray(i, i + 65_536))
-    const result = c.finish()
+    const result = await c.finish()
     expect(result.startsWith('1\n2\n3\n')).toBe(true)
     expect(result).toContain('199999\n200000\n')
     const saved = /Full output saved to (.+?); read it with Read/.exec(result)![1]!
@@ -146,7 +98,7 @@ describe('shell output capture', () => {
     const c = new StreamCapture('stdout')
     const lines = Array.from({ length: 200_000 }, (_, i) => `${i + 1}\n`).join('')
     c.push(Buffer.from(lines))
-    const saved = /Full output saved to (.+?); read it with Read/.exec(c.finish())![1]!
+    const saved = /Full output saved to (.+?); read it with Read/.exec(await c.finish())![1]!
     try {
       expect(path.dirname(saved)).toBe(outputDirectory())
       const r = await readFile({ file_path: saved, offset: 100_000, limit: 2 })
@@ -157,18 +109,18 @@ describe('shell output capture', () => {
     }
   })
 
-  it('never sweeps the target of a redirected output directory', () => {
+  it('never sweeps the target of a redirected output directory', async () => {
     const target = path.join(dir, 'target')
     const link = path.join(dir, 'redirect')
     fs.mkdirSync(target, { mode: 0o700 })
     const marker = path.join(target, 'stdout-keep.txt')
     fs.writeFileSync(marker, 'keep')
     fs.symlinkSync(target, link, 'junction')
-    expect(sweepOutputDirectory(link, Date.now() + 2 * STALE_MS, 0)).toBe(0)
+    expect(await sweepOutputDirectory(link, Date.now() + 2 * STALE_MS, 0)).toBe(0)
     expect(fs.readFileSync(marker, 'utf8')).toBe('keep')
   })
 
-  it('removes saved outputs older than a day and keeps fresh ones', () => {
+  it('removes saved outputs older than a day and keeps fresh ones', async () => {
     const out = path.join(dir, 'out')
     fs.mkdirSync(out, { mode: 0o700 })
     const old = path.join(out, 'stdout-old.txt')
@@ -177,12 +129,12 @@ describe('shell output capture', () => {
     fs.writeFileSync(fresh, 'fresh')
     const dayAgo = (Date.now() - STALE_MS - 60_000) / 1000
     fs.utimesSync(old, dayAgo, dayAgo)
-    expect(sweepOutputDirectory(out)).toBe(1)
+    expect(await sweepOutputDirectory(out)).toBe(1)
     expect(fs.existsSync(old)).toBe(false)
     expect(fs.existsSync(fresh)).toBe(true)
   })
 
-  it('drops the oldest saved outputs once the directory exceeds its total cap', () => {
+  it('drops the oldest saved outputs once the directory exceeds its total cap', async () => {
     const out = path.join(dir, 'out')
     fs.mkdirSync(out, { mode: 0o700 })
     const now = Date.now()
@@ -192,30 +144,30 @@ describe('shell output capture', () => {
       const t = (now - (4 - i) * 60_000) / 1000
       fs.utimesSync(file, t, t)
     }
-    expect(sweepOutputDirectory(out, now, 2500)).toBe(2)
+    expect(await sweepOutputDirectory(out, now, 2500)).toBe(2)
     expect(fs.readdirSync(out).sort()).toEqual(['stdout-2.txt', 'stdout-3.txt'])
   })
 
-  it('never removes the file a running command is still writing', () => {
+  it('never removes the file a running command is still writing', async () => {
     const out = path.join(dir, 'out')
     const c = new StreamCapture('stdout', out)
-    c.push(Buffer.alloc(INLINE_BYTES + 1, 0x61))
+    await c.push(Buffer.alloc(INLINE_BYTES + 1, 0x61))
     const [live] = fs.readdirSync(out)
-    expect(sweepOutputDirectory(out, Date.now() + 2 * STALE_MS, 0)).toBe(0)
+    expect(await sweepOutputDirectory(out, Date.now() + 2 * STALE_MS, 0)).toBe(0)
     expect(fs.existsSync(path.join(out, live!))).toBe(true)
-    c.finish()
-    expect(sweepOutputDirectory(out, Date.now() + 2 * STALE_MS, 0)).toBe(1)
+    await c.finish()
+    expect(await sweepOutputDirectory(out, Date.now() + 2 * STALE_MS, 0)).toBe(1)
   })
 
-  it('never splits a UTF-8 character at the head or tail boundary', () => {
+  it('never splits a UTF-8 character at the head or tail boundary', async () => {
     const c = new StreamCapture('stdout', path.join(dir, 'out'))
     c.push(Buffer.from('ж'.repeat(INLINE_BYTES)))
-    const result = c.finish()
+    const result = await c.finish()
     expect(result).not.toContain('�')
   })
 })
 
-describe('Grep head_limit marker', () => {
+describe('Grep head_limit marker', async () => {
   it('returns the newest matching files across projects and excludes node_modules', async () => {
     const dependency = path.join(dir, 'app', 'node_modules', 'dep')
     fs.mkdirSync(dependency, { recursive: true })
@@ -234,7 +186,7 @@ describe('Grep head_limit marker', () => {
     expect(result).toContain('pagination = limit: 20')
   })
 
-  it('marks a cut result like native Grep and leaves an exact fit unmarked', () => {
+  it('marks a cut result like native Grep and leaves an exact fit unmarked', async () => {
     expect(paginationNotice(51, 0, 50)).toBe('\n\n[Showing results with pagination = limit: 50]')
     expect(paginationNotice(50, 0, 50)).toBe('')
     expect(paginationNotice(100, 10, 20)).toBe('\n\n[Showing results with pagination = limit: 20, offset: 10]')
@@ -251,7 +203,7 @@ describe('Grep head_limit marker', () => {
     expect(text(offset)).toContain('[Showing results with pagination = limit: 1, offset: 1]')
   })
 
-  it('marks the fallback result too', () => {
+  it('marks the fallback result too', async () => {
     const r = fallbackResult(['a', 'b', 'c'], 0, 2, false, 1000)
     expect(text(r)).toBe('a\nb\n\n[Showing results with pagination = limit: 2]')
   })

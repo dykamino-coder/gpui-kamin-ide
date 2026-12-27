@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { TestContext } from 'node:test'
 import { WebSocketServer } from 'ws'
+import type { SyncUserData } from '@kamin/bridge-contracts/sync-types'
 
 export async function freePort(): Promise<number> {
   const probe = createServer()
@@ -23,7 +24,7 @@ export async function freePort(): Promise<number> {
 }
 
 /** Temporary root/HOME and a synthetic Bridge server (token resolve + session socket). */
-export async function sandbox(t: TestContext) {
+export async function sandbox(t: TestContext, acceptHome?: (data: SyncUserData) => boolean) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-headless-'))
   const home = path.join(root, 'home'), tmp = path.join(root, 'tmp')
   fs.mkdirSync(home); fs.mkdirSync(tmp)
@@ -34,9 +35,17 @@ export async function sandbox(t: TestContext) {
     assert.ok(path.basename(root).startsWith('bridgeweb-headless-'))
     fs.rmSync(root, { recursive: true, force: true })
   })
-  const http: Server = createServer((request, response) => {
-    request.resume()
+  const http: Server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json')
+    if (acceptHome && request.method === 'POST' && /^\/api\/sync\/[^/]+\/user$/.test(request.url ?? '')) {
+      let body = ''
+      for await (const chunk of request.setEncoding('utf8')) body += chunk
+      if (!acceptHome(JSON.parse(body))) {
+        response.writeHead(403)
+        response.end('{"error":"fixture refused"}')
+        return
+      }
+    } else request.resume()
     response.end(request.url === '/api/dashboard/tokens/resolve' ? '{"id":"synthetic-identity"}' : '{"ok":true}')
   })
   const upstream = new WebSocketServer({ server: http })
@@ -56,5 +65,5 @@ export async function sandbox(t: TestContext) {
       await once(child, 'exit', { signal: AbortSignal.timeout(5000) })
     }
   })
-  return { root, tmp, env, stop, cleanup, upstreamUrl: `ws://127.0.0.1:${(http.address() as AddressInfo).port}` }
+  return { root, tmp, env, stop, cleanup, upstream, upstreamUrl: `ws://127.0.0.1:${(http.address() as AddressInfo).port}` }
 }
