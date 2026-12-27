@@ -5,13 +5,17 @@ use anyhow::{Context, Result, bail};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::retired::Shipped;
+use crate::publish::Install;
 
 const MAGIC: &[u8; 8] = b"KMNSETUP";
 
-/// Распаковать payload в `dest` (создаётся; существующие файлы перезаписываются).
-/// Отвечает списком файлов этой версии.
-pub fn unpack_to(dest: &Path) -> Result<Shipped> {
+/// Распаковка на месте, временное место только для текущего файла.
+pub fn unpack_to(
+    old: &crate::retired::Receipt,
+    legacy: bool,
+    version: &str,
+    mut register: impl FnMut(&str) -> Result<()>,
+) -> Result<()> {
     let exe = std::env::current_exe().context("current_exe")?;
     let mut f = std::fs::File::open(&exe).context("open self")?;
     let total = f.metadata()?.len();
@@ -31,43 +35,28 @@ pub fn unpack_to(dest: &Path) -> Result<Shipped> {
     f.seek(SeekFrom::Start(total - 16 - len))?;
     let payload = f.take(len);
 
-    std::fs::create_dir_all(dest).with_context(|| format!("mkdir {}", dest.display()))?;
-    let zst = zstd::stream::read::Decoder::new(payload).context("zstd decoder")?;
+    let zst = zstd::stream::read::Decoder::new(payload)?;
     let mut archive = tar::Archive::new(zst);
-    // tar сохраняет mtime; overwrite существующих — поведение File /r.
-    archive.set_preserve_permissions(false);
-    let mut aside = 0u32;
-    let mut shipped = Shipped::default();
-    for entry in archive.entries().context("tar entries")? {
-        let mut entry = entry.context("tar entry")?;
-        let rel = entry.path().context("tar path")?.into_owned();
-        if !entry.header().entry_type().is_dir() {
-            shipped.add(&rel);
-        }
-        if entry.unpack_in(dest).is_ok() {
-            continue;
-        }
-        // 2026-10-14 (acceptance 1.0.70): a killed KaminIDE can stay alive for
-        // over a minute (CEF/GPU teardown) with its DLLs mapped, and a mapped
-        // image cannot be overwritten. Windows does allow renaming it, so move
-        // the busy file aside and write the new one in its place; the dying
-        // process keeps its mapping, `crate::unlock::remove_aside` deletes the
-        // leftovers on the next run.
-        let target = dest.join(&rel);
-        if !target.is_file() {
-            entry
-                .unpack_in(dest)
-                .with_context(|| format!("unpack {}", rel.display()))?;
-            continue;
-        }
-        let old = crate::unlock::aside_path(&target, aside);
-        aside += 1;
-        std::fs::rename(&target, &old)
-            .with_context(|| format!("move busy {} aside", target.display()))?;
-        crate::steps::klog(&format!("moved busy {} aside", rel.display()));
-        entry
-            .unpack_in(dest)
-            .with_context(|| format!("unpack {}", rel.display()))?;
+    let mut entries = archive.entries()?;
+    let first = entries.next().context("Missing package index")??;
+    anyhow::ensure!(
+        first.path()?.as_ref() == Path::new(".kamin-payload.json"),
+        "Invalid package index"
+    );
+    let mut names: Vec<std::path::PathBuf> = serde_json::from_reader(first)?;
+    names.push("version.txt".into());
+    let count = names.len();
+    let mut install = Install::begin(old, names, legacy, &mut register)?;
+    for (idx, entry) in entries.enumerate() {
+        let entry = entry?;
+        anyhow::ensure!(
+            entry.header().entry_type().is_file(),
+            "Unsupported payload entry"
+        );
+        let name = entry.path()?.into_owned();
+        install.put(&name, entry)?;
+        crate::ui::set_progress((15 + 70 * idx / count) as u8);
     }
-    Ok(shipped)
+    install.put(Path::new("version.txt"), version.as_bytes())?;
+    install.finish(register)
 }

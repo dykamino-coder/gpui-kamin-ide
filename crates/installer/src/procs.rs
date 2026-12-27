@@ -88,11 +88,13 @@ pub fn any_in(dir: &Path, images: &[&str]) -> bool {
 
 /// Завершить процессы из `images`, чей exe внутри `dir`; остальные с тем же
 /// именем не трогать.
-pub fn kill_in(dir: &Path, images: &[&str]) -> KillReport {
+pub fn kill_in(dir: &Path, images: &[&str], old: &crate::retired::Receipt) -> KillReport {
     let dir = resolve(dir);
     let mut report = KillReport::default();
     os::scan(images, true, |pid, exe, terminate| {
-        if !selected(&dir, images, &resolve(exe)) {
+        let image = resolve(exe);
+        let known = owns_image(old, &image);
+        if !known || !selected(&dir, images, &image) {
             report.foreign += 1;
             return;
         }
@@ -207,3 +209,9 @@ mod os {
 #[cfg(test)]
 #[path = "procs_tests.rs"]
 mod tests;
+
+pub fn owns_image(old: &crate::retired::Receipt, exe: &Path) -> bool {
+    resolve(exe)
+        .strip_prefix(resolve(&old.root))
+        .is_ok_and(|rel| old.legacy || old.files.contains_key(rel))
+}

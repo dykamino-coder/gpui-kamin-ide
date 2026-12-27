@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// Прогресс 0..100 и флаг завершения — установка идёт в фоновом потоке,
 /// окно только рисует их раз в кадр.
+pub static DESTINATION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 pub static PROGRESS: AtomicU8 = AtomicU8::new(0);
 pub static DONE: AtomicBool = AtomicBool::new(false);
 pub static FAILED: AtomicBool = AtomicBool::new(false);
@@ -107,7 +108,12 @@ impl Render for Setup {
                 div()
                     .text_size(px(11.0))
                     .text_color(hsla(0.0, 0.0, 1.0, 0.35))
-                    .child("dykamino.studio"),
+                    .child(
+                        DESTINATION
+                            .get()
+                            .cloned()
+                            .unwrap_or_else(|| "dykamino.studio".into()),
+                    ),
             )
     }
 }
@@ -186,4 +192,38 @@ pub fn run_window(version: String) {
         })
         .detach();
     });
+}
+
+/// Только для показа оставшихся имён. Решения об удалении уже приняты.
+pub fn show_remaining(
+    dir: &std::path::Path,
+    me: &std::path::Path,
+    silent: bool,
+) -> std::io::Result<()> {
+    use std::fs;
+    #[cfg(windows)]
+    if !silent {
+        let names = fs::read_dir(dir)?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path() != me)
+            .take(12)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        if !names.is_empty() {
+            use windows::{
+                Win32::UI::WindowsAndMessaging::{MB_OK, MessageBoxW},
+                core::{HSTRING, w},
+            };
+            let msg = format!(
+                "KaminIDE removed. Kept files in {}:\n{}",
+                dir.display(),
+                names.join("\n")
+            );
+            // SAFETY: both strings live until the dialog closes.
+            unsafe {
+                let _ = MessageBoxW(None, &HSTRING::from(msg), w!("KaminIDE"), MB_OK);
+            }
+        }
+    }
+    Ok(())
 }
