@@ -106,3 +106,39 @@ it('does not send a reattached hook when teardown wins before the continuation',
   expect(ws.send).not.toHaveBeenCalled()
   expect(runtimeCounterValues().hookReattachWaits).toBe(0)
 })
+
+it.each([50, 250])('charges reattachment to the local hook budget of %i ms', async (timeoutMs) => {
+  vi.useFakeTimers()
+  const id = 'reattach-budget'
+  registerSessionHooks(
+    id,
+    { PreToolUse: [{ hooks: [{ type: 'command', command: 'true', host: 'local' }] }] },
+    { kind: 'user' },
+  )
+  const sent: number[] = []
+  const ws = Object.assign(new EventEmitter(), {
+    readyState: 1,
+    send: (data: string) => sent.push(JSON.parse(data).timeoutMs),
+  })
+  let connected = false
+  const result = dispatchHook(
+    id,
+    listSession(id)[0]!.id,
+    { hook_event_name: 'PreToolUse' } as never,
+    () => (connected ? (ws as never) : null),
+    undefined,
+    {},
+    { timeoutMs },
+  )
+  try {
+    await vi.advanceTimersByTimeAsync(75)
+    connected = true
+    await vi.advanceTimersByTimeAsync(175)
+    expect(sent).toEqual(timeoutMs === 50 ? [] : [150])
+    expect(runtimeCounterValues().hookPendingLocalExecs).toBe(0)
+    expect((await result).outcome).toBe('timeout')
+  } finally {
+    cancelSessionLocalExecs(id)
+    clearSession(id)
+  }
+})

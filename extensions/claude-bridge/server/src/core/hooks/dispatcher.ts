@@ -6,46 +6,31 @@
 //   server → spawn child_process inside the bridge container
 //   http   → forward as-is to user's URL (rare; usually pre-resolved)
 
-import { sendFrameNow } from '../pty/session-wire'
 import { spawn } from 'node:child_process'
 import { collectHookResult } from '@kamin/bridge-host/hook-process'
-import { randomUUID } from 'node:crypto'
-import type { WebSocket as WS } from 'ws'
-import { onClientLoss } from './client-loss'
 import { dispatchHttp } from './dispatch-http'
-import { getHook, onlyEngine } from './registry'
+import { getHook } from './registry'
 import type { HookExecutionResult, HookInputPayload, RegisteredHook } from './types'
-import { debugLog, warnLog } from '../logging'
+import { debugLog } from '../logging'
 import { appendExecution } from './audit-log'
 import { payloadForHook } from './tool-names'
 import { conditionHolds } from './hook-condition'
 import type { PathRuleContext } from './path-rule'
-import { registeredTimers } from '../utils/registered-timers'
-import { runtimeCounter } from '../utils/runtime-counters'
 import {
   absentClientReported,
   reattachGivenUp,
   openClientWs,
   waitForReattach,
-  cancelReattachWaits,
   type ClientWsSource,
 } from './reattach-wait'
 export { LOCAL_HOOK_CLIENT_WAIT_MS, type ClientWsSource } from './reattach-wait'
 
-const { clearTimeout, setTimeout } = registeredTimers('core.hooks.dispatcher')
 // Match Claude Code's DEFAULT_HTTP_HOOK_TIMEOUT_MS = 10 * 60 * 1000.
 // Long-running hooks (formatters, test runners) need this room.
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 export { HOOK_OUTPUT_DRAIN_MS } from '@kamin/bridge-host/hook-process'
-interface PendingHookExec {
-  ws: WS
-  sessionId: string
-  resolve: (r: HookExecutionResult) => void
-  startedAt: number
-  detached?: boolean
-}
-const pendingLocalExecs: Map<string, PendingHookExec> = new Map()
-runtimeCounter('hookPendingLocalExecs', () => pendingLocalExecs.size)
+import { dispatchLocal, errorResult, timeoutResult } from './local-execution'
+export { cancelSessionLocalExecs, handleLocalHookResponse, runClientCommand } from './local-execution'
 
 /** Dispatch a webhook payload to its handler's runtime location. */
 export async function dispatchHook(
@@ -76,13 +61,19 @@ export async function dispatchHook(
       result = { stdout: '', stderr: reg.blockedReason, exitCode: 2, outcome: 'error', durationMs: 0 }
     } else if (reg.effectiveHost === 'local') {
       // An open socket is used at once, in the same tick as before.
-      const ws = openClientWs(wsSource) ?? (await waitForReattach(sessionId, wsSource, timeoutMs))
+      const open = openClientWs(wsSource)
+      const ws = open ?? (await waitForReattach(sessionId, wsSource, timeoutMs))
+      // The caller may stop waiting at its deadline. Never start a command
+      // after that point or give it a fresh budget on reconnection.
+      const remaining = open ? timeoutMs : timeoutMs - (Date.now() - start)
       if (ws === undefined || getHook(sessionId, hookId) !== reg || reg.retired) {
         result = { stdout: '', stderr: '', exitCode: 130, outcome: 'cancelled', durationMs: Date.now() - start }
+      } else if (remaining <= 0 && (ws || budget.timeoutMs !== undefined)) {
+        result = timeoutResult(start, timeoutMs)
       } else if (ws) {
         absentClientReported.delete(sessionId)
         reattachGivenUp.delete(sessionId)
-        result = await dispatchLocal(reg, payload, ws, timeoutMs, budget.detached)
+        result = await dispatchLocal(reg, payload, ws, remaining, budget.detached)
       } else if (absentClientReported.has(sessionId)) {
         auditNote = 'Skipped: client host is still disconnected'
         result = { stdout: '', stderr: '', exitCode: 0, outcome: 'cancelled', durationMs: Date.now() - start }
@@ -141,126 +132,6 @@ export async function dispatchHook(
   return result
 }
 
-async function dispatchLocal(
-  reg: RegisteredHook,
-  payload: HookInputPayload,
-  ws: WS,
-  timeoutMs: number,
-  detached?: boolean,
-): Promise<HookExecutionResult> {
-  if (reg.handler.type !== 'command') {
-    return errorResult(`Only command hooks dispatch to local; got type ${reg.handler.type}`)
-  }
-  if (ws.readyState !== 1) {
-    return {
-      ...errorResult('Client-host WS is not open — local hook unavailable', Date.now(), reg),
-      receipt: 'unacknowledged',
-    }
-  }
-  const start = Date.now()
-  const requestId = randomUUID()
-  return new Promise<HookExecutionResult>((resolve) => {
-    // A closed WS does not close the HTTP relay: the result is returned exactly
-    // once. A repeat on a new WS is unsafe: the command may have had its effect already.
-    const finish = (result: HookExecutionResult) => {
-      if (!pendingLocalExecs.delete(requestId)) return
-      clearTimeout(timer)
-      stopWatching()
-      resolve(result)
-    }
-    const disconnected = () => {
-      if (!pendingLocalExecs.has(requestId)) return
-      if (detached) return finish(cancelledResult('The chat closed before the hook answered', start))
-      // This line is the report of the disconnect; later hooks stay quiet.
-      absentClientReported.add(reg.sessionId)
-      finish({ ...errorResult('Client-host WS disconnected during local hook', start, reg), receipt: 'unacknowledged' })
-    }
-    const timer = setTimeout(() => {
-      finish({
-        stdout: '',
-        stderr: `Hook timeout after ${timeoutMs}ms`,
-        exitCode: 124,
-        outcome: 'timeout',
-        durationMs: Date.now() - start,
-      })
-    }, timeoutMs)
-    const stopWatching = onClientLoss(ws, disconnected)
-    pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start, detached })
-    sendFrameNow(
-      ws,
-      {
-        type: 'hook:execute',
-        ...(reg.codexToolHook
-          ? { codexToolHook: { source: reg.source.kind, matcher: reg.matcher, handler: reg.handler } }
-          : {}),
-        requestId,
-        sessionId: reg.sessionId,
-        hookId: reg.id,
-        engine: onlyEngine(reg),
-        event: reg.event,
-        command: (reg.handler as { command: string }).command,
-        args: (reg.handler as { args?: string[] }).args,
-        pluginId: reg.source.kind === 'plugin' ? reg.source.pluginId : undefined,
-        // Preserve "unspecified": the Windows client may fall back from Git
-        // Bash to PowerShell. An explicit shell remains strict.
-        shell: (reg.handler as { shell?: string }).shell,
-        cwd: payload.cwd,
-        env: { CLAUDE_BRIDGE_HOOK: '1' },
-        payload,
-        timeoutMs,
-      },
-      (err) => {
-        if (err) disconnected()
-      },
-    )
-  })
-}
-
-/** Run one command on the session's client with `payload` on stdin: the
- *  execution a local command hook gets, for a declaration that is not a hook
- *  (the user's status line). The socket is the one given; no reattach wait. */
-export function runClientCommand(
-  sessionId: string,
-  ws: WS,
-  command: string,
-  payload: Record<string, unknown>,
-  timeoutMs: number,
-  event: string,
-): Promise<HookExecutionResult> {
-  const declaration = {
-    id: event,
-    sessionId,
-    event,
-    handler: { type: 'command', command },
-    source: { kind: 'user' },
-    effectiveHost: 'local',
-  } as unknown as RegisteredHook
-  return dispatchLocal(declaration, payload as HookInputPayload, ws, timeoutMs)
-}
-
-/** Resolve a pending local hook from the VSIX bridge host's WS response. */
-export function handleLocalHookResponse(
-  ws: { readonly readyState: number },
-  requestId: string,
-  result: HookExecutionResult,
-): void {
-  const pending = pendingLocalExecs.get(requestId)
-  if (pending?.ws !== ws) {
-    warnLog('Hook response for unknown requestId', { requestId })
-    return
-  }
-  pending.resolve({ ...result, receipt: 'acknowledged' })
-}
-
-/** Cancel any pending local execs for a session (called on PTY teardown). */
-export function cancelSessionLocalExecs(sessionId: string): void {
-  cancelReattachWaits(sessionId)
-  for (const p of pendingLocalExecs.values()) {
-    if (p.sessionId === sessionId && !p.detached)
-      p.resolve(cancelledResult(`Session ${sessionId} cancelled`, p.startedAt))
-  }
-}
-
 async function dispatchServer(
   reg: RegisteredHook,
   payload: HookInputPayload,
@@ -286,24 +157,5 @@ async function dispatchServer(
     return collectHookResult(proc, payload, start, timeoutMs)
   } catch (err) {
     return errorResult(`spawn failed: ${err instanceof Error ? err.message : String(err)}`, start)
-  }
-}
-
-function cancelledResult(stderr: string, start: number): HookExecutionResult {
-  return { stdout: '', stderr, exitCode: 130, outcome: 'cancelled', durationMs: Date.now() - start }
-}
-
-function errorResult(msg: string, start: number = Date.now(), reg?: RegisteredHook): HookExecutionResult {
-  if (reg) {
-    const context = { event: reg.event, type: reg.handler.type, host: reg.effectiveHost }
-    msg = `Bridge hook dispatch ${JSON.stringify(context)}: ${msg}`
-  }
-  debugLog('Hook dispatch error', { msg })
-  return {
-    stdout: '',
-    stderr: msg,
-    exitCode: 1,
-    outcome: 'error',
-    durationMs: Date.now() - start,
   }
 }
