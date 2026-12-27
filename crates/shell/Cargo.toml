@@ -59,6 +59,15 @@ rfd = "0.17.2"
 arboard = "3.6.1"
 open = "5.4.0"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+xattr = "1.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 gpui-windows = { package = "gpui-pre-windows", version = "=0.3.8", default-features = false }
 # Visual hosting: CompositionController поверх dcomp-underlay
@@ -67,6 +76,7 @@ windows = { version = "0.62", features = [
   "Win32_System_JobObjects",         # общий Job: дети CEF умирают с главным
   "Win32_System_Threading",          # GetCurrentProcess для Job
   "Win32_Graphics_Gdi",
+  "Win32_Storage_FileSystem",
   "Win32_Storage_Xps",        # PrintWindow живёт здесь
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse", # SendInput (probe click/drag)

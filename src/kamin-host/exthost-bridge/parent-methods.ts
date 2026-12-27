@@ -103,7 +103,7 @@ export function exthostMethods(exthost: ExtHostHandle, userExtDir: string): [str
     ["kamin:doc:change", (uri, changes, version) => invoke("doc:change", uri, changes, version)],
     ["kamin:doc:setLanguage", (uri, lang) => invoke("doc:setLanguage", uri, lang)],
     ["kamin:doc:close", (uri, owner) => invoke("doc:close", uri, owner)],
-    ["kamin:doc:save", (uri) => invoke("doc:save", uri)],
+    ["kamin:doc:save", (uri, owner, version) => invoke("doc:save", uri, owner, version)],
     ["kamin:editor:active", (uri) => invoke("editor:active", uri)],
     ["kamin:editor:selections", (uri, sels) => invoke("editor:selections", uri, sels)],
     // Parent-owned: theme JSON reader (fs, not an extension concern).

@@ -7,6 +7,7 @@ fn reversed_replies_stay_in_owner_order() {
         owners.pending.push(Open {
             owner: id.to_string(),
             ticket: i as u64,
+            read_id: i as u64,
             entry: Entry::default(),
             target: Some((i as u32, 1)),
             reply: None,
