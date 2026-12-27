@@ -56,56 +56,82 @@ it('rejecting during a read revokes the manifest and prevents a late receipt', a
   )
 })
 
-it.each([
-  [false, false],
-  [true, false],
-  [true, true],
-  [false, true],
-])('includes each image once, early echo=%s equal extra=%s', async (early, equal) => {
-  const file = path.join(tmp, 'photo.png')
-  const text = 'compare\n' + file
-  const original = { text: 'compare', attachments: [{ name: 'photo.png', path: file, ext: 'png' }] }
-  const session = { id: 's', engine: 'codex', launchConfig: { resumeConversationId: 'chat' } } as unknown as PtySession
-  const png = (n: number) => ({
-    type: 'base64' as const,
-    media_type: 'image/png',
-    data: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, n]).toString('base64'),
-  })
-  const read = async () => png(1)
-  receipts.registerSubmission(session, 'm', text, { original })
-  const staged = receipts.submissionUploads(session, 'm')
-  await staged?.prepare(read)
-  const uploads = new CodexUploads()
-  const prompt = uploads.prompt(text, original, read, 'm')
-  if (typeof prompt === 'string') throw Error('missing prompt')
-  const input = await prompt()
-  const extra = { type: 'image' as const, url: 'data:image/png;base64,' + png(equal ? 1 : 2).data }
-  const rows = new CodexSubmissionRows()
-  const identity = { threadId: 'chat', turnId: 't', at: 1 }
-  const accepted = {
-    ...identity,
-    kind: 'turn.requestAccepted' as const,
-    requestedEffort: null,
-    clientUserMessageId: 'm',
-  }
-  const event = { ...identity, kind: 'message.user' as const, text, media: [input[1], extra], id: 'row' } as Parameters<
-    CodexUploads['project']
-  >[0]
-  if (!early) rows.observe(accepted, true)
-  const match = rows.observe(event, true)
-  const echo = uploads.project(event, match?.id)
-  if (echo.kind !== 'message.user') throw Error('missing user event')
-  const bound = early ? rows.observe(accepted, true) : match
-  expect(bound).toEqual({ id: 'm', uuid: 'row' })
-  expect(echo.media).toContainEqual(extra)
-  receipts.publishSubmission(session, { id: 'm', state: 'read', committed: true, uuid: bound!.uuid })
-  const [entry] = new CodexTranscriptProjector().project(echo)
-  const [out] = await nativeMedia([{ entry } as unknown as LogItem], {
-    log: '',
-    conversationId: 'chat',
-    readAttachment: read,
-  })
-  const data = JSON.stringify(out!.entry.message!.content)
-  if (!equal) expect(data).toContain(png(2).data)
-  expect(data.split(png(1).data).length - 1).toBe(equal ? 2 : 1)
-})
+const cases = [
+  ['A', 'AB', 'AB'],
+  ['A', 'AA', 'AA'],
+  ['AB', 'B', 'AB'],
+  ['AB', 'A', 'AB'],
+  ['AB', 'AB', 'AB'],
+  ['AB', 'BA', 'AB'],
+  ['ABC', 'BCB', 'ABCB'],
+  ['AAB', 'AB', 'AAB'],
+  ['AB', 'ABAA', 'ABAA'],
+  ['AB', '', 'AB'],
+]
+it.each(
+  cases.flatMap(([sent, media, expected]) =>
+    [false, true].map((early) => ({ sent: sent!, media: media!, expected: expected!, early })),
+  ),
+)(
+  'preserves upload order and multiplicity, uploads=$sent echo=$media early=$early',
+  async ({ sent, media, expected, early }) => {
+    const attachments = [...sent].map((letter, i) => {
+      const name = letter + i + '.png'
+      return { name, path: path.join(tmp, name), ext: 'png' }
+    })
+    const text = ['compare', ...attachments.map((a) => a.path)].join('\n')
+    const original = { text: 'compare', attachments }
+    const session = {
+      id: 's',
+      engine: 'codex',
+      launchConfig: { resumeConversationId: 'chat' },
+    } as unknown as PtySession
+    const png = (n: number) => ({
+      type: 'base64' as const,
+      media_type: 'image/png',
+      data: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, n]).toString('base64'),
+    })
+    const read = async (file: string) => png(path.basename(file).charCodeAt(0))
+    receipts.registerSubmission(session, 'm', text, { original })
+    const staged = receipts.submissionUploads(session, 'm')
+    await staged?.prepare(read)
+    const uploads = new CodexUploads()
+    const prompt = uploads.prompt(text, original, read, 'm')
+    if (typeof prompt === 'string') throw Error('missing prompt')
+    expect(await prompt()).toHaveLength(sent.length + 1)
+    const inline = [...media].map((c) => ({
+      type: 'image' as const,
+      url: 'data:image/png;base64,' + png(c.charCodeAt(0)).data,
+    }))
+    const rows = new CodexSubmissionRows()
+    const identity = { threadId: 'chat', turnId: 't', at: 1 }
+    const accepted = {
+      ...identity,
+      kind: 'turn.requestAccepted' as const,
+      requestedEffort: null,
+      clientUserMessageId: 'm',
+    }
+    const event = { ...identity, kind: 'message.user' as const, text, media: inline, id: 'row' } as Parameters<
+      CodexUploads['project']
+    >[0]
+    if (!early) rows.observe(accepted, true)
+    const match = rows.observe(event, true)
+    const echo = uploads.project(event, match?.id)
+    if (echo.kind !== 'message.user') throw Error('missing user event')
+    const bound = early ? rows.observe(accepted, true) : match
+    expect(bound).toEqual({ id: 'm', uuid: 'row' })
+    if (media.startsWith(sent)) expect(echo.media).toEqual(early ? inline : inline.slice(sent.length))
+    receipts.publishSubmission(session, { id: 'm', state: 'read', committed: true, uuid: bound!.uuid })
+    const [entry] = new CodexTranscriptProjector().project(echo)
+    const [out] = await nativeMedia([{ entry } as unknown as LogItem], {
+      log: '',
+      conversationId: 'chat',
+      readAttachment: read,
+    })
+    const content = out!.entry.message!.content
+    if (!Array.isArray(content)) throw Error('missing images')
+    expect(content.filter((b) => b.type === 'image').map((b) => b.source)).toEqual(
+      [...expected].map((c) => png(c.charCodeAt(0))),
+    )
+  },
+)
