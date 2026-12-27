@@ -1,11 +1,4 @@
 // Streamable HTTP transport for MCP servers (initialize, then one POST per message).
-//
-// One-shot JSON-RPC over POST. Responses may be plain application/json or
-// text/event-stream (for servers that stream progress events alongside the
-// reply). OAuth 401 handling lives here: on first 401 we attempt RFC 9728
-// protected-resource-metadata discovery, persist the auth server URL, and
-// ask the user to re-authorize; on subsequent 401s we try a refresh once
-// before surfacing the error.
 
 import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { sseEvents } from './sse-events'
@@ -15,7 +8,7 @@ import type { TransportContext } from './context'
 import { fetchDeadline, fetchDispatcher } from './fetch-deadline'
 import { mcpRequestDeadline, withProgressToken } from './request-deadline'
 import { acceptInitialize, initializeRequest } from './handshake'
-import { HttpStatusError, MAX_STREAM_RESUMES, httpFailure, httpSessionExpired, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
+import { HttpStatusError, MAX_STREAM_RESUMES, httpFailure, renewHttpSession, currentRenewal, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
 import type { SseCursor } from './sse-events'
 import { mcpFrames } from '../server-frames'
 import { McpStreamLostError, discoverStateless, statelessBody, statelessRounds, statelessTools, type McpBody, type McpReply } from './stateless'
@@ -99,8 +92,12 @@ export async function callHttpTool(
 }
 
 /** One request to its final answer (stateless input rounds: stateless.ts). */
-export function httpJsonRpcAuth(ctx: TransportContext, id: string, body: McpBody, renewed = false): Promise<McpReply> {
-  return statelessRounds(ctx, ctx.servers.get(id)!, body, next => httpJsonRpcOnce(ctx, id, next, renewed))
+export async function httpJsonRpcAuth(ctx: TransportContext, id: string, body: McpBody, renewed = false): Promise<McpReply> {
+  const state = ctx.servers.get(id)!
+  const pending = currentRenewal(state, ctx)
+  if (pending) await pending
+  ctx.shutdownSignal?.throwIfAborted()
+  return statelessRounds(ctx, state, body, next => httpJsonRpcOnce(ctx, id, next, renewed))
 }
 
 /**
@@ -146,11 +143,13 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
     }
   }
 
-  if (httpSessionExpired(state, method, res.status) && !renewed) {
+  const sent = headers['Mcp-Session-Id']
+  if (res.status === 404 && method !== 'initialize' && sent && !renewed) {
     // The server ended the session: initialize again, then send this once more.
     void res.body?.cancel().catch(() => {})
-    ctx.appendLog(id, 'warn', '[http] session expired (404); initializing a new one')
-    await connectHttp(ctx, id)
+    signal.throwIfAborted()
+    await renewHttpSession(ctx, id, state, sent, connectHttp)
+    signal.throwIfAborted()
     return httpJsonRpcOnce(ctx, id, request, true)
   }
   noteHttpSession(state, method, res, headers)
