@@ -36,6 +36,17 @@ function host() {
 }
 
 describe('browser host effects', () => {
+  it.each(['Escape', 'Cancel'])('returns an empty selection on upload %s', async (action) => {
+    const { effect, posted } = host()
+    effect('upload', { multiple: true })
+    const dialog = modal[0]
+    if (action === 'Escape') dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    else dialog.querySelectorAll('button')[1].click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(dialog.isConnected).toBe(false)
+    expect(posted).toContainEqual({ kind: 'send', channel: 'workspace:effect-result', args: ['upload', null] })
+  })
+
   it('keeps question shortcuts visible until cancellation without blocking other actions', async () => {
     const { effect, cancel } = host()
     effect('message', { text: 'Answer', actions: ['Open'], shortcut: true }, 'question')
