@@ -172,7 +172,7 @@ export class RestoredSubmissions {
   }
 
   rebind(tab: string, awaitDisk: boolean): boolean {
-    const key = this.journal.delivery?.key(tab)
+    const key = this.journal.delivery?.identify(tab)
     if (!key || this.bindings.get(tab) === key && !this.journal.parked.size) return false
     this.bindings.set(tab, key)
     let moved = false

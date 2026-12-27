@@ -1,4 +1,4 @@
-import { addressed, engineChanged, identified, SubmissionRecords, type Args, type Destination, type Pending, type SubmissionStorage } from './submission-storage.js'
+import { addressed, engineChanged, identified, SubmissionRecords, type Args, type Pending, type SubmissionStorage } from './submission-storage.js'
 
 export interface ReplayOptions {
   /** Opt into replay on hosts that partition storage by the signed-in identity. */
@@ -9,6 +9,8 @@ export interface ReplayOptions {
   returnSubmission?: (args: Args, orphan: boolean, cwd?: string, order?: number) => Promise<void>
   /** An ordered read behind any acceptance still writing its receipt. */
   hasSubmission?: (tab: string, id: string) => Promise<boolean>
+  /** True even after a tab is gone and its receipt has left the visible window. */
+  admission?: (tab: string, id: string, address: unknown) => Promise<boolean | undefined>
   cancelNotice?: (tab: string, message: string) => void
 }
 
@@ -25,8 +27,7 @@ export class SubmissionOutbox {
   private owner?: string
   private readonly sent = new Map<string, string>()
   private readonly cancelling = new Map<string, { checked: boolean; refusal?: string }>()
-  private readonly routes = new Map<string, Destination>()
-  private readonly restoring = new Set<string>()
+  private restoring = new Set<string>()
   private timer?: ReturnType<typeof setTimeout>
   private buffered = 0
   private tabs?: Set<string>
@@ -57,6 +58,7 @@ export class SubmissionOutbox {
     this.connected = false
     this.tabs = undefined
     this.snapshot = false
+    this.restoring = new Set()
     this.sent.clear()
     this.cancelling.clear()
     clearTimeout(this.timer)
@@ -67,7 +69,7 @@ export class SubmissionOutbox {
     if (!records) return false
     if (channel === 'pty-submit-text' && identified(args)) {
       records.load()
-      records.add(args, this.routes.get(args[0]))
+      records.add(args, records.routes.get(args[0]))
       this.pump()
       return true
     }
@@ -96,14 +98,9 @@ export class SubmissionOutbox {
     return true
   }
 
-  private moved(item: Pending) {
-    const route = this.routes.get(item.args[0])
-    return !route || item.conversationId !== route.conversationId || item.engine !== route.engine || item.cwd !== route.cwd
-  }
-
   private cancel(key: string, item: Pending) {
     const [tab, , id] = item.args
-    if (this.moved(item)) return this.restore(key, item, true)
+    if (this.records!.moved(item)) return this.restore(key, item, true)
     item.actions = ['cancel']
     if (!item.attempted) item.returning = true
     this.records!.save(key, item)
@@ -132,14 +129,9 @@ export class SubmissionOutbox {
     if (!this.connected) return
     const records = this.records!
     if (channel === 'workspace:snapshot-start') this.snapshot = true
-    if (channel === 'tab:created') {
-      const tab = args?.[0] as Destination & { id: string }
-      if (tab?.id) this.routes.set(tab.id, { conversationId: tab.conversationId, cwd: tab.cwd, engine: tab.engine })
-    }
-    if (channel === 'tab:list-changed' && Array.isArray(args?.[0])) {
-      this.routes.clear()
-      for (const { id, conversationId, cwd, engine } of args[0]) this.routes.set(id, { conversationId, cwd, engine })
-      this.tabs = new Set(args[0].map(tab => tab.id))
+    if (channel === 'tab:created' || channel === 'tab:list-changed') {
+      if (!records.learn(channel, args?.[0])) return
+      this.tabs = new Set(records.routes.keys())
       this.pump()
     }
     if (channel === 'workspace:snapshot-end') {
@@ -153,7 +145,7 @@ export class SubmissionOutbox {
     const key = records.key(tab, receipt.id)
     if (!records.pending.has(key) || records.pending.get(key)?.returning) return
     const item = records.current(key)
-    if (item && this.tabs && this.moved(item)) return
+    if (item && this.tabs && records.moved(item)) return
     if (item?.actions.includes('cancel')) {
       const check = this.cancelling.get(key)
       if (receipt.state === 'cancelled' && !receipt.rejected) {
@@ -185,19 +177,28 @@ export class SubmissionOutbox {
   }
 
   private restore(key: string, item: Pending, orphan: boolean) {
-    if (this.restoring.has(key) || !this.options.returnSubmission) return
+    const active = this.restoring
+    if (active.has(key) || !this.options.returnSubmission) return
     const records = this.records!
-    this.restoring.add(key)
+    active.add(key)
     const run = async () => {
-      if (!records.current(key) || (orphan && !this.connected)) return
-      const switched = engineChanged(item, this.routes.get(item.args[0]))
-      await this.options.returnSubmission!(item.args, orphan && !switched, item.cwd, item.order)
+      const latest = records.current(key)
+      if (!latest || orphan && (!this.connected || active !== this.restoring)) return
+      if (orphan && latest.attempted && !latest.returning) {
+        const [tab, , id, , address] = addressed(latest)
+        const result = await this.options.admission?.(tab, id, address)
+        if (!this.connected || active !== this.restoring || !records.current(key)) return
+        if (result === true) return records.remove(key)
+        if (result !== false) return // Absence from a snapshot proves nothing.
+      }
+      const switched = engineChanged(latest, records.routes.get(item.args[0]))
+      await this.options.returnSubmission!(latest.args, orphan && !switched, latest.cwd, latest.order)
       if (switched) this.options.cancelNotice?.(item.args[0], 'The engine changed. Your message is back in the input.')
       records.remove(key)
     }
     const work = globalThis.navigator?.locks ? navigator.locks.request(key, run) : run()
     void work.catch(() => { /* Keep the recovery record until the next snapshot. */ })
-      .finally(() => this.restoring.delete(key))
+      .finally(() => active.delete(key))
   }
 
   private pump() {
@@ -209,12 +210,12 @@ export class SubmissionOutbox {
     const records = this.records!
     for (const [key, previous] of records.ordered()) {
       const tab = previous.args[0]
-      if (this.sent.has(tab) && !this.moved(previous)) continue
+      if (this.sent.has(tab) && !records.moved(previous)) continue
       const item = records.current(key)
       if (!item) continue
-      if (this.moved(item) || item.returning) {
+      if (records.moved(item) || item.returning) {
         this.sent.delete(tab)
-        this.restore(key, item, this.moved(item))
+        this.restore(key, item, records.moved(item))
         continue
       }
       if (item.actions.includes('cancel')) { this.cancel(key, item); continue }

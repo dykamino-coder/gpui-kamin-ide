@@ -133,7 +133,7 @@ test('a pending steer survives reload and another account never receives the tex
   assert.equal(a.disk.size, 0)
 })
 
-test('an orphan returns as a draft, expired records disappear even on account change', async t => {
+test('an orphan returns as a draft, old offline records survive an account change', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: 100 })
   const p = page(t)
   p.open()
@@ -144,12 +144,15 @@ test('an orphan returns as a draft, expired records disappear even on account ch
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(again.returned, [[['tab', 'text', 'orphan'], true]])
   assert.equal(p.disk.size, 0)
-  p.send('expired')
+  p.send('waiting')
   t.mock.timers.tick(86_400_010)
   const next = page(t, p.disk)
   next.open('bob')
-  assert.equal(p.disk.size, 0)
+  assert.equal(p.disk.size, 1)
   assert.deepEqual(next.sent, [])
+  const back = page(t, p.disk)
+  back.open()
+  assert.deepEqual(back.sent, [['tab', 'text', 'waiting']])
 })
 
 test('a connection lost midway through reconciliation cannot strand a new send', t => {
@@ -232,8 +235,11 @@ test('an offline message keeps its original address and returns to the same comp
   p.send('one')
   assert.deepEqual(p.sent[0][4], destination)
   p.ack('one')
+  p.frame('tab:list-changed', [[{ id: 'tab', ...destination, conversationId: undefined }]])
   p.send('two')
   p.send('three')
+  p.frame('tab:list-changed', [[{ id: 'tab', ...destination }]])
+  assert.deepEqual([...p.disk.values()].map(raw => JSON.parse(raw).conversationId), ['a', 'a'])
   p.frame('tab:list-changed', [[{ id: 'tab', ...destination, engine: 'codex' }]])
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(p.returned.find(([args]) => args[2] === 'three'), [['tab', 'text', 'three'], false, '/project'])

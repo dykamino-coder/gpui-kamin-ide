@@ -1,5 +1,5 @@
 import { canReturn, closingQueue, parkClosed } from './closing-queue.js'
-import { confirmReturns } from './submission-lifetime.js'
+import { confirmReturns, identify, pendingAddress } from './submission-lifetime.js'
 import { canReplay } from '@kamin/bridge-client/session/handoff'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { DeliveryPort, Target, SubmissionJournal } from './submission-journal.js'
@@ -17,11 +17,14 @@ export class HostDelivery {
   private readonly returning = new WeakSet<Delivery>()
   private readonly preparing = new Set<Held>()
   private readonly waiting = new Set<string>()
-  private readonly owners = new Map<string, () => boolean>()
 
-  constructor(private journal: SubmissionJournal, private port: DeliveryPort) {}
+  constructor(private journal: SubmissionJournal, private port: DeliveryPort, private active: () => boolean) {}
 
-  closingQueue(tab: string, session: string) { return closingQueue(this.journal, tab, session) }
+  identify(tab: string) { return identify(this.journal, tab, this.port.target(tab)) }
+  closingQueue(tab: string, session: string) {
+    this.identify(tab)
+    return closingQueue(this.journal, tab, session)
+  }
 
   capture(tab: string, supplied?: unknown) {
     const target = this.port.target(tab)
@@ -41,8 +44,7 @@ export class HostDelivery {
 
   address(held: Pick<Held, 'tabId' | 'receipt' | 'delivery'>, target = this.capture(held.tabId)): void {
     if (!target) return
-    if (this.port.owner) this.owners.set(held.tabId, this.port.owner())
-    held.delivery = target
+    held.delivery = pendingAddress(target, this.port.target(held.tabId))
     held.receipt.requireSubmissionId = true
     held.receipt.actions = ['cancel']
   }
@@ -61,7 +63,6 @@ export class HostDelivery {
 
   resume(tab: string): void {
     const rows = this.journal.submissions.of(tab)
-    if (this.port.owner) this.owners.set(tab, this.port.owner())
     if (rows.some(h => h.delivery?.attempt?.window && !h.delivery.attempt.answered && !h.receipt.fallbackQueue?.dismissed &&
       h.receipt.state === 'uncertain' && !h.receipt.committed))
       this.waiting.add(tab)
@@ -90,15 +91,12 @@ export class HostDelivery {
   closed(tab: string): void {
     this.windows.delete(tab)
     this.waiting.delete(tab)
-    void this.rescue(tab, this.local(tab))
-    this.owners.delete(tab)
+    void this.rescue(this.local(tab))
   }
 
-  private rescue(tab: string, rows: Local[]): Promise<void> | undefined {
-    const owner = this.owners.get(tab)
-    if (!rows.length || owner?.() === false) return
+  private rescue(rows: Local[]): Promise<void> | undefined {
+    if (!rows.length || !this.active()) return
     const next = this.port.rescue(rows[0]!.delivery.cwd)
-    if (this.port.owner) this.owners.set(next, this.port.owner())
     return this.restore(next, rows, true)
   }
 
@@ -161,9 +159,8 @@ export class HostDelivery {
 
   private async restore(tab: string, rows: Local[], separate = false): Promise<void> {
     const destination = this.capture(tab)
-    const owner = this.owners.get(tab)
     if (!destination) return
-    if (!separate && rows.some(h => !sameChat(h.delivery, destination))) return this.rescue(tab, rows)
+    if (!separate && rows.some(h => !sameChat(h.delivery, destination))) return this.rescue(rows)
     // The original row owns the source throughout the operation. Only
     // the destination for the draft changes when we open a recovery tab.
     for (const h of rows) {
@@ -174,14 +171,14 @@ export class HostDelivery {
       if (separate) this.journal.detach(h)
     }
     try {
-      if (!await this.journal.save() || owner?.() === false) return
+      if (!await this.journal.save() || !this.active()) return
       if (!this.belongs(tab, destination)) {
-        if (!separate) await this.rescue(tab, rows)
+        if (!separate) await this.rescue(rows)
         return
       }
       const drafts = rows.map(h => h.source ?? { text: withoutBridgeContext(h.receipt.text!), attachments: [] })
       if (!await this.port.restore(tab, drafts, rows.map(h => h.id))) return
-      if (owner?.() !== false && this.belongs(tab, destination)) {
+      if (this.active() && this.belongs(tab, destination)) {
         if (!separate && rows.some(h => h.delivery.engine !== destination.engine))
           this.port.notice?.(tab, 'The engine changed. Your queued messages are back in the input.')
         this.journal.returns.track(tab)
@@ -194,7 +191,7 @@ export class HostDelivery {
   }
 
   private pump(tab: string): Promise<void> | undefined {
-    if (!this.local(tab).length || this.owners.get(tab)?.() === false) return
+    if (!this.local(tab).length || !this.active()) return
     const previous = this.running.get(tab)
     if (previous) return previous.then(() => this.pump(tab))
     const target = this.port.target(tab)
@@ -202,7 +199,7 @@ export class HostDelivery {
     const rows = this.local(tab)
     const orphaned = rows.filter(h => !sameChat(h.delivery, target))
     if (orphaned.length) {
-      return this.rescue(tab, orphaned)?.then(() => this.pump(tab))
+      return this.rescue(orphaned)?.then(() => this.pump(tab))
     }
     const changed = rows.filter(h => h.delivery.returning || h.delivery.engine !== target.engine ||
       (!h.delivery.conversation && !target.session))

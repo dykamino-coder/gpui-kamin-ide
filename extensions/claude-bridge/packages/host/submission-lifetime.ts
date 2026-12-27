@@ -1,7 +1,7 @@
 import { endSubmission } from '@kamin/bridge-submissions'
-import type { SubmissionJournal } from './submission-journal.js'
+import type { SubmissionJournal, Target } from './submission-journal.js'
 import { deliveryKey, type Delivery, type DurableSubmission, type Settled } from './submission-state.js'
-import type { Held, Receipt, WindowLimits } from './submission-window.js'
+import type { Address, Held, Receipt, WindowLimits } from './submission-window.js'
 
 const proved = Symbol('submission outcome')
 export type Proof = { readonly [proved]: true; outcome: NonNullable<Settled[3]> }
@@ -93,6 +93,34 @@ export class Reservations {
   }
 }
 
+export function pendingAddress(route: Address, current?: Target): Address {
+  if (!route.conversation && route.engine === current?.engine && route.cwd === current.cwd)
+    return { ...route, conversation: current.conversation }
+  return { ...route }
+}
+
+// A new conversation initially has only a tab. Bind that provisional
+// address once, without adopting a reservation before its write succeeds.
+export function identify(journal: SubmissionJournal, tab: string, target?: Target) {
+  if (!target?.conversation) return
+  const key = deliveryKey(target)
+  const bind = (route?: Delivery) => {
+    if (!route || route.conversation || route.engine !== target.engine || route.cwd !== target.cwd ||
+        (target.session && route.attempt && route.attempt.session !== target.session)) return false
+    route.conversation = target.conversation
+    return true
+  }
+  let changed = journal.submissions.bindHistory(tab, key)
+  for (const row of journal.reservations.items()) if (row.tabId === tab && bind(row.delivery)) changed = true
+  for (const row of journal.submissions.of(tab)) if (bind(row.delivery)) changed = true
+  for (const row of journal.parked) if (row.tabId === tab && bind(row.delivery)) {
+    row.tabId = key
+    changed = true
+  }
+  if (changed) journal.commit()
+  return key
+}
+
 export class Identities {
   private dropped = new Map<string, Map<string, Settled>>()
   private droppedOrder = new Map<string, Settled>()
@@ -100,6 +128,14 @@ export class Identities {
 
   get(tab: string, id: string) { return this.dropped.get(tab)?.get(id) }
   entries() { return [...this.droppedOrder.values()] }
+  bind(tab: string, key: string) {
+    const entries = this.dropped.get(tab)
+    if (!entries || tab === key) return false
+    this.forget(tab)
+    for (const [, id, digest, outcome] of entries.values()) this.remember([key, id, digest, outcome])
+    return true
+  }
+
   forget(tab: string) {
     for (const id of this.dropped.get(tab)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tab, id))
     this.dropped.delete(tab)

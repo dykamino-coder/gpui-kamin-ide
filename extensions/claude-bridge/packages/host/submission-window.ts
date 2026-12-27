@@ -217,6 +217,7 @@ export class SubmissionWindow {
     if (!persistent) this.history.forget(tabId)
   }
 
+  bindHistory(tab: string, key: string) { return this.history.bind(tab, key) }
   settled(tab: string, id: string) { return this.history.get(tab, id) }
   droppedIdentities() { return this.history.entries() }
   restoreDropped(identities: Iterable<Settled>): void {

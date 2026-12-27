@@ -27,8 +27,6 @@ export function engineChanged(item: Pending, current?: Destination): boolean {
 export const identified = (args: unknown): args is Args => Array.isArray(args)
   && typeof args[0] === 'string' && !!args[0] && typeof args[1] === 'string' && typeof args[2] === 'string' && !!args[2]
 
-const lifetime = 24 * 60 * 60 * 1000
-
 export class SubmissionRecords {
   private readonly endpoint: string
   private readonly prefix: string
@@ -99,26 +97,47 @@ export class SubmissionRecords {
     if (clear) this.pending.clear()
     try {
       const storage = this.store()
-      const cutoff = Date.now() - lifetime
       for (let i = storage.length - 1; i >= 0; i--) {
         const key = storage.key(i)
         if (!key?.startsWith(this.endpoint)) continue
         // Unscoped records from older builds have no proven owner.
         if (key.startsWith(this.endpoint + '[')) { storage.removeItem(key); continue }
-        if (!key.startsWith(this.prefix)) {
-          // A different account cannot replay this record. Expire abandoned
-          // accounts too, even if their owner never signs in here again.
-          const value = storage.getItem(key)
-          try {
-            if (JSON.parse(value ?? 'null')?.order < cutoff) storage.removeItem(key)
-          } catch { storage.removeItem(key) }
-          continue
-        }
+        if (!key.startsWith(this.prefix)) continue
         const item = this.current(key)
-        if (clear || !item || item.order < cutoff) this.remove(key)
+        if (clear || !item) this.remove(key)
         else this.order = Math.max(this.order, item.order)
       }
     } catch { /* This page can still send and reconnect in memory. */ }
+  }
+
+  readonly routes = new Map<string, Destination>()
+
+  moved(item: Pending) {
+    const route = this.routes.get(item.args[0])
+    return !route || (item.conversationId ?? '') !== (route.conversationId ?? '') || item.engine !== route.engine || item.cwd !== route.cwd
+  }
+
+  // An empty id is provisional only until the first identity of this
+  // same tab. Persist the binding even if its first frame is in flight.
+  learn(channel: string, value: unknown) {
+    const routes = this.routes
+    const list = channel === 'tab:list-changed'
+    if (list && !Array.isArray(value)) return false
+    if (list) routes.clear()
+    for (const tab of list ? value as Array<Destination & { id: string }> : [value as Destination & { id: string }]) {
+      if (!tab?.id) continue
+      const { conversationId, cwd, engine } = tab
+      routes.set(tab.id, { conversationId, cwd, engine })
+    }
+    for (const [key, row] of this.pending) {
+      const current = routes.get(row.args[0])
+      if (row.conversationId || !current?.conversationId) continue
+      const item = this.current(key)
+      if (!item || item.conversationId || item.engine !== current.engine || item.cwd !== current.cwd) continue
+      item.conversationId = current.conversationId
+      this.save(key, item)
+    }
+    return list
   }
 
   ordered() {

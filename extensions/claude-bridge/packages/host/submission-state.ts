@@ -84,9 +84,10 @@ const boolean = (value: unknown) => value === undefined || typeof value === 'boo
 export class WorkspaceSubmissionState implements SubmissionStorage {
   // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
   private readonly verified = new WeakMap<DurableSubmission['receipt'], { text: string; bytes: number; digest: string }>()
-  private readonly file: string
+  private file: string
+  private resolved = false
   private readonly scope: string
-  constructor(storage: string, root: string, serverUrl: string, token: string) {
+  constructor(storage: string, root: string, serverUrl: string, token: string, private primary?: { scope?: string }) {
     this.file = path.join(storage, 'workspace-submissions.json')
     this.scope = workspaceScope(root, serverUrl, token)
   }
@@ -94,6 +95,23 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
   private preserve?: (file: string) => Promise<unknown>
 
   load(preserveInvalidJson?: (file: string) => Promise<unknown>): SubmissionState {
+    if (this.resolved) return this.read(preserveInvalidJson)!
+    // Preserve the original file for its first owner, including while the
+    // first save is in flight. A different profile gets an independent queue.
+    const sibling = path.join(path.dirname(this.file), 'workspace-submissions-' + this.scope + '.json')
+    let separate = !!this.primary?.scope && this.primary.scope !== this.scope
+    if (!separate) {
+      try { fs.statSync(sibling); separate = true }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    }
+    const state = separate ? undefined : this.read(preserveInvalidJson)
+    if (!state) this.file = sibling
+    else if (this.primary) this.primary.scope = this.scope
+    this.resolved = true
+    return state ?? this.read(preserveInvalidJson)!
+  }
+
+  private read(preserveInvalidJson?: (file: string) => Promise<unknown>): SubmissionState | undefined {
     try {
       if (fs.statSync(this.file).size > MAX_FILE) throw new Error('oversized')
       const raw = fs.readFileSync(this.file, 'utf8')
@@ -107,7 +125,10 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
         return { submissions: [], consumedRows: [] }
       }
       if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error('invalid scope')
-      if (state.scope !== this.scope) return { submissions: [], consumedRows: [] }
+      if (state.scope !== this.scope) {
+        if (this.resolved) throw new Error('invalid journal owner')
+        return undefined
+      }
       return this.validate(state)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { submissions: [], consumedRows: [] }

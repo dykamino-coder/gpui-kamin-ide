@@ -13,7 +13,6 @@ const RETRY_DELAY_MS = 1_000
 
 export type Target = Address & { session: string | undefined }
 export interface DeliveryPort {
-  owner?(): () => boolean
   draftOwner?(tab: string): string
   target(tab: string): Target | undefined
   wake(tab: string): void
@@ -37,7 +36,7 @@ export class SubmissionJournal {
   delivery?: import('./host-delivery.js').HostDelivery
   /** By tab and id; its accept budget counts unfinished ones only. */
   readonly submissions: SubmissionWindow
-  private reservations = new Reservations()
+  readonly reservations = new Reservations()
   get parked() { return this.submissions.parked }
 
   hasRoom(bytes: number) {

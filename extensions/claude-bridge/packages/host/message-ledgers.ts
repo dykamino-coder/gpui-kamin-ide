@@ -9,6 +9,7 @@ import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
 import { NativeSubmissions } from './main/native-submissions'
 import { bindSentDrafts } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
+import { submissionAddress } from './submission-window'
 import type { SubmissionStorage } from './submission-state'
 
 /** How much of a chat's mirror a restored receipt is settled against. */
@@ -48,10 +49,6 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
       ((await tabs.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
     attach: wake,
     delivery: {
-      owner: () => {
-        const { serverUrl, token } = config()
-        return () => config().serverUrl === serverUrl && config().token === token
-      },
       target: id => {
         const tab = tabs.getTab(id)
         if (!tab) return
@@ -78,7 +75,13 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
   })
   // A page holds only a preview of a long message: the whole when the user
   // edits it or takes it back.
-  ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown) =>
-    typeof tabId === 'string' && typeof id === 'string' ? submissions.submissionDraft(tabId, id) ?? null : null)
+  ipcMain.handle('submission:draft', (_event: unknown, tabId: unknown, id: unknown, mode?: unknown, route?: unknown) => {
+    if (typeof tabId !== 'string' || typeof id !== 'string') return null
+    if (mode === 'admission') {
+      const address = route ? submissionAddress({ conversation: '', engine: '', cwd: '' }, route) : undefined
+      return submissions.admission(tabId, id, address)
+    }
+    return submissions.submissionDraft(tabId, id) ?? null
+  })
   return { drafts, submissions }
 }

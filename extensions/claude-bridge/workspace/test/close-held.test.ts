@@ -46,6 +46,10 @@ test('close while two submissions wait in the terminal, reopen before the handof
   reply(['two', 'one'])
   await until(async () => !!(await draft()).text)
   assert.deepEqual(await draft(), both)
+  const check = (id: string) => first.invoke('submission:draft', tab, id, 'admission',
+    { conversationId, engine: 'claude', cwd: f.root })
+  assert.deepEqual(await check('one'), { admitted: true })
+  assert.deepEqual(await check('never-seen'), { admitted: false })
   assert.deepEqual(f.sent(), ['one', 'two'])
 })
 

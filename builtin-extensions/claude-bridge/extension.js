@@ -73753,10 +73753,6 @@ function registerDraftsIPC(ctx) {
   };
 }
 
-// ../packages/host/main/native-submissions.ts
-init_durable_file();
-init_transcript();
-
 // ../packages/host/presentation.ts
 var import_node_crypto39 = require("node:crypto");
 init_transcript();
@@ -73812,16 +73808,37 @@ var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "ca
 var text7 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
 var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
 var WorkspaceSubmissionState = class {
-  // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
-  verified = /* @__PURE__ */ new WeakMap();
-  file;
-  scope;
-  constructor(storage, root, serverUrl, token) {
+  constructor(storage, root, serverUrl, token, primary) {
+    this.primary = primary;
     this.file = import_node_path91.default.join(storage, "workspace-submissions.json");
     this.scope = workspaceScope(root, serverUrl, token);
   }
+  primary;
+  // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
+  verified = /* @__PURE__ */ new WeakMap();
+  file;
+  resolved = false;
+  scope;
   preserve;
   load(preserveInvalidJson) {
+    if (this.resolved) return this.read(preserveInvalidJson);
+    const sibling = import_node_path91.default.join(import_node_path91.default.dirname(this.file), "workspace-submissions-" + this.scope + ".json");
+    let separate = !!this.primary?.scope && this.primary.scope !== this.scope;
+    if (!separate) {
+      try {
+        import_node_fs69.default.statSync(sibling);
+        separate = true;
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+    }
+    const state = separate ? void 0 : this.read(preserveInvalidJson);
+    if (!state) this.file = sibling;
+    else if (this.primary) this.primary.scope = this.scope;
+    this.resolved = true;
+    return state ?? this.read(preserveInvalidJson);
+  }
+  read(preserveInvalidJson) {
     try {
       if (import_node_fs69.default.statSync(this.file).size > MAX_FILE) throw new Error("oversized");
       const raw = import_node_fs69.default.readFileSync(this.file, "utf8");
@@ -73834,7 +73851,10 @@ var WorkspaceSubmissionState = class {
         return { submissions: [], consumedRows: [] };
       }
       if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error("invalid scope");
-      if (state.scope !== this.scope) return { submissions: [], consumedRows: [] };
+      if (state.scope !== this.scope) {
+        if (this.resolved) throw new Error("invalid journal owner");
+        return void 0;
+      }
       return this.validate(state);
     } catch (error) {
       if (error.code === "ENOENT") return { submissions: [], consumedRows: [] };
@@ -74014,6 +74034,29 @@ var Reservations = class {
     };
   }
 };
+function pendingAddress(route, current3) {
+  if (!route.conversation && route.engine === current3?.engine && route.cwd === current3.cwd)
+    return { ...route, conversation: current3.conversation };
+  return { ...route };
+}
+function identify(journal, tab, target) {
+  if (!target?.conversation) return;
+  const key2 = deliveryKey(target);
+  const bind = (route) => {
+    if (!route || route.conversation || route.engine !== target.engine || route.cwd !== target.cwd || target.session && route.attempt && route.attempt.session !== target.session) return false;
+    route.conversation = target.conversation;
+    return true;
+  };
+  let changed2 = journal.submissions.bindHistory(tab, key2);
+  for (const row of journal.reservations.items()) if (row.tabId === tab && bind(row.delivery)) changed2 = true;
+  for (const row of journal.submissions.of(tab)) if (bind(row.delivery)) changed2 = true;
+  for (const row of journal.parked) if (row.tabId === tab && bind(row.delivery)) {
+    row.tabId = key2;
+    changed2 = true;
+  }
+  if (changed2) journal.commit();
+  return key2;
+}
 var Identities = class {
   constructor(limits) {
     this.limits = limits;
@@ -74026,6 +74069,13 @@ var Identities = class {
   }
   entries() {
     return [...this.droppedOrder.values()];
+  }
+  bind(tab, key2) {
+    const entries3 = this.dropped.get(tab);
+    if (!entries3 || tab === key2) return false;
+    this.forget(tab);
+    for (const [, id, digest2, outcome] of entries3.values()) this.remember([key2, id, digest2, outcome]);
+    return true;
   }
   forget(tab) {
     for (const id of this.dropped.get(tab)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tab, id));
@@ -74218,7 +74268,7 @@ var RestoredSubmissions = class {
     if (channel === "session-restarted") bind(id);
   }
   rebind(tab, awaitDisk) {
-    const key2 = this.journal.delivery?.key(tab);
+    const key2 = this.journal.delivery?.identify(tab);
     if (!key2 || this.bindings.get(tab) === key2 && !this.journal.parked.size) return false;
     this.bindings.set(tab, key2);
     let moved2 = false;
@@ -74441,6 +74491,9 @@ var SubmissionWindow = class {
       else this.unindex(h);
     }
     if (!persistent) this.history.forget(tabId);
+  }
+  bindHistory(tab, key2) {
+    return this.history.bind(tab, key2);
   }
   settled(tab, id) {
     return this.history.get(tab, id);
@@ -75054,19 +75107,24 @@ function closingQueue(journal, tab, session) {
 // ../packages/host/host-delivery.ts
 init_submission_contract();
 var HostDelivery = class {
-  constructor(journal, port) {
+  constructor(journal, port, active4) {
     this.journal = journal;
     this.port = port;
+    this.active = active4;
   }
   journal;
   port;
+  active;
   windows = /* @__PURE__ */ new Map();
   running = /* @__PURE__ */ new Map();
   returning = /* @__PURE__ */ new WeakSet();
   preparing = /* @__PURE__ */ new Set();
   waiting = /* @__PURE__ */ new Set();
-  owners = /* @__PURE__ */ new Map();
+  identify(tab) {
+    return identify(this.journal, tab, this.port.target(tab));
+  }
   closingQueue(tab, session) {
+    this.identify(tab);
     return closingQueue(this.journal, tab, session);
   }
   capture(tab, supplied) {
@@ -75085,8 +75143,7 @@ var HostDelivery = class {
   }
   address(held2, target = this.capture(held2.tabId)) {
     if (!target) return;
-    if (this.port.owner) this.owners.set(held2.tabId, this.port.owner());
-    held2.delivery = target;
+    held2.delivery = pendingAddress(target, this.port.target(held2.tabId));
     held2.receipt.requireSubmissionId = true;
     held2.receipt.actions = ["cancel"];
   }
@@ -75100,7 +75157,6 @@ var HostDelivery = class {
   }
   resume(tab) {
     const rows2 = this.journal.submissions.of(tab);
-    if (this.port.owner) this.owners.set(tab, this.port.owner());
     if (rows2.some((h) => h.delivery?.attempt?.window && !h.delivery.attempt.answered && !h.receipt.fallbackQueue?.dismissed && h.receipt.state === "uncertain" && !h.receipt.committed))
       this.waiting.add(tab);
     if (this.local(tab).length) queueMicrotask(() => {
@@ -75129,14 +75185,11 @@ var HostDelivery = class {
   closed(tab) {
     this.windows.delete(tab);
     this.waiting.delete(tab);
-    void this.rescue(tab, this.local(tab));
-    this.owners.delete(tab);
+    void this.rescue(this.local(tab));
   }
-  rescue(tab, rows2) {
-    const owner3 = this.owners.get(tab);
-    if (!rows2.length || owner3?.() === false) return;
+  rescue(rows2) {
+    if (!rows2.length || !this.active()) return;
     const next = this.port.rescue(rows2[0].delivery.cwd);
-    if (this.port.owner) this.owners.set(next, this.port.owner());
     return this.restore(next, rows2, true);
   }
   observe(channel, args) {
@@ -75194,9 +75247,8 @@ var HostDelivery = class {
   }
   async restore(tab, rows2, separate = false) {
     const destination = this.capture(tab);
-    const owner3 = this.owners.get(tab);
     if (!destination) return;
-    if (!separate && rows2.some((h) => !sameChat(h.delivery, destination))) return this.rescue(tab, rows2);
+    if (!separate && rows2.some((h) => !sameChat(h.delivery, destination))) return this.rescue(rows2);
     for (const h of rows2) {
       this.returning.add(h.delivery);
       h.delivery.returning = true;
@@ -75205,14 +75257,14 @@ var HostDelivery = class {
       if (separate) this.journal.detach(h);
     }
     try {
-      if (!await this.journal.save() || owner3?.() === false) return;
+      if (!await this.journal.save() || !this.active()) return;
       if (!this.belongs(tab, destination)) {
-        if (!separate) await this.rescue(tab, rows2);
+        if (!separate) await this.rescue(rows2);
         return;
       }
       const drafts = rows2.map((h) => h.source ?? { text: withoutBridgeContext(h.receipt.text), attachments: [] });
       if (!await this.port.restore(tab, drafts, rows2.map((h) => h.id))) return;
-      if (owner3?.() !== false && this.belongs(tab, destination)) {
+      if (this.active() && this.belongs(tab, destination)) {
         if (!separate && rows2.some((h) => h.delivery.engine !== destination.engine))
           this.port.notice?.(tab, "The engine changed. Your queued messages are back in the input.");
         this.journal.returns.track(tab);
@@ -75224,7 +75276,7 @@ var HostDelivery = class {
     }
   }
   pump(tab) {
-    if (!this.local(tab).length || this.owners.get(tab)?.() === false) return;
+    if (!this.local(tab).length || !this.active()) return;
     const previous = this.running.get(tab);
     if (previous) return previous.then(() => this.pump(tab));
     const target = this.port.target(tab);
@@ -75232,7 +75284,7 @@ var HostDelivery = class {
     const rows2 = this.local(tab);
     const orphaned = rows2.filter((h) => !sameChat(h.delivery, target));
     if (orphaned.length) {
-      return this.rescue(tab, orphaned)?.then(() => this.pump(tab));
+      return this.rescue(orphaned)?.then(() => this.pump(tab));
     }
     const changed2 = rows2.filter((h) => h.delivery.returning || h.delivery.engine !== target.engine || !h.delivery.conversation && !target.session);
     if (!changed2.length && (!target.session || this.waiting.has(tab))) return;
@@ -75270,34 +75322,30 @@ var HostDelivery = class {
   }
 };
 
-// ../packages/host/main/native-submissions.ts
+// ../packages/host/main/submission-files.ts
+init_durable_file();
+init_transcript();
 var NATIVE_ROOT2 = "kaminide-native";
+function scopeOf(ctx) {
+  if (ctx.storage) return "workspace";
+  const { serverUrl = "", token = "" } = ctx.config();
+  return workspaceScope(ctx.root ?? NATIVE_ROOT2, serverUrl, token);
+}
 var empty3 = () => ({ submissions: [], consumedRows: [] });
 var ChatFiledStorage = class {
-  constructor(ctx) {
+  constructor(ctx, primary) {
     this.ctx = ctx;
+    const { serverUrl = "", token = "" } = ctx.config();
+    this.store = new WorkspaceSubmissionState(ctx.storageDir(), ctx.root ?? NATIVE_ROOT2, serverUrl, token, primary);
   }
   ctx;
   dormant;
-  scope = "";
   store;
-  /** chat → tab of the restore in progress. */
   restoring;
-  file() {
-    const { serverUrl = "", token = "" } = this.ctx.config();
-    const scope = JSON.stringify([serverUrl, token]);
-    if (!this.store || scope !== this.scope) {
-      this.scope = scope;
-      this.store = new WorkspaceSubmissionState(this.ctx.storageDir(), this.ctx.root ?? NATIVE_ROOT2, serverUrl, token);
-      this.dormant = void 0;
-    }
-    return this.store;
-  }
   blocked = false;
   stored() {
-    const file = this.file();
     if (!this.dormant) {
-      this.dormant = file.load(keepUnreadable);
+      this.dormant = this.store.load(keepUnreadable);
       for (const item2 of this.dormant.submissions) {
         if (item2.delivery?.conversation && (item2.delivery.attempt || item2.receipt.committed || item2.receipt.state === "cancelled"))
           item2.tabId = deliveryKey(item2.delivery);
@@ -75347,30 +75395,66 @@ var ChatFiledStorage = class {
     const consumedRows = state.consumedRows.map(([tabId, rows2]) => [chat(tabId), rows2]);
     const settled2 = (state.settled ?? []).map(([tabId, ...entry]) => [chat(tabId), ...entry]);
     const held2 = new Set(keys.values());
-    return this.file().save({
+    return this.store.save({
       submissions: [...submissions, ...dormant.submissions],
       consumedRows: boundClaims([...dormant.consumedRows.filter(([key2]) => !held2.has(key2)), ...consumedRows]),
       settled: [...settled2, ...dormant.settled ?? []]
     });
   }
 };
+
+// ../packages/host/main/native-submissions.ts
 var NativeSubmissions = class {
   constructor(ctx) {
     this.ctx = ctx;
-    this.storage = ctx.storage ? void 0 : new ChatFiledStorage(ctx);
-    this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, ctx.storage ?? this.storage, void 0, ctx.returned);
-    const journal = this.presentation.journal;
-    if (ctx.delivery) this.delivery = journal.delivery = new HostDelivery(journal, ctx.delivery);
+    this.account = this.open(scopeOf(ctx));
   }
   ctx;
-  storage;
-  presentation;
+  accounts = /* @__PURE__ */ new Map();
+  primary = {};
+  account;
+  changed;
   recoverBinding;
+  open(scope) {
+    const known2 = this.accounts.get(scope);
+    if (known2) return known2;
+    const ctx = this.ctx;
+    const active4 = () => scope === scopeOf(ctx);
+    const storage = ctx.storage ? void 0 : new ChatFiledStorage(ctx, this.primary);
+    const presentation = new WorkspacePresentation((channel, ...args) => {
+      if (active4()) ctx.publish(channel, ...args);
+    }, ctx.entries, ctx.storage ?? storage, void 0, ctx.returned);
+    presentation.questions.onChange = () => {
+      if (active4()) this.changed?.();
+    };
+    const port = ctx.delivery;
+    if (port) presentation.journal.delivery = new HostDelivery(presentation.journal, {
+      ...port,
+      target: (tab) => active4() ? port.target(tab) : void 0
+    }, active4);
+    const account = { active: active4, storage, presentation, restored: /* @__PURE__ */ new Set() };
+    this.accounts.set(scope, account);
+    return account;
+  }
+  // The old tab's final handoff still goes to its original journal even
+  // after config changes. The next binding starts a distinct presentation.
+  select() {
+    if (this.account.active()) return;
+    this.account.presentation.forgetSessions();
+    this.account = this.open(scopeOf(this.ctx));
+  }
+  get storage() {
+    return this.account.storage;
+  }
+  get presentation() {
+    return this.account.presentation;
+  }
+  get delivery() {
+    return this.presentation.journal.delivery;
+  }
   get blocked() {
     return !!this.storage?.blocked;
   }
-  restored = /* @__PURE__ */ new Set();
-  delivery;
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds) {
     const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
@@ -75381,9 +75465,10 @@ var NativeSubmissions = class {
     this.delivery?.resume(tabId);
     const read = this.ctx.transcriptOnDisk;
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return;
+    const account = this.account;
     const owner3 = this.delivery?.key(tabId);
     const settle2 = (entries3) => {
-      if (owner3 !== this.delivery?.key(tabId)) return;
+      if (account !== this.account || !account.active() || owner3 !== this.delivery?.key(tabId)) return;
       this.presentation.restored.settle(tabId, entries3 ?? [], entries3 !== void 0);
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId);
     };
@@ -75394,20 +75479,20 @@ var NativeSubmissions = class {
     }
   }
   keptDraft(tabId, id) {
-    return this.presentation.keptDraft(tabId, id);
+    return this.account.active() ? this.presentation.keptDraft(tabId, id) : void 0;
   }
   keptIds(tabId) {
-    return this.presentation.keptIds(tabId);
+    return this.account.active() ? this.presentation.keptIds(tabId) : [];
   }
   openQuestions() {
-    return this.presentation.openQuestions();
+    return this.account.active() ? this.presentation.openQuestions() : [];
   }
   /** Which cards wait for an answer may have changed. */
   onQuestions(changed2) {
-    this.presentation.questions.onChange = changed2;
+    this.changed = changed2;
   }
   unsettledQuestions(tabId) {
-    return this.presentation.unsettledQuestions(tabId);
+    return this.account.active() ? this.presentation.unsettledQuestions(tabId) : [];
   }
   /** A disconnect ends the sessions, but cannot settle deliveries. */
   forgetSessions() {
@@ -75415,6 +75500,7 @@ var NativeSubmissions = class {
   }
   /** Every frame the host sends its views. */
   observe(frame, drafts) {
+    if (!this.account.active() && frame.channel !== "tab:closed") return;
     if (frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args))
       this.presentation.restored.observe(frame.channel, frame.args, (id) => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk);
     return this.presentation.observe(frame, drafts);
@@ -75434,26 +75520,30 @@ var NativeSubmissions = class {
   }
   /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
   async submitMessage(tab, text8, id, composer) {
-    if (!this.delivery || !this.ctx.delivery?.target(tab) || !this.ready(tab)) return false;
+    if (!this.ready(tab) || !this.ctx.delivery?.target(tab)) return false;
+    const account = this.account, delivery = this.delivery;
+    if (!delivery) return false;
     const args = [tab, text8, id, composer?.source, composer?.address];
     if (!await this.presentation.acceptSubmission(args, composer?.draft)) return false;
-    composer?.accepted();
-    await this.delivery.dispatch(tab, id);
+    if (account.active()) composer?.accepted();
+    await delivery.dispatch(tab, id);
     return true;
   }
   ready(tab) {
+    this.select();
     if (this.storage && (this.delivery || this.blocked)) (this.recoverBinding ?? this.bound).call(this, tab);
     return !this.blocked;
   }
   /** The chat owns its accepted drafts even when the tab changes. */
   bound(tabId) {
+    this.select();
     if (this.presentation.restored.rebind(tabId, !!this.ctx.transcriptOnDisk)) this.settleFromDisk(tabId);
     if (!this.storage) return [];
     if (!this.storage.readable()) return [];
     const chat = this.ctx.chat(tabId);
     const key2 = this.delivery?.key(tabId);
-    if (this.restored.has(key2 ?? chat)) return [];
-    this.restored.add(key2 ?? chat);
+    if (this.account.restored.has(key2 ?? chat)) return [];
+    this.account.restored.add(key2 ?? chat);
     this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
     if (key2) this.storage.restoring.set(key2, tabId);
     try {
@@ -75462,15 +75552,36 @@ var NativeSubmissions = class {
       this.storage.restoring = void 0;
     }
   }
+  /** Browser-only admission evidence. Reads run behind the original send,
+   * including a reservation still waiting for disk. Closed chats have no
+   * visible draft but still have an owner or a durable outcome. */
+  async admission(tab, id, address2) {
+    const account = this.account;
+    const journal = account.presentation.journal;
+    const pending6 = journal.reservations.busy;
+    if (pending6) await pending6;
+    if (account.storage || !account.active()) throw new Error("Workspace submission journal unavailable");
+    const key2 = address2?.conversation && deliveryKey(address2);
+    const known2 = () => {
+      for (const row of journal.submissions.all())
+        if (row.digest && row.receipt.id === id && (!key2 || row.delivery && deliveryKey(row.delivery) === key2)) return true;
+      for (const row of journal.parked)
+        if (row.receipt.id === id && (!key2 || row.tabId === key2)) return true;
+      return journal.submissions.droppedIdentities().some(([owner3, prior]) => id === prior && (!key2 || key2 === owner3 || owner3 === tab));
+    };
+    return { admitted: known2() };
+  }
   submissionDraft(tabId, id, queuedOnly = false) {
+    if (!this.account.active()) return;
     return this.presentation.submissionDraft(tabId, id, queuedOnly);
   }
   snapshot(scope) {
-    return this.presentation.snapshot(scope);
+    return this.account.active() ? this.presentation.snapshot(scope) : [];
   }
   /** Writes what is pending now (shutdown). */
-  flush() {
-    return this.presentation.flush();
+  async flush() {
+    const results = await Promise.all([...this.accounts.values()].map((owner3) => owner3.presentation.flush()));
+    return results.every(Boolean);
   }
 };
 
@@ -75697,10 +75808,6 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
     transcriptOnDisk: async (tabId) => await tabs2.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS) ?? [],
     attach: wake,
     delivery: {
-      owner: () => {
-        const { serverUrl, token } = config();
-        return () => config().serverUrl === serverUrl && config().token === token;
-      },
       target: (id) => {
         const tab = tabs2.getTab(id);
         if (!tab) return;
@@ -75731,7 +75838,14 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
     submissions.dismissQueue(tabId, ids);
     drafts.forgetSent(tabId);
   });
-  ipcMain.handle("submission:draft", (_event, tabId, id) => typeof tabId === "string" && typeof id === "string" ? submissions.submissionDraft(tabId, id) ?? null : null);
+  ipcMain.handle("submission:draft", (_event, tabId, id, mode, route) => {
+    if (typeof tabId !== "string" || typeof id !== "string") return null;
+    if (mode === "admission") {
+      const address2 = route ? submissionAddress({ conversation: "", engine: "", cwd: "" }, route) : void 0;
+      return submissions.admission(tabId, id, address2);
+    }
+    return submissions.submissionDraft(tabId, id) ?? null;
+  });
   return { drafts, submissions };
 }
 

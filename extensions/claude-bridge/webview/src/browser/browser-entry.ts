@@ -104,6 +104,12 @@ function start(): void {
   const url = hostAddresses().ws('/bridge')
   const socket = createBrowserSocket({
     url: url.href, submissionStorage: () => window.localStorage, fileViewIdentity: sessionStorageIdentity(url),
+    async admission(tab, id, address) {
+      const { invShown } = await import('../lib/bridge-transport')
+      const reply = await invShown('submission:draft', tab, id, 'admission', address)
+      if (reply && typeof reply === 'object' && 'admitted' in reply && typeof reply.admitted === 'boolean')
+        return reply.admitted
+    },
     async hasSubmission(tab, id) {
       return (await window.kaminBridge.submissionDraft(tab, id)) !== null
     },
