@@ -17,7 +17,10 @@ pub fn run(command: &mut Command, timeout: Duration) -> io::Result<ExitStatus> {
     result
 }
 
-fn wait<T>(timeout: Duration, mut poll: impl FnMut() -> io::Result<Option<T>>) -> io::Result<T> {
+pub(crate) fn wait<T>(
+    timeout: Duration,
+    mut poll: impl FnMut() -> io::Result<Option<T>>,
+) -> io::Result<T> {
     let started = Instant::now();
     loop {
         if let Some(done) = poll()? {

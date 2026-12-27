@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// Прогресс 0..100 и флаг завершения — установка идёт в фоновом потоке,
 /// окно только рисует их раз в кадр.
+pub static NOTICE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 pub static DESTINATION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 pub static PROGRESS: AtomicU8 = AtomicU8::new(0);
 pub static DONE: AtomicBool = AtomicBool::new(false);
@@ -49,7 +50,10 @@ impl Render for Setup {
         let status = if failed {
             "Установка не завершена".to_string()
         } else if done {
-            "Готово — запускаем KaminIDE…".to_string()
+            NOTICE
+                .get()
+                .cloned()
+                .unwrap_or_else(|| "Готово — запускаем KaminIDE…".to_string())
         } else {
             format!("Установка… {pct}%")
         };
@@ -179,8 +183,16 @@ pub fn run_window(version: String) {
                     .await;
                 let ended = DONE.load(Ordering::Relaxed) || FAILED.load(Ordering::Relaxed);
                 if ended && opened.elapsed() >= std::time::Duration::from_millis(1800) {
+                    let delay = if NOTICE.get().is_some() {
+                        cx.update(|cx| {
+                            let _ = handle.update(cx, |_, w, _| w.activate_window());
+                        });
+                        12_000
+                    } else {
+                        700
+                    };
                     cx.background_executor()
-                        .timer(std::time::Duration::from_millis(700))
+                        .timer(std::time::Duration::from_millis(delay))
                         .await;
                     cx.update(|cx| {
                         let _ = handle.update(cx, |_, w, _| w.remove_window());

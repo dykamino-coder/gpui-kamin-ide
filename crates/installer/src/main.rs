@@ -27,6 +27,7 @@ mod payload;
 mod procs;
 mod publish;
 mod recovery;
+mod registration;
 mod retired;
 mod shortcuts;
 mod steps;
