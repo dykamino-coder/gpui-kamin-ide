@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { manifestLayout } from '../conversation/manifest'
+import { uploadDirectory, uploadRoots } from './session-uploads'
 import { createHash } from 'node:crypto'
 import { saveAttachmentBytes } from '@kamin/bridge-host/attachments'
 import { messageFilePrompt, withoutBridgeContext, withoutPasteWrapper } from '@kamin/bridge-submissions'
@@ -10,7 +10,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex')
 const operation = (digest: string) => `message-${digest}`
 const directory = (root: string, digest: string) =>
-  path.join(root, '.bridge-uploads', `bridge-upload-${hash(operation(digest))}`)
+  path.join(uploadDirectory(root), `bridge-upload-${hash(operation(digest))}`)
 const filenamePattern = /^message-\d+\.md$/
 export const MESSAGE_FILE_URI = 'bridge-upload://'
 
@@ -53,7 +53,7 @@ async function saveMessageFile(root: string, text: string): Promise<string> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
-  await saveAttachmentBytes(bytes, name, path.join(root, '.bridge-uploads'), operation(digest))
+  await saveAttachmentBytes(bytes, name, uploadDirectory(root), operation(digest))
   return request(text, MESSAGE_FILE_URI + digest, digest)
 }
 
@@ -80,9 +80,7 @@ export function messageFileBytes(roots: string | readonly string[], digest: stri
     return readCommitted(first, digest)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    const candidates =
-      typeof roots === 'string' ? (manifestLayout(first)?.segments.map((s) => s.settingsDir) ?? []) : roots
-    for (const root of new Set(candidates)) {
+    for (const root of uploadRoots(roots)) {
       if (!root || root === first) continue
       try {
         return readCommitted(root, digest)
@@ -96,7 +94,7 @@ export function messageFileBytes(roots: string | readonly string[], digest: stri
 
 function readCommitted(root: string, digest: string): Buffer {
   const committed = directory(root, digest)
-  for (const dir of [path.join(root, '.bridge-uploads'), committed, path.join(committed, 'payload')]) {
+  for (const dir of [uploadDirectory(root), committed, path.join(committed, 'payload')]) {
     if (!fs.lstatSync(dir).isDirectory()) throw new Error('Invalid message upload directory')
   }
   const recordPath = path.join(committed, 'result.json')

@@ -172,6 +172,9 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::EditorFind) => self.probe_editor_find = true,
             ShellEvent::Ed(EdEvent::FsDelete(path)) => {
+                if !self.allow_file_removal(&path) {
+                    return;
+                }
                 let tx = self.tx.clone();
                 let project = self.undo_project();
                 std::thread::spawn(move || {
@@ -188,6 +191,7 @@ impl RootView {
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
                 });
             }
+            ShellEvent::Ed(EdEvent::PathMoved(from, to)) => self.relink_editors(&from, &to, cx),
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
                 let clean = self.ed.editor_tabs.iter().filter(|tab| !tab.dirty);
                 queue_file_reloads(

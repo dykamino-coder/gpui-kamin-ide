@@ -154,6 +154,10 @@ impl RootView {
                         .unwrap_or_else(|| name.into());
                     match rename_new(&src, &dst) {
                         Ok(()) => {
+                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
+                                path,
+                                dst.display().to_string(),
+                            )));
                             crate::file_undo::record(
                                 &tx,
                                 project.as_deref(),

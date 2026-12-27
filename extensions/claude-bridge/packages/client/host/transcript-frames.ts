@@ -37,12 +37,9 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
     }
 
     case 'streaming:status': {
-      // Rate-limit (429) / overload (5xx) from the MITM proxy — the CLI is
-      // retrying under the hood; surface it so the chat isn't silently stalled.
-      emitPageEvent(ctx.window.webContents, 'streaming-status', ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs,
-      })
+      emitPageEvent(ctx.window.webContents, 'streaming-status', ctx.tabId, 'reconnect' in msg
+        ? { reconnect: msg.reconnect }
+        : { code: msg.code, retryAfterMs: msg.retryAfterMs })
       break
     }
 

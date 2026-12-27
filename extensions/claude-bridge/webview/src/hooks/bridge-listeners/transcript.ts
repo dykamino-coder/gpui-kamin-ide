@@ -20,7 +20,8 @@ import { heldForReplacement, noteReplacementStatus } from '../../signals/transcr
 import { touchTab } from '../../signals/jsonl-eviction'
 import { settleSegmentNav } from '../../signals/segment-nav'
 import { projectTabTasks } from '../../signals/jsonl-project'
-import { recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
+import { acceptToolUsage, recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
+import type { ToolUsage } from '@kamin/bridge-contracts/tool-usage-index'
 import { vscodeApi } from '../../lib/webview-api'
 import { timed } from '../../lib/chat-perf'
 
@@ -73,15 +74,14 @@ export function listenToTranscript(
   { replayCompletions, replayGeneration, dropReplay }: Replays,
 ): () => void {
   let disposed = false
+  const tools = panel === 'toolsUsage'
   // Chat renders the transcript. Plan, Todos and Agents observe its projected rows.
   const unsubJsonlEntries = !history ? (() => {}) : bridge.onJsonlEntries((tabId, entries) => timed('chat:ingest', () => {
     if (isClosedTab(tabId)) return
     replayCompletions.get(tabId)?.()
-    if (panel !== 'toolsUsage' && !heldForReplacement(tabId, entries)) storeRows(role, tabId, entries)
+    if (!tools && !heldForReplacement(tabId, entries)) storeRows(role, tabId, entries)
     noteCompactionRows(tabId, entries)
-    // Счётчики панели Tools: из ПОЛНОГО батча (не среза), записей не хранит —
-    // только имя→count с дедупом по id tool_use.
-    if (panel === 'toolsUsage') recordToolUsage(tabId, entries)
+    if (tools) recordToolUsage(tabId, entries)
     // Keeps a background tab that's mid-response at the top of the recency
     // order, so memory eviction takes the genuinely idle ones first.
     touchTab(tabId)
@@ -112,9 +112,7 @@ export function listenToTranscript(
       // Open a replay generation: the published tree stays as it is until
       // this generation completes; a newer replay supersedes it.
       if (agentData) replayGeneration.set(tabId, agentReplays.begin(tabId))
-      // Реплей начнётся с нуля — счётчики тулов тоже (дедуп по id их
-      // восстановит без задвоения).
-      resetToolUsage(tabId)
+      if (tools) resetToolUsage(tabId)
     }
     if (status.replayComplete && !tabJsonlLive.value.has(tabId)) {
       // Both hosts flush replay rows before the marker. Coalesce same-turn
@@ -130,7 +128,7 @@ export function listenToTranscript(
         }
         setReplayProgress(tabId, null)
         if (role === 'tools') clearRefillDebt(tabId)
-        if (agentData || lists) bridge.requestBoundaries?.(tabId)
+        if (agentData || lists || tools) bridge.requestBoundaries?.(tabId)
         tabJsonlLive.value = new Set([...tabJsonlLive.value, tabId])
         markAllAgentsExited(tabId)
       }
@@ -148,7 +146,7 @@ export function listenToTranscript(
       const index = segmentIndexByTab.peek().get(tabId)
       const show = (rows: JsonlEntryData[]): void => {
         if (segmentIndexByTab.peek().get(tabId) === index) dropSegmentIndex(tabId)
-        if (rows.length) storeRows(role, tabId, rows)
+        if (rows.length && !tools) storeRows(role, tabId, rows)
       }
       if (status.status === 'searching') {
         clearJsonlEntries(tabId, true)
@@ -160,8 +158,13 @@ export function listenToTranscript(
   })
 
   // Compact index for the chat strip; agents and lists older than the page's rows.
-  const unsubBoundaries = !agentData && !lists ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex) => {
+  const unsubBoundaries = !agentData && !lists && !tools ? (() => {}) : bridge.onBoundaries?.((tabId: string, p: SegmentIndex & { toolUsage?: ToolUsage[] }) => {
     if (isClosedTab(tabId)) return
+    if (tools) {
+      // An empty counts array is the host's placeholder while the server indexes.
+      if (p.toolUsage || p.counts?.length) acceptToolUsage(tabId, p.toolUsage)
+      return
+    }
     if (!agentData) { setSegmentIndex(tabId, { boundaries: [], counts: [], lists: p.lists, listsReadTo: p.listsReadTo }); return }
     setSegmentIndex(tabId, { boundaries: p.boundaries ?? [], counts: p.counts ?? [], left: p.left, agentRows: p.agentRows, lists: p.lists, listsReadTo: p.listsReadTo, childAgents: p.childAgents }); if (p.childAgents) childIndexArrived(tabId, p.childAgents, segmentIndexByTab.peek().get(tabId)?.agentRows)
   }) ?? (() => {})

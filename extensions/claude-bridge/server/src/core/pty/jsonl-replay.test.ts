@@ -181,7 +181,7 @@ describe('bounded replay pipeline', () => {
     expectedIndex.boundaries.forEach((b, i) => {
       b.pos = ordered[bounds[i]!]!._pos
     })
-    expect(final.segmentIndex).toEqual({ ...expectedIndex, lists: { rows: [], end: bytes.length } })
+    expect(final.segmentIndex).toEqual({ ...expectedIndex, toolUsage: [], lists: { rows: [], end: bytes.length } })
   })
 
   it('records user inputs only for live appends, never for replayed history', async () => {

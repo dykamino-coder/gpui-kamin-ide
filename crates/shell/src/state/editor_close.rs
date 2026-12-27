@@ -37,6 +37,19 @@ impl RootView {
             return;
         }
         let (closing, body) = close_request(&self.ed.editor_tabs, selected);
+        if self.ed.writes.busy {
+            self.ed.writes.pending.push_back(Box::new(move |view, _| {
+                let tabs = &view.ed.editor_tabs;
+                let (selected, body) =
+                    close_request(tabs, |i| closing.contains(&tabs[i].revision()));
+                view.confirm_close(selected, body);
+            }));
+            return;
+        }
+        self.confirm_close(closing, body);
+    }
+
+    fn confirm_close(&mut self, closing: Vec<(gpui::EntityId, u64)>, body: Option<String>) {
         let Some(body) = body else {
             self.finish_editor_close(&closing);
             return;
@@ -56,6 +69,14 @@ impl RootView {
 
     pub(super) fn finish_editor_close(&mut self, closing: &[(gpui::EntityId, u64)]) {
         // Вкладки могли поменять порядок, сессию или содержимое после показа диалога.
+        if self.ed.writes.busy {
+            let closing = closing.to_vec();
+            self.ed
+                .writes
+                .pending
+                .push_back(Box::new(move |view, _| view.finish_editor_close(&closing)));
+            return;
+        }
         let ed = &mut self.ed;
         let mut removed = false;
         let suppress = &mut ed.reload_suppress;

@@ -1,6 +1,8 @@
 //! Регрессия: зеркало минимапы принадлежит табу и догоняет его
 //! буфер, а не остаётся текстом последнего открытого файла.
 
+#[path = "editor_delete_tests.rs"]
+mod deletion;
 use super::{new_mirror, sync_mirror};
 use crate::state::editor_tab::EditorTab;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
@@ -22,6 +24,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
         input,
         minimap,
         minimap_stale: false,
+        reload_error: None,
         dirty: false,
         base: None,
         edit_revision: 0,
@@ -185,6 +188,12 @@ mod batches;
 #[path = "editor_recovery_tests.rs"]
 mod recovery;
 
+#[path = "editor_move_tests.rs"]
+mod moved;
+
+#[path = "editor_move_race.rs"]
+mod race;
+
 #[gpui::test]
 fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
     use crate::{
@@ -217,3 +226,8 @@ fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
 
 #[path = "editor_fallback_tests.rs"]
 mod fallback;
+
+#[path = "editor_mirror_tests.rs"]
+mod mirror;
+#[path = "editor_reload_tests.rs"]
+mod reload;
