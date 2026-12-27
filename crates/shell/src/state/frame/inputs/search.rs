@@ -6,9 +6,14 @@ impl RootView {
         if self.sov.quickopen_open && self.sov.quickopen_input.is_none() {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder("Type a file name…"));
             window.focus(&input.read(cx).focus_handle(cx), cx);
-            self.sov.quickopen_sub =
-                Some(cx.subscribe(&input, |this, entity, _: &InputEvent, cx| {
+            self.sov.quickopen_sub = Some(cx.subscribe(
+                &input,
+                |this, entity, event: &InputEvent, cx| {
+                    if !matches!(event, InputEvent::Change) {
+                        return;
+                    }
                     let q = entity.read(cx).value().to_string();
+                    this.sov.quickopen_results.clear();
                     this.sov.qo_gen = this.sov.qo_gen.wrapping_add(1);
                     this.sov.qo_active = 0;
                     this.sov.reveal.request();
@@ -18,14 +23,15 @@ impl RootView {
                             .timer(std::time::Duration::from_millis(QO_DEBOUNCE_MS))
                             .await;
                         let _ = this.update(cx, |this, _| {
-                            if this.sov.qo_gen == g {
+                            if this.sov.quickopen_open && this.sov.qo_gen == g {
                                 host_link::request_find_file(this.tx.clone(), q, g);
                             }
                         });
                     })
                     .detach();
                     cx.notify();
-                }));
+                },
+            ));
             self.sov.quickopen_input = Some(input);
         }
         // Find in Files: инпут + подписка (Change → findInFiles при len>=2)

@@ -32,9 +32,7 @@ impl RootView {
             if this.sov.quickopen_open {
                 host_link::request_find_file(this.tx.clone(), String::new(), this.sov.qo_gen);
             } else {
-                this.sov.quickopen_input = None;
-                this.sov.quickopen_sub = None;
-                this.sov.quickopen_results.clear();
+                this.sov.close_quick_open();
             }
             cx.notify();
         }))
@@ -127,10 +125,7 @@ impl RootView {
             } else if this.sov.fif_open {
                 this.sov.close_find();
             } else if this.sov.quickopen_open {
-                this.sov.quickopen_open = false;
-                this.sov.quickopen_input = None;
-                this.sov.quickopen_sub = None;
-                this.sov.quickopen_results.clear();
+                this.sov.close_quick_open();
             } else if this.palette_open {
                 this.palette_open = false;
                 this.palette_input = None;

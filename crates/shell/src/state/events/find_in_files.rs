@@ -20,6 +20,21 @@ impl RootView {
         }
     }
 
+    pub(crate) fn activate_quick_hit(&mut self, generation: u64, index: usize) {
+        if self.sov.quickopen_open
+            && self.sov.qo_gen == generation
+            && let Some(hit) = self.sov.quickopen_results.get(index)
+        {
+            let _ = self
+                .tx
+                .try_send(ShellEvent::Ed(EdEvent::OpenFile(hit.abs.clone())));
+            let _ = self
+                .tx
+                .try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
+            self.sov.close_quick_open();
+        }
+    }
+
     pub(crate) fn activate_find_hit(&mut self, generation: u64, index: usize) {
         if self.sov.can_activate_find(generation)
             && let Some(hit) = self.sov.fif_results.get(index)
@@ -53,8 +68,8 @@ impl RootView {
                     .as_ref()
                     .map(|r| r.summary())
                     .unwrap_or_else(|| "Search failed. Check the connection and try again.".into());
-                self.sov.fif_results = report.map(|r| r.hits).unwrap_or_default();
-                self.sov.fif_busy = false;
+                self.sov
+                    .install_hits(report.map(|r| r.hits).unwrap_or_default());
                 self.retry_indexed_search();
             }
             // Сюда диспетчер чужого не пришлёт

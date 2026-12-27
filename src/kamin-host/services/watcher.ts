@@ -8,6 +8,7 @@
 
 import * as nodeFs from "node:fs"
 import { join as joinPath } from "node:path"
+import { recoverIndex } from "./file-index.js"
 import { isProfileSizedRoot } from "./profile-root.js"
 import { WatchBatch, WatchReads, type IndexEvent } from "./watch-batch.js"
 
@@ -17,6 +18,8 @@ export interface FsEvent {
   path: string
 }
 
+const GAP_QUIET_MS = 300
+const GAP_MAX_WAIT_MS = 3000
 const DEBOUNCE_MS = 80                 // Rider-ish; balances ui freshness vs spam.
 // Match from the chosen project down. An ancestor such as .codex or
 // OneDrive must not disable every notification for an explicitly opened repo.
@@ -39,6 +42,10 @@ interface ActiveWatch {
   root: string
   reads: WatchReads
   queue: Promise<void>
+  gapTimer?: NodeJS.Timeout
+  gapDeadline?: NodeJS.Timeout
+  recovering?: boolean
+  trailingGap?: boolean
   retries: number
 }
 
@@ -103,6 +110,8 @@ export function stopWorkspaceWatch(): void {
   if (!old) return
   active = null
   clearTimeout(old.timer)
+  clearTimeout(old.gapTimer)
+  clearTimeout(old.gapDeadline)
   old.watcher?.close()
   pending = new WatchBatch()
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
@@ -110,7 +119,10 @@ export function stopWorkspaceWatch(): void {
 
 function watchRecursive(owner: ActiveWatch): nodeFs.FSWatcher {
   const w = nodeFs.watch(owner.root, { recursive: true }, (kind, filename) => {
-    if (!filename || active !== owner || ignored(filename)) return
+    if (active !== owner) return
+    if (filename && ignored(filename)) return
+    if (!filename || owner.gapTimer) afterQuiet(owner)
+    if (!filename) return
     pending.push({ kind, path: joinPath(owner.root, filename) }, owner.reads, () => active === owner)
     flushTimer ??= setTimeout(() => { flush(owner) }, DEBOUNCE_MS)
   })
@@ -127,9 +139,46 @@ function flush(owner: ActiveWatch): void {
   owner.queue = owner.queue.then(async () => {
     const { events, index } = await ready
     if (!current() || !events.length) return
-    for (const sink of eventSinks) {
-      try { sink(events, index) }
-      catch (err) { console.error("fs/watcher delivery failed", err) }
-    }
+    deliver(events, index)
   }).catch((err: unknown) => { console.error("fs/watcher batch failed", err) })
+}
+
+function deliver(events: FsEvent[], index: IndexEvent[]): void {
+  for (const sink of eventSinks) {
+    try { sink(events, index) }
+    catch (err) { console.error("fs/watcher delivery failed", err) }
+  }
+}
+
+// Only a nameless callback arms recovery. Named traffic may extend the
+// quiet timer but never the deadline measured from the first gap.
+function afterQuiet(owner: ActiveWatch): void {
+  if (owner.trailingGap) return
+  owner.gapDeadline ??= setTimeout(() => { recover(owner) }, GAP_MAX_WAIT_MS).unref()
+  clearTimeout(owner.gapTimer)
+  owner.gapTimer = setTimeout(() => { recover(owner) }, GAP_QUIET_MS).unref()
+}
+
+function recover(owner: ActiveWatch): void {
+  clearTimeout(owner.gapTimer)
+  clearTimeout(owner.gapDeadline)
+  delete owner.gapTimer
+  delete owner.gapDeadline
+  if (active !== owner) return
+  if (owner.recovering) { owner.trailingGap = true; return }
+  owner.recovering = true
+  owner.queue = owner.queue.then(async () => {
+    if (active !== owner) return
+    const events = await recoverIndex(owner.root, () => active === owner)
+    if (active !== owner || !events) return
+    // The index already reflects the walk. Keep extension IPC frames small.
+    const limit = 512
+    for (let i = 0; i < events.length; i += limit) deliver(events.slice(i, i + limit), [])
+  }).catch((err: unknown) => { console.error("fs/watcher recovery failed", err) }).finally(() => {
+    owner.recovering = false
+    if (active === owner && owner.trailingGap) {
+      owner.trailingGap = false
+      recover(owner)
+    }
+  })
 }

@@ -10,7 +10,7 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 /// Хит текстового поиска (одна строка совпадения).
-#[derive(Clone, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextHit {
     pub rel: String,

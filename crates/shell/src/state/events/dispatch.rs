@@ -108,6 +108,7 @@ impl crate::root::RootView {
             | ShellEvent::OpenSaveLayoutPrompt
             | ShellEvent::ToggleQuickOpen
             | ShellEvent::CloseQuickOpen
+            | ShellEvent::ActivateQuickHit { .. }
             | ShellEvent::QuickOpenResults { .. }
             | ShellEvent::Ed(EdEvent::EditorFind) => self.apply_editor(event, cx),
             ShellEvent::TooltipShow { .. }
