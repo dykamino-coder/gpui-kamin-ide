@@ -19,6 +19,8 @@ const MENU_MIN_W: f32 = 240.0;
 /// Коробка меню шеллов, спозиционированная относительно кнопки «+».
 pub(crate) fn shell_menu(
     default_shell: Option<&str>,
+    active: Option<u64>,
+    skip: bool,
     viewport_w: f32,
     viewport_h: f32,
     p: &'static Palette,
@@ -30,7 +32,7 @@ pub(crate) fn shell_menu(
         anchor,
         [
             MENU_MIN_W,
-            crate::term::profiles().len().max(1) as f32 * 34.0 + 10.0,
+            crate::term::profiles().len().max(1) as f32 * 34.0 + 78.0,
         ],
         [viewport_w, viewport_h],
         Side::Below,
@@ -76,7 +78,37 @@ pub(crate) fn shell_menu(
                 .child(default_star(prof, is_default, tx, p)),
         );
     }
-    menu
+    let row = |name: &'static str, label: &'static str, event: TermEvent| {
+        let tx = tx.clone();
+        div()
+            .id(name)
+            .cursor_pointer()
+            .flex_shrink_0()
+            .px(px(m::SPACE_3))
+            .py(px(m::SPACE_2))
+            .text_size(px(m::FS_SM))
+            .text_color(rgba(p.text_primary))
+            .hover(move |s| s.bg(tint(rgba(p.text_primary), 0.10)))
+            .child(label)
+            .on_press(move |_, cx| {
+                cx.stop_propagation();
+                let _ = tx.try_send(ShellEvent::Term(event.clone()));
+            })
+            .focus_ring(name, m::RADIUS_SM, rgba(p.accent_primary))
+    };
+    if let Some(id) = active {
+        menu = menu.child(row("term-paste", "Paste", TermEvent::TermPaste(id)));
+    }
+    let label = if skip {
+        "✓ Don't ask before multiline paste"
+    } else {
+        "Don't ask before multiline paste"
+    };
+    menu.child(row(
+        "term-paste-warning",
+        label,
+        TermEvent::TermSkipPasteWarning(!skip),
+    ))
 }
 
 /// `.menuItem` — отдельная кнопка внутри строки: `flex: 1`, padding 8/12,

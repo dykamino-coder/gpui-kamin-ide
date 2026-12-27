@@ -65,6 +65,7 @@ pub mod term_find;
 pub mod term_grid;
 mod term_input;
 mod term_mouse;
+mod term_paste;
 mod term_text_input;
 pub mod terminal_body;
 pub mod toast_owners;

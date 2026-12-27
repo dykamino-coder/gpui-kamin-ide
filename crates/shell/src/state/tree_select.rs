@@ -52,6 +52,7 @@ impl RootView {
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
+            ModalAction::TerminalPaste(id, text) => self.confirm_terminal_paste(id, &text),
             ModalAction::QuitWithoutSaving => {
                 if self.unsaved_files().is_empty() {
                     self.finish_quit(cx)

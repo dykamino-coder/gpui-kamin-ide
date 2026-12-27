@@ -40,6 +40,7 @@ impl RootView {
                 self.term.term_active,
                 self.term.term_menu_open,
                 self.term.term_default_shell.as_deref(),
+                self.term.skip_paste_warning,
                 &self.term.term_tab_scroll,
                 std::mem::take(&mut self.term.reveal_active),
                 crate::probe::registry::bounds_of("terminal")
@@ -103,6 +104,7 @@ impl RootView {
             self.term.term_active,
             self.term.term_menu_open,
             self.term.term_default_shell.as_deref(),
+            self.term.skip_paste_warning,
             &self.term.term_tab_scroll,
             std::mem::take(&mut self.term.reveal_active),
             panel_w,
@@ -125,37 +127,13 @@ impl RootView {
                         // Внутренний drag из дерева → путь в PTY
                         .on_drop(cx.listener(
                             |this, f: &crate::ui::file_list::DraggedFile, _, cx| {
-                                if let Some(term) =
-                                    this.term.terminals.get_mut(this.term.term_active)
-                                {
-                                    // Мультивыбор: все пути через пробел
-                                    // (`dragPaths`)
-                                    let line = f
-                                        .paths
-                                        .iter()
-                                        .map(|p| {
-                                            let s = p.replace('/', "\\");
-                                            if s.contains(' ') {
-                                                format!("\"{s}\"")
-                                            } else {
-                                                s
-                                            }
-                                        })
-                                        .collect::<Vec<_>>()
-                                        .join(" ");
-                                    term.paste(&line);
-                                    cx.notify();
-                                }
-                            },
-                        ))
-                        // Drop файла → путь в PTY (пробел в пути → кавычки)
-                        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
-                            if let Some(term) = this.term.terminals.get_mut(this.term.term_active) {
-                                let joined = paths
-                                    .paths()
+                                // Мультивыбор: все пути через пробел
+                                // (`dragPaths`)
+                                let line = f
+                                    .paths
                                     .iter()
                                     .map(|p| {
-                                        let s = p.display().to_string();
+                                        let s = p.replace('/', "\\");
                                         if s.contains(' ') {
                                             format!("\"{s}\"")
                                         } else {
@@ -164,9 +142,27 @@ impl RootView {
                                     })
                                     .collect::<Vec<_>>()
                                     .join(" ");
-                                term.paste(&joined);
+                                this.terminal_paste(line);
                                 cx.notify();
-                            }
+                            },
+                        ))
+                        // Drop файла → путь в PTY (пробел в пути → кавычки)
+                        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+                            let joined = paths
+                                .paths()
+                                .iter()
+                                .map(|p| {
+                                    let s = p.display().to_string();
+                                    if s.contains(' ') {
+                                        format!("\"{s}\"")
+                                    } else {
+                                        s
+                                    }
+                                })
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            this.terminal_paste(joined);
+                            cx.notify();
                         }))
                         .on_mouse_down(gpui::MouseButton::Left, {
                             let fh = self.terminal_focus.clone();

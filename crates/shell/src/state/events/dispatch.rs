@@ -1,10 +1,8 @@
 //! Route each shell event to a single domain handler.
-use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
-use crate::{host_link::ShellEvent, root::RootView};
-use gpui::Context;
+use crate::events::{CzEvent, EdEvent, ShellEvent, TermEvent, TreeEvent};
 
-impl RootView {
-    pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
+impl crate::root::RootView {
+    pub fn apply(&mut self, event: ShellEvent, cx: &mut gpui::Context<Self>) -> bool {
         let needs_frame = self.needs_event_frame(&event);
         match &event {
             #[cfg(debug_assertions)]
@@ -213,6 +211,8 @@ impl RootView {
             | ShellEvent::Term(TermEvent::TermClipboard { .. })
             | ShellEvent::Term(TermEvent::TermTabScroll { .. })
             | ShellEvent::Term(TermEvent::TermSetDefaultShell { .. })
+            | ShellEvent::Term(TermEvent::TermPaste { .. })
+            | ShellEvent::Term(TermEvent::TermSkipPasteWarning { .. })
             | ShellEvent::Term(TermEvent::TermNew { .. })
             | ShellEvent::Term(TermEvent::TermScroll { .. })
             | ShellEvent::Term(TermEvent::TermSelect { .. }) => self.apply_terminal(event, cx),

@@ -51,6 +51,8 @@ pub enum TermEvent {
     TermTabScroll(i32),
     /// Star в пикере профилей: сделать шелл дефолтным (persist).
     TermSetDefaultShell(String),
+    TermPaste(u64),
+    TermSkipPasteWarning(bool),
     TermSelect(u64),
     TermClose(u64),
     ToggleTermMenu,
