@@ -206,12 +206,12 @@ mod os {
     }
 }
 
-#[cfg(test)]
-#[path = "procs_tests.rs"]
-mod tests;
-
 pub fn owns_image(old: &crate::retired::Receipt, exe: &Path) -> bool {
     resolve(exe)
         .strip_prefix(resolve(&old.root))
         .is_ok_and(|rel| old.legacy || old.files.contains_key(rel))
 }
+
+#[cfg(test)]
+#[path = "procs_tests.rs"]
+mod tests;

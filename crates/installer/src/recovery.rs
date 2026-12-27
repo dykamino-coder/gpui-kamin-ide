@@ -9,6 +9,7 @@ const IMAGES: &[&str] = &[
     "runtime/kaminhost.exe",
     "kamin-jobrun.exe",
     "kamin-search.exe",
+    "rg.exe",
     "kaminide-web.exe",
     "libcef.dll",
     "chrome_elf.dll",
