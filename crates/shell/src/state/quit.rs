@@ -15,7 +15,11 @@ fn params(id: &str, layout: Value) -> Vec<Value> {
     vec![json!(id), json!({"layout":layout})]
 }
 
-async fn reply(request: PendingRequest, deadline: Instant) -> Option<Value> {
+async fn reply(
+    request: PendingRequest,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> Option<Value> {
     loop {
         if let Some(result) = request.poll() {
             return result.ok();
@@ -23,14 +27,36 @@ async fn reply(request: PendingRequest, deadline: Instant) -> Option<Value> {
         if Instant::now() >= deadline {
             return None;
         }
-        smol::Timer::after(Duration::from_millis(5)).await;
+        pause(Duration::from_millis(5)).await;
     }
 }
 
-async fn save(client: &WsClient, active: Option<&str>, layout: Value, deadline: Instant) -> bool {
+/// The answer of the editor journal, or `false` at the deadline.
+async fn written(
+    journal: smol::channel::Receiver<bool>,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> bool {
+    loop {
+        match journal.try_recv() {
+            Ok(saved) => return saved,
+            Err(smol::channel::TryRecvError::Closed) => return false,
+            Err(_) if Instant::now() >= deadline => return false,
+            Err(_) => pause(Duration::from_millis(5)).await,
+        }
+    }
+}
+
+async fn save(
+    client: &WsClient,
+    active: Option<&str>,
+    layout: Value,
+    deadline: Instant,
+    pause: &impl AsyncFn(Duration),
+) -> bool {
     if let Some(id) = active {
         let request = client.request_pending(SET_STATE, params(id, layout));
-        let snapshot = reply(request, deadline).await;
+        let snapshot = reply(request, deadline, pause).await;
         // patchSession молча пропускает удалённую сессию.
         if !snapshot
             .as_ref()
@@ -43,12 +69,12 @@ async fn save(client: &WsClient, active: Option<&str>, layout: Value, deadline: 
     // flushAllSync охватывает и настройки вне активной сессии.
     for attempt in 0..2 {
         if attempt > 0 {
-            smol::Timer::after(Duration::from_millis(50)).await;
+            pause(Duration::from_millis(50)).await;
         }
         if Instant::now() >= deadline {
             break;
         }
-        match reply(client.request_pending(FLUSH, vec![]), deadline).await {
+        match reply(client.request_pending(FLUSH, vec![]), deadline, pause).await {
             Some(Value::Bool(true)) => return true,
             Some(Value::Bool(false)) => continue,
             _ => break,
@@ -68,7 +94,6 @@ fn save_warning() -> Modal {
     }
 }
 
-/// Правки редактора живут только в памяти: штатный выход их не сохраняет.
 fn unsaved_warning(paths: &[&str]) -> Option<Modal> {
     let first = crate::file_names::basename_of(paths.first()?);
     let body = match paths.len() {
@@ -82,7 +107,7 @@ fn unsaved_warning(paths: &[&str]) -> Option<Modal> {
         body: body.into(),
         confirm_label: "Discard and quit".into(),
         cancel_label: Some("Keep editing".into()),
-        action: ModalAction::DiscardAndQuit,
+        action: ModalAction::DiscardAndQuit(Default::default()),
         ..save_warning()
     })
 }
@@ -119,6 +144,17 @@ impl RootView {
         });
     }
 
+    fn abort_update(&mut self) -> bool {
+        if self.ed.owners.installer.take().is_none() {
+            return false;
+        }
+        let message =
+            "Your session changed or could not be saved. Review your files and retry the update.";
+        let event = crate::events::CzEvent::UpdateInstallFailed(message.into());
+        let _ = self.tx.try_send(ShellEvent::Cz(event));
+        true
+    }
+
     fn quit_session(&self) -> Option<&str> {
         self.sessions.as_ref()?.active_session_id.as_deref()
     }
@@ -131,8 +167,8 @@ impl RootView {
             *waiting |= handoff;
             return;
         }
-        // Преемник или инсталлер уже запущен и ждёт: спрашивать поздно.
-        if !handoff && let Some(warning) = unsaved_warning(&self.unsaved_files()) {
+        if let Some(mut warning) = unsaved_warning(&self.unsaved_files()) {
+            warning.action = ModalAction::DiscardAndQuit(self.dirty_revisions().into());
             let _ = self.tx.try_send(ShellEvent::OpenModal(warning));
             return;
         }
@@ -140,6 +176,9 @@ impl RootView {
     }
 
     pub(crate) fn save_and_quit(&mut self, handoff: bool, cx: &mut Context<Self>) {
+        self.checkpoint(cx);
+        let journal = self.ed.owners.journal.flush();
+        let checkpoint = self.ed.owners.generation;
         self.saving_for_quit = Some(handoff);
         let active = self.quit_session().map(str::to_owned);
         let layout = self.layout.clone();
@@ -147,34 +186,48 @@ impl RootView {
         cx.spawn(async move |this, cx| {
             let generation = link.as_ref().map(|(generation, _)| *generation);
             let deadline = Instant::now() + SAVE_TIMEOUT;
+            // Every wait below is on this executor. A timer or a channel of another thread
+            // wakes the task there, and the test scheduler then aborts the process.
+            let executor = cx.background_executor().clone();
+            let pause = async |time| executor.timer(time).await;
             let saved = match link {
                 Some((_, client)) => {
-                    save(&client, active.as_deref(), json!(layout), deadline).await
+                    save(&client, active.as_deref(), json!(layout), deadline, &pause).await
                 }
                 None => this
                     .read_with(cx, |this, _| this.sessions.is_none())
                     .unwrap_or(false),
             };
-            let local = crate::layout_store::flush_before(deadline).await;
+            let local = crate::layout_store::flush_before(deadline, &pause).await
+                && written(journal, deadline, &pause).await;
             let _ = this.update(cx, |this, cx| {
                 let handoff = this.saving_for_quit.take().unwrap_or_default();
                 let current = host_link::current_link().map(|(generation, _)| generation);
+                if !this.unsaved_files().is_empty() || checkpoint != this.ed.owners.generation {
+                    if !this.abort_update() {
+                        this.request_quit(false, cx);
+                    }
+                    return;
+                }
                 if saved
                     && local
                     && current == generation
                     && active.as_deref() == this.quit_session()
                     && layout == this.layout
                 {
-                    this.finish_quit(cx);
+                    if let Some(path) = this.ed.owners.installer.take() {
+                        this.ed.owners.launching = true;
+                        crate::updater::launch(path, this.tx.clone());
+                        cx.notify();
+                    } else {
+                        this.finish_quit(cx);
+                    }
                     return;
                 }
                 crate::web::startup_log(format!(
                     "[quit] save not confirmed, host={saved} layout={local} handoff={handoff}"
                 ));
-                // Уже запущенный инсталлер или преемник ждёт выхода процесса.
-                if handoff {
-                    this.finish_quit(cx);
-                } else if this.modal.is_none() {
+                if !this.abort_update() && this.modal.is_none() {
                     let _ = this.tx.try_send(ShellEvent::OpenModal(save_warning()));
                 }
             });
@@ -192,8 +245,8 @@ impl RootView {
         self.pending_quit = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            smol::Timer::after(QUIT_FRAME_WAIT).await;
-            let unframed = this.update(cx, |this, _| std::mem::take(&mut this.pending_quit));
+            cx.background_executor().timer(QUIT_FRAME_WAIT).await;
+            let unframed = this.update(cx, |this, cx| this.allow_removal(cx));
             if unframed.unwrap_or(false) {
                 // Главное окно — то, чей корень `Root`; у тостов корень свой.
                 cx.update(|cx| {

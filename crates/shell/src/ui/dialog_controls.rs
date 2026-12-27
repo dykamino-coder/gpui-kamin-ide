@@ -101,6 +101,17 @@ pub(crate) fn body_text(body: &str, p: &Palette, base: gpui::Font) -> AnyElement
         .with_runs(runs)
         .into_any_element()
 }
+// Both labels start at the same inset, including the one-pixel border.
+fn button_frame(id: &'static str) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .px(px(m::SPACE_4))
+        .py(px(m::SPACE_1))
+        .rounded(px(m::RADIUS_SM))
+        .border_1()
+        .text_size(px(m::FS_SM))
+}
+
 pub(crate) fn dialog_button(
     id: &'static str,
     label: impl Into<SharedString>,
@@ -108,14 +119,8 @@ pub(crate) fn dialog_button(
     on_click: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     let hover_bg = rgba(p.bg_surface);
-    let b = div()
-        .id(id)
-        .px(px(m::SPACE_4))
-        .py(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_SM))
-        .border_1()
+    let b = button_frame(id)
         .border_color(rgba(p.bg_overlay))
-        .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
@@ -137,18 +142,14 @@ pub(crate) fn dialog_button_bg(
     accent: gpui::Rgba,
     on_click: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let b = div()
-        .id(id)
-        .px(px(m::SPACE_4))
-        .py(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_SM))
+    let b = button_frame(id)
         .bg(bg)
-        .text_size(px(m::FS_SM))
+        .border_color(bg)
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(fg)
         .when(!disabled, |b| {
             b.cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover(move |s| s.bg(hover_bg).border_color(hover_bg))
                 .on_press(on_click)
         })
         .when(disabled, |b| {

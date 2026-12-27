@@ -71,8 +71,30 @@ impl RootView {
             ShellEvent::Cz(CzEvent::UpdateProgress(done, total)) => {
                 self.update_progress = Some((done, total));
             }
-            ShellEvent::Cz(CzEvent::GracefulQuit { handoff }) => self.request_quit(handoff, cx),
+            ShellEvent::Cz(CzEvent::GracefulQuit { handoff }) => {
+                if handoff && self.ed.owners.launching && self.unsaved_files().is_empty() {
+                    self.finish_quit(cx)
+                } else {
+                    self.request_quit(handoff, cx)
+                }
+            }
+            ShellEvent::Cz(CzEvent::UpdateReady(path)) => {
+                if self.unsaved_files().is_empty()
+                    && self.saving_for_quit.is_none()
+                    && !self.pending_quit
+                {
+                    self.ed.owners.installer = Some(path);
+                    self.save_and_quit(true, cx);
+                } else {
+                    let _ = self
+                        .tx
+                        .try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(
+                            "Update paused. Save or discard your changes and try again.".into(),
+                        )));
+                }
+            }
             ShellEvent::Cz(CzEvent::UpdateInstallFailed(err)) => {
+                self.ed.owners.launching = false;
                 self.update_progress = None;
                 let _ = self
                     .tx
