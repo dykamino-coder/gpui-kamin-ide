@@ -1,3 +1,4 @@
+import { sessionOnce } from './session-once'
 // Elicitation and ElicitationResult for an engine whose MCP questions Bridge
 // carries itself (hook-capabilities.ts: mode 'bridge'), with Claude Code's
 // contract. The matcher is the MCP server's name. An Elicitation hook that
@@ -96,7 +97,7 @@ async function decide(
   }
   for (const hook of hooks) {
     if (signal.aborted) return WITHDRAWN
-    if (hook.handler.once) {
+    if (sessionOnce(hook)) {
       if (consumed.has(hook)) continue
       consumed.add(hook)
     }

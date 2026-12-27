@@ -1,3 +1,4 @@
+import { sessionOnce } from './session-once'
 import { callHook } from './background-hooks'
 import { takeWake } from './hook-wake'
 import { reportMissingStartupFile } from './bridge-lifecycle'
@@ -202,16 +203,15 @@ export async function antigravityUserHooks(
   const bareName = rawName.startsWith('mcp_bridge_') ? rawName.slice('mcp_bridge_'.length) : rawName
   const toolName = rawName.startsWith('mcp_bridge_') ? BRIDGE_TOOL_PREFIX + bareName : rawName
   const woken = end !== null && takeWake(session)
+  const transcript = native.transcript_path ?? native.transcriptPath
   const payload: HookInputPayload = {
     ...basePayload(session, event, native.conversationId),
-    transcript_path:
-      typeof (native.transcript_path ?? native.transcriptPath) === 'string'
-        ? String(native.transcript_path ?? native.transcriptPath)
-        : undefined,
+    transcript_path: typeof transcript === 'string' ? transcript : undefined,
     permission_mode: session.launchConfig?.permissionMode ?? 'default',
     ...(event === 'SessionStart' ? { source: session.launchConfig?.resumeConversationId ? 'resume' : 'startup' } : {}),
     ...(event === 'UserPromptSubmit' ? { prompt: typedPrompt(String(native.lastUserInput ?? '')) } : {}),
     ...(event === 'Stop' ? { stop_hook_active: woken || native.continuationActive === true } : {}),
+    ...(event === 'PostToolUse' ? { tool_response: native.result } : {}),
     ...(rawName ? { tool_name: toolName, tool_input: call.args, tool_use_id: call.id } : {}),
     ...(end?.event === 'StopFailure' ? stopFailureInput(end) : native.error ? { error: native.error } : {}),
   }
@@ -242,13 +242,13 @@ export async function antigravityUserHooks(
       )
         continue
     }
-    if ((hook.handler.once && executedOnce.has(hook)) || ranForCall(session.id, hook, rawName, call.args)) continue
+    if ((sessionOnce(hook) && executedOnce.has(hook)) || ranForCall(session.id, hook, rawName, call.args)) continue
     if (session.launchConfig?.codexHookProtocol !== 1) {
       if (runsInBackground(hook.handler)) continue
       return stopped(event, 'Hooks require a trusted protocol-v1 client')
     }
     const previous = runningOnce.get(hook)
-    if (hook.handler.once && previous) {
+    if (sessionOnce(hook) && previous) {
       await previous
       if (version !== (policyVersions.get(session) ?? 0)) return stopped(event, 'Hook policy changed; retry the call')
       if (executedOnce.has(hook)) continue
@@ -257,12 +257,12 @@ export async function antigravityUserHooks(
       cwd: session.cwd,
     })
       .then((result) => {
-        if (hook.handler.once && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
+        if (sessionOnce(hook) && result.outcome === 'success' && version === (policyVersions.get(session) ?? 0))
           executedOnce.add(hook)
         return result
       })
       .finally(() => runningOnce.delete(hook))
-    if (hook.handler.once) runningOnce.set(hook, execution)
+    if (sessionOnce(hook)) runningOnce.set(hook, execution)
     const result = await execution
     if (
       version !== (policyVersions.get(session) ?? 0) ||

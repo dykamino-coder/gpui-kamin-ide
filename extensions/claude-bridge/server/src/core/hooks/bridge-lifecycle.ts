@@ -1,3 +1,4 @@
+import { sessionOnce } from './session-once'
 // Lifecycle events Bridge observes itself for an engine without the native
 // callback (hook-capabilities.ts: mode 'bridge'). The driver reports what it
 // saw; the map, not the driver, decides which declarations run here. A native
@@ -118,7 +119,7 @@ export function runObservedLifecycle(
   const payload: HookInputPayload = { ...basePayload(session, observed.event), ...eventInput(observed, woken) }
   return Promise.all(
     hooks.map(async (hook) => {
-      if (hook.handler.once) {
+      if (sessionOnce(hook)) {
         if (observedOnce.has(hook)) return
         observedOnce.add(hook)
       }
@@ -181,7 +182,7 @@ async function runPromptHooks(
 ): Promise<PromptSubmitOutcome> {
   const outcome: PromptSubmitOutcome = { context: [] }
   for (const hook of hooks) {
-    if (hook.handler.once) {
+    if (sessionOnce(hook)) {
       if (observedOnce.has(hook)) continue
       observedOnce.add(hook)
     }

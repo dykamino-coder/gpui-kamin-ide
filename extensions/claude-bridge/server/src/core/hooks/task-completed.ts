@@ -1,3 +1,4 @@
+import { sessionOnce } from './session-once'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import { parseTodos } from '@kamin/bridge-contracts/todos'
 import { nativeConversationIdentity } from '../pty/session-conversation-identity'
@@ -121,7 +122,7 @@ export async function writeWithTaskHooks(
           }
         }
         if (data?.decision === 'block' || (event === 'TaskCompleted' && data?.continue === false)) return blocked
-        if (hook.handler.once) consumed.add(hook)
+        if (sessionOnce(hook)) consumed.add(hook)
       }
     }
     if (changed()) return cancelled
