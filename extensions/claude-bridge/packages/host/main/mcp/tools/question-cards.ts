@@ -21,7 +21,7 @@ import { asked, type Asked } from '@kamin/bridge-client/transcript'
 export interface QuestionChats {
   conversation(tabId: string): string | undefined
   /** False when the chat could not take the message now. */
-  send(tabId: string, text: string): boolean
+  send(tabId: string, text: string, id: string, accepted?: () => void, mode?: string): boolean | Promise<boolean>
   /** The card waits without its call: `withdraw` when the chat goes on without
    *  it. Returns the end of that. */
   hold(tabId: string, requestId: string, asked: Asked, withdraw: () => void): () => void
@@ -40,7 +40,7 @@ interface Card {
 export interface AskOptions {
   signal: AbortSignal | undefined
   /** The message that carries an answer after the call ended; null: none is needed. */
-  message: (answer: string) => string | null
+  message: (answer: string) => string | null | { text: string; accepted: () => void }
 }
 
 const cards = new Map<string, Card>()
@@ -88,6 +88,11 @@ export function cancelTabQuestions(tabId: string): void {
   for (const card of [...cards.values()]) if (card.tabId === tabId) card.withdraw()
 }
 
+export function settleSavedAnswer(tab: string, id: string): void {
+  const card = cards.get(id)
+  if (card?.tabId === tab && card.kept()) card.withdraw()
+}
+
 export function planWaits(tabId: string): boolean {
   return [...cards.values()].some((card) => card.plan && card.tabId === tabId && !card.kept())
 }
@@ -111,7 +116,7 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
     const close = (answer: string | null) => {
       // An answered call is still on its way to the server: its end matters until then.
       if (answer === null) signal?.removeEventListener('abort', ended)
-      if (!cards.delete(requestId)) return
+      if (cards.get(requestId) !== entry || !cards.delete(requestId)) return
       release?.()
       resolved(tabId, requestId)
       resolve(answer)
@@ -122,10 +127,44 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
       conversation ??= now
       return !!now && now === conversation
     }
-    /** False only when the chat has to take the message and could not. */
-    const say = (answer: string) => {
-      const text = sameChat() ? message(answer) : null
-      return text === null || !!chats?.send(tabId, text)
+    // The same card may be restored again after acceptance but before its removal reached disk.
+    let saving = false
+    const say = (answer: string, previouslyAnswered = false) => {
+      if (saving) return
+      const owner = chats
+      const failed = () => {
+        saving = false
+        if (!window || owner !== chats) return
+        if (previouslyAnswered && !cards.has(requestId) && sameChat()) show()
+        else if (cards.get(requestId) === entry)
+          undelivered(tabId, requestId, 'Could not save your answer. Please try again.')
+      }
+      if (!owner || !sameChat()) return failed()
+      const msg = message(answer)
+      let applied = false
+      const accepted = () => {
+        if (applied || owner !== chats || !sameChat() || (!previouslyAnswered && cards.get(requestId) !== entry)) return
+        applied = true
+        if (msg && typeof msg !== 'string') msg.accepted()
+      }
+      const finish = (ok: boolean) => {
+        if (!ok) return failed()
+        saving = false
+        if (owner !== chats || !sameChat()) return
+        if (previouslyAnswered) release?.()
+        else if (cards.get(requestId) !== entry) return
+        if (!previouslyAnswered) close(null)
+      }
+      if (msg === null) return finish(true)
+      saving = true
+      try {
+        const result = owner.send(tabId, typeof msg === 'string' ? msg : msg.text, 'ask-' + requestId, accepted, typeof msg === 'object' ? 'previous' : undefined)
+        if (typeof result === 'boolean') {
+          if (result) accepted()
+          finish(result)
+        }
+        else void result.then(finish, failed).catch(failed)
+      } catch { failed() }
     }
     const show = () => {
       cards.set(requestId, entry)
@@ -137,8 +176,7 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
         given = text
         return close(text)
       }
-      if (say(text)) return close(null)
-      undelivered(tabId, requestId, 'The chat is not connected yet. Answer again in a moment.')
+      say(text)
     }
     const ended = () => {
       if (signal!.reason !== CALL_SESSION_ENDED) return close(null)
@@ -147,8 +185,7 @@ export function askInTab(tabId: string, card: AskUserQuestionCard, { signal, mes
       resolve(null)
       // Answered, but the server never took it. A chat that cannot take the message asks again.
       if (given === undefined) return
-      if (say(given)) release?.()
-      else if (window) show()
+      say(given, true)
     }
     const entry: Card = { tabId, plan: card.isPlanApproval === true, kept: () => kept, answer, withdraw: () => close(null) }
     signal?.addEventListener('abort', ended, { once: true })

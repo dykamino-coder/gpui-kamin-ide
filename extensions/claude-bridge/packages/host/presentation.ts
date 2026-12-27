@@ -136,7 +136,7 @@ export class WorkspacePresentation {
     return channel === 'pty-submit-text' ? this.acceptSubmission(args, draft) : this.questions.answer(channel, args)
   }
 
-  acceptSubmission(args: unknown[], draft?: DraftRef): boolean | Promise<boolean> {
+  acceptSubmission(args: unknown[], draft?: DraftRef, card?: import('./submission-state.js').Delivery['card']): boolean | Promise<boolean> {
     const [tab, text, id] = args
     if (typeof tab !== 'string' || typeof text !== 'string' || typeof id !== 'string') return true
     if (!id || id.length > 1024) throw new Error('Expected a submission identity')
@@ -155,7 +155,7 @@ export class WorkspacePresentation {
       fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(tab)), enqueuedAt: now } }
     const held = this.submissions.add(tab, id, receipt, digest, bytes, draft, source)
     // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-    return this.journal.accept(held, args[4], () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
+    return this.journal.accept(held, args[4], () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING), card)
   }
 
   acceptInvoke(frame: { kind: 'invoke'; channel: string; args: readonly unknown[] }): boolean {

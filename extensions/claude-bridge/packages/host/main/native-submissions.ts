@@ -11,8 +11,7 @@ import { WorkspacePresentation } from '../presentation'
 import { HostDelivery, type DeliveryPort } from '../host-delivery'
 import {
   deliveryKey, WorkspaceSubmissionState,
-  type Settled, type SubmissionState,
-  type SubmissionStorage,
+  type Settled, type SubmissionState, type SubmissionStorage,
 } from '../submission-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
 import type { Address, DraftRef } from '../submission-window'
@@ -161,8 +160,9 @@ export class NativeSubmissions {
     for (const tabId of tabIds) this.settleFromDisk(tabId)
     return sent
   }
-
+  onRestored?: (tabId: string) => void
   private settleFromDisk(tabId: string): void {
+    this.onRestored?.(tabId)
     this.delivery?.resume(tabId)
     const read = this.ctx.transcriptOnDisk
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return
@@ -199,10 +199,12 @@ export class NativeSubmissions {
     return this.presentation.accept(frame as ClientFrame, draft)
   }
 
-  /** A message for a chat this host does not have: its text goes back. */
-  refuseForMissingChat(args: unknown[]): void {
-    this.presentation.refuseForMissingChat(args)
+  decision(tab: string, id: string) {
+    const held = this.presentation.journal.submissions.get(tab, id)
+    return held && !this.presentation.journal.writing.has(held.receipt) ? held.delivery?.card : undefined
   }
+  /** A message for a chat this host does not have: its text goes back. */
+  refuseForMissingChat(args: unknown[]): void { this.presentation.refuseForMissingChat(args) }
 
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId: string, ids: unknown): void {
@@ -211,10 +213,10 @@ export class NativeSubmissions {
 
   /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
   async submitMessage(tab: string, text: string, id: string,
-    composer?: { source: unknown; address?: Address; draft: DraftRef | undefined; accepted(): void }): Promise<boolean> {
+    composer?: { source: unknown; address?: Address; draft: DraftRef | undefined; accepted(): void; card?: import('../submission-state').Delivery['card'] }): Promise<boolean> {
     if (!this.delivery || !this.ctx.delivery?.target(tab)) return false
     const args = [tab, text, id, composer?.source, composer?.address]
-    if (!await this.presentation.acceptSubmission(args, composer?.draft)) return false
+    if (!await this.presentation.acceptSubmission(args, composer?.draft, composer?.card)) return false
     composer?.accepted()
     await this.delivery.dispatch(tab, id)
     return true
@@ -241,9 +243,7 @@ export class NativeSubmissions {
     return this.presentation.submissionDraft(tabId, id, queuedOnly)
   }
 
-  snapshot(scope?: DeliveryScope): HostFrame[] {
-    return this.presentation.snapshot(scope)
-  }
+  snapshot(scope?: DeliveryScope): HostFrame[] { return this.presentation.snapshot(scope) }
 
   /** Writes what is pending now (shutdown). */
   flush() { return this.presentation.flush() }
