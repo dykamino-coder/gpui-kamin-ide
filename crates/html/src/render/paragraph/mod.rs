@@ -15,7 +15,6 @@ mod edges;
 pub(super) use edges::own_size;
 
 use crate::dom::Node;
-use crate::hooks::IntoHooked;
 use crate::style::computed::{BoxStyle, Computed};
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 
@@ -40,7 +39,7 @@ fn paragraph_routed(
         let block = inherited.clone();
         let nodes = nodes.to_vec();
         let opts = opts.clone();
-        return crate::layout::float::split_flow::FirstLine(std::rc::Rc::new(
+        return crate::layout::float::split_flow::first_line(std::rc::Rc::new(
             move |at, width, report| {
                 let built = std::cell::Cell::new(false);
                 let request = NativeRequest {
@@ -52,8 +51,7 @@ fn paragraph_routed(
                     paragraph_pieces_routed(&nodes, &block, &opts, at, &first, Some(&request));
                 div().w(width).child(para).into_any_element()
             },
-        ))
-        .hooked();
+        ));
     }
     paragraph_pieces_routed(
         nodes,

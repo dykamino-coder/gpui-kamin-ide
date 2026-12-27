@@ -179,8 +179,8 @@ mod tests;
 impl BoxStyle {
     /// In an inline the first-line style is the variant inherited through
     /// its ancestors. Only a block can originate a first formatted line.
-    pub fn install_inline_first_line(&mut self, variant: BoxStyle) {
-        self.reset_text_box.first_line = Some(Box::new(variant.into_computed()));
+    pub fn install_inline_first_line(&mut self, variant: &Computed) {
+        self.reset_text_box.first_line = Some(Box::new(variant.clone()));
     }
 
     /// The first-line variant follows the same inline ancestry as the ordinary

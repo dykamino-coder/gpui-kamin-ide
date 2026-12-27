@@ -99,7 +99,7 @@ pub(super) fn inline_style(
         let parent = BoxStyle::from(line.clone());
         let variant =
             crate::style::cascade::inherit::inherit_unpainted(&parent, e.style.cascaded(), vcx);
-        merged.install_inline_first_line(variant);
+        merged.install_inline_first_line(&variant);
     }
     merged
 }

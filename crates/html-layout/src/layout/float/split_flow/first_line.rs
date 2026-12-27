@@ -8,10 +8,10 @@ use gpui::{AnyElement, App, AvailableSpace, Bounds, LayoutId, Pixels, Style, Win
 use std::cell::RefCell;
 use std::rc::Rc;
 
-pub struct FirstLine(pub Split);
+pub(super) struct FirstLine(pub(super) Split);
 
 #[derive(Clone)]
-pub struct Cut {
+pub(super) struct Cut {
     width: Pixels,
     at: usize,
     height: Pixels,

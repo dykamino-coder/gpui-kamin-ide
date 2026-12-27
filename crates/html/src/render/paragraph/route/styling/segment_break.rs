@@ -3,7 +3,6 @@
 use super::*;
 use crate::document::Document;
 use crate::dom::{Element, Node};
-use crate::hooks::IntoHooked;
 use crate::layout::options::RenderOpts;
 use crate::render::paragraph::route::{NativeRequest, paragraph_pieces_routed};
 use crate::style::values::value::Len;
@@ -112,7 +111,7 @@ fn measure(cx: &mut gpui::TestAppContext, css: &str, atom: &str) -> usize {
         size(px(300.), px(300.)),
         move |window, app| {
             let mut row =
-                crate::layout::float::split_flow::FirstLine(Rc::new(move |at, width, report| {
+                crate::layout::float::split_flow::first_line(Rc::new(move |at, width, report| {
                     seen.set(at);
                     let request = NativeRequest {
                         style: &block,
@@ -128,8 +127,7 @@ fn measure(cx: &mut gpui::TestAppContext, css: &str, atom: &str) -> usize {
                         Some(&request),
                     );
                     div().w(width).child(para).into_any_element()
-                }))
-                .hooked();
+                }));
             row.layout_as_root(
                 size(
                     AvailableSpace::Definite(px(21.)),
