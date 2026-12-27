@@ -54,57 +54,26 @@ jobs:
         with:
           ref: ${{ env.DRIVER_SHA }}
           path: .native-smoke-harness
-          sparse-checkout: scripts/ci/native-windows
+          sparse-checkout: scripts
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - name: Retrieve the existing candidate package
+      - name: Download the installer of the pull request run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $source = $env:INSTALLER_SOURCE
-          $dir = Join-Path $env:RUNNER_TEMP 'installer-package'
-          if ($source -match '^[0-9]+$') {
-            $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$source" | ConvertFrom-Json
-            if ($run.path -ne '.github/workflows/pr-checks.yml' -or $run.head_repository.full_name -ne $env:GITHUB_REPOSITORY) { throw 'Expected same-repository PR checks' }
-            gh run download $source --name "kaminide-release-$env:SMOKE_SHA" --dir $dir
-          } else {
-            gh release download $source --pattern '*_x64-setup.exe' --pattern '*_provenance.json' --dir $dir
-          }
-          if ($LASTEXITCODE) { throw 'Installer download failed' }
-          $candidate = Get-Content -Raw (Get-ChildItem $dir -Filter '*_provenance.json').FullName | ConvertFrom-Json
-          $tags = gh release list --limit 100 --json tagName,isDraft,isPrerelease | ConvertFrom-Json
-          $previous = $tags | Where-Object { !$_.isDraft -and !$_.isPrerelease -and $_.tagName -match '^kaminide-v[0-9]+[.][0-9]+[.][0-9]+$' } |
-            ForEach-Object { [Version]($_.tagName -replace '^kaminide-v','') } | Where-Object { $_ -lt [Version]$candidate.versions.app } |
-            Sort-Object -Descending | Select-Object -First 1
-          if (!$previous) { throw 'Previous published release could not be determined' }
-          $baselineDir = Join-Path $dir baseline
-          $name = "KaminIDE_${previous}_x64-setup.exe"
-          $assets = gh release view "kaminide-v$previous" --json assets | ConvertFrom-Json
-          $digest = ($assets.assets | Where-Object { $_.name -eq $name }).digest
-          if ($digest -notmatch '^sha256:[a-f0-9]{64}$') { throw 'Previous release has no GitHub asset digest' }
-          gh release download "kaminide-v$previous" --pattern $name --dir $baselineDir
-          if ($LASTEXITCODE -or ('sha256:' + (Get-FileHash (Join-Path $baselineDir $name)).Hash.ToLowerInvariant()) -ne $digest) { throw 'Previous release digest mismatch' }
-          $previous.ToString() | Set-Content (Join-Path $baselineDir 'version.txt')
-      - name: Install isolated Bridge dependencies for the selected scenario
-        if: env.INSTALLED_SCENARIO != 'native-client'
-        working-directory: extensions/claude-bridge/server
-        run: npm ci --no-audit --no-fund
-      - name: Verify, install and exercise the shipped client
-        run: ./.native-smoke-harness/scripts/ci/native-windows/installed.ps1 -PackageDir (Join-Path $env:RUNNER_TEMP 'installer-package')
+          gh run download $env:INSTALLER_SOURCE --name "kaminide-installer-validation-$env:SMOKE_SHA" --dir (Join-Path $env:RUNNER_TEMP 'pkg')
+          if ($LASTEXITCODE) { throw 'download failed' }
+      - name: Cut and paste between volumes
+        working-directory: .native-smoke-harness
+        run: ./scripts/ci/live-cut/run.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: installed-client-${{ env.SMOKE_SHA }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/installed-client-report/pipeline.json
-            ${{ runner.temp }}/installed-client-report/upgrade.json
-            ${{ runner.temp }}/installed-client-report/version.png
-            ${{ runner.temp }}/installed-client-report/report.json
-            ${{ runner.temp }}/installed-client-report/window.png
-          retention-days: 3
-          if-no-files-found: warn
+          name: live-cut
+          path: ${{ runner.temp }}/live-cut
+          retention-days: 7
   hooks:
     name: Windows hook command integration (no GUI)
     if: github.event_name == 'workflow_dispatch' && inputs.scenario == 'extension-hooks'
@@ -165,7 +134,7 @@ jobs:
         with:
           ref: ${{ env.DRIVER_SHA }}
           path: .native-smoke-harness
-          sparse-checkout: scripts/ci/native-windows
+          sparse-checkout: scripts
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

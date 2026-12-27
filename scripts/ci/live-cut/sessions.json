@@ -1,0 +1,161 @@
+{
+  "projects": [
+    {
+      "id": "ed-proj-a",
+      "folderPath": "C:\\kl\\src",
+      "createdAt": 1798311677769
+    },
+    {
+      "id": "ed-proj-b",
+      "folderPath": "D:\\kl\\dst",
+      "createdAt": 1798311677769
+    }
+  ],
+  "sessions": [
+    {
+      "id": "ed-a1",
+      "name": "Alpha",
+      "projectId": "ed-proj-a",
+      "lastOpened": 1798397972616,
+      "createdAt": 1798311677769,
+      "pinned": false,
+      "color": "#89b4fa",
+      "open": true,
+      "layout": {
+        "sidebarVisible": true,
+        "sidebarWidthPx": 387,
+        "panelViewportWidthPx": 2048,
+        "filePanelVisible": true,
+        "filePanelMode": "files",
+        "filePanelWidthRatio": 0.435914546251297,
+        "filePanelBottomVisible": true,
+        "filePanelBottomHeightRatio": 0.3949903547763825,
+        "rightPanelVisible": true,
+        "rightPanelTopVisible": true,
+        "rightPanelWidthPx": 550,
+        "rightPanelBottomVisible": true,
+        "mainVisible": true,
+        "mainBottomVisible": false,
+        "mainSplit": 0.6282621026039124,
+        "themeChoice": "dark",
+        "activitySidebar": {
+          "pinned": [
+            "projects"
+          ],
+          "active": "projects"
+        },
+        "activityRightTop": {
+          "pinned": [
+            "tree"
+          ],
+          "active": "tree"
+        },
+        "activityRightBottom": {
+          "pinned": [
+            "claudeBridgePlan",
+            "claudeBridgeTodos",
+            "claudeBridgeAgents"
+          ],
+          "active": "claudeBridgePlan"
+        },
+        "activityCentralTop": {
+          "pinned": [],
+          "active": null
+        },
+        "activityCentralBottom": {
+          "pinned": [
+            "claudeBridgeConsole"
+          ],
+          "active": "claudeBridgeConsole"
+        },
+        "activityMain": {
+          "pinned": [
+            "claudeBridge"
+          ],
+          "active": "claudeBridge"
+        },
+        "activityMainBottom": {
+          "pinned": [],
+          "active": null
+        }
+      },
+      "metadata": {
+        "bridgeShowing": true,
+        "nameSetByUser": true
+      }
+    },
+    {
+      "id": "ed-b1",
+      "name": "Beta",
+      "projectId": "ed-proj-b",
+      "lastOpened": 1798397981230,
+      "createdAt": 1798311677769,
+      "pinned": false,
+      "color": "#89b4fa",
+      "open": true,
+      "layout": {
+        "sidebarVisible": true,
+        "sidebarWidthPx": 243,
+        "panelViewportWidthPx": 2048,
+        "filePanelVisible": true,
+        "filePanelMode": "files",
+        "filePanelWidthRatio": 0.435914546251297,
+        "filePanelBottomVisible": true,
+        "filePanelBottomHeightRatio": 0.3949903547763825,
+        "rightPanelVisible": true,
+        "rightPanelTopVisible": true,
+        "rightPanelWidthPx": 345,
+        "rightPanelBottomVisible": true,
+        "mainVisible": true,
+        "mainBottomVisible": false,
+        "mainSplit": 0.6282621026039124,
+        "themeChoice": "dark",
+        "activitySidebar": {
+          "pinned": [
+            "projects"
+          ],
+          "active": "projects"
+        },
+        "activityRightTop": {
+          "pinned": [
+            "tree"
+          ],
+          "active": "tree"
+        },
+        "activityRightBottom": {
+          "pinned": [
+            "claudeBridgePlan",
+            "claudeBridgeTodos",
+            "claudeBridgeAgents"
+          ],
+          "active": "claudeBridgePlan"
+        },
+        "activityCentralTop": {
+          "pinned": [],
+          "active": null
+        },
+        "activityCentralBottom": {
+          "pinned": [
+            "claudeBridgeConsole"
+          ],
+          "active": "claudeBridgeConsole"
+        },
+        "activityMain": {
+          "pinned": [
+            "claudeBridge"
+          ],
+          "active": "claudeBridge"
+        },
+        "activityMainBottom": {
+          "pinned": [],
+          "active": null
+        }
+      },
+      "metadata": {
+        "bridgeShowing": true
+      }
+    }
+  ],
+  "activeSessionId": "ed-b1",
+  "bridgeImported": true
+}
