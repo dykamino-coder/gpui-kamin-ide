@@ -661,11 +661,6 @@
       "count": 2
     }
   },
-  "src/core/pty/user-command-delivery.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "src/core/pty/user-components.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 5
