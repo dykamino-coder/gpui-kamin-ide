@@ -223,6 +223,14 @@ export async function replay(t: TestContext, switched: boolean) {
     return channels.includes('workspace:snapshot-end')
   }, 'named snapshot')
   assert.ok(channels.includes('tab:list-changed'))
+  // A fresh page may intentionally submit the same id again after its snapshot.
+  // A missing answer blocks the next message in that page's outbox.
+  if (!switched) {
+    const before = a.frames.length
+    a.message('one')
+    await a.wait(frame => a.frames.indexOf(frame) >= before && frame.channel === 'session:submission' &&
+      frame.args[1].id === 'one' && frame.args[1].committed, 'duplicate receipt')
+  }
   a.message('two')
   await f.wire('two')
   return f.sent()

@@ -74487,7 +74487,12 @@ var SubmissionJournal = class {
     this.persist();
   }
   prior(tab, id, address2, digest2) {
+    const held2 = this.submissions.get(tab, id);
     const key2 = this.delivery?.key(tab, address2);
+    if (held2?.digest === digest2 && !this.writing.has(held2.receipt) && (!held2.delivery || this.delivery?.current(tab, held2.delivery) && key2 === this.delivery.key(tab))) {
+      this.announce(tab, held2.receipt);
+      return digest2;
+    }
     const committed = key2 && this.submissions.identity(key2, id);
     if (key2 && !committed) {
       for (const item2 of this.parked) if (item2.tabId === key2 && item2.receipt.id === id) return item2.digest;
@@ -74580,10 +74585,6 @@ var SubmissionJournal = class {
   }
   pending;
   writing = /* @__PURE__ */ new Set();
-  decision(tab, id) {
-    const held2 = this.submissions.get(tab, id);
-    return held2 && !this.writing.has(held2.receipt) ? held2.delivery?.card : void 0;
-  }
   accept(held2, address2, publish2, refused2, card) {
     this.delivery?.address(held2, address2);
     if (card && held2.delivery) held2.delivery.card = card;
@@ -75263,13 +75264,13 @@ var NativeSubmissions = class {
   presentation;
   restored = /* @__PURE__ */ new Set();
   delivery;
-  onRestored;
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds) {
     const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk });
     for (const tabId of tabIds) this.settleFromDisk(tabId);
     return sent;
   }
+  onRestored;
   settleFromDisk(tabId) {
     this.onRestored?.(tabId);
     this.delivery?.resume(tabId);
@@ -75317,7 +75318,8 @@ var NativeSubmissions = class {
     return this.presentation.accept(frame, draft2);
   }
   decision(tab, id) {
-    return this.presentation.journal.decision(tab, id);
+    const held2 = this.presentation.journal.submissions.get(tab, id);
+    return held2 && !this.presentation.journal.writing.has(held2.receipt) ? held2.delivery?.card : void 0;
   }
   /** A message for a chat this host does not have: its text goes back. */
   refuseForMissingChat(args) {

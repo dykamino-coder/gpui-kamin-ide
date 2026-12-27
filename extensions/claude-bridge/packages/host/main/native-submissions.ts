@@ -155,14 +155,13 @@ export class NativeSubmissions {
     if (ctx.delivery) this.delivery = journal.delivery = new HostDelivery(journal, ctx.delivery)
   }
 
-  onRestored?: (tabId: string) => void
   /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds: Set<string>): Array<{ tabId: string; draft: DraftRef }> {
     const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
     for (const tabId of tabIds) this.settleFromDisk(tabId)
     return sent
   }
-
+  onRestored?: (tabId: string) => void
   private settleFromDisk(tabId: string): void {
     this.onRestored?.(tabId)
     this.delivery?.resume(tabId)
@@ -199,7 +198,10 @@ export class NativeSubmissions {
     return this.presentation.accept(frame as ClientFrame, draft)
   }
 
-  decision(tab: string, id: string) { return this.presentation.journal.decision(tab, id) }
+  decision(tab: string, id: string) {
+    const held = this.presentation.journal.submissions.get(tab, id)
+    return held && !this.presentation.journal.writing.has(held.receipt) ? held.delivery?.card : undefined
+  }
   /** A message for a chat this host does not have: its text goes back. */
   refuseForMissingChat(args: unknown[]): void { this.presentation.refuseForMissingChat(args) }
 

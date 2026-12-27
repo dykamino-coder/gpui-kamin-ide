@@ -30,6 +30,13 @@ for (const engine of ['claude', 'codex', 'antigravity']) {
       backend: withWorkspaceShell({ attach(attached) {
         view = attached
         return { async receive(frame) {
+          // The page can release a queued send only after the host identifies its destination.
+          if (frame.kind === 'send' && frame.channel === 'workspace:sync') {
+            await view.postMessage({ kind: 'event', channel: 'workspace:snapshot-start', args: [] })
+            await view.postMessage({ kind: 'event', channel: 'tab:list-changed', args: [[tab]] })
+            await view.postMessage({ kind: 'event', channel: 'workspace:snapshot-end', args: [] })
+            return
+          }
           if (frame.kind === 'invoke') {
             if (frame.channel === 'open-file-dialog') { picker = frame; return }
             if (frame.channel === 'whisper:transcribe') { transcription = frame; return }
