@@ -54,8 +54,11 @@ export async function setMarketplaceAuth(
   // Rewrite source → always `git` with the authed URL. GitHub shortform
   // can't carry credentials; converting keeps the downstream clone/pull
   // logic uniform.
-  updateOwnMarketplaces(known => {
-    known[name] = { ...known[name]!, source: { source: 'git', url: newUrl }, lastUpdated: new Date().toISOString() }
+  await updateOwnMarketplaces(known => {
+    const live = known[name]
+    if (!live || live.installLocation !== entry.installLocation || JSON.stringify(live.source) !== JSON.stringify(entry.source))
+      throw new Error('Marketplace changed. Refresh the list before changing its credentials.')
+    known[name] = { ...live, source: { source: 'git', url: newUrl }, lastUpdated: new Date().toISOString() }
   })
 
   // Update the clone's own origin so `git -C <loc> pull` picks up the new

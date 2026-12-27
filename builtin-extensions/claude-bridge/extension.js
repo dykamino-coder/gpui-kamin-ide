@@ -1582,6 +1582,9 @@ function readJsonFile(file) {
     if (error.code === "ENOENT") return void 0;
     throw new UnreadableStateError(file, error);
   }
+  return parseState(file, raw);
+}
+function parseState(file, raw) {
   try {
     return JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch {
@@ -1689,6 +1692,7 @@ var init_settings_file = __esm({
   "../packages/host/main/settings-file.ts"() {
     "use strict";
     init_state_writer();
+    init_move_folder();
     import_fs3 = __toESM(require("fs"), 1);
     import_path5 = __toESM(require("path"), 1);
     init_durable_file();
@@ -1708,15 +1712,54 @@ var init_settings_file = __esm({
       /** What the last read could not read. */
       inTheWay = false;
       told = false;
+      object(value2) {
+        if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
+          throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
+        this.inTheWay = this.told = false;
+        return value2;
+      }
+      /** Read inside the write queue so another edit cannot replace a field
+       *  between this one reading its value and committing its change. */
+      change(edit, follow) {
+        let previous;
+        return this.commit(async () => {
+          let data;
+          try {
+            previous = await import_fs3.default.promises.readFile(this.file, "utf8").catch((error) => {
+              if (error.code !== "ENOENT") throw error;
+              return void 0;
+            });
+            data = this.object(parseState(this.file, previous ?? "{}"));
+          } catch (error) {
+            if (!(error instanceof UnreadableStateError)) throw error;
+            if (!this.replaceable) throw new Error(`mend or delete ${this.file} first`);
+            this.inTheWay = true;
+            this.say(`Bridge could not read ${import_path5.default.basename(this.file)}. The next change keeps the old file beside the new one.`);
+            data = this.restore?.().value ?? {};
+          }
+          return await edit(data) === false ? void 0 : data;
+        }, follow && (async () => {
+          try {
+            await follow();
+          } catch (error) {
+            try {
+              if (previous !== void 0) await replaceFile(this.file, previous);
+              else {
+                await retryHeld(() => import_fs3.default.promises.unlink(this.file));
+                await syncParent(this.file);
+              }
+            } catch (rollback) {
+              throw new AggregateError([error, rollback], "Failed to restore " + import_path5.default.basename(this.file));
+            }
+            throw error;
+          }
+        }));
+      }
       /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
       read() {
         if (this.pending) return this.pending();
         try {
-          const value2 = readJsonFile(this.file);
-          if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
-            throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
-          this.inTheWay = this.told = false;
-          return value2;
+          return this.object(readJsonFile(this.file));
         } catch (error) {
           this.inTheWay = true;
           const restored = error instanceof UnreadableStateError && error.damaged ? this.restore?.() : void 0;
@@ -1753,12 +1796,15 @@ var init_settings_file = __esm({
       /** A connection becomes visible only after its exact snapshot commits. */
       commit(snapshot2, publish2, group, delayMs = 0) {
         return enqueueState(this.file, async () => {
+          const result = snapshot2();
+          const value2 = result instanceof Promise ? await result : result;
+          if (value2 === void 0) return;
           if (this.inTheWay) {
             await keepUnreadable(this.file, true);
             this.inTheWay = false;
           }
-          await replaceFile(this.file, jsonChunks(copyJson(snapshot2()), true));
-          publish2?.();
+          await replaceFile(this.file, jsonChunks(copyJson(value2), true));
+          return publish2?.();
         }, group, delayMs);
       }
       pending;
@@ -1787,6 +1833,15 @@ function ownFile(name) {
 function readOwn(name) {
   const stored = ownFile(name).read();
   return stored === void 0 || stored === "unreadable" ? {} : stored;
+}
+async function changeOwn(name, edit, follow) {
+  const target = ownFile(name);
+  try {
+    await target.change(edit, follow);
+  } catch (error) {
+    if (error instanceof AggregateError || error instanceof Error && "code" in error) throw error;
+    throw new Error(`${import_path6.default.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error });
+  }
 }
 function writeOwn(name, value2) {
   const target = ownFile(name);
@@ -1818,8 +1873,7 @@ var init_own_files = __esm({
 
 // ../packages/host/main/marketplace/known-store.ts
 function updateOwnMarketplaces(change2) {
-  const known2 = readOwn("knownMarketplaces");
-  if (change2(known2) !== false) writeOwn("knownMarketplaces", known2);
+  return changeOwn("knownMarketplaces", change2);
 }
 var knownMarketplaces;
 var init_known_store = __esm({
@@ -65524,8 +65578,7 @@ function revision2(installed3) {
   const stat2 = import_fs17.default.statSync(installed3, { bigint: true, throwIfNoEntry: false });
   return stat2 ? [stat2.ino, stat2.size, stat2.mtimeNs, stat2.ctimeNs].join(":") : "";
 }
-function settings2() {
-  const data = readOwn("settings");
+function settings2(data = readOwn("settings")) {
   data.enabledPlugins ??= {};
   if (typeof data.enabledPlugins !== "object" || Array.isArray(data.enabledPlugins)) throw new Error("Invalid enabledPlugins");
   return data;
@@ -65591,53 +65644,55 @@ var PluginRegistry = class {
     return dir;
   }
   /** The installed copy is what `sourceRevision` holds: only the record of it changes. */
-  noteRevision(key2, sourceRevision) {
+  async noteRevision(key2, sourceRevision) {
     this.assertCurrent();
     const [row, ...rest] = this.plugins[key2] ?? [];
     if (!row) return;
     this.plugins[key2] = [{ ...row, sourceRevision }, ...rest];
-    writeOwn("installedPlugins", { ...this.initial, version: 2, plugins: this.plugins });
+    await this.publish();
+  }
+  publish(follow) {
+    return changeOwn("installedPlugins", (data) => {
+      this.assertCurrent();
+      data.version = 2;
+      data.plugins = this.plugins;
+    }, follow);
   }
   assertCurrent() {
     if (revision2(this.installed) !== this.revision) throw new Error("Installed plugins changed. Retry the operation.");
   }
-  commit({ dependencies = [], key: key2, enabled, activate: activate2 = true }) {
-    this.assertCurrent();
-    const data = settings2();
-    const own = data.enabledPlugins;
-    const flags = pluginSwitches();
-    if (enabled === void 0 && flags.get(key2) !== this.enabled[key2]) {
-      throw new Error("Plugin state changed. Retry the update.");
-    }
-    let dirty = false;
-    const turn = (id, on) => {
-      if (on === void 0 || own[id] === on) return;
-      own[id] = on;
-      dirty = true;
-    };
-    for (const id of dependencies) {
-      if (!activate2 && (this.known.has(id) || flags.has(id))) continue;
-      turn(id, activate2);
-    }
-    if (enabled !== null) turn(key2, enabled ?? flags.get(key2));
-    else if (Object.hasOwn(own, key2)) {
-      delete own[key2];
-      dirty = true;
-    }
+  async commit({ dependencies = [], key: key2, enabled, activate: activate2 = true }) {
     const publish2 = enabled === null || this.staged.size > 0;
-    if (publish2) writeOwn("installedPlugins", { ...this.initial, version: 2, plugins: this.plugins });
-    try {
-      if (dirty) writeOwn("settings", data);
-    } catch (error) {
-      if (publish2) {
-        try {
-          if (this.revision) writeOwn("installedPlugins", this.initial);
-          else import_fs17.default.unlinkSync(this.installed);
-        } catch (rollback) {
-          this.pending.length = 0;
-          throw new AggregateError([error, rollback], "Failed to restore installed plugins");
-        }
+    const switches = () => changeOwn("settings", (data) => {
+      if (!publish2) this.assertCurrent();
+      settings2(data);
+      const own = data.enabledPlugins;
+      const flags = new Map(Object.entries(own).filter((one) => typeof one[1] === "boolean"));
+      if (enabled === void 0 && flags.get(key2) !== this.enabled[key2]) {
+        throw new Error("Plugin state changed. Retry the update.");
       }
+      let dirty = false;
+      const turn = (id, on) => {
+        if (on === void 0 || own[id] === on) return;
+        own[id] = on;
+        dirty = true;
+      };
+      for (const id of dependencies) {
+        if (!activate2 && (this.known.has(id) || flags.has(id))) continue;
+        turn(id, activate2);
+      }
+      if (enabled !== null) turn(key2, enabled ?? flags.get(key2));
+      else if (Object.hasOwn(own, key2)) {
+        delete own[key2];
+        dirty = true;
+      }
+      return dirty;
+    });
+    try {
+      if (publish2) await this.publish(switches);
+      else await switches();
+    } catch (error) {
+      if (error instanceof AggregateError) this.pending.length = 0;
       throw error;
     }
     this.pending.length = 0;
@@ -65648,7 +65703,7 @@ var PluginRegistry = class {
     if (!entry) return;
     const target = entry.installPath;
     delete this.plugins[key2];
-    this.commit({ key: key2, enabled: null });
+    await this.commit({ key: key2, enabled: null });
     if (!ownedCache(name, marketplace, target)) return;
     if (Object.values(this.plugins).some((rows2) => rows2.some((row) => row.installPath === target))) return;
     await import_fs17.default.promises.rm(target, { recursive: true, force: true });
@@ -65877,7 +65932,7 @@ function publishPlugin(input) {
     if (kept2 && previous?.installPath && previous.version === version2) {
       if (update && previous.sourceRevision === revision3) return null;
       if (await sameTree(source, previous.installPath)) {
-        if (revision3 && revision3 !== previous.sourceRevision) data.noteRevision(key2, revision3);
+        if (revision3 && revision3 !== previous.sourceRevision) await data.noteRevision(key2, revision3);
         return null;
       }
     }
@@ -65886,7 +65941,7 @@ function publishPlugin(input) {
     if (activate2) await assertCanEnablePlugins(data, [...dependencies, key2]);
     const cacheDir = await data.stage(pluginName, marketplace, version2, source, { revision: revision3, repository: input.repository });
     await input.check?.({ data, key: key2, dependencies });
-    data.commit({ dependencies, key: key2, enabled: preserveEnabled ? void 0 : activate2, activate: activate2 });
+    await data.commit({ dependencies, key: key2, enabled: preserveEnabled ? void 0 : activate2, activate: activate2 });
     return { data, dependencies, cacheDir, key: key2, pluginName, version: version2 };
   }, input.catalog);
 }
@@ -65965,9 +66020,9 @@ async function refreshMarketplaceOnce(name, onPublish) {
   const entry = knownMarketplaces()[name];
   if (!entry?.installLocation) return { ok: false, error: `Marketplace "${name}" not found` };
   const loc = entry.installLocation;
-  const stamp = () => {
+  const stamp = async () => {
     const lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
-    updateOwnMarketplaces((current3) => {
+    await updateOwnMarketplaces((current3) => {
       const live = current3[name];
       if (!live || live.installLocation !== loc) return false;
       live.lastUpdated = lastUpdated;
@@ -65975,12 +66030,12 @@ async function refreshMarketplaceOnce(name, onPublish) {
     return lastUpdated;
   };
   if (entry.source?.source === "directory") {
-    return { ok: true, lastUpdated: stamp(), changed: false };
+    return { ok: true, lastUpdated: await stamp(), changed: false };
   }
   assertAbsolutePath(loc, "installLocation");
   try {
     let changed2 = await pullCheckout(loc);
-    const lastUpdated = stamp();
+    const lastUpdated = await stamp();
     const sourceErrors = [];
     try {
       const subResults = await updateInstalledSources(loc, name);
@@ -66192,7 +66247,7 @@ async function switchPlugin(id, enabled, check2) {
       if (dependants.length) throw new Error("Required by enabled plugin(s): " + dependants.join(", "));
     }
     await check2?.({ data: data2, key: id, dependencies: dependencies2 });
-    data2.commit({ dependencies: dependencies2, key: id, enabled });
+    await data2.commit({ dependencies: dependencies2, key: id, enabled });
     return { data: data2, dependencies: dependencies2 };
   });
   if (!enabled) return;
@@ -66299,7 +66354,7 @@ async function cloneMarketplace({ name: wanted, rawInput, auth }) {
   const name = cloneUrl ? await checkOut2(authedUrl, wanted, hasToken) : wanted || ownMarketplaceName(localPath, localPath);
   const installLocation = localPath ?? import_path24.default.join(bridgeHome().marketplaces, name);
   const lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
-  updateOwnMarketplaces((known2) => {
+  await updateOwnMarketplaces((known2) => {
     refuseMarketplaceName(name);
     known2[name] = { source: sourceBlock, installLocation, lastUpdated };
   });
@@ -66378,8 +66433,11 @@ async function setMarketplaceAuth(name, auth) {
   } catch (err) {
     return { ok: false, error: "Malformed marketplace URL" };
   }
-  updateOwnMarketplaces((known2) => {
-    known2[name] = { ...known2[name], source: { source: "git", url: newUrl }, lastUpdated: (/* @__PURE__ */ new Date()).toISOString() };
+  await updateOwnMarketplaces((known2) => {
+    const live = known2[name];
+    if (!live || live.installLocation !== entry.installLocation || JSON.stringify(live.source) !== JSON.stringify(entry.source))
+      throw new Error("Marketplace changed. Refresh the list before changing its credentials.");
+    known2[name] = { ...live, source: { source: "git", url: newUrl }, lastUpdated: (/* @__PURE__ */ new Date()).toISOString() };
   });
   if (entry.installLocation && import_fs22.default.existsSync(import_path25.default.join(entry.installLocation, ".git"))) {
     try {
@@ -66438,28 +66496,30 @@ async function removeMarketplace(name) {
   }
   candidates.add(import_path26.default.join(pluginSources, name));
   const changed2 = Object.keys(keep).length !== Object.keys(rows2).length;
-  if (changed2) writeOwn("installedPlugins", { ...data, plugins: keep });
-  try {
-    updateOwnMarketplaces((own) => {
-      delete own[name];
-    });
-  } catch (error) {
-    if (changed2) writeOwn("installedPlugins", data);
-    throw error;
-  }
+  const unregister = () => updateOwnMarketplaces((own) => {
+    if (!own[name] || own[name].installLocation !== entry.installLocation)
+      throw new Error("Marketplace changed. Retry the operation.");
+    delete own[name];
+  });
+  if (changed2) {
+    await changeOwn("installedPlugins", (current3) => {
+      if (JSON.stringify(current3.plugins) !== JSON.stringify(rows2)) throw new Error("Installed plugins changed. Retry the operation.");
+      current3.plugins = keep;
+    }, unregister);
+  } else await unregister();
   await forgetApprovals(Object.keys(rows2).filter((id) => !(id in keep)));
   for (const dir of candidates) {
-    if (!retained.has(identity2(import_path26.default.resolve(dir)))) import_fs23.default.rmSync(dir, { recursive: true, force: true });
+    if (!retained.has(identity2(import_path26.default.resolve(dir)))) await import_fs23.default.promises.rm(dir, { recursive: true, force: true });
   }
   return changed2;
 }
 
 // ../packages/host/main/marketplace/autoupdate.ts
 init_known_store();
-function setMarketplaceAutoUpdate(name, autoUpdate) {
+async function setMarketplaceAutoUpdate(name, autoUpdate) {
   let found = false;
   try {
-    updateOwnMarketplaces((known2) => {
+    await updateOwnMarketplaces((known2) => {
       const entry = Object.hasOwn(known2, name) ? known2[name] : void 0;
       if (!entry) return false;
       found = true;
@@ -70605,54 +70665,52 @@ function registerOptionsHandlers(reloadRuntime) {
       if (!Object.prototype.hasOwnProperty.call(schema2, key2)) throw new Error(`Unknown plugin option: ${key2}`);
       validateOption(key2, values2[key2], schema2[key2] ?? {});
     }
-    const settings3 = readOwn("settings");
-    const creds = readOwn("credentials");
-    for (const record7 of [settings3.pluginConfigs, settings3.pluginConfigs?.[pluginId], creds.pluginSecrets]) {
-      if (record7 !== void 0 && (!record7 || typeof record7 !== "object" || Array.isArray(record7))) {
-        throw new Error("Invalid plugin configuration");
+    await changeOwn("settings", (settings3) => changeOwn("credentials", (creds) => {
+      for (const record7 of [settings3.pluginConfigs, settings3.pluginConfigs?.[pluginId], creds.pluginSecrets]) {
+        if (record7 !== void 0 && (!record7 || typeof record7 !== "object" || Array.isArray(record7))) {
+          throw new Error("Invalid plugin configuration");
+        }
       }
-    }
-    const { options: existingOptions, secrets: existingSecrets } = savedPluginOptions(pluginId, readJsonObject);
-    for (const [key2, spec] of Object.entries(schema2)) {
-      if (!spec || typeof spec !== "object" || spec.required !== true) continue;
-      const candidate = Object.prototype.hasOwnProperty.call(values2, key2) ? values2[key2] : existingSecrets[key2] ?? existingOptions[key2] ?? spec.default;
-      if (emptyOption(candidate)) {
-        throw new Error(`Required plugin option is missing: ${key2}`);
+      const { options: existingOptions, secrets: existingSecrets } = savedPluginOptions(pluginId, readJsonObject);
+      for (const [key2, spec] of Object.entries(schema2)) {
+        if (!spec || typeof spec !== "object" || spec.required !== true) continue;
+        const candidate = Object.prototype.hasOwnProperty.call(values2, key2) ? values2[key2] : existingSecrets[key2] ?? existingOptions[key2] ?? spec.default;
+        if (emptyOption(candidate)) {
+          throw new Error(`Required plugin option is missing: ${key2}`);
+        }
+        validateOption(key2, candidate, spec);
       }
-      validateOption(key2, candidate, spec);
-    }
-    if (!settings3.pluginConfigs) settings3.pluginConfigs = {};
-    if (!settings3.pluginConfigs[pluginId]) settings3.pluginConfigs[pluginId] = {};
-    const nextOptions = { ...existingOptions };
-    for (const [key2, spec] of Object.entries(schema2)) {
-      if (spec?.sensitive === true) delete nextOptions[key2];
-    }
-    for (const [key2, value2] of Object.entries(values2)) {
-      if (schema2[key2]?.sensitive === true) continue;
-      if (value2 === null) delete nextOptions[key2];
-      else nextOptions[key2] = value2;
-    }
-    settings3.pluginConfigs[pluginId].options = nextOptions;
-    if (!creds.pluginSecrets) creds.pluginSecrets = {};
-    const nextSecrets = { ...existingSecrets };
-    for (const [key2, spec] of Object.entries(schema2)) {
-      if (spec?.sensitive !== true) continue;
-      if (!Object.prototype.hasOwnProperty.call(values2, key2) && !Object.prototype.hasOwnProperty.call(nextSecrets, key2) && Object.prototype.hasOwnProperty.call(existingOptions, key2)) {
-        nextSecrets[key2] = existingOptions[key2];
+      if (!settings3.pluginConfigs) settings3.pluginConfigs = {};
+      if (!settings3.pluginConfigs[pluginId]) settings3.pluginConfigs[pluginId] = {};
+      const nextOptions = { ...existingOptions };
+      for (const [key2, spec] of Object.entries(schema2)) {
+        if (spec?.sensitive === true) delete nextOptions[key2];
       }
-    }
-    for (const [key2, spec] of Object.entries(schema2)) {
-      if (spec?.sensitive !== true) delete nextSecrets[key2];
-    }
-    for (const [key2, value2] of Object.entries(values2)) {
-      if (schema2[key2]?.sensitive !== true) continue;
-      if (value2 === null) delete nextSecrets[key2];
-      else nextSecrets[key2] = value2;
-    }
-    if (Object.keys(nextSecrets).length > 0) creds.pluginSecrets[pluginId] = nextSecrets;
-    else delete creds.pluginSecrets[pluginId];
-    writeOwn("credentials", creds);
-    writeOwn("settings", settings3);
+      for (const [key2, value2] of Object.entries(values2)) {
+        if (schema2[key2]?.sensitive === true) continue;
+        if (value2 === null) delete nextOptions[key2];
+        else nextOptions[key2] = value2;
+      }
+      settings3.pluginConfigs[pluginId].options = nextOptions;
+      if (!creds.pluginSecrets) creds.pluginSecrets = {};
+      const nextSecrets = { ...existingSecrets };
+      for (const [key2, spec] of Object.entries(schema2)) {
+        if (spec?.sensitive !== true) continue;
+        if (!Object.prototype.hasOwnProperty.call(values2, key2) && !Object.prototype.hasOwnProperty.call(nextSecrets, key2) && Object.prototype.hasOwnProperty.call(existingOptions, key2)) {
+          nextSecrets[key2] = existingOptions[key2];
+        }
+      }
+      for (const [key2, spec] of Object.entries(schema2)) {
+        if (spec?.sensitive !== true) delete nextSecrets[key2];
+      }
+      for (const [key2, value2] of Object.entries(values2)) {
+        if (schema2[key2]?.sensitive !== true) continue;
+        if (value2 === null) delete nextSecrets[key2];
+        else nextSecrets[key2] = value2;
+      }
+      if (Object.keys(nextSecrets).length > 0) creds.pluginSecrets[pluginId] = nextSecrets;
+      else delete creds.pluginSecrets[pluginId];
+    }));
     await reloadRuntime();
     return { ok: true, restartRequired: true };
   });

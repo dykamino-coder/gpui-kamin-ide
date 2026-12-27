@@ -4,7 +4,7 @@
 import path from 'path'
 import { bridgeHome } from './bridge-home'
 import { restoredMarketplaces } from './marketplace/rebuild'
-import { SettingsFile } from './settings-file'
+import { SettingsFile, type SettingsEdit } from './settings-file'
 
 const LOST = {
   settings: 'Mend or delete the file: until then your hooks are unknown, and the tools of your agents are refused.',
@@ -32,9 +32,11 @@ export function readOwn(name: OwnFile): Record<string, any> {
 }
 
 /** An edit sees the latest committed object. Returning false skips the write. */
-export async function changeOwn(name: OwnFile, edit: (data: Record<string, any>) => boolean | void): Promise<void> {
+export async function changeOwn(name: OwnFile, edit: SettingsEdit, follow?: () => Promise<void>): Promise<void> {
   const target = ownFile(name)
-  try { await target.change(edit) } catch (error) {
+  try { await target.change(edit, follow) } catch (error) {
+    // Preserve actionable error codes, including a request for another marketplace name.
+    if (error instanceof AggregateError || (error instanceof Error && 'code' in error)) throw error
     throw new Error(`${path.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error })
   }
 }

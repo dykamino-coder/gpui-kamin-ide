@@ -99,8 +99,8 @@ it('keeps work of the person in a checkout the author replaced', async () => {
 })
 
 it('is left alone by the background update once the person says so', async () => {
-  expect(setMarketplaceAutoUpdate('shop', false)).toEqual({ ok: true })
-  expect(setMarketplaceAutoUpdate('other', false)).toEqual({ ok: false, error: 'marketplace not found' })
+  expect(await setMarketplaceAutoUpdate('shop', false)).toEqual({ ok: true })
+  expect(await setMarketplaceAutoUpdate('other', false)).toEqual({ ok: false, error: 'marketplace not found' })
   expect(listMarketplaces()).toMatchObject([{ name: 'shop', autoUpdate: false }])
   expect(await refreshAllMarketplaces()).toEqual({ ok: true, results: [] })
 })
