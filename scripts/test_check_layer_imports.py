@@ -81,6 +81,47 @@ class BoundaryTests(unittest.TestCase):
             self.assertTrue(any('layout::Box' in error for error in errors))
             self.assertTrue(any('paint::P' in error for error in errors))
 
+    def checked(self, files):
+        """Errors of a tree given as physical path -> source."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'scripts').mkdir()
+            (root / ALLOWLIST).write_text('[]', encoding='utf-8')
+            for name, text in files.items():
+                path = root / 'crates' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding='utf-8')
+            return check(root)[0]
+
+    def test_item_that_shadows_a_parent_glob_stays_visible(self):
+        errors = self.checked({
+            'html/src/paint/effects/mod.rs': 'mod fade; pub use fade::Fade;',
+            'html/src/paint/effects/fade.rs': 'use super::*; pub struct Fade;',
+            'html/src/layout/host.rs': 'use crate::paint::effects::Fade;',
+        })
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn('layout -> paint::effects::Fade', errors[0])
+
+    def test_paint_order_of_the_layout_crate_is_of_the_layout_phase(self):
+        order = {
+            'html-layout/src/paint/coordinator/mod.rs': 'mod last; pub use last::Last;',
+            'html-layout/src/paint/coordinator/last.rs': 'use super::*; pub struct Last;',
+            'html/src/paint/effects.rs': 'pub struct Fade;',
+        }
+        used = 'use crate::paint::{coordinator::Last, coordinator::last, raster::Fill};'
+        self.assertEqual(self.checked(order | {'html-layout/src/layout/host.rs': used}), [])
+        for source in ('html-layout/src/layout/host.rs', 'html-layout/src/paint/coordinator/x.rs'):
+            errors = self.checked(order | {source: 'use crate::paint::effects::Fade;'})
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn('layout -> paint::effects::Fade', errors[0])
+        style = self.checked(order | {'html-style/src/style/x.rs': 'use crate::paint::coordinator::Last;'})
+        self.assertIn('style -> paint::coordinator', style[0])
+
+    def test_layout_crate_adds_no_paint_module_silently(self):
+        errors = self.checked({'html-layout/src/paint/effects/fade.rs': 'pub struct Fade;'})
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn('html-layout/src/paint/effects/fade.rs', errors[0])
+
     def test_intentional_reverse_import_fails_cli_then_is_removed(self):
         # Inject into a disposable fixture, never into committed engine sources.
         with tempfile.TemporaryDirectory() as folder:
