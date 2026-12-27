@@ -4,6 +4,7 @@
     "lib": [
       "ES2022",
       "WebWorker",
+      "ES2024.String",
       "ESNext.TypedArrays"
     ]
   },
