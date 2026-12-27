@@ -6,10 +6,10 @@ export interface AutoUpdateResult {
 }
 
 /** Whether Bridge updates the marketplace by itself. */
-export function setMarketplaceAutoUpdate(name: string, autoUpdate: boolean): AutoUpdateResult {
+export async function setMarketplaceAutoUpdate(name: string, autoUpdate: boolean): Promise<AutoUpdateResult> {
   let found = false
   try {
-    updateOwnMarketplaces(known => {
+    await updateOwnMarketplaces(known => {
       const entry = Object.hasOwn(known, name) ? known[name] : undefined
       if (!entry) return false
       found = true

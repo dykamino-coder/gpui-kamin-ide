@@ -3,10 +3,11 @@
 // Reading leaves it in its place, so that every reader and the next start know
 // of it; a save moves it aside first, and without that nothing is saved. One
 // that says what protects the user is not replaced at all.
-import { enqueueState, jsonChunks, replaceFile } from '../state-writer'
+import { enqueueState, jsonChunks, replaceFile, syncParent } from '../state-writer'
+import { retryHeld } from '../move-folder'
 import fs from 'fs'
 import path from 'path'
-import { keepUnreadable, parseState, readJsonFile, UnreadableStateError, writeFileDurably } from './durable-file'
+import { keepUnreadable, parseState, readJsonFile, UnreadableStateError } from './durable-file'
 
 // Own every mutable record across serializer yields. Large strings are
 // immutable and can be shared without a structured clone of their bytes.
@@ -29,6 +30,8 @@ export interface Restored {
   text?: string
 }
 
+export type SettingsEdit = (data: Record<string, any>) => boolean | void | Promise<boolean | void>
+
 export class SettingsFile {
   /** What the last read could not read. */
   private inTheWay = false
@@ -47,15 +50,16 @@ export class SettingsFile {
 
   /** Read inside the write queue so another edit cannot replace a field
    *  between this one reading its value and committing its change. */
-  change(edit: (data: Record<string, any>) => boolean | void) {
+  change(edit: SettingsEdit, follow?: () => Promise<void>) {
+    let previous: string | undefined
     return this.commit(async () => {
       let data: Record<string, unknown>
       try {
-        const raw = await fs.promises.readFile(this.file, 'utf8').catch(error => {
+        previous = await fs.promises.readFile(this.file, 'utf8').catch(error => {
           if (error.code !== 'ENOENT') throw error
-          return '{}'
+          return undefined
         })
-        data = this.object(parseState(this.file, raw))!
+        data = this.object(parseState(this.file, previous ?? '{}'))!
       } catch (error) {
         if (!(error instanceof UnreadableStateError)) throw error
         if (!this.replaceable) throw new Error(`mend or delete ${this.file} first`)
@@ -63,8 +67,23 @@ export class SettingsFile {
         this.say(`Bridge could not read ${path.basename(this.file)}. The next change keeps the old file beside the new one.`)
         data = this.restore?.().value ?? {}
       }
-      return edit(data) === false ? undefined : data
-    })
+      return await edit(data) === false ? undefined : data
+    }, follow && (async () => {
+      // Keep the registry queue until the dependent file commits or the
+      // previous registry is restored. Never enqueue behind ourselves.
+      try { await follow() } catch (error) {
+        try {
+          if (previous !== undefined) await replaceFile(this.file, previous)
+          else {
+            await retryHeld(() => fs.promises.unlink(this.file))
+            await syncParent(this.file)
+          }
+        } catch (rollback) {
+          throw new AggregateError([error, rollback], 'Failed to restore ' + path.basename(this.file))
+        }
+        throw error
+      }
+    }))
   }
 
   /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
@@ -78,8 +97,7 @@ export class SettingsFile {
       const restored = error instanceof UnreadableStateError && error.damaged ? this.restore?.() : undefined
       if (!this.told) console.error(`[bridge] ${error instanceof Error ? error.message : String(error)}`)
       if (restored?.value) {
-        try { this.save(restored.value) } catch { this.say(this.lost); return 'unreadable' }
-        this.say(`Bridge could not read ${path.basename(this.file)} and made it again. ${restored.text ?? ''} The old file is kept beside it.`)
+        this.rebuild(restored.value, restored.text)
         return restored.value
       }
       this.say(`Bridge could not read ${path.basename(this.file)}. ${restored?.text ?? this.lost}${this.replaceable ? ' The next change keeps the old file beside the new one.' : ''}`)
@@ -94,13 +112,26 @@ export class SettingsFile {
     void tell(text.replaceAll('  ', ' ')).catch(() => { /* no notice host: the line in the log stays */ })
   }
 
-  /** Throws when the file did not reach the disk. */
-  save(value: unknown): void {
-    if (!this.replaceable && this.read() === 'unreadable') throw new Error(`mend or delete ${this.file} first`)
-    if (this.inTheWay && fs.existsSync(this.file) && !keepUnreadable(this.file))
-      throw new Error('the unreadable file could not be moved aside')
-    this.inTheWay = false
-    writeFileDurably(this.file, JSON.stringify(value, null, 2))
+  /** A second reader can use reconstructed entries immediately. Recheck
+   *  the file in the queue in case another edit has already repaired it. */
+  private rebuild(value: Record<string, unknown>, text = '') {
+    const copy = structuredClone(value)
+    const read = () => structuredClone(copy)
+    this.pending = read
+    void this.commit(async () => {
+      try {
+        this.object(parseState(this.file, await fs.promises.readFile(this.file, 'utf8')))
+        return undefined
+      } catch (error) {
+        if (!(error instanceof UnreadableStateError)) throw error
+        this.inTheWay = true
+        return copy
+      }
+    }, () => {
+      this.say(`Bridge could not read ${path.basename(this.file)} and made it again. ${text} The old file is kept beside it.`)
+    }).catch(() => this.say(this.lost)).finally(() => {
+      if (this.pending === read) this.pending = undefined
+    })
   }
 
   /** A connection becomes visible only after its exact snapshot commits. */
@@ -110,11 +141,11 @@ export class SettingsFile {
       const value = result instanceof Promise ? await result : result
       if (value === undefined) return
       if (this.inTheWay) {
-        await keepUnreadable(this.file, true)
+        await keepUnreadable(this.file)
         this.inTheWay = false
       }
       await replaceFile(this.file, jsonChunks(copyJson(value), true))
-      publish?.()
+      return publish?.()
     }, group, delayMs)
   }
 

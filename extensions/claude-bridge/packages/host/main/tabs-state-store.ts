@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import { enqueueState, jsonChunks, replaceFile } from '../state-writer'
 import crypto from 'crypto'
 import { bridgeStatePath } from './bridge-state'
-import { keepUnreadable, readJsonFile, UnreadableStateError } from './durable-file'
+import { keepUnreadable, parseState, readJsonFile, UnreadableStateError } from './durable-file'
 
 export interface PersistedTab {
   id: string
@@ -56,15 +56,25 @@ export function loadTabsState(token: string): PersistedTab[] | null {
   if (!token) return null
   const file = bridgeStatePath('tabs-state.json')
   let parsed: PersistedState | undefined
-  try {
-    parsed = readJsonFile(file) as PersistedState | undefined
+  function check(value: unknown) {
+    const parsed = value as PersistedState | undefined
     if (parsed !== undefined && (!parsed || typeof parsed !== 'object' ||
       (parsed.version === 1 && parsed.tokenHash === hashToken(token) && !Array.isArray(parsed.tabs)))) {
       throw new UnreadableStateError(file, new Error('unexpected content'))
     }
+    return parsed
+  }
+  try {
+    parsed = check(readJsonFile(file))
   } catch (error) {
-    const kept = keepUnreadable(file)
-    console.warn(`[bridge] Saved tabs could not be read${kept ? `; kept as ${kept}` : ''}:`, error instanceof Error ? error.message : error)
+    // Startup reads stay immediate. A pending save may repair the file
+    // before the queue reaches this request to preserve damaged content.
+    void enqueueState(file, async () => {
+      const raw = await fs.readFile(file, 'utf8')
+      try { check(parseState(file, raw)) }
+      catch { await keepUnreadable(file) }
+    }).catch(reason => console.warn('[bridge] Could not preserve saved tabs:', reason))
+    console.warn('[bridge] Saved tabs could not be read:', error instanceof Error ? error.message : error)
     throw error
   }
   if (!parsed || parsed.version !== 1) return null

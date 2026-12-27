@@ -4,7 +4,7 @@
 // does a `${VAR}` reference whose value is what Bridge holds in memory.
 import type { ExternalMcpServerConfig } from '../../shared/types'
 import { isDeepStrictEqual } from 'node:util'
-import { changeConnectorsFile } from '../own-files'
+import { changeOwn } from '../own-files'
 import { resolveEnvVars } from './discovery'
 import { getMcpStore } from './state-persistence'
 
@@ -71,7 +71,7 @@ export function mergeEntry(written: unknown, config: ExternalMcpServerConfig): E
  *  write are one step, so another window cannot write in between. Throws when
  *  the change did not reach the disk. */
 function changeConnectors(change: (servers: Servers) => void) {
-  return changeConnectorsFile(own => {
+  return changeOwn('connectors', own => {
     const previous = own.mcpServers ?? {}
     if (!isEntry(previous)) throw new Error('Expected an object for mcpServers in mcp.json')
     const servers = { ...previous }
