@@ -74,7 +74,7 @@ export function repairAntigravityJournal(id: string): void {
   let db: Database.Database | undefined
   try {
     // Read-only probe first: an already repaired or CLI-only journal is not touched.
-    db = new Database(file, { readonly: true, fileMustExist: true })
+    db = new Database(file, { timeout: 0, readonly: true, fileMustExist: true })
     const pending =
       !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_imports'").get() &&
       !(
@@ -84,7 +84,7 @@ export function repairAntigravityJournal(id: string): void {
     db.close()
     db = undefined
     if (!pending) return
-    db = new Database(file, { fileMustExist: true })
+    db = new Database(file, { timeout: 0, fileMustExist: true })
     repairJournal(db)
   } catch (error) {
     warnLog('Antigravity journal repair could not open the conversation', {

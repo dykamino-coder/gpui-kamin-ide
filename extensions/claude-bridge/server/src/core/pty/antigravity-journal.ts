@@ -60,7 +60,7 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
   // Never create an empty 0-step Antigravity conversation database stub.
   if (seedId && rows.length === 0) return false
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const db = new Database(file, { fileMustExist: !seedId })
+  const db = new Database(file, { timeout: 0, fileMustExist: !seedId })
   try {
     // Its own transaction: a repair problem never rolls back the new steps.
     if (!seedId) repairJournal(db)
@@ -114,7 +114,7 @@ function write(file: string, items: readonly LogItem[], earlier?: string, seedId
 export function rollbackAntigravityImport(id: string, key: string): void {
   const file = antigravityDatabase(id)
   if (!file || !filePresent(file)) return
-  const db = new Database(file, { fileMustExist: true })
+  const db = new Database(file, { timeout: 0, fileMustExist: true })
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bridge_imports'").get()) return
     db.transaction(() => {
