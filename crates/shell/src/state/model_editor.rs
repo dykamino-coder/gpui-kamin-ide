@@ -5,6 +5,7 @@ use crate::state::editor_tab::EditorTab;
 
 #[derive(Default)]
 pub struct EditorState {
+    pub(super) writes: super::editor_writes::Writes,
     pub(crate) panels: super::editor_panels::Panels,
     /// RMB-меню файл-таба редактора.
     pub editor_tab_menu: Option<crate::ui::editor_tabs::EditorTabMenu>,
@@ -15,6 +16,7 @@ pub struct EditorState {
     pub file_tabs_overflow_open: bool,
     /// Пути на reload в render (внешние изменения из watcher) +
     /// подавление dirty от программного set_value.
+    pub(crate) reloads: super::frame::reload::Reloads,
     pub pending_reload: Vec<String>,
     pub reload_suppress: std::collections::HashSet<gpui::EntityId>,
     /// Переход к строке после открытия файла (scroll-to-line из поиска).

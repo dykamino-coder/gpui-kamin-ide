@@ -1,0 +1,142 @@
+//! Reload the same tab through real GPUI tasks, with edits between frames.
+use super::*;
+use crate::state::model::RootView;
+use std::time::{Duration, Instant};
+
+fn frame(root: &Entity<RootView>, cx: &mut VisualTestContext) -> Duration {
+    cx.update(|window, cx| {
+        root.update(cx, |r, cx| {
+            let start = Instant::now();
+            r.frame_editor_reload(window, cx);
+            start.elapsed()
+        })
+    })
+}
+
+fn fixture(cx: &mut VisualTestContext, name: &str) -> (Entity<RootView>, String) {
+    let (tx, _) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let dir = crate::test_temp::dir(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("test.txt").to_str().unwrap().to_owned();
+    let t = tab(&path, "original", cx);
+    root.update(cx, |r, _| {
+        r.ed.editor_tabs_session = Some("a".into());
+        r.ed.pending_reload.push(path.clone());
+        r.ed.editor_tabs.push(t);
+    });
+    (root, path)
+}
+
+#[gpui::test]
+fn failed_reload_retains_text_and_allows_retry(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (root, path) = fixture(cx, "missing-reload");
+    frame(&root, cx);
+    cx.run_until_parked();
+    frame(&root, cx);
+    root.update(cx, |r, cx| {
+        let t = &r.ed.editor_tabs[0];
+        assert!(t.reload_error.is_some());
+        assert_eq!(t.input.read(cx).text().to_string(), "original");
+        r.ed.pending_reload.push(path.clone());
+    });
+    std::fs::write(&path, "retry\r\n").unwrap();
+    frame(&root, cx);
+    cx.run_until_parked();
+    frame(&root, cx);
+    root.update(cx, |r, cx| {
+        let t = &r.ed.editor_tabs[0];
+        assert!(t.reload_error.is_none());
+        assert!(t.base.is_some());
+        assert_eq!(t.input.read(cx).text().to_string(), "retry\r\n");
+        assert_eq!(t.eol, "CRLF");
+    });
+}
+
+#[gpui::test]
+fn pending_reload_cannot_overwrite_a_newer_buffer(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    for scenario in 0..6 {
+        let (root, path) = fixture(cx, &format!("stale-reload-{scenario}"));
+        std::fs::write(&path, "disk").unwrap();
+        frame(&root, cx);
+        cx.run_until_parked();
+        let replacement = tab(&path, "original", cx);
+        root.update(cx, |r, _| {
+            let ed = &mut r.ed;
+            match scenario {
+                0 => ed.editor_tabs[0].edit_revision += 1,
+                1 => ed.editor_tabs[0].dirty = true,
+                2 => ed.editor_tabs[0] = replacement,
+                3 => ed.reloads.generation += 1,
+                4 => ed.editor_tabs_session = Some("b".into()),
+                _ => ed.pending_reload.push(path.clone()),
+            }
+        });
+        frame(&root, cx);
+        root.update(cx, |r, cx| {
+            let t = &r.ed.editor_tabs[0];
+            assert_eq!(
+                t.input.read(cx).text().to_string(),
+                "original",
+                "scenario {scenario}"
+            );
+        });
+    }
+}
+
+#[gpui::test]
+fn unchanged_preview_keeps_scroll_and_read_only_base(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (root, path) = fixture(cx, "preview-reload");
+    std::fs::write(&path, "x".repeat(2_000_001)).unwrap();
+    for i in 0..2 {
+        frame(&root, cx);
+        cx.run_until_parked();
+        frame(&root, cx);
+        root.update(cx, |r, cx| {
+            let t = &r.ed.editor_tabs[0];
+            let input = t.input.read(cx);
+            assert!(t.base.is_none());
+            assert_eq!(input.text().len(), 2_000_000 + "\n\n… (truncated)".len());
+            if i == 0 {
+                input
+                    .scroll_handle
+                    .set_offset(gpui::point(gpui::px(0.), gpui::px(-20.)));
+                r.ed.pending_reload.push(path.clone());
+            } else {
+                assert_eq!(input.scroll_handle.offset().y, gpui::px(-20.));
+            }
+        });
+    }
+}
+
+#[gpui::test]
+fn editor_perf_reload(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (root, path) = fixture(cx, "after-reload");
+    let content = "x".repeat(2_000_000);
+    root.update(cx, |r, _| {
+        r.ed.editor_tabs.clear();
+        r.ed.pending_reload.clear();
+    });
+    for i in 0..12 {
+        let p = format!("{path}-{i}");
+        std::fs::write(&p, &content).unwrap();
+        let mut t = tab(&p, "", cx);
+        t.base = crate::editor_file::read(&p).unwrap().base;
+        root.update(cx, |r, _| {
+            r.ed.pending_reload.push(p);
+            r.ed.editor_tabs.push(t);
+        });
+    }
+    let mut elapsed = frame(&root, cx);
+    root.update(cx, |r, _| assert_eq!(r.ed.pending_reload.len(), 10));
+    for _ in 0..12 {
+        cx.run_until_parked();
+        elapsed += frame(&root, cx);
+    }
+    root.update(cx, |r, _| assert!(r.ed.pending_reload.is_empty()));
+    eprintln!("editor perf reload 12 unchanged {elapsed:?}");
+}
