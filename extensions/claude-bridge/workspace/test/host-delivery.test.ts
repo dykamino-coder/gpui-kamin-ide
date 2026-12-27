@@ -110,6 +110,7 @@ for (const closed of ['live', 'before restart', 'conversation replaced']) test('
   const tabs = await host.invoke('tab:list')
   const rescued = tabs.find((row: any) => row.id !== 'other' && row.id !== tab && !row.conversationId)
   assert.ok(rescued)
+  assert.deepEqual([rescued.engine, rescued.model, rescued.effort], ['claude', 'claude-haiku-5-5', 'low'])
   // Membership is visible before the journal and draft writes complete.
   // As in connectWorkspaceDrafts, accept the initial read or the later event.
   const initial = await host.invoke('workspace:draft:get', rescued.id)

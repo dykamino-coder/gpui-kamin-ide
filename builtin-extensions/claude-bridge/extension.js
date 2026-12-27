@@ -61876,7 +61876,7 @@ function tabDeletion(tab) {
     request: (conversationId) => tab.core.sendRaw({ type: "session:delete-data", conversationId })
   });
 }
-function tabPermissions(tab, permission, selection, resumed) {
+function tabPermissions(tab, permission, selection2, resumed) {
   const { tabId, tabHooks, window: window10 } = tab;
   const { calls: calls3, permissions } = tab.tools.mcp;
   return new TabPermissions({
@@ -61898,7 +61898,7 @@ function tabPermissions(tab, permission, selection, resumed) {
     pendingPermissions: permissions,
     workspaceChanged: (mode) => tabHooks.onWorkspacePermission?.(tabId, mode),
     infoChanged: () => tabHooks.onSessionInfo?.(tabId)
-  }, tab.config, permission, selection, resumed);
+  }, tab.config, permission, selection2, resumed);
 }
 function tabEngine(tab) {
   const { tabHooks, permissions } = tab;
@@ -62250,7 +62250,7 @@ var TabTools = class {
 
 // ../packages/client/host/tab-session.ts
 var TabSession = class {
-  constructor(config, window10, tabId, ports, tabHooks, { conversationId, permission, selection }, authenticated) {
+  constructor(config, window10, tabId, ports, tabHooks, { conversationId, permission, selection: selection2 }, authenticated) {
     this.config = config;
     this.window = window10;
     this.tabId = tabId;
@@ -62266,7 +62266,7 @@ var TabSession = class {
     this.help = new SessionHelpSnapshots(ports.helpCard);
     this.todos = ports.todos(conversationId ? () => this.history.cachedJsonlEntries : void 0);
     this.tools = new TabTools(this);
-    this.permissions = tabPermissions(this, permission, selection, conversationId !== void 0);
+    this.permissions = tabPermissions(this, permission, selection2, conversationId !== void 0);
     this.engine = tabEngine(this);
     this.history = tabHistory(this);
     this.commands = ports.commands(tabId, tabEventPublisher(views, tabId), () => this.tools.reporter.changed());
@@ -62875,8 +62875,8 @@ function rememberPermission(history, tab) {
 }
 function savedOpening(history, conversationId) {
   const entry = entryOf(history, conversationId);
-  const selection = entry?.permissionSelection;
-  return { label: entry?.label, permission: selection ? { workspacePermission: selection.workspace, permissionSelection: selection } : {} };
+  const selection2 = entry?.permissionSelection;
+  return { label: entry?.label, permission: selection2 ? { workspacePermission: selection2.workspace, permissionSelection: selection2 } : {} };
 }
 
 // ../packages/host/core-ipc.ts
@@ -73939,16 +73939,33 @@ function readJournal(file, limit, allowTorn) {
 var import_node_path92 = __toESM(require("node:path"), 1);
 init_submission_contract();
 init_transcript();
+function selection(value2) {
+  const { model, effort } = value2;
+  return { ...text7(model, 1024) ? { model } : {}, ...text7(effort, 128) ? { effort } : {} };
+}
+function bySelection(rows2) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of rows2) {
+    const { engine, model, effort, cwd } = row.delivery;
+    const key2 = JSON.stringify([cwd, engine, model, effort]);
+    const group = groups.get(key2);
+    if (group) group.push(row);
+    else groups.set(key2, [row]);
+  }
+  return [...groups.values()];
+}
 function deliverySnapshot(value2) {
-  const { conversation, engine, cwd, steer, attempt } = value2;
+  const { conversation, engine, model, effort, cwd, steer, attempt } = value2;
   if (value2.chatKey !== void 0 && !recordKey(value2.chatKey)) throw new Error("Invalid submission chat key");
-  if (typeof conversation !== "string" || conversation.length > 1024 || !text7(engine, 128) || typeof cwd !== "string" || cwd.length > 32768 || value2.returnTo !== void 0 && !text7(value2.returnTo, 128) || !boolean2(steer) || !boolean2(value2.returning) || attempt !== void 0 && (!attempt || !text7(attempt.session, 1024) || attempt.window !== void 0 && !text7(attempt.window, 128) || !boolean2(attempt.sent) || !boolean2(attempt.answered)))
+  if (typeof conversation !== "string" || conversation.length > 1024 || !text7(engine, 128) || typeof cwd !== "string" || cwd.length > 32768 || model !== void 0 && !text7(model, 1024) || effort !== void 0 && !text7(effort, 128) || value2.returnTo !== void 0 && !text7(value2.returnTo, 128) || !boolean2(steer) || !boolean2(value2.returning) || attempt !== void 0 && (!attempt || !text7(attempt.session, 1024) || attempt.window !== void 0 && !text7(attempt.window, 128) || !boolean2(attempt.sent) || !boolean2(attempt.answered)))
     throw new Error("Invalid submission delivery");
   return {
     ...value2.chatKey && { chatKey: value2.chatKey },
     conversation,
     engine,
     cwd,
+    ...model ? { model } : {},
+    ...effort ? { effort } : {},
     ...steer ? { steer } : {},
     ...value2.returnTo ? { returnTo: value2.returnTo } : {},
     ...value2.returning ? { returning: true } : {},
@@ -75267,7 +75284,7 @@ var HostDelivery = class {
   capture(tab, supplied) {
     const target = this.target(tab);
     if (!target) return;
-    const route = submissionAddress(target, supplied);
+    const route = { ...submissionAddress(target, supplied), ...selection(supplied ?? target) };
     const chatKey = this.journal.chats.lookup(route) ?? (!route.conversation && !target.conversation ? target.chatKey : void 0);
     return chatKey ? { ...route, chatKey } : route;
   }
@@ -75331,8 +75348,11 @@ var HostDelivery = class {
   }
   rescue(rows2) {
     if (!rows2.length || !this.active()) return;
-    const next = this.port.rescue(rows2[0].delivery.cwd);
-    return this.restore(next, rows2, true);
+    return Promise.all(bySelection(rows2).map((group) => {
+      const { cwd, engine, model, effort } = group[0].delivery;
+      return this.restore(this.port.rescue({ cwd, engine, model, effort }), group, true);
+    })).then(() => {
+    });
   }
   observe(channel, args) {
     const [tab, item2] = args;
@@ -75407,7 +75427,10 @@ var HostDelivery = class {
       const drafts = rows2.map((h) => h.source ?? { text: withoutBridgeContext(h.receipt.text), attachments: [] });
       if (!await this.port.restore(tab, drafts, rows2.map((h) => h.id))) return;
       if (this.active() && this.belongs(tab, destination)) {
-        if (!separate && rows2.some((h) => h.delivery.engine !== destination.engine))
+        if (separate) {
+          const { engine, model, effort } = rows2[0].delivery;
+          this.port.notice?.(tab, "The original chat closed. Check this draft before sending.", { engine, model, effort });
+        } else if (rows2.some((h) => h.delivery.engine !== destination.engine))
           this.port.notice?.(tab, "The engine changed. Your queued messages are back in the input.");
         this.journal.returns.track(tab);
       }
@@ -75962,7 +75985,7 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
     if (tab && !tab.waits && tab.connection.getState().status === "disconnected") tab.connection.connect();
     else tabs2.attachDormant(id);
   };
-  const notice = (tabId, text8) => broadcast2("workspace:draft:notice", tabId, text8);
+  const notice = (tabId, text8, selection2) => broadcast2("workspace:draft:notice", tabId, text8, selection2);
   const drafts = registerDraftsIPC({
     storageDir,
     config,
@@ -75996,6 +76019,8 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
         return {
           chatKey: tab.restoredKey,
           continuedFrom: tab.predecessor ? [tab.predecessor] : void 0,
+          model: tab.model,
+          effort: tab.effort,
           conversation: tab.conversationId ?? c.getConversationId() ?? "",
           engine: c.getEngine(),
           cwd: tab.config.cwd ?? "",
@@ -76011,7 +76036,11 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
         drafts.forgetSent(tab);
         return drafts.returnQueue(tab, items2, ids);
       },
-      rescue: (cwd) => tabs2.createTab({ ...config(), cwd }, { dormant: true, background: true })
+      rescue: ({ cwd, engine, model, effort }) => tabs2.createTab({
+        ...config(),
+        cwd,
+        ...isAgentEngine(engine) ? { engine, model, effort } : {}
+      }, { dormant: true, background: true })
     }
   });
   chatReaders.set(tabs2.hooks, (id) => submissions.record(id));

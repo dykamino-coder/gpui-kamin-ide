@@ -3,6 +3,7 @@
 // message is a draft that was sent, and one refused becomes a draft again.
 import { ipcMain } from '@kaminide/host-compat'
 import type { QueueEntry } from '@kamin/bridge-submissions'
+import { isAgentEngine } from './shared/types'
 import { bridgeStatePath } from './main/bridge-state'
 import type { ConfigStore } from './main/config/store'
 import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
@@ -30,7 +31,7 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     if (tab && !tab.waits && tab.connection.getState().status === 'disconnected') tab.connection.connect()
     else tabs.attachDormant(id)
   }
-  const notice = (tabId: string, text: string) => broadcast('workspace:draft:notice', tabId, text)
+  const notice = (tabId: string, text: string, selection?: object) => broadcast('workspace:draft:notice', tabId, text, selection)
   const drafts = registerDraftsIPC({
     storageDir, config, root,
     published: (id, state) => broadcast('workspace:draft:state', id, state),
@@ -55,7 +56,7 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
         const tab = tabs.getTab(id)
         if (!tab) return
         const c = tab.connection
-        return { chatKey: tab.restoredKey, continuedFrom: tab.predecessor ? [tab.predecessor] : undefined,
+        return { chatKey: tab.restoredKey, continuedFrom: tab.predecessor ? [tab.predecessor] : undefined, model: tab.model, effort: tab.effort,
           conversation: tab.conversationId ?? c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
           session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
@@ -66,7 +67,9 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
         drafts.forgetSent(tab)
         return drafts.returnQueue(tab, items, ids)
       },
-      rescue: cwd => tabs.createTab({ ...config(), cwd }, { dormant: true, background: true }),
+      rescue: ({ cwd, engine, model, effort }) => tabs.createTab({
+        ...config(), cwd, ...(isAgentEngine(engine) ? { engine, model, effort } : {}),
+      }, { dormant: true, background: true }),
     },
   })
   chatReaders.set(tabs.hooks, id => submissions.record(id))

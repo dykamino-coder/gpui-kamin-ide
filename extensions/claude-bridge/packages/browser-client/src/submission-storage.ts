@@ -4,7 +4,8 @@ import { canRestore } from '@kamin/bridge-client/session/handoff'
 // overwriting a concurrent append. The host journal arbitrates duplicate sends.
 export type SubmissionStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
 export type Args = [string, string, string, ...unknown[]]
-export interface Destination { chatKey?: string; continuedFrom?: string[]; conversationId?: string; cwd?: string; engine?: string }
+export interface Selection { engine?: string; model?: string; effort?: string }
+export interface Destination extends Selection { chatKey?: string; continuedFrom?: string[]; conversationId?: string; cwd?: string }
 export interface Pending extends Destination {
   args: Args
   order: number
@@ -16,9 +17,9 @@ export interface Pending extends Destination {
 
 
 /** Address as seen by the composer, including on the first retry after a reload. */
-export function addressed({ args, chatKey, conversationId, engine, cwd }: Pending): Args {
+export function addressed({ args, chatKey, conversationId, engine, cwd, model, effort }: Pending): Args {
   if (!engine) return args
-  return [args[0], args[1], args[2], args[3], { ...(chatKey && { chatKey }), conversationId: conversationId ?? '', engine, cwd: cwd ?? '' }]
+  return [args[0], args[1], args[2], args[3], { ...(chatKey && { chatKey }), conversationId: conversationId ?? '', engine, cwd: cwd ?? '', model, effort }]
 }
 
 export const identified = (args: unknown): args is Args => Array.isArray(args)
@@ -72,6 +73,8 @@ export class SubmissionRecords {
     if (identified(item?.args) && key === this.key(item.args[0], item.args[2])
       && (item.chatKey === undefined || typeof item.chatKey === 'string')
       && (item.conversationId === undefined || typeof item.conversationId === 'string')
+      && (item.model === undefined || typeof item.model === 'string')
+      && (item.effort === undefined || typeof item.effort === 'string')
       && (item.engine === undefined || typeof item.engine === 'string')
       && (item.cwd === undefined || typeof item.cwd === 'string')
       && Number.isSafeInteger(item.order) && typeof item.attempted === 'boolean'
@@ -142,8 +145,8 @@ export class SubmissionRecords {
     if (list) routes.clear()
     for (const tab of list ? value as Array<Destination & { id: string }> : [value as Destination & { id: string }]) {
       if (!tab?.id) continue
-      const { chatKey, conversationId, cwd, engine, continuedFrom } = tab
-      routes.set(tab.id, { chatKey, conversationId, cwd, engine, continuedFrom })
+      const { chatKey, conversationId, cwd, engine, continuedFrom, model, effort } = tab
+      routes.set(tab.id, { chatKey, conversationId, cwd, engine, continuedFrom, model, effort })
     }
     for (const [key, row] of this.pending) {
       const current = routes.get(row.args[0])
@@ -167,7 +170,7 @@ export interface ReplayOptions {
   /** Reconnect a silent socket with outstanding receipts. */
   receiptTimeoutMs?: number
   /** Return a cancelled send or rescue an orphan into a new chat's draft. */
-  returnSubmission?: (args: Args, orphan: boolean, cwd?: string, order?: number) => Promise<void>
+  returnSubmission?: (args: Args, orphan: boolean, cwd?: string, order?: number, selection?: Selection) => Promise<void>
   /** An ordered read behind any acceptance still writing its receipt. */
   hasSubmission?: (tab: string, id: string) => Promise<boolean>
   /** True even after a tab is gone and its receipt has left the visible window. */

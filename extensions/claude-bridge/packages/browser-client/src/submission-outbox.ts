@@ -180,7 +180,8 @@ export class SubmissionOutbox {
         if (result !== false) return // Absence from a snapshot proves nothing.
       }
       const chat = records.recovery(latest)
-      await this.options.returnSubmission!(chat?.args ?? latest.args, orphan && !chat, latest.cwd, latest.order)
+      const { engine, model, effort } = latest
+      await this.options.returnSubmission!(chat?.args ?? latest.args, orphan && !chat, latest.cwd, latest.order, { engine, model, effort })
       if (chat?.switched) this.options.cancelNotice?.(chat.args[0], 'The engine changed. Your message is back in the input.')
       records.remove(key)
     }

@@ -39,7 +39,7 @@ const shown = (published: Array<[string, ...unknown[]]>, tabId: string) =>
   receipts(published.map(([channel, ...args]) => ({ channel, args })), tabId)
 
 it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an offline send to a new native tab on restart: %s', async mode => {
-  const target = { engine: 'original', cwd: '/project', conversation: 'chat', session: undefined as string | undefined }
+  const target = { engine: 'original', model: 'chosen', effort: 'low', cwd: '/project', conversation: 'chat', session: undefined as string | undefined }
   const send = vi.fn(() => true), restore = vi.fn(() => true), rescue = vi.fn(() => 'rescued')
   const port = { target: () => target, send, restore, rescue, notice: vi.fn(), wake: vi.fn(), steer: vi.fn() }
   const first = host(new Map([['old', 'session-a']]), undefined, undefined, port).ledger
@@ -76,7 +76,7 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
   } else {
     expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'rescued' : 'new', expect.arrayContaining([original]),
       mode === 'cancel' ? ['one'] : ['one', 'two'])
-    if (mode === 'close') expect(rescue).toHaveBeenCalledWith('/project')
+    if (mode === 'close') expect(rescue).toHaveBeenCalledWith({ cwd: '/project', engine: 'original', model: 'chosen', effort: 'low' })
   }
   expect(send).toHaveBeenCalledTimes(mode === 'same' ? 2 : mode === 'cancel' ? 1 : 0)
 })

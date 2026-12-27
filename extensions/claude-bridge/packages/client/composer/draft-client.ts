@@ -1,7 +1,7 @@
 // Compare-and-set client of drafts: writes without a confirmation are not replayed after a reconnect.
 import { returnInto } from '@kamin/bridge-submissions'
 import { copyDraft, draftSnapshots, equal, equalAttachments } from './draft-copy.js'
-import { newDraftEntry, offeredReturn, vacant, type DraftEntry, type DraftStatus } from './draft-entry.js'
+import { disconnectDraft, choosing, recoverChoice, rememberChoice, type DraftChoices, newDraftEntry, offeredReturn, vacant, type DraftEntry, type DraftStatus } from './draft-entry.js'
 import { emptyDraft, type WorkspaceDraft, type WorkspaceDraftUpdate, type WorkspaceDraftWireReply, type WorkspaceDraftState, type WorkspaceDraftWireState } from './draft.js'
 export type { DraftStatus } from './draft-entry.js'
 export interface WorkspaceDraftCalls {
@@ -13,7 +13,7 @@ export class WorkspaceDraftClient {
   private entries = new Map<string, DraftEntry>()
   private retained: Set<string> | undefined
   private readonly snapshot = draftSnapshots()
-  constructor(private calls: WorkspaceDraftCalls, private changed: () => void = () => {}) {}
+  constructor(private calls: WorkspaceDraftCalls, private changed: () => void = () => {}, private choices?: DraftChoices) {}
   private entry(id: string): DraftEntry {
     let entry = this.entries.get(id)
     if (!entry) {
@@ -22,6 +22,7 @@ export class WorkspaceDraftClient {
     }
     return entry
   }
+  ready(id: string): boolean { return this.entries.get(id)?.loaded ?? false }
   status(id: string): DraftStatus { return this.entry(id).status }
   watch(id: string, apply: (value: WorkspaceDraft) => void): () => void {
     const entry = this.entry(id)
@@ -47,14 +48,16 @@ export class WorkspaceDraftClient {
     const own = entry.flight && state.revision === entry.flight.base + 1 && equal(state.value, entry.flight.value)
     if (own) state.value.attachments = entry.flight!.value.attachments
     entry.state = state
+    if (recoverChoice(id, entry, this.choices)) { this.changed(); return }
     entry.loaded = true
     if (entry.desired === undefined) { this.emit(entry); entry.status = 'saved' }
     else if (!own && (entry.blocked || !vacant(state.value))) {
       entry.returned = offeredReturn(entry, incoming)
       // Only this page's clear after Send is unsaved: the host refuses it by its revision.
-      if (vacant(entry.desired)) { this.take(id, entry, entry.returned ?? state.value); return }
+      if (!choosing(entry) && vacant(entry.desired)) { this.take(id, entry, entry.returned ?? state.value); return }
       Object.assign(entry, { blocked: true, status: entry.returned ? 'returned' : 'conflict' })
     }
+    rememberChoice(id, entry, this.choices)
     this.changed()
   }
   /** The input shows `value` from now on; it is saved unless the host already holds it.
@@ -64,6 +67,7 @@ export class WorkspaceDraftClient {
     Object.assign(entry, { returned: undefined, blocked: false, flight: undefined, serial: entry.serial + 1,
       desired: held ? undefined : value, status: held ? 'saved' : 'saving' })
     for (const listener of entry.listeners) listener(copyDraft(value))
+    rememberChoice(id, entry, this.choices)
     this.changed()
     void this.pump(id, entry)
   }
@@ -84,6 +88,7 @@ export class WorkspaceDraftClient {
     entry.desired = value
     entry.serial++
     if (!entry.blocked) entry.status = 'saving'
+    rememberChoice(id, entry, this.choices)
     this.changed()
     if (!entry.loaded && !entry.blocked) void this.read(id)
     else void this.pump(id, entry)
@@ -165,10 +170,11 @@ export class WorkspaceDraftClient {
         if (!settled) this.emit(entry)
       }
     } catch {
-      if (entry.flight === flight) { entry.blocked = true; entry.status = 'unsaved' }
+      if (entry.flight === flight && !choosing(entry)) { entry.blocked = true; entry.status = 'unsaved' }
     } finally {
       if (entry.flight === flight) {
         entry.flight = undefined
+        rememberChoice(id, entry, this.choices)
         this.changed()
         if (!entry.blocked && entry.desired !== undefined) void this.pump(id, entry)
       }
@@ -194,6 +200,11 @@ export class WorkspaceDraftClient {
       const untouched = entry.loaded && state.revision === entry.state.revision && state.revision >= entry.seen &&
         equal(this.snapshot(state.value), entry.state.value)
       if (state.revision >= entry.state.revision) entry.state = { ...state, value: this.snapshot(state.value) }
+      if (recoverChoice(id, entry, this.choices)) return
+      if (choosing(entry) && (entry.returned || !entry.desired || !equal(entry.desired, entry.state.value))) {
+        if (!untouched) { entry.status = 'conflict'; entry.returned = undefined }
+        return
+      }
       // Only the first read of a pristine draft may send edits typed during loading.
       // Reconnects and changed revisions still require explicit reconciliation.
       const initial = !entry.loaded && !entry.blocked && entry.state.revision === 0 && equal(entry.state.value, emptyDraft())
@@ -205,15 +216,15 @@ export class WorkspaceDraftClient {
         entry.blocked = false; entry.status = 'saving'; void this.pump(id, entry)
       } else {
         entry.blocked = true
-        if (!untouched || entry.status !== 'returned') entry.status = 'conflict'
+        entry.status = 'conflict'
       }
     } catch {
-      if (current() && !entry.flight && entry.state.revision === revision) {
+      if (current() && !entry.flight && !choosing(entry) && entry.state.revision === revision) {
         entry.status = 'unsaved'
         entry.blocked = true
       }
     } finally {
-      if (current()) { entry.reading = undefined; this.changed() }
+      if (current()) { entry.reading = undefined; rememberChoice(id, entry, this.choices); this.changed() }
     }
   }
   refresh(id?: string): void {
@@ -232,16 +243,7 @@ export class WorkspaceDraftClient {
     this.retained = undefined
   }
   disconnected(): void {
-    for (const entry of this.entries.values()) {
-      // A later connection reconciles by reading. Never resend an uncertain write.
-      entry.serial++
-      entry.reading = undefined
-      entry.flight = undefined
-      if (entry.desired === undefined) continue
-      entry.blocked = true
-      // A choice the person has not made yet stays theirs.
-      if (entry.status !== 'conflict' && entry.status !== 'returned') entry.status = 'unsaved'
-    }
+    for (const entry of this.entries.values()) disconnectDraft(entry)
     this.changed()
   }
 }

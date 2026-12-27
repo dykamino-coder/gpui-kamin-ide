@@ -4,7 +4,7 @@ import { canReplay } from '@kamin/bridge-client/session/handoff'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { DeliveryPort, Target, SubmissionJournal } from './submission-journal.js'
 import { matches, submissionAddress, type Address, type Held } from './submission-window.js'
-import { deliveryKey, type Delivery } from './submission-state.js'
+import { bySelection, deliveryKey, selection, type Delivery } from './submission-state.js'
 export type { DeliveryPort } from './submission-journal.js'
 
 type Local = Held & { delivery: Delivery }
@@ -28,7 +28,7 @@ export class HostDelivery {
   capture(tab: string, supplied?: unknown) {
     const target = this.target(tab)
     if (!target) return
-    const route = submissionAddress(target, supplied)
+    const route = { ...submissionAddress(target, supplied), ...selection(supplied ?? target) }
     const chatKey = this.journal.chats.lookup(route) ?? (!route.conversation && !target.conversation ? target.chatKey : undefined)
     return chatKey ? { ...route, chatKey } : route
   }
@@ -102,8 +102,10 @@ export class HostDelivery {
 
   private rescue(rows: Local[]): Promise<void> | undefined {
     if (!rows.length || !this.active()) return
-    const next = this.port.rescue(rows[0]!.delivery.cwd)
-    return this.restore(next, rows, true)
+    return Promise.all(bySelection(rows).map(group => {
+      const { cwd, engine, model, effort } = group[0]!.delivery
+      return this.restore(this.port.rescue({ cwd, engine, model, effort }), group, true)
+    })).then(() => {})
   }
 
   observe(channel: string, args: any[]): void {
@@ -185,7 +187,10 @@ export class HostDelivery {
       const drafts = rows.map(h => h.source ?? { text: withoutBridgeContext(h.receipt.text!), attachments: [] })
       if (!await this.port.restore(tab, drafts, rows.map(h => h.id))) return
       if (this.active() && this.belongs(tab, destination)) {
-        if (!separate && rows.some(h => h.delivery.engine !== destination.engine))
+        if (separate) {
+          const { engine, model, effort } = rows[0]!.delivery
+          this.port.notice?.(tab, 'The original chat closed. Check this draft before sending.', { engine, model, effort })
+        } else if (rows.some(h => h.delivery.engine !== destination.engine))
           this.port.notice?.(tab, 'The engine changed. Your queued messages are back in the input.')
         this.journal.returns.track(tab)
       }

@@ -1,3 +1,4 @@
+import type { DraftChoices } from './draft-entry.js'
 import { WorkspaceDraftClient } from './draft-client.js'
 import type { WorkspaceDraft, WorkspaceDraftState, WorkspaceDraftWireReply, WorkspaceDraftWireState } from './draft.js'
 import { wholeDraft, type ShownMessage } from './whole-draft.js'
@@ -11,8 +12,9 @@ export interface DraftTransport {
 }
 
 export interface DraftEvents {
+  choices?: DraftChoices | undefined
   changed?(): void
-  notice?(tab: string, text: string): void
+  notice?(tab: string, text: string, selection?: { engine: string; model: string }): void
   /** The host's draft of the tab, before the input shows it. */
   state?(tab: string, state: WorkspaceDraftWireState): void
   retained?(tabs: ReadonlySet<string>): void
@@ -29,15 +31,19 @@ export function connectWorkspaceDrafts(port: DraftTransport, events: DraftEvents
   const client = new WorkspaceDraftClient({
     get: id => port.invoke('workspace:draft:get', id) as Promise<WorkspaceDraftState>,
     update: (id, base, value) => port.invoke('workspace:draft:update', id, base, value) as Promise<WorkspaceDraftWireReply>,
-  }, events.changed)
+  }, events.changed, events.choices)
   const stops = [
     port.on('workspace:draft:state', (id, state) => {
       if (typeof id !== 'string' || !state || typeof state !== 'object') return
       events.state?.(id, state as WorkspaceDraftWireState)
       client.observe(id, state as WorkspaceDraftWireState)
     }),
-    port.on('workspace:draft:notice', (id, text) => {
-      if (typeof id === 'string' && typeof text === 'string') events.notice?.(id, text)
+    port.on('workspace:draft:notice', (id, text, selection) => {
+      if (typeof id !== 'string' || typeof text !== 'string') return
+      const pick = selection as { engine?: unknown; model?: unknown } | undefined
+      if (typeof pick?.engine === 'string' && typeof pick.model === 'string')
+        events.notice?.(id, text, { engine: pick.engine, model: pick.model })
+      else events.notice?.(id, text)
     }),
     port.on('tab:list-changed', list => {
       if (!Array.isArray(list) || !list.every(tab => typeof tab?.id === 'string')) return

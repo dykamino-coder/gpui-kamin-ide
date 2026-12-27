@@ -11,6 +11,8 @@ export interface Delivery {
   chatKey?: string
   conversation: string
   engine: string
+  model?: string
+  effort?: string
   cwd: string
   steer?: boolean
   returning?: boolean
@@ -19,14 +21,34 @@ export interface Delivery {
   attempt?: { session: string; window?: string; sent?: boolean; answered?: boolean }
 }
 
+export function selection(value: unknown) {
+  const { model, effort } = value as Partial<Delivery>
+  return { ...(text(model, 1024) ? { model } : {}), ...(text(effort, 128) ? { effort } : {}) }
+}
+
+/** A returned draft has exactly one model selector. Separate incompatible picks. */
+export function bySelection<T extends { delivery: Delivery }>(rows: T[]): T[][] {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const { engine, model, effort, cwd } = row.delivery
+    const key = JSON.stringify([cwd, engine, model, effort])
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return [...groups.values()]
+}
+
 function deliverySnapshot(value: Delivery): Delivery {
-  const { conversation, engine, cwd, steer, attempt } = value
+  const { conversation, engine, model, effort, cwd, steer, attempt } = value
   if (value.chatKey !== undefined && !recordKey(value.chatKey)) throw new Error('Invalid submission chat key')
   if (typeof conversation !== 'string' || conversation.length > 1024 || !text(engine, 128) || typeof cwd !== 'string' || cwd.length > 32768 ||
-      (value.returnTo !== undefined && !text(value.returnTo, 128)) || !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
+      (model !== undefined && !text(model, 1024)) || (effort !== undefined && !text(effort, 128)) ||
+      (value.returnTo !== undefined && !text(value.returnTo, 128)) ||
+      !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
         (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
     throw new Error('Invalid submission delivery')
-  return { ...(value.chatKey && { chatKey: value.chatKey }), conversation, engine, cwd, ...(steer ? { steer } : {}),
+  return { ...(value.chatKey && { chatKey: value.chatKey }), conversation, engine, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(steer ? { steer } : {}),
     ...(value.returnTo ? { returnTo: value.returnTo } : {}),
     ...(value.returning ? { returning: true } : {}),
     ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),
