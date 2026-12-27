@@ -5,6 +5,8 @@
 // (a run before Bridge followed subagents, a transcript lost with its server)
 // are read from codex and written there as finished agents. Reading never
 // resumes a subagent: no thread/resume, no turn.
+import path from 'node:path'
+import { watchLiveWrites } from './subagent-writes'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { CodexHost } from './codex-host'
 import { CodexEventNormalizer } from './normalize'
@@ -95,6 +97,7 @@ export async function restoreSubagentHistory(
   live: readonly string[] = [],
 ): Promise<number> {
   const { over } = transcripts
+  const writes = transcripts.watchLive()
   // Retries must compare with the file from the first attempt. A live writer
   // can take over during the backoff, even in a different parent session.
   const originals = new Map<string, string | undefined>()
@@ -105,7 +108,8 @@ export async function restoreSubagentHistory(
       list = remaining ?? (await children(host, threadId))
     } catch (error) {
       if (delay === 250) warnLog('Codex child list unavailable', { threadId, error: String(error) })
-      if (!/requires experimentalApi|method not found/i.test(String(error))) schedule(undefined, delay)
+      if (/requires experimentalApi|method not found/i.test(String(error))) writes.close()
+      else schedule(undefined, delay)
       return 0
     }
     let restored = 0
@@ -113,7 +117,7 @@ export async function restoreSubagentHistory(
     for (const child of list) {
       if (over?.aborted) break
       try {
-        if (live.includes(child.id) || transcripts.has(child.id)) continue
+        if (live.includes(child.id) || writes.has(child.id) || transcripts.has(child.id)) continue
         if (await transcripts.restore(child.id, history(host, child, over), child.agentRole, originals)) restored++
       } catch (error) {
         if (delay === 250) warnLog('Codex child history incomplete', { threadId: child.id, error: String(error) })
@@ -121,11 +125,13 @@ export async function restoreSubagentHistory(
       }
     }
     if (retry.length) schedule(retry, delay)
+    else writes.close()
     return restored
   }
 
   function schedule(retry: ChildThread[] | undefined, delay: number) {
-    if (over) retryLater(over, delay, (next) => attempt(retry, next))
+    if (!over || over.aborted) return writes.close()
+    retryLater(over, delay, (next) => attempt(retry, next))
   }
   return attempt(undefined, 250)
 }
@@ -151,6 +157,7 @@ export interface ChildRepair extends ChildThread {
 export class ChildRepairs {
   private readonly pending = new Map<string, ChildRepair>()
   private scan = false
+  private writes?: ReturnType<typeof watchLiveWrites>
   private busy = false
 
   constructor(
@@ -163,7 +170,10 @@ export class ChildRepairs {
   request(child: ChildRepair): void {
     if (this.over.aborted) return
     if (this.pending.size < MAX_SUBAGENTS || this.pending.has(child.id)) this.pending.set(child.id, child)
-    else this.scan = true
+    else {
+      this.scan = true
+      this.writes ??= watchLiveWrites(this.parent, this.over, this)
+    }
     if (!this.busy) {
       this.busy = true
       retryLater(this.over, 250, this.run)
@@ -175,6 +185,7 @@ export class ChildRepairs {
   }
 
   private readonly run = async (delay: number): Promise<void> => {
+    const threadId = path.basename(this.parent, '.jsonl')
     const scan = this.scan
     this.scan = false
     let failure: unknown
@@ -196,10 +207,11 @@ export class ChildRepairs {
         if (this.pending.get(child.id) === child) await attempt(child)
       }
       if (scan) {
-        for await (const page of childPages(host, this.parent)) {
+        for await (const page of childPages(host, threadId)) {
           for (const { id, agentRole, model } of page) {
             if (this.over.aborted) return
-            if (!this.pending.has(id)) await attempt({ id, agentRole, model, originals: new Map() }, true)
+            if (!this.pending.has(id) && !this.writes?.has(id))
+              await attempt({ id, agentRole, model, originals: new Map() }, true)
           }
         }
       }
@@ -207,8 +219,11 @@ export class ChildRepairs {
       this.scan ||= scan
       failure = error
     } finally {
-      if (failure && delay === 500)
-        warnLog('Codex child replay deferred', { threadId: this.parent, error: String(failure) })
+      if (!this.scan) {
+        this.writes?.close()
+        this.writes = undefined
+      }
+      if (failure && delay === 500) warnLog('Codex child replay deferred', { threadId, error: String(failure) })
       this.busy = this.scan || !!this.pending.size
       if (this.busy) retryLater(this.over, delay, this.run)
     }

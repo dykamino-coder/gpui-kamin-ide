@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CodexTranscripts } from '../pty/codex-transcripts'
 import { registeredTimerCounts } from '../utils/registered-timers'
 import { ChildRepairs } from './subagent-history'
+import { noteLiveWrite } from './subagent-writes'
 import { MAX_SUBAGENTS } from './codex-subagents'
 import { CodexHost } from './codex-host'
 import { FakeCodexProcess } from './fixtures/fake-process'
@@ -34,7 +35,7 @@ beforeEach(() => {
   proc = new FakeCodexProcess({
     'thread/list': ({ cursor }) =>
       cursor
-        ? { data: [{ id: 'last' }] }
+        ? { data: [{ id: 'taken' }, { id: 'last' }] }
         : { data: Array.from({ length: MAX_SUBAGENTS }, (_, i) => ({ id: String(i) })), nextCursor: 'tail' },
     'thread/items/list': ({ cursor, threadId }) => {
       if (cursor && refuse) throw new Error('second page unavailable')
@@ -119,7 +120,7 @@ it('rediscovers overflow on later pages even while the first child cannot be rea
   const recovered = new Set<string>()
   const repairs = new ChildRepairs(
     () => host,
-    'parent',
+    path.join(dir, 'parent.jsonl'),
     stop.signal,
     async (_, child) => {
       if (child.id === '0' && refuse) throw new Error('one unavailable thread')
@@ -128,8 +129,11 @@ it('rediscovers overflow on later pages even while the first child cannot be rea
   )
   for (let i = 0; i < MAX_SUBAGENTS; i++) repairs.request({ id: String(i), originals: new Map() })
   repairs.request({ id: 'last', originals: new Map() })
+  noteLiveWrite(path.join(dir, 'parent.jsonl'), 'last', repairs)
+  message('taken', 'another live session')
   await vi.waitFor(() => expect(recovered.has('last')).toBe(true))
   expect(proc.requests('thread/list')).toHaveLength(2)
+  expect(recovered.has('taken')).toBe(false)
   expect(recovered.size).toBe(MAX_SUBAGENTS)
   expect(recovered.has('0')).toBe(false)
   refuse = false

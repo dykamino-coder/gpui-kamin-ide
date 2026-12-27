@@ -11,6 +11,7 @@ import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
 import type { CodexHost } from './codex-host'
 import { ChildRepairs, history, type ChildRepair } from './subagent-history'
+import { noteLiveWrite, watchLiveWrites } from './subagent-writes'
 import { JournalFile } from './journal-file'
 import { warnLog } from '../logging'
 
@@ -83,15 +84,17 @@ export class CodexSubagentTranscripts {
     host?: () => CodexHost,
   ) {
     if (host && over)
-      this.repairs = new ChildRepairs(host, path.basename(transcript(), '.jsonl'), over, (source, child) =>
-        this.recover(source, child),
-      )
+      this.repairs = new ChildRepairs(host, transcript(), over, (source, child) => this.recover(source, child))
   }
 
   private file(agentId: string): string | undefined {
     if (!/^[\w-]{1,128}$/.test(agentId)) return undefined
     const file = this.transcript()
     return path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents', `agent-${agentId}.jsonl`)
+  }
+
+  watchLive() {
+    return watchLiveWrites(this.transcript(), this.over)
   }
 
   /** Only an exit actually written to disk confirms completion. */
@@ -165,6 +168,7 @@ export class CodexSubagentTranscripts {
   write(agentId: string, event: AgentEvent, agentType?: string | null): void {
     const file = this.file(agentId)
     if (!file || this.over?.aborted) return
+    noteLiveWrite(this.transcript(), agentId, this.repairs)
     restoring.delete(file)
     let agent = this.agents.get(agentId)
     if (!agent) {
