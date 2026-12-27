@@ -115,7 +115,6 @@ pub(super) const SOURCES: &[&str] = &[
     include_str!("../../../../html-layout/src/layout/table/setup.rs"),
     include_str!("../../../../html-layout/src/layout/table/zero_cols.rs"),
     include_str!("../../paint/stacking.rs"),
-    include_str!("../../paint/stacking/ordering.rs"),
     include_str!("../../paint/decorations/mod.rs"),
     include_str!("../../paint/decorations/borders.rs"),
     include_str!("../../paint/decorations/gradient_stripes.rs"),

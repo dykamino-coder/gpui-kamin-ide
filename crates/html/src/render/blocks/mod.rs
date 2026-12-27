@@ -21,7 +21,6 @@ use crate::layout::block::struts::zero_len;
 use crate::layout::float::initial_letter::initial_letter_float;
 use crate::layout::float::wrap::wrap_floats;
 use crate::layout::replaced::replaced_used_style;
-use crate::paint::stacking::by_layer;
 use crate::style::computed::{BoxStyle, Display};
 use crate::style::values::value::Len;
 pub(crate) use context::{blocks, blocks_stack, blocks_stack_with_dimensions};

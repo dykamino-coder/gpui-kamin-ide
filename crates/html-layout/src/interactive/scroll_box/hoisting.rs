@@ -52,7 +52,6 @@ pub(super) fn hoist_from_scroll(e: &mut Element, inherited: &BoxStyle, opts: &Re
             let y_set = edge_set(c.style.used().reset_positioned.inset.top)
                 || edge_set(c.style.used().reset_positioned.inset.bottom);
             c.style.used().reset_positioned.position == Some(Position::Absolute)
-                && c.style.used().reset_positioned.z_index.unwrap_or(0) >= 0
                 && x_set
                 && y_set
                 && !siblings.after(i).stays_positioned()

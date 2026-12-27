@@ -40,8 +40,7 @@ pub(super) fn absolute_atom(
         && (edge_set(e.style.used().reset_positioned.inset.left)
             || edge_set(e.style.used().reset_positioned.inset.right))
         && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom))
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0;
+            || edge_set(e.style.used().reset_positioned.inset.bottom));
     if inline_cb && let Some(o) = offer {
         o.note_taken();
     }
@@ -100,7 +99,7 @@ pub(super) fn absolute_atom(
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
         || edge_set(e.style.used().reset_positioned.inset.bottom);
-    if x_set != y_set && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 {
+    if x_set != y_set {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         // A block-level box keeps the block-level static position on its free
         // axis (line start, next line after in-flow content) and aligns in

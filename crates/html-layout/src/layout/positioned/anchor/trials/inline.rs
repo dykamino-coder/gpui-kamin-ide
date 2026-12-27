@@ -31,8 +31,7 @@ pub fn defer(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<Any
     let to_icb = (fixed && !under_tf)
         || !(fixed || inherited.cb_ancestor || crate::text::inline::establishes_cb(inherited));
     let nearest = nearest_cb_index(inherited);
-    let hoist = e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0
-        && opts.cx.position.state.can_defer(fixed, nearest, to_icb);
+    let hoist = opts.cx.position.state.can_defer(fixed, nearest, to_icb);
     let inline_cb = !hoist
         && opts
             .cx
@@ -44,8 +43,7 @@ pub fn defer(e: &Element, inherited: &BoxStyle, opts: &RenderOpts) -> Option<Any
         && (edge_set(e.style.used().reset_positioned.inset.left)
             || edge_set(e.style.used().reset_positioned.inset.right))
         && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom))
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0;
+            || edge_set(e.style.used().reset_positioned.inset.bottom));
     if inline_cb && let Some(offer) = &opts.cx.position.inline_cb {
         offer.note_taken();
     }

@@ -4,7 +4,7 @@ use crate::layout::options::RenderOpts;
 use crate::layout::positioned::static_position::at_static_position;
 use crate::paint::box_tree::content_wrapper;
 use crate::paint::coordinator::PaintKey;
-use crate::paint::stacking::{paint_last, stacking_context, window_box};
+use crate::paint::stacking::{paint_last, window_box};
 use crate::render::blocks::positioned::static_position_layer;
 use crate::style::computed::BoxStyle;
 use crate::style::values::value::{Len, px_lossy_zero};
@@ -13,8 +13,6 @@ use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, px};
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn finish_element(
     e: &crate::dom::Element,
-    y_set: bool,
-    x_set: bool,
     inherited: &BoxStyle,
     ordered_context: bool,
     built: AnyElement,
@@ -27,44 +25,13 @@ pub(crate) fn finish_element(
     opts: &RenderOpts,
 ) {
     let vcx = opts.cx.vcx();
-    let below_cb_axis = e.style.used().reset_positioned.position
-        == Some(crate::style::computed::Position::Absolute)
-        && e.style
-            .used()
-            .reset_positioned
-            .z_index
-            .is_some_and(|z| z < 0)
-        && y_set
-        && !x_set
-        && !e.inline
-        && !inherited.wm().rtl()
-        && !inherited.wm().vertical()
-        && !e.style.cascaded().wm().vertical()
-        && matches!(
-            inherited.reset_positioned.position,
-            Some(crate::style::computed::Position::Relative)
-                | Some(crate::style::computed::Position::Absolute)
-        )
-        && crate::text::inline::establishes_cb(inherited)
-        && !inherited.cb_ancestor
-        && !stacking_context(inherited)
-        && !ordered_context;
-    let below_free_axis = e.style.used().reset_positioned.position
-        == Some(crate::style::computed::Position::Absolute)
-        && e.style
-            .used()
-            .reset_positioned
-            .z_index
-            .is_some_and(|z| z < 0)
-        && !(x_set && y_set)
-        && !below_cb_axis;
     // Не уводить в верхний слой ВСЯКУЮ абсолютную коробку с одной
-    // свободной осью (§9.9 шаг 8) по симметрии с `below_free_axis`:
+    // свободной осью (§9.9 шаг 8):
     // распорка держит место свободной оси только там, где элемент и так
     // вне строки, а в абзаце она рвёт строку (вся семья
     // `vertical-align-0NN`, `floats-wrap-bfc-outside-001`). Вернуться
     // можно только с настоящей статической позицией внутри строки.
-    if !ordered_context && (at_static_position(&e.style.used()) || below_free_axis) {
+    if !ordered_context && at_static_position(&e.style.used()) {
         static_position_layer(e, inherited, built, under_tf, key, out, &opts.cx);
         return;
     }

@@ -66,12 +66,6 @@ pub(in crate::layout::atom) fn static_position_atom(
     // уходит в верхний слой блока-контейнера, а в строке остаётся щуп: он
     // и держит место, и сообщает, куда потом вернуть содержимое.
     let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
-    let below = e
-        .style
-        .used()
-        .reset_positioned
-        .z_index
-        .is_some_and(|z| z < 0);
     // Блочный элемент встал бы на НОВУЮ строку — там его статическая
     // позиция и находится: левый край содержимого родителя, верх — низ
     // текущей строки. Строчный остаётся точкой в самой строке.
@@ -128,12 +122,7 @@ pub(in crate::layout::atom) fn static_position_atom(
         return Some(inner);
     }
     let inner = super::inline_abs_paint_last(e, inner, inherited, &opts.cx);
-    let taken = if below {
-        Some(inner)
-    } else {
-        opts.cx.position.state.late_push(spot, inner)
-    };
-    return match taken {
+    return match opts.cx.position.state.late_push(spot, inner) {
         None => Some(probe),
         Some(kept) => {
             let mut hole = div().relative().w_0().h_0().flex_shrink_0();

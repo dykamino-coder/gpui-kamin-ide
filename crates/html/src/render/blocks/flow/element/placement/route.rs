@@ -101,24 +101,12 @@ pub(crate) fn layer_route(
             .is_some_and(|r| r.host != 0 && r.host == inherited.self_node)
         && !crate::layout::positioned::static_position::at_static_position(&e.style.used());
     let far_abs = far_abs || far_fixed || host_abs;
-    // A negative `z-index` box whose containing block is the ICB goes
-    // to the ICB layer too: in place it was positioned from its
-    // parent's box, e.g. a `body` lowered by a collapsed margin
-    // (spec-examples `shape-outside-001`: `#failure-container`).
-    let below_icb = (orphan_abs || fixed)
-        && e.style
-            .used()
-            .reset_positioned
-            .z_index
-            .is_some_and(|z| z < 0)
-        && !stacking_context(inherited);
     // In a flex/grid container the static-position probe is missing, but with
     // both axes set it is not needed: the containing block of `fixed` (and of an
     // abspos box without a positioned ancestor) is the ICB, not the grid
     // (CSS 2.1 §10.1 items 3–4; `positioned-grid-items-019`).
     let to_icb = (!ordered_context || (x_set && y_set))
         && (fixed || orphan_abs)
-        && (e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 || below_icb)
         // Исходная геометрия записывается без paint: порядок соседних слоёв
         // не меняет CSS containing block и базу процентов вынесенной коробки.
         && (cx.position.geometry_record.is_some()
@@ -133,7 +121,6 @@ pub(crate) fn layer_route(
     let to_cb = !to_icb
         && (!ordered_context || (x_set && y_set))
         && far_abs
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0
         && (!nodes.after(idx).stays_positioned() || cx.position.state.cb_active(far_fixed));
     (x_set, y_set, fixed, to_icb, to_cb, far_fixed)
 }

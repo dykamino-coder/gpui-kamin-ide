@@ -2,9 +2,6 @@
 //! вложен ли ребёнок в некорневой контекст, действует ли `z-index` на коробку (CSS 2.1 §9.9.1,
 //! элементы flex/grid по css-flexbox-1 §5.4) и какие коробки служат содержащим блоком для
 //! `fixed`. Все уровни красит очередь контекста (`paint_last`).
-mod ordering;
-pub(crate) use ordering::by_layer;
-
 use crate::dom::Node;
 use crate::style::computed::Computed;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};

@@ -72,7 +72,7 @@ pub(super) fn replaced_abs_atom(
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
         || edge_set(e.style.used().reset_positioned.inset.bottom);
-    if x_set != y_set && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 {
+    if x_set != y_set {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
             hole: None,
@@ -110,25 +110,12 @@ pub(super) fn replaced_abs_atom(
             }
         };
     }
-    let below_icb = e
-        .style
-        .used()
-        .reset_positioned
-        .z_index
-        .is_some_and(|z| z < 0)
-        && !crate::style::computed::stacking::nested_context(inherited);
     // Позиционированный предок есть — слой ЕГО содержащего блока
     // (CSS 2.1 §10.1 п.4): держатель нулевого размера в строке краёв
     // блока не знает, и `bottom: 0` отсчитывался от верха строки
     // (`baseline-shift-bottom-ref`: картинка 60×60 вылезала над блоком).
-    // Отрицательный `z-index` у такого предка остаётся на месте.
     let positioned_cb = inherited.cb_ancestor || crate::text::inline::establishes_cb(inherited);
-    if x_set
-        && y_set
-        && !inline_cb
-        && (e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 || below_icb)
-        && !(positioned_cb && below_icb)
-    {
+    if x_set && y_set && !inline_cb {
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
             fixed_axes: (true, true),
@@ -196,7 +183,6 @@ pub(super) fn replaced_abs_atom(
     // CSS 2.1 §§10.1, 10.3.7, 10.6.4: explicit insets use the
     // containing block; the auto axis keeps its inline static spot.
     // Route to that block's layer, rather than the paragraph wrapper.
-    // A negative `z-index` joins the ICB layer too, painted in the
-    // bottom layer (CSS 2.1 §9.9 step 3) — in place it painted over
-    // its later negative-z siblings (`shape-image-009`).
+    // The stack level does not change the route: the queue of the context
+    // orders the paint (`inline_abs_paint_last`).
 }

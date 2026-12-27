@@ -35,15 +35,8 @@ pub(crate) fn static_position_layer(
     // нулевая распорка с холстом-щупом. Разницу их положений
     // элемент забирает отрицательным полем — так он оказывается
     // там же, где был, но рисуется последним.
-    // Отрицательный `z-index` рисуется ПОД содержимым потока
-    // (CSS 2.1 §9.9, шаг 3), поэтому в верхний слой он не идёт:
-    // там его место — поверх всего.
-    let below = e
-        .style
-        .used()
-        .reset_positioned
-        .z_index
-        .is_some_and(|z| z < 0);
+    // Отрицательный `z-index` идёт тем же путём: слой решает
+    // место, а краску под потоком — очередь контекста (`paint_last`).
     let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
     // In a vertical parent the flag means "inline-start is the bottom":
     // `direction: rtl` of `vertical-*`, `ltr` of `sideways-lr` (§6.4).
@@ -85,11 +78,6 @@ pub(crate) fn static_position_layer(
         cx.vcx(),
     )
     .unwrap_or(0.0);
-    // Под потоком (`below`) коробка остаётся абсолютной на месте
-    // распорки, и поле от статической позиции ей уже даёт сама
-    // раскладка (taffy: `static_position + margin`); обёртка
-    // прибавляла его второй раз (`tab-size-inheritance-001`:
-    // красная подложка на 50 точек правее).
     // Обёртка — содержащий блок коробки для раскладки, и её ширина
     // — доступная ширина shrink-to-fit (CSS 2.1 §10.3.7: ширина
     // содержащего блока минус статическое смещение и поля;
@@ -107,9 +95,9 @@ pub(crate) fn static_position_layer(
     )
     .unwrap_or(0.0);
     let stretch = !inherited.wm().rtl() && !inherited.wm().vertical();
-    // In place (`below`, or source geometry recorded without paint, see
-    // `taken`) the layout gives the margin itself.
-    let in_place = below || cx.position.geometry_record.is_some();
+    // In place (source geometry recorded without paint, see `taken`) the
+    // layout gives the margin itself.
+    let in_place = cx.position.geometry_record.is_some();
     let built = if (ml != 0.0 || mt != 0.0) && !in_place {
         let wrap = div().absolute().left(px(ml)).top(px(mt));
         let wrap = if stretch { wrap.right(px(mr)) } else { wrap };
@@ -121,12 +109,12 @@ pub(crate) fn static_position_layer(
     // positioned boxes (CSS 2.1 §9.9 steps 8–9), as on the
     // CB-layer path above: `scalex` — a static-position abspos
     // with `z-index: 11` painted under its `z-index: 10` sibling.
-    let built = if !below
-        && e.style
-            .used()
-            .reset_positioned
-            .z_index
-            .is_some_and(|z| z > 0)
+    let built = if e
+        .style
+        .used()
+        .reset_positioned
+        .z_index
+        .is_some_and(|z| z > 0)
     {
         window_box(built, &e.style.used(), under_tf)
     } else {
@@ -141,7 +129,6 @@ pub(crate) fn static_position_layer(
     // continues would start at different places. Laid out in place, the box
     // is at its static position in layout itself (CSS 2.1 §10.3.7, §10.6.4).
     let taken = match key {
-        Some(key) if below => Some(paint_last(built, key)),
         _ if in_place => Some(built),
         Some(key) => cx.position.state.late_push(spot, paint_last(built, key)),
         None => cx.position.state.late_push(spot, built),
@@ -153,7 +140,7 @@ pub(crate) fn static_position_layer(
             // Recorded in place, the static position of an `rtl` parent is
             // its inline-end edge (CSS 2.1 §10.3.7), as `spot_place` anchors
             // the late layer's box.
-            let holder = if !below && rtl && !wm.vertical() {
+            let holder = if rtl && !wm.vertical() {
                 holder.flex().flex_row().justify_end()
             } else {
                 holder
