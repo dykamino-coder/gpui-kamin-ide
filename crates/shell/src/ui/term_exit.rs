@@ -10,7 +10,12 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-pub(crate) fn term_exit(code: u32, p: &Palette, tx: &Sender<ShellEvent>) -> impl IntoElement {
+pub(crate) fn term_exit(
+    id: u64,
+    code: u32,
+    p: &Palette,
+    tx: &Sender<ShellEvent>,
+) -> impl IntoElement {
     let tx = tx.clone();
     div()
         .flex()
@@ -30,7 +35,7 @@ pub(crate) fn term_exit(code: u32, p: &Palette, tx: &Sender<ShellEvent>) -> impl
             ds_btn(DsBtn::Secondary, "term-restart", "Restart", p)
                 .tooltip(crate::ui::tooltip::tooltip("Enter"))
                 .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {
-                    let _ = tx.try_send(ShellEvent::Term(TermEvent::TermRestart));
+                    let _ = tx.try_send(ShellEvent::Term(TermEvent::TermRestart(id)));
                 }),
         )
 }

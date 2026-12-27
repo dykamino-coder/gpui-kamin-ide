@@ -35,7 +35,7 @@ export function noteClaudePermissions(permissions: TabPermissions, value: TabInf
     }
     if (!value) permissions.appliedPermissionChoice = undefined
     permissions.settlePendingWorkspace()
-    if (!value?.reason) permissions.applyPermissionChoice()
+    if (value && !value.reason) permissions.applyPermissionChoice()
   }
 }
 
@@ -60,5 +60,6 @@ export function noteCollaboration(permissions: TabPermissions, value: TabInfo['c
     permissions.settlePendingWorkspace()
     if (value?.selected === 'plan' && previous !== 'plan') permissions.enterPlanMode()
     else if (previous === 'plan' && value?.selected === 'default') permissions.finishPlanMode(true)
+    else if (!previous && value?.selected === 'default') permissions.applyPermissionChoice()
   }
 }

@@ -22,6 +22,7 @@ impl RootView {
         // Апдейт готов к установке: закрываем окно ШТАТНО — main() после
         // цикла сделает web::shutdown(), CEF-кэш останется чистым.
         if self.allow_removal(cx) {
+            crate::shutdown::closing();
             window.remove_window();
             return;
         }

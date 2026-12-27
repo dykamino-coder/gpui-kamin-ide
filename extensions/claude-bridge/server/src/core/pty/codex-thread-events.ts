@@ -44,6 +44,8 @@ export class CodexThreadEvents {
       chat.navigation.store.accepted(raw.clientUserMessageId, raw.turnId)
     this.images.observe(session, raw)
     chat.toConsole((console) => console.render(explainCodexEvent(raw, agent.hostRetired)))
+    const partial = chat.stream.finish(raw)
+    if (partial) transcripts.journal.add(partial)
     if (raw.kind === 'session.exited') {
       endCompaction(session)
       chat.turns.observe(raw)
@@ -61,7 +63,6 @@ export class CodexThreadEvents {
         break
       case 'turn.completed':
         endCompaction(session)
-        chat.stream.flush()
         chat.plan.turnEnded(event.turnId, event.status)
         chat.activity(false)
         void runObservedLifecycle(session, turnEndHook(event.status, event.error?.message))
@@ -77,7 +78,7 @@ export class CodexThreadEvents {
         if (event.level === 'error' && !event.willRetry) this.recordError(raw.kind, event.message)
         break
       case 'message.assistant.delta':
-        chat.stream.delta(event.id, event.delta)
+        chat.stream.delta(event)
         break
       case 'message.assistant':
         chat.stream.end(event.id)
