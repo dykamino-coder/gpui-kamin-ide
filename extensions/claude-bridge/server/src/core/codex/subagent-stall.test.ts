@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CodexTranscripts } from '../pty/codex-transcripts'
 import { registeredTimerCounts } from '../utils/registered-timers'
 import { ChildRepairs } from './subagent-history'
-import { noteLiveWrite } from './subagent-writes'
 import { MAX_SUBAGENTS } from './codex-subagents'
 import { CodexHost } from './codex-host'
 import { FakeCodexProcess } from './fixtures/fake-process'
@@ -22,7 +21,7 @@ const read = (id: string) => fs.readFileSync(file(id), 'utf8')
 const message = (threadId: string, text: string) =>
   target.write(
     threadId,
-    { kind: 'message.assistant', threadId, at: 1, id: 'live-' + text.length, turnId: 't', text },
+    { kind: 'message.assistant', threadId, at: 1, id: text === 'first' ? 'a' : 'b', turnId: 't', text },
     'reviewer',
   )
 const exit = (threadId: string) =>
@@ -116,7 +115,7 @@ it('repairs an open child, leaving its exit for the real close', async () => {
   expect(JSON.parse(read('c1').trim().split('\n').at(-2)!)).toMatchObject({ parentUuid: 'b' })
 })
 
-it('rediscovers overflow on later pages even while the first child cannot be read', async () => {
+it('repairs only known failures beyond the live limit even while the first child cannot be read', async () => {
   const recovered = new Set<string>()
   const repairs = new ChildRepairs(
     () => host,
@@ -127,12 +126,11 @@ it('rediscovers overflow on later pages even while the first child cannot be rea
       recovered.add(child.id)
     },
   )
-  for (let i = 0; i < MAX_SUBAGENTS; i++) repairs.request({ id: String(i), originals: new Map() })
-  repairs.request({ id: 'last', originals: new Map() })
-  noteLiveWrite(path.join(dir, 'parent.jsonl'), 'last', repairs)
+  for (let i = 0; i < MAX_SUBAGENTS; i++) repairs.request({ id: String(i), originals: new Map(), finished: true })
+  repairs.request({ id: 'last', originals: new Map(), finished: true })
   message('taken', 'another live session')
   await vi.waitFor(() => expect(recovered.has('last')).toBe(true))
-  expect(proc.requests('thread/list')).toHaveLength(2)
+  expect(proc.requests('thread/list')).toHaveLength(0)
   expect(recovered.has('taken')).toBe(false)
   expect(recovered.size).toBe(MAX_SUBAGENTS)
   expect(recovered.has('0')).toBe(false)

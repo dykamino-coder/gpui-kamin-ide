@@ -11,7 +11,8 @@ import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
 import type { CodexHost } from './codex-host'
 import { ChildRepairs, history, type ChildRepair } from './subagent-history'
-import { noteLiveWrite, watchLiveWrites } from './subagent-writes'
+import { liveWriteNotice, watchLiveWrites } from './subagent-writes'
+import { stageReplay } from './subagent-replay'
 import { JournalFile } from './journal-file'
 import { warnLog } from '../logging'
 
@@ -19,6 +20,7 @@ interface Subagent {
   projector: CodexTranscriptProjector
   rows: JournalFile
   described: boolean
+  lastMessage?: string
   stalled?: Map<string, string | undefined>
   model?: string | null
   role?: string | null
@@ -112,7 +114,8 @@ export class CodexSubagentTranscripts {
     resume?: (projector: CodexTranscriptProjector) => void,
   ): Promise<boolean> {
     const file = this.file(agentId)
-    if (!file || restoring.has(file) || this.over?.aborted) return false
+    if (!file || this.over?.aborted) return false
+    if (restoring.has(file)) throw new Error('Child replay already in progress')
     const prior = version(file)
     if (originals?.has(file) && originals.get(file) !== prior) return false
     originals?.set(file, prior)
@@ -126,27 +129,14 @@ export class CodexSubagentTranscripts {
       const handle = await fs.promises.open(tmp, 'wx', 0o600)
       created = true
       const projector = new CodexTranscriptProjector(this.cwd)
-      try {
-        let batch = ''
-        let bytes = 0
-        let deadline = performance.now() + 8
+      const project = async function* () {
         for await (const event of events) {
-          if (!active()) return false
-          const rows = output(projector, agentId, event)
-          for (const row of rows) {
-            const line = JSON.stringify(row) + '\n'
-            batch += line
-            bytes += Buffer.byteLength(line)
-          }
-          if (bytes >= 65536 || performance.now() >= deadline) {
-            await handle.writeFile(batch)
-            batch = ''
-            bytes = 0
-            deadline = performance.now() + 8
-          }
+          if (!active()) return
+          yield* output(projector, agentId, event)
         }
-        if (batch) await handle.writeFile(batch)
-        await handle.sync()
+      }
+      try {
+        await stageReplay(handle, prior && file, project(), this.over)
       } finally {
         await handle.close()
       }
@@ -155,7 +145,6 @@ export class CodexSubagentTranscripts {
       if (!describe(file, role)) throw new Error('Missing Codex subagent metadata')
       fs.renameSync(tmp, file)
       created = false
-      if (resume) noteLiveWrite(this.transcript(), agentId, this.repairs)
       resume?.(projector)
       return true
     } finally {
@@ -176,12 +165,15 @@ export class CodexSubagentTranscripts {
     }
     agent.role ||= agentType
     if (event.kind === 'session.started') agent.model = event.model
+    if (event.kind === 'message.assistant' || event.kind === 'message.user') agent.lastMessage = event.id
     if (!agent.stalled) {
       agent.described ||= describe(file, agent.role)
       const rows = output(agent.projector, agentId, event)
       // Only a standalone writer without RPC needs its first refused batch kept.
-      const saved = !rows.length || (this.repairs ? agent.rows.tryAppend(rows) : agent.rows.append(rows) === true)
-      if (!agent.described || !saved) {
+      const saved =
+        agent.described &&
+        (!rows.length || (this.repairs ? agent.rows.tryAppend(rows) : agent.rows.append(rows) === true))
+      if (!saved) {
         agent.stalled = new Map()
         // Another session can take over even before the first retry.
         try {
@@ -196,13 +188,20 @@ export class CodexSubagentTranscripts {
       if (event.reason !== 'finished' && event.reason !== 'closed') return this.repairs?.forget(agentId)
     }
     if (agent.stalled)
-      this.repairs?.request({ id: agentId, agentRole: agent.role, model: agent.model, originals: agent.stalled })
+      this.repairs?.request({
+        id: agentId,
+        agentRole: agent.role,
+        model: agent.model,
+        originals: agent.stalled,
+        lastMessage: agent.lastMessage,
+        finished: event.kind === 'session.exited',
+      })
   }
 
   private writer(file: string, agentId: string, projector = new CodexTranscriptProjector(this.cwd)): Subagent {
     const rows = new JournalFile(file, {
       over: this.over,
-      written: () => noteLiveWrite(this.transcript(), agentId, this.repairs),
+      written: liveWriteNotice(this.transcript(), agentId),
       refused: (error) => warnLog('codex subagent transcript append failed', { agentId, error: String(error) }),
       lost: (count) => warnLog('codex subagent transcript rows lost', { agentId, rows: count }),
     })
@@ -212,7 +211,7 @@ export class CodexSubagentTranscripts {
   private async recover(host: CodexHost, child: ChildRepair): Promise<void> {
     const agent = this.agents.get(child.id)
     const file = this.file(child.id)
-    if (!file || (agent ? !agent.stalled : this.has(child.id))) return
+    if (!file || (agent ? !agent.stalled : !child.finished || this.has(child.id))) return
     // Resume from the replay's parent uuid, with a fresh writer. The old
     // writer can still have a pending truncation for the replaced inode.
     const resume = agent
@@ -225,8 +224,9 @@ export class CodexSubagentTranscripts {
           })
         }
       : undefined
-    const events = history(host, child, this.over, !!agent)
-    await this.restore(child.id, events, child.agentRole, child.originals, resume)
+    const events = history(host, child, this.over, !!agent, child.lastMessage)
+    const written = liveWriteNotice(this.transcript(), child.id)
+    if (await this.restore(child.id, events, child.agentRole, child.originals, resume)) written()
   }
 }
 

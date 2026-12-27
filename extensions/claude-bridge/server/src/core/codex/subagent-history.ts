@@ -6,7 +6,6 @@
 // are read from codex and written there as finished agents. Reading never
 // resumes a subagent: no thread/resume, no turn.
 import path from 'node:path'
-import { watchLiveWrites } from './subagent-writes'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { CodexHost } from './codex-host'
 import { CodexEventNormalizer } from './normalize'
@@ -32,7 +31,8 @@ interface Page<T> {
   nextCursor?: string | null
 }
 
-async function* childPages(host: CodexHost, threadId: string) {
+async function children(host: CodexHost, threadId: string): Promise<ChildThread[]> {
+  const found: ChildThread[] = []
   let cursor: string | null | undefined
   do {
     const page = await host.rpc.request<Page<ChildThread>>('thread/list', {
@@ -45,17 +45,9 @@ async function* childPages(host: CodexHost, threadId: string) {
       ...(cursor ? { cursor } : {}),
     })
     if (cursor && page.nextCursor === cursor) throw new Error('Repeated Codex child cursor')
-    yield page.data.filter((thread) => typeof thread?.id === 'string')
+    found.push(...page.data.filter((thread) => typeof thread?.id === 'string'))
     cursor = page.nextCursor
-  } while (cursor)
-}
-
-async function children(host: CodexHost, threadId: string): Promise<ChildThread[]> {
-  const found: ChildThread[] = []
-  for await (const page of childPages(host, threadId)) {
-    found.push(...page)
-    if (found.length >= MAX_SUBAGENTS) break
-  }
+  } while (cursor && found.length < MAX_SUBAGENTS)
   return found.slice(0, MAX_SUBAGENTS)
 }
 
@@ -64,6 +56,7 @@ export async function* history(
   child: ChildThread,
   over?: AbortSignal,
   live = false,
+  expectedMessage?: string,
 ): AsyncGenerator<AgentEvent> {
   const normalizer = new CodexEventNormalizer()
   const seconds = child.updatedAt ?? child.createdAt
@@ -79,10 +72,20 @@ export async function* history(
       ...(cursor ? { cursor } : {}),
     })
     if (cursor && page.nextCursor === cursor) throw new Error('Repeated Codex item cursor')
-    for (const row of page.data)
-      yield* normalizer.normalize('item/completed', { threadId: child.id, turnId: row.turnId, item: row.item }, at)
+    for (const row of page.data) {
+      for (const event of normalizer.normalize(
+        'item/completed',
+        { threadId: child.id, turnId: row.turnId, item: row.item },
+        at,
+      )) {
+        if ((event.kind === 'message.assistant' || event.kind === 'message.user') && event.id === expectedMessage)
+          expectedMessage = undefined
+        yield event
+      }
+    }
     cursor = page.nextCursor
   } while (cursor && !over?.aborted)
+  if (expectedMessage && !over?.aborted) throw new Error('Child history has not reached the last live message')
   if (!live && !over?.aborted)
     yield { kind: 'session.exited', threadId: child.id, at, code: null, signal: null, reason: 'finished' }
 }
@@ -149,16 +152,20 @@ function retryLater(over: AbortSignal, delay: number, run: (next: number) => Pro
 
 export interface ChildRepair extends ChildThread {
   originals: Map<string, string | undefined>
+  finished: boolean
+  lastMessage?: string
 }
 
-/** One retry per parent, however many events the disk refuses. Keep only
- * child identities. If more children finish than we can hold, rediscover
- * them one page at a time instead of growing a queue of closed threads. */
+// A full volume may outlast many generations of children. Retain only
+// repair receipts, never events. A thread listing proves neither a failed
+// append nor a clean close. It cannot stand in for a receipt.
+const MAX_REPAIRS = 4096
+
+/** One retry per parent, independent of the number of refused events. */
 export class ChildRepairs {
   private readonly pending = new Map<string, ChildRepair>()
-  private scan = false
-  private writes?: ReturnType<typeof watchLiveWrites>
   private busy = false
+  private saturated = false
 
   constructor(
     private readonly host: () => CodexHost,
@@ -169,11 +176,12 @@ export class ChildRepairs {
 
   request(child: ChildRepair): void {
     if (this.over.aborted) return
-    if (this.pending.size < MAX_SUBAGENTS || this.pending.has(child.id)) this.pending.set(child.id, child)
-    else {
-      this.scan = true
-      this.writes ??= watchLiveWrites(this.parent, this.over, this)
+    if (!this.pending.has(child.id) && this.pending.size >= MAX_REPAIRS) {
+      if (!this.saturated) warnLog('Child repair limit reached, deferring history to resume', { limit: MAX_REPAIRS })
+      this.saturated = true
+      return
     }
+    this.pending.set(child.id, child)
     if (!this.busy) {
       this.busy = true
       retryLater(this.over, 250, this.run)
@@ -185,13 +193,12 @@ export class ChildRepairs {
   }
 
   private readonly run = async (delay: number): Promise<void> => {
-    const threadId = path.basename(this.parent, '.jsonl')
-    const scan = this.scan
-    this.scan = false
     let failure: unknown
     try {
       const host = this.host()
-      const attempt = async (child: ChildRepair, discovered = false) => {
+      for (const child of [...this.pending.values()]) {
+        if (this.over.aborted) return
+        if (this.pending.get(child.id) !== child) continue
         try {
           await this.recover(host, child)
           if (this.pending.get(child.id) === child) this.pending.delete(child.id)
@@ -199,32 +206,17 @@ export class ChildRepairs {
           // A full volume blocks every writer. One bad thread blocks only itself.
           if ((error as NodeJS.ErrnoException).code === 'ENOSPC') throw error
           failure ??= error
-          if (discovered && !this.pending.has(child.id)) this.request(child)
-        }
-      }
-      for (const child of [...this.pending.values()]) {
-        if (this.over.aborted) return
-        if (this.pending.get(child.id) === child) await attempt(child)
-      }
-      if (scan) {
-        for await (const page of childPages(host, threadId)) {
-          for (const { id, agentRole, model } of page) {
-            if (this.over.aborted) return
-            if (!this.pending.has(id) && !this.writes?.has(id))
-              await attempt({ id, agentRole, model, originals: new Map() }, true)
-          }
         }
       }
     } catch (error) {
-      this.scan ||= scan
       failure = error
     } finally {
-      if (!this.scan) {
-        this.writes?.close()
-        this.writes = undefined
-      }
-      if (failure && delay === 500) warnLog('Codex child replay deferred', { threadId, error: String(failure) })
-      this.busy = this.scan || !!this.pending.size
+      if (failure && delay === 500)
+        warnLog('Codex child replay deferred', {
+          threadId: path.basename(this.parent, '.jsonl'),
+          error: String(failure),
+        })
+      this.busy = !!this.pending.size
       if (this.busy) retryLater(this.over, delay, this.run)
     }
   }
