@@ -57,6 +57,8 @@ pub(crate) fn add_search(
             r.fif_active_idx(),
             r.sov.fif_query_len,
             r.sov.fif_busy,
+            r.sov.fif_gen,
+            &r.sov.fif_summary,
             &r.sov.reveal,
             &input,
             vw,
