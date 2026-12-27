@@ -117,23 +117,23 @@ test('closing a tab releases its window places', () => {
   assert.equal(h.send('b', 'three', '4'), true)
 })
 
-test('a restarted host still blocks a replay of a finished message whose receipt was dropped', t => {
+test('a restarted host still blocks a replay of a finished message whose receipt was dropped', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-window-'))
   t.after(() => fs.rmSync(root, { recursive: true }))
   const storage = new WorkspaceSubmissionState(root, root, 'ws://fixture', 'synthetic-window-token')
   const before = host({ open: 10, retained: 1 }, storage)
   for (const id of ['1', '2', '3']) {
-    assert.equal(before.send('a', `text ${id}`, id), true)
+    assert.equal(await before.send('a', `text ${id}`, id), true)
     before.receipt('a', { id, state: 'read', uuid: 'row-' + id, committed: true })
   }
-  before.state.flush()
+  await before.state.flush()
   assert.deepEqual(storage.load().consumedRows, [['a', ['uuid:row-1', 'uuid:row-2']]])
   assert.deepEqual(before.held(), ['a:3'])
   const after = host({ open: 10, retained: 1 }, storage)
   after.state.restored.load(new Set(['a']))
-  for (const id of ['1', '2', '3']) assert.equal(after.send('a', `text ${id}`, id), false, `replay of ${id}`)
+  for (const id of ['1', '2', '3']) assert.equal(await after.send('a', `text ${id}`, id), false, `replay of ${id}`)
   assert.throws(() => after.send('a', 'different', '1'), /identity/)
-  assert.ok(after.send('a', 'text 1', 'new'))
+  assert.ok(await after.send('a', 'text 1', 'new'))
   after.receipt('a', { id: 'new', state: 'fallback' })
   after.state.observe({ kind: 'event', channel: 'jsonl-entries', args: ['a', [
     { type: 'user', uuid: 'row-1', _ord: 1, message: { content: 'text 1' } },
@@ -141,10 +141,10 @@ test('a restarted host still blocks a replay of a finished message whose receipt
   assert.ok(after.state.submissionDraft('a', 'new', true))
   // A closed tab's identities are not carried into the next start.
   after.state.observe({ kind: 'event', channel: 'tab:closed', args: ['a'] })
-  after.state.flush() // status changes are written once per burst
+  await after.state.flush() // status changes are written once per burst
   const third = host({ open: 10, retained: 1 }, storage)
   third.state.restored.load(new Set(['a']))
-  assert.equal(third.send('a', 'text 1', '1'), true)
+  assert.equal(await third.send('a', 'text 1', '1'), true)
 })
 
 test('a delayed status cannot re-open an evicted message and take the last delivery slot', () => {
@@ -202,18 +202,19 @@ test('the saved duplicate guard stays bounded', () => {
   assert.equal(h.send('b', 'x', '3'), false)
 })
 
-test('a returned queue survives an interrupted dismissal without pretending delivery was cancelled', t => {
+test('a returned queue survives an interrupted dismissal without pretending delivery was cancelled', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-return-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const storage = new WorkspaceSubmissionState(dir, dir, 'ws://fixture', 'synthetic')
   const first = host({ open: 3 }, storage)
-  assert.equal(first.send('a', 'one', 'x'), true)
-  assert.equal(first.send('a', 'two', 'y'), true)
-  assert.equal(first.send('b', 'other', 'x'), true)
-  first.state.flush()
+  assert.equal(await first.send('a', 'one', 'x'), true)
+  assert.equal(await first.send('a', 'two', 'y'), true)
+  assert.equal(await first.send('b', 'other', 'x'), true)
+  await first.state.flush()
   const marker = ReturnMarker.from({ kind: 'queue', ids: ['x', 'y'] })
   const after = new WorkspacePresentation(() => {}, () => [], storage, undefined, tab => tab === 'a' ? marker : undefined)
   after.restored.load(new Set(['a', 'b']))
+  await after.flush()
   assert.equal(after.snapshot().length, 3)
   for (const frame of after.snapshot()) {
     const [tab, receipt] = frame.args as [string, any]
