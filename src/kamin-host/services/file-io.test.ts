@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, symlin
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { testDirectories } from "../test-directories.js"
-import { deletePath, listDir, movePath, writeBytes } from "./file-io.js"
+import { trashPath, deletePath, listDir, movePath, writeBytes } from "./file-io.js"
 
 const tmp = testDirectories()
 
@@ -31,6 +31,7 @@ describe("deletePath — recursive flag (#15)", () => {
     const sub = join(dir, "full")
     mkdirSync(sub)
     writeFileSync(join(sub, "child.txt"), "x")
+    await expect(trashPath(sub, false)).rejects.toMatchObject({ code: "ENOTEMPTY" })
     await expect(deletePath(sub, false)).rejects.toThrow()
     expect(existsSync(sub)).toBe(true) // untouched
   })

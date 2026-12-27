@@ -136,7 +136,7 @@ fn a_broken_download_continues_from_the_missing_byte() {
     ];
     let case = server(file.clone(), answers);
     let path = run(&case, sha(&file)).unwrap();
-    assert!(path.ends_with("KaminIDE_9.exe"));
+    assert_eq!(path.extension().unwrap(), "exe");
     assert_eq!(std::fs::read(path).unwrap(), file);
     assert_eq!(leftovers(&case), 1);
     assert_eq!(case.served.join().unwrap().0, [0, 100_000, 150_000]);
@@ -178,4 +178,16 @@ fn a_dead_server_ends_the_download() {
     assert!(run(&case, None).unwrap_err().contains("no data"));
     let case = server(installer(), vec![Answer::Status("404 Not Found")]);
     assert_eq!(run(&case, None).unwrap_err(), "HTTP 404");
+}
+
+#[test]
+fn a_failed_download_keeps_foreign_files() {
+    let case = server(installer(), vec![Answer::Status("404 Not Found")]);
+    for name in ["KaminIDE_9.exe", "KaminIDE_9.exe.part"] {
+        std::fs::write(case.dir.join(name), b"mine").unwrap();
+    }
+    assert!(run(&case, None).is_err());
+    for name in ["KaminIDE_9.exe", "KaminIDE_9.exe.part"] {
+        assert_eq!(std::fs::read(case.dir.join(name)).unwrap(), b"mine");
+    }
 }
