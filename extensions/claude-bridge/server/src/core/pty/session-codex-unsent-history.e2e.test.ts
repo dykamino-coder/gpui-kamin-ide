@@ -53,7 +53,7 @@ it.each(['signed out', 'refused by codex', 'blocked by a hook'])(
       else vi.spyOn(lifecycle, 'runPromptSubmit').mockResolvedValueOnce({ blocked: 'not now', context: [] })
       const from = client.frames.length
       client.send({ type: 'session:submitText', data: 'first', submissionId: 'first' })
-      const state = why === 'blocked by a hook' ? 'read' : 'uncertain'
+      const state = why === 'blocked by a hook' ? 'cancelled' : 'uncertain'
       await receipt(client, 'first', from, state)
       expect(await recalls(client, 'second')).toContain(HISTORY)
     } finally {

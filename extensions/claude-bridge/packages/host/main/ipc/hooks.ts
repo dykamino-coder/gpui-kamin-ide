@@ -9,7 +9,7 @@ import { editHook, type HookDraft } from './hook-edit'
 import path from 'path'
 import { projectClaudeDir } from '../bridge-home'
 import { changeUserHooks, userHooks } from '../hooks/user-hooks'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
+import { readJsonObject, changeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugins/effective-manifest'
@@ -258,7 +258,6 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     }
   })
 
-  // ── Plugin and project hook approval store. ──
   watchOpenedProjects(owner => { void requestProjectHookApproval(owner) })
   // Without an owner: every review that waits. With one: that review, also an answered one.
   ipcMain.handle('hooks:list-pending-plugin-approvals', (_e, owner?: string) =>
@@ -276,9 +275,10 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     try {
       const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
       const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen)
-      const parsed = readJsonObject(approvalsFile)
-      parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
-      writeJsonAtomic(approvalsFile, parsed)
+      await changeJsonAtomic(approvalsFile, parsed => {
+        parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
+        return true
+      })
       announceHookReview(pluginId)
       uploadReview(ctx, pluginId)
       return { ok: true }

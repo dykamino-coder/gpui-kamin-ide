@@ -4,6 +4,7 @@
 // kept on disk. One without kept schemas starts at once, or its tools would
 // never appear. KAMIN_EAGER_EXTERNAL_MCP=1 starts all of them.
 import type { ExternalMcpServerConfig } from '../../shared/types'
+import { isDeepStrictEqual } from 'node:util'
 import { loadToolSchemaCache, saveToolSchemaCache, toolSchemaKey, type CachedToolSchema } from './state-persistence'
 import type { McpServerState } from './transports/context'
 
@@ -49,7 +50,7 @@ export class LazyTools {
 
   /** A removed connector must not lend its tools to a later one with the same connection. */
   forget(config: ExternalMcpServerConfig): void {
-    if (this.drop(keptKey(config))) saveToolSchemaCache(this.kept)
+    if (this.drop(keptKey(config))) void saveToolSchemaCache(this.kept)
   }
 
   /** Keeps the tools of the connectors that run now. */
@@ -67,11 +68,11 @@ export class LazyTools {
         description: tool.description || `Tool from ${state.config.name}`,
         inputSchema: tool.inputSchema || { type: 'object', properties: {} },
       }))
-      if (JSON.stringify(this.kept[key]) === JSON.stringify(schemas)) continue
+      if (isDeepStrictEqual(this.kept[key], schemas)) continue
       this.kept[key] = schemas
       dirty = true
     }
-    if (dirty) saveToolSchemaCache(this.kept)
+    if (dirty) void saveToolSchemaCache(this.kept)
   }
 
   private drop(key: string): boolean {

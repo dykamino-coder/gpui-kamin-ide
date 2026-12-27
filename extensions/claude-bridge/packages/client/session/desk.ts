@@ -9,7 +9,7 @@ import { CHANGED_WARNING, ReconnectOutbox } from './outbox.js'
 import { newId } from './util.js'
 
 export const RECONNECTING_REFUSAL = 'Message not sent: the chat is reconnecting. Your text was returned to the composer.'
-export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
+export const RETURNED_BY_ESCAPE = 'Not sent: Escape stopped the turn before this message went.'
 export const UNREADABLE_REFUSAL = 'Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.'
 export const ACTION_NOT_SENT = 'Not done: this action did not reach the Bridge server.'
 

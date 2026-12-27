@@ -24,6 +24,8 @@ export interface Submission {
   createdAt: number
   /** Server time the mod reported the CLI accepted an idle submit. */
   acceptedAt?: number
+  /** Server time the mod reported that it starts no turn: the CLI's record of it says why. */
+  turnedAwayAt?: number
   /** Since when the CLI has been idle again after accepting it. */
   idleSince?: number
   prepare?: PrepareSubmission

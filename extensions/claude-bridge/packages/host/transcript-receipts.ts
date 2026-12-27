@@ -1,4 +1,4 @@
-import { confirmedReceiptIds, matchReceiptsToTranscript, needsTextMatch, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
+import { confirmedReceiptIds, matchReceiptsToTranscript, needsTextMatch, promptRefusal, type QueueEntry, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import type { SubmissionJournal } from './submission-journal.js'
 
 function claimedRows(receipts: SubmissionUpdate[], used: ReadonlySet<string>): Set<string> {
@@ -32,7 +32,9 @@ export class TranscriptReceipts {
     }
   }
 
-  /** One transcript cursor for lost receipts and terminal sends in submission order. */
+  /** One transcript cursor for lost receipts and terminal sends in submission order.
+   *  The record of a message that was turned away gives it back: the server that
+   *  would have said so is gone, or lost its connection meanwhile. */
   byText(tabId: string, entries: readonly QueueEntry[]): void {
     if (!entries.length || !this.awaitsText(tabId)) return
     const { submissions, rows } = this.journal
@@ -42,14 +44,21 @@ export class TranscriptReceipts {
     if (!matches.length) return
     // Settling one receipt may evict a dismissed match. Its row stays claimed.
     rows.remember(tabId, matches)
-    for (const { id } of matches) {
+    let returned = false
+    for (const { id, ended } of matches) {
       const held = submissions.get(tabId, id)
       if (!held) continue
+      if (ended) {
+        this.journal.giveBack(held, promptRefusal(ended))
+        returned = true
+        continue
+      }
       if (held.receipt.state === 'fallback')
         held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue!, consumed: true }
       else held.receipt.committed = true
       this.journal.changed(held)
     }
+    if (returned) this.journal.commit()
   }
 
   private awaitsText(tabId: string): boolean {
