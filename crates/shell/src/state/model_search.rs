@@ -32,6 +32,7 @@ pub struct SearchOverlays {
     pub fif_results: Vec<crate::ui::find_in_files::TextHit>,
     pub fif_query_len: usize,
     pub fif_busy: bool,
+    pub fif_summary: String,
     /// Go to Symbol открыт.
     pub ws_open: bool,
     pub ws_input: Option<Entity<InputState>>,
@@ -55,9 +56,23 @@ impl SearchOverlays {
         self.fif_input = None;
         self.fif_sub = None;
         self.fif_results.clear();
+        self.fif_summary.clear();
         self.fif_query_len = 0;
         self.fif_active = 0;
         self.fif_busy = false;
+    }
+
+    pub(crate) fn begin_find(&mut self, length: usize) {
+        self.fif_gen = self.fif_gen.wrapping_add(1);
+        self.fif_query_len = length;
+        self.fif_active = 0;
+        self.fif_results.clear();
+        self.fif_summary.clear();
+        self.fif_busy = length >= 2;
+    }
+
+    pub(crate) fn can_activate_find(&self, generation: u64) -> bool {
+        self.fif_open && self.fif_gen == generation && !self.fif_busy
     }
 
     pub(crate) fn accepts_find(&self, generation: u64) -> bool {
@@ -68,6 +83,27 @@ impl SearchOverlays {
 #[cfg(test)]
 mod tests {
     use super::SearchOverlays;
+
+    #[test]
+    fn typing_invalidates_rows_even_before_debounce() {
+        let mut state = SearchOverlays::default();
+        state.toggle_find();
+        state.fif_results.push(crate::ui::find_in_files::TextHit {
+            abs: "a".into(),
+            rel: "a".into(),
+            snippet: "alpha".into(),
+            line: 1,
+            match_start: 0,
+            match_end: 5,
+        });
+        let old = state.fif_gen;
+        state.begin_find(4);
+        assert!(state.fif_results.is_empty());
+        assert!(!state.can_activate_find(state.fif_gen));
+        state.fif_busy = false;
+        assert!(!state.can_activate_find(old));
+        assert!(state.can_activate_find(state.fif_gen));
+    }
 
     #[test]
     fn stale_search_cannot_overwrite_new_query_or_reopened_panel() {

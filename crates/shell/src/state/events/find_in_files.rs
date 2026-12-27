@@ -3,11 +3,27 @@
 //! Вызывается диспетчером `state/events/dispatch.rs`. Состояние панели живёт
 //! в `RootView.sov` рядом с остальными оверлеями поиска.
 
+use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 
 use crate::root::RootView;
 
 impl RootView {
+    pub(crate) fn activate_find_hit(&mut self, generation: u64, index: usize) {
+        if self.sov.can_activate_find(generation)
+            && let Some(hit) = self.sov.fif_results.get(index)
+        {
+            let _ = self.tx.try_send(ShellEvent::Ed(EdEvent::OpenFileAt(
+                hit.abs.clone(),
+                hit.line,
+            )));
+            let _ = self
+                .tx
+                .try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
+            self.sov.close_find();
+        }
+    }
+
     /// Панель «Найти в файлах»: открытие, закрытие, приём результатов.
     pub(crate) fn apply_find_in_files(&mut self, event: ShellEvent) {
         match event {
@@ -17,8 +33,15 @@ impl RootView {
             ShellEvent::CloseFindInFiles => {
                 self.sov.close_find();
             }
-            ShellEvent::FindInFilesResults(g, hits) if self.sov.accepts_find(g) => {
-                self.sov.fif_results = hits;
+            ShellEvent::ActivateFindHit(g, i) => {
+                self.activate_find_hit(g, i);
+            }
+            ShellEvent::FindInFilesResults(g, report) if self.sov.accepts_find(g) => {
+                self.sov.fif_summary = report
+                    .as_ref()
+                    .map(|r| r.summary())
+                    .unwrap_or_else(|| "Search failed. Check the connection and try again.".into());
+                self.sov.fif_results = report.map(|r| r.hits).unwrap_or_default();
                 self.sov.fif_busy = false;
             }
             // Сюда диспетчер чужого не пришлёт

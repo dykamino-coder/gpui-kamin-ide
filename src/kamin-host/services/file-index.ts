@@ -29,6 +29,9 @@ const byRel = new Map<string, number>() // rel → array index
 let initial: Promise<readonly IndexedFile[]> | null = null
 let refresh: Promise<void> | null = null
 let indexGeneration = 0
+let indexed = false
+
+export function hasWalkedIndex(): boolean { return indexed }
 
 export function getIndexGeneration(): number { return indexGeneration }
 
@@ -82,6 +85,7 @@ async function loadIndex(root: string, gen: number): Promise<readonly IndexedFil
 async function rebuild(root: string, gen: number): Promise<void> {
   const walked = await walk(root, () => gen === indexGeneration)
   if (gen !== indexGeneration) return
+  indexed = true
   files = walked
   rebuildKey()
   await saveCache(root, walked, () => gen === indexGeneration).catch(() => { /* non-fatal */ })
@@ -110,6 +114,7 @@ function fullGcAfterWalk(): void {
 
 /** Reset index when the user closes the workspace folder. */
 export function clearIndex(): void {
+  indexed = false
   indexGeneration++
   initial = null
   refresh = null

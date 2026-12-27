@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it } from "vitest"
 import { clearIndex, ensureIndex, initIndexCacheDir } from "./file-index.js"
-import { findFile, findInFiles } from "./search.js"
+import { findFile, findInFiles, textSearch } from "./search.js"
 
 let root: string
 beforeEach(async () => {
@@ -80,4 +80,19 @@ it("matches late in a large file and never scans leftover bytes after a shorter 
   expect(await findInFiles("конец")).toMatchObject([{ rel: "a.ts", line: 14001, snippet: "конец тест" }])
   await writeFile(path, "short")
   expect(await findInFiles("конец")).toEqual([])
+})
+
+it("distinguishes complete misses from oversized, unreadable and capped searches", async () => {
+  const file = join(root, "one.ts")
+  await writeFile(file, "needle")
+  await ensureIndex(root)
+  expect(await textSearch("missing")).toMatchObject({ hits: [], skipped: 0, limit: "none", indexed: true })
+  await writeFile(file, "needle\n".repeat(201))
+  expect(await textSearch("needle")).toMatchObject({ limit: "hits" })
+  await writeFile(file, "needle".padEnd(256 * 1024 + 1, " "))
+  expect(await textSearch("needle")).toMatchObject({ hits: [], skipped: 1 })
+  await rm(file)
+  expect(await textSearch("needle")).toMatchObject({ hits: [], skipped: 1 })
+  clearIndex()
+  expect(await textSearch("missing")).toMatchObject({ indexed: false })
 })

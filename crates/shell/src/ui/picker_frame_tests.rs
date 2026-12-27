@@ -65,6 +65,8 @@ impl Render for Fixture {
                 0,
                 5,
                 false,
+                0,
+                "0 hits",
                 &Default::default(),
                 &self.input,
                 vw,

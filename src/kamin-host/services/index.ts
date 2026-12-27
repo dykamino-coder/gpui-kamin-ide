@@ -211,7 +211,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:iconTheme:load", (jsonPath) => iconTheme.loadIconThemeDoc(jsonPath as string))
 
   methods.set("kamin:index:findFile", (q) => search.findFile(q as string))
-  methods.set("kamin:index:findInFiles", async (q) => await search.findInFiles(q as string))
+  methods.set("kamin:index:findInFiles", async (q) => await search.textSearch(q as string))
 
   return methods
 }

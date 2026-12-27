@@ -42,6 +42,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::ExportPreset(..) => "host/ExportPreset",
         ShellEvent::ExportPresets => "host/ExportPresets",
         ShellEvent::ExternalToast(..) => "host/ExternalToast",
+        ShellEvent::ActivateFindHit(..) => "host/ActivateFindHit",
         ShellEvent::FindInFilesResults(..) => "host/FindInFilesResults",
         ShellEvent::FocusStep(..) => "host/FocusStep",
         ShellEvent::HostEvent(..) => "host/HostEvent",
