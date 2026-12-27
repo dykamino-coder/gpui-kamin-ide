@@ -1,10 +1,5 @@
-import {
-  webSocketPort,
-  type SessionSocket,
-  type SocketListener,
-  type WebSocketLike,
-} from '@kamin/bridge-client'
-import { readFrames, postFrame } from './socket-frame.js'
+import { webSocketPort, type SessionSocket, type SocketListener, type WebSocketLike } from '@kamin/bridge-client'
+import { readFrames, encodeFrame } from './socket-frame.js'
 import {
   ReconnectSchedule,
   SOCKET_OPEN_TIMEOUT_MS,
@@ -204,7 +199,11 @@ export function createBrowserSocket(options: BridgeSocketOptions): BridgeSocket 
     }, SOCKET_OPEN_TIMEOUT_MS)
   }
   function post(frame: unknown) {
-    announced = postFrame(socket, frame, waiting, () => options.fileViewIdentity?.get(), announced)
+    const encoded = encodeFrame(socket, frame, waiting, () => options.fileViewIdentity?.get(), announced)
+    if (!encoded || !socket) return
+    socket.send(encoded.text)
+    if (encoded.request?.kind === 'send') waiting.sent(encoded.request.channel, encoded.request.args)
+    announced = encoded.announced
   }
 
   const api: BridgeSocket = {

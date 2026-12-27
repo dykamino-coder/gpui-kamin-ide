@@ -21,12 +21,12 @@ function hostFrame(value: unknown): boolean {
     && (f.args === undefined || Array.isArray(f.args))
 }
 
-export function postFrame(socket: SessionSocket | undefined, frame: unknown, waiting: WaitingReceipts,
-  fileView: (() => string | undefined) | undefined, announced: boolean): boolean {
+export function encodeFrame(socket: SessionSocket | undefined, frame: unknown, waiting: WaitingReceipts,
+  fileView: (() => string | undefined) | undefined, announced: boolean) {
   if (!socket || socket.readyState !== 1) {
     const diagnostic = frame as { kind?: unknown; channel?: unknown } | null
     if (diagnostic?.kind === 'invoke-diagnostic' || (diagnostic?.kind === 'send'
-      && typeof diagnostic.channel === 'string' && diagnostic.channel.startsWith('diag:'))) return announced
+      && typeof diagnostic.channel === 'string' && diagnostic.channel.startsWith('diag:'))) return
     throw new Error('KBridge is disconnected; the request was not sent')
   }
   const f = frame as { kind?: string; channel?: string; args?: unknown[] } | null
@@ -42,9 +42,7 @@ export function postFrame(socket: SessionSocket | undefined, frame: unknown, wai
   const text = JSON.stringify(outgoing)
   if (typeof text !== 'string') throw new Error('Invalid workspace frame')
   if (!fits(text, Math.min(MAX_FRAME, MAX_BUFFER - (socket.bufferedAmount ?? 0)))) throw new Error('Workspace output limit')
-  socket.send(text)
-  if (f?.kind === 'send') waiting.sent(f.channel, f.args)
-  return announced || opening
+  return { text, request: f, announced: announced || opening }
 }
 
 // Each connection owns its partial replies. Only complete messages reach listeners.
