@@ -82,6 +82,11 @@ impl RootView {
     pub(super) fn take_undo(&mut self) -> Option<crate::file_undo::Record> {
         let project = self.undo_project()?;
         let i = self.fs_undo.iter().rposition(|op| op.project == project)?;
+        if let Some(path) = self.fs_undo[i].removal()
+            && !self.allow_file_removal(path)
+        {
+            return None;
+        }
         Some(self.fs_undo.remove(i))
     }
     pub(crate) fn undo_fs(&mut self) {

@@ -1,6 +1,8 @@
 //! Регрессия: зеркало минимапы принадлежит табу и догоняет его
 //! буфер, а не остаётся текстом последнего открытого файла.
 
+#[path = "editor_delete_tests.rs"]
+mod deletion;
 use super::{new_mirror, sync_mirror};
 use crate::state::editor_tab::EditorTab;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
