@@ -1,8 +1,8 @@
 import type { DashboardEngineId } from '@kamin/bridge-contracts/dashboard-engines'
-import { getSetting, setSetting } from '../config/settings'
+import { getSetting, primeSettingsCache, setSetting } from '../config/settings'
 import { ADMIN_ENGINES, engineDescriptor } from './engines'
 
-function preferences(): Partial<Record<DashboardEngineId, boolean>> {
+function preferences(strict = false): Partial<Record<DashboardEngineId, boolean>> {
   const raw = getSetting('engineEnablement')
   if (raw) {
     try {
@@ -13,6 +13,7 @@ function preferences(): Partial<Record<DashboardEngineId, boolean>> {
     } catch {
       /* Invalid stored preference uses the registry default. */
     }
+    if (strict) throw new Error('Invalid engine settings')
   }
   return {}
 }
@@ -48,7 +49,8 @@ export class EngineDisabledError extends Error {
 let writes = Promise.resolve()
 export function setEngineEnabled(engine: DashboardEngineId, enabled: boolean): Promise<void> {
   const write = writes.then(async () => {
-    const values = preferences()
+    await primeSettingsCache()
+    const values = preferences(true)
     values[engine] = enabled
     if (!ADMIN_ENGINES.some((e) => e.runnable && (values[e.id] ?? enabledByDefault(e.id)))) {
       throw new LastEnabledEngineError(engine)

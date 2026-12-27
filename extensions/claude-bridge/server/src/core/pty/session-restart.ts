@@ -116,6 +116,9 @@ async function restartResumed(
   const { model, effort } = settings
   const modelChanged = !!model && model !== session.model
   debugLog('Restarting session with new settings', { sessionId, model, effort, conversationId })
+  // Keep queued /model notices across effort-only restarts (the model did not
+  // change again, so recordRestartModelSwitch will not recreate them).
+  if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   // Later respawns would otherwise fall back to the older transcript level or model (a wake, a server restart).
   if (effort && effort !== session.effort) rememberEffortSelection(conversationId, effort)
   if (modelChanged && model) rememberModelSelection(conversationId, model)
@@ -125,9 +128,6 @@ async function restartResumed(
   session.isRestarting = true
   // The respawned CLI's system prompt names the current instructions.
   forgetInstructionsUpdate(session)
-  // Keep queued /model notices across effort-only restarts (the model did not
-  // change again, so recordRestartModelSwitch will not recreate them).
-  if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   session.outputDebounce?.dispose()
   closeTerminalQueue(session)
   sessionCliControl(session)?.close()

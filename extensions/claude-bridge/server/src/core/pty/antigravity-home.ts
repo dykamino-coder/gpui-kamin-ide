@@ -25,6 +25,7 @@
 // servers on one volume are refused by the shared home lock (codex-home-lock.ts).
 // ============================================================================
 
+import { present, readObject } from '../utils/file-state'
 import { eventBus } from '../events/bus'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -113,7 +114,7 @@ export function bridgeSettings(statusCommand: string, trusted: readonly string[]
  *  own keys and list entries stay. */
 function forgetSharedBridgeSettings(home: string, appDir: string, statusCommand: string): void {
   const file = path.join(appDir, 'settings.json')
-  const settings = readJson(file)
+  const settings = readObject(file)
   if (!Object.keys(settings).length) return
   const next: Record<string, unknown> = { ...settings }
   const ours = bridgeSettings(statusCommand) as { permissions: { allow: string[]; deny: string[] } }
@@ -130,7 +131,10 @@ function forgetSharedBridgeSettings(home: string, appDir: string, statusCommand:
     else next.permissions = kept
   }
   const ownFile = path.join(home, '.bridge', 'trusted-sessions.json')
-  const owned = new Set(list(readJson(ownFile).dirs))
+  const { dirs } = readObject(ownFile)
+  if (present(ownFile) && (!Array.isArray(dirs) || dirs.some((d) => typeof d !== 'string')))
+    throw new Error('Invalid trusted session list')
+  const owned = new Set(list(dirs))
   if (Array.isArray(next.trustedWorkspaces) && owned.size)
     next.trustedWorkspaces = next.trustedWorkspaces.filter((d) => !owned.has(d))
   if (JSON.stringify(next) !== JSON.stringify(settings)) replaceFile(file, JSON.stringify(next))
@@ -211,15 +215,6 @@ export function prepareAntigravityHome(home: string = defaultAntigravityHome()):
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 
-function readJson(file: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-    return record(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
 /** The forms agy may see the directory under: as given and with links resolved. */
 function directoryForms(dir: string): string[] {
   const resolved = path.resolve(dir)
@@ -244,13 +239,7 @@ export function writeAntigravitySessionSettings(dir: string): string {
 
 /** Sets Bridge's top-level keys of a CLI JSON file and keeps the CLI's own. */
 function mergeJson(file: string, keys: Record<string, unknown>): void {
-  let current: Record<string, unknown> = {}
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-    if (record(parsed)) current = parsed
-  } catch {
-    // Missing or unreadable: Bridge's keys alone.
-  }
+  const current = readObject(file)
   const merged = { ...current, ...keys }
   if (record(keys.permissions) && record(current.permissions)) {
     const ours = keys.permissions

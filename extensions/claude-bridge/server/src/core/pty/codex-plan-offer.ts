@@ -18,8 +18,7 @@ const PLAN_IMPLEMENTATION_MESSAGE = 'Implement the plan.'
 
 /** Changes the mode, keeps the choice and tells the client; false: codex offers no such mode. */
 export function chooseCollaboration(session: PtySession, agent: CodexAgentSession, mode: CollaborationMode): boolean {
-  if (!agent.chooseCollaboration(mode)) return false
-  saveCodexChoice(session, { collaborationMode: mode })
+  if (!saveCodexChoice(session, { collaborationMode: mode }, () => agent.chooseCollaboration(mode))) return false
   sendToClient(session.ws, {
     type: 'session:codex-collaboration',
     sessionId: session.id,

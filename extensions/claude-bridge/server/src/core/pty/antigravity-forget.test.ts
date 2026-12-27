@@ -85,3 +85,33 @@ describe('forgetAntigravityTraces', () => {
     await expect(forgetAntigravityTraces(appDir, workspace, ID)).resolves.toBeUndefined()
   })
 })
+
+it.each(['enqueue', 'cache', 'dequeue'])('retains pending deletion after %s EIO', async (stage) => {
+  seed()
+  const queue = path.join(holder.dataDir, 'antigravity-forget-pending.json')
+  const before = JSON.stringify([{ appDir, workspace, id: ID }])
+  write(queue, before)
+  const fault = Object.assign(new Error('EIO'), { code: 'EIO' })
+  try {
+    if (stage === 'cache') vi.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(fault)
+    else {
+      const read = fs.readFileSync
+      let reads = 0
+      vi.spyOn(fs, 'readFileSync').mockImplementation(
+        new Proxy(read, {
+          apply(target, self, args) {
+            if (String(args[0]) === queue && ++reads === (stage === 'enqueue' ? 1 : 2)) throw fault
+            return Reflect.apply(target, self, args)
+          },
+        }),
+      )
+    }
+    if (stage === 'enqueue') await expect(forgetAntigravityTraces(appDir, workspace, OTHER)).rejects.toThrow('EIO')
+    else await flushAntigravityForgets()
+  } finally {
+    vi.restoreAllMocks()
+  }
+  expect(fs.readFileSync(queue, 'utf8')).toBe(before)
+  await flushAntigravityForgets()
+  expectSharedCleaned()
+})

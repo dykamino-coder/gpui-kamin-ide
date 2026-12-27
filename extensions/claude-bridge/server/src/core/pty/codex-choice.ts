@@ -1,6 +1,8 @@
 // The model, effort and mode chosen in a ChatGPT chat, on disk per thread.
+import { readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
+import { replaceFile } from '../utils/replace-file'
 import { isCollaborationMode, type CollaborationMode } from '../codex/collaboration-modes'
 import { transcriptPathOf } from '../conversation/native-paths'
 import { warnLog } from '../logging'
@@ -26,18 +28,17 @@ export function choiceFile(settingsDir: string, threadId: string): string {
 }
 
 export function loadCodexChoice(settingsDir: string, threadId: string): CodexChoice | null {
-  try {
-    const raw = JSON.parse(fs.readFileSync(choiceFile(settingsDir, threadId), 'utf8')) as Record<string, unknown>
-    return {
-      ...(isCollaborationMode(raw.collaborationMode) ? { collaborationMode: raw.collaborationMode } : {}),
-      ...(typeof raw.model === 'string' && raw.model ? { model: raw.model } : {}),
-      ...(typeof raw.effort === 'string' && raw.effort
-        ? { effort: raw.effort === 'max' && raw.nativeEffort !== true ? 'xhigh' : raw.effort }
-        : {}),
-      ...(isContextRecord(raw.context) ? { context: raw.context } : {}),
-    }
-  } catch {
-    return null
+  const data = readIfPresent(() => fs.readFileSync(choiceFile(settingsDir, threadId), 'utf8'))
+  if (data === undefined) return null
+  const raw = JSON.parse(data) as Record<string, unknown>
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid Codex choice')
+  return {
+    ...(isCollaborationMode(raw.collaborationMode) ? { collaborationMode: raw.collaborationMode } : {}),
+    ...(typeof raw.model === 'string' && raw.model ? { model: raw.model } : {}),
+    ...(typeof raw.effort === 'string' && raw.effort
+      ? { effort: raw.effort === 'max' && raw.nativeEffort !== true ? 'xhigh' : raw.effort }
+      : {}),
+    ...(isContextRecord(raw.context) ? { context: raw.context } : {}),
   }
 }
 
@@ -53,10 +54,9 @@ export function codexResumeSettings(settingsDir: string, threadId: string): Resu
 export function writeCodexChoice(settingsDir: string, threadId: string, choice: CodexChoice): void {
   try {
     fs.mkdirSync(settingsDir, { recursive: true })
-    fs.writeFileSync(
+    replaceFile(
       choiceFile(settingsDir, threadId),
       JSON.stringify({ ...choice, ...(choice.effort === 'max' ? { nativeEffort: true } : {}) }),
-      { mode: 0o600 },
     )
   } catch (error) {
     warnLog('codex choice not saved', { threadId, error: String(error) })

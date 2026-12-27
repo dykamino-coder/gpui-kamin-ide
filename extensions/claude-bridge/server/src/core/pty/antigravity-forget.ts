@@ -13,6 +13,7 @@
 // until no agy process of this server runs (one server per agy home:
 // antigravity-home.ts lock) and are applied then.
 
+import { absent, readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -44,11 +45,11 @@ export function agyProcessStarted(): () => void {
 }
 
 export async function forgetAntigravityTraces(appDir: string, workspace: string, id: string): Promise<void> {
-  await fsp.rm(path.join(appDir, 'annotations', `${id}.pbtxt`), { force: true })
-  await fsp.rm(path.join(appDir, 'presence', `${id}.lock`), { force: true })
   const queue = readQueue()
   if (!queue.some((entry) => entry.appDir === appDir && entry.id === id && entry.workspace === workspace))
     writeQueue([...queue, { appDir, workspace, id }])
+  await fsp.rm(path.join(appDir, 'annotations', `${id}.pbtxt`), { force: true })
+  await fsp.rm(path.join(appDir, 'presence', `${id}.lock`), { force: true })
   if (running === 0) await flushAntigravityForgets()
 }
 
@@ -69,9 +70,11 @@ export async function flushAntigravityForgets(): Promise<void> {
       }
       writeQueue(readQueue().filter((other) => !same(other, entry)))
     }
-  })().finally(() => {
-    flushing = null
-  })
+  })()
+    .catch((error) => warnLog('Antigravity deletion queue unavailable', { error: String(error) }))
+    .finally(() => {
+      flushing = null
+    })
   return flushing
 }
 
@@ -101,13 +104,11 @@ async function forgetShared({ appDir, workspace, id }: Pending): Promise<void> {
 
 /** A cache agy rewrites as a whole: an unreadable one is left to agy. */
 async function rewriteJsonFile(file: string, change: (data: unknown) => boolean): Promise<void> {
-  let data: unknown
-  try {
-    data = JSON.parse(await fsp.readFile(file, 'utf8'))
-  } catch {
-    return
-  }
-  if (!data || typeof data !== 'object' || !change(data)) return
+  const text = await fsp.readFile(file, 'utf8').catch(absent)
+  if (text === undefined) return
+  const data: unknown = JSON.parse(text)
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid shared cache')
+  if (!change(data)) return
   const temporary = `${file}.${String(process.pid)}.deleting`
   try {
     await fsp.writeFile(temporary, JSON.stringify(data, null, 2), { mode: 0o600 })
@@ -122,17 +123,18 @@ function queueFile(): string {
 }
 
 function readQueue(): Pending[] {
-  try {
-    const raw = JSON.parse(fs.readFileSync(queueFile(), 'utf8')) as unknown
-    return Array.isArray(raw)
-      ? raw.filter(
-          (entry): entry is Pending =>
-            typeof entry?.appDir === 'string' && typeof entry?.workspace === 'string' && typeof entry?.id === 'string',
-        )
-      : []
-  } catch {
-    return []
-  }
+  const text = readIfPresent(() => fs.readFileSync(queueFile(), 'utf8'))
+  if (text === undefined) return []
+  const raw: unknown = JSON.parse(text)
+  if (
+    !Array.isArray(raw) ||
+    !raw.every(
+      (entry) =>
+        typeof entry?.appDir === 'string' && typeof entry.workspace === 'string' && typeof entry.id === 'string',
+    )
+  )
+    throw new Error('Invalid pending deletion queue')
+  return raw as Pending[]
 }
 
 function writeQueue(queue: Pending[]): void {

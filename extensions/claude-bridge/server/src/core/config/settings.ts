@@ -90,17 +90,15 @@ function ensureCache(): Record<string, string | null> {
   if (!cache) cache = {}
   if (!hydratePromise) {
     hydratePromise = (async () => {
-      try {
-        const d = await getDb()
-        const reader = await d.runAndReadAll('SELECT key, value FROM settings')
-        const rows = reader.getRowObjects() as { key: string; value: string }[]
-        for (const row of rows) {
-          cache![row.key] = row.value
-        }
-      } catch {
-        // DB not ready yet — keep cache empty; sync getters fall back to env/defaults.
-      }
+      const d = await getDb()
+      const reader = await d.runAndReadAll('SELECT key, value FROM settings')
+      const rows = reader.getRowObjects() as { key: string; value: string }[]
+      for (const row of rows) cache![row.key] = row.value
     })()
+    // Sync reads can use defaults. Updates must wait for the database snapshot.
+    void hydratePromise.catch(() => {
+      hydratePromise = null
+    })
   }
   return cache
 }
@@ -172,6 +170,7 @@ export async function setSetting(key: SettingKey, value: string | null): Promise
     const { readCaFile } = await import('../proxy/outbound-tls')
     readCaFile(value.trim())
   }
+  await primeSettingsCache()
   const c = ensureCache()
   const d = await getDb()
   if (!value || value.trim() === '') {
@@ -204,6 +203,7 @@ export async function setSetting(key: SettingKey, value: string | null): Promise
  * Reset all settings to defaults (clear DB overrides).
  */
 export async function resetSettings(): Promise<void> {
+  await primeSettingsCache()
   const c = ensureCache()
   const d = await getDb()
   await d.run('DELETE FROM settings')
