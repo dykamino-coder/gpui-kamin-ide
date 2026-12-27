@@ -1,11 +1,13 @@
 //! Node requests are only authoritative while the same connection, tab,
 //! published revision and disk baseline still exist.
 mod mirror;
+mod outbox;
 mod protocol;
 use super::{editor_tab::EditorTab, model::RootView};
 use crate::{editor_file, host_link};
 use gpui::Context;
 pub(crate) use mirror::{Mirrors, owner};
+pub(crate) use outbox::Outbox;
 pub(crate) use protocol::Action;
 
 fn current(tab: &EditorTab, cx: &gpui::App) -> bool {
@@ -72,8 +74,12 @@ impl RootView {
         }
         if let Some(edits) = edits {
             let input = tab.input.clone();
-            let text = input.read(cx).text().to_string();
-            let Some(next) = protocol::apply(&text, edits) else {
+            let state = input.read(cx);
+            let text = state.text().to_string();
+            let range = state.selected_range();
+            let backwards = state.cursor() == range.start;
+            let offset = state.scroll_offset();
+            let Some((next, selection)) = protocol::apply_selected(&text, edits, range) else {
                 return false;
             };
             if next == text {
@@ -88,7 +94,16 @@ impl RootView {
             };
             if handle
                 .update(cx, |_, window, cx| {
-                    input.update(cx, |state, cx| state.replace_all(next, window, cx))
+                    input.update(cx, |state, cx| {
+                        state.replace_all(next, window, cx);
+                        let selection = if backwards {
+                            selection.end..selection.start
+                        } else {
+                            selection
+                        };
+                        state.set_selected_range(selection, cx);
+                        state.set_scroll_offset(offset, cx);
+                    })
                 })
                 .is_err()
             {
@@ -137,10 +152,11 @@ impl RootView {
         if owners.is_empty() {
             return true;
         }
+        let sender = self.ed.owners.sender.clone();
         let success = owners.into_iter().all(|owner| {
             self.document_mut(&owner).is_some_and(|tab| {
                 matches!(
-                    tab.commit_document(tab.base, cx),
+                    tab.commit_document(tab.base, &sender, cx),
                     Ok(editor_file::Save::Saved(_))
                 )
             })

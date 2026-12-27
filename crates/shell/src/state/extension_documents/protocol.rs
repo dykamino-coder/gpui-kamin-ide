@@ -59,7 +59,11 @@ impl Action {
 
 // Translate all offsets against the original buffer. A CR in CRLF is not
 // addressable and the middle of a surrogate pair is never a valid boundary.
-pub(super) fn apply(text: &str, edits: Vec<Edit>) -> Option<String> {
+pub(super) fn apply_selected(
+    text: &str,
+    edits: Vec<Edit>,
+    selection: std::ops::Range<usize>,
+) -> Option<(String, std::ops::Range<usize>)> {
     let mut lines = vec![0];
     lines.extend(text.match_indices('\n').map(|(i, _)| i + 1));
     let offset = |line: usize, column: usize| {
@@ -91,14 +95,26 @@ pub(super) fn apply(text: &str, edits: Vec<Edit>) -> Option<String> {
     }
     parts.sort_by_key(|(from, to, _)| (*from, *to));
     let mut result = String::new();
+    let mut remapped = selection.clone();
     let mut last = 0;
     for (from, to, replacement) in parts {
         result.push_str(text.get(last..from)?);
+        // Map byte positions against the common baseline, including edits
+        // before the selection that shift it by a different UTF-8 length.
+        let map = |pos: usize, prior: usize, end: bool| {
+            if pos < from || (pos == from && (from != to || end)) {
+                prior
+            } else {
+                result.len() + replacement.len() + pos.saturating_sub(to)
+            }
+        };
+        remapped.start = map(selection.start, remapped.start, false);
+        remapped.end = map(selection.end, remapped.end, !selection.is_empty());
         result.push_str(&replacement);
         last = to;
     }
     result.push_str(&text[last..]);
-    Some(result)
+    Some((result, remapped))
 }
 
 #[cfg(test)]
@@ -107,6 +123,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn extension_documents_offsets_and_invalid_batches() {
+        let apply = |text: &str, edits| apply_selected(text, edits, 0..0).map(|r| r.0);
         let edit = |a, b| {
             serde_json::from_value(
                 json!({"range":{"startLine":0,"startChar":a,"endLine":0,"endChar":b},"text":"!"}),
@@ -117,6 +134,10 @@ mod tests {
         assert_eq!(
             apply(text, vec![edit(3, 4), edit(0, 1)]).unwrap(),
             "!\u{1F603}!\r\ny"
+        );
+        assert_eq!(
+            apply_selected(text, vec![edit(1, 3)], 8..9).unwrap().1,
+            5..6
         );
         for bad in [edit(2, 3), edit(0, 3), edit(3, 5), edit(4, 1)] {
             assert!(apply(text, vec![edit(0, 1), bad]).is_none());

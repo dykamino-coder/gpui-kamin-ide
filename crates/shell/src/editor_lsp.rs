@@ -1,18 +1,25 @@
 //! Host language providers use the full snapshots published by extension_documents.
+use crate::state::extension_documents::Outbox;
 use anyhow::{Result, anyhow};
 use gpui::{App, Task, Window};
 use gpui_component::input::{Rope, RopeExt};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// Провайдер hover/definition для ОДНОГО документа (свой на таб).
 pub struct HostLsp {
     /// Абсолютный fsPath — ключ документа в mirror хоста.
-    pub path: String,
+    path: String,
+    owner: String,
+    sender: Outbox,
 }
 
 impl HostLsp {
-    pub fn new(path: &str) -> Self {
-        Self { path: path.into() }
+    pub fn new(path: &str, owner: &str, sender: Outbox) -> Self {
+        Self {
+            path: path.into(),
+            owner: owner.into(),
+            sender,
+        }
     }
 }
 
@@ -38,17 +45,14 @@ impl gpui_component::input::HoverProvider for HostLsp {
         cx: &mut App,
     ) -> Task<Result<Option<lsp_types::Hover>>> {
         let pos = text.offset_to_position(offset);
-        let uri = self.path.clone();
+        let reply = self
+            .sender
+            .query(&self.path, &self.owner, "kamin:lang:hover", pos, text);
         cx.background_executor().spawn(async move {
-            let Some(client) = crate::host_link::client() else {
+            let Ok(result) = reply.recv().await else {
                 return Ok(None);
             };
-            let v = client
-                .request(
-                    "kamin:lang:hover",
-                    vec![json!(uri), json!(pos.line), json!(pos.character)],
-                )
-                .map_err(|e| anyhow!(e))?;
+            let v = result.map_err(|e| anyhow!(e))?;
             // HoverDto[]: contents (markdown-строки) склеиваем; range первого
             let Some(arr) = v.as_array().filter(|a| !a.is_empty()) else {
                 return Ok(None);
@@ -86,17 +90,14 @@ impl gpui_component::input::DefinitionProvider for HostLsp {
         cx: &mut App,
     ) -> Task<Result<Vec<lsp_types::LocationLink>>> {
         let pos = text.offset_to_position(offset);
-        let uri = self.path.clone();
+        let reply = self
+            .sender
+            .query(&self.path, &self.owner, "kamin:lang:definition", pos, text);
         cx.background_executor().spawn(async move {
-            let Some(client) = crate::host_link::client() else {
+            let Ok(result) = reply.recv().await else {
                 return Ok(Vec::new());
             };
-            let v = client
-                .request(
-                    "kamin:lang:definition",
-                    vec![json!(uri), json!(pos.line), json!(pos.character)],
-                )
-                .map_err(|e| anyhow!(e))?;
+            let v = result.map_err(|e| anyhow!(e))?;
             let mut out = Vec::new();
             if let Some(arr) = v.as_array() {
                 for dto in arr {

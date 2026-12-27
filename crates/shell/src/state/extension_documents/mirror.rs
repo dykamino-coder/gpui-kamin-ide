@@ -1,12 +1,12 @@
 use super::{EditorTab, RootView};
+use super::{Outbox, outbox::Work};
 use crate::{
     editor_file::{Revision, Save},
     host_link,
 };
-use serde_json::json;
 use std::{collections::HashMap, path::Path};
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Stamp {
     pub owner: String,
     pub version: u64,
@@ -28,20 +28,25 @@ pub(crate) fn owner() -> String {
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
 }
+pub(super) fn disk_writable(uri: &str) -> bool {
+    let path = Path::new(uri);
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && !m.permissions().readonly())
+        && std::fs::OpenOptions::new().write(true).open(path).is_ok()
+}
 impl EditorTab {
-    pub(super) fn writable(&self, cx: &gpui::App) -> bool {
-        let path = Path::new(&self.path);
+    fn eligible(&self, cx: &gpui::App) -> bool {
         self.base.is_some()
-            && path.is_absolute()
+            && Path::new(&self.path).is_absolute()
             && self.input.read(cx).is_editable()
-            && path
-                .metadata()
-                .is_ok_and(|m| m.is_file() && !m.permissions().readonly())
-            && std::fs::OpenOptions::new().write(true).open(path).is_ok()
+    }
+    pub(super) fn writable(&self, cx: &gpui::App) -> bool {
+        self.eligible(cx) && disk_writable(&self.path)
     }
     pub(in crate::state) fn commit_document(
         &mut self,
         expected: Option<Revision>,
+        sender: &Outbox,
         cx: &gpui::App,
     ) -> std::io::Result<Save> {
         let text = self.input.read(cx).text().to_string();
@@ -49,19 +54,17 @@ impl EditorTab {
         if let Save::Saved(base) = result {
             self.base = Some(base);
             self.dirty = false;
-            self.publish_save();
+            self.publish_save(sender);
         }
         Ok(result)
     }
-    pub(in crate::state) fn publish_save(&self) {
+    pub(in crate::state) fn publish_save(&self, sender: &Outbox) {
         if let Some(client) = host_link::client() {
-            client.send(
-                "kamin:doc:save",
-                vec![
-                    json!(self.path),
-                    json!(self.document_owner),
-                    json!(self.edit_revision),
-                ],
+            sender.send(
+                &client,
+                &self.path,
+                &self.document_owner,
+                Work::Save(self.edit_revision),
             );
         }
     }
@@ -86,6 +89,13 @@ impl RootView {
         let Some(client) = host_link::client() else {
             return;
         };
+        self.sync_documents_on(&client, cx);
+    }
+    pub(in crate::state) fn sync_documents_on(
+        &mut self,
+        client: &std::sync::Arc<kamin_ws::WsClient>,
+        cx: &gpui::App,
+    ) {
         let mut prior = std::mem::take(&mut self.ed.owners.mirrors);
         let mut next = Mirrors::new();
         let tabs = self.published_tabs();
@@ -94,7 +104,10 @@ impl RootView {
                 .get(uri.as_str())
                 .is_none_or(|tab| tab.document_owner != old.owner)
             {
-                client.send("kamin:doc:close", vec![json!(uri), json!(old.owner)]);
+                self.ed
+                    .owners
+                    .sender
+                    .send(client, uri, &old.owner, Work::Close);
             }
         }
         for (uri, tab) in tabs {
@@ -110,17 +123,17 @@ impl RootView {
                 owner: tab.document_owner.clone(),
                 version: tab.edit_revision,
                 dirty: tab.dirty,
-                complete: tab.writable(cx),
+                complete: tab.eligible(cx),
             };
-            let document = json!({
-                "uri":uri,
-                "version":stamp.version,
-                "languageId":crate::file_names::editor_lang(uri),
-                "dirty":stamp.dirty,
-                "complete":stamp.complete,
-                "content":tab.input.read(cx).text().to_string(),
-            });
-            client.send("kamin:doc:open", vec![document, json!(stamp.owner)]);
+            self.ed.owners.sender.send(
+                client,
+                uri,
+                &stamp.owner,
+                Work::Open {
+                    stamp: stamp.clone(),
+                    text: tab.input.read(cx).text().clone(),
+                },
+            );
             next.insert(uri.into(), stamp);
         }
         self.ed.owners.mirrors = next;

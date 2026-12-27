@@ -90,7 +90,8 @@ fn extension_documents_all_commits_stashed_buffers_after_preflight(cx: &mut Test
 
 #[gpui::test]
 fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut TestAppContext) {
-    let tab = fixture("abc", window(cx));
+    let original = "abc\n".repeat(300);
+    let tab = fixture(&original, window(cx));
     struct Host(Entity<CodeEditorState>);
     impl gpui::Render for Host {
         fn render(
@@ -98,7 +99,8 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
             _: &mut gpui::Window,
             _: &mut gpui::Context<Self>,
         ) -> impl gpui::IntoElement {
-            gpui_component::input::Editor::new(&self.0)
+            use gpui::Styled;
+            gpui_component::input::Editor::new(&self.0).h_full()
         }
     }
     let (tx, _rx) = smol::channel::unbounded();
@@ -107,8 +109,18 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
         gpui_component::Root::new(cx.new(|_| Host(tab.input.clone())), window, cx)
     });
     let mut visual = VisualTestContext::from_window(*w, cx);
+    visual.simulate_resize(gpui::size(gpui::px(500.), gpui::px(240.)));
     visual.run_until_parked();
     let input = tab.input.clone();
+    visual.update(|_, cx| {
+        input.update(cx, |st, cx| {
+            st.set_selected_range(80..82, cx);
+            st.set_scroll_offset(gpui::point(gpui::px(0.), gpui::px(-380.)), cx);
+        })
+    });
+    visual.run_until_parked();
+    let before = visual.update(|_, cx| input.read(cx).scroll_offset());
+    assert!(before.y < gpui::px(0.));
     let path = tab.path.clone();
     let edit =
         |a, b| json!({"range":{"startLine":0,"startChar":a,"endLine":0,"endChar":b},"text":"!"});
@@ -127,7 +139,15 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
         assert!(r.ed.editor_tabs[0].dirty);
         assert!(!r.perform_document_action(action, cx));
     });
-    assert_eq!(text(&input, &mut visual), "!b!");
+    visual.run_until_parked();
+    visual.update(|_, cx| {
+        let st = input.read(cx);
+        assert_eq!(
+            (st.selected_range(), st.cursor(), st.scroll_offset()),
+            (80..82, 82, before)
+        );
+    });
+    assert!(text(&input, &mut visual).starts_with("!b!"));
     assert_eq!(std::fs::read(&path).unwrap(), b"original");
     visual.update(|window, cx| {
         use gpui::Focusable as _;
@@ -136,5 +156,8 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
     visual.run_until_parked();
     visual.dispatch_action(gpui_component::input::Undo);
     visual.run_until_parked();
-    assert_eq!(text(&input, &mut visual), "abc");
+    assert_eq!(text(&input, &mut visual), original);
 }
+
+#[path = "document_burst.rs"]
+mod burst;

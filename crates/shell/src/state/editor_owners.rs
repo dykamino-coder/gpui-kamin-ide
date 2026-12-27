@@ -25,6 +25,7 @@ pub(super) struct Open {
 pub(super) struct Owners {
     pub journal: Journal,
     pub mirrors: super::extension_documents::Mirrors,
+    pub sender: super::extension_documents::Outbox,
     pub layouts: HashMap<String, LayoutSnapshot>,
     pub loaded: HashSet<String>,
     pub pending: Vec<Open>,

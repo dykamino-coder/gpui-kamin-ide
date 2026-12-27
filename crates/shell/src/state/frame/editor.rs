@@ -95,7 +95,12 @@ impl RootView {
             let eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
             // LSP поверх редактора: hover/definition через exthost-каналы
             // хоста + doc-sync (те же провайдеры расширений, что у Monaco)
-            let lsp = std::rc::Rc::new(crate::editor_lsp::HostLsp::new(&path));
+            let document_owner = crate::state::extension_documents::owner();
+            let lsp = std::rc::Rc::new(crate::editor_lsp::HostLsp::new(
+                &path,
+                &document_owner,
+                self.ed.owners.sender.clone(),
+            ));
             let mirror_src = text.clone();
             let input = cx.new(|cx| {
                 // 0.7.1 сворачивает блоки по умолчанию; у нас сворачивания не
@@ -180,7 +185,7 @@ impl RootView {
                     dirty,
                     base,
                     edit_revision: 0,
-                    document_owner: crate::state::extension_documents::owner(),
+                    document_owner,
                     eol,
                     last_used: std::time::Instant::now(),
                     pinned: request.entry.pinned,

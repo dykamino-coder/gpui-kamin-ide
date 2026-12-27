@@ -39,7 +39,7 @@ impl RootView {
             Ok(Save::Saved(base)) => {
                 tab.base = Some(base);
                 tab.dirty = false;
-                tab.publish_save();
+                tab.publish_save(&self.ed.owners.sender);
                 self.checkpoint(cx);
                 self.push_syslog("info", "editor", &format!("Saved {name}"));
             }
