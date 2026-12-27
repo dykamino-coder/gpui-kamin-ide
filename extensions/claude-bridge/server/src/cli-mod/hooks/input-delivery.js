@@ -1,6 +1,6 @@
 // A transport lease is not evidence that the CLI composer accepts input.
 // Every dialog remains user-owned. Informational chat commands never reach here.
-import { afterChange, standsUntaken, watched, without } from './composer.js'
+import { afterChange, standsUntaken, stopOverdue, watched, without } from './composer.js'
 import {
   answeredAt,
   armed,
@@ -107,7 +107,10 @@ export async function advanceInput($, delivery, state) {
     const now = await $.clock.now()
     delivery.returned.now = now
     const { places, armed: own } = delivery.returned
-    if (input.isFilled && (places.length || (own && !own.gone))) await ownDraft($, delivery)
+    // A menu or a dialog over the composer hides no text that comes, but proves none erased.
+    const watching = own && own.gone === undefined && (input.isFilled || own.shown === undefined)
+    if (watching || (input.isFilled && places.length)) await ownDraft($, delivery)
+    stopOverdue(delivery.returned)
     for (const returned of delivery.returned.back.splice(0)) state.acks.push({ returned })
     // A local command (/compact) works without a turn while its composer still fills.
     const ready = input.isFilled && state.turnId === null && !state.commands
@@ -128,6 +131,9 @@ export async function advanceInput($, delivery, state) {
       state.inputObservations ??= []
       state.inputObservations.push({ sequence: (delivery.sequence = (delivery.sequence ?? 0) + 1), state: observed })
     }
+    // The server presses Enter on this word: it goes with what was observed of the input just now.
+    if (delivery.returned.stood) state.acks.push({ stood: delivery.returned.stood })
+    delivery.returned.stood = undefined
     await reportSubmitted($, delivery, state)
     if (!delivery.jobs.size) return
     const [id, job] = delivery.jobs.entries().next().value
