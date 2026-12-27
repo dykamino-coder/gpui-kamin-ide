@@ -46,8 +46,44 @@ impl RootView {
         let Some((_, client)) = host_link::current_link().filter(|(g, _)| *g == generation) else {
             return;
         };
-        let result = self.perform_document_action(action, cx);
-        client.respond(id, Ok(result.into()));
+        let require_save = match &action {
+            Action::SaveAll => true,
+            Action::Save(target) => self
+                .published_tabs()
+                .get(target.uri.as_str())
+                .is_some_and(|tab| tab.dirty),
+            Action::Apply(..) => false,
+        };
+        let affected = match &action {
+            Action::Apply(target, _) | Action::Save(target) => vec![target.uri.clone()],
+            Action::SaveAll => self
+                .published_tabs()
+                .into_iter()
+                .filter(|(_, tab)| tab.dirty)
+                .map(|(uri, _)| uri.to_owned())
+                .collect(),
+        };
+        if !self.perform_document_action(action, cx) {
+            client.respond(id, Ok(false.into()));
+            return;
+        }
+        // A no-op still has a current stamp. It needs no new change event.
+        let tabs = self.published_tabs();
+        let expected = affected
+            .into_iter()
+            .map(|uri| {
+                let stamp = tabs.get(uri.as_str())?.stamp(cx);
+                Some((uri, stamp))
+            })
+            .collect::<Option<Vec<_>>>();
+        let Some(expected) = expected else {
+            client.respond(id, Ok(false.into()));
+            return;
+        };
+        self.ed
+            .owners
+            .sender
+            .reply(&client, id, expected, require_save);
     }
 
     pub(super) fn perform_document_action(

@@ -13,10 +13,18 @@ use std::{
 mod query;
 use query::{Language, Query};
 pub(super) enum Work {
-    Open { stamp: Stamp, text: Rope },
+    Open {
+        stamp: Stamp,
+        text: Rope,
+    },
     Save(u64),
     Close,
     Query(Language),
+    Reply {
+        id: u64,
+        expected: Vec<(String, Stamp)>,
+        require_save: bool,
+    },
 }
 struct Job {
     client: Arc<WsClient>,
@@ -45,12 +53,31 @@ impl Outbox {
         }
         query
     }
+    pub(super) fn reply(
+        &self,
+        client: &Arc<WsClient>,
+        id: u64,
+        expected: Vec<(String, Stamp)>,
+        require_save: bool,
+    ) {
+        self.send(
+            client,
+            "",
+            "",
+            Work::Reply {
+                id,
+                expected,
+                require_save,
+            },
+        );
+    }
     pub(super) fn send(&self, client: &Arc<WsClient>, uri: &str, owner: &str, work: Work) {
         let worker = self.0.get_or_init(Worker::start);
         let mut jobs = worker.jobs.lock().unwrap();
         jobs.retain(|job| !matches!(&job.work,Work::Query(query) if query.cancelled()));
         if matches!(work, Work::Open { .. })
-            && let Some(last) = jobs.iter_mut().rev().find(|j| j.uri == uri)
+            // A later keystroke must not replace the snapshot an RPC is awaiting.
+            && let Some(last) = jobs.iter_mut().rev().find(|j| j.uri == uri || matches!(j.work, Work::Reply { .. }))
             && Arc::ptr_eq(client, &last.client)
             && last.owner == owner
             && matches!(last.work, Work::Open { .. })
@@ -96,6 +123,7 @@ struct Delivered {
     text: Rope,
     writable: Option<bool>,
     acknowledged: bool,
+    saved: bool,
 }
 impl Delivery {
     fn run(
@@ -115,6 +143,11 @@ impl Delivery {
         match work {
             Work::Open { stamp, text } => {
                 let previous = self.documents.remove(&uri);
+                // A clean refresh follows the save event. It cannot stand in
+                // for a failed event, even when the host accepted the text.
+                let saved = previous
+                    .as_ref()
+                    .is_some_and(|old| old.saved && old.stamp == stamp);
                 let writable = stamp.complete
                     && previous
                         .filter(|old| old.stamp.owner == owner && stamp.dirty)
@@ -125,6 +158,7 @@ impl Delivery {
                     stamp,
                     text,
                     acknowledged: false,
+                    saved,
                 };
                 // Retry one failed publication even when the user stops typing.
                 // Afterwards only demand for this snapshot may trigger another try.
@@ -137,13 +171,31 @@ impl Delivery {
                     && sent.stamp.version == version
                     && sent.publish(&client, &uri, false)
                 {
-                    let _ = client.request(
-                        "kamin:doc:save",
-                        vec![json!(uri), json!(owner), json!(version)],
-                    );
+                    if client
+                        .request(
+                            "kamin:doc:save",
+                            vec![json!(uri), json!(owner), json!(version)],
+                        )
+                        .is_ok_and(|value| !matches!(value, Value::Bool(false)))
+                    {
+                        sent.stamp.dirty = false;
+                        sent.saved = true;
+                    }
                     // Even if the next edit coalesces the clean snapshot, probe again.
                     sent.writable = None;
                 }
+            }
+            Work::Reply {
+                id,
+                expected,
+                require_save,
+            } => {
+                let accepted = expected.into_iter().all(|(uri, stamp)| {
+                    self.documents.get(&uri).is_some_and(|sent| {
+                        sent.acknowledged && sent.stamp == stamp && (!require_save || sent.saved)
+                    })
+                });
+                client.respond(id, Ok(accepted.into()));
             }
             Work::Close => {
                 if self

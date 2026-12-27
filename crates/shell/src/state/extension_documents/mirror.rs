@@ -35,6 +35,14 @@ pub(super) fn disk_writable(uri: &str) -> bool {
         && std::fs::OpenOptions::new().write(true).open(path).is_ok()
 }
 impl EditorTab {
+    pub(super) fn stamp(&self, cx: &gpui::App) -> Stamp {
+        Stamp {
+            owner: self.document_owner.clone(),
+            version: self.edit_revision,
+            dirty: self.dirty,
+            complete: self.eligible(cx),
+        }
+    }
     fn eligible(&self, cx: &gpui::App) -> bool {
         self.base.is_some()
             && Path::new(&self.path).is_absolute()
@@ -108,12 +116,7 @@ impl RootView {
                 }
                 _ => None,
             };
-            let stamp = Stamp {
-                owner: tab.document_owner.clone(),
-                version: tab.edit_revision,
-                dirty: tab.dirty,
-                complete: tab.eligible(cx),
-            };
+            let stamp = tab.stamp(cx);
             self.ed.owners.sender.send(
                 client,
                 uri,
