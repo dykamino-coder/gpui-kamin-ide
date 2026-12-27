@@ -8,7 +8,7 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { BoundedMap } from '../utils/bounded-map'
 import type { HandoffSource } from '../engine/handoff-source'
 import type { DeliveryBudget } from './continuation'
-import { logRows } from './log-rows'
+import { abandonedRanges } from './active-history'
 import { nextLineStart, type LogItem } from './log-read'
 import type { ConversationManifest } from './manifest'
 import { heldBy, nativeLogRanges } from './native-segments'
@@ -67,16 +67,17 @@ async function count(query: HeldQuery, from: number): Promise<Counted> {
   const written = heldBy({ ...segment, nativeId: segment.nativeId! })
   const ranges = nativeLogRanges(manifest, segment)
   const own = (row: LogItem) => written(row.entry) || ranges.some((r) => row.offset >= r.from && row.end <= r.to)
-  for await (const row of logRows(log, state.through, to)) {
+  const add = (row: LogItem) => {
     state.through = row.end
     if (own(row)) {
       const tokens = reportedBy(row.entry)
       if (tokens !== null) Object.assign(state, { reported: tokens, added: 0 })
-      continue
+      return
     }
     for (const { entry } of prepareDelivery(null, [row], source, undefined).items)
       if (isTurnEntry(entry)) state.added += estimate(entry.message?.content)
   }
+  await abandonedRanges(log, to, { from: state.through, add })
   counted.set(key, state)
   return state
 }

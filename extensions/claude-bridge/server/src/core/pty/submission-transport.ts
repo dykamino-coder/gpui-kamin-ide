@@ -1,3 +1,4 @@
+import type { WhenShown } from './session-paste'
 import type { InputSurface } from './terminal-input-screen'
 
 /** How a submission reaches the CLI: its mod (cli-mod-transport.ts), or the
@@ -10,11 +11,14 @@ export interface SubmissionTransport {
     fallback: () => void,
     submissionId?: string,
     accepted?: (boundary?: InputSurface) => void,
-    dropped?: () => void,
+    dropped?: (why?: string) => void,
     userText?: string,
     deferred?: () => void,
   ): boolean
-  arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
+  /** Asks for a free composer; `text`: what is typed there next. */
+  arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string): boolean
+  /** Tells when the composer shows the message that is typed there under this id. */
+  shows?(submissionId: string): WhenShown
   /** Takes a text back that the CLI has not got yet; false when it may have it. */
   withdrawSubmission(submissionId: string): boolean
   /** The CLI's own queue cannot be addressed by id: a message stays with
@@ -29,11 +33,22 @@ export interface SubmissionTransport {
   readonly steer?: (
     text: string,
     accepted: () => void,
-    dropped: () => void,
+    dropped: (why?: string) => void,
     submissionId?: string,
     deferred?: () => void,
   ) => boolean
   readonly steerWait?: () => string | undefined
+  /** The person stopped a message on its way. True: the transport drops it before its turn and says
+   *  so, or that a turn has begun. False: the terminal's key stops it. */
+  stop?(submissionId: string, dropped: () => void, tooLate: () => void): boolean
+  /** The CLI gave a message back unread, whoever stopped it. */
+  onReturned?: (submissionId: string) => void
+  /** A prompt with a note of Bridge's stands in the composer; answers where the note is. */
+  onNote?: (text: string, again: boolean) => [number, number][]
+  /** The message goes through the CLI's composer, in this form: its stored row is compared with it. */
+  onTyped?: (submissionId: string, text: string) => void
+  /** Text that is not Bridge's holds the composer. */
+  onDraft?: () => void
   /** The CLI keeps a queue of its own for the running turn: several steered texts
    *  go in one after another, and one it holds outlives an interruption. */
   readonly steersQueue?: boolean

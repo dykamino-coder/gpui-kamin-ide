@@ -23,19 +23,23 @@ impl RootView {
         }
     }
 
-    /// Копия или перенос файлов в папку: в фоне, с undo на каждый путь.
+    /// Offer undo only for copies and moves reversible by rename.
     fn put_files(&self, sources: Vec<String>, target_dir: String, is_cut: bool) {
         let tx = self.tx.clone();
         let project = self.undo_project();
         std::thread::spawn(move || {
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
-                    Ok(dst) => {
+                    Ok(paste) => {
+                        let dst = paste.path;
                         if is_cut {
                             let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
                                 src.clone(),
                                 dst.display().to_string(),
                             )));
+                        }
+                        if !paste.undoable {
+                            continue;
                         }
                         crate::file_undo::record(
                             &tx,
@@ -96,10 +100,29 @@ impl RootView {
                 };
                 host_link::request_decorations(self.tx.clone(), paths);
             }
-            ShellEvent::Cz(CzEvent::IndexStatus(indexing, walked)) => {
+            ShellEvent::Cz(CzEvent::IndexStatus(indexing, walked, recovered)) => {
+                if let Some(folder) = &recovered {
+                    if !self
+                        .workspace
+                        .as_deref()
+                        .is_some_and(|root| crate::ui::file_list::same_path(root, folder))
+                    {
+                        return;
+                    }
+                    let paths = self.ed.all_tabs().map(|tab| tab.path.clone()).collect();
+                    self.apply_editor(ShellEvent::Ed(EdEvent::FilesChanged(paths)), cx);
+                }
                 if let Some(id) = walked {
-                    self.sov.walked = Some(id);
+                    self.sov.index_walked(id, recovered.is_some());
                     self.retry_indexed_search();
+                    if recovered.is_some()
+                        && self.sov.quickopen_open
+                        && let Some(input) = &self.sov.quickopen_input
+                    {
+                        let query = input.read(cx).value().to_string();
+                        self.sov.qo_gen = self.sov.qo_gen.wrapping_add(1);
+                        host_link::request_find_file(self.tx.clone(), query, self.sov.qo_gen);
+                    }
                 }
                 self.tree_mut(cx, |tree| tree.indexing = indexing);
             }

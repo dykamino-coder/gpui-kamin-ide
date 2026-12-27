@@ -22,7 +22,7 @@ pub(super) enum Work {
     Query(Language),
     Reply {
         id: u64,
-        expected: Vec<(String, Stamp)>,
+        expected: Option<Vec<(String, Stamp)>>,
         require_save: bool,
     },
 }
@@ -57,7 +57,7 @@ impl Outbox {
         &self,
         client: &Arc<WsClient>,
         id: u64,
-        expected: Vec<(String, Stamp)>,
+        expected: impl Into<Option<Vec<(String, Stamp)>>>,
         require_save: bool,
     ) {
         self.send(
@@ -66,7 +66,7 @@ impl Outbox {
             "",
             Work::Reply {
                 id,
-                expected,
+                expected: expected.into(),
                 require_save,
             },
         );
@@ -190,9 +190,13 @@ impl Delivery {
                 expected,
                 require_save,
             } => {
-                let accepted = expected.into_iter().all(|(uri, stamp)| {
-                    self.documents.get(&uri).is_some_and(|sent| {
-                        sent.acknowledged && sent.stamp == stamp && (!require_save || sent.saved)
+                let accepted = expected.is_some_and(|rows| {
+                    rows.into_iter().all(|(uri, stamp)| {
+                        self.documents.get(&uri).is_some_and(|sent| {
+                            sent.acknowledged
+                                && sent.stamp == stamp
+                                && (!require_save || sent.saved)
+                        })
                     })
                 });
                 client.respond(id, Ok(accepted.into()));

@@ -17,7 +17,7 @@ impl RootView {
     pub(crate) fn apply_overlays(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
             ShellEvent::TooltipShow(text, x, y) => {
-                if crate::drag_flag::active() {
+                if self.popovers.tooltip_blocked_at.is_some() || crate::drag_flag::active() {
                     return; // драг ручки: тултипы молчат (мерцали под мышью)
                 }
                 let text = gpui::SharedString::from(text);
@@ -35,10 +35,7 @@ impl RootView {
                 self.palette_open = false;
                 self.palette_input = None;
                 self.palette_sub = None;
-                self.sov.quickopen_open = false;
-                self.sov.quickopen_input = None;
-                self.sov.quickopen_sub = None;
-                self.sov.quickopen_results.clear();
+                self.sov.close_quick_open();
                 self.sov.close_find();
                 self.sov.ws_open = false;
                 self.close_ws();

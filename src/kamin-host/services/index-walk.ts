@@ -34,14 +34,27 @@ export function indexable(rel: string, directory = false): boolean {
   return !parts.some(part => IGNORED_DIRS.has(part)) && (directory || !IGNORED_FILE_EXT.has(extOf(rel)))
 }
 
-export async function inspectFile(abs: string, rel: string, io?: LocalMetadata): Promise<IndexedFile | null> {
+function rememberFailure(unreadable: Set<string>, rel: string, err: unknown): void {
+  const code = (err as NodeJS.ErrnoException).code
+  if (code !== "ENOENT" && code !== "ENOTDIR") unreadable.add(rel)
+}
+
+export async function inspectFile(
+  abs: string, rel: string, io?: LocalMetadata, unreadable?: Set<string>,
+): Promise<IndexedFile | null> {
   try {
     const info = io ? await io.stat(abs, false) : await lstat(abs)
     return info.isFile() ? { rel, abs, size: info.size, mtimeMs: info.mtimeMs } : null
-  } catch { return null }
+  } catch (err) {
+    if (unreadable) rememberFailure(unreadable, rel, err)
+    return null
+  }
 }
 
-export async function walk(root: string, current: () => boolean, start = root): Promise<IndexedFile[]> {
+export async function walk(
+  root: string, current: () => boolean, start = root, previous?: readonly IndexedFile[],
+): Promise<IndexedFile[]> {
+  const unreadable = previous && new Set<string>()
   const out: IndexedFile[] = []
   const profile = isProfileSizedRoot(root)
   const stack = [{ dir: start, depth: 0 }]
@@ -56,7 +69,10 @@ export async function walk(root: string, current: () => boolean, start = root): 
     const top = stack.pop()
     if (!top) continue
     let entries
-    try { entries = await readdir(top.dir, { withFileTypes: true }) } catch { continue }
+    try { entries = await readdir(top.dir, { withFileTypes: true }) } catch (err) {
+      if (unreadable) rememberFailure(unreadable, toPosix(relative(root, top.dir)), err)
+      continue
+    }
     for (const e of entries) {
       if (!current()) return []
       if (IGNORED_DIRS.has(e.name) || (profile && PROFILE_DIRS.has(e.name.toLowerCase()))) continue
@@ -65,13 +81,25 @@ export async function walk(root: string, current: () => boolean, start = root): 
         if (!profile || top.depth < PROFILE_ROOT_DEPTH) stack.push({ dir: abs, depth: top.depth + 1 })
       } else if (e.isFile() && !IGNORED_FILE_EXT.has(extOf(e.name))) {
         if (io && batch.length === 0) await io.beginBatch()
-        batch.push(inspectFile(abs, toPosix(relative(root, abs)), io))
+        batch.push(inspectFile(abs, toPosix(relative(root, abs)), io, unreadable))
         if (batch.length >= STAT_BATCH) await flush()
       }
     }
   }
   await flush()
   if (!current()) return []
+  // A locked subtree is unknown. Keep the same objects so reconciliation
+  // invalidates these paths without telling extensions they were deleted.
+  if (previous && unreadable?.size) {
+    for (const file of previous) {
+      let path = file.rel
+      while (!unreadable.has(path) && path) {
+        const slash = path.lastIndexOf("/")
+        path = slash < 0 ? "" : path.slice(0, slash)
+      }
+      if (unreadable.has(path)) out.push(file)
+    }
+  }
   out.sort((a, b) => a.rel.localeCompare(b.rel))
   return out
 }

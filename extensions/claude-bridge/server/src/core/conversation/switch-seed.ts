@@ -10,7 +10,7 @@ import { nativeTranscriptPath, slugDirOf } from './native-paths'
 import { warnLog } from '../logging'
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { dropStagedLog, rowsWithSwitches } from './switched-log'
-import { logRows } from './log-rows'
+import { activeRows } from './active-history'
 import { hasWholeTurn, readDelivery } from './delivery-read'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchContinuation, SwitchPlan, SwitchDriver } from './switch-types'
@@ -28,7 +28,7 @@ export async function seedSegment(
 ): Promise<{ segment: ConversationSegment; continuation: SwitchContinuation } | { reason?: ContinuationFallback }> {
   const nativeSource = path.join(slugDirOf(plan.from.settingsDir), `${plan.from.nativeId}.jsonl`)
   const source = manifest ? unifiedLogPath(plan.ref) : (plan.from.transcript?.file ?? nativeSource)
-  const rows = () => (manifest ? logRows(source) : rowsWithSwitches(source, 0, Infinity, nativeSource))
+  const rows = () => (manifest ? activeRows(source) : rowsWithSwitches(source, 0, Infinity, nativeSource))
   if (opensToWrite(driver?.continuation)) {
     if (!(await hasWholeTurn(rows()))) return {}
     // The joining session starts its native session as for any new chat (its

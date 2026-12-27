@@ -135,11 +135,12 @@ export function observeAntigravityChild(
     job.parent,
     id,
     job.agents[0]!.agentType,
+    () => !!session.teardown,
   ))
-  transcript.update(event === 'Stop')
-  if (event !== 'Stop') return
   const reason = native.terminationReason
-  if (reason !== 'ERROR' && reason !== 'USER_CANCELED' && native.fullyIdle !== true) return
+  const final = event === 'Stop' && (reason === 'ERROR' || reason === 'USER_CANCELED' || native.fullyIdle === true)
+  transcript.update(final)
+  if (!final) return
   jobs.delete(id)
   if (job.ended) return
   finish(session, job)

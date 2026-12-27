@@ -152,20 +152,18 @@ impl RootView {
                 if self.sov.quickopen_open {
                     host_link::request_find_file(self.tx.clone(), String::new(), self.sov.qo_gen);
                 } else {
-                    self.sov.quickopen_input = None;
-                    self.sov.quickopen_sub = None;
-                    self.sov.quickopen_results.clear();
+                    self.sov.close_quick_open();
                 }
             }
             ShellEvent::CloseQuickOpen => {
-                self.sov.quickopen_open = false;
-                self.sov.quickopen_input = None;
-                self.sov.quickopen_sub = None;
-                self.sov.quickopen_results.clear();
+                self.sov.close_quick_open();
             }
-            ShellEvent::QuickOpenResults(g, hits) if self.sov.qo_gen == g => {
-                self.sov.quickopen_results = hits;
+            ShellEvent::QuickOpenResults(g, hits)
+                if self.sov.quickopen_open && self.sov.qo_gen == g =>
+            {
+                self.sov.install_files(hits);
             }
+            ShellEvent::ActivateQuickHit(g, index) => self.activate_quick_hit(g, index),
             ShellEvent::Ed(EdEvent::EditorFind) => self.probe_editor_find = true,
             ShellEvent::Ed(EdEvent::FsDelete(path)) => {
                 if !self.allow_file_removal(&path) {
@@ -189,12 +187,10 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::PathMoved(from, to)) => self.relink_editors(&from, &to, cx),
             ShellEvent::Ed(EdEvent::FilesChanged(paths)) => {
-                let clean = self.ed.editor_tabs.iter().filter(|tab| !tab.dirty);
-                queue_file_reloads(
-                    paths,
-                    clean.map(|tab| tab.path.as_str()),
-                    &mut self.ed.pending_reload,
-                );
+                let mut pending = std::mem::take(&mut self.ed.pending_reload);
+                let clean = self.ed.all_tabs().filter(|tab| !tab.dirty);
+                queue_file_reloads(paths, clean.map(|tab| tab.path.as_str()), &mut pending);
+                self.ed.pending_reload = pending;
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}

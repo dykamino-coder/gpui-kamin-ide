@@ -9,6 +9,7 @@ import { CHANGED_WARNING, ReconnectOutbox } from './outbox.js'
 import { newId } from './util.js'
 
 export const RECONNECTING_REFUSAL = 'Message not sent: the chat is reconnecting. Your text was returned to the composer.'
+const RETURNED_BY_CANCEL = 'Not sent: you cancelled this message.'
 export const RETURNED_BY_ESCAPE = 'Not sent: Escape stopped the turn before this message went.'
 export const UNREADABLE_REFUSAL = 'Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.'
 export const ACTION_NOT_SENT = 'Not done: this action did not reach the Bridge server.'
@@ -133,11 +134,13 @@ export class SubmissionDesk {
 
   /** A user action on a row; `connected` says whether a retry can go out now. */
   action(id: string, action: SubmissionAction, connected = this.host.ready(), dialogEpoch?: string): void {
+    if (action === 'cancel') {
+      const held = this.outbox.cancel(id) ?? this.handoff.waitingForTransfer(id)
+      if (held) return this.refuse(id, held.text, RETURNED_BY_CANCEL, held.original)
+    }
     if (this.outbox.has(id)) {
       if (action === 'steer') this.outbox.steer(id)
       // Send now / interrupt cannot run before the chat is back; it is sent then anyway.
-      const held = action === 'cancel' ? this.outbox.cancel(id) : undefined
-      if (held) this.host.emit({ id, text: held.text, state: 'cancelled', cancelable: false })
       return
     }
     if (

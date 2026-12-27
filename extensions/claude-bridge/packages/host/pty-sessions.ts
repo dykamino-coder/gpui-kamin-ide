@@ -6,7 +6,6 @@ import { discoverShells, type ShellProfile } from "./shells.js"
 
 const DEFAULT_COLS = 80
 const DEFAULT_ROWS = 24
-const TASKKILL_TIMEOUT_MS = 3000
 const POSIX_KILL_GRACE_MS = 250
 
 export interface PtyCreateOpts {
@@ -116,7 +115,7 @@ export class PtySessions {
       }
       // Released in every outcome: node-pty's output worker needs it even
       // when the shell had already exited.
-      void endProcessTree({ pid: proc.pid, kill: release }, { deadlineMs: TASKKILL_TIMEOUT_MS }).finally(release)
+      void endProcessTree({ pid: proc.pid, kill: release }).finally(release)
     } else {
       // Interactive/startup shells can ignore TERM and HUP. Retain ownership
       // until exit or bounded escalation; onExit cancels the pending signal.

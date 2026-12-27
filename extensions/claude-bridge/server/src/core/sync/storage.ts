@@ -1,5 +1,5 @@
-import { present } from '../utils/file-state'
 import { invalidateRules } from './rule-index'
+import { present } from '../utils/file-state'
 import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'

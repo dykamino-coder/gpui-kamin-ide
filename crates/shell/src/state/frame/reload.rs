@@ -1,4 +1,5 @@
 //! At most two disk reads per root. Keep one pending retry per path.
+//! One read serves every clean tab of that path, in whichever session it is.
 use crate::editor_file::{Document, Revision};
 use crate::state::{editor_tab::EditorTab, input_value::set_editor_value_emit, model::RootView};
 use gpui::{Context, EntityId, Window};
@@ -8,18 +9,21 @@ use std::collections::{HashSet, VecDeque};
 
 #[derive(Default)]
 pub(crate) struct Reloads {
-    pub(crate) generation: u64,
     busy: HashSet<String>,
     ready: VecDeque<Reply>,
 }
 
 struct Request {
-    generation: u64,
-    owner: Option<String>,
     path: String,
+    targets: Vec<Target>,
+}
+
+/// A tab as it was when the read began. A later edit makes it ineligible.
+struct Target {
     revision: (EntityId, u64),
     base: Option<Revision>,
     snapshot: Rope,
+    changed: bool,
 }
 
 struct Reply {
@@ -34,23 +38,36 @@ impl Reloads {
 }
 
 impl Request {
-    fn read(self) -> Reply {
+    fn read(mut self) -> Reply {
         let result = crate::editor_file::read(&self.path).map(|doc| {
-            // A preview has no writable revision. Compare the visible text
-            // on this worker, including the truncation marker.
-            let unchanged =
-                doc.base == self.base && (doc.base.is_some() || self.snapshot == doc.text.as_str());
-            (!unchanged).then_some(doc)
+            for target in &mut self.targets {
+                // A preview has no writable revision. Compare the visible text
+                // on this worker, including the truncation marker.
+                target.changed = doc.base != target.base
+                    || (doc.base.is_none() && target.snapshot != doc.text.as_str());
+            }
+            self.targets.iter().any(|t| t.changed).then_some(doc)
         });
         Reply {
             request: self,
             result,
         }
     }
+}
 
-    fn current(&self, tab: &EditorTab, cx: &gpui::App) -> bool {
+impl Target {
+    fn new(tab: &EditorTab, cx: &gpui::App) -> Self {
+        Self {
+            revision: tab.revision(),
+            base: tab.base,
+            snapshot: tab.input.read(cx).text().clone(),
+            changed: false,
+        }
+    }
+
+    fn current(&self, path: &str, tab: &EditorTab, cx: &gpui::App) -> bool {
         !tab.dirty
-            && tab.path == self.path
+            && tab.path == path
             && tab.revision() == self.revision
             && tab.base == self.base
             && ropes_are_instances(&self.snapshot, tab.input.read(cx).text())
@@ -80,16 +97,14 @@ impl RootView {
                 break;
             };
             let key = ed.pending_reload.remove(i);
-            let Some(tab) = ed.editor_tabs.iter().find(|t| !t.dirty && t.path == key) else {
+            let clean = ed.all_tabs().filter(|t| !t.dirty && t.path == key);
+            let targets: Vec<_> = clean.map(|t| Target::new(t, cx)).collect();
+            if targets.is_empty() {
                 continue;
-            };
+            }
             let request = Request {
-                generation: ed.reloads.generation,
-                owner: ed.editor_tabs_session.clone(),
-                path: tab.path.clone(),
-                revision: tab.revision(),
-                base: tab.base,
-                snapshot: tab.input.read(cx).text().clone(),
+                path: key.clone(),
+                targets,
             };
             ed.reloads.busy.insert(key);
             let task = cx
@@ -117,26 +132,28 @@ impl RootView {
 
     fn apply_reload(&mut self, reply: Reply, window: &mut Window, cx: &mut Context<Self>) {
         let ed = &mut self.ed;
-        let req = reply.request;
-        if req.generation != ed.reloads.generation
-            || req.owner != ed.editor_tabs_session
-            || ed.pending_reload.iter().any(|p| p == &req.path)
-        {
+        let Request { path, targets } = reply.request;
+        if ed.pending_reload.contains(&path) {
             return;
         }
-        let Some(tab) = ed.editor_tabs.iter_mut().find(|t| req.current(t, cx)) else {
-            return;
-        };
-        let doc = match reply.result {
-            Ok(doc) => doc,
-            Err(err) => {
-                tab.reload_error = Some(crate::disk_error::reason(&err));
-                return;
-            }
-        };
-        tab.reload_error = None;
-        ed.editor_errors.remove(&tab.path);
-        if let Some(doc) = doc {
+        let others = ed.editor_tabs_stash.values_mut().flat_map(|(tabs, _)| tabs);
+        for tab in ed.editor_tabs.iter_mut().chain(others) {
+            let Some(target) = targets.iter().find(|t| t.current(&path, tab, cx)) else {
+                continue;
+            };
+            let doc = match &reply.result {
+                Ok(doc) => doc,
+                Err(err) => {
+                    tab.reload_error = Some(crate::disk_error::reason(err));
+                    continue;
+                }
+            };
+            tab.reload_error = None;
+            // The errors of an inactive session go when it is activated.
+            ed.editor_errors.remove(&path);
+            let Some(doc) = doc.as_ref().filter(|_| target.changed) else {
+                continue;
+            };
             tab.base = doc.base;
             tab.eol = if doc.text.contains("\r\n") {
                 "CRLF"
@@ -144,7 +161,7 @@ impl RootView {
                 "LF"
             };
             ed.reload_suppress.insert(tab.input.entity_id());
-            set_editor_value_emit(&tab.input, doc.text, window, cx);
+            set_editor_value_emit(&tab.input, doc.text.clone(), window, cx);
         }
     }
 }

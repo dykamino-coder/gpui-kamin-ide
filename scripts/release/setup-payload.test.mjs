@@ -46,3 +46,19 @@ test("packaging failure preserves the last installer and leaves no partial outpu
   assert.equal(readFileSync(output, "utf8"), "previous");
   assert.deepEqual(readdirSync(dir), before);
 });
+
+test("inventory precedes every installed file", async (t) => {
+  const { dir, stub, output, dist } = fixture(t);
+  mkdirSync(join(dist, "runtime"), { recursive: true });
+  writeFileSync(join(dist, "runtime", "host.js"), "a");
+  await packSetup(stub, dist, output);
+  const cwd = join(dir, "verify");
+  mkdirSync(cwd);
+  const files = [];
+  const exe = readFileSync(output);
+  await pipeline([exe.subarray(readFileSync(stub).length, -16)], createZstdDecompress(),
+    extract({ cwd, strict: true, onReadEntry(entry) { files.push(entry.path); } }));
+  assert.equal(files[0], ".kamin-payload.json");
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, files[0]), "utf8")), ["runtime/host.js"]);
+  assert.deepEqual(readdirSync(dist), ["runtime"]);
+});

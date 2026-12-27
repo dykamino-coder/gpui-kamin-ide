@@ -69,8 +69,9 @@ export function submitCoordinatedText(
   prepare?: PrepareSubmission,
   guard?: () => boolean,
   submitKey?: string,
+  shown?: Pick<InputSubmission, 'whenShown' | 'notShown'>,
 ): void {
-  submitWithdrawableText(session, { text, written, prepare, guard, submitKey })
+  submitWithdrawableText(session, { text, written, prepare, guard, submitKey, ...shown })
 }
 
 /** The returned function takes the text back as long as Enter was not pressed. */

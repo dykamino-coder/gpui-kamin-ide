@@ -138,6 +138,7 @@ fn extension_documents_replies_follow_publication_and_save() {
         let save = read(ws, "kamin:doc:save");
         answer(ws, save, true);
         response(ws, 73, true);
+        response(ws, 76, false); // Partial Save All follows the successful save.
         let next = read(ws, "kamin:doc:open");
         answer(ws, next, true);
         let failed = read(ws, "kamin:doc:save");
@@ -167,6 +168,7 @@ fn extension_documents_replies_follow_publication_and_save() {
     sender.send(&client, "A", "owner", Work::Save(1));
     stamp.dirty = false;
     reply(73, &stamp);
+    sender.reply(&client, 76, None, false);
     stamp.version = 2;
     stamp.dirty = true;
     sender.send(

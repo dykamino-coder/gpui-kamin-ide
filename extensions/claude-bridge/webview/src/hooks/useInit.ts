@@ -14,6 +14,7 @@ import {
   initializing,
   initFailure,
 } from '../signals/ui'
+import { askReading, bindReading, dropReplies, takeReading, watchReading, type ReadingAsk } from '../signals/reading'
 import { hydrateTurnSteps } from '../signals/turn-steps'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
@@ -71,14 +72,17 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
   }, [role])
 
   useEffect(() => {
+    let stopWatching: (() => void) | undefined
+    const stopReading = role === 'chat' ? bindReading(bridge) : undefined
     // Restore names before publishing the first tab. Older hosts still
     // deliver the layout separately, without delaying the rest of startup.
-    function hydrateLayout(l?: LayoutState): void {
+    function hydrateLayout(ask: ReadingAsk, l?: LayoutState, owners?: TabInfo[]): void {
       if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
       if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
       if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
         filePanelSplit.value = l.filePanelSplit
-      hydrateTurnSteps(l?.turnSteps)
+      hydrateTurnSteps(l?.turnSteps, ask.since)
+      if (role === 'chat') takeReading(ask, l?.reading, owners)
       keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
     }
 
@@ -114,6 +118,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // (an older one) answers with an error: then each is read on its own.
     async function readStart(): Promise<void> {
       if (config && existingTabs) return
+      const ask = askReading()
       const asked = takeStartState()
       if (!asked && !bridge.getStartState) return
       stage = 'view:start'
@@ -127,7 +132,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
           return ownErrors(bridge).getStartState!()
         })
         if (start.layout) {
-          hydrateLayout(start.layout)
+          hydrateLayout(ask, start.layout, start.tabs)
           layoutRequested = true
         }
         config = start.config
@@ -143,9 +148,10 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
 
     async function init(): Promise<void> {
       await readStart()
-      if (!layoutRequested) {
+      if (!layoutRequested && !disposed) {
         layoutRequested = true
-        void bridge.getLayout().then(hydrateLayout, () => hydrateLayout())
+        const ask = askReading()
+        void bridge.getLayout().then(layout => hydrateLayout(ask, layout), () => hydrateLayout(ask))
       }
       // Start-up reads are re-asked when a reply is lost (INC-2026-0065): a lost
       // reply used to keep `initializing` true — the loader — forever.
@@ -156,10 +162,9 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
 
       stage = 'tab:list'
       existingTabs ??= await readWithRetry('tab:list', () => ownErrors(bridge).listTabs())
-      const initialTabs = mergeInitialTabSnapshot(tabs.value, existingTabs)
-      if (existingTabs.length > 0) {
-        tabs.value = initialTabs
-      }
+      if (existingTabs.length > 0) tabs.value = mergeInitialTabSnapshot(tabs.value, existingTabs)
+      stopWatching?.()
+      if (!disposed && role === 'chat') stopWatching = watchReading(bridge, existingTabs)
       // Always restore persisted state, even when there are no live tabs —
       // a user who restarts the app with all tabs closed still needs their
       // pinned chips (as ghosts) so they can click to revive sessions.
@@ -223,6 +228,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // What came from the previous folder is dropped and read again by the same
     // reads a cold start makes; tab content follows the switch to the new chat.
     const unsubFolder = bridge.onWorkspaceFolderChanged?.(() => {
+      dropReplies()
       stopHistory?.()
       ticket++
       config = undefined
@@ -234,6 +240,9 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     })
     return () => {
       disposed = true
+      dropReplies()
+      stopWatching?.()
+      stopReading?.()
       stopHistory?.()
       unsubFolder?.()
     }

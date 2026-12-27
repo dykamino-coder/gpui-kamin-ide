@@ -91,7 +91,9 @@ function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknow
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
-  fileIndex.setWalkListener(walked => { broadcast("kamin:index:status", { indexing: false, walked }) })
+  fileIndex.setWalkListener((walked, recoveredRoot) => {
+    broadcast("kamin:index:status", { indexing: false, walked, recoveredRoot })
+  })
   setStoreReporter(broadcast)
   initAppPrefs(opts.dataDir, broadcast)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)

@@ -35,25 +35,58 @@ function signingKey(create: boolean): Buffer | null {
   return fs.readFileSync(file)
 }
 
-/** Only authenticated, length-delimited context added by Bridge is hidden. */
-export function withoutContextBlocks(text: string): string {
-  const marker = /(^|\n\n)<!-- bridge-context hmac=([a-f0-9]{64}) length=(\d+) -->\n/g
-  if (!text.includes('<!-- bridge-context hmac=')) return text
+interface SignedBlock {
+  start: number
+  end: number
+  block: string
+}
+
+/** The blocks Bridge signed in a text, in order: only authenticated, length-delimited ones.
+ *  `start` and `end` take in the blank line that sets a block apart. */
+export function contextBlocks(text: string): SignedBlock[] {
+  const blocks: SignedBlock[] = []
+  if (!text.includes('<!-- bridge-context hmac=')) return blocks
+  const marker = /<!-- bridge-context hmac=([a-f0-9]{64}) length=(\d+) -->\n/g
   const key = signingKey(false)
-  if (!key) return text
+  if (!key) return blocks
+  // Blocks before the words follow each other: each takes the blank line behind it.
+  let lead = 0
   let match: RegExpExecArray | null
   while ((match = marker.exec(text))) {
-    const length = Number(match[3])
+    const leading = match.index === lead
+    if (!leading && text.slice(match.index - 2, match.index) !== '\n\n') continue
+    const length = Number(match[2])
     if (!Number.isSafeInteger(length)) continue
-    const start = match.index + match[0].length
-    const block = text.slice(start, start + length)
-    if (block.length !== length || createHmac('sha256', key).update(block).digest('hex') !== match[2]) continue
-    // A leading block is separated from the user's text by a blank line.
-    const end = match[1] === '' && text.startsWith('\n\n', start + length) ? start + length + 2 : start + length
-    text = text.slice(0, match.index) + text.slice(end)
-    marker.lastIndex = match.index
+    const from = match.index + match[0].length
+    const block = text.slice(from, from + length)
+    if (block.length !== length || createHmac('sha256', key).update(block).digest('hex') !== match[1]) continue
+    const end = leading && text.startsWith('\n\n', from + length) ? from + length + 2 : from + length
+    if (leading) lead = end
+    blocks.push({ start: leading ? match.index : match.index - 2, end, block })
+    marker.lastIndex = end
   }
-  return text
+  return blocks
+}
+
+const without = (text: string, blocks: SignedBlock[]): string =>
+  blocks.reduceRight((rest, { start, end }) => rest.slice(0, start) + rest.slice(end), text)
+
+/** Only authenticated context added by Bridge is hidden. */
+export function withoutContextBlocks(text: string): string {
+  return without(text, contextBlocks(text))
+}
+
+export function signedContexts(text: string): string[] {
+  return contextBlocks(text).map(({ block }) => block)
+}
+
+/** Remove a specific family of signed records without changing unrelated context. */
+export function withoutSignedPrefix(text: string, prefix: string): string {
+  if (!text.includes(prefix)) return text
+  return without(
+    text,
+    contextBlocks(text).filter(({ block }) => block.startsWith(prefix)),
+  )
 }
 
 function contextMarker(block: string): string {

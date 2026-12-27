@@ -1,8 +1,7 @@
 // The single normalized transcript of a conversation that spans engines (manifest.ts):
 // an ordinary Bridge transcript file, so the client's replay, paging and local mirror
-// work on it unchanged. Entries keep their uuids. A segment's first entry (and any entry
-// whose parent the log does not hold) is re-parented onto the log's last entry: the client
-// walks one chain back from the newest entry; a segment on its own chain would vanish.
+// work on it unchanged. An engine can name a parent across a switch or a
+// rewind. A transferred record keeps its source ID in the common chain.
 
 import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
@@ -11,6 +10,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { noteAppended } from '../engine/transcript-digest'
 import { warnLog } from '../logging'
+import type { ParentLookup } from './pump-parents'
 import { LogBatch } from './log-batch'
 import { LogIndex } from './log-index'
 import { cutTornTail, lastUuidIn, readLogEntries, type LogItem } from './log-read'
@@ -28,16 +28,13 @@ const collected = new FinalizationRegistry<LogIndex>((index) => index.close())
 
 export class UnifiedLog {
   private last: string | null
-  private segmentStart: number
   /** Which rows the log holds: an entry copied again (a pump position saved
    *  late before a crash, a compaction successor that repeats its history) is
    *  not appended twice. */
   private readonly index: LogIndex
 
   constructor(readonly file: string) {
-    const { last, size } = cutTornTail(file)
-    this.last = last
-    this.segmentStart = size
+    this.last = cutTornTail(file).last
     this.index = new LogIndex(file)
     collected.register(this, this.index)
   }
@@ -114,11 +111,6 @@ export class UnifiedLog {
     return true
   }
 
-  /** A new segment starts: its entries chain onto what the log holds now. */
-  beginSegment(): void {
-    this.segmentStart = this.size()
-  }
-
   /** Recovery has Bridge's session ID. Only a canonical receipt from the
    * target native store proves that a shown range is already there. Read the
    * indexed rows of that provider message, never the preceding transcript. */
@@ -143,19 +135,23 @@ export class UnifiedLog {
     const parent = lastUuidIn(this.file, size)
     fs.truncateSync(this.file, size)
     this.last = parent
-    this.segmentStart = size
     this.index.cut(size)
   }
 
   /** `fresh`: rows made for this call, which the log cannot hold yet. They
    *  need no lookup, so they do not wait for the index of a long log. */
-  append(entries: readonly JsonlEntry[], fresh = false): void {
+  append(
+    entries: readonly JsonlEntry[],
+    fresh = false,
+    native?: ParentLookup,
+    joinFor?: (key: string) => string | undefined,
+  ): void {
     if (entries.length === 0) return
     const lookup = !fresh && entries.some((e) => e.uuid || e.message?.id)
     if (lookup) this.index.catchUp()
-    const { file, index, segmentStart, last } = this
+    const { file, index, last } = this
     const size = this.size()
-    const batch = new LogBatch({ file, index, size, segmentStart, last }, lookup)
+    const batch = new LogBatch({ file, index, size, last, native, joinFor }, lookup)
     for (const entry of entries) batch.add(entry)
     const { lines, rows, recovered } = batch
     if (lines.length === 0) return
@@ -199,7 +195,6 @@ export class UnifiedLog {
       ...(to.timestamp ? { timestamp: to.timestamp } : {}),
     })
     prepare?.(marker)
-    this.beginSegment()
     this.append([marker], true)
     return marker
   }

@@ -28,6 +28,20 @@ function fixture() {
 const file = (path: string) => ({ path, name: path.split('/').pop()!, ext: 'png' })
 const draft = (text: string, ...paths: string[]) => ({ text, attachments: paths.map(file) })
 
+it.each(['offline', 'handoff'])('Cancel returns an unsent %s draft once', where => {
+  const f = fixture()
+  const original = draft('look here', '/work/file.png')
+  if (where === 'offline') f.drop()
+  f.manager.submitText('with context', 'pending', original)
+  if (where === 'handoff') {
+    f.manager.disconnectForRebind()
+    f.internal.session.dispatchMessage({ type: 'session:handoff', sessionId: 'old', transferable: ['pending'] })
+  }
+  f.manager.submissionAction('pending', 'cancel')
+  expect(f.manager.claimRestores()).toEqual([{ id: 'pending', draft: original, unrestored: [] }])
+  expect(f.manager.claimRestores()).toEqual([])
+})
+
 it('keeps a draft refused by the tab itself until a composer claims it, once', () => {
   const f = fixture()
   f.drop()

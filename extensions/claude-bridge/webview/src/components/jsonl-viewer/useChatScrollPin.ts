@@ -114,13 +114,15 @@ export function useChatScrollPin(
       if ((!restoringRef.current || (hasEntries && stickRef.current)) && viewportUnfilled(h.scrollHeight, h.clientHeight, NEAR_TOP_PX))
         onNearTopRef.current?.(true)
     }
-    const recordPosition = (top: number) => {
+    const recordPosition = (top: number, following = false) => {
       const id = tabRef.current
       lastGap = distFromBottom(h)
       if (id) {
         const rows = containerRef.current
         const sample = !stickRef.current && rows ? captureAnchor(h, rows) : null
-        rememberScroll(id, { scrollTop: top, atBottom: stickRef.current, anchor: sample?.anchor ?? null })
+        // Following a growing tail isn't a reading choice. Only the transition
+        // back to the bottom can supersede a place still arriving from the host.
+        if (!following) rememberScroll(id, { scrollTop: top, atBottom: stickRef.current, anchor: sample?.anchor ?? null })
         reader.current?.(sample, stickRef.current)
       }
     }
@@ -138,6 +140,7 @@ export function useChatScrollPin(
     }
     function onScroll(): void {
       if (!h) return
+      const wasPinned = stickRef.current
       const top = h.scrollTop
       const movedUp = top < prevTopRef.current - 1
       const gap = distFromBottom(h)
@@ -169,7 +172,7 @@ export function useChatScrollPin(
       if (movedUp && (top < NEAR_TOP_PX || shortAbove(top, h.clientHeight))) {
         onNearTopRef.current?.()
       }
-      recordPosition(top)
+      recordPosition(top, wasPinned && stickRef.current)
     }
     h.addEventListener('scroll', onScroll, { passive: true })
     const detachInput = listenForScrollInput(h, askOlder, active => {
@@ -204,8 +207,10 @@ export function useChatScrollPin(
     const jumpToEnd = (opts?: { onlyIfPinned?: boolean }) => {
       const el = host()
       if (!el) return
-      if (!opts?.onlyIfPinned) upIntentAt = -Infinity // the click came after the wheel
-      else if (!stickRef.current) return
+      // A replay may finish before either the layout or the first rows.
+      // Follow if pinned, leaving the saved place for useRestoredPlace.
+      if (opts?.onlyIfPinned) return motion.land(true)
+      upIntentAt = -Infinity // the click came after the wheel
       motion.cancel()
       el.scrollTop = el.scrollHeight
       pin(true, el)

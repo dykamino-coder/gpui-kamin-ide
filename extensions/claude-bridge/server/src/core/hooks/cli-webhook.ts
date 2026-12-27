@@ -28,7 +28,7 @@ import { reportMissingStartupFile } from './bridge-lifecycle'
 import { applyDeterministicStatus, isBridgeStatusEvent } from './bridge-status-hooks'
 import { noteCliHook } from './cli-activity'
 import { ranOnClient } from './client-post-hooks'
-import { dispatchHook } from './dispatcher'
+import { dispatchWithPostOnce } from './dispatch-post-once'
 import { hookCaller } from './hook-caller'
 import { BASH_HOME_HEADER } from './hook-environment'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
@@ -161,7 +161,7 @@ async function answerClaudeHook(
   // down has no client to wait for.
   const run = async () =>
     ranOnClient(session.id, hookId, payload) ??
-    dispatchHook(session.id, hookId, payload, () => session.ws ?? null, session.tokenId, {
+    dispatchWithPostOnce(session.id, hookId, payload, () => session.ws ?? null, session.tokenId, {
       // Relative file arguments execute in the client home when the tab has
       // no folder. The CLI's synthetic cwd is not their resolution root.
       cwd: session.cwd || session.host?.home,

@@ -3,7 +3,8 @@
 import { afterEach, expect, vi } from 'vitest'
 import { Readable } from 'node:stream'
 import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
-import { createState, registerTransport } from '../../cli-mod/hooks/transport.js'
+import { createState } from '../../cli-mod/hooks/exchange.js'
+import { registerTransport } from '../../cli-mod/hooks/transport.js'
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from '../types/pty'
 
@@ -79,6 +80,7 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
   })
   let tick: () => Promise<void>
   let dialog = false
+  let box = ''
   const submit = vi.fn(async () => ({}))
   type Hook = (engine: unknown, event: unknown, next: () => void) => unknown
   const hooks = new Map<string, Hook>()
@@ -94,7 +96,15 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
         tick = callback
       },
     },
-    prompt: { fill: async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true }), submit },
+    prompt: {
+      fill: async ({ text, mode }: { text: string; mode: string }) => {
+        if (dialog) return { isFilled: false, refusal: 'dialog' }
+        if (mode === 'replace') box = text
+        return { isFilled: true }
+      },
+      read: async () => ({ text: box, cursor: 0 }),
+      submit,
+    },
   }
   await hooks.get('session.start')!(engine, { isInteractive: true, surface: 'terminal' }, () => {})
   return {
@@ -107,10 +117,19 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
     loseCommands: () => {
       loseCommands = true
     },
-    tick: () => tick(),
-    turn: (turnId: string) => hooks.get('turn.start')!(engine, { turnId }, () => {}),
-    run: (name: string, event: object, next: () => unknown = () => {}) =>
-      hooks.get(name)!(engine, event, next as () => void),
+    tick: async () => {
+      await tick()
+      // What the module reports on its own, at an event of the CLI, arrives too.
+      await new Promise((resolve) => setImmediate(resolve))
+    },
+    turn: (turnId: string, text?: string) => hooks.get('turn.start')!(engine, { turnId, text }, () => {}),
+    run: (name: string, event: object, next: () => unknown = () => {}) => {
+      const { text, origin } = event as { text?: string; origin?: { kind?: string } }
+      if (name === 'prompt.change') box = text ?? ''
+      if (name === 'prompt.submit' && origin?.kind === 'composer') box = ''
+      return hooks.get(name)!(engine, event, next as () => void)
+    },
+    composer: () => engine.prompt.read(),
     dialog: (value: boolean) => {
       dialog = value
     },

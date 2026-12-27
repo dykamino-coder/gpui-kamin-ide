@@ -7,6 +7,8 @@ use std::collections::{BTreeSet, HashMap};
 pub struct DirEntry {
     pub name: String,
     pub is_dir: bool,
+    /// A symbolic link or a junction. `is_dir` describes what it leads to.
+    pub linked: bool,
 }
 /// FileDecorationDto хоста (badge + ThemeColor id); tooltip не показываем.
 #[derive(Clone)]
@@ -178,7 +180,11 @@ mod tests {
 
     #[test]
     fn a_long_folder_is_listed_whole_and_notes_count_as_lines() {
-        let entry = |name: String, is_dir| DirEntry { name, is_dir };
+        let entry = |name: String, is_dir| DirEntry {
+            name,
+            is_dir,
+            linked: false,
+        };
         let mut tree = TreeState::default();
         let mut root = vec![entry("empty".into(), true), entry("new".into(), true)];
         root.extend((0..5000).map(|n| entry(format!("{n}.txt"), false)));

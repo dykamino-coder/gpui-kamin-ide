@@ -28,7 +28,7 @@ fn paste_dir_into_itself_is_rejected() {
         &base.display().to_string(),
         false,
     );
-    assert!(copied.unwrap().join("inner").is_dir());
+    assert!(copied.unwrap().path.join("inner").is_dir());
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -51,8 +51,8 @@ fn an_existing_file_survives_every_tree_operation() {
             cut,
         )
     };
-    assert_eq!(paste(false).unwrap(), to.join("a copy.txt"));
-    assert_eq!(paste(false).unwrap(), to.join("a copy 2.txt"));
+    assert_eq!(paste(false).unwrap().path, to.join("a copy.txt"));
+    assert_eq!(paste(false).unwrap().path, to.join("a copy 2.txt"));
     assert_eq!(read(&to.join("a copy 2.txt")), "new");
     assert!(paste(true).is_err());
     assert!(super::rename_new(&from.join("a.txt"), &to.join("a.txt")).is_err());
