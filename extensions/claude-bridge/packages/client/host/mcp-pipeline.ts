@@ -64,6 +64,7 @@ export interface McpCallOffer {
   taskCreationHook?: boolean
   taskDeadlineMs?: number
   serverSkillCatalog?: boolean
+  authorizeComponent?: boolean
   progress?: boolean
   /** Post hooks this host runs on the result before sending it (post-tool-hooks.ts). */
   postHooks?: PostHookCall[]
@@ -176,6 +177,9 @@ export async function handleMcpCall<D extends string>(
   } catch (err) {
     result = { isError: true, content: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }] }
   }
+  // Authorization of a published resource must never upload its local working copy.
+  if (msg.authorizeComponent && msg.toolName === 'Read' && !(result as { isError?: boolean })?.isError)
+    result = { content: [] }
   const toolEndedAt = performance.now()
   tools.diagnostic('execution-finished', { ...correlation, durationMs: Date.now() - start })
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return

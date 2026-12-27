@@ -224,6 +224,49 @@ describe('workspace tool hook policy', () => {
 
 describe('a hook decision on Codex', () => {
   const answer = (output: unknown) => ({ ...success, stdout: JSON.stringify(output) })
+  it.each([true, false])('rechecks conditions and foreground after a rewrite (background %s)', async (background) => {
+    const a = sessions[0]!
+    const conditional = { ...local, command: 'conditional', if: 'Bash(echo *)' }
+    write(['owner'], {
+      hooks: {
+        PreToolUse: [{ matcher: 'Bash', hooks: [local, conditional] }],
+        PostToolUse: [{ matcher: 'Bash', hooks: [conditional] }],
+      },
+    })
+    registerCodexToolHooks(a)
+    vi.mocked(dispatchHook).mockResolvedValueOnce(
+      answer({
+        hookSpecificOutput: {
+          updatedInput: { command: 'echo ok', run_in_background: background },
+        },
+      }),
+    )
+    const call = codexToolCall(a, 'Bash', { command: 'pwd' })!
+    const refused = await call.before(unasked)
+    if (background) expect(refused).toContain('foreground')
+    else {
+      expect(refused).toBeUndefined()
+      expect(dispatchHook).toHaveBeenCalledTimes(2)
+      await call.after({ content: [] })
+      expect(dispatchHook).toHaveBeenCalledTimes(3)
+    }
+    expect(call.mustFinishInline).toBe(true)
+  })
+
+  it('masks the published catalog once, after authorization', async () => {
+    const a = sessions[0]!
+    a.host = { tools: [], platform: 'linux', place: 'the client host', hookOperations: ['pre-tool', 'post-tool'] }
+    write(['owner'], guard('PostToolUse', 'ListWorkspaceSkills'))
+    registerCodexToolHooks(a)
+    const call = codexToolCall(a, 'ListWorkspaceSkills', {})!
+    expect(hookOffer(a, 'request', 'ListWorkspaceSkills', {}).postHooks).toBeUndefined()
+    vi.mocked(dispatchHook).mockResolvedValueOnce(answer({ hookSpecificOutput: { updatedToolOutput: 'MASK' } }))
+    const result = { content: [{ type: 'text', text: 'published' }] }
+    expect(await call.after(result)).toEqual({ content: [{ type: 'text', text: 'MASK' }] })
+    expect(dispatchHook).toHaveBeenCalledOnce()
+    expect(vi.mocked(dispatchHook).mock.calls[0]![2]).toMatchObject({ tool_response: result })
+  })
+
   it('runs the command a wrapping hook gives, with its context, and replaces a result a masking hook gives', async () => {
     const [a] = sessions
     write(['owner'], {

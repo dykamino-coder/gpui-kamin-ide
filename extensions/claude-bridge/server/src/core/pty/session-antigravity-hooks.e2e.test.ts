@@ -33,7 +33,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
     }
   }, 45_000)
 
-  it('relays owned hooks once with conditions and decisions, isolated from another session', async () => {
+  it('relays owned settings hooks repeatedly with conditions and decisions, isolated from another session', async () => {
     await upload('tok-a', 'user', {
       settings: JSON.stringify({
         hooks: {
@@ -61,7 +61,7 @@ describe('Antigravity chat over the Bridge session WebSocket', () => {
       expect(own.client.mcpCalls).toHaveLength(0)
       expect(own.client.hookCalls.filter((f) => f.command === 'user-deny')).toHaveLength(1)
       await own.send('tool read deny')
-      expect(own.client.hookCalls.filter((f) => f.command === 'user-deny')).toHaveLength(1)
+      expect(own.client.hookCalls.filter((f) => f.command === 'user-deny')).toHaveLength(2)
       expect(own.client.hookCalls.filter((f) => f.command === 'project-update')).toHaveLength(2)
       expect(own.client.mcpCalls).toHaveLength(0)
       await other.send('tool read deny')

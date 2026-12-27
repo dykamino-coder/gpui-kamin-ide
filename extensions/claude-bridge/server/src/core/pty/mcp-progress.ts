@@ -1,3 +1,4 @@
+import { componentAuthorization } from './component-authorization'
 import type { PendingMcpCall } from '../types/mcp'
 
 /** Only the HTTP request knows the caller's token. Coalesce real advances
@@ -27,6 +28,7 @@ export function mcpCallFrame(
     requestId,
     toolName,
     input,
+    ...(componentAuthorization.has(input) && { authorizeComponent: true }),
     ...(onProgress && { progress: true }),
     ...(toolName === 'ListWorkspaceSkills' && { serverSkillCatalog: true }),
   }

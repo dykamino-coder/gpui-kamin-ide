@@ -11,7 +11,8 @@ import { relayCondition } from './hook-condition'
 import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, onlyEngine, registeredBy } from './registry'
 import { resultNeedsHook } from './stopped-call-notice'
-import { claimOnce, clientHookOperations } from './client-post-hooks'
+import { componentAuthorization } from '../pty/component-authorization'
+import { clientHookOperations } from './client-post-hooks'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 
 export { noteClientRan } from './client-post-hooks'
@@ -24,6 +25,8 @@ const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
 export function postHookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
   // A client that does not run post hooks (older than PP-1) would drop them: the relay keeps them (PP-4).
   if (!clientHookOperations(session).includes('post-tool')) return {}
+  // The host only authorizes these calls. The engine relay sees the published result.
+  if (tool === 'ListWorkspaceSkills' || componentAuthorization.has(input)) return {}
   const cliName = BRIDGE_TOOL_PREFIX + tool
   const context = { cwd: session.cwd || session.host?.home, home: session.host?.home, bashHome: session.host?.home }
   const postHooks: PostHookCall[] = []
@@ -34,8 +37,6 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
     if (runsInBackground(handler)) continue
     const named = matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
     if (!named || (handler.if !== undefined && !relayCondition(handler.if, tool, [cliName], input, context))) continue
-    // A once hook goes to the client only while no other run has it (client-post-hooks claimOnce).
-    if (handler.once && !claimOnce(session.id, hook.id, tool, input)) continue
     postHooks.push({
       hookId: hook.id,
       engine: onlyEngine(hook),
