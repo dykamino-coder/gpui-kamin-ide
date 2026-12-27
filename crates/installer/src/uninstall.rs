@@ -38,12 +38,13 @@ pub fn run(silent: bool) -> Result<()> {
             Remove-Item -LiteralPath $link
         }
       }"#;
-    let _ = quiet_cmd(
-        "powershell",
-        &["-NoProfile", "-NonInteractive", "-Command", links],
-    )
-    .env("KAMIN_LINK_TARGET", dir.join(crate::retired::APP))
-    .status();
+    let _ = crate::bounded::status(
+        quiet_cmd(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-Command", links],
+        )
+        .env("KAMIN_LINK_TARGET", dir.join(crate::retired::APP)),
+    );
     for key in [
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI",
         r"HKCU\Software\Classes\Directory\shell\OpenWithKaminIDE",

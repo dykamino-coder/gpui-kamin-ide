@@ -147,12 +147,13 @@ fn junction_never_grants_ownership() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let link = a.path().join("runtime");
-    let status = std::process::Command::new("cmd.exe")
-        .args(["/d", "/c", "mklink", "/J"])
-        .arg(&link)
-        .arg(b.path())
-        .status()
-        .unwrap();
+    let status = crate::bounded::status(
+        std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(b.path()),
+    )
+    .unwrap();
     assert!(status.success());
     let app = link.join("app");
     fs::create_dir_all(&app).unwrap();

@@ -21,9 +21,8 @@ pub fn klog(msg: &str) {
 }
 
 pub(crate) fn quiet(cmd: &str, args: &[&str]) -> Result<i32> {
-    let st = quiet_cmd(cmd, args)
-        .status()
-        .with_context(|| format!("spawn {cmd}"))?;
+    let st =
+        crate::bounded::status(&mut quiet_cmd(cmd, args)).with_context(|| format!("run {cmd}"))?;
     Ok(st.code().unwrap_or(-1))
 }
 
@@ -191,7 +190,10 @@ fn write_shortcuts(dir: &Path) -> Result<()> {
     // WScript.Shell через PowerShell (скрыто): IShellLink на windows-rs — сотня
     // строк COM ради двух ярлыков.
     let script = crate::shortcuts::creation_script(dir);
-    let code = quiet("powershell", &["-NoProfile", "-Command", &script])?;
+    let code = quiet(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", &script],
+    )?;
     if code != 0 {
         klog(&format!("shortcuts exit {code} (non-fatal)"));
     }
