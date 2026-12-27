@@ -1,7 +1,7 @@
 // The API can recover before the advertised retry deadline. A deadline
 // only expires a notice when no newer progress has reached this tab.
 import { signal } from '@preact/signals'
-import type { StreamingStatus } from '@kamin/bridge-contracts/mcp-protocol'
+import type { StreamingStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { removeTabValue } from './tab-value'
 
 interface Retry {
