@@ -3101,10 +3101,6 @@ function queueRowIdentity(row) {
   if (row.uuid) return `uuid:${row.uuid}`;
   if (typeof row._ord === "number") return `ord:${row._ord}`;
 }
-function attachmentOnly(content) {
-  const lines2 = content.trim().split(/\r?\n/);
-  return lines2.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()));
-}
 function typedCommand(text8) {
   const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text8);
   return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
@@ -3138,7 +3134,6 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   const oldest = items2.reduce((min, item2) => Math.min(min, item2.afterOrd), Infinity);
   const rows2 = /* @__PURE__ */ new Map();
   const commands8 = /* @__PURE__ */ new Map();
-  const attachments = [];
   const pictured = /* @__PURE__ */ new Map();
   const pending6 = items2.map((item2) => {
     const text8 = item2.uuid ? "" : normalizePrompt(item2.content);
@@ -3197,15 +3192,13 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     const exact = textLengths.has(text8.length) ? rows2.get(text8) : void 0;
     const echo = command && commands8.get(command);
     const duplicate = repeated && textLengths.has(repeated.length) && rows2.get(repeated);
-    const image = !command && IMAGE_PLACEHOLDER.test(text8);
     const pictures = pictured.size && !command && sent !== void 0 ? picturedPrompt(sent) : void 0;
     const shown2 = pictures === void 0 ? void 0 : pictured.get(pictures);
-    if (!exact && !echo && !duplicate && !image && !shown2) continue;
+    if (!exact && !echo && !duplicate && !shown2) continue;
     const row = { entry, ended, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
     exact?.push(row);
     if (echo) echo.push(row);
     if (duplicate && duplicate !== exact) duplicate.push(row);
-    if (image) attachments.push(row);
     shown2?.push(row);
   }
   const matches2 = [];
@@ -3228,8 +3221,6 @@ function matchSubmissionQueue(items2, entries3, consumed) {
       if (echo) match = echo;
     }
     if (!match && pictures !== void 0) match = firstEligible(pictured.get(pictures), cursor, item2, used);
-    if (!match && !item2.uuid && attachments.length && attachmentOnly(item2.content))
-      match = firstEligible(attachments, cursor, item2, used);
     if (match) {
       matches2.push({ item: item2, entry: match.entry, ...match.ended ? { ended: match.ended } : {} });
       used.add(match.position);
@@ -3238,14 +3229,13 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   }
   return matches2;
 }
-var IMAGE_PLACEHOLDER, COMMAND_OUTPUT;
+var COMMAND_OUTPUT;
 var init_submission_match = __esm({
   "../packages/submission-contract/submission-match.ts"() {
     "use strict";
     init_bridge_context();
     init_prompt_ending();
     init_prompt_text();
-    IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i;
     COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i;
   }
 });

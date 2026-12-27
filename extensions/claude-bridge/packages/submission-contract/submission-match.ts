@@ -45,13 +45,6 @@ export function queueRowIdentity(row: QueueEntry): string | undefined {
   if (typeof row._ord === 'number') return `ord:${row._ord}`
 }
 
-function attachmentOnly(content: string): boolean {
-  const lines = content.trim().split(/\r?\n/)
-  return lines.every((line) => /^(?:\/|[A-Za-z]:[\\/]).*\.(?:png|jpg|jpeg|gif|webp|svg|pdf)$/i.test(line.trim()))
-}
-
-const IMAGE_PLACEHOLDER = /^(?:\[Image #\d+\]\s*)+$/i
-
 /** `/name args` as typed: the CLI reads only the first line as the command. */
 function typedCommand(text: string): string | undefined {
   const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text)
@@ -119,7 +112,6 @@ export function matchSubmissionQueue(
   const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity)
   const rows = new Map<string, QueueRow[]>()
   const commands = new Map<string, QueueRow[]>()
-  const attachments: QueueRow[] = []
   const pictured = new Map<string, QueueRow[]>()
   // Index only requested keys. Never keep normalized copies of unrelated
   // large messages alive while walking the rest of the transcript.
@@ -195,15 +187,13 @@ export function matchSubmissionQueue(
     const exact = textLengths.has(text.length) ? rows.get(text) : undefined
     const echo = command && commands.get(command)
     const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
-    const image = !command && IMAGE_PLACEHOLDER.test(text)
     const pictures = pictured.size && !command && sent !== undefined ? picturedPrompt(sent) : undefined
     const shown = pictures === undefined ? undefined : pictured.get(pictures)
-    if (!exact && !echo && !duplicate && !image && !shown) continue
+    if (!exact && !echo && !duplicate && !shown) continue
     const row = { entry, ended, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
     exact?.push(row)
     if (echo) echo.push(row)
     if (duplicate && duplicate !== exact) duplicate.push(row)
-    if (image) attachments.push(row)
     shown?.push(row)
   }
   const matches: QueueMatch[] = []
@@ -227,8 +217,6 @@ export function matchSubmissionQueue(
       if (echo) match = echo
     }
     if (!match && pictures !== undefined) match = firstEligible(pictured.get(pictures)!, cursor, item, used)
-    if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
-      match = firstEligible(attachments, cursor, item, used)
     if (match) {
       matches.push({ item, entry: match.entry, ...(match.ended ? { ended: match.ended } : {}) })
       used.add(match.position)
