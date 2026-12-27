@@ -1,3 +1,4 @@
+import { canReturn, closingQueue, parkClosed } from './closing-queue.js'
 import { canReplay } from '@kamin/bridge-client/session/handoff'
 import { endSubmission, withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { DeliveryPort, Target, SubmissionJournal } from './submission-journal.js'
@@ -19,6 +20,8 @@ export class HostDelivery {
 
   constructor(private journal: SubmissionJournal, private port: DeliveryPort) {}
 
+  closingQueue(tab: string, session: string) { return closingQueue(this.journal, tab, session) }
+
   capture(tab: string, supplied?: unknown) {
     const target = this.port.target(tab)
     return target && submissionAddress(target, supplied)
@@ -28,7 +31,6 @@ export class HostDelivery {
     const target = this.port.target(tab)
     return target && matches(route, target)
   }
-
   belongs(tab: string, route: Address) { return sameChat(route, this.port.target(tab)) }
 
   key(tab: string, target: Address | undefined = this.port.target(tab)): string | undefined {
@@ -45,7 +47,7 @@ export class HostDelivery {
 
   private local(tab: string): Local[] {
     return this.journal.submissions.of(tab).filter((h): h is Local =>
-      !!h.delivery && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed &&
+      !!h.delivery && canReturn(h.delivery) && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed &&
       h.receipt.state === 'queued' && !this.returning.has(h) && !this.journal.writing.has(h.receipt))
   }
 
@@ -92,8 +94,7 @@ export class HostDelivery {
   closed(tab: string): void {
     this.windows.delete(tab)
     this.waiting.delete(tab)
-    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state !== 'queued')
-      this.journal.detach(h)
+    parkClosed(this.journal, tab)
     void this.rescue(tab, this.local(tab))
     this.owners.delete(tab)
   }
@@ -118,8 +119,7 @@ export class HostDelivery {
     if (channel === 'tab:closed') return this.closed(tab)
     if (channel === 'session:submission') {
       if (Array.isArray(item?.known)) {
-        // The server cannot list a message still on this host. A view must
-        // not mark it lost when applying the same snapshot.
+        // A server snapshot must not mark messages still on this host as lost.
         const local = this.local(tab)
         if (local.length) item.known = [...new Set([...item.known, ...local.map(h => h.id)])]
       }
@@ -176,7 +176,7 @@ export class HostDelivery {
     try {
       // A stop before the draft write must resume the return, never the send.
       if (!await this.journal.save()) return
-      if (this.owners.get(tab)?.() === false) return
+      if (this.owners.get(tab)?.() === false || rows.some(h => this.journal.submissions.get(tab, h.id) !== h)) return
       const target = this.port.target(tab)
       if (!target || rows.some(h => !sameChat(h.delivery, target))) return this.rescue(tab, rows)
       const drafts = rows.map(h => h.source ?? { text: withoutBridgeContext(h.receipt.text!), attachments: [] })
@@ -239,8 +239,7 @@ export class HostDelivery {
         h.delivery.attempt!.sent = true
         if (h.delivery.steer) this.port.steer(tab, h.id)
       } else if (!h.delivery.attempt?.answered) {
-        // The socket took nothing. An explicit refusal already owns the
-        // draft, even while its asynchronous return is still in progress.
+        // An explicit refusal already owns the draft while its return is in progress.
         delete h.delivery.attempt
         disconnected = true
       }

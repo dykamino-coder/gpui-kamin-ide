@@ -83,8 +83,8 @@ export async function fixture(t: TestContext) {
       f.args[1].id === id && f.args[1].state === state, id + ' ' + state)
     const resume = await waitFrame(wires, events, f => wires.indexOf(f) >= at && f.type === 'session:resume', 'resume')
     const reply = (data: object) => resume.peer.send(JSON.stringify({ type: 'session:submission', sessionId: 'session', ...data }))
-    async function connect(known: string[] = [], receiptWindow = 'generation') {
-      resume.peer.send(JSON.stringify({ type: 'session:created', sessionId: 'session' }))
+    async function connect(known: string[] = [], receiptWindow = 'generation', closeReceipt = false) {
+      resume.peer.send(JSON.stringify({ type: 'session:created', sessionId: 'session', sessionEndProtocol: closeReceipt ? 1 : undefined }))
       reply({ id: '', capable: true, receiptWindow })
       reply({ id: '', known, receiptWindow })
       await wait(f => f.channel === 'session:submission' && f.args[1].known, 'inventory')
@@ -98,9 +98,10 @@ export async function fixture(t: TestContext) {
     }
     const reattached = () => wait(f => f.channel === 'session:submission' && f.args[1].known &&
       f.args[1].known.includes('inventory-barrier'), 'inventory after reconnect')
-    return { peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
+    return { page, peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
   }
   return { root, start, sent, wire,
+    end: () => waitFrame(wires, events, frame => frame.type === 'session:end', 'session end'),
     reconnect: (peer: WebSocket) => waitFrame(wires, events,
       frame => frame.type === 'session:resume' && wires.indexOf(frame) > wires.findIndex(w => w.peer === peer) &&
         frame.peer !== peer, 'reconnect'),

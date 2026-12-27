@@ -69,6 +69,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
       rescue: cwd => tabs.createTab({ ...config(), cwd }, { dormant: true }),
     },
   })
+  tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)
   bindSentDrafts(submissions, drafts)
   ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
     if (typeof tabId !== 'string' || !tabs.getConnection(tabId)) throw new Error('Unknown queue session')
