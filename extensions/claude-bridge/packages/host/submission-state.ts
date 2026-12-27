@@ -1,7 +1,7 @@
 import { readRecords, recordKey, type ChatRecord } from './chat-records.js'
 import { createHash } from 'node:crypto'
 import { enqueueState, jsonChunks, replaceFile } from './state-writer.js'
-import fs from 'node:fs'
+import { journalExists, readJournal, siblingJournal, JournalVersionError } from './journal-file.js'
 import path from 'node:path'
 import { KEPT_PREVIEW_CHARS, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from '@kamin/bridge-client/transcript'
@@ -93,7 +93,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
   private resolved = false
   private readonly scope: string
   constructor(storage: string, root: string, serverUrl: string, token: string, private primary?: { scope?: string }) {
-    this.file = path.join(storage, 'workspace-submissions.json')
+    this.file = path.join(storage, 'workspace-submissions-v2.json')
     this.scope = workspaceScope(root, serverUrl, token)
   }
 
@@ -103,14 +103,8 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
 
   load(preserveInvalidJson?: (file: string) => Promise<unknown>): SubmissionState {
     if (this.resolved) return this.read(preserveInvalidJson)!
-    // Preserve the original file for its first owner, including while the
-    // first save is in flight. A different profile gets an independent queue.
-    const sibling = path.join(path.dirname(this.file), 'workspace-submissions-' + this.scope + '.json')
-    let separate = !!this.primary?.scope && this.primary.scope !== this.scope
-    if (!separate) {
-      try { fs.statSync(sibling); separate = true }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-    }
+    const sibling = siblingJournal(this.file, this.scope)
+    const separate = this.primary?.scope && this.primary.scope !== this.scope || journalExists(sibling)
     const state = separate ? undefined : this.read(preserveInvalidJson)
     if (!state) this.file = sibling
     else if (this.primary) this.primary.scope = this.scope
@@ -120,18 +114,11 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
 
   private read(preserveInvalidJson?: (file: string) => Promise<unknown>): SubmissionState | undefined {
     try {
-      if (fs.statSync(this.file).size > MAX_FILE) throw new Error('oversized')
-      const raw = fs.readFileSync(this.file, 'utf8')
-      let state
-      try { state = JSON.parse(raw.replace(/^\uFEFF/, '')) }
-      catch {
-        // Native recovery may set aside torn JSON. A read failure or a
-        // different schema never grants permission to replace the file.
-        if (!preserveInvalidJson) throw new Error('invalid JSON')
-        this.preserve = preserveInvalidJson
+      const { state, torn } = readJournal(this.file, MAX_FILE, !!preserveInvalidJson)
+      if (torn) {
+        if (torn === this.file) this.preserve = preserveInvalidJson
         return { submissions: [], consumedRows: [] }
       }
-      if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error('invalid scope')
       if (state.scope !== this.scope) {
         if (this.resolved) throw new Error('invalid journal owner')
         return undefined
@@ -140,6 +127,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       this.records = snapshot.chats
       return snapshot
     } catch (error) {
+      if (error instanceof JournalVersionError) throw error
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { submissions: [], consumedRows: [] }
       throw new Error('Workspace submission state is unreadable; restore storage before starting')
     }
@@ -148,7 +136,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
   private failures = 0
 
   save(state: SubmissionState): Promise<void> {
-    const snapshot = { version: 1, scope: this.scope, ...this.validate(state) }
+    const snapshot = { version: 2, scope: this.scope, ...this.validate(state) }
     const generation = this.failures
     return enqueueState(this.file, async () => {
       // A queued snapshot may include a reservation refused by a failed

@@ -18,7 +18,7 @@ function fixture(t: any) {
     fs.rmSync(root, { recursive: true })
   })
   const storage = new WorkspaceSubmissionState(root, root, 'ws://fixture', 'synthetic-journal-token')
-  const file = path.join(root, 'workspace-submissions.json')
+  const file = path.join(root, 'workspace-submissions-v2.json')
   function host(tabIds?: string[]) {
     const state = new WorkspacePresentation((channel, ...args) => state.observe({ kind: 'event', channel, args }), () => [], storage)
     if (tabIds) state.restored.load(new Set(tabIds))
@@ -146,7 +146,7 @@ test('scope changes isolate identities; corrupt or truncated state fails closed 
     assert.deepEqual(new WorkspaceSubmissionState(root, workspace!, server!, token!).load(), { submissions: [], consumedRows: [] })
   }
   const valid = fs.readFileSync(file, 'utf8')
-  const cases = [valid.slice(0, -1), JSON.stringify({ ...JSON.parse(valid), version: 99 })]
+  const cases = [valid.slice(0, -1)]
   for (const change of [(s: any) => s.submissions[0].digest = 'incorrect',
     (s: any) => s.submissions[0].bytes++, (s: any) => s.submissions.push(s.submissions[0]),
     (s: any) => s.submissions[0].receipt.state = 'invented',

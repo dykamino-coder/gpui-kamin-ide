@@ -104,7 +104,7 @@ export async function fixture(t: TestContext) {
     }
     return { page, legacy, peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
   }
-  const ledger = () => JSON.parse(fs.readFileSync(path.join(storage, 'workspace-submissions.json'), 'utf8')).submissions
+  const ledger = () => JSON.parse(fs.readFileSync(path.join(storage, 'workspace-submissions-v2.json'), 'utf8')).submissions
   return { root, start, sent, wire,
     end: () => waitFrame(wires, events, frame => frame.type === 'session:end', 'session end'),
     async committed() {

@@ -14,7 +14,7 @@ process.on('message', message => {
       await rename(from, to)
       const matches = message.pauseAfter === 'draft'
         ? to.includes(path.sep + 'workspace-drafts' + path.sep) && to.endsWith('.json')
-        : to.endsWith('workspace-submissions.json')
+        : to.endsWith('workspace-submissions-v2.json')
       if (matches && --remaining === 0) {
         process.send('saved')
         await new Promise(() => {})

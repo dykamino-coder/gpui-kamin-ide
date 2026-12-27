@@ -216,7 +216,7 @@ for (const fault of [false, true]) test('native startup with a lost ack, read fa
   await f.submit(first)
   first.observe({ kind: 'event', channel: 'session:submission', args: [tab, { id: 'one', state: 'read', committed: true }] })
   await first.flush()
-  const file = path.join(f.dir, 'workspace-submissions.json')
+  const file = path.join(f.dir, 'workspace-submissions-v2.json')
   const raw = fs.readFileSync
   let hits = 0, next
   if (fault) fs.readFileSync = ((...args: any[]) => {

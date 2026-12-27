@@ -83,7 +83,7 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
 
 it.each([false, true])('loses the socket at send after writing the attempt, explicit draft refusal: %s', async refused => {
   const target = { conversation: 'chat', engine: 'original', cwd: '/project', session: 'old' as string | undefined }
-  const attempt = () => JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions.json'), 'utf8')).submissions[0].delivery.attempt
+  const attempt = () => JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions-v2.json'), 'utf8')).submissions[0].delivery.attempt
   let finish!: () => void
   const draft = new Promise<void>(resolve => { finish = resolve })
   const delivered: string[] = []

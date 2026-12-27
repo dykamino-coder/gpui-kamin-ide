@@ -76,14 +76,14 @@ it('resolves the session key once per tab per write and follows a new binding on
   calls.length = 0
   expect(await ledger.accept(send('b', 'three', 'b1'))).toBe(true)
   expect(calls).toEqual(['a', 'b'])
-  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions.json'), 'utf8'))
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions-v2.json'), 'utf8'))
   expect(saved.submissions.map((row: { tabId: string }) => row.tabId)).toEqual(['bound', 'bound', 'other'])
 })
 
 it('a full set of dormant chats cannot block the active chat or discard their submission identities', async () => {
   const before = host()
   expect(await before.ledger.accept(send('old', 'keep me', 'one'))).toBe(true)
-  const file = path.join(dir, 'workspace-submissions.json')
+  const file = path.join(dir, 'workspace-submissions-v2.json')
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
   saved.consumedRows = Array.from({ length: 500 }, (_, i) => ['chat-' + i, ['uuid:seen']])
   fs.writeFileSync(file, JSON.stringify(saved))
@@ -147,11 +147,11 @@ it('after a restart the chat keeps its receipts and barrier under its new tab id
 })
 
 it('an unreadable state file is kept aside and the chat still sends', async () => {
-  fs.writeFileSync(path.join(dir, 'workspace-submissions.json'), '{ torn')
+  fs.writeFileSync(path.join(dir, 'workspace-submissions-v2.json'), '{ torn')
   const { ledger } = host()
   ledger.bound('tab-1')
   expect(await ledger.accept(send('tab-1', 'still works', 'm1'))).toBe(true)
-  expect(fs.readdirSync(dir).some((name) => name.startsWith('workspace-submissions.json.unreadable-'))).toBe(true)
+  expect(fs.readdirSync(dir).some((name) => name.startsWith('workspace-submissions-v2.json.unreadable-'))).toBe(true)
 })
 
 it('removing a terminal-queue item reaches every view through its receipt', async () => {
@@ -188,7 +188,7 @@ it('publishes a burst only after one replacement covers every pending identity',
     expect(await Promise.all(batch)).toEqual(Array(8).fill(true))
     expect(replaces).toHaveBeenCalledOnce()
     expect(published).toHaveLength(8)
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions.json'), 'utf8'))
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions-v2.json'), 'utf8'))
     expect(saved.submissions).toHaveLength(8)
   } finally {
     release()
@@ -205,7 +205,7 @@ it('refuses the entire failed write and accepts a fresh retry', async () => {
     expect(rename).toHaveBeenCalledOnce()
     expect(published.some(([, , receipt]) => (receipt as { state: string }).state === 'queued')).toBe(false)
     expect(await ledger.accept(frames[0]!)).toBe(true)
-    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions.json'), 'utf8'))
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions-v2.json'), 'utf8'))
     expect(saved.submissions.map((item: any) => item.receipt.id)).toEqual(['first'])
   } finally { rename.mockRestore() }
 })
