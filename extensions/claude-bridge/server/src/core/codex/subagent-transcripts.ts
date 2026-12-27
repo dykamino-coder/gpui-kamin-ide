@@ -89,10 +89,17 @@ export class CodexSubagentTranscripts {
   }
 
   /** Stage pages beside the old file. Never expose a partial replay to the watcher. */
-  async restore(agentId: string, events: AsyncIterable<AgentEvent>, role?: string | null): Promise<boolean> {
+  async restore(
+    agentId: string,
+    events: AsyncIterable<AgentEvent>,
+    role?: string | null,
+    originals?: Map<string, string | undefined>,
+  ): Promise<boolean> {
     const file = this.file(agentId)
     if (!file || restoring.has(file) || this.over?.aborted) return false
     const prior = version(file)
+    if (originals?.has(file) && originals.get(file) !== prior) return false
+    originals?.set(file, prior)
     const tmp = file + '.' + randomUUID() + '.tmp'
     const ticket = Symbol()
     const active = () => restoring.get(file) === ticket && !this.over?.aborted

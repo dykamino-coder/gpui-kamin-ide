@@ -83,6 +83,9 @@ export async function restoreSubagentHistory(
   live: readonly string[] = [],
 ): Promise<number> {
   const { over } = transcripts
+  // Retries must compare with the file from the first attempt. A live writer
+  // can take over during the backoff, even in a different parent session.
+  const originals = new Map<string, string | undefined>()
   async function attempt(remaining: ChildThread[] | undefined, delay: number): Promise<number> {
     if (over?.aborted) return 0
     let list: ChildThread[]
@@ -99,7 +102,7 @@ export async function restoreSubagentHistory(
       if (over?.aborted) break
       try {
         if (live.includes(child.id) || transcripts.has(child.id)) continue
-        if (await transcripts.restore(child.id, history(host, child, over), child.agentRole)) restored++
+        if (await transcripts.restore(child.id, history(host, child, over), child.agentRole, originals)) restored++
       } catch (error) {
         if (delay === 250) warnLog('Codex child history incomplete', { threadId: child.id, error: String(error) })
         retry.push(child)

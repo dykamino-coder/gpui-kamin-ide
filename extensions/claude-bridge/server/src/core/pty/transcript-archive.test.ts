@@ -437,7 +437,8 @@ it.each(['delete', 'resume'])(
     if (action === 'delete') {
       const { deleteSessionByConversationId } = await import('./session-core')
       await deleteSessionByConversationId(CONV, 'test', TOKEN)
-      expect(fs.existsSync(tip)).toBe(false)
+      // The live transcript is owned, but damaged metadata cannot prove who owns the archive.
+      expect(fs.readFileSync(tip)).toEqual(old)
       expect(fs.existsSync(jsonl)).toBe(false)
     } else {
       expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
@@ -448,3 +449,39 @@ it.each(['delete', 'resume'])(
     }
   },
 )
+
+it.each(['before', 'during', 'after verification'])('concurrent archive publication %s folder scan', async (phase) => {
+  const { jsonl } = seedConversation()
+  await freshHelpers()
+  const ar = await import('./transcript-archive')
+  const { deleteSessionByConversationId } = await import('./session-core')
+  const file = ar.archivedTranscriptPath(CONV)!
+  expect(file.startsWith(home + path.sep)).toBe(true)
+  const previous = path.join(home, 'staged')
+  fs.mkdirSync(previous)
+  const row = '{"type":"user","uuid":"other-generation"}\n'
+  fs.writeFileSync(path.join(previous, path.basename(file)), row)
+  fs.writeFileSync(
+    path.join(previous, 'meta.json'),
+    JSON.stringify({ slug: 'another-project', bytes: Buffer.byteLength(row), archivedAt: new Date().toISOString() }),
+  )
+  fs.mkdirSync(path.dirname(path.dirname(file)), { recursive: true })
+  const publish = () => fs.renameSync(previous, path.dirname(file))
+  if (phase === 'before') publish()
+  if (phase === 'after verification') {
+    const write = fs.writeFileSync
+    vi.spyOn(fs, 'writeFileSync').mockImplementation(
+      new Proxy(write, {
+        apply(target, self, args) {
+          const done = Reflect.apply(target, self, args)
+          if (String(args[0]).includes('.bridge-deleting-')) publish()
+          return done
+        },
+      }),
+    )
+  }
+  const removing = deleteSessionByConversationId(CONV, 'test', TOKEN)
+  if (phase === 'during') publish()
+  await removing.catch(() => {})
+  expect({ present: fs.existsSync(file), live: fs.existsSync(jsonl) }).toEqual({ present: true, live: true })
+})

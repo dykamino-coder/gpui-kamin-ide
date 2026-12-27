@@ -38,12 +38,13 @@ export function deleteConversationFiles(
   owned: (settingsDir: string) => boolean,
   files?: readonly Native[],
   skippedDirs: ReadonlySet<string> = new Set(),
+  archives?: ReadonlyMap<string, ReadonlySet<string>>,
 ): void {
   const manifest = manifestLayout(dir)
   if (!manifest) return
   for (const { dir: folder, id } of files ?? conversationFiles(manifest)) {
     if (!owned(folder) || (id === manifest.id && folder === path.resolve(dir))) continue
-    dropArchivedTranscript(id)
+    dropArchivedTranscript(id, archives?.get(id) ?? new Set([path.basename(slugDirOf(folder))]))
     const file = transcriptPathOf(folder, id)
     fs.rmSync(file, { force: true })
     forgetDigest(file)
@@ -61,7 +62,8 @@ export function deleteConversationFiles(
   fs.rmSync(skippedLinesPath(unifiedLogPath(manifest)), { force: true })
   UnifiedLog.invalidate(unifiedLogPath(manifest))
   forgetDigest(unifiedLogPath(manifest))
-  dropArchivedTranscript(manifest.id)
+  if (owned(dir))
+    dropArchivedTranscript(manifest.id, archives?.get(manifest.id) ?? new Set([path.basename(slugDirOf(dir))]))
   forgetManifest(dir)
 }
 
