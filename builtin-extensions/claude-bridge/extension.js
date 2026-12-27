@@ -77725,7 +77725,7 @@ async function fetchDispatcher(deadline2) {
 }
 
 // ../packages/host/main/mcp/transports/http-session.ts
-var import_promises41 = require("node:timers/promises");
+var import_promises42 = require("node:timers/promises");
 
 // ../packages/host/main/mcp/transports/stateless-input.ts
 var MAX_INPUT_ROUNDS = 8;
@@ -78035,7 +78035,7 @@ function renewHttpSession(ctx, id, state, sent, connect) {
 }
 async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
   try {
-    await (0, import_promises41.setTimeout)(cursor.retryMs ?? 1e3, void 0, { signal });
+    await (0, import_promises42.setTimeout)(cursor.retryMs ?? 1e3, void 0, { signal });
   } catch (error) {
     signal.throwIfAborted();
     throw error;
@@ -78712,7 +78712,7 @@ var LazyTools = class {
 };
 
 // ../packages/host/main/mcp/plugin-bootstrap.ts
-var import_promises42 = __toESM(require("node:fs/promises"), 1);
+var import_promises43 = __toESM(require("node:fs/promises"), 1);
 var import_node_path95 = __toESM(require("node:path"), 1);
 var import_node_crypto41 = require("node:crypto");
 async function incompleteInstall(state) {
@@ -78726,17 +78726,17 @@ async function incompleteInstall(state) {
   if (!missing3 || !import_node_path95.default.isAbsolute(missing3)) return;
   const relative = import_node_path95.default.relative(modules, missing3);
   if (!relative || relative === ".." || relative.startsWith(".." + import_node_path95.default.sep) || import_node_path95.default.isAbsolute(relative)) return;
-  const regular = async (file) => (await import_promises42.default.lstat(import_node_path95.default.join(root, file)).catch(() => null))?.isFile();
+  const regular = async (file) => (await import_promises43.default.lstat(import_node_path95.default.join(root, file)).catch(() => null))?.isFile();
   if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
-  if (!(await import_promises42.default.lstat(modules).catch(() => null))?.isDirectory()) return;
+  if (!(await import_promises43.default.lstat(modules).catch(() => null))?.isDirectory()) return;
   try {
-    await import_promises42.default.lstat(missing3);
+    await import_promises43.default.lstat(missing3);
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
   }
   try {
-    await import_promises42.default.lstat(import_node_path95.default.join(modules, ".package-lock.json"));
+    await import_promises43.default.lstat(import_node_path95.default.join(modules, ".package-lock.json"));
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
@@ -78752,7 +78752,7 @@ async function connectPluginStdio(ctx, id, signal) {
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto41.randomUUID)();
-    await import_promises42.default.rename(modules, backup);
+    await import_promises43.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path95.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
     teardownServer(state);
