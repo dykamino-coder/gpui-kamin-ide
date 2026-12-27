@@ -106,6 +106,17 @@ impl RootView {
     /// Ctrl+Z: откат последней файл-операции (инверсия в фоне + тост).
     pub(crate) fn undo_fs(&mut self) {
         use crate::host_link::FsUndo;
+        if let Some(
+            FsUndo::Create(path)
+            | FsUndo::Paste {
+                dst: path,
+                cut_src: None,
+            },
+        ) = self.fs_undo.last()
+            && !self.allow_file_removal(path)
+        {
+            return;
+        }
         let Some(op) = self.fs_undo.pop() else {
             return;
         };

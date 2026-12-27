@@ -165,6 +165,9 @@ impl RootView {
             }
             ShellEvent::Ed(EdEvent::EditorFind) => self.probe_editor_find = true,
             ShellEvent::Ed(EdEvent::FsDelete(path)) => {
+                if !self.allow_file_removal(&path) {
+                    return;
+                }
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
                     match trash::delete(&path) {
