@@ -4,7 +4,8 @@ import { restoreMessageFileEntry } from './message-file'
 // same slug directory, so both are tailed, replayed, paged and indexed by the
 // one JsonlWatcher.
 import { noteLiveRecords } from './live-records'
-
+import { noteSubmissionRows } from './submission-receipts'
+import { promptProjection } from './attachment-rows'
 import { conversationIdentityStamp, declareConversationIdentity } from './session-conversation-identity'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import { debugLog, warnLog } from '../logging'
@@ -66,8 +67,8 @@ export function transcriptFrames(
       return {
         type: 'jsonl:entries' as const,
         entries: leanEntries(
-          (replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches).map((entry) =>
-            restoreMessageFileEntry(entry, settingsDir),
+          (replay ? [...withSwitches, ...hookNoticeEntries(sessionId)] : withSwitches).map(
+            promptProjection(settingsDir),
           ),
         ),
         ...(replay ? { replay: true } : {}),
@@ -138,8 +139,8 @@ function startJsonlWatcher(
   const jsonlWatcher: JsonlWatcher = new JsonlWatcher(
     startTime,
     (entries, replay) => {
+      noteSubmissionRows(session, entries)
       if (!replay) noteLiveRecords(session, hooks.engine, entries)
-
       const frame = frames.entries(entries, replay, jsonlWatcher.getFilePath())
       const outcome = trySendToClient(session.ws, { ...frame, ...identityStamp })
       if (outcome === 'sent') {
@@ -207,9 +208,9 @@ function startJsonlWatcher(
       resetJsonlStats(session)
       conversationCostPublisher(session).reset(jsonlWatcher.getFilePath())
     },
-    (entry, end, file, start) => {
+    (entry, end, file, start, toolCalls) => {
       accumulateJsonlStats(session, entry)
-      conversationCostPublisher(session).accept(entry, end, file)
+      conversationCostPublisher(session).accept(entry, end, file, toolCalls)
       const source = publishTitle(entry)
       if (source) jsonlWatcher.noteTitle(source, start, end)
     },
@@ -229,7 +230,7 @@ function startJsonlWatcher(
       session,
       conversationCostPublisher(session),
       pagedIndexStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
-      VERSION + '/5',
+      VERSION + '/6',
       publishTitle,
     )
   jsonlWatcher.onStatsReady = (file) => conversationCostPublisher(session).finishReplay(file)

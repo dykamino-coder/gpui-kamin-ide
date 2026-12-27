@@ -15,6 +15,7 @@ use std::{
 pub(super) struct Open {
     pub owner: String,
     pub ticket: u64,
+    pub read_id: u64,
     pub entry: Entry,
     pub target: Option<(u32, u32)>,
     pub reply: Option<Result<Document, String>>,
@@ -24,6 +25,8 @@ pub(super) struct Open {
 #[derive(Default)]
 pub(super) struct Owners {
     pub journal: Journal,
+    pub mirrors: super::extension_documents::Mirrors,
+    pub sender: super::extension_documents::Outbox,
     pub layouts: HashMap<String, LayoutSnapshot>,
     pub loaded: HashSet<String>,
     pub pending: Vec<Open>,
@@ -53,7 +56,7 @@ impl Open {
 }
 impl Owners {
     pub fn complete(&mut self, id: u64, result: Result<Document, String>) {
-        if let Some(req) = self.pending.iter_mut().find(|r| r.ticket == id) {
+        if let Some(req) = self.pending.iter_mut().find(|r| r.read_id == id) {
             req.reply = Some(result);
         }
     }
@@ -94,7 +97,14 @@ impl Owners {
 }
 
 impl RootView {
+    pub(super) fn checkpoint_if_changed(&mut self, cx: &gpui::App) {
+        if self.ed.owners.changed {
+            self.checkpoint(cx);
+        }
+    }
+
     pub(super) fn checkpoint(&mut self, cx: &gpui::App) {
+        self.sync_documents(cx);
         let ed = &mut self.ed;
         if let Some(id) = &ed.editor_tabs_session {
             ed.owners.capture(id, &ed.editor_tabs, ed.editor_active, cx);
@@ -178,6 +188,7 @@ impl RootView {
         state.pending.push(Open {
             owner,
             ticket,
+            read_id: ticket,
             entry,
             target,
             reply,

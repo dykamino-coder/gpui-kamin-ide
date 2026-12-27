@@ -1,87 +1,25 @@
-//! LSP поверх code_editor (Zed-паттерн gpui-component: InputState.lsp.*_provider)
-//! через exthost-каналы хоста — ТЕ ЖЕ провайдеры расширений, что у Monaco
-//! оригинала: kamin:lang:hover / kamin:lang:definition. Ключ документа =
-//! абсолютный fsPath (DocState.uri хоста). Синк: kamin:doc:open при открытии
-//! таба; before-request re-open, если буфер менялся (полный текст —
-//! инкременты не нужны при наших размерах); kamin:doc:close при закрытии.
-
-use std::cell::Cell;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
+//! Host language providers use the full snapshots published by extension_documents.
+use crate::state::extension_documents::Outbox;
 use anyhow::{Result, anyhow};
 use gpui::{App, Task, Window};
 use gpui_component::input::{Rope, RopeExt};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// Провайдер hover/definition для ОДНОГО документа (свой на таб).
 pub struct HostLsp {
     /// Абсолютный fsPath — ключ документа в mirror хоста.
-    pub path: String,
-    language_id: String,
-    version: Cell<i64>,
-    last_hash: Cell<u64>,
-}
-
-fn hash_str(text: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    text.hash(&mut h);
-    h.finish()
+    path: String,
+    owner: String,
+    sender: Outbox,
 }
 
 impl HostLsp {
-    pub fn new(path: &str, language_id: &str) -> Self {
+    pub fn new(path: &str, owner: &str, sender: Outbox) -> Self {
         Self {
-            path: path.to_string(),
-            language_id: language_id.to_string(),
-            version: Cell::new(1),
-            last_hash: Cell::new(0),
+            path: path.into(),
+            owner: owner.into(),
+            sender,
         }
-    }
-
-    /// Открыть документ в mirror хоста (звать при создании таба).
-    pub fn open(&self, text: &str) {
-        self.last_hash.set(hash_str(text));
-        let payload = json!({
-            "uri": &self.path,
-            "languageId": &self.language_id,
-            "version": self.version.get(),
-            "content": text,
-        });
-        std::thread::spawn(move || {
-            if let Some(client) = crate::host_link::client() {
-                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![payload]);
-            }
-        });
-    }
-
-    /// Закрыть документ (звать при закрытии таба).
-    pub fn close(paths: Vec<String>) {
-        std::thread::spawn(move || {
-            if let Some(client) = crate::host_link::client() {
-                for path in paths {
-                    crate::host::rpc::request_on(&client, "kamin:doc:close", vec![json!(path)]);
-                }
-            }
-        });
-    }
-
-    /// Полный re-open, если буфер менялся с последнего синка (child
-    /// syncDocOpen перезаписывает состояние — инкременты не нужны).
-    fn sync_payload(&self, text: &Rope) -> Option<Value> {
-        let full = text.to_string();
-        let h = hash_str(&full);
-        if h == self.last_hash.get() {
-            return None;
-        }
-        self.last_hash.set(h);
-        self.version.set(self.version.get() + 1);
-        Some(json!({
-            "uri": &self.path,
-            "languageId": &self.language_id,
-            "version": self.version.get(),
-            "content": full,
-        }))
     }
 }
 
@@ -107,21 +45,17 @@ impl gpui_component::input::HoverProvider for HostLsp {
         cx: &mut App,
     ) -> Task<Result<Option<lsp_types::Hover>>> {
         let pos = text.offset_to_position(offset);
-        let uri = self.path.clone();
-        let sync = self.sync_payload(text);
+        let reply = self
+            .sender
+            .query(&self.path, &self.owner, "kamin:lang:hover", pos, text);
+        let timeout = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(60));
         cx.background_executor().spawn(async move {
-            let Some(client) = crate::host_link::client() else {
+            let Some(result) = reply.response(timeout).await else {
                 return Ok(None);
             };
-            if let Some(doc) = sync {
-                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![doc]);
-            }
-            let v = client
-                .request(
-                    "kamin:lang:hover",
-                    vec![json!(uri), json!(pos.line), json!(pos.character)],
-                )
-                .map_err(|e| anyhow!(e))?;
+            let v = result.map_err(|e| anyhow!(e))?;
             // HoverDto[]: contents (markdown-строки) склеиваем; range первого
             let Some(arr) = v.as_array().filter(|a| !a.is_empty()) else {
                 return Ok(None);
@@ -159,21 +93,17 @@ impl gpui_component::input::DefinitionProvider for HostLsp {
         cx: &mut App,
     ) -> Task<Result<Vec<lsp_types::LocationLink>>> {
         let pos = text.offset_to_position(offset);
-        let uri = self.path.clone();
-        let sync = self.sync_payload(text);
+        let reply = self
+            .sender
+            .query(&self.path, &self.owner, "kamin:lang:definition", pos, text);
+        let timeout = cx
+            .background_executor()
+            .timer(std::time::Duration::from_secs(60));
         cx.background_executor().spawn(async move {
-            let Some(client) = crate::host_link::client() else {
+            let Some(result) = reply.response(timeout).await else {
                 return Ok(Vec::new());
             };
-            if let Some(doc) = sync {
-                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![doc]);
-            }
-            let v = client
-                .request(
-                    "kamin:lang:definition",
-                    vec![json!(uri), json!(pos.line), json!(pos.character)],
-                )
-                .map_err(|e| anyhow!(e))?;
+            let v = result.map_err(|e| anyhow!(e))?;
             let mut out = Vec::new();
             if let Some(arr) = v.as_array() {
                 for dto in arr {

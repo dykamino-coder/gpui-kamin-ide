@@ -120,7 +120,7 @@ export class ConversationCostPublisher {
   }
 
   /** One record folded, ending at byte `end` of `file`. */
-  accept(entry: CostEntry, end: number, file: string | null): void {
+  accept(entry: CostEntry, end: number, file: string | null, toolCalls?: number): void {
     if (file !== this.file) {
       if (this.file) {
         this.reset()
@@ -132,7 +132,7 @@ export class ConversationCostPublisher {
     }
     if (!this.indexing && !this.end && !this.published && this.store) void this.restore(this.generation)
     this.fold.accept(entry)
-    this.statistics.accept(entry)
+    this.statistics.accept(entry, toolCalls)
     this.end = end
     if (!this.indexing) this.schedule()
   }

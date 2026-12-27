@@ -25,7 +25,6 @@
   border-radius: inherit;
   box-shadow: 0 0 0 1px var(--bg-overlay);
 }
-.user-media-blocks .chat-image-thumb img { margin-left: auto; }
 .chat-image-thumb:hover, .chat-image-thumb:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
@@ -33,7 +32,6 @@
 .user-media-blocks {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: 8px;
   padding: 4px 0 8px;
 }
