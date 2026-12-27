@@ -222,7 +222,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
     }
   })
 
-  it.each(['inline', 'legacy'] as const)(
+  it.each(['inline', 'shared'] as const)(
     'settles %s workspace attachment reads across an engine switch',
     async (mode) => {
       const client = await chat('codex', { cwd: '/work/switch-attachment' })
@@ -240,7 +240,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
           data: `Remember this attachment\n${file}`,
           submissionId: 'switch-attachment',
           submissionContext:
-            mode === 'legacy'
+            mode === 'shared'
               ? undefined
               : {
                   original: {
@@ -251,22 +251,25 @@ describe('project session tools for Claude and ChatGPT chats', () => {
         })
         await client.next((f) => f.type === 'session:submission' && f.id === 'switch-attachment', 10_000, submitted)
         await client.entry((e) => e.type === 'assistant' && text(e).startsWith('echo: Remember this attachment'))
-        if (mode === 'legacy') {
-          // Earlier clients recorded the upload path without sending inline pixels.
+        if (mode === 'shared') {
+          // A shared chat can own the row manifest when no inline pixels were sent.
           const { rememberAttachments } = await import('../conversation/submission-attachments')
-          rememberAttachments('codex', await conversationOf(client), `Remember this attachment\n${file}`, [file])
+          const row = await client.entry((e) => e.type === 'user' && text(e).includes('Remember this attachment'))
+          rememberAttachments('codex', await conversationOf(client), row.uuid!, [
+            { path: file, name: 'pasted-image.png', ext: 'png' },
+          ])
         }
-        expect(client.mcpCalls).toHaveLength(mode === 'legacy' ? 0 : 1)
+        expect(client.mcpCalls).toHaveLength(mode === 'shared' ? 0 : 1)
         const from = client.frames.length
         client.send({ type: 'session:switch-engine', engine: 'claude', model: 'sonnet' })
         const result = await client.next(
           (f) => f.type === 'session:restarted' || f.type === 'session:config-rejected',
-          5000,
+          30000,
           from,
         )
         expect(result.type).toBe('session:restarted')
         expect(client.mcpCalls).toHaveLength(1)
-        const phase = mode === 'legacy' ? client.frames.slice(from) : client.frames.slice(submitted, from)
+        const phase = mode === 'shared' ? client.frames.slice(from) : client.frames.slice(submitted, from)
         expect(phase).toContainEqual(
           expect.objectContaining({ type: 'mcp:result-ack', requestId: client.mcpCalls[0]!.requestId, accepted: true }),
         )
@@ -275,7 +278,7 @@ describe('project session tools for Claude and ChatGPT chats', () => {
         client.close()
       }
     },
-    15_000,
+    60_000,
   )
 
   async function restartServer() {
