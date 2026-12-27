@@ -4,6 +4,7 @@
 import type { PtySession } from '../types/pty'
 import { sessionCliControl } from './session-cli-control'
 import { interruptSessionToolCalls } from './mcp-foreground-calls'
+import { getSessionInputSnapshot } from './session-input-coordinator'
 import { isEffortLevel } from './live-switch'
 import type { SettingsChange, SettingsOutcome } from './engine-driver'
 
@@ -20,6 +21,8 @@ export function interruptClaudeTurn(
   sessionId: string,
   getSession: (sessionId: string) => PtySession | undefined,
   writeInput: WriteInput,
+  /** Messages this press has given back already (Escape in the chat). */
+  returned = 0,
 ): void {
   const session = getSession(sessionId)
   const control = session && sessionCliControl(session)
@@ -28,14 +31,15 @@ export function interruptClaudeTurn(
   if (control?.closeIdleDialog()) return
   // Between turns Stop gives back the queue that was not sent yet and leaves the PTY alone.
   // Not when a message is on its way to the CLI: that one is what is stopped.
-  if (
-    control &&
-    !control.busy() &&
-    control.returnQueue(false, 'Not sent: stopped before the CLI prompt became ready. Retry or cancel this message.')
-      .length &&
-    !control.delivering()
-  )
-    return
+  // A CLI that has not shown its first prompt does nothing yet, and Ctrl+C closes it.
+  if (control && !control.busy()) {
+    const back = control.returnQueue(
+      false,
+      'Not sent: stopped before the CLI prompt became ready. Retry or cancel this message.',
+    )
+    const nothingRuns = back.length + returned > 0 || !getSessionInputSnapshot(session).promptObserved
+    if (nothingRuns && !control.delivering()) return
+  }
   if (!control?.interrupt()) {
     if (control?.justInterrupted?.()) return
     try {
