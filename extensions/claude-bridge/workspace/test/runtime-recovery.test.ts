@@ -7,6 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { WorkspaceSessionState } from '../src/session-state.js'
+import { retryHeld } from '../../packages/host/move-folder.js'
 import { WorkspaceDrafts } from '../../packages/host/draft-state.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
@@ -20,7 +21,7 @@ test('a restored chat keeps the permissions its user chose, on every engine, acr
     for (const close of cleanup.reverse()) await close()
     assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
     assert.ok(path.basename(root).startsWith('bridgeweb-runtime-permissions-'))
-    await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 })
+    await retryHeld(() => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 }))
   })
   const http = createServer((request, response) => { request.resume(); response.end('{}') })
   const upstream = new WebSocketServer({ server: http })
@@ -84,7 +85,7 @@ test('every workspace document receives recovery counts from disk and runtime fa
     for (const close of cleanup.reverse()) await close()
     assert.equal(path.dirname(root), fs.realpathSync(os.tmpdir()))
     assert.ok(path.basename(root).startsWith('bridgeweb-runtime-recovery-'))
-    await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 })
+    await retryHeld(() => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 }))
   })
   const http = createServer((request, response) => { request.resume(); response.end('{}') })
   const upstream = new WebSocketServer({ server: http })
@@ -117,7 +118,7 @@ test('every workspace document receives recovery counts from disk and runtime fa
   const file = path.join(storage, 'workspace-sessions.json')
   const disk = JSON.parse(fs.readFileSync(file, 'utf8'))
   fs.writeFileSync(file, JSON.stringify({ ...disk, tabs: [...tabs, { ...tabs[1], id: 'bad-shape', cwd: 42 }, tabs[0]] }))
-  const { child, exited, ready } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
+  const { child, exited, ready, runtimeOutput } = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
   const login = await fetch(`${ready.origin}/auth/login`, { method: 'POST', headers: { Origin: ready.origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'synthetic-workspace-token' }) })
   const cookie = login.headers.get('set-cookie')!.split(';')[0]
   for (let document = 0; document < 2; document++) {
@@ -141,7 +142,10 @@ test('every workspace document receives recovery counts from disk and runtime fa
         socket.send(JSON.stringify({ kind: 'invoke', id: n, generation: 'recovery', channel, args }))
         return waitFrame(frames, events, f => f.kind === 'invoke-reply' && f.id === n, channel)
       }
-      const message = (label: string) => once(child, 'message', { signal: t.signal }).catch(cause => {
+      // Directory notifications can precede the replacement or be coalesced.
+      // Listen before issuing commands and check the real file after rename.
+      child.on('message', message => events.emit(message === 'membership-written' ? 'saved' : 'control', message))
+      const message = (label: string) => once(events, 'control', { signal: t.signal }).catch(cause => {
         throw new Error(`Waiting for the runtime child: ${label}`, { cause })
       })
       const control = async (op: string, expected: string) => {
@@ -172,13 +176,13 @@ test('every workspace document receives recovery counts from disk and runtime fa
       await waitFrame(frames, events, f => f.channel === 'tab:list-changed' && f.args[0].some((tab: { id: string }) => tab.id === reply.result), 'created list')
       assert.deepEqual(drafts().get(tabs[4].id).value, original)
       const onDisk = async (label: string, done: () => boolean) => {
-        const watcher = fs.watch(storage)
         try {
           const signal = AbortSignal.timeout(10000)
-          while (!done()) await once(watcher, 'change', { signal })
+          while (!done()) await once(events, 'saved', { signal })
         } catch (cause) {
-          throw new Error(`Waiting for workspace membership on disk: ${label}`, { cause })
-        } finally { watcher.close() }
+          const failures = [...runtimeOutput().matchAll(/Could not persist workspace session state: ([A-Z]+|disk full)/g)]
+          throw new Error(`Waiting for workspace membership on disk: ${label}, current=${done()}, errors=${failures.map(m => m[1])}`, { cause })
+        }
       }
       const savedIds = () => JSON.parse(fs.readFileSync(file, 'utf8')).tabs.map((tab: { id: string }) => tab.id)
       const resumed = await invoke('session:resume', { cwd: root, conversationId })

@@ -1,18 +1,24 @@
-import fs from 'node:fs'
+import fs from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 
-/** Renames a folder. Windows refuses while another program has one of its files
- *  open, and a virus scanner opens each new file for a moment. Nothing tells when
- *  it is done, so this tries again, for five seconds in all. */
-export async function moveFolder(from: string, to: string): Promise<void> {
-  for (let wait = 10; ; wait *= 2) {
-    try {
-      return await fs.promises.rename(from, to)
-    } catch (error) {
-      const held = ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')
-      // It gives the same codes when there is something at `to`.
-      if (process.platform !== 'win32' || !held || wait > 2560 || fs.lstatSync(to, { throwIfNoEntry: false })) throw error
+/** Windows may deny replacement or deletion while another program has
+ * the file open. Retry in the same queue position and preserve the OS error. */
+export async function retryHeld<T>(operation: () => Promise<T>, vacant?: string): Promise<T> {
+  const deadline = performance.now() + 2000
+  for (let wait = 10; ; wait = Math.min(wait * 2, 256)) {
+    try { return await operation() }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (process.platform !== 'win32' || !code || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw error
+      // Renaming a folder onto an existing destination gives the same codes.
+      if (vacant && await fs.lstat(vacant).then(() => true, e => e.code !== 'ENOENT')) throw error
+      const left = deadline - performance.now()
+      if (left <= 0) throw error
+      await delay(Math.min(left, wait))
     }
-    await delay(wait)
   }
+}
+
+export function moveFolder(from: string, to: string): Promise<void> {
+  return retryHeld(() => fs.rename(from, to), to)
 }

@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises'
+import { retryHeld } from './move-folder.js'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { setImmediate as yieldTurn, setTimeout as delay } from 'node:timers/promises'
+import { setImmediate as yieldTurn } from 'node:timers/promises'
 
 type Write = () => Promise<void>
 interface Job {
@@ -81,15 +82,7 @@ export async function replaceFile(file: string, data: string | AsyncIterable<str
       await handle.writeFile(data)
       if (durable) await handle.sync()
     } finally { await handle.close() }
-    // Windows can deny replacement while a reader has the destination open.
-    // Keep this queue position and the already synced temp for bounded retries.
-    for (let attempt = 0; ; attempt++) {
-      try { await fs.rename(temp, file); break }
-      catch (error) {
-        if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM' || attempt >= 4) throw error
-        await delay(8 * 2 ** attempt)
-      }
-    }
+    await retryHeld(() => fs.rename(temp, file))
   } catch (error) {
     await fs.unlink(temp).catch(() => {})
     throw error

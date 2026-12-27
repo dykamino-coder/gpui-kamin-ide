@@ -2,7 +2,11 @@
 // registries and ~/.claude. This fixture never loads the operator's profile.
 // Gate just the primary membership replacement in the recovery fixture.
 const disk = require('node:fs/promises')
-const rename = disk.rename
+const renameFile = disk.rename
+async function rename(from, to) {
+  await renameFile(from, to)
+  if (to.endsWith('workspace-sessions.json') && process.connected) process.send('membership-written')
+}
 process.on('message', message => {
   if (message === 'fail-membership') {
     disk.rename = async (from, to) => {
