@@ -129,7 +129,8 @@ export async function handleMcpCall<D extends string>(
   let toolStartedAt = performance.now()
   tools.diagnostic('execution-started', correlation)
   let result: unknown
-  const fileChat = JSON.stringify([ctx.tabId, ctx.conversationId ?? ctx.commandOwner?.()])
+  const conversation = ctx.conversationId ?? ctx.commandOwner?.()
+  const fileChat = ctx.tabId && conversation ? JSON.stringify([ctx.tabId, conversation]) : ''
   let commitRead: (() => void) | undefined
   try {
     if (publishSkills && msg.toolName === 'ListWorkspaceSkills' && !Object.keys(msg.input).length) await publishSkills()
@@ -162,7 +163,7 @@ export async function handleMcpCall<D extends string>(
       // The server moves the deadline by the time the card was open; so does this copy of it.
       taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== undefined ? msg.taskDeadlineMs + Math.round(waitedMs) : undefined,
       shellOwner: ctx.commandOwner?.(),
-      fileOwner: msg.authorizeComponent && msg.toolName === 'Read' ? '' : msg.fileOwner || fileChat, fileChat,
+      fileOwner: msg.authorizeComponent ? '' : msg.fileOwner ?? fileChat, fileChat,
       afterRead: msg.toolName === 'Read' ? commit => { commitRead = commit } : undefined,
       serverSkillCatalog: msg.serverSkillCatalog === true,
       onProgress: msg.progress && !msg.taskOwner ? progressReporter(ctx, msg.requestId, call) : undefined,

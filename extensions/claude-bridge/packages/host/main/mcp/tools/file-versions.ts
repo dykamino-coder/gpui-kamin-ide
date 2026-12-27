@@ -56,7 +56,6 @@ export async function wasViewed(context: ToolCallContext | undefined, file: stri
 }
 
 export async function requireViewed(context: ToolCallContext | undefined, file: string, raw: Buffer) {
-  if (context?.fileOwner === undefined) return
   if (!(await wasViewed(context, file, raw)))
     throw new Error('File unread or changed. Use Read on the current file in this conversation, then retry.')
 }

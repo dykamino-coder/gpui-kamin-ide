@@ -6285,7 +6285,6 @@ async function wasViewed(context3, file, raw) {
   return readers.get(owner2)?.get(key2) === hash || !!chat && readers.get(chat)?.get(key2) === hash;
 }
 async function requireViewed(context3, file, raw) {
-  if (context3?.fileOwner === void 0) return;
   if (!await wasViewed(context3, file, raw))
     throw new Error("File unread or changed. Use Read on the current file in this conversation, then retry.");
 }
@@ -50744,7 +50743,7 @@ async function executeTool(toolName, input, context3) {
     if (handler2) {
       const unavailable2 = unavailableClientTool(toolName, context3?.availableTools);
       if (unavailable2) return errorResult(unavailable2);
-      return await handler2(input, context3?.fileOwner ? context3 : { ...context3, fileOwner: JSON.stringify([context3?.tabId, context3?.shellOwner]) });
+      return await handler2(input, context3);
     }
     const serverId = externalManager?.externalServerOf(toolName, folder);
     if (externalManager && serverId) {
@@ -57977,7 +57976,8 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   let toolStartedAt = performance.now();
   tools.diagnostic("execution-started", correlation);
   let result;
-  const fileChat = JSON.stringify([ctx.tabId, ctx.conversationId ?? ctx.commandOwner?.()]);
+  const conversation = ctx.conversationId ?? ctx.commandOwner?.();
+  const fileChat = ctx.tabId && conversation ? JSON.stringify([ctx.tabId, conversation]) : "";
   let commitRead;
   try {
     if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
@@ -58006,7 +58006,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
       // The server moves the deadline by the time the card was open; so does this copy of it.
       taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== void 0 ? msg.taskDeadlineMs + Math.round(waitedMs) : void 0,
       shellOwner: ctx.commandOwner?.(),
-      fileOwner: msg.authorizeComponent && msg.toolName === "Read" ? "" : msg.fileOwner || fileChat,
+      fileOwner: msg.authorizeComponent ? "" : msg.fileOwner ?? fileChat,
       fileChat,
       afterRead: msg.toolName === "Read" ? (commit) => {
         commitRead = commit;
