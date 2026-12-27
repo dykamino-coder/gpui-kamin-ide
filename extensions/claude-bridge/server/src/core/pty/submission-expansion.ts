@@ -44,8 +44,9 @@ export class Preparation {
 
   finish(action: () => void): void {
     if (!this.owns()) return
+    const head = this.items.values().next().value === this
     this.items.delete(this.key)
-    const next = this.items.values().next().value
+    const next = head ? this.items.values().next().value : undefined
     try {
       if (this.engine !== this.session.engine) this.reject('Engine changed while checking the command. Please retry.')
       else action()
@@ -72,6 +73,13 @@ export class Preparation {
       warning: error instanceof Error ? error.message : String(error),
     })
   }
+}
+
+export function cancelPreparation(session: PtySession, id: string): boolean {
+  const entry = queues.get(session)?.get(id)
+  if (!entry) return false
+  entry.fail('Not sent: returned to the composer.')
+  return true
 }
 
 export function preparing(session: PtySession, id: string): boolean {
