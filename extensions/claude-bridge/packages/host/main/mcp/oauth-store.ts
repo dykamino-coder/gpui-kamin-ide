@@ -5,11 +5,12 @@
 // An entry is found by its address. One without a token keeps the client that
 // was registered for the connector: some services let only known programs register.
 import fs from 'fs'
+import { retryHeld } from '../../move-folder'
 import path from 'path'
 import crypto from 'crypto'
 import { app, safeStorage } from '@kaminide/host-compat'
 import type { OAuthTokens } from './oauth-flow'
-import { readOwn, writeOwn } from '../own-files'
+import { changeOwn, readOwn } from '../own-files'
 
 export interface StoredTokens extends OAuthTokens {
   /** Issuer/authorization server URL this token belongs to. */
@@ -61,8 +62,13 @@ function findKeyByServerUrl(map: Record<string, SignInEntry>, serverUrl: string)
   return null
 }
 
-export function saveTokens(ctx: TokenContext, tokens: StoredTokens): void {
-  const creds = readOwn('credentials')
+// The legacy read can yield before its batch enters the file queue.
+export async function saveTokens(ctx: TokenContext, tokens: StoredTokens) {
+  if (migrating) await migrating
+  return changeOwn('credentials', creds => store(creds, ctx, tokens))
+}
+
+function store(creds: Record<string, any>, ctx: TokenContext, tokens: StoredTokens): void {
   if (!creds.mcpOAuth) creds.mcpOAuth = {}
   const mcpOAuth = creds.mcpOAuth as Record<string, SignInEntry>
   const existingKey = findKeyByServerUrl(mcpOAuth, ctx.serverUrl)
@@ -85,7 +91,6 @@ export function saveTokens(ctx: TokenContext, tokens: StoredTokens): void {
   }
 
   mcpOAuth[key] = entry
-  writeOwn('credentials', creds)
 }
 
 export function loadTokens(serverUrl: string): StoredTokens | null {
@@ -112,29 +117,35 @@ export function registrationFor(serverUrl: string): { clientId: string; clientSe
   return clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined
 }
 
-export function deleteTokens(serverUrl: string): void {
-  const creds = readOwn('credentials')
-  if (!creds.mcpOAuth) return
-  const map = creds.mcpOAuth as Record<string, SignInEntry>
-  const key = findKeyByServerUrl(map, serverUrl)
-  if (!key) return
-  delete map[key]
-  writeOwn('credentials', creds)
+export async function deleteTokens(serverUrl: string) {
+  if (migrating) await migrating
+  return changeOwn('credentials', creds => {
+    const map = creds.mcpOAuth as Record<string, SignInEntry> | undefined
+    if (!map) return false
+    const key = findKeyByServerUrl(map, serverUrl)
+    if (!key) return false
+    delete map[key]
+  })
 }
 
 /** One-shot migration from the legacy `<userData>/mcp-oauth-tokens.json`
  *  encrypted store into `credentials.json`. Reads each
  *  entry, decrypts via `safeStorage`, and writes it there.
  *  Safe to call repeatedly — if the source file is absent, nothing happens. */
-export function migrateLegacyStore(resolver: (tokens: StoredTokens) => TokenContext | null): number {
+export function migrateLegacyStore(resolver: (tokens: StoredTokens) => TokenContext | null): Promise<number> {
+  return migrating ??= migrate(resolver).finally(() => { migrating = undefined })
+}
+
+let migrating: Promise<number> | undefined
+async function migrate(resolver: (tokens: StoredTokens) => TokenContext | null): Promise<number> {
   const legacyPath = path.join(app.getPath('userData'), 'mcp-oauth-tokens.json')
   let raw: string
-  try { raw = fs.readFileSync(legacyPath, 'utf-8') } catch { return 0 }
+  try { raw = await fs.promises.readFile(legacyPath, 'utf-8') } catch { return 0 }
   let parsed: Record<string, string>
   try { parsed = JSON.parse(raw) } catch { return 0 }
   if (!parsed || typeof parsed !== 'object') return 0
 
-  let moved = 0
+  const matched: [TokenContext, StoredTokens][] = []
   for (const [, blob] of Object.entries(parsed)) {
     if (typeof blob !== 'string') continue
     let plain: string | null = null
@@ -150,11 +161,14 @@ export function migrateLegacyStore(resolver: (tokens: StoredTokens) => TokenCont
     // run. Resolve via the decoded token body instead (authServerUrl match).
     const ctx = resolver(tokens)
     if (!ctx) continue
-    saveTokens(ctx, tokens)
-    moved++
+    matched.push([ctx, tokens])
   }
 
+  if (matched.length) await changeOwn('credentials', creds => {
+    for (const [ctx, tokens] of matched) store(creds, ctx, tokens)
+  })
+
   // Rename the old file so we don't re-run migration on every startup.
-  try { fs.renameSync(legacyPath, legacyPath + '.migrated') } catch { /* noop */ }
-  return moved
+  try { await retryHeld(() => fs.promises.rename(legacyPath, legacyPath + '.migrated')) } catch { /* noop */ }
+  return matched.length
 }

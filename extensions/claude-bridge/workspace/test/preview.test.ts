@@ -64,7 +64,11 @@ for (const prefixed of [false, true]) test(`same-origin preview proxies ${prefix
   const mount = { name: 'fixture', entry: `http://127.0.0.1:${port}${assetBase}/remoteEntry.js`, exposedModule: './Panel' }
   const descriptor = preview.mount(mount)
   assert.equal(descriptor.entry, base + '/remoteEntry.js', 'An already prefixed entry must not gain a second prefix')
-  const auth = new WorkspaceAuth('synthetic-preview-token', async () => valid ? { id: 'fixture' } : null)
+  let unavailable = false
+  const auth = new WorkspaceAuth('synthetic-preview-token', async () => {
+    if (unavailable) throw new Error('offline')
+    return valid ? { id: 'fixture' } : null
+  })
   const server = await startWorkspaceServer({ auth, port: 0, preview, revalidateMs: 50,
     backend: { attach: () => ({ receive: async () => {}, dispose() {} }) } })
   t.after(() => server.close())
@@ -98,8 +102,14 @@ for (const prefixed of [false, true]) test(`same-origin preview proxies ${prefix
   socket.send('hmr-update')
   assert.equal((await message)[0].toString(), 'hmr-update')
   assert.deepEqual(requests.at(-1), { path: base + '/ws?build=abc', cookie: undefined, authorization: undefined })
-  valid = false
+  unavailable = true
   await once(socket, 'close')
+  unavailable = false
+  const resumed = new WebSocket(wsUrl, { headers: { Origin: server.origin, Cookie: cookie } })
+  resumed.on('error', () => {})
+  await once(resumed, 'open')
+  valid = false
+  await once(resumed, 'close')
   assert.equal((await fetch(url, { headers: { Cookie: cookie } })).status, 401)
   valid = true
   const again = await fetch(server.origin + '/auth/login', { method: 'POST',

@@ -4,7 +4,7 @@
 import path from 'path'
 import { bridgeHome } from './bridge-home'
 import { restoredMarketplaces } from './marketplace/rebuild'
-import { SettingsFile } from './settings-file'
+import { SettingsFile, type SettingsEdit } from './settings-file'
 
 const LOST = {
   settings: 'Mend or delete the file: until then your hooks are unknown, and the tools of your agents are refused.',
@@ -31,21 +31,12 @@ export function readOwn(name: OwnFile): Record<string, any> {
   return stored === undefined || stored === 'unreadable' ? {} : stored
 }
 
-/** Throws when the file did not reach the disk. */
-export function writeOwn(name: OwnFile, value: Record<string, any>): void {
+/** An edit sees the latest committed object. Returning false skips the write. */
+export async function changeOwn(name: OwnFile, edit: SettingsEdit, follow?: () => Promise<void>): Promise<void> {
   const target = ownFile(name)
-  try { target.save(value) } catch (error) {
+  try { await target.change(edit, follow) } catch (error) {
+    // Preserve actionable error codes, including a request for another marketplace name.
+    if (error instanceof AggregateError || (error instanceof Error && 'code' in error)) throw error
     throw new Error(`${path.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error })
   }
-}
-
-/** Read at the front of the same queue that replaces the connector file.
- * An unchanged entry skips the write, including any unreadable-file move. */
-export async function changeConnectorsFile(change: (data: Record<string, any>) => boolean) {
-  const target = ownFile('connectors')
-  await target.commit(() => {
-    const stored = target.read()
-    const data = stored === undefined || stored === 'unreadable' ? {} : stored
-    return change(data) ? data : undefined
-  })
 }
