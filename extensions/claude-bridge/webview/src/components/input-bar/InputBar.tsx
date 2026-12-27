@@ -1,5 +1,7 @@
 import type { ComponentChildren, JSX } from 'preact'
 import { useRef, useState, useEffect, useMemo } from 'preact/hooks'
+import { hasPendingQuestion } from '../../signals/widgets'
+import { togglePlanPermission } from '../dropdown/permission-state'
 import { useBridge } from '../../hooks/useBridge'
 import { useSlashAutocomplete } from '../../hooks/useSlashAutocomplete'
 import { useInputHistory } from '../../hooks/useInputHistory'
@@ -177,14 +179,14 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
 
   function handleKeyDown(e: KeyboardEvent): void {
     if (e.isComposing || e.keyCode === 229) return
-    if (
-      canSteer &&
-      e.altKey &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.shiftKey &&
-      e.key.toLowerCase() === 'm'
-    ) {
+    if (tab && !slashState.visible && e.key === 'Tab' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (isBusy || hasPendingQuestion(tab.id)) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) bridge.changePermissionMode(tab.id, togglePlanPermission(tab), tab.sessionId)
+      return
+    }
+    if (canSteer && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'm') {
       e.preventDefault()
       e.stopPropagation()
       if (sendMode === 'send') handleButtonClick(true)
@@ -224,10 +226,7 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
           e.preventDefault()
           el.value = prev
           setHasText(!!prev)
-          // Native 'input' event so PromptTextarea's handleInput runs its
-          // auto-grow rAF — direct `.value =` assignment doesn't fire it,
-          // so without this the textarea stayed at its single-line height
-          // when navigating to a long historical prompt.
+          // Direct value assignment does not trigger the textarea's auto-grow handler.
           el.dispatchEvent(new Event('input', { bubbles: true }))
           requestAnimationFrame(() => {
             el.selectionStart = el.selectionEnd = prev.length

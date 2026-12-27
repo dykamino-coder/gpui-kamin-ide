@@ -7,6 +7,7 @@ import { CodexEventNormalizer } from '../codex/normalize'
 import { CodexTranscriptProjector, type CodexTranscriptEntry } from '../codex/transcript'
 import type { CodexSessionBinding } from './codex-session-binding'
 import { CodexThreadEvents } from './codex-thread-events'
+import { CodexLiveStream } from './codex-live-stream'
 
 vi.mock('./session-io', () => ({
   sendToClient: (sink: unknown[], frame: unknown) => sink.push(frame),
@@ -46,9 +47,10 @@ function fixture() {
     subagents: { subscribe: vi.fn() },
     conversationId: () => 't',
   }
+  const session = { id: 's', ws: frames }
   const chat = {
     agent,
-    session: { id: 's', ws: frames },
+    session,
     turns: { observe: vi.fn() },
     messages: { uploads: { project: (e: AgentEvent) => e } },
     transcripts: { journal: { add: (e: AgentEvent) => rows.push(...projector.project(e)) } },
@@ -56,7 +58,7 @@ function fixture() {
     pushPlanLimits: vi.fn(),
     toConsole: vi.fn(),
     queue: { refresh: vi.fn(), next: vi.fn() },
-    stream: { flush: vi.fn(), delta: vi.fn() },
+    stream: new CodexLiveStream(session as unknown as CodexSessionBinding['session']),
     plan: { turnEnded: vi.fn() },
   }
   const events = new CodexThreadEvents(chat as unknown as CodexSessionBinding)
@@ -101,10 +103,26 @@ it('uses the protocol flag regardless of wording and clears the warning on the f
   notify('warning', { message: warning.details })
   error('Another attempt 3/5', true)
   expect(frames.at(-1)?.reconnect).toEqual({ attempt: 3, limit: 5, warning })
+  notify('item/agentMessage/delta', { turnId: 'a', itemId: 'm', delta: '' })
+  expect(frames.at(-1)?.reconnect).toEqual({ attempt: 3, limit: 5, warning })
   notify('item/agentMessage/delta', { turnId: 'a', itemId: 'm', delta: 'OK' })
-  expect(frames.at(-1)?.reconnect).toBeNull()
+  expect(frames.filter((f) => f.type === 'streaming:status').at(-1)?.reconnect).toBeNull()
   notify('turn/completed', { turn: { ...turn, status: 'completed' } })
-  expect(rows.map((row) => row.content)).toEqual(['Other warning'])
+  expect(rows.map((row) => row.content ?? row.type)).toEqual(['Other warning', 'assistant'])
+})
+
+it('keeps a partial reply once before the final error across a retry', () => {
+  const { notify, rows, error } = fixture()
+  notify('item/agentMessage/delta', { turnId: 'a', itemId: 'm', delta: 'Partial' })
+  error('Reconnecting… 2/5', true)
+  notify('warning', { message: warning.details })
+  expect(rows).toEqual([])
+  const failure = error(network, false)
+  notify('turn/completed', { turn: { ...turn, status: 'failed', error: failure } })
+  expect(rows).toMatchObject([
+    { type: 'assistant', message: { content: [{ text: 'Partial' }] } },
+    { type: 'system', level: 'error', content: network },
+  ])
 })
 
 it('clears on a tool or interruption and keeps the model switch for exhausted quota', () => {

@@ -131,11 +131,7 @@ export class TabPermissions implements StartFields {
     // keep theirs too. The choice stays pending and applies with the engine.
     this.workspaceAwaitsEngine = !workspaceOnly && this.engineMustConfirm()
     if (this.workspaceAwaitsEngine) this.host.infoChanged()
-    else {
-      const changed = mode !== this.permissionMode
-      this.setPermissionMode(mode)
-      if (!changed) this.host.workspaceChanged(mode)
-    }
+    else this.applyWorkspace(mode)
     if (!workspaceOnly) this.applyPermissionChoice()
     return true
   }
@@ -151,10 +147,12 @@ export class TabPermissions implements StartFields {
     if (!this.workspaceAwaitsEngine || this.engineMustConfirm()) return
     this.workspaceAwaitsEngine = false
     const mode = this.permissionChoice?.workspace
-    if (!mode) return
-    const changed = mode !== this.permissionMode
-    this.setPermissionMode(mode)
-    if (!changed) this.host.workspaceChanged(mode)
+    if (mode) this.applyWorkspace(mode)
+  }
+
+  private applyWorkspace(mode: PermissionMode): void {
+    if (mode === this.permissionMode) this.host.workspaceChanged(mode)
+    else this.setPermissionMode(mode)
   }
 
   permissionPending(): boolean {
@@ -179,18 +177,26 @@ export class TabPermissions implements StartFields {
     this.permissionChoice = { workspace: 'readOnly', engine: 'readOnly', origin: choice?.origin ?? 'manual',
       beforePlan: { workspace: this.permissionMode, engine: choice?.engine } }
     this.appliedPermissionChoice = undefined
-    if (this.permissionMode === 'readOnly') this.host.workspaceChanged('readOnly')
-    else this.setPermissionMode('readOnly')
+    this.applyWorkspace('readOnly')
   }
 
   applyPermissionChoice(): void {
-    if (!this.permissionChoice?.engine || !this.host.authenticated() || this.host.engineModes() !== 'session') return
     const sessionId = this.host.port.sessionId()
-    const mode = this.targetNativeMode()!
+    if (!sessionId || !this.host.authenticated()) return
+    const collaboration = this.host.engineModes() === 'collaboration'
+    const state = collaboration ? this.codexCollaboration : this.claudePermissions
+    // A tools-only choice keeps its Console policy. Older chats can have
+    // only a workspace choice, made before the engine selector existed.
+    const policy = this.permissionChoice?.engine ?? this.permissionMode
+    const mode = collaboration ? (policy === 'readOnly' ? 'plan' : 'default') : this.targetNativeMode()
+    if (!mode || !state) return
+    if (!collaboration && !this.claudePermissions?.available.includes(mode)) return
     const key = JSON.stringify([this.host.port.engine(), sessionId, mode])
-    if (!sessionId || !this.claudePermissions?.available.includes(mode) || this.appliedPermissionChoice === key) return
+    if (this.appliedPermissionChoice === key) return
     this.appliedPermissionChoice = key
-    if (this.claudePermissions.selected !== mode) this.changeClaudePermissionMode(mode, sessionId)
+    if (state.selected === mode) return
+    if (collaboration) this.changeCodexCollaboration(mode, sessionId)
+    else this.changeClaudePermissionMode(mode, sessionId)
   }
 
   getPermissionSelection(): PermissionSelection | undefined {
@@ -202,8 +208,7 @@ export class TabPermissions implements StartFields {
     if (!before) return
     const { beforePlan: _done, ...rest } = this.permissionChoice!
     this.permissionChoice = { ...rest, workspace: before.workspace, engine: before.engine }
-    this.setPermissionMode(before.workspace)
-    this.host.workspaceChanged(this.permissionMode)
+    this.applyWorkspace(before.workspace)
     // Both layers return to the pre-Plan state. A busy engine refuses the
     // native half; that refusal is retried at the next idle point.
     this.appliedPermissionChoice = undefined
