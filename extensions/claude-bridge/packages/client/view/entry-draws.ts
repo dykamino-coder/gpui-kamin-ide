@@ -10,6 +10,7 @@
 
 import { promptDisplayText, promptEnding, promptEndingText } from '@kamin/bridge-submissions'
 import type { ChatBlock, ChatRow } from './chat-row.js'
+import { providerNetworkFailure } from './turn-end-notice.js'
 
 const NOTICE_STOP_REASONS = new Set(['refusal', 'max_tokens', 'model_context_window_exceeded'])
 
@@ -46,6 +47,10 @@ export function endedPromptLine(entry: ChatRow): string | undefined {
 /** SystemEntry's own null conditions. */
 export function systemEntryDraws(entry: ChatRow): boolean {
   const sub = entry.subtype
+  // Older journals persisted transient transport notices. The turn's actual
+  // outcome (an answer or a terminal error) is already a separate record.
+  if (!sub && entry.level === 'warning' && entry.uuid?.startsWith('notice:') &&
+      typeof entry.content === 'string' && providerNetworkFailure(entry.content)) return false
   if (sub === 'compact_boundary' || sub === 'engine_switch' || sub === 'api_error' || sub === 'model_fallback')
     return true
   if (sub === 'turn_duration') return false
