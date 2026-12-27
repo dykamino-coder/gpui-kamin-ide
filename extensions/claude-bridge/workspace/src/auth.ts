@@ -22,6 +22,8 @@ export interface WorkspaceAuthPolicy {
   /** Loopback auto-login; required only when the server is started with `autoLogin`. */
   loginLocal?(): Promise<string | null>
   validate(cookie: string | undefined): Promise<boolean>
+  /** Stable, opaque storage partition for a validated session. Never a credential. */
+  submissionOwner?(cookie: string): string | undefined
   logout(cookie: string | undefined): void
   /** Complete Set-Cookie value; sessionCookieHeader() builds the standard one. */
   cookieHeader(cookie: string, secure: boolean): string
@@ -127,6 +129,11 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
       return false
     }
     return true
+  }
+
+  submissionOwner(cookie: string): string | undefined {
+    const session = this.sessions.get(this.key(cookie))
+    if (session) return createHmac('sha256', this.digest).update('page-outbox:' + session.identity).digest('hex')
   }
 
   logout(cookie: string | undefined): void { if (cookie) { this.sessions.delete(this.key(cookie)); this.save() } }
