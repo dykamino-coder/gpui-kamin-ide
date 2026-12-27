@@ -163,7 +163,7 @@ it('commits all dependency switches in one settings replacement', async () => {
   const names = Array.from({ length: 20 }, (_, i) => 'dep-' + i)
   const plugins = Object.fromEntries(names.map((name) => [name + '@local', [{ installPath: fixture(name) }]]))
   put(installed, { version: 2, plugins })
-  const spy = vi.spyOn(fs, 'renameSync')
+  const spy = vi.spyOn(fs.promises, 'rename')
   await call('install', 'root', 'local', fixture('root', names))
   const saved = read(settings)
   expect(saved.keep).toBe(42)
@@ -216,10 +216,10 @@ it('rolls back registry and staged files if the settings replacement fails', asy
   const first = fixture('one')
   await call('install', 'one', 'local', first)
   const before = read(installed)
-  const rename = fs.renameSync.bind(fs)
-  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+  const rename = fs.promises.rename.bind(fs.promises)
+  vi.spyOn(fs.promises, 'rename').mockImplementation((from, to) => {
     if (to === settings) throw new Error('Settings busy')
-    rename(from, to)
+    return rename(from, to)
   })
   await expect(call('install', 'two', 'local', fixture('two'))).rejects.toThrow('Settings busy')
   expect(read(installed)).toEqual(before)

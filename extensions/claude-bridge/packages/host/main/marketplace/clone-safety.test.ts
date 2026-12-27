@@ -92,7 +92,7 @@ it('shares concurrent requests without exposing a half-cloned checkout', async (
 })
 
 it('preserves an existing registration when adding a duplicate directory', async () => {
-  updateOwnMarketplaces(known => { known.sample = { source: { source: 'directory', path: home }, installLocation: home, lastUpdated: 'old' } })
-  await expect(cloneMarketplace({ name: 'sample', rawInput: home })).rejects.toThrow()
+  await updateOwnMarketplaces(known => { known.sample = { source: { source: 'directory', path: home }, installLocation: home, lastUpdated: 'old' } })
+  await expect(cloneMarketplace({ name: 'sample', rawInput: home })).rejects.toMatchObject({ code: 'MARKETPLACE_EXISTS' })
   expect(knownMarketplaces().sample?.lastUpdated).toBe('old')
 })

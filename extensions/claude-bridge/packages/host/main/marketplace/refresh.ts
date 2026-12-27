@@ -48,9 +48,9 @@ export async function refreshMarketplaceOnce(
 
   // The file is re-read when the result is recorded: the pull takes seconds and
   // the CLI or another window may add or remove marketplaces meanwhile.
-  const stamp = (): string => {
+  const stamp = async (): Promise<string> => {
     const lastUpdated = new Date().toISOString()
-    updateOwnMarketplaces(current => {
+    await updateOwnMarketplaces(current => {
       const live = current[name]
       if (!live || live.installLocation !== loc) return false
       live.lastUpdated = lastUpdated
@@ -60,14 +60,14 @@ export async function refreshMarketplaceOnce(
 
   // Directory-backed marketplaces are live; skip.
   if (entry.source?.source === 'directory') {
-    return { ok: true, lastUpdated: stamp(), changed: false }
+    return { ok: true, lastUpdated: await stamp(), changed: false }
   }
 
   assertAbsolutePath(loc, 'installLocation')
 
   try {
     let changed = await pullCheckout(loc)
-    const lastUpdated = stamp()
+    const lastUpdated = await stamp()
     // Reconcile the installed plugins' sources with their cache even when
     // this pull is unchanged: the previous launch may have advanced source
     // but failed before publishing the cache. A recorded revision avoids

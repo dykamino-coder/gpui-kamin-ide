@@ -165,9 +165,10 @@ it('puts back the copy that a killed transfer had taken away, before it clears t
   put('.claude/rules/a.md', 'A')
   put('.kbridge/skills/review/SKILL.md', 'Mine.')
   const rename = fs.promises.rename
-  // The process ends after the first rename: nothing after it runs.
+  // Simulate loss after moving the old tree aside. Neither the new tree nor
+  // the rollback can reach the destination. Ledger writes are independent.
   const killed = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
-    if (killed.mock.calls.length > 1) throw new Error('killed')
+    if (to === at('.kbridge/skills/review')) throw new Error('killed')
     await rename(from, to)
   })
   expect((await takeFromSource('claude', ['skill/review'])).failed).toHaveLength(1)
