@@ -16,11 +16,20 @@ pub enum TermEvent {
     /// веб-панелей. `true` — кнопка Restart, `false` — профиль освободился.
     RestartForWeb(bool),
     /// Терминал: новые данные в grid (перерисовать).
-    TermWakeup,
+    TermWakeup {
+        id: u64,
+        title: bool,
+    },
+    TermError {
+        id: u64,
+        op: &'static str,
+        message: String,
+    },
     /// Шелл завершился (`id` — `TermSession::id`).
     TermExited {
         id: u64,
         code: u32,
+        elapsed: std::time::Duration,
     },
     /// Запустить завершившийся шелл заново на том же месте.
     TermRestart,
