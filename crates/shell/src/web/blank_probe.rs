@@ -114,6 +114,7 @@ pub(crate) fn check(
     let blank = all_blank(&pixels) || forced_blank(id);
     let streak = note(id, blank);
     if streak == STREAK {
+        super::respawn::RECOVERY.changed();
         super::diag_sink::emit_line(format!(
             "[cef] вью {id}: accelerated-кадр пуст {STREAK} проб подряд"
         ));
