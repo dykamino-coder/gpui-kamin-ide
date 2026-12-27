@@ -78,25 +78,31 @@ export function fileOfCall(tool: string, input: unknown, output?: unknown): stri
   return typeof file === 'string' ? file : undefined
 }
 
-function rulesIn(dir: string, owner: RuleFile['owner'], reject?: ConfigurationRejection): Map<string, RuleFile | null> {
+function rulesIn(
+  dir: string,
+  owner: RuleFile['owner'],
+  reject: (name: string, error: unknown, readFailed: boolean) => void,
+): Map<string, RuleFile | null> {
   const found = new Map<string, RuleFile | null>()
-  if (!fs.existsSync(dir)) return found
   let names: string[] = []
   try {
     names = fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).map(slashes)
   } catch (error) {
-    reject?.('rules', error)
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') reject('rules', error, true)
   }
   for (const name of names.filter((entry) => entry.endsWith('.md')).sort()) {
     const file = path.join(dir, name)
+    let readFailed = true
     try {
       if (!fs.statSync(file).isFile()) continue
-      const { meta, body } = parseUserFrontmatter(fs.readFileSync(file, 'utf8'), file)
+      const text = fs.readFileSync(file, 'utf8')
+      readFailed = false
+      const { meta, body } = parseUserFrontmatter(text, file)
       found.set(name, { name, owner, patterns: rulePatterns(meta), text: body.trim() })
     } catch (error) {
       // Kept by name: a broken project rule must not bring back the person's rule it replaces.
       found.set(name, null)
-      reject?.(`rules/${name}`, error)
+      reject(`rules/${name}`, error, readFailed)
     }
   }
   return found
@@ -109,7 +115,9 @@ export function syncedRules(tokenHash: string, cwd: string | undefined, reject?:
   const index = ruleIndex(JSON.stringify([tokenHash, cwd]), () => {
     const roots = userConfigSnapshot(tokenHash, cwd)
     const diagnostics: [string, unknown][] = []
-    const report = (name: string, error: unknown) => {
+    let readFailed = false
+    const report = (name: string, error: unknown, failed: boolean) => {
+      readFailed ||= failed
       diagnostics.push([name, error])
     }
     const project = roots.project
@@ -118,7 +126,7 @@ export function syncedRules(tokenHash: string, cwd: string | undefined, reject?:
     const user = rulesIn(path.join(roots.user, 'rules'), 'user', report)
     for (const name of project.keys()) user.delete(name)
     const rules = [...user.values(), ...project.values()].filter((rule): rule is RuleFile => !!rule?.text)
-    return { roots: [roots.user, ...(roots.project ? [roots.project] : [])], rules, diagnostics }
+    return { roots: [roots.user, ...(roots.project ? [roots.project] : [])], rules, diagnostics, readFailed }
   })
   if (reject) for (const [name, error] of index.diagnostics) reject(name, error)
   return index.rules

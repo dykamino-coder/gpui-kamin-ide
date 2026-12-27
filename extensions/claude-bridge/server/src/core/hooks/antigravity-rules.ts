@@ -27,5 +27,10 @@ export function antigravityToolRules(
 function readRules(settingsDir: string): Rule[] {
   const workspace = path.join(settingsDir, '.agents')
   const manifest = path.join(workspace, 'bridge-conditional-rules.json')
-  return fs.existsSync(manifest) ? (JSON.parse(fs.readFileSync(manifest, 'utf8')) as Rule[]) : []
+  try {
+    return JSON.parse(fs.readFileSync(manifest, 'utf8')) as Rule[]
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
 }

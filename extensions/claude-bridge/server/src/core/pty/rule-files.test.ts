@@ -110,6 +110,16 @@ describe('the rules of a chat', () => {
     const rejected: string[] = []
     expect(syncedRules('me', '/work', (source, error) => rejected.push(`${source}: ${String(error)}`))).toEqual([])
     expect(rejected).toEqual([expect.stringContaining('rules/style.md: Error: Unsupported rule glob: src/{ts}')])
+    // A deterministic syntax diagnostic belongs to the snapshot, unlike an I/O error.
+    const reads = vi.spyOn(fs, 'readFileSync')
+    try {
+      const replay = vi.fn()
+      expect(syncedRules('me', '/work', replay)).toEqual([])
+      expect(replay).toHaveBeenCalledOnce()
+      expect(reads).not.toHaveBeenCalled()
+    } finally {
+      reads.mockRestore()
+    }
   })
 })
 

@@ -20,6 +20,10 @@ it('uses one generation for both shell and file tool results until publication',
       JSON.stringify([{ patterns: ['src/**'], body: 'PLUGIN' }]),
     )
     save('OLD')
+    spy.mockImplementationOnce(() => {
+      throw Object.assign(new Error('fault'), { code: 'EIO' })
+    })
+    expect(read).toThrow('fault')
     expect(read()).toEqual(['OLD'])
     spy.mockClear()
     expect(read()).toEqual(['OLD'])
