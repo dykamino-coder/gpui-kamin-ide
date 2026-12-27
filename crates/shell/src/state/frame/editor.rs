@@ -1,4 +1,4 @@
-//! Перечитывание изменённых файлов редактора.
+//! Install completed editor opens and maintain the active minimap.
 
 use crate::file_names::editor_lang;
 use crate::state::consts::MAX_EDITOR_TABS;
@@ -9,40 +9,6 @@ use gpui::{Context, Focusable, Window};
 use gpui_component::input::{EditorState as CodeEditorState, InputEvent};
 
 impl RootView {
-    pub(crate) fn frame_editor_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saving_for_quit.is_some() || self.pending_quit {
-            return;
-        }
-        if !self.ed.pending_reload.is_empty() {
-            for p in std::mem::take(&mut self.ed.pending_reload) {
-                let Some(idx) = self
-                    .ed
-                    .editor_tabs
-                    .iter()
-                    .position(|t| !t.dirty && t.path == p)
-                else {
-                    continue;
-                };
-                let Ok(crate::editor_file::Document { text, base }) =
-                    crate::editor_file::read(&self.ed.editor_tabs[idx].path)
-                else {
-                    continue;
-                };
-                let tab = &mut self.ed.editor_tabs[idx];
-                if base.is_some() && base == tab.base {
-                    continue;
-                }
-                tab.base = base;
-                tab.eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
-                let tab_path = tab.path.clone();
-                self.ed.editor_errors.remove(&tab_path);
-                let input = tab.input.clone();
-                self.ed.reload_suppress.insert(input.entity_id());
-                crate::state::input_value::set_editor_value_emit(&input, text, window, cx);
-            }
-        }
-    }
-
     pub(crate) fn frame_editor_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for (path, line, column) in std::mem::take(&mut self.ed.pending_goto) {
             let Some(tab) = self.ed.editor_tabs.iter().find(|t| t.path == path) else {
@@ -101,6 +67,7 @@ impl RootView {
                 &document_owner,
                 self.ed.owners.sender.clone(),
             ));
+            let text = gpui::SharedString::from(text);
             let mirror_src = text.clone();
             let input = cx.new(|cx| {
                 // 0.7.1 сворачивает блоки по умолчанию; у нас сворачивания не
@@ -166,6 +133,7 @@ impl RootView {
                     input,
                     minimap,
                     minimap_stale: false,
+                    reload_error: None,
                     dirty,
                     base,
                     edit_revision: 0,

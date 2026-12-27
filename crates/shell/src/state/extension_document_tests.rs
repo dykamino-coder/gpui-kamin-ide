@@ -1,3 +1,4 @@
+//! Exercise document requests with real inputs and asynchronous disk work.
 use super::*;
 use crate::state::{extension_documents::Action, model::RootView};
 use serde_json::json;
@@ -23,6 +24,19 @@ fn save(tab: &EditorTab) -> Action {
     Action::parse("kamin:editor:save", &[target]).unwrap()
 }
 
+fn perform(root: &Entity<RootView>, cx: &mut VisualTestContext, action: Action) -> bool {
+    let result = std::rc::Rc::new(std::cell::Cell::new(None));
+    root.update(cx, |r, cx| {
+        r.submit_document(
+            action,
+            crate::state::extension_documents::Reply::Test(result.clone()),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    result.get().expect("document request completed")
+}
+
 #[gpui::test]
 fn extension_documents_refuse_stale_owner_revision_preview_and_disk(cx: &mut TestAppContext) {
     let cx = window(cx);
@@ -33,31 +47,31 @@ fn extension_documents_refuse_stale_owner_revision_preview_and_disk(cx: &mut Tes
     alternate.base = original.base;
     alternate.dirty = true;
     let path = original.path.clone();
-    cx.update(|_, cx| {
-        root.update(cx, |r, cx| {
-            let first = save(&original);
-            r.ed.editor_tabs = vec![alternate];
-            r.ed.editor_tabs_stash
-                .insert("inactive".into(), (vec![original], 0));
-            assert!(!r.perform_document_action(first.clone(), cx));
-            // A second dirty editor for the same URI has no unambiguous save order.
-            assert!(!r.perform_document_action(Action::SaveAll, cx));
-            assert_eq!(r.dirty_revisions().len(), 2);
-            assert_eq!(std::fs::read(&path).unwrap(), b"original");
-            r.ed.editor_tabs.clear();
-            let t = &mut r.ed.editor_tabs_stash.get_mut("inactive").unwrap().0[0];
-            t.edit_revision += 1;
-            let fresh = save(t);
-            assert!(!r.perform_document_action(first, cx));
-            std::fs::write(&path, "outside").unwrap();
-            assert!(!r.perform_document_action(fresh.clone(), cx));
-            assert_eq!(std::fs::read(&path).unwrap(), b"outside");
-            std::fs::write(&path, "original").unwrap();
-            r.ed.editor_tabs_stash.get_mut("inactive").unwrap().0[0].base = None;
-            assert!(!r.perform_document_action(fresh, cx));
-            assert_eq!(std::fs::read(&path).unwrap(), b"original");
-        })
+    let first = save(&original);
+    root.update(cx, |r, _| {
+        r.ed.editor_tabs = vec![alternate];
+        r.ed.editor_tabs_stash
+            .insert("inactive".into(), (vec![original], 0));
     });
+    assert!(!perform(&root, cx, first.clone()));
+    assert!(!perform(&root, cx, Action::SaveAll));
+    assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    let fresh = root.update(cx, |r, _| {
+        assert_eq!(r.dirty_revisions().len(), 2);
+        r.ed.editor_tabs.clear();
+        let t = &mut r.ed.editor_tabs_stash.get_mut("inactive").unwrap().0[0];
+        t.edit_revision += 1;
+        save(t)
+    });
+    assert!(!perform(&root, cx, first));
+    std::fs::write(&path, "outside").unwrap();
+    assert!(!perform(&root, cx, fresh.clone()));
+    assert_eq!(std::fs::read(&path).unwrap(), b"outside");
+    std::fs::write(&path, "original").unwrap();
+    root.update(cx, |r, _| {
+        r.ed.editor_tabs_stash.get_mut("inactive").unwrap().0[0].base = None
+    });
+    assert!(!perform(&root, cx, fresh));
 }
 
 #[gpui::test]
@@ -70,22 +84,20 @@ fn extension_documents_all_commits_stashed_buffers_after_preflight(cx: &mut Test
     let a = active.path.clone();
     let b = inactive.path.clone();
     let saved = save(&active);
-    cx.update(|_, cx| {
-        root.update(cx, |r, cx| {
-            r.ed.editor_tabs = vec![active];
-            r.ed.editor_tabs_stash
-                .insert("inactive".into(), (vec![inactive], 0));
-            std::fs::write(&b, "outside").unwrap();
-            assert!(!r.perform_document_action(Action::SaveAll, cx));
-            assert_eq!(std::fs::read(&a).unwrap(), b"original");
-            std::fs::write(&b, "original").unwrap();
-            assert!(r.perform_document_action(Action::SaveAll, cx));
-            assert_eq!(std::fs::read(&a).unwrap(), b"active");
-            assert_eq!(std::fs::read(&b).unwrap(), b"stashed");
-            assert!(r.dirty_revisions().is_empty());
-            assert!(r.perform_document_action(saved, cx));
-        })
+    root.update(cx, |r, _| {
+        r.ed.editor_tabs = vec![active];
+        r.ed.editor_tabs_stash
+            .insert("inactive".into(), (vec![inactive], 0));
     });
+    std::fs::write(&b, "outside").unwrap();
+    assert!(!perform(&root, cx, Action::SaveAll));
+    assert_eq!(std::fs::read(&a).unwrap(), b"original");
+    std::fs::write(&b, "original").unwrap();
+    assert!(perform(&root, cx, Action::SaveAll));
+    assert_eq!(std::fs::read(&a).unwrap(), b"active");
+    assert_eq!(std::fs::read(&b).unwrap(), b"stashed");
+    root.update(cx, |r, _| assert!(r.dirty_revisions().is_empty()));
+    assert!(perform(&root, cx, saved));
 }
 
 #[gpui::test]
@@ -129,25 +141,35 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
         "owner": tab.document_owner,
         "version": 0,
         "complete": true,
-        "edits": [edit(2,3),edit(0,1)]
+        "edits": [edit(2,3),edit(0,0)]
     });
     let action = Action::parse("kamin:editor:applyVersionedEdits", &[batch]).unwrap();
-    root.update(cx, |r, cx| {
-        r.ed.editor_tabs = vec![tab];
-        assert!(r.perform_document_action(action.clone(), cx));
+    root.update(cx, |r, _| r.ed.editor_tabs = vec![tab]);
+    let result = std::rc::Rc::new(std::cell::Cell::new(None));
+    root.update(&mut visual, |r, cx| {
+        r.submit_document(
+            action.clone(),
+            crate::state::extension_documents::Reply::Test(result.clone()),
+            cx,
+        );
+        input.update(cx, |st, cx| st.set_selected_range(84..86, cx));
+    });
+    visual.run_until_parked();
+    assert_eq!(result.get(), Some(true));
+    root.update(cx, |r, _| {
         assert_eq!(r.ed.editor_tabs[0].edit_revision, 1);
         assert!(r.ed.editor_tabs[0].dirty);
-        assert!(!r.perform_document_action(action, cx));
     });
+    assert!(!perform(&root, &mut visual, action));
     visual.run_until_parked();
     visual.update(|_, cx| {
         let st = input.read(cx);
         assert_eq!(
             (st.selected_range(), st.cursor(), st.scroll_offset()),
-            (80..82, 82, before)
+            (85..87, 87, before)
         );
     });
-    assert!(text(&input, &mut visual).starts_with("!b!"));
+    assert!(text(&input, &mut visual).starts_with("!ab!"));
     assert_eq!(std::fs::read(&path).unwrap(), b"original");
     visual.update(|window, cx| {
         use gpui::Focusable as _;
@@ -161,6 +183,9 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
 
 #[path = "document_burst.rs"]
 mod burst;
+
+#[path = "editor_write_tests.rs"]
+mod writes;
 
 #[path = "document_notifications.rs"]
 mod notifications;

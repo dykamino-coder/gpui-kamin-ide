@@ -17,6 +17,7 @@ mod editor_close;
 pub(crate) mod editor_minimap_sync;
 pub mod editor_save;
 pub mod editor_tab;
+mod editor_writes;
 pub(crate) mod extension_documents;
 pub mod init;
 pub(crate) mod input_value;

@@ -6,23 +6,36 @@ pub(super) const RECOVERED: u8 = 3;
 impl RootView {
     pub(super) fn retry_save(
         &mut self,
-        editor: (gpui::EntityId, u64),
-        expected: Option<crate::editor_file::Revision>,
+        intent: Intent,
+        editor: Version,
         attempt: u8,
         path: &str,
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        let next = attempt + 1;
+        let mut next = attempt + 1;
+        if next == RECOVERED && !self.all_documents().any(|tab| tab.revision() == editor) {
+            // The previous bytes cannot authorize recovery of a later edit.
+            next = 1;
+        }
         let receipt = if next == RECOVERED {
             self.checkpoint(cx);
             let Some(rx) = self
                 .ed
                 .editor_tabs_session
                 .as_deref()
+                .filter(|_| self.ed.editor_tabs.iter().any(|t| t.revision() == editor))
+                .or_else(|| {
+                    self.ed
+                        .editor_tabs_stash
+                        .iter()
+                        .find(|(_, (tabs, _))| tabs.iter().any(|t| t.revision() == editor))
+                        .map(|(id, _)| id.as_str())
+                })
                 .and_then(|owner| self.ed.owners.journal.draft_receipt(owner, path, text))
             else {
                 self.unprotected_save();
+                self.write_finished(cx);
                 return;
             };
             Some(rx)
@@ -45,10 +58,17 @@ impl RootView {
             };
             let _ = this.update(cx, |root, cx| {
                 if durable {
-                    // attempt_save rechecks tab identity, edit revision and disk bytes.
-                    root.attempt_save(editor, expected, next, cx);
+                    // Only the exact version covered by the receipt may use
+                    // in-place recovery. New typing restarts guarded writes.
+                    if next == RECOVERED
+                        && !root.all_documents().any(|tab| tab.revision() == editor)
+                    {
+                        next = 1;
+                    }
+                    root.attempt_save(intent, next, cx);
                 } else {
                     root.unprotected_save();
+                    root.write_finished(cx);
                 }
             });
         })

@@ -1,21 +1,66 @@
-//! Node requests are only authoritative while the same connection, tab,
-//! published revision and disk baseline still exist.
+//! Validate extension requests on the disk worker, then check the same
+//! connection, owner and buffer again before writing or applying edits.
+mod apply;
+mod batch;
 mod mirror;
 mod outbox;
 mod protocol;
 use super::{editor_tab::EditorTab, model::RootView};
-use crate::{editor_file, host_link};
+use crate::host_link;
+use batch::Batch;
 use gpui::Context;
 pub(crate) use mirror::{Mirrors, owner};
 pub(crate) use outbox::Outbox;
 pub(crate) use protocol::Action;
 
-fn current(tab: &EditorTab, cx: &gpui::App) -> bool {
-    tab.writable(cx) && editor_file::read(&tab.path).is_ok_and(|doc| doc.base == tab.base)
+pub(super) enum Reply {
+    Host(u64, u64),
+    #[cfg(test)]
+    Test(std::rc::Rc<std::cell::Cell<Option<bool>>>),
+}
+
+impl Reply {
+    fn current(&self) -> bool {
+        match self {
+            Self::Host(generation, _) => {
+                host_link::current_link().is_some_and(|(g, _)| g == *generation)
+            }
+            #[cfg(test)]
+            Self::Test(_) => true,
+        }
+    }
+
+    fn finish(self, view: &RootView, accepted: Option<&Batch>, cx: &gpui::App) {
+        match self {
+            Self::Host(generation, id) => {
+                let Some((_, client)) = host_link::current_link().filter(|(g, _)| *g == generation)
+                else {
+                    return;
+                };
+                if let Some(batch) = accepted {
+                    let tabs = view.published_tabs();
+                    let expected = batch
+                        .affected()
+                        .map(|uri| Some((uri.to_owned(), tabs.get(uri)?.stamp(cx))))
+                        .collect::<Option<Vec<_>>>();
+                    if let Some(expected) = expected {
+                        view.ed
+                            .owners
+                            .sender
+                            .reply(&client, id, expected, batch.writes());
+                        return;
+                    }
+                }
+                client.respond(id, Ok(false.into()));
+            }
+            #[cfg(test)]
+            Self::Test(result) => result.set(Some(accepted.is_some())),
+        }
+    }
 }
 
 impl RootView {
-    fn all_documents(&self) -> impl Iterator<Item = &EditorTab> {
+    pub(super) fn all_documents(&self) -> impl Iterator<Item = &EditorTab> {
         self.ed.editor_tabs.iter().chain(
             self.ed
                 .editor_tabs_stash
@@ -23,7 +68,8 @@ impl RootView {
                 .flat_map(|(tabs, _)| tabs),
         )
     }
-    fn document_mut(&mut self, id: &str) -> Option<&mut EditorTab> {
+
+    pub(super) fn document_mut(&mut self, id: &str) -> Option<&mut EditorTab> {
         self.ed
             .editor_tabs
             .iter_mut()
@@ -43,117 +89,73 @@ impl RootView {
         action: Action,
         cx: &mut Context<Self>,
     ) {
-        let Some((_, client)) = host_link::current_link().filter(|(g, _)| *g == generation) else {
-            return;
-        };
-        let require_save = match &action {
-            Action::SaveAll => true,
-            Action::Save(target) => self
-                .published_tabs()
-                .get(target.uri.as_str())
-                .is_some_and(|tab| tab.dirty),
-            Action::Apply(..) => false,
-        };
-        let affected = match &action {
-            Action::Apply(target, _) | Action::Save(target) => vec![target.uri.clone()],
-            Action::SaveAll => self
-                .published_tabs()
-                .into_iter()
-                .filter(|(_, tab)| tab.dirty)
-                .map(|(uri, _)| uri.to_owned())
-                .collect(),
-        };
-        if !self.perform_document_action(action, cx) {
-            client.respond(id, Ok(false.into()));
-            return;
-        }
-        // A no-op still has a current stamp. It needs no new change event.
-        let tabs = self.published_tabs();
-        let expected = affected
-            .into_iter()
-            .map(|uri| {
-                let stamp = tabs.get(uri.as_str())?.stamp(cx);
-                Some((uri, stamp))
-            })
-            .collect::<Option<Vec<_>>>();
-        let Some(expected) = expected else {
-            client.respond(id, Ok(false.into()));
-            return;
-        };
-        self.ed
-            .owners
-            .sender
-            .reply(&client, id, expected, require_save);
+        self.submit_document(action, Reply::Host(generation, id), cx);
     }
 
-    pub(super) fn perform_document_action(
-        &mut self,
-        action: Action,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.modal.is_some() || self.pending_quit || self.saving_for_quit.is_some() {
-            return false;
-        }
-        let (target, edits) = match action {
-            Action::SaveAll => return self.save_all_documents(cx),
-            Action::Save(target) => (target, None),
-            Action::Apply(target, edits) => (target, Some(edits)),
-        };
-        let Some(tab) = self.published_tabs().get(target.uri.as_str()).copied() else {
-            return false;
-        };
-        if tab.document_owner != target.owner
-            || tab.edit_revision != target.version
-            || !current(tab, cx)
-        {
-            return false;
-        }
-        if let Some(edits) = edits {
-            let input = tab.input.clone();
-            let state = input.read(cx);
-            let text = state.text().to_string();
-            let range = state.selected_range();
-            let backwards = state.cursor() == range.start;
-            let offset = state.scroll_offset();
-            let Some((next, selection)) = protocol::apply_selected(&text, edits, range) else {
-                return false;
-            };
-            if next == text {
-                return true;
-            }
-            let Some(handle) = cx
-                .windows()
-                .into_iter()
-                .find(|h| h.downcast::<gpui_component::Root>().is_some())
-            else {
-                return false;
-            };
-            if handle
-                .update(cx, |_, window, cx| {
-                    input.update(cx, |state, cx| {
-                        state.replace_all(next, window, cx);
-                        let selection = if backwards {
-                            selection.end..selection.start
-                        } else {
-                            selection
-                        };
-                        state.set_selected_range(selection, cx);
-                        state.set_scroll_offset(offset, cx);
-                    })
-                })
-                .is_err()
-            {
-                return false;
-            }
-            // Account for the edit synchronously so the reply follows this
-            // exact version, even if another request arrives in the same turn.
-            self.record_editor_change(input.entity_id(), false, true, cx);
-            true
-        } else {
-            !tab.dirty || self.save_owners(vec![target.owner], cx)
-        }
+    fn can_edit(&self) -> bool {
+        self.modal.is_none() && !self.pending_quit && self.saving_for_quit.is_none()
     }
 
+    pub(super) fn submit_document(&mut self, action: Action, reply: Reply, cx: &mut Context<Self>) {
+        if !self.can_edit() || !reply.current() {
+            reply.finish(self, None, cx);
+            return;
+        }
+        if self.ed.writes.busy {
+            self.ed.writes.pending.push_back(Box::new(move |view, cx| {
+                view.submit_document(action, reply, cx)
+            }));
+            return;
+        }
+        let Some(batch) = Batch::capture(self, action, cx) else {
+            reply.finish(self, None, cx);
+            return;
+        };
+        batch.start(self);
+        let check = cx.background_executor().spawn(async move { batch.check() });
+        cx.spawn(async move |this, cx| {
+            let done = match check.await {
+                Ok(batch)
+                    if this
+                        .read_with(cx, |view, cx| {
+                            reply.current() && view.can_edit() && batch.current(view, cx)
+                        })
+                        .unwrap_or(false) =>
+                {
+                    if batch.writes() {
+                        Some(
+                            cx.background_executor()
+                                .spawn(async move { batch.commit() })
+                                .await,
+                        )
+                    } else {
+                        Some((batch, Vec::new()))
+                    }
+                }
+                Ok(_) => None,
+                Err(reason) => {
+                    let _ =
+                        this.update(cx, |view, _| view.push_syslog("warning", "editor", &reason));
+                    None
+                }
+            };
+            let _ = this.update(cx, |view, cx| {
+                let accepted = done.and_then(|(mut batch, results)| {
+                    let valid = reply.current() && batch.current(view, cx);
+                    let ok = if batch.writes() {
+                        // Earlier writes may have committed even on partial failure.
+                        batch.install(view, results, cx) && valid
+                    } else {
+                        valid && view.can_edit() && batch.apply(view, cx)
+                    };
+                    ok.then_some(batch)
+                });
+                reply.finish(view, accepted.as_ref(), cx);
+                view.write_finished(cx);
+            });
+        })
+        .detach();
+    }
     pub(super) fn record_editor_change(
         &mut self,
         id: gpui::EntityId,
@@ -196,45 +198,14 @@ impl RootView {
         cx.notify();
     }
 
-    fn save_all_documents(&mut self, cx: &mut Context<Self>) -> bool {
-        let state = &self.ed.owners;
-        if state.pending.iter().any(|p| p.entry.draft.is_some())
-            || state.journal.books.iter().any(|(id, sheet)| {
-                !state.loaded.contains(id) && sheet.tabs.iter().any(|e| e.draft.is_some())
-            })
-        {
-            return false;
-        }
-        let mut paths = std::collections::HashSet::new();
-        let mut owners = Vec::new();
-        for tab in self.all_documents().filter(|t| t.dirty) {
-            let Ok(path) = std::fs::canonicalize(&tab.path) else {
-                return false;
-            };
-            if !paths.insert(path) || !current(tab, cx) {
-                return false;
-            }
-            owners.push(tab.document_owner.clone());
-        }
-        self.save_owners(owners, cx)
-    }
-
-    fn save_owners(&mut self, owners: Vec<String>, cx: &mut Context<Self>) -> bool {
-        if owners.is_empty() {
-            return true;
-        }
-        let sender = self.ed.owners.sender.clone();
-        let success = owners.into_iter().all(|owner| {
-            self.document_mut(&owner).is_some_and(|tab| {
-                matches!(
-                    tab.commit_document(tab.base, &sender, cx),
-                    Ok(editor_file::Save::Saved(_))
-                )
-            })
-        });
-        // A later write can fail after an earlier one committed.
-        self.checkpoint(cx);
-        cx.notify();
-        success
+    // Exercise the same-turn case before GPUI can deliver either change echo.
+    #[cfg(test)]
+    pub(super) fn apply_before_notifications(
+        &mut self,
+        action: Action,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut batch = Batch::capture(self, action, cx).unwrap().check().unwrap();
+        batch.current(self, cx) && batch.apply(self, cx)
     }
 }
