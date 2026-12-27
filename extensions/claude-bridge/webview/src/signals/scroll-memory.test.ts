@@ -39,7 +39,7 @@ it('a remembered place reaches the saved state without touching the page setting
   rememberScroll('tab', { ...place, scrollTop: 950 })
   await vi.advanceTimersByTimeAsync(1000)
   expect(api.setState).toHaveBeenCalledOnce()
-  expect(api.state).toEqual({ ls: { theme: 'dark' }, scroll: { tab: { ...place, scrollTop: 950 } } })
+  expect(api.state).toEqual({ ls: { theme: 'dark' }, scroll: { tab: { ...place, scrollTop: 950, changedAt: expect.any(Number) } } })
 })
 
 it('keeps the most recently read chats only', async () => {
@@ -53,4 +53,13 @@ it('keeps the most recently read chats only', async () => {
   expect(saved).toHaveProperty('t0')
   expect(saved).not.toHaveProperty('t8')
   expect(tabScrollMemory.size).toBe(32)
+})
+
+it('restores the newest reading choice across windows in either order', async () => {
+  const older = { ...place, changedAt: 10 }
+  const newer = { ...place, scrollTop: 400, changedAt: 20 }
+  api.state = { scroll: { first: older, second: newer, legacy: place } }
+  const { restorePlaces, tabScrollMemory } = await import('./scroll-memory')
+  restorePlaces([['first', newer], ['second', older], ['legacy', newer]])
+  for (const id of ['first', 'second', 'legacy']) expect(tabScrollMemory.get(id)).toEqual(newer)
 })

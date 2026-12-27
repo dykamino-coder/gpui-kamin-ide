@@ -15,6 +15,7 @@ import type { ScrollAnchor } from '../components/jsonl-viewer/scroll-anchor'
 import { vscodeApi } from '../lib/webview-api'
 
 export interface TabScroll {
+  changedAt?: number
   scrollTop: number
   atBottom: boolean
   /** The top visible row and its offset: the place that survives a rebuilt window. */
@@ -51,9 +52,13 @@ export function bindPlaces(write?: typeof writePlaces): void {
 
 export function restorePlaces(saved: NonNullable<LayoutState['reading']>['places']): void {
   if (!saved?.length) return
-  const all = new Map([...saved, ...tabScrollMemory])
+  // Native document state can be older than the place another window sent.
+  const all = new Map(tabScrollMemory)
+  for (const [id, place] of saved)
+    if ((place.changedAt ?? 0) >= (all.get(id)?.changedAt ?? 0)) all.set(id, place)
   tabScrollMemory.clear()
-  for (const [id, place] of [...all].slice(-KEPT_TABS)) tabScrollMemory.set(id, place)
+  const recent = [...all].sort((a, b) => (a[1].changedAt ?? 0) - (b[1].changedAt ?? 0))
+  for (const [id, place] of recent.slice(-KEPT_TABS)) tabScrollMemory.set(id, place)
 }
 
 export function save(): void {
@@ -76,7 +81,7 @@ export function save(): void {
 export function rememberScroll(tabId: string, place: TabScroll): void {
   if (!place.atBottom || !tabScrollMemory.get(tabId)?.atBottom) dirty.add(tabId)
   tabScrollMemory.delete(tabId)
-  tabScrollMemory.set(tabId, place)
+  tabScrollMemory.set(tabId, { ...place, changedAt: Date.now() })
   for (const oldest of tabScrollMemory.keys()) {
     if (tabScrollMemory.size <= KEPT_TABS) break
     tabScrollMemory.delete(oldest)

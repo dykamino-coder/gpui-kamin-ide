@@ -1,5 +1,6 @@
 import { createContext } from 'preact'
-import { useContext, useState } from 'preact/hooks'
+import { computed } from '@preact/signals'
+import { useContext, useMemo, useState } from 'preact/hooks'
 import { rememberStepChoice, stepChoiceKey, turnStepsOpen } from '../../signals/turn-steps'
 import { ThinkingBlock } from './ThinkingBlock'
 
@@ -11,13 +12,12 @@ export function useStepExpansion(part: string, fallback = false): [boolean, (ope
   const scope = useContext(StepExpansion)
   const [local, setLocal] = useState<{ open: boolean }>()
   const key = scope === null ? null : stepChoiceKey(scope, part)
-  const open = key === null ? local?.open ?? fallback : turnStepsOpen.value.get(key) ?? true
+  const choice = useMemo(() => computed(() => key === null ? undefined : turnStepsOpen.value.get(key)), [key])
+  const open = key === null ? local?.open ?? fallback : choice.value ?? true
   return [open, (value) => {
     if (value === open) return
     if (key !== null) rememberStepChoice(key, value)
-    // A remount or expand-all can change the displayed value independently
-    // of local state. Each actual toggle must refresh this component.
-    setLocal({ open: value })
+    else setLocal({ open: value })
   }]
 }
 

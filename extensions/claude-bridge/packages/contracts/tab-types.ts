@@ -73,6 +73,7 @@ export interface LayoutState {
   /** Incremental on write. The start reply contains the most recent choices. */
   reading?: {
     places?: [string, {
+      changedAt?: number
       scrollTop: number
       atBottom: boolean
       anchor?: (ReadingRow & { below?: ReadingRow[] }) | null

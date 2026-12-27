@@ -168,7 +168,7 @@ it('restores this tab’s fold and anchor before showing it and flushes only cha
   expect(api.setLayout).toHaveBeenCalledWith({ reading: { steps: [[key, false]] } })
   rememberScroll('b', { atBottom: true, scrollTop: 900 })
   window.dispatchEvent(new Event('pagehide'))
-  expect(api.setLayout).toHaveBeenCalledWith({ reading: { places: [['b', { atBottom: true, scrollTop: 900 }]] } })
+  expect(api.setLayout).toHaveBeenCalledWith({ reading: { places: [['b', { atBottom: true, scrollTop: 900, changedAt: expect.any(Number) }]] } })
   expect(api.getLayout).not.toHaveBeenCalled()
   turnStepsOpen.value = new Map()
   tabScrollMemory.delete('b')

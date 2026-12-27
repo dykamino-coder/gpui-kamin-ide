@@ -63950,8 +63950,10 @@ function workspaceScope(root, serverUrl, token) {
 function row(value2) {
   return typeof value2?.key === "string" && value2.key.length <= 512 && Number.isFinite(value2.offset);
 }
-function place(value2) {
+function place(value2, previous) {
   if (typeof value2?.atBottom !== "boolean" || !Number.isFinite(value2.scrollTop)) return false;
+  if (value2.changedAt !== void 0 && !Number.isFinite(value2.changedAt)) return false;
+  if ((value2.changedAt ?? 0) < (previous?.changedAt ?? 0)) return false;
   const anchor = value2.anchor;
   if (!anchor) return true;
   return row(anchor) && (!anchor.below || Array.isArray(anchor.below) && anchor.below.length <= 3 && anchor.below.every(row));
@@ -63962,7 +63964,7 @@ function merge(old = [], delta, limit, valid) {
   for (const pair of delta.slice(-limit)) {
     if (!Array.isArray(pair)) continue;
     const [key2, value2] = pair;
-    if (typeof key2 !== "string" || key2.length > 512 || !valid(value2)) continue;
+    if (typeof key2 !== "string" || key2.length > 512 || !valid(value2, entries3.get(key2))) continue;
     entries3.delete(key2);
     entries3.set(key2, value2);
   }

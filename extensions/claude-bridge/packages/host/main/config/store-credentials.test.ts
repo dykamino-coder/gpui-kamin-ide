@@ -152,10 +152,11 @@ test('notification preferences accept only booleans and persist no unrelated fie
 test('reading changes from separate pages merge on disk and stay with their account', async () => {
   const { root } = fixture()
   const store = new ConfigStore(root)
-  const place = { atBottom: false, scrollTop: 12, anchor: { key: 'a', offset: -3 } }
+  const place = { atBottom: false, changedAt: 20, scrollTop: 12, anchor: { key: 'a', offset: -3 } }
   const key = JSON.stringify(['one', 'row', 'thinking-1'])
   await store.setLayout({ reading: { places: [['one', place]], steps: [[key, false]] } })
   await store.setLayout({ reading: { places: [['two', place]] } })
+  await store.setLayout({ reading: { places: [['one', { ...place, changedAt: 10, scrollTop: 50 }]] } })
   const reopened = new ConfigStore(root)
   const places = [['one', place], ['two', place]]
   expect(reopened.getLayout().reading).toEqual({ places, steps: [[key, false]] })

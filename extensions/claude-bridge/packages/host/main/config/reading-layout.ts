@@ -8,8 +8,10 @@ function row(value: Row): boolean {
   return typeof value?.key === 'string' && value.key.length <= 512 && Number.isFinite(value.offset)
 }
 
-function place(value: Place): boolean {
+function place(value: Place, previous?: Place): boolean {
   if (typeof value?.atBottom !== 'boolean' || !Number.isFinite(value.scrollTop)) return false
+  if (value.changedAt !== undefined && !Number.isFinite(value.changedAt)) return false
+  if ((value.changedAt ?? 0) < (previous?.changedAt ?? 0)) return false
   const anchor = value.anchor
   if (!anchor) return true
   return row(anchor) && (!anchor.below ||
@@ -19,13 +21,13 @@ function place(value: Place): boolean {
 // A second window may have changed a different row since this page opened.
 // Merge only the keys it touched, keeping the most recent choices last.
 function merge<T>(old: [string, T][] = [], delta: [string, T][] | undefined,
-  limit: number, valid: (value: T) => boolean): [string, T][] {
+  limit: number, valid: (value: T, previous?: T) => boolean): [string, T][] {
   if (!Array.isArray(delta) || !delta.length) return old
   const entries = new Map(old)
   for (const pair of delta.slice(-limit)) {
     if (!Array.isArray(pair)) continue
     const [key, value] = pair
-    if (typeof key !== 'string' || key.length > 512 || !valid(value)) continue
+    if (typeof key !== 'string' || key.length > 512 || !valid(value, entries.get(key))) continue
     entries.delete(key)
     entries.set(key, value)
   }
