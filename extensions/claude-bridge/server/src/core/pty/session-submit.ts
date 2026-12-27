@@ -1,11 +1,14 @@
 import {
   beginSubmissionDelivery,
+  submissionOriginal,
+  submissionNativeId,
   publishSubmission,
   registerSubmission,
   replaySubmissionReceipt,
   setSubmissionNotice,
   setSubmissionSentAsFile,
 } from './submission-receipts'
+import { uploadContext } from '../conversation/upload-manifest'
 import { acceptsInput } from './prompt-wait'
 import type { PtySession } from '../types/pty'
 import { getSessionInputSnapshot, whenPromptReady } from './session-input-coordinator'
@@ -187,8 +190,17 @@ function submitExpanded(
       : context
         ? withContextBlock(deliveryText, context)
         : deliveryText
+    const manifest =
+      !command &&
+      submissionId &&
+      uploadContext(
+        ref?.id ?? submissionNativeId(session) ?? session.cliConversationId ?? undefined,
+        session.settingsDir,
+        submissionId,
+        submissionOriginal(session, submissionId)?.attachments,
+      )
     return {
-      text: input,
+      text: manifest ? withContextBlock(input, manifest) : input,
       accepted: () => {
         if (!command) noteTextTaken(session, text)
         // Only accepted user input supplies a blank chat's fallback title.

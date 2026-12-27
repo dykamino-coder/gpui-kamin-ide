@@ -128,7 +128,7 @@ export class CodexInput {
       }
       const prompt = hooks?.context.length ? withLeadingContextBlock(text, promptHookContext(hooks.context)) : text
       const input = original?.attachments.length
-        ? this.uploads.prompt(prompt, original, workspaceAttachments(this.chat.session))
+        ? this.uploads.prompt(prompt, original, workspaceAttachments(this.chat.session), submissionId)
         : prompt
       const answer = command
         ? await command.run(this.chat, command.args, submissionId)

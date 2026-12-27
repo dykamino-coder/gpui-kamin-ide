@@ -11,6 +11,7 @@ import { publishSessionTitle } from './session-title-publication'
 import { titleSnippet } from './session-title'
 
 interface Entry {
+  manifestSaved?: boolean
   sentAsFile?: boolean
   text: string
   /** The composer draft that produced this submission (text and attachments). */
@@ -71,7 +72,6 @@ export function registerSubmission(session: PtySession, id: string, text: string
     if (settled) items.delete(settled[0])
   }
   items.set(id, { text, original: parseSubmissionContext(context)?.original })
-  rememberSubmissionAttachments(session, items.get(id)!)
 }
 
 export function submissionNativeId(session: PtySession): string | undefined {
@@ -80,8 +80,11 @@ export function submissionNativeId(session: PtySession): string | undefined {
 
 function rememberSubmissionAttachments(session: PtySession, entry: Entry): void {
   const nativeId = submissionNativeId(session) ?? (!session.conversation ? session.cliConversationId : undefined)
-  const paths = entry.original?.attachments.map((a) => a.path) ?? []
-  if (paths.length && nativeId) rememberAttachments(session.engine ?? 'claude', nativeId, entry.text, paths)
+  const { original, receipt } = entry
+  if (!nativeId || !original?.attachments.length || entry.manifestSaved) return
+  if (receipt?.state !== 'read' || receipt.rejected || !receipt.uuid) return
+  rememberAttachments(session.engine ?? 'claude', nativeId, receipt.uuid, original.attachments)
+  entry.manifestSaved = true
 }
 
 /** Flush submissions accepted before the CLI declared its native identity. */
@@ -135,7 +138,6 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   }
   if (entry.recordedUuid && receipt.state === 'read' && !receipt.rejected)
     receipt = { ...receipt, uuid: entry.recordedUuid, committed: true }
-  if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
   // A refused message goes back to a composer. The view that sent it may be
   // gone (reloaded, another window), so the refusal itself carries the draft.
   const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
@@ -150,6 +152,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
     ...(restore ? { restore } : {}),
     ...(entry.notice ? { notice: entry.notice } : {}),
   }
+  rememberSubmissionAttachments(session, entry)
   sendToClient(session.ws, { ...entry.receipt, type: 'session:submission', sessionId: session.id })
 }
 
@@ -208,7 +211,14 @@ export function latestTurnMessage(session: PtySession): TurnRetry | undefined {
     if (!receipt.cutIn) break
   }
   if (!parts.length) return undefined
-  const draft = parts.length === 1 ? parseNavigationDraft(parts[0]!.entry.original) : undefined
+  const hasDraft = parts.some(({ entry }) => entry.original)
+  const draft = hasDraft
+    ? parseNavigationDraft({
+        text: parts.map(({ entry }) => entry.original?.text ?? entry.text).join('\n\n'),
+        attachments: parts.flatMap(({ entry }) => entry.original?.attachments ?? []),
+      })
+    : undefined
+  if (hasDraft && (!draft || draft.attachments.length > 32)) return undefined
   return {
     uuids: parts.map((part) => part.uuid),
     text: parts.map((part) => part.entry.text).join('\n\n'),

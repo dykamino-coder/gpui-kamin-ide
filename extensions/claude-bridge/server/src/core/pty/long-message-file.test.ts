@@ -9,8 +9,13 @@ import type { PtySession } from '../types/pty'
 import { publishSubmission, replaySubmissionReceipts } from './submission-receipts'
 import { sendMcpCall } from './session-mcp-call'
 
+import { restoreHistoryItem } from './message-file'
+import { nativeMedia } from '../conversation/media'
+import type { LogItem } from '../conversation/log-read'
+
 const roots: string[] = []
 afterEach(async () => {
+  vi.restoreAllMocks()
   await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })))
 })
 async function session(engine: 'claude' | 'codex' | 'antigravity') {
@@ -69,6 +74,38 @@ describe('long user messages use the session attachment store', () => {
         eof = next.eof
       }
       expect(text).toBe(original)
+    },
+  )
+
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s keeps the manifest when the process dies after the native row but before the receipt',
+    async (engine) => {
+      const active = await session(engine)
+      vi.spyOn(process, 'cwd').mockReturnValue(active.settingsDir!)
+      active.cliConversationId = 'native'
+      const text = 'x'.repeat(20481)
+      const upload = { path: '/photo.png', name: 'photo.png', ext: 'png' }
+      const draft = { text, attachments: [upload] }
+      submitTextToSession(active, text, 'first', { original: draft })
+      await vi.waitFor(() => expect(active.agentInput!.submit).toHaveBeenCalledOnce(), { timeout: 10000 })
+      const content = vi.mocked(active.agentInput!.submit).mock.calls[0]![3]!().text
+      const row: LogItem = {
+        offset: 0,
+        end: 1,
+        entry: { type: 'user', engine, uuid: 'new-row', sessionId: 'native', message: { role: 'user', content } },
+      }
+      const restored = restoreHistoryItem(row, [active.settingsDir!])
+      expect(restored.entry.message?.content).toBe(text)
+      const readAttachment = vi.fn(async () => ({ type: 'base64' as const, media_type: 'image/png', data: 'eA==' }))
+      const context = { log: '', conversationId: 'native', readAttachment }
+      await nativeMedia([restored], context)
+      expect(readAttachment).toHaveBeenCalledExactlyOnceWith(upload.path)
+      readAttachment.mockClear()
+      await nativeMedia([{ ...restored, entry: { ...restored.entry, sessionId: 'another' } }], {
+        ...context,
+        conversationId: 'another',
+      })
+      expect(readAttachment).not.toHaveBeenCalled()
     },
   )
 

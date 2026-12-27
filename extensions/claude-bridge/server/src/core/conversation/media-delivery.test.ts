@@ -51,7 +51,8 @@ it.each(directions)('maps uploaded pixels for %s → %s independently of their s
   }
   const original = `Keep whitespace.  \n${file}\n`
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  rememberAttachments(from, 'foreign', original, [file])
+  for (const uuid of ['upload-0', 'upload-1', 'repeat'])
+    rememberAttachments(from, 'foreign', uuid, [{ path: file, name: 'pasted-image.png', ext: 'png' }])
   const shapes = [
     original,
     [{ type: 'text', text: original }],
@@ -216,7 +217,7 @@ it('resolves Windows workspace uploads on a Linux journal host without treating 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-windows-upload-'))
   dirs.push(dir)
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
-  rememberAttachments('claude', 'foreign', content, [file])
+  rememberAttachments('claude', 'foreign', 'upload', [{ path: file, name: 'pasted-image.png', ext: 'png' }])
   const result = await nativeMedia([row('upload', 'user', content), row('quote', 'assistant', content)], {
     log: '',
     conversationId: 'chat',

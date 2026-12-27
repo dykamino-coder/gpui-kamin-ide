@@ -11,7 +11,8 @@ import type { ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { ContinuationContext } from './continuation'
 import type { LogItem } from './log-read'
 import { remoteMedia } from './remote-media'
-import { attachmentLookup } from './submission-attachments'
+import { uploadBlocks } from './upload-blocks'
+import { attachmentLookup, isPromptImage, type Uploads } from './submission-attachments'
 
 export const MEDIA_URI = 'bridge-media://'
 
@@ -116,7 +117,7 @@ export async function nativeMedia(
 ): Promise<LogItem[]> {
   const dir = conversationDir ?? (log ? path.dirname(log) : undefined)
   const saved = new Set<string>()
-  const data = async (block: Extract<ContentBlock, { type: 'image' | 'attachment' }>) => {
+  const data = async (block: Extract<ContentBlock, { type: 'image' | 'attachment' }>, workspace: boolean) => {
     const url = block.source.type === 'url' && !/^data:/i.test(block.source.url) ? block.source.url : undefined
     const cache =
       url && dir ? path.join(dir, 'media', `path-${createHash('sha256').update(url).digest('hex')}.json`) : undefined
@@ -127,31 +128,22 @@ export async function nativeMedia(
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
     }
-    const source = await mediaData(block, readAttachment)
+    const source =
+      workspace && url && readAttachment
+        ? await readAttachment(url).then((value) => fromBase64(value.data, value.media_type))
+        : await mediaData(block, readAttachment)
     if (cache) await saveMedia(cache, source)
     return source
   }
-  const blocks = async (
-    content: string | ContentBlock[],
-    uploads: readonly string[],
-  ): Promise<string | ContentBlock[]> => {
-    const explicit = new Set<string>()
-    if (Array.isArray(content))
+  const blocks = async (content: string | ContentBlock[], uploads: Uploads): Promise<string | ContentBlock[]> => {
+    const originals = new Set<string>()
+    if (uploads.length && Array.isArray(content))
       for (const block of content) {
-        if ((block.type === 'image' || block.type === 'attachment') && block.source.type === 'url')
-          explicit.add(block.source.url)
+        if (block.type !== 'image' && block.type !== 'attachment') continue
+        const bytes = block.source.type === 'base64' ? block.source.data : inlineMedia(block.source.url)?.data
+        if (bytes) originals.add(bytes)
       }
-    const uploaded = (text: string): ContentBlock[] => {
-      const result: ContentBlock[] = []
-      for (const file of uploads)
-        if (text.includes(file) && !explicit.has(file)) {
-          explicit.add(file)
-          result.push({ type: 'attachment', source: { type: 'url', url: file } })
-        }
-      return result
-    }
-    const input = typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content
-    const expanded = input.flatMap((block) => (block.type === 'text' ? [block, ...uploaded(block.text)] : [block]))
+    const expanded = uploadBlocks(content, uploads)
     if (typeof content === 'string' && expanded.length === 1) return content
     const resolved: ContentBlock[] = []
     for (const block of expanded) {
@@ -159,7 +151,11 @@ export async function nativeMedia(
         if (block.type === 'tool_result') return { ...block, content: await blocks(block.content, []) }
         if (block.type !== 'image' && block.type !== 'attachment') return block
         try {
-          const source = await data(block)
+          const url = block.source.type === 'url' ? block.source.url : undefined
+          const source = await data(
+            block,
+            uploads.some((a) => a.path === url && isPromptImage(a)),
+          )
           // Available pixels belong in the target's native history. Its own
           // context management decides how to fit them alongside earlier text.
           if (source.media_type.startsWith('image/')) {
@@ -182,7 +178,16 @@ export async function nativeMedia(
           }
         }
       }
-      resolved.push(await resolve())
+      const value = await resolve()
+      if (
+        value.type === 'image' &&
+        value.source.type === 'base64' &&
+        originals.has(value.source.data) &&
+        Array.isArray(content) &&
+        !content.includes(block)
+      )
+        continue
+      resolved.push(value)
     }
     return resolved
   }
@@ -195,18 +200,12 @@ export async function nativeMedia(
       result.push(item)
       continue
     }
-    let uploads: string[] = []
-    if (entry.type === 'user') {
-      const text =
-        typeof content === 'string'
-          ? content
-          : content
-              .filter((b) => b.type === 'text')
-              .map((b) => b.text)
-              .join('')
-      if (/[\\/]/.test(text))
-        uploads = submittedAttachments(entry.engine ?? 'claude', entry.sessionId ?? '', text, conversationId)
-    }
+    const uploads =
+      item.uploads && [entry.sessionId, conversationId].includes(item.uploads.owner)
+        ? item.uploads.attachments
+        : entry.type === 'user' && entry.uuid
+          ? submittedAttachments(entry.engine ?? 'claude', entry.sessionId ?? '', entry.uuid, conversationId)
+          : []
     // The journal is immutable. Only rebuild messages whose media needs conversion.
     if (!uploads.length && !containsMedia(content)) {
       result.push(item)

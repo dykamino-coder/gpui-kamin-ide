@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { NavigationDraft } from '@kamin/bridge-submissions/navigation'
+import { isPromptImage } from '../conversation/submission-attachments'
 import type { AttachmentReader } from '../conversation/media'
 import { imageMime } from '../conversation/media'
 import { MAX_IMAGE_BYTES } from './codex-media'
@@ -13,13 +14,9 @@ const digest = (url: string) => createHash('sha256').update(url).digest('hex')
 /** Read only explicit composer files on their owning client. The app-server
  * runs elsewhere, so it cannot use localImage with a workspace path. */
 export class CodexUploads {
-  private readonly echoes = new Map<string, string>()
-  prompt(text: string, draft: NavigationDraft | undefined, read: AttachmentReader): CodexPrompt {
-    const paths = new Set(
-      draft?.attachments
-        .map((a) => a.path)
-        .filter((file) => /\.(png|jpe?g|gif|webp)$/i.test(file) && text.includes(file)),
-    )
+  private readonly echoes = new Map<string, Set<string>>()
+  prompt(text: string, draft: NavigationDraft | undefined, read: AttachmentReader, id?: string): CodexPrompt {
+    const paths = new Set(draft?.attachments.filter(isPromptImage).map((a) => a.path))
     if (!paths.size) return text
     // Read inside the turn queue. A second send cannot overtake a slow photo.
     return async () => {
@@ -33,9 +30,8 @@ export class CodexUploads {
         if (!mime) throw new Error('Unsupported Codex image attachment')
         images.push({ type: 'image', url: `data:${mime};base64,${data}` })
       }
-      let i = 0
-      for (const file of paths) {
-        this.echoes.set(digest(images[i++]!.url), file)
+      if (id) {
+        this.echoes.set(id, new Set(images.map((image) => digest(image.url))))
         if (this.echoes.size > 256) this.echoes.delete(this.echoes.keys().next().value!)
       }
       return [...textInput(text), ...images]
@@ -44,13 +40,13 @@ export class CodexUploads {
 
   /** The client already renders the upload by path. Do not mirror its bytes
    * back into the Bridge journal or duplicate the thumbnail on handoff. */
-  project(event: AgentEvent): AgentEvent {
-    if (event.kind !== 'message.user' || !event.media?.length || !this.echoes.size) return event
-    const media = event.media.filter(({ url }) => {
-      if (!url.startsWith('data:')) return true
-      const file = this.echoes.get(digest(url))
-      return !file || !event.text.includes(file)
-    })
+  project(event: AgentEvent, id?: string): AgentEvent {
+    if (!id) return event
+    const sent = this.echoes.get(id)
+    this.echoes.delete(id)
+    // When an item precedes its RPC acceptance, keep the inline original.
+    if (!sent || event.kind !== 'message.user' || !event.media?.length) return event
+    const media = event.media.filter(({ url }) => !url.startsWith('data:') || !sent.has(digest(url)))
     return media.length === event.media.length ? event : { ...event, media }
   }
 }

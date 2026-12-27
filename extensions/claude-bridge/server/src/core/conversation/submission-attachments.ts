@@ -3,20 +3,21 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
-import { withoutPasteWrapper } from '@kamin/bridge-submissions'
-import { withoutContextBlocks } from '../engine/context-block'
+import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
 import { replaceFile } from '../utils/replace-file'
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const directory = (owner: string) => path.join(process.cwd(), 'data', 'submission-attachments', digest(owner))
-const receiptName = (text: string) => `${digest(withoutContextBlocks(text))}.json`
+// A legacy text hash cannot identify a row. Never open a workspace file on that evidence alone.
+const receiptName = (uuid: string) => `row-${digest(uuid)}.json`
+export type Uploads = NavigationDraft['attachments']
+export const isPromptImage = (a: Uploads[number]) => a.ext !== '/' && /\.(png|jpe?g|gif|webp)$/i.test(a.path)
 
-export function rememberAttachments(engine: string, nativeId: string, text: string, paths: string[]): void {
-  if (!paths.length) return
-  const file = path.join(directory(`${engine}\0${nativeId}`), receiptName(text))
+export function rememberAttachments(engine: string, nativeId: string, uuid: string, uploads: Uploads): void {
+  if (!uuid || !uploads.length) return
+  const file = path.join(directory(`${engine}\0${nativeId}`), receiptName(uuid))
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  replaceFile(file, JSON.stringify(paths))
+  replaceFile(file, JSON.stringify(uploads))
 }
 
 /** The conversations are deleted; the files themselves go with their session directory. */
@@ -29,7 +30,8 @@ export function forgetAttachments(engines: Iterable<string>, ids: ReadonlySet<st
  * directories only for this batch, never cache permission to read a path. */
 export function attachmentLookup() {
   const directories = new Map<string, string | null>()
-  return (engine: string, nativeId: string, text: string, sharedId?: string): string[] => {
+  return (engine: string, nativeId: string, uuid: string, sharedId?: string): Uploads => {
+    if (!uuid) return []
     let name: string | undefined
     // Older watchers replaced the journal id with this chat's public id.
     for (const id of sharedId && sharedId !== nativeId ? [nativeId, sharedId] : [nativeId]) {
@@ -41,20 +43,12 @@ export function attachmentLookup() {
         directories.set(owner, dir)
       }
       if (!dir) continue
-      name ??= receiptName(text)
-      let file = path.join(dir, name)
-      if (!fs.statSync(file, { throwIfNoEntry: false })) {
-        // Native journals can add a paste envelope. Bridge projections keep literal tags.
-        // Keep exact receipts first and only accept a full match in this chat.
-        if (capabilitiesOf(engine)?.transcript !== 'native') continue
-        const unwrapped = withoutPasteWrapper(text)
-        if (unwrapped === text) continue
-        file = path.join(dir, receiptName(unwrapped))
-        if (!fs.statSync(file, { throwIfNoEntry: false })) continue
-      }
+      name ??= receiptName(uuid)
+      const file = path.join(dir, name)
+      if (!fs.statSync(file, { throwIfNoEntry: false })) continue
       try {
         const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-        return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value : []
+        return parseNavigationDraft({ text: '', attachments: value })?.attachments ?? []
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
@@ -63,6 +57,6 @@ export function attachmentLookup() {
   }
 }
 
-export function submittedAttachments(engine: string, nativeId: string, text: string, sharedId?: string): string[] {
-  return attachmentLookup()(engine, nativeId, text, sharedId)
+export function submittedAttachments(engine: string, nativeId: string, uuid: string, sharedId?: string): Uploads {
+  return attachmentLookup()(engine, nativeId, uuid, sharedId)
 }

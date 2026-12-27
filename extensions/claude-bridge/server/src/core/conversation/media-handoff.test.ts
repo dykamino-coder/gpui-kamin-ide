@@ -3,7 +3,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mediaData, nativeMedia } from './media'
-import { rememberAttachments, submittedAttachments } from './submission-attachments'
+import { rememberAttachments } from './submission-attachments'
 import { portableTurns } from './portable-turns'
 import { withContextBlock } from '../engine/context-block'
 import type { LogItem } from './log-read'
@@ -15,13 +15,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it.each(engines)('recovers an old %s upload only from its own shared chat', async (engine) => {
+it.each(engines)('recovers a %s upload only from its own shared chat', async (engine) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-upload-'))
   vi.spyOn(process, 'cwd').mockReturnValue(dir)
   try {
     const file = '/client/uploads/only.png'
     const content = 'look\n' + file
-    rememberAttachments(engine, 'shared', content, [file])
+    rememberAttachments(engine, 'shared', 'photo', [{ path: file, name: 'only.png', ext: 'png' }])
     const input: LogItem = {
       offset: 0,
       end: 1,
@@ -48,31 +48,32 @@ it('matches a Claude paste to its upload before injecting the image into Codex',
   try {
     const file = '/client/uploads/card.png'
     const prompt = 'look\n' + file
-    rememberAttachments('claude', 'native', prompt, [file])
+    rememberAttachments('claude', 'native', 'card', [
+      { path: file, name: 'card.png', ext: 'png' },
+      { path: '/client/docs.png', name: 'docs.png', ext: '/' },
+      { path: '/client/readme.txt', name: 'readme.txt', ext: 'txt' },
+    ])
     const wrap = (text: string) => '\n<pasted_content id="6ae3">\n' + text + '\n</pasted_content id="6ae3">\n'
-    for (const engine of ['codex', 'antigravity', 'unknown']) {
-      rememberAttachments(engine, 'native', prompt, [file])
-      expect(submittedAttachments(engine, 'native', wrap(prompt))).toEqual([])
-      expect(submittedAttachments(engine, 'native', prompt)).toEqual([file])
-    }
     const readAttachment = vi.fn(async () => ({ type: 'base64' as const, media_type: 'image/png', data: png }))
-    const deliver = async (content: string, sessionId = 'native') => {
+    const deliver = async (content: string, sessionId = 'native', uuid = 'card') => {
       const input: LogItem = {
         offset: 0,
         end: 1,
-        entry: { type: 'user', uuid: 'card', sessionId, message: { role: 'user', content } },
+        entry: { type: 'user', uuid, sessionId, message: { role: 'user', content } },
       }
       const context = { log: '', conversationId: 'shared', readAttachment }
       return portableTurns(await nativeMedia([input], context), 'codex')
     }
     await deliver(wrap(prompt), 'other')
-    await deliver(wrap('different\n' + file))
-    await deliver(wrap(prompt).replace('</pasted_content id="6ae3">', '</pasted_content id="other">'))
+    await deliver(wrap(prompt), 'native', 'unattached')
     expect(readAttachment).not.toHaveBeenCalled()
-    for (const text of [prompt, withContextBlock(prompt, 'earlier messages')]) {
+    for (const text of [prompt, withContextBlock(prompt, 'earlier messages'), 'read the message file']) {
       const result = await deliver(wrap(text))
       expect(readAttachment).toHaveBeenCalledExactlyOnceWith(file)
-      expect(result[0]?.content).toMatchObject([{ type: 'text' }, { type: 'image', source: { data: png } }])
+      expect(JSON.stringify(result)).toContain(png)
+      expect(JSON.stringify(result)).toContain('/client/docs.png')
+      expect(JSON.stringify(result)).toContain('/client/readme.txt')
+      expect(JSON.stringify(result)).not.toContain('Attachment unavailable')
       readAttachment.mockClear()
     }
   } finally {
