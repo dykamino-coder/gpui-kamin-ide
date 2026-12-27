@@ -67,6 +67,19 @@ export function adoptPlaces(owners: Owners): void {
   }
 }
 
+/** The chat of a tab got its conversation id: its place is the chat's from now on, on the host too. */
+export function namePlace(tab: string, chat: string): void {
+  const get = (owner: string): TabScroll | undefined => Map.prototype.get.call(tabScrollMemory, owner)
+  const place = get(tab)
+  if (!place) return
+  Map.prototype.delete.call(tabScrollMemory, tab)
+  dirty.delete(tab)
+  if ((get(chat)?.changedAt ?? 0) > (place.changedAt ?? 0)) return
+  tabScrollMemory.set(chat, place)
+  dirty.add(chat)
+  saveTimer ??= setTimeout(save, SAVE_AFTER_MS)
+}
+
 /** The tabs these chats were read in are closed: the host keeps their places. */
 export function endPlaces(owners: readonly string[]): void {
   for (const owner of owners) Map.prototype.delete.call(tabScrollMemory, owner)

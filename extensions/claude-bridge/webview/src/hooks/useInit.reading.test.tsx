@@ -22,7 +22,7 @@ function pending<T>() {
   const promise = new Promise<T>(done => { resolve = done })
   return { promise, resolve }
 }
-const chat = (id: string, conversationId = 'A') =>
+const chat = (id: string, conversationId: string | undefined = 'A') =>
   ({ id, conversationId, label: id, status: 'connected', createdAt: '2026-12-01' }) as StartState['tabs'][number]
 const start = (id: string, layout?: LayoutState) => ({
   config: { serverUrl: 'http://example.invalid', token: id }, tabs: [chat(id)], activeTabId: id, persisted: [], layout,
@@ -35,6 +35,8 @@ const saved = (id: string, open = true): LayoutState => ({ reading: {
 const cleared = (id: string): LayoutState => ({ turnSteps: 'folded', reading: { owners: [chat(id)], steps: [] } })
 const place = { scrollTop: 81, atBottom: false }
 const shown = (id: string) => [tabScrollMemory.get(id)?.scrollTop, isTurnStepsOpen('same')]
+
+const unnamed = (id: string) => ({ ...chat(id), conversationId: undefined }) as StartState['tabs'][number]
 
 function mount(over: Record<string, unknown>) {
   let folder: (() => void) | undefined
@@ -154,4 +156,41 @@ it('the same for a chat that stays open; only a choice made since the read began
   reply.resolve({ reading: { owners: [chat('old'), chat('second', 'B')], steps: [[JSON.stringify(['old', 'mine', null]), true]] } })
   await flush()
   expect(['same', 'mine', 'new'].map(isTurnStepsOpen)).toEqual([false, false, true])
+})
+
+it.each([
+  ['knows nothing of the chat', undefined],
+  ['had other choices of it', { owners: [chat('new')], steps: [[JSON.stringify(['new', 'other', null]), true]] }],
+])('a new chat keeps its place and steps when it gets its id, and the host that %s takes them', async (_name, reading) => {
+  const setLayout = vi.fn()
+  mount({
+    getStartState: async () => ({ ...start('new', {}), tabs: [unnamed('new')] }),
+    getLayout: async () => ({ reading }), setLayout,
+  })
+  await flush()
+  activeTabId.value = 'new'
+  toggleTurnSteps('same')
+  rememberScroll('new', place)
+  setLayout.mockClear()
+  show(chat('new'))
+  await flush()
+  expect(shown('new')).toEqual([81, true])
+  expect(isTurnStepsOpen('other')).toBe(!!reading)
+  expect(setLayout).toHaveBeenCalledWith({ reading: { steps: [[JSON.stringify(['chat:A', 'same', null]), true]] } })
+  window.dispatchEvent(new Event('pagehide'))
+  expect(setLayout).toHaveBeenLastCalledWith({ reading: { places: [['chat:A', expect.objectContaining(place)]] } })
+})
+
+it.each([
+  ['another chat', chat('tab', 'B')],
+  ['a chat without an id', unnamed('tab')],
+])('a named tab that now shows %s starts without them', async (_name, next) => {
+  mount({ getStartState: async () => start('tab', {}) })
+  await flush()
+  activeTabId.value = 'tab'
+  toggleTurnSteps('same')
+  rememberScroll('tab', place)
+  show(next)
+  await flush()
+  expect(shown('tab')).toEqual([undefined, false])
 })

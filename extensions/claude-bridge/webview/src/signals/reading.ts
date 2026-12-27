@@ -3,8 +3,8 @@ import type { KaminBridgeApi, LayoutState } from '@kamin/bridge-contracts/types'
 import { readingKey, type Owners } from './reading-key'
 import { receivedPlaces } from './restored-places'
 import { tabs } from './tabs'
-import { adoptPlaces, bindPlaces, endPlaces, restorePlaces, save } from './scroll-memory'
-import { bindStepChoices, endSteps, restoreSteps, stepMark } from './turn-steps'
+import { adoptPlaces, bindPlaces, endPlaces, namePlace, restorePlaces, save } from './scroll-memory'
+import { bindStepChoices, endSteps, nameSteps, restoreSteps, stepMark } from './turn-steps'
 
 // What this page holds of a chat's place and folds lives as long as the tab it
 // was read in. The host keeps it for the connection, and gives it to the next tab.
@@ -46,8 +46,16 @@ export function watchReading(bridge: Pick<KaminBridgeApi, 'getLayout'>, initial:
     const kept = new Set(now.filter(t => before.has(pair(t))).map(t => readingKey(t.id, now)))
     const ended = open.filter(t => !still.has(pair(t))).map(t => readingKey(t.id, open)).filter(owner => !kept.has(owner))
     const fresh = now.filter(t => !before.has(pair(t)))
-    const reused = fresh.filter(t => open.some(({ id }) => id === t.id))
+    const last = new Map(open.map(t => [t.id, t]))
+    // Its first conversation id names the chat a tab already shows: what was read goes on under it.
+    const named = fresh.filter(t => t.conversationId && last.has(t.id) && !last.get(t.id)!.conversationId)
+    const reused = fresh.filter(t => last.has(t.id) && !named.includes(t))
+    const ask = askReading()
     open = now
+    for (const { id } of named) {
+      namePlace(id, readingKey(id, now))
+      nameSteps(id, readingKey(id, now))
+    }
     if (ended.length) {
       save()
       endPlaces(ended)
@@ -58,7 +66,6 @@ export function watchReading(bridge: Pick<KaminBridgeApi, 'getLayout'>, initial:
     // nothing newer to restore from the host.
     receivedPlaces(reused.map(t => t.id))
     if (!fresh.some(t => t.conversationId) || !bridge.getLayout) return
-    const ask = askReading()
     void bridge.getLayout().then(layout => {
       // Older hosts return bare tab ids. Never rebind a reply to the new
       // occupant of a tab while the layout read was in flight.

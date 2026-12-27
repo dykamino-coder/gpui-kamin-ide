@@ -72,6 +72,24 @@ export function restoreSteps(saved: NonNullable<LayoutState['reading']>['steps']
     turnStepsOpen.value = new Map([...choices, ...local].slice(-MAX_CHOICES))
 }
 
+/** The chat of a tab got its conversation id: its choices are the chat's from now on, on the host too. */
+export function nameSteps(tab: string, chat: string): void {
+  const from = storageOwner(tab)
+  const moved: [string, boolean][] = []
+  const choices = [...turnStepsOpen.peek()].map(([key, open]): [string, boolean] => {
+    const [owner, ...step] = JSON.parse(key)
+    if (owner !== from) return [key, open]
+    const named = JSON.stringify([chat, ...step])
+    changed.delete(key)
+    changed.set(named, ++changes)
+    moved.push([named, open])
+    return [named, open]
+  })
+  if (!moved.length) return
+  turnStepsOpen.value = new Map(choices)
+  writeChoice?.({ reading: { steps: moved } })
+}
+
 /** The tabs these chats were read in are closed. */
 export function endSteps(owners: readonly string[]): void {
   const ended = new Set(owners.map(storageOwner))
