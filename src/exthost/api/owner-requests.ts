@@ -14,8 +14,9 @@ export function mirroredPath(host: DocumentHost, path: string): string {
 
 function revision(doc: HostDocument | undefined) {
   if (!doc?.owner || doc.complete !== true || typeof doc.dirty !== "boolean") return
-  if (!isAbsolute(doc.uri) || !Number.isSafeInteger(doc.version) || doc.version < 0) return
-  return { uri: doc.uri, owner: doc.owner, version: doc.version, complete: true }
+  const version = doc.editorVersion ?? doc.version
+  if (!isAbsolute(doc.uri) || !Number.isSafeInteger(version) || version < 0) return
+  return { uri: doc.uri, owner: doc.owner, version, complete: true }
 }
 
 export async function requestEditor(host: DocumentHost, method: string, payload: unknown): Promise<boolean> {
