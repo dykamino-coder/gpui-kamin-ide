@@ -42,7 +42,7 @@ export function createVscodeApi(hooks: ExtHostHooks, extensionId: string) {
   // `workspace.textDocuments` (B5b-2a).
   const documents = buildDocuments(hooks)
   const editors = buildEditors(hooks, documents)
-  const workspace = buildWorkspace(hooks, documents)
+  const workspace = buildWorkspace(hooks, documents, extensionId)
   return {
     version: TARGET_VSCODE_API_VERSION,
     Disposable, EventEmitter, Uri,

@@ -2,10 +2,10 @@
 // (default ← global ← workspace) over the host config service, not stubbed.
 // Wires buildConfiguration to the REAL config + workspace service modules
 // against temp dirs, the same way kamin-host does.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import {
   getAllConfig, initConfig, inspectConfig, onConfigChange,
   registerConfigDefaults, updateConfig,
@@ -43,6 +43,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
+  setWorkspaceFolder(null)
   rmSync(dataDir, { recursive: true, force: true })
   rmSync(folder, { recursive: true, force: true })
 })
@@ -107,12 +108,7 @@ describe("JSONC settings.json (B2)", () => {
       '  "jsonc.existing": true,',
       "}",
     ].join("\n"))
-    // The workspace layer caches per folder and invalidates on folder change;
-    // toggle to force a re-read of the file we just wrote out of band (the
-    // same path a reopen takes — live external-edit watching is a later step).
-    setWorkspaceFolder(null)
-    setWorkspaceFolder(folder)
-    expect(cfg.getConfiguration("jsonc").get("existing")).toBe(true)
+    await vi.waitFor(() => { expect(cfg.getConfiguration("jsonc").get("existing")).toBe(true) }, { timeout: 3000 })
 
     await cfg.getConfiguration("jsonc").update("added", 42, 2) // Workspace
     const text = readFileSync(join(dir, "settings.json"), "utf8")
@@ -150,3 +146,33 @@ describe("onDidChangeConfiguration (B2)", () => {
     expect(affected).toEqual([true, false])
   })
 })
+
+it("refreshes an existing config on atomic replace, removal and recreation", async () => {
+  const path = join(folder, ".vscode", "settings.json")
+  const section = cfg.getConfiguration("live")
+  const values: unknown[] = []
+  const listener = cfg.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration("live")) values.push(section.get("mode"))
+  })
+  const check = async (value: unknown) => {
+    await vi.waitFor(() => { expect(section.get("mode")).toBe(value) }, { timeout: 3000 })
+  }
+  try {
+    writeFileSync(`${path}.new`, '{"live.mode":"A",}')
+    renameSync(`${path}.new`, path)
+    await check("A")
+    writeFileSync(path, '{"live.mode":"B"}')
+    await check("B")
+    rmSync(path)
+    await check(undefined)
+    writeFileSync(path, '{"live.mode":"C"}')
+    await check("C")
+    expect(values).toEqual(["A", "B", undefined, "C"])
+    setWorkspaceFolder(null)
+    expect(section.get("mode")).toBeUndefined()
+    expect(values).toHaveLength(5)
+  } finally {
+    listener.dispose()
+    setWorkspaceFolder(folder)
+  }
+}, 15000)

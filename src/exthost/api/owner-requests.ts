@@ -2,6 +2,7 @@
 import { isAbsolute } from "node:path"
 import { URI } from "vscode-uri"
 import type { DocumentHost, HostDocument } from "../host-services.js"
+import { needsConfirmation, type Approve } from "./workspace-resources.js"
 
 // vscode-uri lowercases Windows drive letters. Keep the editor's actual key
 // for RPC without folding file names on case-sensitive directories.
@@ -52,7 +53,7 @@ function convert(edit: Edit) {
   }
 }
 
-export async function applyOwned(host: DocumentHost, entries: [unknown, Edit[]][]): Promise<boolean> {
+export async function applyOwned(host: DocumentHost, entries: [unknown, Edit[]][], approve: Approve): Promise<boolean> {
   if (entries.length !== 1 || !entries[0]) return false
   const [target, batch] = entries[0]
   const uri = target instanceof URI ? target : URI.parse(String(target), true)
@@ -62,5 +63,6 @@ export async function applyOwned(host: DocumentHost, entries: [unknown, Edit[]][
   if (ref?.uri !== path) return false
   const edits = batch.map(convert)
   if (edits.some(edit => !edit)) return false
+  if (batch.some(needsConfirmation) && !await approve([{ path, action: "Edit" }])) return false
   return !edits.length || await requestEditor(host, "kamin:editor:applyVersionedEdits", { ...ref, edits })
 }

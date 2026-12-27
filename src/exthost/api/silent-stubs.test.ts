@@ -4,6 +4,7 @@
 // getLanguages reads the registry, showWorkspaceFolderPick reflects the open
 // folder, applyEdit forwards edits to the editor host, and env.openExternal /
 // clipboard.readText reach their hooks instead of resolving ""/true.
+import { resolve } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { URI } from "vscode-uri"
 import { Range, WorkspaceEdit } from "./classes-core.js"
@@ -131,7 +132,7 @@ describe("env silent stubs (was ''/true)", () => {
 describe("TextDocument.save (was a no-op that returned true, wrote nothing)", () => {
   it("refuses to write an unowned mirror to disk", async () => {
     const writeFile = vi.fn().mockResolvedValue(undefined)
-    const doc = { uri: "C:/proj/f.ts", content: "export const x = 1\n", version: 3, languageId: "typescript" }
+    const doc = { uri: resolve("/proj/f.ts"), content: "export const x = 1\n", version: 3, languageId: "typescript" }
     const hooks = {
       workspaceHost: {
         documents: { ...noopDocs, get: () => doc },

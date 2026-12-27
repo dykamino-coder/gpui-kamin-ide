@@ -9,6 +9,7 @@
 // them the same way for symmetry — Phase B will need it for things
 // like `extensionContributesView` checks.
 import type { QuickPickItemDto, QuickPickOptionsDto, OpenDialogOptionsDto, SaveDialogOptionsDto } from "../../api/types.js"
+import type { ShowMessageHook } from "../api-kaminide.js"
 import type { DecorationRenderOptionsDto, WorkspaceHost } from "../host-services.js"
 import type { Registry } from "../registry.js"
 import { createDecorationKey, disposeDecorationKey } from "./decoration-registry.js"
@@ -77,11 +78,7 @@ export interface NsHooks {
    *  label of the action button the user clicked, or undefined on
    *  dismissal. With no items the toast auto-dismisses and resolves
    *  undefined. With items, the toast is sticky until clicked. */
-  showMessage: (
-    severity: "info" | "warning" | "error",
-    message: string,
-    items: string[],
-  ) => Promise<string | undefined>
+  showMessage: ShowMessageHook
   /** Real `vscode.window.showInputBox` — returns user-entered text
    *  or undefined on dismissal. */
   showInputBox: (opts: { prompt?: string; placeHolder?: string; value?: string }) => Promise<string | undefined>

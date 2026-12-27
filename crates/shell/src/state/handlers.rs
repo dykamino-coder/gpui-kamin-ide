@@ -108,6 +108,11 @@ impl RootView {
             }),
         )
         .on_action(cx.listener(|this, _: &CloseOverlay, _, cx| {
+            if this.modal.is_some() {
+                this.cancel_modal();
+                cx.notify();
+                return;
+            }
             if let Some(qp) = this.quick_pick.take() {
                 this.qp_input = None;
                 let _ = this
@@ -130,8 +135,6 @@ impl RootView {
                 this.palette_open = false;
                 this.palette_input = None;
                 this.palette_sub = None;
-            } else if this.modal.is_some() {
-                this.modal = None;
             } else if this.session_menu.is_some() {
                 this.session_menu = None;
             } else if this.file_menu.is_some() {

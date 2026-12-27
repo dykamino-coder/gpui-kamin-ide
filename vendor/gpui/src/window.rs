@@ -7856,7 +7856,15 @@ impl Window {
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            // KaminIDE patch: an external file drag can arrive without any mouse
+            // event after typing. Restore hover before dispatching the synthetic move/up.
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::FileDrop(
+                FileDropEvent::Entered { .. }
+                | FileDropEvent::Pending { .. }
+                | FileDropEvent::Submit { .. },
+            ) => InputModality::Mouse,
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };
@@ -11039,6 +11047,64 @@ mod tests {
         .unwrap();
 
         assert_eq!(child_bounds.get().size, size(px(300.), px(200.)));
+    }
+
+    // KaminIDE patch: an external drag need not be preceded by a mouse move.
+    #[gpui::test]
+    fn file_drop_after_keyboard_reaches_the_target(cx: &mut TestAppContext) {
+        struct Target(Rc<Cell<usize>>);
+
+        impl Render for Target {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let drops = self.0.clone();
+                div()
+                    .size_full()
+                    .on_drop(move |paths: &ExternalPaths, _, _| {
+                        assert_eq!(paths.0[0], PathBuf::from("example.txt"));
+                        drops.set(drops.get() + 1);
+                    })
+            }
+        }
+
+        let drops = Rc::new(Cell::new(0));
+        let window = cx.add_window(|_, _| Target(drops.clone()));
+        cx.update_window(window.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            let position = point(px(20.), px(20.));
+            let key = || PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: Keystroke::parse("down").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            let paths = ExternalPaths([PathBuf::from("example.txt")].into_iter().collect());
+            window.dispatch_event(key(), cx);
+            assert!(window.last_input_was_keyboard());
+            for event in [
+                FileDropEvent::Entered { position, paths },
+                FileDropEvent::Pending { position },
+                FileDropEvent::Submit { position },
+            ] {
+                window.dispatch_event(event.to_platform_input(), cx);
+            }
+            assert_eq!(drops.get(), 1);
+            let paths = ExternalPaths([PathBuf::from("example.txt")].into_iter().collect());
+            for event in [
+                FileDropEvent::Entered { position, paths },
+                FileDropEvent::Pending { position },
+                FileDropEvent::Submit { position },
+            ] {
+                window.dispatch_event(key(), cx);
+                assert!(window.last_input_was_keyboard());
+                window.dispatch_event(event.to_platform_input(), cx);
+                assert!(!window.last_input_was_keyboard());
+            }
+            for event in [FileDropEvent::Exited, FileDropEvent::Ended] {
+                window.dispatch_event(key(), cx);
+                window.dispatch_event(event.to_platform_input(), cx);
+                assert!(window.last_input_was_keyboard());
+            }
+        })
+        .unwrap();
     }
 
     struct FileDragView {
