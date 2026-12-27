@@ -1,7 +1,7 @@
 // Bridge's texts in the CLI's composer: where the CLI put them back, by its own events, and
 // what the composer holds without them.
 import { lastRows, mayShow, numbers, standsLast } from './own-text.js'
-import { leftComposer } from './returned-text.js'
+import { leftComposer, RETURN_MS } from './returned-text.js'
 
 /** @typedef {import('./returned-text.js').Returned} Returned */
 /** @typedef {import('./returned-text.js').Delivered} Delivered */
@@ -45,16 +45,50 @@ function stands(returned, box) {
   returned.armed.shown = box
 }
 
-/** What the module has seen of the armed text. It stands there as the CLI showed it first, and once
- * it does not, a text there is the person's, also one of the same words or the same size.
- * @param {Returned} returned @param {string} box */
-export function watched(returned, box) {
+/** The armed text left the composer and was not sent: it goes back to its sender, and whatever stands
+ * there later is the person's, also the same words. @param {Returned} returned */
+function neverSent(returned) {
   const own = returned.armed
-  if (!own || own.gone) return
+  if (!own) return
+  // The answer to a stop gives the message back itself.
+  if (returned.stopping) returned.stopping(true)
+  else if (own.submission) returned.back.push(own.submission)
+  returned.stopping = undefined
+  returned.armed = undefined
+  returned.stood = undefined // no Enter for it
+}
+
+/** Ctrl+C clears the composer with the word of an Enter, but no prompt follows it. The person who
+ * stopped the message hears so; should the CLI still take it, it is dropped.
+ * @param {Returned} returned */
+export function stopOverdue(returned) {
+  const { armed: own, stopping, now } = returned
+  if (!stopping || own?.gone === undefined || now - own.gone < RETURN_MS) return
+  returned.stopping = () => {}
+  stopping(true)
+}
+
+/** What the module has seen of the armed text. It stands there as the CLI showed it first, and once
+ * it does not, a text there is the person's, also one of the same words or the same size. The CLI
+ * tells of an Enter before the empty composer can be read; keys that erase a text it does not tell.
+ * @param {Returned} returned @param {string} box @param {string} [change] how the CLI changed it */
+export function watched(returned, box, change) {
+  const own = returned.armed
+  if (!own) return
+  if (own.gone !== undefined) {
+    // A second Enter: the first one was none (Ctrl+C), or its prompt would be here. A picture is read
+    // for longer, but its number tells whose the prompt is.
+    const pictures = own.shown !== own.text && own.shown?.startsWith('[Image #')
+    if (change === 'clear' && !pictures) neverSent(returned)
+    return
+  }
   // Only its event shows a folded paste or a picture; anything else stands there word for word.
   if (own.shown === undefined) {
     if (standsLast(own.text.replace(/^!/, ''), box) === 0) stands(returned, box)
-  } else if (standsLast(own.shown, box) < 0) own.gone = true
+  } else if (standsLast(own.shown, box) < 0) {
+    if (change === 'clear') own.gone = returned.now
+    else neverSent(returned)
+  }
 }
 
 /** The armed text was never taken and is all the composer holds: it leaves, and one whose Enter
@@ -63,7 +97,7 @@ export function watched(returned, box) {
  * @param {Returned} returned @param {string} box @param {{unsent?: string, untyped?: boolean}} arm */
 export function standsUntaken(returned, box, { unsent, untyped }) {
   const own = returned.armed
-  if (own?.shown === undefined || own.gone || standsLast(own.shown, box) !== 0) return
+  if (own?.shown === undefined || own.gone !== undefined || standsLast(own.shown, box) !== 0) return
   if (untyped && own.submission === unsent) return
   returned.box = box
   returned.places = [{ start: 0, text: box }]
@@ -120,10 +154,11 @@ export function boxChanged(returned, { text, origin }) {
   returned.last = Math.max(last, ...numbers(text))
   if (origin.kind === 'engine') {
     // One after another its pictures can get their tags; a paste of the person's has other numbers.
-    const more = own && !own.gone && numbers(own.shown ?? '').every((number) => numbers(text).includes(number))
+    const more =
+      own && own.gone === undefined && numbers(own.shown ?? '').every((number) => numbers(text).includes(number))
     if (more && numbers(text).length && mayShow(own.text, text, own.shown === undefined)) stands(returned, text)
   }
-  watched(returned, text)
+  watched(returned, text, origin.kind)
   if (origin.kind !== 'engine') return
   const given = unread(returned, text, box)
   const found = given.length || !returned.expecting ? given : stopped(returned, text, last)
