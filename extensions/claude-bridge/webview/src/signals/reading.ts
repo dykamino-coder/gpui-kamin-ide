@@ -4,11 +4,11 @@ import type { Owners } from './reading-key'
 import { receivedPlaces } from './restored-places'
 import { tabs } from './tabs'
 import { bindPlaces, restorePlaces, save } from './scroll-memory'
-import { bindStepChoices, restoreSteps } from './turn-steps'
+import { bindStepChoices, restoreSteps, stepReset } from './turn-steps'
 
-export function restoreReading(reading: LayoutState['reading'], owners?: Owners): void {
+export function restoreReading(reset: number, reading: LayoutState['reading'], owners?: Owners): void {
   const snapshot = reading?.owners ?? owners
-  restoreSteps(reading?.steps, snapshot)
+  if (reset === stepReset) restoreSteps(reading?.steps, snapshot)
   restorePlaces(reading?.places, snapshot)
 }
 
@@ -28,12 +28,13 @@ export function watchReading(bridge: Pick<KaminBridgeApi, 'getLayout'>, initial:
     known = identities(owners)
     if (!changed.some(t => t.conversationId) || !bridge.getLayout) return
     const ticket = ++generation
+    const reset = stepReset
     void bridge.getLayout().then(layout => {
       if (generation !== ticket || !layout?.reading) return
       // Older hosts return bare tab ids. Never rebind a reply to the new
       // occupant of a tab while the layout read was in flight.
       if (!layout.reading.owners && owners.some(t => known.get(t.id) !== t.conversationId)) return
-      restoreReading(layout.reading, owners)
+      restoreReading(reset, layout.reading, owners)
     }, () => { /* Keep the local reading state if the host is unavailable. */ })
   })
   return () => { generation++; stop() }

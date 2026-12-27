@@ -47,7 +47,7 @@ export function bindStepChoices(write?: typeof writeChoice): void {
 }
 
 export function restoreSteps(saved: NonNullable<LayoutState['reading']>['steps'], owners?: Owners): void {
-  if (userChose || !saved?.length) return
+  if (!saved?.length) return
   const choices = new Map<string, boolean>()
   for (const [key, open] of saved) {
     try {
@@ -70,11 +70,13 @@ export function rememberStepChoice(key: string, open: boolean): void {
 /** Per-tab choices of this page, by fold key: true = open. */
 export const turnStepsOpen = signal<ReadonlyMap<string, boolean>>(new Map())
 
-let userChose = false
+// A reset invalidates reads already in flight. A later read can contain
+// new choices another window made after the reset.
+export let stepReset = 0
 
 /** Expand or collapse every turn's steps, and remember it as the default. */
 export function setTurnStepsMode(mode: TurnStepsMode, bridge?: TurnStepsLayoutBridge): void {
-  userChose = true
+  stepReset++
   turnStepsMode.value = mode
   turnStepsOpen.value = new Map()
   try {
@@ -89,9 +91,9 @@ export function setTurnStepsMode(mode: TurnStepsMode, bridge?: TurnStepsLayoutBr
   }
 }
 
-/** The host's stored value at start, unless the reader already chose. */
+/** The host's stored value at start. */
 export function hydrateTurnSteps(mode: unknown): void {
-  if (userChose || !valid(mode)) return
+  if (!valid(mode)) return
   turnStepsMode.value = mode
   try {
     storage.setItem(TURN_STEPS_KEY, mode)

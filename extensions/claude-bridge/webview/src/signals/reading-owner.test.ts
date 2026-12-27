@@ -3,7 +3,7 @@ import type { LayoutState } from '@kamin/bridge-contracts/types'
 import { tabs, activeTabId } from './tabs'
 import { bindPlaces, rememberScroll, restorePlaces, save, tabScrollMemory } from './scroll-memory'
 import { watchReading } from './reading'
-import { bindStepChoices, isTurnStepsOpen, rememberStepChoice, turnStepsOpen, turnStepsMode, stepChoiceKey } from './turn-steps'
+import { bindStepChoices, isTurnStepsOpen, rememberStepChoice, setTurnStepsMode, turnStepsOpen, turnStepsMode, stepChoiceKey } from './turn-steps'
 
 vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => ({}), setState: vi.fn() } }))
 
@@ -82,6 +82,33 @@ it('does not give a later occupant of T the reply for A', async () => {
     await a.promise
     expect(tabScrollMemory.get('T')?.scrollTop).toBe(212)
     expect(isTurnStepsOpen('same')).toBe(false)
+  } finally {
+    stop()
+    turnStepsOpen.value = new Map()
+  }
+})
+
+it.each(['folded', 'expanded'] as const)('accepts choices made in another window after setting %s', async mode => {
+  const row = JSON.stringify(['T', 'same', null])
+  const part = JSON.stringify(['T', 'same', 'thinking-0'])
+  let resolve!: (reply: LayoutState) => void
+  const stale = new Promise<LayoutState>(done => { resolve = done })
+  const later: LayoutState = { reading: { steps: [[row, true], [part, false]] } }
+  const getLayout = vi.fn().mockReturnValueOnce(stale).mockResolvedValueOnce(later)
+  const stop = watchReading({ getLayout }, [])
+  try {
+    open('A')
+    setTurnStepsMode(mode)
+    resolve({ reading: { steps: [[row, mode === 'folded']] } })
+    await stale
+    expect(turnStepsOpen.peek().size).toBe(0)
+
+    // The host cleared the old choices. Another page then opened a turn in B
+    // and closed its thinking block, before this page first opened B.
+    open('B')
+    await Promise.resolve()
+    expect(isTurnStepsOpen('same')).toBe(true)
+    expect(turnStepsOpen.peek().get(stepChoiceKey('same', 'thinking-0'))).toBe(false)
   } finally {
     stop()
     turnStepsOpen.value = new Map()
