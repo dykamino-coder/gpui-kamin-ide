@@ -14,7 +14,8 @@ export interface SubmissionTransport {
     userText?: string,
     deferred?: () => void,
   ): boolean
-  arm(submissionId: string, accepted: () => void, fallback: () => void): boolean
+  /** Asks for a free composer; `text`: what is typed there next. */
+  arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string): boolean
   /** Takes a text back that the CLI has not got yet; false when it may have it. */
   withdrawSubmission(submissionId: string): boolean
   /** The CLI's own queue cannot be addressed by id: a message stays with
@@ -34,6 +35,13 @@ export interface SubmissionTransport {
     deferred?: () => void,
   ) => boolean
   readonly steerWait?: () => string | undefined
+  /** The person stopped a message on its way. True: the transport drops it before its turn and says
+   *  so, or that a turn has begun. False: the terminal's key stops it. */
+  stop?(submissionId: string, dropped: () => void, tooLate: () => void): boolean
+  /** The CLI gave a message back unread, whoever stopped it. */
+  onReturned?: (submissionId: string) => void
+  /** Text that is not Bridge's holds the composer. */
+  onDraft?: () => void
   /** The CLI keeps a queue of its own for the running turn: several steered texts
    *  go in one after another, and one it holds outlives an interruption. */
   readonly steersQueue?: boolean

@@ -23,6 +23,8 @@ const NO_VERDICT: Record<string, string> = {
   remote_run_timed_out: 'its hook did not answer in time.',
   hooks_never_ran: 'its hooks could not run.',
 }
+/** The reason Bridge's module gives the CLI for a prompt the person stopped (cli-mod/hooks/protocol.js). */
+export const STOPPED_BEFORE_RUN = 'Stopped before it ran.'
 /** A reason is a hook's own text, of any length; a chat line and a notice show this much. */
 const REASON_LIMIT = 2000
 
@@ -80,6 +82,7 @@ function quotedPrompt(content: unknown, notice: Record<string, unknown> | undefi
 }
 
 function because({ kind, noVerdict, reason }: PromptEnding): string {
+  if (kind === 'dropped_by_hook' && reason === STOPPED_BEFORE_RUN) return 'you stopped it before it ran.'
   const why = noVerdict ? NO_VERDICT[noVerdict]! : kind ? KINDS[kind] : 'it ended before the model was called.'
   if (!reason) return why
   return `${why} ${reason.length > REASON_LIMIT ? `${reason.slice(0, REASON_LIMIT)}…` : reason}`
