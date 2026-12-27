@@ -1,7 +1,6 @@
 //! Строка результата текстового поиска.
 
 use crate::colors::{rgba, tint};
-use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
@@ -11,7 +10,8 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 /// Хит текстового поиска (одна строка совпадения).
-#[derive(Clone)]
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TextHit {
     pub rel: String,
     pub abs: String,
@@ -42,6 +42,7 @@ fn split3(s: &str, a: usize, b: usize) -> (String, String, String) {
 }
 
 pub(crate) fn hit_row(
+    generation: u64,
     row_index: usize,
     h: &TextHit,
     first: bool,
@@ -57,8 +58,6 @@ pub(crate) fn hit_row(
     // Ховер = активная строка (оригинал двигает active по `onMouseEnter`)
     let (before, mtch, after) = split3(&h.snippet, h.match_start, h.match_end);
     let tx = tx.clone();
-    let abs = h.abs.clone();
-    let line = h.line;
     // Результаты поиска доступны через Tab с видимым кольцом фокуса.
     div()
         .id(SharedString::from(format!("fif-{}-{}", h.abs, h.line)))
@@ -86,9 +85,7 @@ pub(crate) fn hit_row(
             }
         })
         .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenFileAt(abs.clone(), line)));
-            let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
-            let _ = tx.try_send(ShellEvent::CloseFindInFiles);
+            let _ = tx.try_send(ShellEvent::ActivateFindHit(generation, row_index));
         })
         // header: rel + :line
         .child(

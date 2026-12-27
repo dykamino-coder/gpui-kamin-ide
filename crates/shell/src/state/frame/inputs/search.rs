@@ -32,33 +32,32 @@ impl RootView {
         if self.sov.fif_open && self.sov.fif_input.is_none() {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search in files…"));
             window.focus(&input.read(cx).focus_handle(cx), cx);
-            self.sov.fif_sub = Some(cx.subscribe(&input, |this, entity, _: &InputEvent, cx| {
-                let q = entity.read(cx).value().to_string();
-                this.sov.fif_query_len = q.chars().count();
-                this.sov.fif_gen = this.sov.fif_gen.wrapping_add(1);
-                this.sov.fif_active = 0;
-                this.sov.reveal.request();
-                let g = this.sov.fif_gen;
-                if this.sov.fif_query_len >= 2 {
-                    // busy взводится сразу, как в оригинале (setBusy до таймера)
-                    this.sov.fif_busy = true;
-                    cx.spawn(async move |this, cx| {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(FIF_DEBOUNCE_MS))
-                            .await;
-                        let _ = this.update(cx, |this, _| {
-                            if this.sov.accepts_find(g) {
-                                host_link::request_find_in_files(this.tx.clone(), q, g);
-                            }
-                        });
-                    })
-                    .detach();
-                } else {
-                    this.sov.fif_results.clear();
-                    this.sov.fif_busy = false;
-                }
-                cx.notify();
-            }));
+            self.sov.fif_sub = Some(cx.subscribe(
+                &input,
+                |this, entity, event: &InputEvent, cx| {
+                    if !matches!(event, InputEvent::Change) {
+                        return;
+                    }
+                    let q = entity.read(cx).value().to_string();
+                    this.sov.begin_find(&q);
+                    this.sov.reveal.request();
+                    let g = this.sov.fif_gen;
+                    if this.sov.fif_busy {
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(FIF_DEBOUNCE_MS))
+                                .await;
+                            let _ = this.update(cx, |this, _| {
+                                if this.sov.accepts_find(g) {
+                                    host_link::request_find_in_files(this.tx.clone(), q, g, None);
+                                }
+                            });
+                        })
+                        .detach();
+                    }
+                    cx.notify();
+                },
+            ));
             self.sov.fif_input = Some(input);
         }
         // Go to Symbol: инпут + подписка (Change → workspaceSymbol при len>=1)

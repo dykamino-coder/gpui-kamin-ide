@@ -96,7 +96,11 @@ impl RootView {
                 };
                 host_link::request_decorations(self.tx.clone(), paths);
             }
-            ShellEvent::Cz(CzEvent::IndexStatus(indexing)) => {
+            ShellEvent::Cz(CzEvent::IndexStatus(indexing, walked)) => {
+                if let Some(id) = walked {
+                    self.sov.walked = Some(id);
+                    self.retry_indexed_search();
+                }
                 self.tree_mut(cx, |tree| tree.indexing = indexing);
             }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
