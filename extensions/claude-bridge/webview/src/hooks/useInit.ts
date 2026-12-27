@@ -14,7 +14,7 @@ import {
   initializing,
   initFailure,
 } from '../signals/ui'
-import { bindReading, restoreReading } from '../signals/reading'
+import { bindReading, restoreReading, watchReading } from '../signals/reading'
 import { hydrateTurnSteps } from '../signals/turn-steps'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
@@ -72,6 +72,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
   }, [role])
 
   useEffect(() => {
+    let stopWatching: (() => void) | undefined
     const stopReading = role === 'chat' ? bindReading(bridge) : undefined
     // Restore names before publishing the first tab. Older hosts still
     // deliver the layout separately, without delaying the rest of startup.
@@ -163,6 +164,8 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       if (existingTabs.length > 0) {
         tabs.value = initialTabs
       }
+      stopWatching?.()
+      if (!disposed && role === 'chat') stopWatching = watchReading(bridge, existingTabs)
       // Always restore persisted state, even when there are no live tabs —
       // a user who restarts the app with all tabs closed still needs their
       // pinned chips (as ghosts) so they can click to revive sessions.
@@ -226,6 +229,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     // What came from the previous folder is dropped and read again by the same
     // reads a cold start makes; tab content follows the switch to the new chat.
     const unsubFolder = bridge.onWorkspaceFolderChanged?.(() => {
+      stopWatching?.()
       stopHistory?.()
       ticket++
       config = undefined
@@ -236,6 +240,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       run(true)
     })
     return () => {
+      stopWatching?.()
       stopReading?.()
       disposed = true
       stopHistory?.()

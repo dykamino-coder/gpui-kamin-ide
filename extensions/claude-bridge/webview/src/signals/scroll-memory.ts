@@ -12,7 +12,8 @@
 
 import type { LayoutState } from '@kamin/bridge-contracts/types'
 import type { ScrollAnchor } from '../components/jsonl-viewer/scroll-anchor'
-import { readingKey, type Owners } from './reading-key'
+import { readingKey, storageOwner, type Owners } from './reading-key'
+import { receivedPlaces } from './restored-places'
 import { vscodeApi } from '../lib/webview-api'
 
 export interface TabScroll {
@@ -61,13 +62,18 @@ export function restorePlaces(saved: NonNullable<LayoutState['reading']>['places
   if (!saved?.length) return
   // Native document state can be older than the place another window sent.
   const all = new Map(tabScrollMemory)
+  const received: string[] = []
   for (const [tab, place] of saved) {
     const id = readingKey(tab, owners)
-    if ((place.changedAt ?? 0) >= (all.get(id)?.changedAt ?? 0)) all.set(id, place)
+    const previous = all.get(id)
+    if (previous && (place.changedAt ?? 0) <= (previous.changedAt ?? 0)) continue
+    all.set(id, place)
+    if (readingKey(tab) === id) received.push(tab)
   }
   tabScrollMemory.clear()
   const recent = [...all].sort((a, b) => (a[1].changedAt ?? 0) - (b[1].changedAt ?? 0))
   for (const [id, place] of recent.slice(-KEPT_TABS)) tabScrollMemory.set(id, place)
+  receivedPlaces(received)
 }
 
 export function save(): void {
@@ -75,7 +81,7 @@ export function save(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
   const places = [...tabScrollMemory].filter(([id]) => dirty.has(id))
-    .map(([id, place]): [string, TabScroll] => [id.startsWith('chat:') ? id : 'tab:' + id, place])
+    .map(([id, place]): [string, TabScroll] => [storageOwner(id), place])
   dirty.clear()
   if (places.length) writePlaces?.({ reading: { places } })
   try {

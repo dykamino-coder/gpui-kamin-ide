@@ -76,12 +76,14 @@ export function forStorage(layout: LayoutState, chat: (id: string) => Chat | und
   })
 }
 
-export function forTabs(layout: LayoutState, tabs: readonly Chat[]): LayoutState {
+export function forTabs(layout: LayoutState, tabs: readonly Chat[], includeOwners = false): LayoutState {
   if (!layout.reading) return layout
   const keys = new Map<string, string>()
   for (const tab of tabs) {
     if (!tab.conversationId) keys.set(tab.id, tab.id)
     if (tab.conversationId) keys.set('chat:' + tab.conversationId, tab.id)
   }
-  return changeKeys(layout, id => keys.get(id))
+  const result = changeKeys(layout, id => keys.get(id))
+  if (includeOwners && result.reading) result.reading.owners = tabs.map(({ id, conversationId }) => ({ id, conversationId }))
+  return result
 }

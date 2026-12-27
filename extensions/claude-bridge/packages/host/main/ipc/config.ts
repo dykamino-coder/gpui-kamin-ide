@@ -57,7 +57,7 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
   ipcMain.handle('set-config', (_event: unknown, config: ConnectionConfig) => connection.track(ctx.configStore.set(config)))
 
   // Layout persistence (sidebar width, etc.) — written through ConfigStore.
-  const layout = orderedRead(() => forTabs(ctx.configStore.getLayout(), ctx.getTabManager()?.listTabs() ?? []))
+  const layout = orderedRead(() => forTabs(ctx.configStore.getLayout(), ctx.getTabManager()?.listTabs() ?? [], true))
   ipcMain.handle('layout:get', layout.read)
   ipcMain.on('layout:set', (_event: IpcMainEvent, patch: Record<string, unknown>) => {
     layout.track(ctx.configStore.setLayout(forStorage(patch ?? {}, id => ctx.getTabManager()?.getTab(id))))

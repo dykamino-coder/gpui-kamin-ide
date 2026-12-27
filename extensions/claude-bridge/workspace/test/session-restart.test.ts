@@ -118,7 +118,9 @@ test('real host restores open conversations, titles and active selection from di
     places: [[firstTab, { scrollTop: 700, atBottom: false, anchor: { key: 'row', offset: -7 } }]],
   }
   view.send('layout:set', { reading })
-  assert.deepEqual((await view.invoke('layout:get')).reading, reading)
+  const { owners, ...savedReading } = (await view.invoke('layout:get')).reading
+  assert.deepEqual(savedReading, reading)
+  assert.deepEqual(owners.find((tab: { id: string }) => tab.id === firstTab), { id: firstTab, conversationId: first })
   const savedDraft = await view.invoke('workspace:draft:get', firstTab)
   assert.equal(savedDraft.revision, 1)
   assert.deepEqual(savedDraft.value, draft)

@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { LayoutState } from '@kamin/bridge-contracts/types'
 import { tabs, activeTabId } from './tabs'
 import { bindPlaces, rememberScroll, restorePlaces, save, tabScrollMemory } from './scroll-memory'
-import { stepChoiceKey } from './turn-steps'
+import { watchReading } from './reading'
+import { bindStepChoices, isTurnStepsOpen, rememberStepChoice, turnStepsOpen, turnStepsMode, stepChoiceKey } from './turn-steps'
 
 vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => ({}), setState: vi.fn() } }))
 
@@ -41,4 +42,48 @@ it('compares dates within the same conversation even before tabs have loaded', (
   expect(tabScrollMemory.get('T')?.scrollTop).toBe(212)
   open('A')
   expect(tabScrollMemory.get('T')?.scrollTop).toBe(81)
+})
+
+it('uses the owner at the click for both levels of step choices', () => {
+  const patches: LayoutState[] = []
+  bindStepChoices(change => patches.push(change))
+  try {
+    open()
+    rememberStepChoice(stepChoiceKey('same'), true)
+    rememberStepChoice(stepChoiceKey('same', 'thinking-0'), false)
+    open('B')
+    expect(patches.map(p => p.reading?.steps?.[0])).toEqual([
+      [JSON.stringify(['tab:T', 'same', null]), true],
+      [JSON.stringify(['tab:T', 'same', 'thinking-0']), false],
+    ])
+  } finally {
+    bindStepChoices()
+    turnStepsOpen.value = new Map()
+  }
+})
+
+it('does not give a later occupant of T the reply for A', async () => {
+  function request() {
+    let resolve!: (reply: LayoutState) => void
+    const promise = new Promise<LayoutState>(done => { resolve = done })
+    return { promise, resolve }
+  }
+  const a = request()
+  const b = request()
+  const getLayout = vi.fn().mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+  const stop = watchReading({ getLayout }, [])
+  turnStepsMode.value = 'folded'
+  try {
+    open('A')
+    open('B')
+    b.resolve({ reading: { places: [['T', place(212)]] } })
+    await b.promise
+    a.resolve({ reading: { places: [['T', place(81)]], steps: [[JSON.stringify(['T','same',null]), true]] } })
+    await a.promise
+    expect(tabScrollMemory.get('T')?.scrollTop).toBe(212)
+    expect(isTurnStepsOpen('same')).toBe(false)
+  } finally {
+    stop()
+    turnStepsOpen.value = new Map()
+  }
 })

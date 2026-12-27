@@ -9,6 +9,10 @@ export function readingKey(tab: string, owners: Owners = tabs.peek()): string {
   return id ? 'chat:' + id : tab
 }
 
+// An unconfirmed tab must stay a tab even if a chat is confirmed before
+// the host receives the patch.
+export const storageOwner = (owner: string) => owner.startsWith('chat:') ? owner : 'tab:' + owner
+
 export const activeReadingKey = computed(() => {
   const tab = activeTabId.value
   return tab ? readingKey(tab, tabs.value) : tab

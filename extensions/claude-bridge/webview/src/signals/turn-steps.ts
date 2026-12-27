@@ -1,7 +1,7 @@
 import { storage } from '@bridge/storage'
 import type { LayoutState } from '@kamin/bridge-contracts/types'
 import { signal } from '@preact/signals'
-import { activeReadingKey, readingKey, type Owners } from './reading-key'
+import { activeReadingKey, readingKey, storageOwner, type Owners } from './reading-key'
 
 /** How a turn's intermediate steps show: one folded row (default) or every
  *  row as before. A layout preference, read and written through
@@ -34,7 +34,8 @@ export const turnStepsMode = signal<TurnStepsMode>(readStoredTurnSteps())
 
 // Replayed chats in separate tabs can share every transcript UUID.
 export function stepChoiceKey(row: string, part?: string): string {
-  return JSON.stringify([activeReadingKey.value, row, part])
+  const owner = activeReadingKey.value
+  return JSON.stringify([owner && storageOwner(owner), row, part])
 }
 
 const MAX_CHOICES = 5000
@@ -51,7 +52,7 @@ export function restoreSteps(saved: NonNullable<LayoutState['reading']>['steps']
   for (const [key, open] of saved) {
     try {
       const [tab, row, part] = JSON.parse(key)
-      choices.set(JSON.stringify([readingKey(tab, owners), row, part]), open)
+      choices.set(JSON.stringify([storageOwner(readingKey(tab, owners)), row, part]), open)
     } catch { /* Ignore an invalid stored key. */ }
   }
   turnStepsOpen.value = new Map([...choices, ...turnStepsOpen.peek()].slice(-MAX_CHOICES))

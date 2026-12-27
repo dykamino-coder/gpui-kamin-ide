@@ -151,13 +151,14 @@ it('the tab whose history the host already sends is not asked for a second time'
 it('restores this tab’s fold and anchor before showing it and flushes only changed keys on pagehide', async () => {
   const place = { atBottom: false, scrollTop: 321, anchor: { key: 'row', offset: -4 } }
   const key = JSON.stringify(['b', 'steps-row', null])
+  const stored = JSON.stringify(['tab:b', 'steps-row', null])
   const reading = { places: [['b', place]], steps: [[key, true]] }
   const api = bridge({ getStartState: async () => ({ ...start, layout: { turnSteps: 'folded', reading } }) })
   act(() => render(<Probe api={api} />, root))
   await flush()
   expect(initFailure.value).toBeNull()
   activeTabId.value = 'b'
-  expect(turnStepsOpen.peek().get(key)).toBe(true)
+  expect(turnStepsOpen.peek().get(stored)).toBe(true)
   expect(tabScrollMemory.get('b')).toEqual(place)
   expect(isTurnStepsOpen('steps-row')).toBe(true)
   activeTabId.value = 'a'
@@ -165,11 +166,37 @@ it('restores this tab’s fold and anchor before showing it and flushes only cha
   expect(tabScrollMemory.has('a')).toBe(false)
   activeTabId.value = 'b'
   toggleTurnSteps('steps-row')
-  expect(api.setLayout).toHaveBeenCalledWith({ reading: { steps: [[key, false]] } })
+  expect(api.setLayout).toHaveBeenCalledWith({ reading: { steps: [[stored, false]] } })
   rememberScroll('b', { atBottom: true, scrollTop: 900 })
   window.dispatchEvent(new Event('pagehide'))
   expect(api.setLayout).toHaveBeenCalledWith({ reading: { places: [['tab:b', { atBottom: true, scrollTop: 900, changedAt: expect.any(Number) }]] } })
   expect(api.getLayout).not.toHaveBeenCalled()
   turnStepsOpen.value = new Map()
   tabScrollMemory.delete('b')
+})
+
+it.each(['unbound', 'later'])('restores position and steps after start (%s)', async phase => {
+  const place = { scrollTop: 81, atBottom: false }
+  const key = JSON.stringify(['new', 'same', null])
+  const initial = phase === 'later' ? [] : [tab('new')]
+  const getLayout = vi.fn(async () => ({ reading: { places: [['new', place]], steps: [[key, true]] } }))
+  const api = bridge({
+    getStartState: async () => ({ ...start, tabs: initial, activeTabId: initial[0]?.id, layout: {} }),
+    getLayout,
+  })
+  act(() => render(<Probe api={api} />, root))
+  await flush()
+  expect(getLayout).not.toHaveBeenCalled()
+  const chat = { ...tab('new'), conversationId: 'A' }
+  act(() => {
+    tabs.value = [chat] as typeof tabs.value
+    activeTabId.value = 'new'
+  })
+  await flush()
+  expect(tabScrollMemory.get('new')?.scrollTop).toBe(81)
+  expect(isTurnStepsOpen('same')).toBe(true)
+  tabs.value = [{ ...chat, label: 'renamed' }] as typeof tabs.value
+  expect(getLayout).toHaveBeenCalledOnce()
+  turnStepsOpen.value = new Map()
+  tabScrollMemory.delete('new')
 })

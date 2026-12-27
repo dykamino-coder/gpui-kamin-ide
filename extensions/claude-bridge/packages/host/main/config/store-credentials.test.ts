@@ -185,3 +185,16 @@ test('a reused tab receives neither temporary choices nor a delayed position own
   expect(forTabs(saved, [tab]).reading).toEqual({ places: [], steps: [] })
   expect(forTabs(saved, [tab, { id: 'new', conversationId: 'A' }]).reading?.places).toEqual([['new', place]])
 })
+
+test('tab choices captured before confirmation stay unbound even when received after it', () => {
+  const owner = { id: 'T', conversationId: 'B' }
+  const key = (part: string | null) => JSON.stringify(['tab:T', 'same', part])
+  const saved = forStorage({ reading: {
+    steps: [[key(null), true], [key('thinking-0'), false]],
+  } }, () => owner)
+  const reply = forTabs(saved, [owner], true)
+  expect(reply.reading?.steps).toEqual([])
+  owner.conversationId = 'C'
+  expect(reply.reading?.owners).toEqual([{ id: 'T', conversationId: 'B' }])
+  expect(forTabs(saved, [{ id: 'T' }]).reading?.steps).toHaveLength(2)
+})

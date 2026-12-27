@@ -64009,14 +64009,16 @@ function forStorage(layout, chat) {
     return tab?.conversationId ? "chat:" + tab.conversationId : tab?.id;
   });
 }
-function forTabs(layout, tabs2) {
+function forTabs(layout, tabs2, includeOwners = false) {
   if (!layout.reading) return layout;
   const keys = /* @__PURE__ */ new Map();
   for (const tab of tabs2) {
     if (!tab.conversationId) keys.set(tab.id, tab.id);
     if (tab.conversationId) keys.set("chat:" + tab.conversationId, tab.id);
   }
-  return changeKeys(layout, (id) => keys.get(id));
+  const result = changeKeys(layout, (id) => keys.get(id));
+  if (includeOwners && result.reading) result.reading.owners = tabs2.map(({ id, conversationId }) => ({ id, conversationId }));
+  return result;
 }
 
 // ../packages/host/main/config/store.ts
@@ -64301,7 +64303,7 @@ function registerConfigIPC(ctx) {
     if (previous?.token && config?.token && previous.token !== config.token) ctx.getTabManager()?.closeAllTabs();
   });
   ipcMain.handle("set-config", (_event, config) => connection.track(ctx.configStore.set(config)));
-  const layout = orderedRead(() => forTabs(ctx.configStore.getLayout(), ctx.getTabManager()?.listTabs() ?? []));
+  const layout = orderedRead(() => forTabs(ctx.configStore.getLayout(), ctx.getTabManager()?.listTabs() ?? [], true));
   ipcMain.handle("layout:get", layout.read);
   ipcMain.on("layout:set", (_event, patch) => {
     layout.track(ctx.configStore.setLayout(forStorage(patch ?? {}, (id) => ctx.getTabManager()?.getTab(id))));
