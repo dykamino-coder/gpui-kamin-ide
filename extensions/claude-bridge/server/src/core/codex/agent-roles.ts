@@ -78,12 +78,14 @@ function notCarried(meta: Record<string, unknown>): string[] {
 
 /** What a ChatGPT role makes of an agent's frontmatter. Throws when its tool limit
  *  cannot be read: a limit is not guessed at, so such a role is not offered. */
-export function codexRoleReport(
-  meta: Record<string, unknown>,
-  prefix = engineDescriptor('codex').mcpToolPrefix,
-): { limit?: ToolLimit; effort?: string; notCarried: string[] } {
-  const allow = agentToolNames(meta.tools, 'tools', [prefix])
-  const deny = agentToolNames(meta.disallowedTools, 'disallowedTools', [prefix]) ?? []
+export function codexRoleReport(meta: Record<string, unknown>): {
+  limit?: ToolLimit
+  effort?: string
+  notCarried: string[]
+} {
+  const namings = [engineDescriptor('claude').mcpTool, engineDescriptor('codex').mcpTool]
+  const allow = agentToolNames(meta.tools, 'tools', namings)
+  const deny = agentToolNames(meta.disallowedTools, 'disallowedTools', namings) ?? []
   if (allow && !allow.length) throw new Error('tools names no tool, so the agent would have none')
   return {
     ...(allow || deny.length ? { limit: { ...(allow ? { allow } : {}), deny } } : {}),
@@ -163,12 +165,12 @@ export function codexAgentRoles(
 ): { config: TomlTable; limits: ReadonlyMap<string, ToolLimit> } {
   const held = new Map<string, ToolLimit>()
   if (!session.bearerHash) return { config: {}, limits: held }
-  const prefix = engineDescriptor('codex').mcpToolPrefix
+  const naming = engineDescriptor('codex').mcpTool
   const roles: TomlTable = {}
   const files: Array<[string, string]> = []
   for (const source of sources(session.bearerHash, session.cwd)) {
     try {
-      const text = fs.readFileSync(source.file, 'utf8').replaceAll('mcp__user-tools__', prefix)
+      const text = naming.fromClaude(fs.readFileSync(source.file, 'utf8'))
       const { meta, body } = parseUserFrontmatter(text, source.file)
       const own =
         typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : path.basename(source.file, '.md')
@@ -176,7 +178,7 @@ export function codexAgentRoles(
       if (roles[name]) throw new Error(`Another agent is already named ${name}`)
       if (AGENTS_SETTINGS.has(name)) throw new Error(`${name} is a ChatGPT agents setting, not an agent name`)
       const description = describe(meta, body, name)
-      const report = codexRoleReport(meta, prefix)
+      const report = codexRoleReport(meta)
       const file = path.join(session.settingsDir, ROLE_DIR, `role-${files.length}.toml`)
       const effort = report.effort ? { model_reasoning_effort: report.effort } : {}
       const instructions = body.trim() ? { developer_instructions: body.trim() } : {}
