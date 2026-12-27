@@ -31,6 +31,14 @@ export function readOwn(name: OwnFile): Record<string, any> {
   return stored === undefined || stored === 'unreadable' ? {} : stored
 }
 
+/** An edit sees the latest committed object. Returning false skips the write. */
+export async function changeOwn(name: OwnFile, edit: (data: Record<string, any>) => boolean | void): Promise<void> {
+  const target = ownFile(name)
+  try { await target.change(edit) } catch (error) {
+    throw new Error(`${path.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error })
+  }
+}
+
 /** Throws when the file did not reach the disk. */
 export function writeOwn(name: OwnFile, value: Record<string, any>): void {
   const target = ownFile(name)

@@ -6,7 +6,7 @@
 import { enqueueState, jsonChunks, replaceFile } from '../state-writer'
 import fs from 'fs'
 import path from 'path'
-import { keepUnreadable, readJsonFile, UnreadableStateError, writeFileDurably } from './durable-file'
+import { keepUnreadable, parseState, readJsonFile, UnreadableStateError, writeFileDurably } from './durable-file'
 
 // Own every mutable record across serializer yields. Large strings are
 // immutable and can be shared without a structured clone of their bytes.
@@ -38,15 +38,40 @@ export class SettingsFile {
    *  `restore`: for a file whose content can be made again from elsewhere. */
   constructor(readonly file: string, private readonly lost: string, private readonly replaceable = true, private readonly restore?: () => Restored) {}
 
+  private object(value: unknown): Record<string, unknown> | undefined {
+    if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value)))
+      throw new UnreadableStateError(this.file, new Error('unexpected content'), true)
+    this.inTheWay = this.told = false
+    return value as Record<string, unknown> | undefined
+  }
+
+  /** Read inside the write queue so another edit cannot replace a field
+   *  between this one reading its value and committing its change. */
+  change(edit: (data: Record<string, any>) => boolean | void) {
+    return this.commit(async () => {
+      let data: Record<string, unknown>
+      try {
+        const raw = await fs.promises.readFile(this.file, 'utf8').catch(error => {
+          if (error.code !== 'ENOENT') throw error
+          return '{}'
+        })
+        data = this.object(parseState(this.file, raw))!
+      } catch (error) {
+        if (!(error instanceof UnreadableStateError)) throw error
+        if (!this.replaceable) throw new Error(`mend or delete ${this.file} first`)
+        this.inTheWay = true
+        this.say(`Bridge could not read ${path.basename(this.file)}. The next change keeps the old file beside the new one.`)
+        data = this.restore?.().value ?? {}
+      }
+      return edit(data) === false ? undefined : data
+    })
+  }
+
   /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
   read(): Record<string, unknown> | 'unreadable' | undefined {
     if (this.pending) return this.pending()
     try {
-      const value = readJsonFile(this.file)
-      if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value)))
-        throw new UnreadableStateError(this.file, new Error('unexpected content'), true)
-      this.inTheWay = this.told = false
-      return value as Record<string, unknown> | undefined
+      return this.object(readJsonFile(this.file))
     } catch (error) {
       this.inTheWay = true
       // A file that is only locked or forbidden for now is whole.
@@ -81,11 +106,14 @@ export class SettingsFile {
   /** A connection becomes visible only after its exact snapshot commits. */
   commit(snapshot: () => unknown, publish?: () => void, group?: unknown, delayMs = 0): Promise<void> {
     return enqueueState(this.file, async () => {
+      const result = snapshot()
+      const value = result instanceof Promise ? await result : result
+      if (value === undefined) return
       if (this.inTheWay) {
         await keepUnreadable(this.file, true)
         this.inTheWay = false
       }
-      await replaceFile(this.file, jsonChunks(copyJson(snapshot()), true))
+      await replaceFile(this.file, jsonChunks(copyJson(value), true))
       publish?.()
     }, group, delayMs)
   }

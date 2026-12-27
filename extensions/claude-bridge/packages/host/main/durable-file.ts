@@ -40,6 +40,10 @@ export function readJsonFile(file: string): unknown {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw new UnreadableStateError(file, error)
   }
+  return parseState(file, raw)
+}
+
+export function parseState(file: string, raw: string): unknown {
   // An editor on Windows may put a byte order mark before the text.
   // The parser quotes the text around the error, and a file may hold secrets.
   try { return JSON.parse(raw.replace(/^\uFEFF/, '')) } catch { throw new UnreadableStateError(file, new Error('it is not valid JSON'), true) }
