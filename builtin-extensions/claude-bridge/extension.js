@@ -78900,6 +78900,23 @@ var Connections = class {
     this.inFlight.set(id, { done, cancel });
     return done;
   }
+  /** A tool owns its wait. Other chats can still need the same handshake. */
+  async connectForCall(id, signal) {
+    if (!signal) return this.connect(id);
+    signal.throwIfAborted();
+    const connected = this.connect(id);
+    let cancel;
+    const stopped = new Promise((_, reject) => {
+      cancel = () => reject(signal.reason);
+    });
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      if (signal.aborted) cancel();
+      await Promise.race([connected, stopped]);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
   /** Connects the enabled connectors that `wanted` picks. */
   async connectEnabled(wanted) {
     const network = [];
@@ -79935,13 +79952,13 @@ var McpServerManager = class {
   /** Execute a tool on an external server */
   async callTool(toolName, input, signal, onProgress, folder, tabId) {
     if (this.disposed) throw new Error("MCP manager is disposed");
-    signal?.throwIfAborted();
+    const ctx = this.ctx(signal, tabId);
+    ctx.shutdownSignal?.throwIfAborted();
     const found = this.views.owner(toolName, folder);
     if (found && found.state.status !== "connected") {
       console.log(`[MCP] lazy start "${found.state.config.name}" for tool "${toolName}"`);
-      await this.connections.connect(found.id);
+      await this.connections.connectForCall(found.id, ctx.shutdownSignal);
     }
-    const ctx = this.ctx(signal, tabId);
     ctx.onProgress = onProgress;
     ctx.shutdownSignal?.throwIfAborted();
     if (!found || this.servers.get(found.id) !== found.state || found.state.status !== "connected" || !found.state.tools.includes(found.raw))
