@@ -9,7 +9,8 @@ pub(super) struct Store {
     seq: u64,
     pub waiting: bool,
     pub retry: Retry,
-    show_error: bool,
+    /// What the empty list says while it waits.
+    notice: Option<&'static str>,
     pins: HashMap<String, (bool, u64)>,
     open: HashMap<String, (bool, u64)>,
 }
@@ -19,7 +20,7 @@ impl Default for Store {
             seq: 0,
             waiting: true,
             retry: Default::default(),
-            show_error: false,
+            notice: None,
             pins: Default::default(),
             open: Default::default(),
         }
@@ -40,7 +41,7 @@ impl Store {
     pub fn ready(&mut self) {
         self.retry.cancel();
         self.waiting = false;
-        self.show_error = false;
+        self.notice = None;
         self.pins.clear();
         self.open.clear();
     }
@@ -77,9 +78,7 @@ impl RootView {
         if self.sessions.is_some() {
             return Some("Reconnecting…");
         }
-        store
-            .show_error
-            .then_some(crate::ui::sessions_list::UNAVAILABLE)
+        store.notice
     }
     pub(super) fn wait_for_session_list(&mut self) {
         self.session_select.store.retry.cancel();
@@ -89,9 +88,16 @@ impl RootView {
         self.tabs_overflow_open = None;
         self.chip_drag = None;
     }
-    pub(super) fn session_list_error(&mut self) {
-        if self.session_select.store.waiting {
-            self.session_select.store.show_error = true;
+    /// Only the store itself can say that its file is unreadable. A timeout or a
+    /// host that is still starting is a wait, not a reason to alarm the person.
+    pub(super) fn session_list_error(&mut self, error: &str) {
+        let store = &mut self.session_select.store;
+        if store.waiting {
+            store.notice = Some(if error == "STORE_UNAVAILABLE" {
+                crate::ui::sessions_list::UNAVAILABLE
+            } else {
+                store.notice.unwrap_or(crate::ui::sessions_list::LOADING)
+            });
         }
     }
     pub(super) fn start_list_deadline(cx: &mut gpui::Context<Self>) {
@@ -102,7 +108,7 @@ impl RootView {
             timer.await;
             let _ = view.update(cx, |root, cx| {
                 if root.session_select.store.waiting && root.sessions.is_none() {
-                    root.session_list_error();
+                    root.session_list_error("slow start");
                     cx.notify();
                 }
             });
