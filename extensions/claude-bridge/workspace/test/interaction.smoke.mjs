@@ -14,7 +14,7 @@ test('questions survive page replacement and completion shortcuts route to the a
     modes: {
       ids: ['api:changeClaudePermissionMode', 'send:claude:change-permission-mode',
         'api:changeCodexCollaboration', 'send:codex:change-collaboration'],
-      assertion: 'Native permissions and task mode reject stale choices, accept the offered mode and leave Plan without a default preset',
+      assertion: 'Native modes reject stale choices. Plan restricts tools and requests planning. The legacy API can leave Plan without a default preset.',
     },
     permission: {
       ids: ['api:changePermissionMode', 'send:change-permission-mode', 'api:onPermissionRequest', 'event:permission-request',
@@ -210,24 +210,31 @@ test('questions survive page replacement and completion shortcuts route to the a
     }
     await confirm('default')
     await page.evaluate(tab => window.kaminBridge.changeCodexCollaboration(tab, 'expired', 'plan'), tab)
-    const choose = async (name, value) => {
+    const choosePlan = async () => {
       await page.locator('#input-controls .perm-trigger').first().click()
       const row = page.locator('[data-menu-row="console"]')
       await row.hover()
       if (await row.getAttribute('aria-expanded') !== 'true') await row.press('ArrowRight')
-      const item = page.getByRole('menuitemradio').filter({ hasText: name })
+      const item = page.getByRole('menuitemradio').filter({ hasText: 'Plan' })
       await item.waitFor()
       assert.equal(await item.isEnabled(), true)
       await item.click()
+    }
+    const expectMode = async (value, policy) => {
       assert.deepEqual(await fixture.wait(f => f.type === task && f.mode === value),
         { type: task, sessionId: conversationId, mode: value })
       const before = await page.evaluate(async tab => (await window.kaminBridge.listTabs())
         .find(t => t.id === tab)?.codexCollaboration.selected, tab)
       assert.equal(before, value === 'plan' ? 'default' : 'plan')
       await confirm(value)
+      const current = await page.evaluate(async tab => (await window.kaminBridge.listTabs()).find(t => t.id === tab), tab)
+      assert.equal(current.workspacePermission, policy)
     }
-    await choose('Plan next turn', 'plan')
-    await choose('Work on task', 'default')
+    const previous = await page.evaluate(async tab => (await window.kaminBridge.listTabs()).find(t => t.id === tab), tab)
+    await choosePlan()
+    await expectMode('plan', 'readOnly')
+    await page.evaluate(({ tab, id }) => window.kaminBridge.changeCodexCollaboration(tab, id, 'default'), { tab, id: conversationId })
+    await expectMode('default', previous.workspacePermission)
     assert.deepEqual(fixture.receivedFrames().filter(f => f.type === mode || f.type === task)
       .map(f => f.mode), ['acceptEdits', 'plan', 'default'])
   })
