@@ -1,5 +1,6 @@
 import { ipcMain, type IpcMainEvent } from '@kaminide/host-compat'
 import os from 'os'
+import { forStorage, forTabs } from '../config/reading-layout'
 import type { ConfigStore } from '../config/store'
 import type { TabManager } from '../tab-manager'
 import { spawnToast } from '../notifications/toast-window'
@@ -56,10 +57,10 @@ export function registerConfigIPC(ctx: ConfigIpcContext): void {
   ipcMain.handle('set-config', (_event: unknown, config: ConnectionConfig) => connection.track(ctx.configStore.set(config)))
 
   // Layout persistence (sidebar width, etc.) — written through ConfigStore.
-  const layout = orderedRead(() => ctx.configStore.getLayout())
+  const layout = orderedRead(() => forTabs(ctx.configStore.getLayout(), ctx.getTabManager()?.listTabs() ?? [], true))
   ipcMain.handle('layout:get', layout.read)
   ipcMain.on('layout:set', (_event: IpcMainEvent, patch: Record<string, unknown>) => {
-    layout.track(ctx.configStore.setLayout(patch as Partial<import('../config/store').LayoutState>))
+    layout.track(ctx.configStore.setLayout(forStorage(patch ?? {}, id => ctx.getTabManager()?.getTab(id))))
   })
 
   // Notification preferences — which background toasts we spawn.

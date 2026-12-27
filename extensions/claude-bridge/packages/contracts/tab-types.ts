@@ -64,7 +64,24 @@ export interface PersistedTabState {
   topOrder?: number
 }
 
+interface ReadingRow {
+  key: string
+  offset: number
+}
+
 export interface LayoutState {
+  /** Incremental on write. The start reply contains the most recent choices. */
+  reading?: {
+    /** Host snapshot for asynchronous layout reads. Never persisted. */
+    owners?: { id: string; conversationId?: string }[]
+    places?: [string, {
+      changedAt?: number
+      scrollTop: number
+      atBottom: boolean
+      anchor?: (ReadingRow & { below?: ReadingRow[] }) | null
+    }][]
+    steps?: [string, boolean][]
+  }
   sidebarWidth?: number
   sidebarWidthRatio?: number
   filePanelVisible?: boolean
