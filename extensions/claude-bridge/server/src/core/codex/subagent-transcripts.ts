@@ -3,6 +3,8 @@
 // with its `.meta.json`. Entries are the same projection as the chat's, marked
 // as the subagent's side chain, so the Agents panel shows them as it shows a
 // Claude subagent, opened from the Agent card by `agent_id`.
+import { randomUUID } from 'node:crypto'
+import { readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
@@ -16,6 +18,53 @@ interface Subagent {
   described: boolean
 }
 
+// A live writer supersedes an in-flight replay, even in another session.
+const restoring = new Map<string, symbol>()
+
+function output(projector: CodexTranscriptProjector, agentId: string, event: AgentEvent): object[] {
+  const side = { isSidechain: true, agentId }
+  const rows: object[] = projector.project(event).map((entry) => ({ ...entry, ...side }))
+  if (event.kind === 'session.started')
+    rows.unshift({
+      type: 'system',
+      subtype: 'session_started',
+      model: event.model,
+      timestamp: new Date(event.at).toISOString(),
+      ...side,
+    })
+  if (event.kind === 'session.exited' && (event.reason === 'finished' || event.reason === 'closed'))
+    rows.push({ type: 'system', subtype: 'session_exited', timestamp: new Date(event.at).toISOString(), ...side })
+  return rows
+}
+
+function complete(file: string, agentId: string): boolean {
+  const fd = readIfPresent(() => fs.openSync(file, 'r'))
+  if (fd === undefined) return false
+  try {
+    const size = fs.fstatSync(fd).size
+    if (!size) return false
+    const tail = Buffer.alloc(Math.min(size, 1024))
+    if (fs.readSync(fd, tail, 0, tail.length, size - tail.length) !== tail.length)
+      throw new Error('Short read of Codex subagent transcript')
+    if (tail.at(-1) !== 10) return false
+    const start = tail.lastIndexOf(10, tail.length - 2) + 1
+    if (start === 0 && size > tail.length) return false
+    try {
+      const last = JSON.parse(tail.toString('utf8', start))
+      return last?.agentId === agentId && last.type === 'system' && last.subtype === 'session_exited'
+    } catch {
+      return false
+    }
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+function version(file: string) {
+  const st = readIfPresent(() => fs.statSync(file))
+  return st && [st.ino, st.size, st.ctimeMs, st.mtimeMs].join(':')
+}
+
 export class CodexSubagentTranscripts {
   private readonly agents = new Map<string, Subagent>()
 
@@ -24,7 +73,7 @@ export class CodexSubagentTranscripts {
     private readonly transcript: () => string,
     private readonly cwd?: string,
     /** Aborted when the chat is over. */
-    private readonly over?: AbortSignal,
+    readonly over?: AbortSignal,
   ) {}
 
   private file(agentId: string): string | undefined {
@@ -33,10 +82,47 @@ export class CodexSubagentTranscripts {
     return path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents', `agent-${agentId}.jsonl`)
   }
 
-  /** The subagent already has a transcript (followed live, or restored). */
+  /** Only an exit actually written to disk confirms completion. */
   has(agentId: string): boolean {
     const file = this.file(agentId)
-    return !file || fs.existsSync(file)
+    return !file || complete(file, agentId)
+  }
+
+  /** Stage pages beside the old file. Never expose a partial replay to the watcher. */
+  async restore(agentId: string, events: AsyncIterable<AgentEvent>, role?: string | null): Promise<boolean> {
+    const file = this.file(agentId)
+    if (!file || restoring.has(file) || this.over?.aborted) return false
+    const prior = version(file)
+    const tmp = file + '.' + randomUUID() + '.tmp'
+    const ticket = Symbol()
+    const active = () => restoring.get(file) === ticket && !this.over?.aborted
+    restoring.set(file, ticket)
+    let created = false
+    try {
+      await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+      const handle = await fs.promises.open(tmp, 'wx', 0o600)
+      created = true
+      try {
+        const projector = new CodexTranscriptProjector(this.cwd)
+        for await (const event of events) {
+          if (!active()) return false
+          const rows = output(projector, agentId, event)
+          if (rows.length) await handle.writeFile(rows.map((row) => JSON.stringify(row) + '\n').join(''))
+        }
+        await handle.sync()
+      } finally {
+        await handle.close()
+      }
+      if (!active() || prior !== version(file)) return false
+      if (!complete(tmp, agentId)) throw new Error('Incomplete Codex subagent replay')
+      if (!describe(file, role)) throw new Error('Missing Codex subagent metadata')
+      fs.renameSync(tmp, file)
+      created = false
+      return true
+    } finally {
+      if (restoring.get(file) === ticket) restoring.delete(file)
+      if (created) await fs.promises.rm(tmp, { force: true })
+    }
   }
 
   /** `agentType`: the codex role the subagent was spawned with, shown as a
@@ -44,6 +130,7 @@ export class CodexSubagentTranscripts {
   write(agentId: string, event: AgentEvent, agentType?: string | null): void {
     const file = this.file(agentId)
     if (!file) return
+    restoring.delete(file)
     let agent = this.agents.get(agentId)
     if (!agent) {
       const projector = new CodexTranscriptProjector(this.cwd)
@@ -56,16 +143,7 @@ export class CodexSubagentTranscripts {
       this.agents.set(agentId, agent)
     }
     agent.described ||= describe(file, agentType)
-    const side = { isSidechain: true, agentId }
-    const rows: object[] = agent.projector.project(event).map((entry) => ({ ...entry, ...side }))
-    if (event.kind === 'session.started')
-      rows.unshift({
-        type: 'system',
-        subtype: 'session_started',
-        model: event.model,
-        timestamp: new Date(event.at).toISOString(),
-        ...side,
-      })
+    const rows = output(agent.projector, agentId, event)
     if (rows.length) void agent.rows.append(rows)
     // A finished subagent keeps its file; its projector is not needed any more.
     if (event.kind === 'session.exited') this.agents.delete(agentId)
@@ -76,8 +154,14 @@ function describe(file: string, agentType?: string | null): boolean {
   const meta = file.replace(/\.jsonl$/, '.meta.json')
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    if (!fs.existsSync(meta))
-      fs.writeFileSync(meta, JSON.stringify({ agentType: agentType || 'subagent', engine: 'codex' }), { mode: 0o600 })
+    try {
+      fs.writeFileSync(meta, JSON.stringify({ agentType: agentType || 'subagent', engine: 'codex' }), {
+        flag: 'wx',
+        mode: 0o600,
+      })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
     return true
   } catch (error) {
     warnLog('codex subagent not described', { file: path.basename(meta), error: String(error) })
