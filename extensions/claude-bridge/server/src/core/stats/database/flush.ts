@@ -8,7 +8,7 @@
 // checkpoint also returns the blocks of dead row versions for reuse, so the
 // file does not grow with the churn of a busy day.
 
-import fs from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { warnLog } from '../../logging'
 import { registeredTimers } from '../../utils/registered-timers'
 import { compactionFiles } from './compaction-files'
@@ -21,21 +21,36 @@ const FLUSH_CHECK_MS = 30_000
 let seen = 0
 let timer: ReturnType<typeof setInterval> | null = null
 
-function logBytes(): number {
-  return fs.statSync(compactionFiles(getDuckDbPath()).wal, { throwIfNoEntry: false })?.size ?? 0
+async function logBytes(): Promise<number> {
+  try {
+    return (await stat(compactionFiles(getDuckDbPath()).wal)).size
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0
+    throw error
+  }
+}
+
+let checking: Promise<void> | undefined
+
+/** A delayed sample or checkpoint must not race the next timer tick. */
+export function flushStats(): Promise<void> {
+  checking ??= checkLog().finally(() => {
+    checking = undefined
+  })
+  return checking
 }
 
 /** One check: did writing pause since the last one, or gather enough? */
-export async function flushStats(): Promise<void> {
+async function checkLog(): Promise<void> {
   try {
-    const bytes = logBytes()
+    const bytes = await logBytes()
     const paused = bytes === seen
     seen = bytes
     if (!bytes || (!paused && bytes < FLUSH_LOG_BYTES)) return
     // A write statement: it waits for the single writer's turn (write-lock.ts),
     // so no other write transaction is open. Readers are not held up.
     await (await getDb()).run('CHECKPOINT')
-    seen = logBytes()
+    seen = await logBytes()
   } catch (error) {
     warnLog('[db-maint] flush failed', { error: String(error) })
   }

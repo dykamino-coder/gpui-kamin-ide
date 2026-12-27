@@ -1,6 +1,6 @@
 //! Перечитывание изменённых файлов редактора.
 
-use crate::file_names::{editor_lang, norm_path};
+use crate::file_names::editor_lang;
 use crate::state::consts::MAX_EDITOR_TABS;
 use crate::state::editor_tab::EditorTab;
 use crate::state::model::RootView;
@@ -15,16 +15,16 @@ impl RootView {
         }
         if !self.ed.pending_reload.is_empty() {
             for p in std::mem::take(&mut self.ed.pending_reload) {
-                let np = norm_path(&p);
                 let Some(idx) = self
                     .ed
                     .editor_tabs
                     .iter()
-                    .position(|t| !t.dirty && norm_path(&t.path) == np)
+                    .position(|t| !t.dirty && t.path == p)
                 else {
                     continue;
                 };
-                let Ok(crate::editor_file::Document { text, base }) = crate::editor_file::read(&p)
+                let Ok(crate::editor_file::Document { text, base }) =
+                    crate::editor_file::read(&self.ed.editor_tabs[idx].path)
                 else {
                     continue;
                 };
@@ -72,13 +72,12 @@ impl RootView {
                 self.ed.pending_goto.push((path.clone(), line, column));
             }
             if let Some(index) = self.ed.editor_tabs.iter().position(|t| t.path == path) {
+                self.sync_documents(cx);
                 if request.select {
                     self.ed.editor_active = index;
                     self.ed.tabs_reveal_active = true;
                 }
-                if self.ed.owners.changed {
-                    self.checkpoint(cx);
-                }
+                self.checkpoint_if_changed(cx);
                 return;
             }
             let dirty = request.entry.draft.is_some();
@@ -96,8 +95,12 @@ impl RootView {
             let eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
             // LSP поверх редактора: hover/definition через exthost-каналы
             // хоста + doc-sync (те же провайдеры расширений, что у Monaco)
-            let lsp = std::rc::Rc::new(crate::editor_lsp::HostLsp::new(&path, lang));
-            lsp.open(&text);
+            let document_owner = crate::state::extension_documents::owner();
+            let lsp = std::rc::Rc::new(crate::editor_lsp::HostLsp::new(
+                &path,
+                &document_owner,
+                self.ed.owners.sender.clone(),
+            ));
             let mirror_src = text.clone();
             let input = cx.new(|cx| {
                 // 0.7.1 сворачивает блоки по умолчанию; у нас сворачивания не
@@ -123,22 +126,7 @@ impl RootView {
             let sub = cx.subscribe(&input, move |this, input, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let reload = this.ed.reload_suppress.remove(&input.entity_id());
-                    let ed = &mut this.ed;
-                    let others = ed.editor_tabs_stash.values_mut().flat_map(|(tabs, _)| tabs);
-                    if let Some(tab) = ed
-                        .editor_tabs
-                        .iter_mut()
-                        .chain(others)
-                        .find(|t| t.input == input)
-                    {
-                        tab.minimap_stale = true;
-                        tab.edit_revision += 1;
-                        if !reload {
-                            tab.dirty = true;
-                            this.schedule_checkpoint(cx);
-                        }
-                        cx.notify();
-                    }
+                    this.record_editor_change(input.entity_id(), reload, false, cx);
                 }
             });
             if !request.restore && request.select {
@@ -157,7 +145,6 @@ impl RootView {
                     .min_by_key(|(_, t)| t.last_used)
                     .map(|(i, _)| i)
             {
-                crate::editor_lsp::HostLsp::close(vec![self.ed.editor_tabs[evict].path.clone()]);
                 self.ed.editor_tabs.remove(evict);
                 if self.ed.editor_active > evict {
                     self.ed.editor_active -= 1;
@@ -182,20 +169,21 @@ impl RootView {
                     dirty,
                     base,
                     edit_revision: 0,
+                    reported_edit: None,
+                    document_owner,
                     eol,
                     last_used: std::time::Instant::now(),
                     pinned: request.entry.pinned,
                     _sub: sub,
                 },
             );
+            self.sync_documents(cx);
             if request.select {
                 self.ed.editor_active = index;
                 self.ed.tabs_reveal_active = true;
             }
         }
-        if self.ed.owners.changed {
-            self.checkpoint(cx);
-        }
+        self.checkpoint_if_changed(cx);
         // LRU-штамп активного таба (каждый кадр — всегда актуален)
         if let Some(tab) = self.ed.editor_tabs.get_mut(self.ed.editor_active) {
             tab.last_used = std::time::Instant::now();

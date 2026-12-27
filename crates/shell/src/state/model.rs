@@ -114,7 +114,7 @@ pub struct RootView {
     /// RMB-меню таба тула: (слот, id, x, y).
     pub tool_tab_menu: Option<(crate::activity::PanelSlot, String, f32, f32)>,
     /// Undo-стек файл-операций (Ctrl+Z), кап 50.
-    pub fs_undo: Vec<crate::host_link::FsUndo>,
+    pub fs_undo: Vec<crate::file_undo::Record>,
     /// Сессия в процессе открытия (спиннер на чипе до open в снапшоте).
     pub switching_to: Option<String>,
     /// Шторка переключения чата: (когда поднята, когда чат подтвердил показ).

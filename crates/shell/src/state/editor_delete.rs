@@ -47,11 +47,15 @@ impl RootView {
     }
 }
 
-#[test]
-fn file_safety_2_delete_checks_whole_components() {
-    assert!(covers("dir/a", "dir/a"));
-    assert!(covers("dir/a", "dir/a/file"));
-    assert!(!covers("dir/a", "dir/another/file"));
-    #[cfg(windows)]
-    assert!(covers("D:/Work/A", r"d:\work\a\file"));
+#[cfg(test)]
+mod tests {
+    use super::covers;
+    #[test]
+    fn file_safety_2_delete_checks_whole_components() {
+        assert!(covers("dir/a", "dir/a"));
+        assert!(covers("dir/a", "dir/a/file"));
+        assert!(!covers("dir/a", "dir/another/file"));
+        #[cfg(windows)]
+        assert!(covers("D:/Work/A", r"d:\work\a\file"));
+    }
 }
