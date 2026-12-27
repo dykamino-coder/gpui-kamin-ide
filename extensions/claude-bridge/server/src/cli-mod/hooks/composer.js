@@ -37,6 +37,14 @@ export function without(places, box) {
   return rest
 }
 
+/** The armed text has come into the composer: only now does Enter send it. The CLI reads the pictures
+ * of a paste first, and an Enter that comes meanwhile can be lost.
+ * @param {Returned} returned @param {string} box */
+function stands(returned, box) {
+  if (returned.armed.shown === undefined) returned.stood = returned.armed.submission
+  returned.armed.shown = box
+}
+
 /** The armed text left the composer and was not sent: it goes back to its sender, and whatever stands
  * there later is the person's, also the same words. @param {Returned} returned */
 function neverSent(returned) {
@@ -47,6 +55,7 @@ function neverSent(returned) {
   else if (own.submission) returned.back.push(own.submission)
   returned.stopping = undefined
   returned.armed = undefined
+  returned.stood = undefined // no Enter for it
 }
 
 /** Ctrl+C clears the composer with the word of an Enter, but no prompt follows it. The person who
@@ -75,7 +84,7 @@ export function watched(returned, box, change) {
   }
   // Only its event shows a folded paste or a picture; anything else stands there word for word.
   if (own.shown === undefined) {
-    if (standsLast(own.text.replace(/^!/, ''), box) === 0) own.shown = box
+    if (standsLast(own.text.replace(/^!/, ''), box) === 0) stands(returned, box)
   } else if (standsLast(own.shown, box) < 0) {
     if (change === 'clear') own.gone = returned.now
     else neverSent(returned)
@@ -147,7 +156,7 @@ export function boxChanged(returned, { text, origin }) {
     // One after another its pictures can get their tags; a paste of the person's has other numbers.
     const more =
       own && own.gone === undefined && numbers(own.shown ?? '').every((number) => numbers(text).includes(number))
-    if (more && numbers(text).length && mayShow(own.text, text, own.shown === undefined)) own.shown = text
+    if (more && numbers(text).length && mayShow(own.text, text, own.shown === undefined)) stands(returned, text)
   }
   watched(returned, text, origin.kind)
   if (origin.kind !== 'engine') return

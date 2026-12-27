@@ -1,7 +1,7 @@
 // What the server asks of the module in the CLI, from its request to the module's
 // answer: prompts, the arm before a text is typed, the end of a turn.
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { promptCommand, typing, type Command, type Pending } from './cli-mod-command'
+import { promptCommand, typing, type Command, type Pending, type TerminalDelivery } from './cli-mod-command'
 
 export abstract class CliModCommands {
   readonly storesPrompts = true
@@ -12,11 +12,10 @@ export abstract class CliModCommands {
   protected readonly pending = new Map<number, Pending>()
   private sequence = 0
   private unsent: { unsent?: string; untyped?: true } = {}
-  terminalDelivery?: {
-    needs(text: string): boolean
-    /** `stopped`: the interrupted line is back in the composer. */
-    send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void
-  }
+  terminalDelivery?: TerminalDelivery
+  private readonly shown = new Map<string, () => void>()
+  /** The message whose text went to the composer, not yet its Enter. */
+  private pasted?: string
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
   abstract healthy(): boolean
@@ -49,7 +48,7 @@ export abstract class CliModCommands {
     fallback: () => void,
     submissionId?: string,
     accepted?: () => void,
-    dropped?: () => void,
+    dropped?: (why?: string) => void,
     userText = text,
     deferred?: () => void,
   ): boolean {
@@ -58,7 +57,7 @@ export abstract class CliModCommands {
     const typed = (stopped = false) =>
       this.arm(
         submissionId!,
-        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), stopped),
+        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), this.shows(submissionId!), stopped),
         fallback,
         text,
       )
@@ -67,12 +66,18 @@ export abstract class CliModCommands {
     return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped, dropped)
   }
 
-  steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string, deferred?: () => void) {
+  steer(
+    text: string,
+    accepted: () => void,
+    dropped: (why?: string) => void,
+    submissionId?: string,
+    deferred?: () => void,
+  ) {
     const ends = { accepted, dropped, deferred }
     if (submissionId && this.terminalDelivery && TERMINAL_COMMAND.test(text))
       return this.arm(
         submissionId,
-        typing(this.terminalDelivery, text, ends, this.entered(submissionId)),
+        typing(this.terminalDelivery, text, ends, this.entered(submissionId), this.shows(submissionId)),
         dropped,
         text,
         true,
@@ -81,7 +86,7 @@ export abstract class CliModCommands {
     const typed = () =>
       this.arm(
         submissionId!,
-        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), true),
+        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), this.shows(submissionId!), true),
         dropped,
         text,
       ) || dropped()
@@ -104,8 +109,19 @@ export abstract class CliModCommands {
   }
 
   private entered = (submissionId: string) => (sent: boolean | 'waiting') => {
-    this.unsent = sent === true ? {} : { unsent: submissionId, ...(sent ? { untyped: true } : {}) }
+    const untyped = sent === 'waiting' && this.pasted !== submissionId
+    this.pasted = undefined
+    this.unsent = sent === true ? {} : { unsent: submissionId, ...(untyped ? { untyped } : {}) }
   }
+
+  /** Told by the module when the typed message stands in the composer. */
+  readonly shows = (submissionId: string) => (seen: () => void) => {
+    this.pasted = submissionId
+    this.shown.set(submissionId, seen)
+    return () => void this.shown.delete(submissionId)
+  }
+
+  protected stood = (submissionId: string): void => this.shown.get(submissionId)?.()
 
   private enqueue(pending: Pending): true {
     this.pending.set(pending.command.id, pending)

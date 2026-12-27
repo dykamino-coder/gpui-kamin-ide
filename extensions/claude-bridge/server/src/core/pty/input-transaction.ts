@@ -9,7 +9,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import type { PrepareSubmission } from './cli-submission-state'
 import type { MaintenanceJob } from './input-maintenance'
 import { sessionInputAllowed, type SessionInputContext, type SubmitKey } from './session-input-guard'
-import { waitForPaste } from './session-paste'
+import { waitForPaste, waitUntilShown, type WhenShown } from './session-paste'
 import type { InputSurface } from './terminal-input-screen'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.input-transaction')
@@ -30,6 +30,10 @@ export interface InputSubmission {
   prepare?: PrepareSubmission
   /** The CLI has not shown the pasted text for a while; the wait goes on. */
   unseen?: () => void
+  /** Tells when the CLI's composer holds the text. Without it the terminal's output is all there is. */
+  whenShown?: WhenShown
+  /** It did not in time: the text is given up. */
+  notShown?: () => void
   /** A driver's native immediate-submit key; normal messages use Enter. */
   submitKey?: SubmitKey
   /** Rechecks the driver's screen immediately before each write. */
@@ -166,15 +170,12 @@ export class InputTransaction implements SessionInputContext {
 
   private paste(): void {
     const body = this.submission.text.replace(/\r\n?/g, '\n')
+    const { whenShown, notShown, unseen } = this.submission
+    const pasted = (shown: boolean) => this.pasted(shown)
     try {
-      this.cancelPaste = waitForPaste(
-        this.session,
-        this.observe,
-        body,
-        INPUT_HARD_MAX_MS,
-        (shown) => this.pasted(shown),
-        this.submission.unseen,
-      )
+      this.cancelPaste = whenShown
+        ? waitUntilShown(whenShown, pasted, notShown)
+        : waitForPaste(this.session, this.observe, body, INPUT_HARD_MAX_MS, pasted, unseen)
     } catch {
       return this.finish(false)
     }
