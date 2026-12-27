@@ -130,12 +130,22 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     }
   }
 
+  // Explorer "Open with KaminIDE" while the app was closed: a new session in that
+  // folder, exactly as a running app does. The shell passes the folder once.
+  let launchFolder = opts.openFolderPath && existsSync(opts.openFolderPath) ? opts.openFolderPath : null
+  const openLaunchFolder = (): void => {
+    const folder = launchFolder
+    launchFolder = null
+    if (folder) sessions.newSessionInFolder(folder)
+  }
+
   // Sessions/Projects (Phase 2). Switching the active session re-roots the tree
   // to its project folder via the chokepoint above.
   sessions.initSessions(opts.dataDir, broadcast)
   workspace.onWorkspaceRecovery(() => {
     const active = sessions.sessionsAvailable() ? sessions.getActiveProjectFolder() : null
-    if (opts.openFolderPath || active) applyWorkspaceFolder(opts.openFolderPath ?? active)
+    const folder = active ?? launchFolder
+    if (folder) applyWorkspaceFolder(folder)
     else {
       const { path } = workspace.restoreWorkspace(opts.legacyWorkspacePath)
       broadcast("kamin:workspace:changed", path)
@@ -145,18 +155,21 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   let awaitingInitial = !sessions.sessionsAvailable()
   sessions.onActiveSessionChange(() => {
     const folder = sessions.getActiveProjectFolder()
-    const restore = !awaitingInitial || (!opts.openFolderPath && folder)
+    const restore = !awaitingInitial || (!launchFolder && folder)
+    // The stored sessions arrived late: the launch folder still opens over them,
+    // after every listener has seen this change.
+    if (awaitingInitial && launchFolder) queueMicrotask(openLaunchFolder)
     awaitingInitial = false
     if (restore && workspace.workspaceAvailable()) applyWorkspaceFolder(folder)
   })
-  // Boot: if a session was active last run, follow its project folder — UNLESS
-  // this launch carried an explicit folder (Explorer "Open with KaminIDE").
-  // That explicit intent, already applied by initWorkspace above, must win over
-  // the restored session, otherwise right-clicking a folder would still open
-  // whatever was open last time.
-  const explicitOpen = !!(opts.openFolderPath && initial.path)
-  const activeFolder = sessions.sessionsAvailable() && workspace.workspaceAvailable() && sessions.getActiveProjectFolder()
-  if (activeFolder && !explicitOpen) applyWorkspaceFolder(activeFolder)
+  // Boot: the launch folder wins over the session that was active last run.
+  if (sessions.sessionsAvailable()) {
+    if (launchFolder) openLaunchFolder()
+    else {
+      const activeFolder = workspace.workspaceAvailable() && sessions.getActiveProjectFolder()
+      if (activeFolder) applyWorkspaceFolder(activeFolder)
+    }
+  }
 
   const methods = new Map<string, Handler>()
 
