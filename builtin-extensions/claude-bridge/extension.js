@@ -78217,7 +78217,8 @@ function stdioWorkingDirectory(config) {
   return resolveWorkingDirectory(config.workingDirectory, config.projectRoot);
 }
 
-// ../packages/host/main/mcp/transports/stdio.ts
+// ../packages/host/main/mcp/transports/stdio-stderr.ts
+init_stop_peer();
 function stderrFailure(line) {
   if (/^\s*\[?(?:trace|debug|info)\b/i.test(line)) return false;
   return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line);
@@ -78225,6 +78226,80 @@ function stderrFailure(line) {
 function missingProfile(line) {
   return /конфигурация не найдена|configuration (?:file )?not found/i.test(line) || /(?:^|\s)(?:стенд|профиль)\s+.{1,120}?\s+не настроен(?:[.!,;:\s]|$)/i.test(line);
 }
+function watchStderr(ctx, id, state, proc, finish) {
+  let stderrBuf = "";
+  let missingConfig = false;
+  const STDERR_BURST_LIMIT = 20;
+  const STDERR_BURST_WINDOW = 1e4;
+  const STDERR_REPEAT_LIMIT = 8;
+  let stderrTimes = [];
+  let lastLine = "";
+  let lastLineCount = 0;
+  let circuitTripped = false;
+  const STDERR_CONSOLE_LIMIT = 5;
+  let stderrConsoleCount = 0;
+  const tripCircuit = (reason2) => {
+    if (circuitTripped) return;
+    circuitTripped = true;
+    const msg = `[stdio] circuit breaker tripped \u2014 ${reason2}; killing child to stop the spam loop`;
+    console.error(`[MCP ${state.config.name}]`, msg);
+    ctx.appendLog(id, "error", msg);
+    state.status = "error";
+    state.error = "Circuit breaker: too many stderr errors";
+    stopPeer(proc);
+    ctx.notifyChanged();
+    finish(false, new Error("Circuit breaker: too many stderr errors"));
+  };
+  proc.stderr?.on("data", (data) => {
+    if (circuitTripped || state.process !== proc) return;
+    const text8 = data;
+    stderrBuf += text8;
+    let idx;
+    while ((idx = stderrBuf.indexOf("\n")) !== -1) {
+      const line = stderrBuf.slice(0, idx).replace(/\r$/, "");
+      stderrBuf = stderrBuf.slice(idx + 1);
+      if (!line) continue;
+      const failure3 = stderrFailure(line);
+      if (failure3) {
+        const now = Date.now();
+        stderrTimes = stderrTimes.filter((t) => now - t < STDERR_BURST_WINDOW);
+        stderrTimes.push(now);
+        if (line === lastLine) lastLineCount++;
+        else {
+          lastLine = line;
+          lastLineCount = 1;
+        }
+        if (stderrTimes.length > STDERR_BURST_LIMIT) {
+          tripCircuit(`${stderrTimes.length} stderr errors in ${STDERR_BURST_WINDOW / 1e3}s`);
+          return;
+        }
+        if (lastLineCount > STDERR_REPEAT_LIMIT) {
+          tripCircuit(`identical line repeated ${lastLineCount}\xD7 ("${line.slice(0, 80)}")`);
+          return;
+        }
+      } else {
+        lastLineCount = 0;
+      }
+      if (!state.permanentFailure && (line.includes("Cannot find module") || line.includes("MODULE_NOT_FOUND"))) {
+        state.permanentFailure = line.trim();
+      }
+      stderrConsoleCount += 1;
+      if (stderrConsoleCount <= STDERR_CONSOLE_LIMIT) {
+        const log = failure3 ? console.error : console.info;
+        log(`[MCP ${state.config.name}] stderr:`, line);
+      } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
+        console.info(`[MCP ${state.config.name}] stderr: \u2026the rest is only in the log panel`);
+      }
+      ctx.appendLog(id, "stderr", line);
+      if (missingProfile(line)) missingConfig = true;
+      if (state.start) state.start.lastStderr = missingConfig ? "Missing configuration. Set up this connector profile before retrying." : line.trim();
+    }
+  });
+  return () => circuitTripped;
+}
+
+// ../packages/host/main/mcp/transports/stdio.ts
+init_shell_stop();
 async function connectStdio(ctx, id) {
   const state = ctx.servers.get(id);
   const command = state.config.command;
@@ -78269,7 +78344,7 @@ async function connectStdio(ctx, id) {
     state.process = proc;
     state.inputBuffer = "";
     proc.stdin.on("error", (err) => {
-      if (state.process !== proc) return;
+      if (state.process !== proc || proc.exitCode != null || proc.signalCode != null) return;
       const failure3 = new Error(`[stdio] stdin write failed: ${err.message}`);
       ctx.appendLog(id, "error", failure3.message);
       rejectPendingMcpRequests(state, failure3);
@@ -78280,76 +78355,9 @@ async function connectStdio(ctx, id) {
     proc.stderr?.setEncoding("utf8");
     ctx.appendLog(id, "info", `[stdio] spawned pid=${proc.pid ?? "n/a"}`);
     if (proc.pid !== void 0) reachStage(state, "initialize");
-    let stderrBuf = "";
-    let missingConfig = false;
-    const STDERR_BURST_LIMIT = 20;
-    const STDERR_BURST_WINDOW = 1e4;
-    const STDERR_REPEAT_LIMIT = 8;
-    let stderrTimes = [];
-    let lastLine = "";
-    let lastLineCount = 0;
-    let circuitTripped = false;
-    const STDERR_CONSOLE_LIMIT = 5;
-    let stderrConsoleCount = 0;
-    const tripCircuit = (reason2) => {
-      if (circuitTripped) return;
-      circuitTripped = true;
-      const msg = `[stdio] circuit breaker tripped \u2014 ${reason2}; killing child to stop the spam loop`;
-      console.error(`[MCP ${state.config.name}]`, msg);
-      ctx.appendLog(id, "error", msg);
-      state.status = "error";
-      state.error = "Circuit breaker: too many stderr errors";
-      stopPeer(proc);
-      ctx.notifyChanged();
-      finish(false, new Error("Circuit breaker: too many stderr errors"));
-    };
-    proc.stderr?.on("data", (data) => {
-      if (circuitTripped || state.process !== proc) return;
-      const text8 = data;
-      stderrBuf += text8;
-      let idx;
-      while ((idx = stderrBuf.indexOf("\n")) !== -1) {
-        const line = stderrBuf.slice(0, idx).replace(/\r$/, "");
-        stderrBuf = stderrBuf.slice(idx + 1);
-        if (!line) continue;
-        const failure3 = stderrFailure(line);
-        if (failure3) {
-          const now = Date.now();
-          stderrTimes = stderrTimes.filter((t) => now - t < STDERR_BURST_WINDOW);
-          stderrTimes.push(now);
-          if (line === lastLine) lastLineCount++;
-          else {
-            lastLine = line;
-            lastLineCount = 1;
-          }
-          if (stderrTimes.length > STDERR_BURST_LIMIT) {
-            tripCircuit(`${stderrTimes.length} stderr errors in ${STDERR_BURST_WINDOW / 1e3}s`);
-            return;
-          }
-          if (lastLineCount > STDERR_REPEAT_LIMIT) {
-            tripCircuit(`identical line repeated ${lastLineCount}\xD7 ("${line.slice(0, 80)}")`);
-            return;
-          }
-        } else {
-          lastLineCount = 0;
-        }
-        if (!state.permanentFailure && (line.includes("Cannot find module") || line.includes("MODULE_NOT_FOUND"))) {
-          state.permanentFailure = line.trim();
-        }
-        stderrConsoleCount += 1;
-        if (stderrConsoleCount <= STDERR_CONSOLE_LIMIT) {
-          const log = failure3 ? console.error : console.info;
-          log(`[MCP ${state.config.name}] stderr:`, line);
-        } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
-          console.info(`[MCP ${state.config.name}] stderr: \u2026the rest is only in the log panel`);
-        }
-        ctx.appendLog(id, "stderr", line);
-        if (missingProfile(line)) missingConfig = true;
-        if (state.start) state.start.lastStderr = missingConfig ? "Missing configuration. Set up this connector profile before retrying." : line.trim();
-      }
-    });
+    const circuitTripped = watchStderr(ctx, id, state, proc, finish);
     proc.stdout?.on("data", (data) => {
-      if (circuitTripped || state.process !== proc) return;
+      if (circuitTripped() || state.process !== proc) return;
       state.inputBuffer += data;
       let newlineIdx;
       while ((newlineIdx = state.inputBuffer.indexOf("\n")) !== -1) {
@@ -78372,13 +78380,14 @@ async function connectStdio(ctx, id) {
       if (proc.pid === void 0) rejectPendingMcpRequests(state, err);
       finish(false, err);
     });
-    proc.on("exit", (code, signal) => {
-      const failure3 = new Error(`Process exited early (code=${code ?? "null"})`);
+    proc.once("exit", (code, signal) => afterBackgroundDrain(proc, () => {
+      const failure3 = Object.assign(new Error(`Process exited early (code=${code ?? "null"})`), { exitCode: code });
       finish(false, failure3);
       if (state.process !== proc) return;
+      state.process = void 0;
       rejectPendingMcpRequests(state, failure3);
       ctx.appendLog(id, code === 0 ? "info" : "warn", `[stdio] process exited code=${code} signal=${signal ?? "none"}`);
-      state.status = circuitTripped ? "error" : "disconnected";
+      state.status = circuitTripped() ? "error" : "disconnected";
       state.tools = [];
       ctx.notifyChanged();
       ctx.onToolsChanged?.();
@@ -78392,9 +78401,9 @@ async function connectStdio(ctx, id) {
       ctx.onUnexpectedDisconnect?.(
         id,
         `process exited code=${code ?? "null"} signal=${signal ?? "none"}`,
-        circuitTripped ? "stderr-flood" : void 0
+        circuitTripped() ? "stderr-flood" : void 0
       );
-    });
+    }));
     openStdio(ctx, id, (message) => stdioSend(state, message)).then(async () => {
       ctx.appendLog(id, "info", "[stdio] \u2192 tools/list");
       const tools = await collectMcpList(
@@ -78402,6 +78411,7 @@ async function connectStdio(ctx, id) {
         "tools/list",
         "tools"
       );
+      if (state.process !== proc || proc.exitCode !== null || proc.signalCode !== null) return;
       state.tools = tools.map((tool2) => tool2.name);
       state.toolSchemas.clear();
       for (const tool2 of tools) {
@@ -78635,7 +78645,7 @@ async function connectPluginStdio(ctx, id, signal) {
   try {
     await connectStdio(ctx, id);
   } catch (error) {
-    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
+    if (!state.permanentFailure || signal.aborted || error?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto41.randomUUID)();
