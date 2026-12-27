@@ -36,9 +36,17 @@ const SCAN_CHUNK = 1024 * 1024
 
 /** Lines of `file` from the end backwards, read in chunks; stops when `visit`
  *  returns true. */
-export function visitLinesBackwards(file: string, visit: (line: string) => boolean, strict = false): void {
+export function visitLinesBackwards(
+  file: string,
+  visit: (line: string) => boolean,
+  strict = false,
+  through = Infinity,
+): void {
   try {
-    withLog(file, (fd, { size }) => scanBackwards(fd, size, visit))
+    withLog(file, (fd, { size }) => {
+      if (Number.isFinite(through) && through > size) throw new Error('Native journal changed before switch')
+      scanBackwards(fd, Math.min(size, through), visit)
+    })
   } catch (error) {
     if (strict || (error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
   }
@@ -71,26 +79,26 @@ function scanBackwards(fd: number, size: number, visit: (line: string) => boolea
 
 /** Last main-chain uuid in a transcript file (side chains and usage rows
  *  skipped), read from the end. */
-export function lastUuidIn(file: string, limit?: number): string | null {
-  return readIfPresent(() => withLog(file, (fd, { size }) => lastParent(fd, limit ?? size))) ?? null
+export function lastUuidIn(file: string, through = Infinity): string | null {
+  let found: string | null = null
+  visitLinesBackwards(file, (line) => (found = parentIn(line)) !== null, Number.isFinite(through), through)
+  return found
 }
 
 function lastParent(fd: number, size: number): string | null {
   let found: string | null = null
-  scanBackwards(fd, size, (line) => {
-    if (!line.trim()) return false
-    try {
-      const e = JSON.parse(line) as { uuid?: unknown; isSidechain?: unknown; type?: unknown; subtype?: unknown }
-      if (typeof e.uuid === 'string' && e.uuid && !offChain(e)) {
-        found = e.uuid
-        return true
-      }
-    } catch {
-      /* torn line */
-    }
-    return false
-  })
+  scanBackwards(fd, size, (line) => (found = parentIn(line)) !== null)
   return found
+}
+
+function parentIn(line: string): string | null {
+  if (!line.trim()) return null
+  try {
+    const e = JSON.parse(line) as { uuid?: unknown; isSidechain?: unknown; type?: unknown; subtype?: unknown }
+    return typeof e.uuid === 'string' && e.uuid && !offChain(e) ? e.uuid : null
+  } catch {
+    return null // a torn line
+  }
 }
 
 /** A crash mid-append leaves a line without its newline: cut it, so the next

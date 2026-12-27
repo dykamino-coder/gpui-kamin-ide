@@ -18,6 +18,7 @@
 // ============================================================================
 
 import fs from 'node:fs'
+import { abandonedRanges } from '../conversation/active-history'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { restoreHistoryMessage } from '../pty/message-file'
 import type { Handoff, HandoffSource } from './handoff-source'
@@ -80,8 +81,12 @@ export async function readHandoff(
   }
   try {
     let line = options.firstLine ?? 0
-    const take = (raw: Buffer) => {
+    const left = await abandonedRanges(file, options.to)
+    let range = 0
+    const take = (raw: Buffer, start: number) => {
       const n = line++
+      while (range < left.length && start >= left[range]![1]) range++
+      if (range < left.length && start >= left[range]![0]) return
       const text = raw.toString('utf8')
       if (!text.trim()) return
       try {
@@ -92,7 +97,7 @@ export async function readHandoff(
       }
     }
     const tail = await eachLine(fh, options.from ?? 0, options.to ?? Infinity, take)
-    if (tail.length) take(tail)
+    if (tail.length) take(tail, Infinity)
   } finally {
     await fh.close()
   }
