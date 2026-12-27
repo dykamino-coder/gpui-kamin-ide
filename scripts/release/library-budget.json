@@ -1,7 +1,7 @@
 {
  "workspace-host": {
   "packed": 490496,
-  "jsGzip": 484352,
+  "jsGzip": 485376,
   "modules": {
    "packages/client/composer/attachment-formats.ts": 1019,
    "packages/client/composer/draft.ts": 1716,
@@ -644,8 +644,8 @@
    "index.js: src/monitors.ts": 740,
    "index.js: src/plugins.ts": 1364,
    "index.js: src/return-watch.ts": 1166,
-   "index.js: src/socket-frame.ts": 1891,
-   "index.js: src/socket.ts": 4558,
+   "index.js: src/socket-frame.ts": 1865,
+   "index.js: src/socket.ts": 4686,
    "index.js: src/sources.ts": 270,
    "index.js: src/submission-outbox.ts": 3934,
    "index.js: src/submission-storage.ts": 2552,
