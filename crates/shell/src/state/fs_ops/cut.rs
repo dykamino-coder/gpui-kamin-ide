@@ -110,13 +110,17 @@ impl Entry {
             return Err(changed(dst));
         }
         let now = source.stamp()?;
-        if !self.source.matches(&now) {
-            // Removing an earlier sibling can change the link count and change time.
-            // Only accept that difference after checking all the held data again.
-            if !self.source.lost_link(&now) {
+        // Removing an earlier sibling can change the link count and change time.
+        if !self.source.matches(&now) && !self.source.lost_link(&now) {
+            return Err(changed(src));
+        }
+        if !now.directory && !now.link {
+            // Verify bytes once, as late as possible. Metadata alone can match
+            // on a coarse clock even if a same-size write raced publication.
+            source.verify(&copy)?;
+            if now != source.stamp()? || self.copy != copy.stamp()? {
                 return Err(changed(src));
             }
-            source.verify(&copy)?;
         }
         if now.directory && !now.link {
             source.check_folder()?;

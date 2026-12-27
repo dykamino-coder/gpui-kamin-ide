@@ -1,5 +1,5 @@
-//! Verify the staged object with both streams held, then publish that exact
-//! handle without replacing an existing name. No path lookup grants deletion.
+//! Publish by handle. At retirement compare all streams under guarded
+//! handles, including same-size changes on volumes with coarse timestamps.
 use super::{Guard, Stamp};
 use std::{
     ffi::OsString,
@@ -119,10 +119,6 @@ impl Guard {
         let output = Guard::open(path, true)?;
         let before = output.stamp()?;
         if before.link || before.directory {
-            return Err(super::super::changed(path));
-        }
-        self.verify(&output)?;
-        if before != output.stamp()? {
             return Err(super::super::changed(path));
         }
         output.rename_to(dst)?;

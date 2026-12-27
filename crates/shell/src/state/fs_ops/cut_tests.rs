@@ -190,3 +190,23 @@ fn cut_integrity_file_stream() {
     assert_eq!(fs::read(dst.join("item:notes")).unwrap(), b"notes");
     assert!(!src.exists());
 }
+
+#[test]
+fn cut_integrity_restored_time_is_not_proof_of_equal_bytes() {
+    let (src, dst) = fixture("cut-time");
+    fs::write(src.join("item"), "AAAA").unwrap();
+    let result = cross_volume(&src, &dst, || {
+        let path = dst.join("item");
+        let time = path.metadata().unwrap().modified().unwrap();
+        fs::write(&path, "BBBB").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(src.join("item")).unwrap(), b"AAAA");
+    assert_eq!(fs::read(dst.join("item")).unwrap(), b"BBBB");
+}
