@@ -1,16 +1,52 @@
-//! PowerShell script used to create and repair Windows shortcuts.
+//! Create missing Windows shortcuts and remove only plain links to this installation.
 
+use crate::retired::APP;
 use std::path::Path;
 
+const FOLDERS: &str =
+    "@([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))";
+
 pub(crate) fn creation_script(install_dir: &Path) -> String {
-    creation_script_for_folders(
-        install_dir,
-        "@([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))",
+    creation_script_for_folders(install_dir, FOLDERS)
+}
+
+pub(crate) fn removal_command(install_dir: &Path) -> std::process::Command {
+    helper(install_dir, &removal_script_for_folders(FOLDERS))
+}
+
+fn helper(install_dir: &Path, script: &str) -> std::process::Command {
+    let mut cmd = crate::steps::quiet_cmd(
+        "powershell",
+        &["-NoProfile", "-NonInteractive", "-Command", script],
+    );
+    cmd.env("KAMIN_LINK_TARGET", install_dir.join(APP));
+    cmd
+}
+
+fn removal_script_for_folders(folders: &str) -> String {
+    format!(
+        r#"
+        $ErrorActionPreference = 'Stop'
+        $w = New-Object -ComObject WScript.Shell
+        foreach ($p in {folders}) {{
+            if (!$p) {{continue}}
+            $link = Join-Path $p 'KaminIDE.lnk'
+            try {{
+                $item = Get-Item -LiteralPath $link -Force
+                if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {{continue}}
+                $s = $w.CreateShortcut($link)
+                if ([string]::Equals($s.TargetPath, $env:KAMIN_LINK_TARGET, [StringComparison]::OrdinalIgnoreCase) -and
+                    $s.Arguments -is [string] -and $s.Arguments.Length -eq 0) {{
+                    Remove-Item -LiteralPath $link
+                }}
+            }} catch {{continue}}
+        }}
+    "#
     )
 }
 
 fn creation_script_for_folders(install_dir: &Path, folders: &str) -> String {
-    let target = powershell_literal(&install_dir.join("kaminide-gpui.exe").display().to_string());
+    let target = powershell_literal(&install_dir.join(APP).display().to_string());
     let working_directory = powershell_literal(&install_dir.display().to_string());
 
     format!(
@@ -20,16 +56,12 @@ fn creation_script_for_folders(install_dir: &Path, folders: &str) -> String {
         foreach ($p in {folders}) {{
            if (!$p) {{continue}}
            $link = Join-Path $p 'KaminIDE.lnk'
-           $present = Test-Path -LiteralPath $link
-           if ($present -and ((Get-Item -LiteralPath $link).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{continue}}
+           # An unavailable target may be on a disconnected drive.
+           if (Test-Path -LiteralPath $link) {{continue}}
            $s = $w.CreateShortcut($link)
-           if (!$present -or $s.TargetPath -ne {target}) {{
-               if ($present) {{
-                   if (!$s.TargetPath -or [IO.Path]::GetExtension($s.TargetPath) -ne '.exe' -or (Test-Path -LiteralPath $s.TargetPath)) {{continue}}
-                   $s.Arguments = ''
-               }}
-               $s.TargetPath = {target}; $s.WorkingDirectory = {working_directory}; $s.Save()
-           }}
+           $s.TargetPath = {target}
+           $s.WorkingDirectory = {working_directory}
+           $s.Save()
         }}
     "#
     )
@@ -85,8 +117,7 @@ mod tests {
         let foreign = other.join("kaminide-gpui.exe");
         std::fs::write(&foreign, []).unwrap();
         let create_other = creation_script_for_folders(&other, &folders);
-        // Use one private PowerShell process for the entire fixture. Its budget
-        // includes startup and five operations. Production still gets 30 s.
+        let remove = removal_script_for_folders(&folders);
         let report = root.join("shortcut.txt");
         let check = format!(
             r#"
@@ -99,6 +130,11 @@ mod tests {
             [IO.File]::Delete({other})
             {script}
             {script}
+            if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) -cne $before) {{throw 'offline shortcut overwritten'}}
+            {remove}
+            if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) -cne $before) {{throw 'offline shortcut changed'}}
+            [IO.File]::Delete($file)
+            {script}
             $s=(New-Object -ComObject WScript.Shell).CreateShortcut($file)
             [IO.File]::WriteAllLines({report}, [string[]]@($s.TargetPath, $s.WorkingDirectory),
                 [Text.UTF8Encoding]::new($false))
@@ -107,20 +143,64 @@ mod tests {
             other = powershell_literal(&foreign.display().to_string()),
             report = powershell_literal(&report.display().to_string())
         );
-        let mut cmd = crate::steps::quiet_cmd(
-            "powershell",
-            &["-NoProfile", "-NonInteractive", "-Command", &check],
-        );
-        assert!(
-            crate::bounded::run(&mut cmd, std::time::Duration::from_secs(120))
-                .unwrap()
-                .success()
-        );
+        run_fixture(&install_dir, &check);
         // WScript may expand an 8.3 TEMP prefix. Compare the actual objects.
         let found = std::fs::read_to_string(report).unwrap();
         let mut paths = found.lines().map(|p| Path::new(p).canonicalize().unwrap());
         for expected in [install_dir.join("kaminide-gpui.exe"), install_dir] {
             assert_eq!(paths.next().unwrap(), expected.canonicalize().unwrap());
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn repair_and_uninstall_keep_personal_arguments_but_remove_plain_link() {
+        let temp = tempfile::tempdir().unwrap();
+        // Use the long path even when TEMP contains 8.3 names, as WScript does.
+        let full = temp.path().canonicalize().unwrap();
+        let root = Path::new(full.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let desktop = root.join("Desktop");
+        let programs = root.join("Programs");
+        std::fs::create_dir(&desktop).unwrap();
+        std::fs::create_dir(&programs).unwrap();
+        std::fs::write(root.join(APP), []).unwrap();
+        let quote = |p: &Path| powershell_literal(&p.display().to_string());
+        let folders = format!("@({}, {})", quote(&desktop), quote(&programs));
+        let create = creation_script_for_folders(root, &folders);
+        let remove = removal_script_for_folders(&folders);
+        let check = format!(
+            r#"
+            $ErrorActionPreference='Stop'
+            {create}
+            $personal = {personal}
+            $plain = {plain}
+            $shortcut = $w.CreateShortcut($personal)
+            $shortcut.Arguments = '--folder "private workspace"'
+            $shortcut.Save()
+            $before = [Convert]::ToBase64String([IO.File]::ReadAllBytes($personal))
+            {create}
+            {create}
+            if (![IO.File]::Exists($plain)) {{throw 'missing default shortcut'}}
+            [IO.File]::Delete({app})
+            {remove}
+            if ([IO.File]::Exists($plain)) {{throw 'plain shortcut remained'}}
+            if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($personal)) -cne $before) {{throw 'personal shortcut changed'}}
+        "#,
+            personal = quote(&desktop.join("KaminIDE.lnk")),
+            plain = quote(&programs.join("KaminIDE.lnk")),
+            app = quote(&root.join(APP)),
+        );
+        run_fixture(root, &check);
+    }
+
+    #[cfg(windows)]
+    fn run_fixture(dir: &Path, check: &str) {
+        assert!(!check.contains("GetFolderPath"));
+        let mut cmd = helper(dir, check);
+        assert!(
+            crate::bounded::run(&mut cmd, std::time::Duration::from_secs(120))
+                .unwrap()
+                .success()
+        );
     }
 }
