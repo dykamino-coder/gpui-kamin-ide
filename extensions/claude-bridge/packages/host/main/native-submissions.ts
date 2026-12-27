@@ -179,6 +179,7 @@ export class NativeSubmissions {
   }
 
   keptDraft(tabId: string, id: string) { return this.presentation.keptDraft(tabId, id) }
+  keptIds(tabId: string) { return this.presentation.keptIds(tabId) }
   openQuestions(): HostFrame[] { return this.presentation.openQuestions() }
   /** Which cards wait for an answer may have changed. */
   onQuestions(changed: () => void): void { this.presentation.questions.onChange = changed }

@@ -6,6 +6,7 @@ impl RootView {
     pub(super) fn session_snapshot(&mut self, value: serde_json::Value, cx: &mut Context<Self>) {
         match serde_json::from_value::<SessionsSnapshot>(value) {
             Ok(mut snap) => {
+                self.session_select.store.ready();
                 // Снапшот прежнего клика не возвращает к нему, пока
                 // хост не подтвердил последний (`session_select`).
                 snap.active_session_id =
@@ -59,7 +60,7 @@ impl RootView {
                     self.prune_session_stash();
                 }
             }
-            Err(e) => eprintln!("sessions snapshot parse failed: {e}"),
+            Err(_) => self.list_failed("Invalid session list", cx),
         }
     }
 }

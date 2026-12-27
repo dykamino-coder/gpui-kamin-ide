@@ -13,8 +13,8 @@ export function registerSourcesIPC(reload: () => Promise<void>, firstUse = false
   ipcMain.handle('sources:list', (_event: IpcMainInvokeEvent, source: SourceId) => listSource(source))
   ipcMain.handle('sources:offer', (_event: IpcMainInvokeEvent, source: SourceId) => offerFrom(source, firstUse))
   ipcMain.handle('sources:put-off', (_event: IpcMainInvokeEvent, source: SourceId) => putOff(source))
-  ipcMain.handle('sources:leave', (_event: IpcMainInvokeEvent, source: SourceId, keys: string[]) => {
-    try { giveUp(source, keys) } catch (error) { throw inWords(error) }
+  ipcMain.handle('sources:leave', async (_event: IpcMainInvokeEvent, source: SourceId, keys: string[]) => {
+    try { await giveUp(source, keys) } catch (error) { throw inWords(error) }
     void reload()
   })
   ipcMain.handle('sources:take', async (event: IpcMainInvokeEvent, source: SourceId, keys: string[]) => {

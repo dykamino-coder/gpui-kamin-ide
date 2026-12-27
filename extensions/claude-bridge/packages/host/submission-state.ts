@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { enqueueState, jsonChunks, replaceFile } from './state-writer.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import { KEPT_PREVIEW_CHARS, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from '@kamin/bridge-client/transcript'
 import { workspaceScope } from './workspace-credentials.js'
 
@@ -132,7 +132,9 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       ids.add(key)
       const kept = receipt.kept
       if (kept !== undefined && (receipt.state !== 'cancelled' || kept !== null &&
-          (!Number.isSafeInteger(kept?.bytes) || kept.bytes < 0 || kept.bytes > MAX_TEXT))) throw new Error('Invalid kept refusal')
+          (!Number.isSafeInteger(kept?.bytes) || kept.bytes < 0 || kept.bytes > MAX_TEXT ||
+          !(kept.preview === undefined || typeof kept.preview === 'string' && kept.preview.length <= KEPT_PREVIEW_CHARS) ||
+          !(kept.files === undefined || Number.isSafeInteger(kept.files) && kept.files >= 0)))) throw new Error('Invalid kept refusal')
       const queue = receipt.fallbackQueue
       if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 ||
           !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 ||
@@ -142,7 +144,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
         ...(source ? { source: { text: source.text,
           attachments: source.attachments.map(a => ({ path: a.path, name: a.name, ext: a.ext })) } } : {}),
         receipt: { id: receipt.id, text: receipt.text, state: receipt.state, uuid: receipt.uuid,
-          ...(kept !== undefined ? { rejected: true, kept: kept && { bytes: kept.bytes } } : {}),
+          ...(kept !== undefined ? { rejected: true, kept: kept && { bytes: kept.bytes, preview: kept.preview, files: kept.files } } : {}),
           committed: receipt.committed, cancelable: receipt.cancelable, warning: receipt.warning, createdAt: receipt.createdAt,
           fallbackQueue: queue && { afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt, consumed: queue.consumed, dismissed: queue.dismissed } } }
     })

@@ -1,5 +1,7 @@
+import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
+import { flushStateWrites } from './state-writer.js'
 import { TranscriptClaims } from '@kamin/bridge-client/transcript'
-import type { SubmissionUpdate } from '@kamin/bridge-submissions'
+import { endSubmission, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { PendingReturns, type Returned } from './draft-recovery.js'
 import type { SubmissionStorage } from './submission-state.js'
 import { SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
@@ -51,16 +53,58 @@ export class SubmissionJournal {
     if (!this.writing.has(held.receipt)) this.publish('session:submission', held.tabId, held.receipt)
   }
 
+  // The broadcast re-enters the ledger synchronously. If it needs to write a
+  // draft first, keep the original receipt recoverable until that succeeds.
+  private readonly returning = new WeakMap<object, Promise<void>>()
+
+  defer(update: object, job: Promise<void>) {
+    this.returning.set(update, job)
+    void job.catch(error => console.warn('[bridge] Could not return message', error))
+    return false as const
+  }
+
+  publishReturn(tabId: string, update: object, finish: () => void) {
+    this.publish('session:submission', tabId, update)
+    const pending = this.returning.get(update)
+    if (pending) void pending.then(() => { finish(); this.commit() }, () => {})
+    else finish()
+  }
+
+  /** Return the unsent draft without retaining a receipt. */
+  refuse(args: unknown[], warning: string): void {
+    const tabId = args[0] as string, id = args[2] as string
+    this.publishReturn(tabId, endSubmission({ id, text: args[1] as string },
+      { end: 'returned', warning, restore: args[3] && typeof args[3] === 'object' ? args[3] as WorkspaceDraft : undefined }), () => {
+      const echoed = this.submissions.get(tabId, id)
+      if (echoed?.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed)
+    })
+  }
+
+  /** No model read it: its draft goes back to its owner, once, and the message
+   *  leaves the journal. The draft is on disk with a mark of this message before
+   *  any view hears of it. The caller commits: until that write is done, the mark
+   *  keeps a restart from returning the message again. */
+  giveBack(held: Held, warning: string): void {
+    this.publishReturn(held.tabId, endSubmission({ id: held.id, text: held.receipt.text },
+      { end: 'returned', warning, restore: held.source }), () => {
+      if (!held.receipt.kept) this.submissions.retire(held)
+    })
+  }
+
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false): void {
     if (!this.storage || this.timer) return
-    this.timer = setTimeout(() => {
-      const retryFailure = (ok: boolean) => { if (!ok && !retry) this.persist(true) }
-      const saved = this.save()
-      if (typeof saved === 'boolean') retryFailure(saved)
-      else void saved.then(retryFailure)
-    }, retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS)
+    this.timer = setTimeout(() => this.commit(!retry), retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS)
     this.timer.unref?.()
+  }
+
+  /** Written at once; a failed write is repeated. It can also fail for the one
+   *  before it in the queue (submission-state.ts). */
+  commit(again = true): void {
+    const settle = (ok: boolean) => { if (!ok && again) this.persist(true) }
+    const saved = this.save()
+    if (typeof saved === 'boolean') settle(saved)
+    else void saved.then(settle)
   }
 
   private pending?: Promise<boolean>
@@ -82,6 +126,20 @@ export class SubmissionJournal {
     }
     const saved = this.save()
     return typeof saved === 'boolean' ? finish(saved) : saved.then(finish)
+  }
+
+  /** One shutdown deadline covers the first save, draft writes and the
+   * final ledger update caused by returning a message. */
+  async drain(timeout: number) {
+    const end = performance.now() + timeout
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeout) })
+    const flush = async () => {
+      const first = this.flush()
+      if (!await flushStateWrites(Math.max(0, end - performance.now())) || await first === false) return false
+      return performance.now() < end && this.flush()
+    }
+    try { return await Promise.race([flush(), deadline]) } finally { clearTimeout(timer) }
   }
 
   flush() {

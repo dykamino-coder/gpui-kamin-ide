@@ -106,10 +106,10 @@ export class ExtensionOperations {
       await same?.()
       if (isComponent(kind)) {
         removeComponent(kind, place)
-        switchComponent(id, true)
+        await switchComponent(id, true)
       } else {
         const server = connectorNow(id, this.sources)
-        if (server) this.sources.connectors.removeServer(server)
+        if (server) await this.sources.connectors.removeServer(server)
       }
       return this.done(kind, id)
     })
@@ -130,7 +130,7 @@ export class ExtensionOperations {
       await same?.()
       if (isComponent(kind)) {
         if (!hasComponent(kind, place)) throw missing(id)
-        switchComponent(id, on)
+        await switchComponent(id, on)
       } else {
         const server = connectorNow(id, this.sources)
         if (!server) throw missing(id)

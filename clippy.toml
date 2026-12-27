@@ -1,6 +1,8 @@
 # Engine configuration must be passed explicitly. Process entry points and
 # OS integration items may opt out with a reason; the HTML library may not.
 disallowed-methods = [
+    { path = "smol::Timer::after", reason = "Use cx.background_executor().timer in GPUI tasks. A foreign wake can abort the test scheduler." },
+    { path = "smol::Timer::at", reason = "Use the remaining duration with cx.background_executor().timer in GPUI tasks." },
     { path = "std::env::var", reason = "pass configuration explicitly into the HTML engine" },
     { path = "std::env::var_os", reason = "pass configuration explicitly into the HTML engine" },
     { path = "std::env::vars", reason = "pass configuration explicitly into the HTML engine" },

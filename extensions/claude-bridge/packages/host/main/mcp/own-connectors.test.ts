@@ -20,6 +20,7 @@ vi.mock('./transports/http', () => ({
 }))
 
 import { McpServerManager } from './manager'
+import { SwitchedOff } from './switched-off'
 import { deleteTokens } from './oauth-store'
 import { mergeEntry, saveConnector } from './own-connectors'
 
@@ -33,6 +34,43 @@ function manager(): McpServerManager {
   return made
 }
 const byName = (made: McpServerManager, name: string) => made.getServers().find(server => server.name === name)!
+
+// A chat opens while the switch file is waiting for disk. Discovery reads
+// the current mcp.json, including an addition or edit already written there.
+async function duringScan<T>(made: McpServerManager, act: () => Promise<T>): Promise<T> {
+  const save = SwitchedOff.prototype.set
+  vi.spyOn(SwitchedOff.prototype, 'set').mockImplementationOnce(async function (this: SwitchedOff, ...args) {
+    await made.initAll()
+    await save.apply(this, args)
+  })
+  return act()
+}
+
+it('applies a durable switch to the connector refreshed by discovery', async () => {
+  write({ mcpServers: { local } })
+  const made = manager()
+  await made.initAll()
+  const { id } = byName(made, 'local')
+  await duringScan(made, () => made.toggleServer(id, false))
+  expect(byName(made, 'local')).toMatchObject({ id, enabled: false, status: 'disconnected' })
+})
+
+it.each(['local', 'renamed'])('returns the saved connector %s when discovery refreshes it during the switch write', async name => {
+  write({ mcpServers: { local } })
+  const made = manager()
+  await made.initAll()
+  const { id } = byName(made, 'local')
+  const edited = await duringScan(made, () => made.updateServer(id, { name, command: 'changed', args: [] }))
+  expect(edited).toMatchObject({ name, command: 'changed' })
+  expect(made.getServers()).toMatchObject([{ id: edited!.id, name, command: 'changed', status: 'connected' }])
+})
+
+it('adopts the one connector discovery found while Add was saving', async () => {
+  const made = manager()
+  await made.initAll()
+  const added = await duringScan(made, () => made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: true }))
+  expect(made.getServers()).toMatchObject([{ id: added.id, name: 'extra', status: 'connected' }])
+})
 
 beforeEach(() => {
   profile.root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-own-'))
@@ -53,10 +91,10 @@ const linear = {
 }
 const local = { command: 'node', args: ['server.js'], timeout: 9000 }
 
-it('keeps an unreadable file beside the new one when a connector is added', () => {
+it('keeps an unreadable file beside the new one when a connector is added', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   fs.writeFileSync(file(), '{"incomplete":')
-  manager().addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: false })
+  await manager().addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: false })
   expect(read().mcpServers).toEqual({ extra: { type: 'stdio', command: 'extra' } })
   const kept = fs.readdirSync(path.dirname(file())).find(name => name.startsWith('mcp.json.unreadable-'))!
   expect(fs.readFileSync(path.join(path.dirname(file()), kept), 'utf8')).toBe('{"incomplete":')
@@ -68,7 +106,7 @@ it('does not read or change the connectors of Claude Code', async () => {
   const made = manager()
   await made.initAll()
   expect(made.getServers()).toEqual([])
-  made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: false })
+  await made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: false })
   expect(JSON.parse(fs.readFileSync(theirs, 'utf8'))).toEqual({ mcpServers: { local } })
 })
 
@@ -76,11 +114,11 @@ it('says at once that a change was not saved, and leaves the connector as it was
   write({ mcpServers: { local } })
   const made = manager()
   await made.initAll()
-  vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw new Error('disk is full') })
+  vi.spyOn(fs.promises, 'rename').mockImplementation(() => { throw new Error('disk is full') })
   const { id } = byName(made, 'local')
-  expect(() => made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: false })).toThrow('disk is full')
-  expect(() => made.updateServer(id, { command: 'other' })).toThrow('disk is full')
-  expect(() => made.removeServer(id)).toThrow('disk is full')
+  await expect(made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: false })).rejects.toThrow('disk is full')
+  await expect(made.updateServer(id, { command: 'other' })).rejects.toThrow('disk is full')
+  await expect(made.removeServer(id)).rejects.toThrow('disk is full')
   expect(made.getServers().map(({ name, command }) => [name, command])).toEqual([['local', 'node']])
 })
 
@@ -103,10 +141,10 @@ it('leaves the other connectors as they are when one is added, switched off or r
   write({ projects: { a: 1 }, mcpServers: { linear, local } })
   const made = manager()
   await made.initAll()
-  const added = made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: true })
+  const added = await made.addServer({ name: 'extra', type: 'stdio', command: 'extra', enabled: true })
   await vi.waitFor(() => expect(read().mcpServers.extra).toEqual({ type: 'stdio', command: 'extra' }))
   await made.toggleServer(byName(made, 'local').id, false)
-  made.removeServer(added.id)
+  await made.removeServer(added.id)
   await vi.waitFor(() => expect(read().mcpServers.extra).toBeUndefined())
   expect(read()).toEqual({ projects: { a: 1 }, mcpServers: { linear, local } })
 })
@@ -117,7 +155,7 @@ it('changes only the edited fields and keeps an environment reference and unknow
   await made.initAll()
   const { id, headers } = byName(made, 'linear')
   expect(headers).toEqual({ Authorization: 'Bearer resolved-value' })
-  made.updateServer(id, { name: 'tracker', url: 'https://mcp.example.test/v2', headers: { ...headers, 'X-Team': 'core' } })
+  await made.updateServer(id, { name: 'tracker', url: 'https://mcp.example.test/v2', headers: { ...headers, 'X-Team': 'core' } })
   await vi.waitFor(() => expect(read().mcpServers).toEqual({
     tracker: { ...linear, url: 'https://mcp.example.test/v2', headers: { ...linear.headers, 'X-Team': 'core' } },
   }))
@@ -157,7 +195,7 @@ it('keeps the connection of an unchanged connector on a re-scan and replaces a c
 
 it('does not bring back a connector that another window has removed', async () => {
   write({ mcpServers: { local } })
-  saveConnector({ id: '1', name: 'gone', type: 'http', url: 'https://gone.example.test', enabled: true }, { create: false })
+  await saveConnector({ id: '1', name: 'gone', type: 'http', url: 'https://gone.example.test', enabled: true }, { create: false })
   expect(read()).toEqual({ mcpServers: { local } })
 })
 
@@ -188,8 +226,8 @@ it('says that the sign-in of a removed connector stayed on disk', async () => {
   const made = manager()
   await made.initAll()
   const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
-  vi.mocked(deleteTokens).mockImplementationOnce(() => { throw new Error('locked') })
-  made.removeServer(byName(made, 'linear').id)
+  vi.mocked(deleteTokens).mockRejectedValueOnce(new Error('locked'))
+  await made.removeServer(byName(made, 'linear').id)
   expect(reported).toHaveBeenCalledWith(expect.stringContaining('"linear"'), expect.any(Error))
   expect(made.getServers()).toEqual([])
 })

@@ -84,7 +84,7 @@ it('leaves a damaged file in its place for every reader and the next start, unti
   expect([own.read(), own.read(), new SettingsFile(file, 'Add it again.').read()]).toEqual(['unreadable', 'unreadable', 'unreadable'])
   expect(asideOf('own.json')).toEqual([])
   await vi.waitFor(() => expect(notices.showWarningMessage).toHaveBeenCalledTimes(2))
-  own.save({ a: 1 })
+  await own.write({ a: 1 })
   expect(own.read()).toEqual({ a: 1 })
   expect(fs.readFileSync(path.join(dir, asideOf('own.json')[0]!), 'utf8')).toBe('{"half')
 })
@@ -96,7 +96,7 @@ it('takes a file repaired by hand, with a byte order mark, as it is', async () =
   own.read()
   fs.writeFileSync(file, '\uFEFF{"a":1}')
   expect(own.read()).toEqual({ a: 1 })
-  own.save({ a: 2 })
+  await own.write({ a: 2 })
   expect(asideOf('own.json')).toEqual([])
 })
 
@@ -167,4 +167,21 @@ it('a config already streaming keeps its nested values across a later edit', asy
   await flushStateWrites()
   expect(changed).toBe(true)
   expect(new ConfigStore(dir).getSavedSessions()[1]?.label).toBe('Before')
+})
+
+it('does not overwrite a repair made while automatic recovery waits for the file queue', async () => {
+  const file = path.join(dir, 'recover.json')
+  fs.writeFileSync(file, '{')
+  const own = new SettingsFile(file, 'No entries.', true, () => ({ value: { rebuilt: true } }))
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const held = enqueueState(file, () => gate)
+  try {
+    expect(own.read()).toEqual({ rebuilt: true })
+    fs.writeFileSync(file, JSON.stringify({ repaired: true }))
+  } finally { release() }
+  await held
+  await flushStateWrites()
+  expect(own.read()).toEqual({ repaired: true })
+  expect(asideOf('recover.json')).toEqual([])
 })

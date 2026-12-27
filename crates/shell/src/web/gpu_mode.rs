@@ -47,7 +47,7 @@ static SOFTWARE: OnceLock<bool> = OnceLock::new();
 /// (каждый тик насоса).
 pub(crate) fn software_render() -> bool {
     *SOFTWARE.get_or_init(|| {
-        let forced = match std::env::var(FORCE_ENV).ok().as_deref() {
+        let forced = match crate::environment::var(FORCE_ENV).ok().as_deref() {
             Some("1") => Some(true),
             Some("0") => Some(false),
             _ => None,

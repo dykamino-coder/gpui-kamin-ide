@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 export async function startRuntimeProcess(root: string, tmp: string, home: string, upstreamUrl: string,
   cleanup: Array<() => void | Promise<void>>,
-  options: { mode?: 'browser' | 'slow-search'; offlineFetch?: boolean; searchPath?: string; jobRunner?: string } = {}) {
+  options: { mode?: 'browser' | 'slow-search' | 'recheck'; offlineFetch?: boolean; searchPath?: string; jobRunner?: string } = {}) {
   const { mode = '', searchPath, jobRunner } = options
   const child = fork(fileURLToPath(new URL('./runtime-child.cjs', import.meta.url)), [root, upstreamUrl, mode, options.offlineFetch ? 'offline' : ''], {
     cwd: tmp, execArgv: [], stdio: ['ignore', 'pipe', 'pipe', 'ipc'],

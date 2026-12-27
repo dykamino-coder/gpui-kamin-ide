@@ -33,15 +33,20 @@ it('puts what was brought to work, also when a part of it failed', async () => {
   stop()
 })
 
-it('lets the chats go on at once when what failed is given up', () => {
-  handlers.get('sources:leave')!({}, 'claude', ['hook/a'])
+it('lets the chats go on at once when what failed is given up', async () => {
+  let release!: () => void
+  giveUp.mockReturnValueOnce(new Promise<void>(resolve => { release = resolve }))
+  const reply = handlers.get('sources:leave')!({}, 'claude', ['hook/a'])
+  expect(reload).not.toHaveBeenCalled()
+  release()
+  await reply
   expect(giveUp).toHaveBeenCalledWith('claude', ['hook/a'])
   expect(reload).toHaveBeenCalledTimes(1)
 })
 
-it('says in words why nothing could be given up', () => {
-  giveUp.mockImplementationOnce(() => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES', path: '/k/sources.json' }) })
-  expect(() => handlers.get('sources:leave')!({}, 'claude', ['hook/a'])).toThrow('Bridge has no access to /k/sources.json. EACCES: permission denied')
+it('says in words why nothing could be given up', async () => {
+  giveUp.mockRejectedValueOnce(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES', path: '/k/sources.json' }))
+  await expect(handlers.get('sources:leave')!({}, 'claude', ['hook/a'])).rejects.toThrow('Bridge has no access to /k/sources.json. EACCES: permission denied')
   expect(reload).not.toHaveBeenCalled()
 })
 

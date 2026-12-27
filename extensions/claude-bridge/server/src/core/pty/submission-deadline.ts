@@ -43,11 +43,13 @@ export function submissionDeadline(
       consider(Math.max(handOffAt, progressAt) + 30_001)
     else consider(sent.idleSince === undefined ? undefined : sent.idleSince + UNMATCHED_MS + 1)
   }
-  for (const item of items)
+  for (const item of items) {
+    if (item.turnedAwayAt !== undefined && !final(item)) consider(item.turnedAwayAt + UNMATCHED_MS + 1)
     if (item.state === 'queued' && item.transportWaitSince !== undefined) {
       consider(item.transportWaitSince + LINK_NOTICE_MS)
       consider(item.transportWaitSince + 30_000)
     }
+  }
   consider(promptWaitSince === undefined ? undefined : promptWaitSince + PROMPT_NOTICE_MS)
   consider(promptBackSince === undefined ? undefined : promptBackSince + STUCK_TURN_MS)
   return next

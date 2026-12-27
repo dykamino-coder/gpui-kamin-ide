@@ -3,12 +3,12 @@ import path from 'path'
 import { bridgeHome } from '../bridge-home'
 import { knownMarketplaces, updateOwnMarketplaces } from './known-store'
 import { ownedCache } from '../plugins/cache-paths'
-import { readOwn, writeOwn } from '../own-files'
+import { changeOwn, readOwn } from '../own-files'
 import { assertValidName } from '../validators'
 import { forgetApprovals } from '../sync/plugin-hooks'
 
 /** Forgets a marketplace and uninstalls the plugins Bridge installed from it. */
-export function removeMarketplace(name: string): boolean {
+export async function removeMarketplace(name: string): Promise<boolean> {
   assertValidName(name, 'marketplace name')
   const known = knownMarketplaces()
   const entry = known[name]
@@ -49,15 +49,20 @@ export function removeMarketplace(name: string): boolean {
 
   // Unregister first. Never remove a payload still referenced after a failed write.
   const changed = Object.keys(keep).length !== Object.keys(rows).length
-  if (changed) writeOwn('installedPlugins', { ...data, plugins: keep })
-  try { updateOwnMarketplaces(own => { delete own[name] }) }
-  catch (error) {
-    if (changed) writeOwn('installedPlugins', data)
-    throw error
-  }
-  forgetApprovals(Object.keys(rows).filter(id => !(id in keep)))
+  const unregister = () => updateOwnMarketplaces(own => {
+    if (!own[name] || own[name].installLocation !== entry.installLocation)
+      throw new Error('Marketplace changed. Retry the operation.')
+    delete own[name]
+  })
+  if (changed) {
+    await changeOwn('installedPlugins', current => {
+      if (JSON.stringify(current.plugins) !== JSON.stringify(rows)) throw new Error('Installed plugins changed. Retry the operation.')
+      current.plugins = keep
+    }, unregister)
+  } else await unregister()
+  await forgetApprovals(Object.keys(rows).filter(id => !(id in keep)))
   for (const dir of candidates) {
-    if (!retained.has(identity(path.resolve(dir)))) fs.rmSync(dir, { recursive: true, force: true })
+    if (!retained.has(identity(path.resolve(dir)))) await fs.promises.rm(dir, { recursive: true, force: true })
   }
   return changed
 }

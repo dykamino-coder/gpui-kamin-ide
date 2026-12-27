@@ -18,7 +18,7 @@ pub(crate) const FONT_SIZE: f32 = 13.0;
 /// поверх фона ячеек; `ready`
 /// зовётся при отрисовке с границами сетки (мышь и ввод текста).
 pub(crate) fn term_canvas(
-    screen: Screen,
+    screen: std::rc::Rc<Screen>,
     selection: Hsla,
     found: Hsla,
     ready: impl FnOnce(Bounds<Pixels>, &mut Window, &mut App) + 'static,

@@ -73,6 +73,9 @@ impl RootView {
         let Some(cd) = self.chip_drag.take() else {
             return;
         };
+        if self.session_select.store.waiting {
+            return;
+        }
         if !cd.started {
             let _ = self.tx.try_send(ShellEvent::ActivateSession(cd.src));
             return;
