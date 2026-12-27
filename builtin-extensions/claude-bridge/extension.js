@@ -77970,12 +77970,11 @@ function httpProbeFailure(error) {
 }
 async function connectHttp(ctx, id) {
   const state = ctx.servers.get(id);
-  const url = state.config.url;
-  if (!url) throw new Error("HTTP server URL is required");
+  if (!state.config.url) throw new Error("HTTP server URL is required");
   state.httpSessionId = void 0;
   state.protocolVersion = void 0;
   if (!await discoverStateless(ctx, id, "http", (body2) => httpJsonRpcAuth(ctx, id, body2), httpProbeFailure)) {
-    ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
+    ctx.appendLog(id, "info", `[http] POST ${state.config.url} \u2192 initialize`);
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
     if (initResult.error) {
       ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
@@ -78059,47 +78058,58 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
     return {};
   }
   if (!res.ok) return httpFailure(state, res);
-  const contentType = res.headers.get("content-type") || "";
-  if (contentType.includes("text/event-stream")) {
-    let prompts;
-    const cursor = {};
-    try {
-      for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
-        for await (const { data } of sseEvents(stream, cursor)) {
-          let parsed2;
-          try {
-            parsed2 = JSON.parse(data);
-          } catch {
-            continue;
-          }
-          for (const message of mcpFrames(parsed2)) {
-            if (message.method) {
-              if (method === "tools/call" && body2.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body2.id) ctx.onProgress?.();
-              if (message.method === "elicitation/create") prompts ??= new AbortController();
-              ctx.handleServerMessage(id, message, (reply) => {
-                if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
-                void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
-                  void ack.body?.cancel().catch(() => {
-                  });
-                  if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
-                }).catch(() => {
-                  if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
-                });
-              }, prompts?.signal);
-            } else if (body2.id !== void 0 && message.id === body2.id && ("result" in message || "error" in message)) {
-              return message;
-            }
-          }
-        }
-        if (body2.id === void 0 || !cursor.id || resumed >= MAX_STREAM_RESUMES) break;
+  let prompts;
+  function frame(parsed2) {
+    let matched;
+    let failure3;
+    for (const message of mcpFrames(parsed2)) {
+      if (message.method) {
+        if (method === "tools/call" && body2.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body2.id) ctx.onProgress?.();
+        if (message.method === "elicitation/create") prompts ??= new AbortController();
+        ctx.handleServerMessage(id, message, (reply) => {
+          if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return;
+          void httpFetch(url, headers, reply, signal, dispatcher).then((ack) => {
+            void ack.body?.cancel().catch(() => {
+            });
+            if (!ack.ok) ctx.appendLog(id, "error", "[http] reply rejected: " + ack.status);
+          }).catch(() => {
+            if (!signal.aborted) ctx.appendLog(id, "error", "[http] failed to send server response");
+          });
+        }, prompts?.signal);
+      } else if (body2.id !== void 0 && message.id === body2.id && ("result" in message || "error" in message)) {
+        matched ??= message;
+      } else if (body2.id !== void 0 && message.id === null && message.error) {
+        failure3 ??= { error: message.error };
       }
-    } finally {
-      prompts?.abort();
     }
-    if (body2.id !== void 0) throw new McpStreamLostError("MCP event stream closed before the matching reply");
-    return {};
+    return matched ?? failure3;
   }
-  return res.json();
+  try {
+    if (!res.headers.get("content-type")?.includes("text/event-stream")) {
+      const text8 = await res.text();
+      if (body2.id === void 0 && !text8.trim()) return {};
+      const reply = frame(JSON.parse(text8));
+      if (reply || body2.id === void 0) return reply ?? {};
+      throw new Error("MCP JSON response contained no matching reply");
+    }
+    const cursor = {};
+    for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
+      for await (const { data } of sseEvents(stream, cursor)) {
+        let parsed2;
+        try {
+          parsed2 = JSON.parse(data);
+        } catch {
+          continue;
+        }
+        const reply = frame(parsed2);
+        if (reply) return reply;
+      }
+      if (body2.id === void 0) return {};
+      if (!cursor.id || resumed >= MAX_STREAM_RESUMES) throw new McpStreamLostError("MCP event stream closed before the matching reply");
+    }
+  } finally {
+    prompts?.abort();
+  }
 }
 async function tryDiscoverOAuthFrom401(ctx, id, res) {
   const challenge = res.headers.get("www-authenticate") || res.headers.get("WWW-Authenticate");
