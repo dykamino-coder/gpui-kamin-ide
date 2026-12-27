@@ -7,7 +7,7 @@ use crate::layout::fragment::fragment_mask;
 use crate::layout::fragment::replay::{self, PieceGeometry, Replayed, Routes, Source};
 use crate::layout::fragment::types::Frag;
 use crate::layout::multicol::column_stack::ColumnStack;
-use crate::paint::coordinator::below::copy::{Content, InCopy};
+use crate::paint::coordinator::copy::{Content, InCopy};
 use gpui::{App, Bounds, Pixels, Point, Window};
 use std::rc::Rc;
 mod clone;

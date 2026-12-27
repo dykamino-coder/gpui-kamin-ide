@@ -8,7 +8,7 @@ use crate::style::values::value::Len;
 mod own_box;
 mod siblings;
 pub use own_box::has_own_box;
-pub use siblings::{Later, Siblings};
+pub use siblings::Siblings;
 
 fn is_positioned(pos: Option<Position>) -> bool {
     matches!(
@@ -29,7 +29,7 @@ fn is_positioned(pos: Option<Position>) -> bool {
 /// Сосед, который сам уйдёт в слой, порядок НЕ ломает: слой копится в порядке
 /// сборки. `fixed` не считается: он и так рисуется отложенно, поверх всего.
 ///
-/// The answer of one node and its subtree; Later::stays_positioned answers
+/// The answer of one node and its subtree; Siblings::stays_positioned_after answers
 /// for all nodes after one.
 fn stays_node(e: &Element, under_cb: bool) -> bool {
     let under_cb = match stays_own(e, under_cb) {

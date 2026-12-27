@@ -68,35 +68,12 @@ pub(crate) fn displaced(c: &Computed) -> bool {
                 .any(|l| l.is_some_and(|l| l != Len::Auto)))
 }
 
-/// A length whose pixels depend on the containing block, or may.
-fn mixed(l: Option<Len>) -> bool {
-    matches!(l, Some(Len::Pct(_) | Len::Calc(_) | Len::Math(_)))
-}
-
-/// Percentage insets of relatively positioned `c` in pixels of the containing
-/// block, `cb` wide and high (CSS 2.1 §9.4.3, §9.3.2): the parent of the
-/// group's container is no such block. One without a base is `auto`.
-fn definite_insets(c: &mut Computed, cb: [Option<f32>; 2], vcx: ValueCx<'_>) {
-    let lengths = LenCx::box_viewport(Some(vcx.viewport), c);
-    let pixels = |l: Option<Len>, basis: Option<f32>| match l {
-        l if mixed(l) => LenCx { basis, ..lengths }
-            .px_strict(l, vcx)
-            .map(Len::Px),
-        l => l,
-    };
-    let inset = &mut c.reset_positioned.inset;
-    inset.left = pixels(inset.left, cb[0]);
-    inset.right = pixels(inset.right, cb[0]);
-    inset.top = pixels(inset.top, cb[1]);
-    inset.bottom = pixels(inset.bottom, cb[1]);
-}
-
 /// The paint group of in-flow block `c`, if it is one: its effects around a
 /// container of its border box, the same chain as a block in the flow
 /// (`position_element`) — the relative offset or the folded shift and
 /// opacity on the box, then its
 /// transform, then the grouped effects. The shell of the box carries none of
-/// them (`group_shell`). Asked before the descendants of `c` are built: its
+/// them (`project_group_shell`). Asked before the descendants of `c` are built: its
 /// step-8 key is asked before theirs.
 pub(crate) fn group_of(
     c: &Element,
@@ -130,7 +107,8 @@ pub(crate) fn group_of(
             let inset = c.style.used().reset_positioned.inset;
             let mixed = [inset.left, inset.top, inset.right, inset.bottom]
                 .into_iter()
-                .any(mixed);
+                .flatten()
+                .any(|l| l.may_use_basis());
             if !relative(&c.style.used()) || !mixed {
                 return build.paint_group(container, &c, &inherited, frame);
             }
@@ -142,7 +120,7 @@ pub(crate) fn group_of(
                 [Some(inline), px(size.height).or(block)]
             };
             let mut c = c.clone();
-            definite_insets(c.style.used_mut(), cb, frame.values);
+            c.style.used_mut().project_group_insets(cb, frame.values);
             build.paint_group(container, &c, &inherited, frame)
         }),
         key,
@@ -151,25 +129,8 @@ pub(crate) fn group_of(
 
 /// Inside the group of `c` its descendants keep to the stacking context it
 /// makes, as those of a block in the flow (`paint_element`).
-pub(crate) fn enter_group(
-    c: &Element,
-    inherited: &BoxStyle,
-    cx: &mut crate::layout::cx::LayoutCx,
-) {
+pub(crate) fn enter_group(c: &Element, inherited: &BoxStyle, cx: &mut crate::layout::cx::LayoutCx) {
     if let Some(context) = crate::layout::cx::scope::Context::of(c, inherited) {
         cx.deferred.context = context;
-    }
-}
-
-/// The box shell of paint group `c`: its group effects move to the container
-/// around it and its descendants (`group_wrap`).
-pub(crate) fn group_shell(c: &mut Computed) {
-    c.reset_effects.opacity = None;
-    c.reset_transforms.translate = None;
-    c.reset_transforms.transform = None;
-    c.reset_transforms.rotate_prop = None;
-    c.reset_transforms.scale_prop = None;
-    if relative(c) {
-        c.reset_positioned.inset = Default::default();
     }
 }

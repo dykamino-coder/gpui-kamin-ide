@@ -24,8 +24,8 @@ mod piece;
 mod prepaint;
 use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
-pub(crate) use kid::{Group, ShapeOf};
 pub use kid::Kind;
+pub(crate) use kid::{Group, ShapeOf};
 #[test_pub]
 pub(crate) use kid::{Kid, Nest};
 use std::{cell::Cell, rc::Rc, sync::Arc};
@@ -73,7 +73,24 @@ pub(crate) use edge::Edge;
 /// Место ребёнка в плане: начало border-box, доступная ширина и готовая
 /// проба либо размеры ещё не построенной оболочки вложенного блока.
 #[derive(Clone, Debug, Default)]
-#[test_pub(item, fields(prepared, clamp, geometry, overflow, x, y, avail, shapes, float_margins, h, kids, b, i))]
+#[test_pub(
+    item,
+    fields(
+        prepared,
+        clamp,
+        geometry,
+        overflow,
+        x,
+        y,
+        avail,
+        shapes,
+        float_margins,
+        h,
+        kids,
+        b,
+        i
+    )
+)]
 struct Slot {
     prepared: prepared::Prepared,
     clamp: crate::text::clamp::MeasuredClamp,
@@ -220,25 +237,23 @@ fn layer(kid: &Kid) -> Layer {
 /// глубине (коробка `Kind::Nest` раньше своих детей). The descendants of a
 /// paint group belong to the group's own holder, not to the host's layers
 /// (Blink `BoxFragmentPainter::PaintFloatingChildren` skips self-painting
-/// layers). `cb` is the inline size of the containing block of `kids`; each
-/// child comes with that of its own.
+/// layers).
 fn flatten<'a>(
     kids: &'a [Kid],
     slots: &'a [Slot],
-    cb: f32,
     which: Layer,
-    out: &mut Vec<(&'a Kid, &'a Slot, f32)>,
+    out: &mut Vec<(&'a Kid, &'a Slot)>,
 ) {
     for (kid, s) in kids.iter().zip(slots.iter()) {
         let own = layer(kid);
         if own == which {
-            out.push((kid, s, cb));
+            out.push((kid, s));
         }
         if kid.group.is_some() {
             continue;
         }
         if let Some(nest) = kid.nest.as_ref() {
-            flatten(&nest.kids, &s.kids, nest.content(s.i, cb), which, out);
+            flatten(&nest.kids, &s.kids, which, out);
         }
     }
 }

@@ -7,7 +7,7 @@ use super::native::Records;
 use super::replay::present;
 use crate::layout::fragment::replay::{self, LATE, Routes};
 use crate::layout::fragment::types::Frag;
-use crate::paint::coordinator::below::copy::{Content, InCopy};
+use crate::paint::coordinator::copy::{Content, InCopy};
 use gpui::{
     App, Bounds, ContentMask, PaintSegmentId, Pixels, Point, TransformationMatrix, Window, point,
     px, size,

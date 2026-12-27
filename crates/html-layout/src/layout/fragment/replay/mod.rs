@@ -10,7 +10,7 @@ use crate::layout::fragment::effect_fragment::pieces::{self, Piece, Pieces};
 use crate::layout::fragment::paginate::watch::Watched;
 use crate::layout::fragment::replay_pieces::ReplayPiece;
 use crate::layout::fragment::types::Frag;
-use crate::paint::coordinator::below::copy::Content;
+use crate::paint::coordinator::copy::Content;
 use gpui::{
     App, Bounds, PaintRecordError, PaintSegment, PaintSegmentId, PaintSegmentRecords,
     PaintSegmentSlice, Pixels, Point, Window, point, px, size,

@@ -120,7 +120,7 @@ impl Wrap for Slot {
             translation: [0., 0.],
         };
         window.with_hitbox_transform(hidden, |window| {
-            crate::paint::coordinator::below::outside(window, |w| self.child.prepaint(w, cx))
+            crate::paint::coordinator::outside(window, |w| self.child.prepaint(w, cx))
         });
     }
 

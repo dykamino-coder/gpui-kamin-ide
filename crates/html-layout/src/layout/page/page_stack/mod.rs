@@ -130,7 +130,7 @@ pub(crate) struct PageStack {
     pub(crate) plan: std::cell::RefCell<Plan>,
     oof: oof::State,
     /// The root stacking context of the document, on every sheet.
-    below: std::rc::Rc<crate::paint::coordinator::below::Below>,
+    below: std::rc::Rc<crate::paint::coordinator::Below>,
     pub(crate) pages: std::cell::Cell<usize>,
     pub(crate) grid: std::cell::Cell<(usize, f32)>,
     /// Показываемые листы (с нуля, по возрастанию), `None` — все. Печатный

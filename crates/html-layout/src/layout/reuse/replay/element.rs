@@ -4,7 +4,7 @@
 use super::slot::{same, within};
 use super::{PendingReplay, ReplaySlot, plain_environment};
 use crate::hooks::{Hooks, Wrap, paint_capturing, replay_deferred_moved};
-use crate::paint::coordinator::below::{self, Left};
+use crate::paint::coordinator::{self, Left};
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Point, Window};
 use std::rc::Rc;
 /// Прозрачная обёртка блока: снимает узлы раскладки, диапазоны prepaint и
@@ -49,11 +49,11 @@ impl Wrap for ReplayRecorder {
     fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let callbacks = window.next_frame_callback_count();
         let plain = plain_environment(window);
-        let mark = below::mark(window);
+        let mark = coordinator::mark_left(window);
         let (_, range) = window.record_retained_prepaint(|window| {
             let _ = self.child.prepaint(window, cx);
         });
-        self.below = below::left(window, &mark);
+        self.below = coordinator::left(window, &mark);
         let quiet =
             range.quiet(window).is_some() && callbacks == window.next_frame_callback_count();
         let Some(id) = self
@@ -184,7 +184,7 @@ impl Hooks for Replay {
             r.mask = mask;
             self.slot.cut.set(cut);
             r.prepaint = window.replay_retained_prepaint_clipped(&r.prepaint, offset, cut);
-            self.below = below::replay(window, &r.lines);
+            self.below = coordinator::leave_again(window, &r.lines);
         });
     }
 

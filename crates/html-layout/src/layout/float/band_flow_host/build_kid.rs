@@ -74,14 +74,15 @@ pub(super) fn build_band_kid(
     // A paint group's opacity and transform belong to the group around the
     // box and its descendants (`Kid::group`), not to the box alone.
     if is_group {
-        crate::layout::float::band_nest::group_shell(copy.style.used_mut());
+        copy.style.used_mut().project_group_shell();
     }
     if is_nest {
         // Коробка `Kind::Nest` — без детей (их кладут полосы) и
         // высотой содержимого из плана.
         copy.children.clear();
-        copy.style.used_mut().reset_box_layout.height = height.map(Len::Px);
-        copy.style.used_mut().reset_border.border_box = None;
+        let used = copy.style.used_mut();
+        used.reset_box_layout.height = height.map(Len::Px);
+        used.reset_border.border_box = None;
         return opts.cx.contracts.build.element(&copy, inherited, opts);
     }
     // Доля ширины — от СОДЕРЖАЩЕГО БЛОКА (§10.2), а каркас пробы

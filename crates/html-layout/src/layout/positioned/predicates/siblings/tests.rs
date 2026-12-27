@@ -106,11 +106,11 @@ fn suffix_answers_equal_the_walk_over_all_later_siblings() {
         for idx in 0..nodes.len() {
             let rest = &nodes[idx + 1..];
             assert_eq!(
-                siblings.after(idx).stays_positioned(),
+                siblings.stays_positioned_after(idx),
                 reference_stays(rest, false)
             );
             assert_eq!(
-                siblings.after(idx).stays_positioned(),
+                siblings.stays_positioned_after(idx),
                 rest.iter()
                     .any(|n| matches!(n, Node::Element(e) if stays_node(e, false)))
             );
@@ -118,7 +118,7 @@ fn suffix_answers_equal_the_walk_over_all_later_siblings() {
         // Asked again, the snapshot answers agree with the first walk.
         for idx in 0..nodes.len() {
             assert_eq!(
-                siblings.after(idx).stays_positioned(),
+                siblings.stays_positioned_after(idx),
                 reference_stays(&nodes[idx + 1..], false)
             );
         }
@@ -126,7 +126,7 @@ fn suffix_answers_equal_the_walk_over_all_later_siblings() {
 }
 
 fn first_stays(list: &Children) -> bool {
-    Siblings::new(list).after(0).stays_positioned()
+    Siblings::new(list).stays_positioned_after(0)
 }
 
 fn child(list: &mut Children, i: usize) -> &mut Element {

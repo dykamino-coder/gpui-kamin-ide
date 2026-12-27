@@ -2,7 +2,7 @@
 
 use super::ColumnStack;
 use crate::layout::fragment::types::{StackAxis, axis_box};
-use crate::paint::coordinator::below::copy as below;
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Bounds, IntoElement, Pixels, Window, point, px, size};
 
 impl ColumnStack {

@@ -5,7 +5,7 @@ use super::{Excess, PendingFar, clear_of, device, ink_beyond, screen_of};
 use crate::hooks::Wrap;
 use crate::layout::reuse::recorder::Skip;
 use crate::layout::reuse::{FlowReuse, Source};
-use crate::paint::coordinator::below;
+use crate::paint::coordinator;
 use gpui::{AnyElement, App, Bounds, LayoutId, Pixels, Window, point, px};
 use std::rc::Rc;
 
@@ -115,7 +115,7 @@ impl Wrap for FarRecorder {
         let callbacks = window.next_frame_callback_count();
         let root = window.retained_root_environment()
             && window.element_offset() == point(px(0.0), px(0.0));
-        let mark = below::mark(window);
+        let mark = coordinator::mark_left(window);
         let (_, range) = window.record_retained_prepaint(|window| {
             self.inner(|skip, child| match skip {
                 Some(skip) => skip.prepaint(child, bounds, window, cx),
@@ -126,7 +126,7 @@ impl Wrap for FarRecorder {
         });
         // A box below the flow of the context around may show where the block
         // does not: the block is near.
-        let left = below::any_left(window, &mark);
+        let left = coordinator::any_left(window, &mark);
         let Some(hits) = range
             .quiet(window)
             .filter(|_| root && !left && callbacks == window.next_frame_callback_count())

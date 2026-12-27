@@ -17,7 +17,7 @@ use crate::style::computed::{Display, Position};
 /// the lines: the paragraph around it has no such level.
 pub fn inline_layer(nodes: &[Node], cx: &LayoutCx) -> Option<PaintKey> {
     let first = nodes.iter().find_map(positioned_inline)?;
-    cx.deferred.order.place(first).map(PaintKey::from)
+    cx.deferred.tree_order.place(first).map(PaintKey::from)
 }
 
 fn positioned_inline(node: &Node) -> Option<&Element> {

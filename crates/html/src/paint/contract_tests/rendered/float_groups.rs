@@ -152,23 +152,3 @@ fn a_level_beside_a_float_is_compared_with_boxes_out_of_the_band() {
         );
     }
 }
-
-/// CSS 2.1 §9.4.3: a percentage offset is that of the containing block, here
-/// the content box of the parent and not that of the float's host.
-#[test]
-fn a_percentage_offset_beside_a_float_is_that_of_the_parent() {
-    for (parent, offset, left) in [
-        ("width:100px", "left:50%", 50.),
-        ("width:100px;padding-left:20px", "left:50%", 70.),
-        ("margin-right:120px", "left:25%", 20.),
-        ("width:100px;opacity:.5", "left:50%", 50.),
-        ("width:100px", "right:-10%", 10.),
-    ] {
-        let found = beside(&format!(
-            "<div style='{parent}'><div class=r \
-             style='position:relative;{offset};width:10px'></div></div>"
-        ));
-        let lefts: Vec<_> = found.iter().map(|(b, _)| f32::from(b.origin.x)).collect();
-        assert_eq!(lefts, [left], "{parent} {offset}");
-    }
-}

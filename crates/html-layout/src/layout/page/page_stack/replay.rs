@@ -12,7 +12,7 @@ use super::PageStack;
 use crate::layout::fragment::axis_slice::snapped;
 use crate::layout::fragment::replay::{PieceGeometry, Replayed, Routes, Source};
 use crate::layout::fragment::types::Frag;
-use crate::paint::coordinator::below::copy::Content;
+use crate::paint::coordinator::copy::Content;
 use gpui::{App, Bounds, Pixels, Point, Window, point, px, size};
 use std::collections::HashMap;
 mod play;

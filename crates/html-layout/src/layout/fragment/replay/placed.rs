@@ -3,7 +3,7 @@
 //! before the stack paints (`coordinator::below::copy`).
 
 use super::{Replayed, Routes, late_segments, paint_segment};
-use crate::paint::coordinator::below::copy::Content;
+use crate::paint::coordinator::copy::Content;
 use gpui::{App, Bounds, ContentMask, Pixels, Window};
 
 impl Routes {

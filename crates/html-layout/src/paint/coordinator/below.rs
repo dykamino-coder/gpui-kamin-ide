@@ -14,11 +14,12 @@
 use super::capture::{JobCapture, LineCapture, paint_below};
 use super::*;
 use gpui::{AnyElement, App, PlaceBase, PrepaintPlace};
-use std::cell::RefCell;
 mod canvas;
 pub(crate) mod copy;
+mod list;
 pub use canvas::canvas;
 use copy::Place;
+use list::List;
 
 /// The boxes below the flow of one stacking context in this frame.
 #[derive(Default)]
@@ -26,12 +27,12 @@ pub(crate) struct Below {
     base: Cell<PlaceBase>,
     /// The canvas of the document, painted before the boxes (`Canvas`).
     canvas: Cell<bool>,
-    jobs: RefCell<Vec<Job>>,
+    jobs: List<Job>,
 }
 
 /// The element of a box, shared with its place in the tree: a tree prepainted
 /// again leaves the same element again.
-pub(super) type Shared = Rc<RefCell<Option<AnyElement>>>;
+pub(super) type Shared = Rc<Cell<Option<AnyElement>>>;
 
 enum Source {
     Element(Shared),
@@ -51,12 +52,12 @@ struct Job {
 #[derive(Default)]
 pub(super) struct Contexts {
     /// Innermost last.
-    open: RefCell<Vec<Rc<Below>>>,
+    open: List<Rc<Below>>,
     /// Every box left so far: how many contexts were open, and its place in
     /// the list of the innermost.
-    left: RefCell<Vec<(usize, usize)>>,
+    left: List<(usize, usize)>,
     /// The copies of fragmentation stacks prepainting now, innermost last.
-    copies: RefCell<Vec<Rc<copy::Copy>>>,
+    copies: List<Rc<copy::Copy>>,
 }
 
 /// The boxes left and the contexts open before a block prepaints.
@@ -81,18 +82,17 @@ impl Below {
         drop(self.jobs.take());
         self.canvas.set(false);
         self.base.set(window.place_base());
-        let mut open = contexts.open.borrow_mut();
-        if open.is_empty() {
-            contexts.left.borrow_mut().clear();
+        if contexts.open.len() == 0 {
+            drop(contexts.left.take());
         }
-        open.push(self.clone());
+        contexts.open.push(self.clone());
     }
 
     /// The children of the innermost context have prepainted.
     #[inline(never)]
     pub(crate) fn leave(window: &Window) {
         if let Some(contexts) = window.render_context::<Contexts>() {
-            contexts.open.borrow_mut().pop();
+            contexts.open.pop();
         }
     }
 
@@ -103,10 +103,10 @@ impl Below {
 
     /// Paint the boxes, in the order of their keys.
     pub(crate) fn drain(&self, window: &mut Window, cx: &mut App) {
-        if self.jobs.borrow().is_empty() {
+        let mut jobs = self.jobs.take();
+        if jobs.is_empty() {
             return;
         }
-        let mut jobs = self.jobs.take();
         jobs.sort_by_key(|job| job.key);
         for job in jobs {
             let Job {
@@ -131,7 +131,7 @@ impl Below {
 impl Contexts {
     /// A stacking context is prepainting its children.
     pub(super) fn is_open(&self) -> bool {
-        !self.open.borrow().is_empty()
+        self.open.len() > 0
     }
 }
 
@@ -150,14 +150,13 @@ fn push(source: Source, key: PaintKey, window: &Window) -> bool {
     let Some(contexts) = window.render_context::<Contexts>() else {
         return false;
     };
-    let open = contexts.open.borrow();
-    let Some(below) = open.last() else {
+    let Some(below) = contexts.open.last() else {
         return false;
     };
-    let place = contexts.place(below, open.len(), window);
-    let mut jobs = below.jobs.borrow_mut();
-    contexts.left.borrow_mut().push((open.len(), jobs.len()));
-    jobs.push(Job {
+    let open = contexts.open.len();
+    let place = contexts.place(&below, open, window);
+    contexts.left.push((open, below.jobs.len()));
+    below.jobs.push(Job {
         key,
         source,
         place,
@@ -167,16 +166,14 @@ fn push(source: Source, key: PaintKey, window: &Window) -> bool {
 }
 
 fn innermost(window: &Window) -> Option<Rc<Below>> {
-    let contexts = window.render_context::<Contexts>()?;
-    let innermost = contexts.open.borrow().last().cloned();
-    innermost
+    window.render_context::<Contexts>()?.open.last()
 }
 
 /// Before a block that is recorded prepaints.
 pub(crate) fn mark(window: &Window) -> Mark {
     let contexts = window.render_context::<Contexts>();
     contexts.map_or(Mark(0, 0), |contexts| {
-        Mark(contexts.left.borrow().len(), contexts.open.borrow().len())
+        Mark(contexts.left.len(), contexts.open.len())
     })
 }
 
@@ -186,16 +183,17 @@ fn since(window: &Window, mark: &Mark, mut f: impl FnMut(&mut Job)) {
     let Some(contexts) = window.render_context::<Contexts>() else {
         return;
     };
-    let open = contexts.open.borrow();
-    let left = contexts.left.borrow();
-    for &(depth, at) in left.get(mark.0..).unwrap_or_default() {
-        if depth <= mark.1
-            && let Some(below) = open.get(depth - 1)
-            && let Some(job) = below.jobs.borrow_mut().get_mut(at)
-        {
-            f(job);
-        }
-    }
+    contexts.open.edit(|open| {
+        contexts.left.edit(|left| {
+            for &(depth, at) in left.get(mark.0..).unwrap_or_default() {
+                if depth <= mark.1
+                    && let Some(below) = open.get(depth - 1)
+                {
+                    below.jobs.edit(|jobs| jobs.iter_mut().nth(at).map(&mut f));
+                }
+            }
+        });
+    });
 }
 
 /// A box left the block prepainted since `mark`.

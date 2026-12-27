@@ -2,7 +2,7 @@
 
 use super::PageStack;
 use crate::hooks::Hooks;
-use crate::paint::coordinator::below::Below;
+use crate::paint::coordinator::Below;
 use gpui::{App, Bounds, LayoutId, Pixels, Window, point, px, size};
 
 impl Hooks for PageStack {

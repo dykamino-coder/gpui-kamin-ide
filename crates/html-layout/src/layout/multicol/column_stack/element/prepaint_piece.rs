@@ -5,7 +5,7 @@
 use super::copies::{layout_frag, prepaint_bands};
 use crate::layout::fragment::{replay::Routes, static_coordinates::Places, types::Frag};
 use crate::layout::multicol::column_stack::ColumnStack;
-use crate::paint::coordinator::below::copy as below;
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Bounds, Pixels, Point, Window, point, px};
 use std::rc::Rc;
 

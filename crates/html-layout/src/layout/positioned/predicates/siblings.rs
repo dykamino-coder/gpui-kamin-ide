@@ -27,9 +27,9 @@ impl<'a> Siblings<'a> {
         }
     }
 
-    /// The nodes after `idx`.
-    pub fn after(&self, idx: usize) -> Later<'_> {
-        Later { list: self, idx }
+    /// Stays a positioned node after `idx` in place (`stays_node`)?
+    pub fn stays_positioned_after(&self, idx: usize) -> bool {
+        self.suffix(&self.stays, |e| stays_node(e, false), idx + 1)
     }
 
     fn suffix(
@@ -55,21 +55,6 @@ impl std::ops::Deref for Siblings<'_> {
     type Target = [Node];
     fn deref(&self) -> &[Node] {
         self.nodes
-    }
-}
-
-/// The nodes after one node of a `Siblings` list.
-#[derive(Clone, Copy)]
-pub struct Later<'a> {
-    list: &'a Siblings<'a>,
-    idx: usize,
-}
-
-impl<'a> Later<'a> {
-    /// Stays a positioned node after this one in place (`stays_node`)?
-    pub fn stays_positioned(self) -> bool {
-        self.list
-            .suffix(&self.list.stays, |e| stays_node(e, false), self.idx + 1)
     }
 }
 

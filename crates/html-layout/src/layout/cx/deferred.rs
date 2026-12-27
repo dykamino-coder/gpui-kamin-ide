@@ -15,7 +15,7 @@ pub struct DeferredPaintContext {
     /// The last place asked for (`LayoutCx::paint_order`).
     pub(crate) keys: Rc<std::cell::Cell<u64>>,
     /// Places of the boxes of the nodes being built in tree order.
-    pub order: Rc<crate::layout::order::TreeOrder>,
+    pub tree_order: Rc<crate::layout::order::TreeOrder>,
     /// Nearest gap-decorated container collecting child bounds.
     pub gap_items: Option<crate::layout::multicol::gap_rules::GapItems>,
     /// Keep scrollbar hover and drag at rest for a static host capture.

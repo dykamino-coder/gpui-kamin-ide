@@ -2,7 +2,7 @@
 
 use super::{PageGeom, PageStack};
 use crate::layout::fragment::types::{Frag, Kid};
-use crate::paint::coordinator::below::copy as below;
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Bounds, Pixels, Window, point, px, size};
 use std::rc::Rc;
 

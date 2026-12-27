@@ -3,7 +3,7 @@
 //! внутри этих кадров.
 
 use crate::layout::fragment::types::Frag;
-use crate::paint::coordinator::below::copy as below;
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Pixels, Window, point, px, size};
 
 /// Полосы повтора таблицы — своими копиями (`Repeat::place_bands`).
@@ -13,7 +13,7 @@ pub(super) fn prepaint_bands(
     f: &Frag,
     at: gpui::Point<Pixels>,
     (col_w, full_h): (f32, f32),
-    in_copy: impl Fn((f32, f32), &Window) -> crate::paint::coordinator::below::copy::InCopy,
+    in_copy: impl Fn((f32, f32), &Window) -> crate::paint::coordinator::copy::InCopy,
     window: &mut Window,
     cx: &mut App,
 ) {

@@ -34,17 +34,17 @@ pub(super) struct Place {
 #[inline(never)]
 pub(crate) fn enter(window: &Window, in_copy: impl FnOnce() -> InCopy) -> Option<Rc<Copy>> {
     let contexts = window.render_context::<Contexts>()?;
-    let open = contexts.open.borrow();
-    let below = open.last()?;
-    let around = contexts.copy(open.len());
+    let below = contexts.open.last()?;
+    let depth = contexts.open.len();
+    let around = contexts.copy(depth);
     let copy = Rc::new(Copy {
-        stack: window.prepaint_place(base(below, around.as_ref())),
+        stack: window.prepaint_place(base(&below, around.as_ref())),
         around,
         in_copy: in_copy(),
         base: Cell::default(),
-        depth: open.len(),
+        depth,
     });
-    contexts.copies.borrow_mut().push(copy.clone());
+    contexts.copies.push(copy.clone());
     Some(copy)
 }
 
@@ -62,7 +62,7 @@ pub(crate) fn leave(copy: Option<Rc<Copy>>, window: &Window) {
     if copy.is_some()
         && let Some(contexts) = window.render_context::<Contexts>()
     {
-        contexts.copies.borrow_mut().pop();
+        contexts.copies.pop();
     }
 }
 
@@ -73,9 +73,7 @@ fn base(below: &Below, copy: Option<&Rc<Copy>>) -> PlaceBase {
 impl Contexts {
     /// The innermost copy inside the innermost of `open` contexts.
     fn copy(&self, open: usize) -> Option<Rc<Copy>> {
-        (self.copies.borrow().last())
-            .filter(|copy| copy.depth == open)
-            .cloned()
+        self.copies.last().filter(|copy| copy.depth == open)
     }
 
     /// The place of the element prepainting now in `below`, the innermost of

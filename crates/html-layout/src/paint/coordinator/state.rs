@@ -168,7 +168,7 @@ pub(super) struct PassOwner(RefCell<Option<Rc<CssPaintPass>>>, Rc<Contexts>);
 
 impl PassOwner {
     /// The stacking contexts these roots prepaint in.
-    pub fn contexts(&self) -> Rc<Contexts> {
+    pub(super) fn contexts(&self) -> Rc<Contexts> {
         self.1.clone()
     }
 

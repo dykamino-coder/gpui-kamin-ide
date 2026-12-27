@@ -3,7 +3,7 @@
 use super::copies::prepaint_frag;
 use crate::layout::fragment::types::Frag;
 use crate::layout::multicol::column_stack::ColumnStack;
-use crate::paint::coordinator::below::copy as below;
+use crate::paint::coordinator::copy as below;
 use gpui::{App, Bounds, Pixels, Window, point, px, size};
 
 impl ColumnStack {

@@ -54,7 +54,7 @@ pub(super) fn hoist_from_scroll(e: &mut Element, inherited: &BoxStyle, opts: &Re
             c.style.used().reset_positioned.position == Some(Position::Absolute)
                 && x_set
                 && y_set
-                && !siblings.after(i).stays_positioned()
+                && !siblings.stays_positioned_after(i)
         })
         .collect();
     if !take.iter().any(|t| *t) {

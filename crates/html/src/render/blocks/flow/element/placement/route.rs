@@ -110,7 +110,7 @@ pub(crate) fn layer_route(
         // Исходная геометрия записывается без paint: порядок соседних слоёв
         // не меняет CSS containing block и базу процентов вынесенной коробки.
         && (cx.position.geometry_record.is_some()
-            || !nodes.after(idx).stays_positioned()
+            || !nodes.stays_positioned_after(idx)
             || cx.position.state.icb_active() && !(fixed && paged));
     // В гибком контейнере и сетке слой содержащего блока закрыт: там
     // нет щупа статической позиции. Но при ОБЕИХ заданных осях щуп и не
@@ -121,6 +121,6 @@ pub(crate) fn layer_route(
     let to_cb = !to_icb
         && (!ordered_context || (x_set && y_set))
         && far_abs
-        && (!nodes.after(idx).stays_positioned() || cx.position.state.cb_active(far_fixed));
+        && (!nodes.stays_positioned_after(idx) || cx.position.state.cb_active(far_fixed));
     (x_set, y_set, fixed, to_icb, to_cb, far_fixed)
 }

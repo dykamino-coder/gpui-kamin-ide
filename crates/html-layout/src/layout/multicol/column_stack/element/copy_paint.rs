@@ -9,7 +9,7 @@ use crate::layout::fragment::types::Frag;
 use crate::layout::fragment::{effect_fragment, fragment_mask, gap_fragment};
 use crate::layout::multicol::column_stack::ColumnStack;
 use crate::layout::multicol::column_stack::oof::OwnRecords;
-use crate::paint::coordinator::below::copy::{Content, InCopy};
+use crate::paint::coordinator::copy::{Content, InCopy};
 use crate::tolerance::COORD_EPS;
 use gpui::{App, Bounds, PaintSegmentId, Pixels, Point, Window, point, px, size};
 use std::rc::Rc;
@@ -72,8 +72,8 @@ impl ColumnStack {
         // The only piece, cut short in the truncated trailing margin
         // (`fill_pieces`: nothing but the margin is left past the break), is
         // a cut too: the box ends at the edge of the column.
-        let tail_cut = f.from + f.h < k.h - COORD_EPS
-            && k.cuts.iter().any(|&(_, nf)| nf >= k.h - COORD_EPS);
+        let tail_cut =
+            f.from + f.h < k.h - COORD_EPS && k.cuts.iter().any(|&(_, nf)| nf >= k.h - COORD_EPS);
         let split = tail_cut || plan.iter().filter(|g| g.kid == f.kid).nth(1).is_some();
         // The mask belongs to `slice`. A `clone` fragment is complete: its
         // inner wrapper clips the content (`clone_fragment`), and its shadow

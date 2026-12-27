@@ -74,6 +74,7 @@ mod damage;
 pub use damage::Damage;
 mod paint_color;
 pub use clone_audit::CloneAudit;
+mod paint_group;
 mod paint_groups;
 pub mod scroll;
 pub mod snap;

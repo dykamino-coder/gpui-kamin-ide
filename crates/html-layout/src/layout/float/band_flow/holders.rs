@@ -29,35 +29,23 @@ pub(super) struct Placing<'a> {
 /// context paints (steps 3, 8 and 9), each at its physical place relative to
 /// `origin`.
 #[test_pub]
-pub(crate) fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, f32)) -> Vec<AnyElement> {
-    inside(kids, slots, at.cb, at, origin)
-}
-
-/// `holders` of `kids` whose containing block is `cb` wide.
-fn inside(
+pub(crate) fn holders(
     kids: &[Kid],
     slots: &[Slot],
-    cb: f32,
     at: &Placing,
     origin: (f32, f32),
 ) -> Vec<AnyElement> {
-    let mut flat: Vec<(&Kid, &Slot, f32)> = Vec::new();
+    let mut flat: Vec<(&Kid, &Slot)> = Vec::new();
     for which in [Layer::Block, Layer::Float, Layer::Inline, Layer::Group] {
-        flatten(kids, slots, cb, which, &mut flat);
+        flatten(kids, slots, which, &mut flat);
     }
     flat.into_iter()
-        .filter(|(kid, ..)| !matches!(kid.kind, Kind::Strut(_)))
-        .filter_map(|(kid, s, cb)| holder(kid, s, cb, at, origin))
+        .filter(|(kid, _)| !matches!(kid.kind, Kind::Strut(_)))
+        .filter_map(|(kid, s)| holder(kid, s, at, origin))
         .collect()
 }
 
-fn holder(
-    kid: &Kid,
-    s: &Slot,
-    cb: f32,
-    at: &Placing,
-    origin: (f32, f32),
-) -> Option<AnyElement> {
+fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyElement> {
     // Логическое место → физическое (Blink
     // `writing_mode_converter.cc:80-110`): line-left is the bottom
     // edge in sideways-lr, so subtract the measured inline extent.
@@ -87,7 +75,7 @@ fn holder(
         frame(
             kid.kind,
             s.avail,
-            (kid.build)(cb, s.avail, s.shapes.clone(), s.h, None),
+            (kid.build)(at.cb, s.avail, s.shapes.clone(), s.h, None),
             Rc::new(Cell::new(None)),
             at.vert.is_some(),
             at.paint,
@@ -105,11 +93,9 @@ fn holder(
                 .h(px(h))
                 .child(div().absolute().left(px(0.0)).top(px(0.0)).child(el));
             if let Some(nest) = &kid.nest {
-                let content = nest.content(s.i, cb);
-                container =
-                    container.children(inside(&nest.kids, &s.kids, content, at, (left, top)));
+                container = container.children(holders(&nest.kids, &s.kids, at, (left, top)));
             }
-            (group.wrap)(container, cb)
+            (group.wrap)(container, at.cb)
         }
         None => el,
     };

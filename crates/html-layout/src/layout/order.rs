@@ -16,7 +16,7 @@ impl LayoutCx {
     /// The place of `e` among the boxes of its stack level. A box that layout
     /// made stands at the last place asked for.
     pub fn paint_order(&self, e: &Element) -> u64 {
-        if let Some(place) = self.deferred.order.place(e) {
+        if let Some(place) = self.deferred.tree_order.place(e) {
             self.deferred.keys.set(place);
         }
         self.deferred.keys.get()
@@ -25,7 +25,7 @@ impl LayoutCx {
     /// The build stands before `e`: records made or used at `e` compare the
     /// places its subtree takes, whatever was built before it.
     pub(crate) fn stand_before(&self, e: &Element) {
-        if let Some(place) = self.deferred.order.place(e) {
+        if let Some(place) = self.deferred.tree_order.place(e) {
             self.deferred.keys.set(place - 1);
         }
     }

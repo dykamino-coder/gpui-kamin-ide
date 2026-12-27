@@ -48,7 +48,7 @@ pub(crate) fn build_embedded(
         sub.root_style().style_rc(),
         sub.cx.vcx(),
     );
-    sub.cx.deferred.order = crate::layout::order::TreeOrder::of(&nodes).into();
+    sub.cx.deferred.tree_order = crate::layout::order::TreeOrder::of(&nodes).into();
     let mut kids = sub
         .cx
         .contracts
