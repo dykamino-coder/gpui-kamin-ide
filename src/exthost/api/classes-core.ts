@@ -132,7 +132,7 @@ export class DataTransfer {
   *[Symbol.iterator](): IterableIterator<[string, DataTransferItem]> { yield* this.items }
 }
 /** One stored text edit inside a WorkspaceEdit (range + replacement text). */
-interface StoredTextEdit { range: unknown; newText: string }
+interface StoredTextEdit { range: unknown; newText: string; metadata?: unknown }
 /** Options vscode's createFile/deleteFile/renameFile accept (union of the
  *  three shapes; each op reads only its own fields). */
 export interface WorkspaceFileOpOptions {
@@ -143,10 +143,7 @@ export interface WorkspaceFileOpOptions {
   // DataTransferFile.data() в d.ts обязателен — `?` не нужен.
   contents?: Uint8Array | { data: () => Promise<Uint8Array> }
 }
-/** A file operation a WorkspaceEdit can carry alongside text edits.
- *  `metadata` (WorkspaceEditEntryMetadata: needsConfirmation/label/…) пока не
- *  рендерится (нет refactor-preview UI), но СОХРАНЯЕТСЯ — иначе данные негде
- *  будет взять, когда UI появится (ревью API-fidelity). */
+/** A file operation a WorkspaceEdit can carry alongside text edits. */
 export interface WorkspaceFileOp { type: "create" | "delete" | "rename"; uri?: unknown; from?: unknown; to?: unknown; options?: WorkspaceFileOpOptions | undefined; metadata?: unknown }
 
 /** Real WorkspaceEdit (B6l) — stores per-resource text edits + file ops so
@@ -164,11 +161,17 @@ export class WorkspaceEdit {
     return b
   }
   get size(): number { return this.textEdits.size + this.fileOps.length }
-  replace(uri: unknown, range: unknown, newText: string): void { this.bucket(uri).edits.push({ range, newText }) }
-  insert(uri: unknown, position: unknown, newText: string): void { this.bucket(uri).edits.push({ range: { start: position, end: position }, newText }) }
-  delete(uri: unknown, range: unknown): void { this.bucket(uri).edits.push({ range, newText: "" }) }
+  replace(uri: unknown, range: unknown, newText: string, metadata?: unknown): void {
+    this.bucket(uri).edits.push({ range, newText, ...(metadata ? { metadata } : {}) })
+  }
+  insert(uri: unknown, position: unknown, newText: string, metadata?: unknown): void {
+    this.replace(uri, { start: position, end: position }, newText, metadata)
+  }
+  delete(uri: unknown, range: unknown, metadata?: unknown): void { this.replace(uri, range, "", metadata) }
   has(uri: unknown): boolean { return this.textEdits.has(this.keyOf(uri)) }
-  set(uri: unknown, edits: StoredTextEdit[]): void { this.bucket(uri).edits = [...(edits ?? [])] }
+  set(uri: unknown, edits: (StoredTextEdit | [StoredTextEdit, unknown])[]): void {
+    this.bucket(uri).edits = (edits ?? []).map(e => Array.isArray(e) ? { ...e[0], metadata: e[1] } : e)
+  }
   get(uri: unknown): StoredTextEdit[] { return this.textEdits.get(this.keyOf(uri))?.edits ?? [] }
   entries(): [unknown, StoredTextEdit[]][] { return [...this.textEdits.values()].map((b) => [b.uri, b.edits]) }
   createFile(uri: unknown, options?: WorkspaceFileOpOptions, metadata?: unknown): void { this.fileOps.push({ type: "create", uri, options, metadata }) }

@@ -175,9 +175,13 @@ impl TermSession {
         self.write(bytes);
     }
 
-    pub fn paste(&mut self, text: &str) {
+    pub fn paste_if_allowed(&mut self, text: &str, approved: bool) -> bool {
         let bracketed = self.mode().contains(TermMode::BRACKETED_PASTE);
-        self.input(&paste::paste_bytes(text, bracketed));
+        let Some(bytes) = paste::prepare(text, bracketed, approved) else {
+            return false;
+        };
+        self.input(&bytes);
+        true
     }
 
     /// Программе с режимом 1004 (vim, tmux) сообщается фокус терминала.
