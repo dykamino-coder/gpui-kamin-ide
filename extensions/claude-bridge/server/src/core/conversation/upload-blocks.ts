@@ -7,7 +7,9 @@ export function uploadBlocks(
   slots = new Map<ContentBlock, Uploads[number]>(),
 ): ContentBlock[] {
   const expanded: ContentBlock[] = typeof content === 'string' ? [{ type: 'text', text: content }] : [...content]
-  // Native inline images occupy their ordered positions in the submitted list.
+  // Only older receipts rely on inline originals. New uploads have their own
+  // identity. The driver removes matched echoes before writing the row, so
+  // any other inline images must survive alongside the composer attachments.
   // Two distinct uploads can have identical bytes or even the same filename.
   const inline: ContentBlock[] = []
   const explicit = new Map<string, ContentBlock[]>()
@@ -29,7 +31,7 @@ export function uploadBlocks(
     const existing = explicit.get(file)?.shift()
     if (isPromptImage(upload)) {
       if (existing) slots.set(existing, upload)
-      else if (!inline.shift()) {
+      else if (upload.uploadId || upload.snapshotOnly || !inline.shift()) {
         const block: ContentBlock = { type: 'attachment', source: { type: 'url', url: file } }
         expanded.push(block)
         slots.set(block, upload)

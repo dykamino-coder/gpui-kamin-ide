@@ -10,7 +10,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 const directory = (owner: string) => path.join(process.cwd(), 'data', 'submission-attachments', digest(owner))
 // A legacy text hash cannot identify a row. Never open a workspace file on that evidence alone.
 const receiptName = (uuid: string) => `row-${digest(uuid)}.json`
-export type Uploads = Array<NavigationDraft['attachments'][number] & { uploadId?: string }>
+export type Uploads = Array<NavigationDraft['attachments'][number] & { uploadId?: string; snapshotOnly?: boolean }>
 
 export function parseUploads(attachments: unknown): Uploads | undefined {
   if (!Array.isArray(attachments)) return
@@ -22,23 +22,21 @@ export function parseUploads(attachments: unknown): Uploads | undefined {
   })
 }
 
-// A signed block can be quoted verbatim. Only the first journal row may
-// claim these upload identities, including after a crash before the receipt.
-export function claimUploads(engine: string, owner: string, uuid: string, uploads: Uploads) {
-  if (!uuid || !uploads.length || uploads.some((file) => !file.uploadId)) return false
+// Receipts and signed recovery must agree on the same submission owner.
+// The photo's storage key is independent of this row binding.
+export function claimSubmission(engine: string, owner: string, uuid: string, id: string) {
+  if (!uuid || !id) return false
   const dir = directory(engine + '\0' + owner)
   fs.mkdirSync(dir, { recursive: true })
-  for (const { uploadId } of uploads) {
-    const file = path.join(dir, 'claim-' + digest(uploadId!) + '.json')
-    const value = JSON.stringify(uuid)
-    try {
-      fs.writeFileSync(file, value, { flag: 'wx' })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-      if (fs.readFileSync(file, 'utf8') !== value) return false
-    }
+  const file = path.join(dir, 'submission-' + digest(id) + '.json')
+  const value = JSON.stringify(uuid)
+  try {
+    fs.writeFileSync(file, value, { flag: 'wx' })
+    return true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    return fs.readFileSync(file, 'utf8') === value
   }
-  return true
 }
 export const isPromptImage = (a: Uploads[number]) => a.ext !== '/' && /\.(png|jpe?g|gif|webp)$/i.test(a.path)
 
@@ -56,7 +54,7 @@ export function rememberAttachments(
   cacheOwner?: string,
 ): void {
   if (!uuid || !uploads.length) return
-  if (uploads.some((file) => file.uploadId) && !claimUploads(engine, cacheOwner ?? nativeId, uuid, uploads)) return
+  if (id && !claimSubmission(engine, cacheOwner ?? nativeId, uuid, id)) return
   const file = path.join(directory(`${engine}\0${nativeId}`), receiptName(uuid))
   fs.mkdirSync(path.dirname(file), { recursive: true })
   replaceFile(file, JSON.stringify({ id, cacheOwner, attachments: uploads }))
