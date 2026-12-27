@@ -194,3 +194,43 @@ fn file_guard_save_through_a_link_preserves_the_link_and_target_metadata() {
         );
     }
 }
+
+#[test]
+fn external_rename_and_identical_replacement_require_fresh_consent() {
+    let dir = crate::test_temp::dir("external-rename");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("old.txt");
+    let moved = dir.join("moved.txt");
+    fs::write(&path, "disk").unwrap();
+    let base = read(&path).unwrap().base;
+    fs::rename(&path, &moved).unwrap();
+    assert_eq!(save(&path, "draft", base).unwrap(), Save::Conflict(None));
+    assert!(!path.exists());
+    fs::write(&path, "disk").unwrap();
+    let Save::Conflict(consent) = save(&path, "draft", base).unwrap() else {
+        panic!("unrelated file overwritten")
+    };
+    assert_eq!(fs::read(&path).unwrap(), b"disk");
+    let Save::Saved(next) = save(&path, "draft", consent).unwrap() else {
+        panic!()
+    };
+    assert_eq!(read(&path).unwrap().base, Some(next));
+    assert!(matches!(
+        save(&path, "next", Some(next)),
+        Ok(Save::Saved(_))
+    ));
+    assert_eq!(fs::read(&moved).unwrap(), b"disk");
+}
+
+#[test]
+fn external_rename_legacy_draft_loads_but_does_not_authorize_replacement() {
+    let path = &Scratch::new("old-revision", b"old").0;
+    let mut old = serde_json::to_value(read(path).unwrap().base.unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("identity");
+    let legacy: Revision = serde_json::from_value(old).unwrap();
+    assert!(matches!(
+        save(path, "draft", Some(legacy)),
+        Ok(Save::Conflict(Some(_)))
+    ));
+    assert_eq!(fs::read(path).unwrap(), b"old");
+}

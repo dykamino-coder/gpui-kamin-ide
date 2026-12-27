@@ -13,12 +13,16 @@ const MARKER: &str = "\n\n… (truncated)";
 pub(crate) struct Revision {
     size: usize,
     digest: [u8; 32],
+    // An older journal can restore text but cannot authorize a replacement.
+    #[serde(default)]
+    identity: Option<(u64, u64)>,
 }
 
 impl Revision {
-    fn of(bytes: &[u8]) -> Self {
+    fn of(bytes: &[u8], identity: (u64, u64)) -> Self {
         Self {
             size: bytes.len(),
+            identity: Some(identity),
             digest: Sha256::digest(bytes).into(),
         }
     }
@@ -42,7 +46,7 @@ pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
         return Err(io::Error::other("Expected a regular file"));
     }
     let mut bytes = Vec::with_capacity(info.len().min(LIMIT as u64) as usize + MARKER.len());
-    file.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    (&file).take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
     let preview = bytes.len() > LIMIT;
     if preview {
         bytes.truncate(LIMIT);
@@ -58,7 +62,10 @@ pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
         text.push_str(MARKER);
         None
     } else {
-        Some(Revision::of(text.as_bytes()))
+        Some(Revision::of(
+            text.as_bytes(),
+            crate::disk_entry::info(&file)?.key(),
+        ))
     };
     Ok(Document { text, base })
 }
@@ -112,8 +119,8 @@ fn write_revision(
             if expected.is_some() {
                 return Ok(Save::Conflict(None));
             }
-            commit::install(path, text.as_bytes(), None)?;
-            return Ok(Save::Saved(Revision::of(text.as_bytes())));
+            let identity = commit::install(path, text.as_bytes(), None)?;
+            return Ok(Save::Saved(Revision::of(text.as_bytes(), identity)));
         }
         Err(e) => return Err(e),
     };
@@ -133,7 +140,8 @@ fn write_revision(
             "File grew beyond the editor limit. Changes kept in this tab.",
         ));
     }
-    let previous = Revision::of(&original);
+    let mut identity = crate::disk_entry::info(&file)?.key();
+    let previous = Revision::of(&original, identity);
     if original == text.as_bytes() {
         return Ok(Save::Saved(previous));
     }
@@ -164,9 +172,9 @@ fn write_revision(
             return Err(error);
         }
     } else {
-        commit::install(path, text.as_bytes(), Some((&file, &original)))?;
+        identity = commit::install(path, text.as_bytes(), Some((&file, &original)))?;
     }
-    Ok(Save::Saved(Revision::of(text.as_bytes())))
+    Ok(Save::Saved(Revision::of(text.as_bytes(), identity)))
 }
 
 #[cfg(test)]

@@ -37,7 +37,11 @@ impl Drop for Stage {
     }
 }
 
-pub(super) fn install(path: &Path, bytes: &[u8], before: Option<(&File, &[u8])>) -> io::Result<()> {
+pub(super) fn install(
+    path: &Path,
+    bytes: &[u8],
+    before: Option<(&File, &[u8])>,
+) -> io::Result<(u64, u64)> {
     let dest = if before.is_some() {
         path.canonicalize()?
     } else {
@@ -73,6 +77,9 @@ pub(super) fn install(path: &Path, bytes: &[u8], before: Option<(&File, &[u8])>)
         }
     }
     writer.sync_all()?;
+    // Returning the staged identity avoids blessing a second external rename
+    // between publication and a fresh path lookup.
+    let installed = disk_entry::info(&writer)?.key();
     drop(writer);
     if let Some((old, original)) = before {
         let current = File::open(&dest)?;
@@ -99,7 +106,7 @@ pub(super) fn install(path: &Path, bytes: &[u8], before: Option<(&File, &[u8])>)
         disk_entry::move_new(&stage.0, &dest)?;
     }
     stage.0.clear();
-    Ok(())
+    Ok(installed)
 }
 
 // ReplaceFileW with no backup: 1175 retains both original names.

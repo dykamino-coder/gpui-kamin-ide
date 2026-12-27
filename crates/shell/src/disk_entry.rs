@@ -8,6 +8,11 @@ pub(crate) struct Info {
     pub links: u64,
 }
 
+impl Info {
+    pub(crate) fn key(self) -> (u64, u64) {
+        (self.device, self.index)
+    }
+}
 #[cfg(unix)]
 pub(crate) fn info(file: &File) -> io::Result<Info> {
     use std::os::unix::fs::MetadataExt;
