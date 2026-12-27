@@ -65,7 +65,9 @@ export class WorkspacePresentation {
       // Re-enter once the draft and its marker commit, before settling the receipt.
       if (args[1].rejected && held?.delivery?.attempt) held.delivery.attempt.answered = true
       const returning = args[1].rejected && drafts?.observe(frame)
-      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => this.publish('session:submission', ...args)))
+      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => {
+        if (held === this.submissions.get(args[0], args[1].id)) this.publish('session:submission', ...args)
+      }))
       held = this.submissions.get(args[0], args[1].id)
       this.restored.answered(args[0], args[1].id)
       const previous = held?.receipt
@@ -147,13 +149,11 @@ export class WorkspacePresentation {
     const bytes = Buffer.byteLength(text)
     const refuse = (warning: string) => { this.journal.refuse(args, warning); return false }
     const source = sentDraft(args[3])
-    if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) return refuse(WINDOW_FULL_WARNING)
+    if (!this.journal.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) return refuse(WINDOW_FULL_WARNING)
     const now = Date.now()
-    const receipt: SubmissionUpdate = { id, text, state: 'queued', cancelable: true, createdAt: now,
+    const receipt: SubmissionUpdate & { text: string } = { id, text, state: 'queued', cancelable: true, createdAt: now,
       fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(tab)), enqueuedAt: now } }
-    const held = this.submissions.add(tab, id, receipt, digest, bytes, draft, source)
-    // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-    return this.journal.accept(held, args[4], () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
+    return this.journal.accept({ tabId: tab, digest, receipt, bytes, draft, source }, args[4], () => refuse(STORAGE_REFUSED_WARNING))
   }
 
   acceptInvoke(frame: { kind: 'invoke'; channel: string; args: readonly unknown[] }): boolean {
@@ -182,7 +182,7 @@ export class WorkspacePresentation {
    *  items can no longer be matched. Every page drops them from its queue. */
   private endQueueOnEngineSwitch(tabId: string): void {
     this.journal.rows.delete(tabId)
-    const pending = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === 'fallback' && receipt.fallbackQueue &&
+    const pending = this.submissions.of(tabId).filter(({ delivery, receipt }) => !delivery && receipt.state === 'fallback' && receipt.fallbackQueue &&
         !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed)
     for (const held of pending) {
       held.receipt.fallbackQueue = { ...held.receipt.fallbackQueue!, dismissed: true }
@@ -197,7 +197,8 @@ export class WorkspacePresentation {
     for (const [key, frame] of this.latest) if ((frame.args as unknown[])?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.journal.returns.delete(String(tabId))
     this.questions.forgetTab(tabId)
-    this.submissions.forgetTab(String(tabId))
+    this.journal.leave(String(tabId))
+    this.submissions.forgetTab(String(tabId), !!this.journal.delivery)
     this.journal.persist()
   }
 
@@ -212,7 +213,6 @@ export class WorkspacePresentation {
     this.journal.persist()
   }
 
-  /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId: string, id: string): WorkspaceDraft | null | undefined {
     const kept = this.submissions.get(tabId, id)?.receipt.kept
     return kept ? this.submissionDraft(tabId, id) : kept
@@ -241,7 +241,7 @@ export class WorkspacePresentation {
         : frame)
     const held = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all()
     for (const { tabId, receipt } of held) {
-      if (!this.journal.writing.has(receipt) && !this.restored.hides(tabId, receipt.id))
+      if (!this.restored.hides(tabId, receipt.id))
         frames.push({ kind: 'event', channel: 'session:submission', args: [tabId, { ...receipt, snapshot: true }] })
     }
     return only ? frames : frames.concat(this.questions.open())

@@ -1,6 +1,7 @@
 import {
   confirmedReceiptIds,
   matchSubmissionQueue,
+  type AttachmentKind,
   type LocalQueueItem,
   type QueueEntry,
   type SubmissionUpdate,
@@ -8,6 +9,8 @@ import {
 
 /** A receipt with the sending view's text and its place in the transcript. */
 export interface PendingSubmission extends SubmissionUpdate {
+  /** Keep the presentation after the returnable draft is released. */
+  attachmentKinds?: AttachmentKind[]
   text: string
   timestamp: string
   /** Only rows after this position can confirm a send by text. */
@@ -37,6 +40,7 @@ export interface PendingSubmissionRow extends OrderedRow {
   message: { role: 'user' | 'assistant'; content: string }
   submissionId?: string
   sentAsFile?: boolean
+  attachmentKinds?: AttachmentKind[]
   engine?: PendingSubmission['engine']
   localResponseKind?: PendingSubmission['localResponseKind']
   localResponseTitle?: PendingSubmission['localResponseTitle']
@@ -84,12 +88,14 @@ export function pendingSubmissionRows(
   const result: PendingSubmissionRow[] = []
   for (const item of visible) {
     if (hidden.has(item.id)) continue
+    const { attachmentKinds } = item
     result.push({
       type: 'user',
       uuid: item.uuid ?? item.id,
       timestamp: item.timestamp,
       message: { role: 'user', content: item.text },
       submissionId: item.id,
+      ...(attachmentKinds ? { attachmentKinds } : {}),
       ...(item.sentAsFile ? { sentAsFile: true } : {}),
       localCommand: item.localResponse !== undefined,
       ...(precedesReply(item) && item.localResponse === undefined

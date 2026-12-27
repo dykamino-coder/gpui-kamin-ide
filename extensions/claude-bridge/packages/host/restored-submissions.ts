@@ -1,4 +1,5 @@
 import { endSubmission, LOST_RECEIPT_WARNING, lostAfterSnapshot, reconcileReturn, type QueueEntry } from '@kamin/bridge-submissions'
+import { acceptObserved } from './submission-lifetime.js'
 import type { SubmissionJournal } from './submission-journal.js'
 import { deliveryKey, type DurableSubmission } from './submission-state.js'
 import type { DraftRef } from './submission-window.js'
@@ -33,9 +34,8 @@ export class RestoredSubmissions {
     const state = this.journal.load()
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows))
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id)
-    const sent = this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk)
-    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId) || tabId.startsWith('conversation-')))
-    return sent
+    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => this.journal.delivery || tabIds.has(tabId)))
+    return this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk)
   }
 
   attach(tabIds: Set<string>, incoming: DurableSubmission[], awaitDisk: boolean) {
@@ -45,20 +45,23 @@ export class RestoredSubmissions {
       const key = delivery?.key(tab)
       if (key) owners.set(key, tab)
     }
-    for (const item of this.journal.parked) {
-      if (!owners.has(item.tabId)) continue
-      this.journal.parked.delete(item)
-      incoming.push(item)
-    }
+    this.journal.submissions.takeFor(owners, incoming)
     const sent: Array<{ tabId: string; draft: DraftRef }> = []
     const rescued = new Set<string>()
     for (const item of incoming) {
+      const target = item.delivery?.returnTo
+      if (target && this.journal.returns.track(target)?.lookup(item.receipt.id) === 'queue') {
+        Object.assign(item.receipt, endSubmission(item.receipt, { end: 'withdrawn' }))
+        this.journal.submissions.park(item)
+        this.journal.persist()
+        continue
+      }
       if (delivery && item.delivery?.conversation) {
         const key = deliveryKey(item.delivery)
         const owner = tabIds.has(item.tabId) && delivery.key(item.tabId) === key ? item.tabId : owners.get(key)
         if (owner && (item.delivery.attempt || item.tabId === key || item.tabId === owner)) item.tabId = owner
-        else if (item.delivery.attempt || item.tabId === key) {
-          this.journal.park(item)
+        else if (item.delivery.attempt || item.tabId === key || item.receipt.committed || item.receipt.state === 'cancelled') {
+          this.journal.submissions.park(item)
           continue
         } else if (tabIds.has(item.tabId) && !delivery.belongs(item.tabId, item.delivery)) {
           // An unsent prompt can only return to a separate draft, never the replacement conversation.
@@ -69,13 +72,17 @@ export class RestoredSubmissions {
       // attach its prompts to whichever conversation happens to be active.
       if (!tabIds.has(item.tabId)) {
         const route = item.delivery
-        if (!route || route.attempt || !this.journal.delivery || item.receipt.state !== 'queued' || item.receipt.committed) continue
+        if (!route || route.attempt || !this.journal.delivery || item.receipt.state !== 'queued' || item.receipt.committed) {
+          if (route) this.journal.submissions.park(item)
+          continue
+        }
         rescued.add(item.tabId)
         delete item.draft
         route.returning = true
       }
       if (item.delivery?.conversation === '') item.delivery.returning = true
       if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
+      acceptObserved(this.journal, item)
       const receipt = { ...item.receipt, cancelable: false }
       if (item.delivery) receipt.requireSubmissionId = true
       const returned = this.journal.returns.get(item.tabId)?.lookup(receipt.id)
@@ -87,8 +94,7 @@ export class RestoredSubmissions {
       const uncertain = !local && !receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed
       if (uncertain) Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed',
         warning: 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.' }))
-      const held = this.journal.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source)
-      if (item.delivery) held.delivery = item.delivery
+      this.journal.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source, item.delivery)
       if (uncertain && !receipt.fallbackQueue?.dismissed) track(this.unsettled, item.tabId, receipt.id)
       if (uncertain && awaitDisk) track(this.awaitingDisk, item.tabId, receipt.id)
     }
@@ -189,7 +195,9 @@ export class RestoredSubmissions {
       const attempt = held.delivery?.attempt
       if (!attempt?.sent || attempt.answered || held.receipt.committed || held.receipt.state === 'cancelled') continue
       track(this.unsettled, tabId, held.id)
-      this.journal.delivery?.disconnected(tabId)
+      // No receipt window means no replay can precede new messages. Older
+      // peers may never send an inventory, so only a replayable send waits.
+      if (attempt.window) this.journal.delivery?.disconnected(tabId)
     }
   }
 

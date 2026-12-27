@@ -18,11 +18,15 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, opts: Dis
   tab.hibernating = false
 
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
+    const session = core.handoffWait?.sessionId ?? tab.connection.state.sessionId
+    const recover = tab.disposed && session && tab.endsWithReceipt && opts.linger !== false
+      ? tab.tabHooks.closingQueue?.(tab.tabId, session) : undefined
     let sent = true
     try {
-      if (!core.handoffWait) writeFrame(tab.ws, { type: 'session:end' })
+      if (!core.handoffWait) writeFrame(tab.ws, { type: 'session:end', ...(recover && { handoff: true }) })
     } catch {
       sent = false
+      recover?.([])
     }
     // Continue the relay until the server acknowledges all SessionEnd work.
     if (sent && tab.endsWithReceipt && opts.linger !== false) {
@@ -31,7 +35,7 @@ export function disconnectTab<S extends TabSocket>(tab: TabSession<S>, opts: Dis
       waitForSessionClosed(link.release()!, (msg, send) => tab.tools.hook(msg, send),
         (msg) => {
           if (msg.type === 'jsonl:entries' && msg.entries && mirrorHead) void mirror?.append(msg.entries as SentRecord[], mirrorHead)
-        }, () => { void mirror?.close() }, core.handoffWait?.sessionId)
+        }, () => { void mirror?.close() }, recover ? session : core.handoffWait?.sessionId, recover)
     }
   }
   // The link stops hearing the socket before closing it, so its close does not

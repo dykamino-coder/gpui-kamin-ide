@@ -14,6 +14,7 @@ export interface Delivery {
   cwd: string
   steer?: boolean
   returning?: boolean
+  returnTo?: string
   /** Absent until the write-ahead barrier for the first socket attempt. */
   attempt?: { session: string; window?: string; sent?: boolean; answered?: boolean }
 }
@@ -40,10 +41,12 @@ function deliverySnapshot(value: Delivery): Delivery {
   const { conversation, engine, model, effort, cwd, steer, attempt } = value
   if (typeof conversation !== 'string' || conversation.length > 1024 || !text(engine, 128) || typeof cwd !== 'string' || cwd.length > 32768 ||
       (model !== undefined && !text(model, 1024)) || (effort !== undefined && !text(effort, 128)) ||
+      (value.returnTo !== undefined && !text(value.returnTo, 128)) ||
       !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
         (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
     throw new Error('Invalid submission delivery')
   return { conversation, engine, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(steer ? { steer } : {}),
+    ...(value.returnTo ? { returnTo: value.returnTo } : {}),
     ...(value.returning ? { returning: true } : {}),
     ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),
       ...(attempt.sent ? { sent: true } : {}), ...(attempt.answered ? { answered: true } : {}) } } : {}) }
@@ -67,12 +70,15 @@ export interface DurableSubmission {
    *  what goes back into the input if it was never sent. */
   source?: { text: string; attachments: Array<{ path: string; name: string; ext: string }> }
 }
+/** The owner and the last proven outcome survive eviction of the prompt itself.
+ * Old three-field entries are still duplicate barriers. */
+export type Settled = [owner: string, id: string, digest: string, outcome?: 'committed' | 'cancelled' | 'uncertain']
 export interface SubmissionState {
   submissions: DurableSubmission[]
   consumedRows: Array<[string, string[]]>
   /** Finished submissions whose receipts left memory: tab, id and text digest,
    *  still a duplicate barrier after a restart. Absent in older files. */
-  settled?: Array<[tabId: string, id: string, digest: string]>
+  settled?: Settled[]
 }
 export interface SubmissionStorage {
   load(): SubmissionState
@@ -107,10 +113,21 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
     this.scope = workspaceScope(root, serverUrl, token)
   }
 
-  load(): SubmissionState {
+  private preserve?: (file: string) => Promise<unknown>
+
+  load(preserveInvalidJson?: (file: string) => Promise<unknown>): SubmissionState {
     try {
       if (fs.statSync(this.file).size > MAX_FILE) throw new Error('oversized')
-      const state = JSON.parse(fs.readFileSync(this.file, 'utf8'))
+      const raw = fs.readFileSync(this.file, 'utf8')
+      let state
+      try { state = JSON.parse(raw.replace(/^\uFEFF/, '')) }
+      catch {
+        // Native recovery may set aside torn JSON. A read failure or a
+        // different schema never grants permission to replace the file.
+        if (!preserveInvalidJson) throw new Error('invalid JSON')
+        this.preserve = preserveInvalidJson
+        return { submissions: [], consumedRows: [] }
+      }
       if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error('invalid scope')
       if (state.scope !== this.scope) return { submissions: [], consumedRows: [] }
       return this.validate(state)
@@ -130,6 +147,10 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       // predecessor. Never resurrect it on disk. The next fresh save retries.
       if (this.failures !== generation) throw new Error('Previous submission write failed')
       try {
+        if (this.preserve) {
+          await this.preserve(this.file)
+          this.preserve = undefined
+        }
         // Short ledgers are the common case. Keep native encoding for bounded
         // receipts and stream large prompts, attachments and transcript claims.
         const small = snapshot.submissions.length <= 64 && !snapshot.settled?.length &&
@@ -209,11 +230,12 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
     })
     if (state.settled !== undefined && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error('Invalid settled identities')
     const settled = (state.settled ?? []).map(item => {
-      if (!Array.isArray(item) || item.length !== 3 || !text(item[0], 128) || !text(item[1], 1024) ||
+      if (!Array.isArray(item) || (item.length !== 3 &&
+          (item.length !== 4 || !['committed', 'cancelled', 'uncertain'].includes(item[3]!))) || !text(item[0], 128) || !text(item[1], 1024) ||
           typeof item[2] !== 'string' || !/^[a-f0-9]{64}$/.test(item[2]) ||
           ids.has(identity(item[0], item[1]))) throw new Error('Invalid settled identity')
       ids.add(identity(item[0], item[1]))
-      return [item[0], item[1], item[2]] as [string, string, string]
+      return [...item] as Settled
     })
     return { submissions, consumedRows, ...settled.length ? { settled } : {} }
   }

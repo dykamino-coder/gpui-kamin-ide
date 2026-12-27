@@ -60,7 +60,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
         return { model: tab.model, effort: tab.effort, conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
           session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
-      wake, notice,
+      wake, notice, draftOwner: drafts.chat,
       send: (tab, text, id, source) => tabs.getConnection(tab)?.submitText(text, id, source, true) ?? false,
       steer: (tab, id) => tabs.acts.submissionAction(tab, id, 'steer'),
       restore: (tab, items, ids) => {
@@ -72,7 +72,8 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
       }, { dormant: true }),
     },
   })
-  bindSentDrafts(submissions, drafts)
+  tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)
+  bindSentDrafts(submissions, drafts, notice)
   ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
     if (typeof tabId !== 'string' || !tabs.getConnection(tabId)) throw new Error('Unknown queue session')
     submissions.dismissQueue(tabId, ids)

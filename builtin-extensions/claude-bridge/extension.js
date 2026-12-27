@@ -136,14 +136,14 @@ async function syncParent(file) {
     await directory.close();
   }
 }
-async function replaceFile(file, data, durable2 = true, createDirectory = true) {
+async function replaceFile(file, data, durable3 = true, createDirectory = true) {
   if (createDirectory) await import_promises3.default.mkdir(import_node_path.default.dirname(file), { recursive: true });
   const temp = file + "." + (0, import_node_crypto.randomUUID)() + ".tmp";
   const handle = await import_promises3.default.open(temp, "wx", 384);
   try {
     try {
       await handle.writeFile(data);
-      if (durable2) await handle.sync();
+      if (durable3) await handle.sync();
     } finally {
       await handle.close();
     }
@@ -153,7 +153,7 @@ async function replaceFile(file, data, durable2 = true, createDirectory = true) 
     });
     throw error;
   }
-  if (durable2) await syncParent(file);
+  if (durable3) await syncParent(file);
 }
 function* pieces(value2, indent, prefix = "") {
   if (typeof value2 === "string" && value2.length > 16384) {
@@ -907,11 +907,11 @@ function endProcessTree(root, options = {}) {
     return Promise.resolve({ tree: false, via: "gone", reason: "the process had already exited" });
   const spawn14 = options.spawn ?? import_node_child_process3.spawn;
   return new Promise((resolve2) => {
-    let settled = false;
+    let settled2 = false;
     let deadline2;
     const settle2 = (end) => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       clearTimeout2(deadline2);
       resolve2(end);
     };
@@ -1058,9 +1058,9 @@ function renderSnapshot(output, baseEnv, platform = process.platform, plainPath 
   }
   return lines2.filter(Boolean).join("\n") + "\n";
 }
-function probe(bashPath, args, limit, owner2) {
+function probe(bashPath, args, limit, owner3) {
   return new Promise((resolve2) => {
-    const { signal } = owner2;
+    const { signal } = owner3;
     if (signal.aborted) return resolve2(null);
     const runner = windowsJobRunner();
     const proc = (0, import_child_process.spawn)(runner ?? bashPath, runner ? [bashPath, ...args] : args, {
@@ -1071,7 +1071,7 @@ function probe(bashPath, args, limit, owner2) {
     const chunks = [];
     let bytes = 0;
     let done = false;
-    const timer = setTimeout(() => owner2.abort(), 1e4);
+    const timer = setTimeout(() => owner3.abort(), 1e4);
     function finish(value2) {
       if (done) return;
       done = true;
@@ -1079,7 +1079,7 @@ function probe(bashPath, args, limit, owner2) {
       signal.removeEventListener("abort", cancel);
       chunks.length = 0;
       resolve2(value2);
-      if (value2 === null) owner2.abort();
+      if (value2 === null) owner3.abort();
     }
     function cancel() {
       finish(null);
@@ -1096,11 +1096,11 @@ function probe(bashPath, args, limit, owner2) {
     proc.stdout?.on("data", (data) => {
       if (done) return;
       bytes += data.length;
-      if (bytes > limit) return owner2.abort();
+      if (bytes > limit) return owner3.abort();
       chunks.push(data);
     });
     proc.stdout?.on("error", () => {
-      if (!done) owner2.abort();
+      if (!done) owner3.abort();
     });
     proc.on("error", () => finish(null));
     proc.on("close", (code) => {
@@ -1108,16 +1108,16 @@ function probe(bashPath, args, limit, owner2) {
     });
   });
 }
-async function captureSnapshot(bashPath, owner2) {
+async function captureSnapshot(bashPath, owner3) {
   try {
     const [plain, captured2] = await Promise.all([
-      probe(bashPath, ["-c", 'printf "%s" "$PATH"'], 256 * 1024, owner2),
-      probe(bashPath, ["-ilc", buildSnapshotScript()], 4 * 1024 * 1024, owner2)
+      probe(bashPath, ["-c", 'printf "%s" "$PATH"'], 256 * 1024, owner3),
+      probe(bashPath, ["-ilc", buildSnapshotScript()], 4 * 1024 * 1024, owner3)
     ]);
     if (plain === null || !captured2?.includes(SEPARATOR)) return null;
     return saveSnapshot(renderSnapshot(captured2, process.env, process.platform, plain));
   } catch {
-    owner2.abort();
+    owner3.abort();
     return null;
   }
 }
@@ -1130,13 +1130,13 @@ async function getOrCreateSnapshot(bashPath) {
   if (capture && Date.now() < retryAt) return (await capture.result)?.file ?? null;
   const again = capture !== void 0;
   retryAt = Infinity;
-  const owner2 = new AbortController();
-  const result = captureSnapshot(bashPath, owner2).then((snapshot2) => {
-    if (snapshot2 || capture?.owner !== owner2) return snapshot2;
+  const owner3 = new AbortController();
+  const result = captureSnapshot(bashPath, owner3).then((snapshot2) => {
+    if (snapshot2 || capture?.owner !== owner3) return snapshot2;
     retryAt = Date.now() + Math.min(RETRY_MS * 2 ** failures++, MAX_RETRY_MS);
     return null;
   });
-  capture = { owner: owner2, result };
+  capture = { owner: owner3, result };
   return again ? null : (await result)?.file ?? null;
 }
 async function disposeShellSnapshot() {
@@ -1605,9 +1605,9 @@ function invokeHumanWait() {
 }
 function withHumanWait(notify, action) {
   let count = 0;
-  return current.run((waiting4) => {
+  return current.run((waiting5) => {
     const before = count;
-    count = Math.max(0, count + (waiting4 ? 1 : -1));
+    count = Math.max(0, count + (waiting5 ? 1 : -1));
     if (!!before !== !!count) notify(count > 0);
   }, action);
 }
@@ -3263,16 +3263,16 @@ function unresolvedReceipt(receipt) {
 function lostAfterSnapshot(receipt, known2) {
   return !receipt.committed && !receipt.uuid && SERVER_OWNED.has(receipt.state) && !known2.has(receipt.id);
 }
-function needsTextMatch(receipt, owner2) {
+function needsTextMatch(receipt, owner3) {
   if (receipt.committed || receipt.uuid || receipt.fallbackQueue?.consumed) return false;
-  if (owner2 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
+  if (owner3 === "view" && (receipt.fallbackQueue || receipt.truncated)) return false;
   return receipt.state === "fallback" && !!receipt.fallbackQueue || unresolvedReceipt(receipt);
 }
-function matchReceiptsToTranscript(receipts, entries3, consumed, owner2) {
+function matchReceiptsToTranscript(receipts, entries3, consumed, owner3) {
   const items2 = [];
   for (const receipt of receipts) {
     const queue = receipt.fallbackQueue;
-    if (!needsTextMatch(receipt, owner2)) continue;
+    if (!needsTextMatch(receipt, owner3)) continue;
     if (queue && receipt.state === "fallback") {
       items2.push({
         id: receipt.id,
@@ -3308,6 +3308,9 @@ var init_submission_queue = __esm({
 });
 
 // ../packages/submission-contract/submission-lifecycle.ts
+function isFinal(receipt) {
+  return !!receipt.committed || !!receipt.rejected || receipt.state === "read" || receipt.state === "cancelled";
+}
 function endSubmission(receipt, how) {
   if (receipt.committed || receipt.rejected || receipt.state === "cancelled") return receipt;
   switch (how.end) {
@@ -3418,16 +3421,16 @@ ${b}` : a || b;
       limit;
       taken = /* @__PURE__ */ new Map();
       /** True the first time this owner sees this return. */
-      take(owner2, id) {
-        const key2 = JSON.stringify([owner2, id]);
+      take(owner3, id) {
+        const key2 = JSON.stringify([owner3, id]);
         if (this.taken.has(key2)) return false;
-        this.taken.set(key2, owner2);
+        this.taken.set(key2, owner3);
         if (this.taken.size > this.limit) this.taken.delete(this.taken.keys().next().value);
         return true;
       }
       /** The owner is gone (its tab closed): its ids may be used again. */
-      forget(owner2) {
-        for (const [key2, held2] of this.taken) if (held2 === owner2) this.taken.delete(key2);
+      forget(owner3) {
+        for (const [key2, held2] of this.taken) if (held2 === owner3) this.taken.delete(key2);
       }
     };
   }
@@ -4106,13 +4109,13 @@ var init_asked_calls = __esm({
 
 // ../packages/client/session/question-ledger.ts
 function uniqueQuestionOwner(candidates, owns) {
-  let owner2;
+  let owner3;
   for (const candidate of candidates) {
     if (!owns(candidate)) continue;
-    if (owner2 !== void 0) return void 0;
-    owner2 = candidate;
+    if (owner3 !== void 0) return void 0;
+    owner3 = candidate;
   }
-  return owner2;
+  return owner3;
 }
 function questionKey(channel, tabId, requestId) {
   return JSON.stringify([channel, typeof tabId === "string" ? tabId : null, requestId]);
@@ -4150,8 +4153,8 @@ var init_question_ledger = __esm({
         if (QUESTIONS.has(channel)) {
           const form = channel === "mcp-elicitation-request";
           const request2 = form ? args[0] : args[1];
-          const owner2 = form ? request2?.tabId : args[0];
-          const tabId = typeof owner2 === "string" ? owner2 : null;
+          const owner3 = form ? request2?.tabId : args[0];
+          const tabId = typeof owner3 === "string" ? owner3 : null;
           if (request2 && typeof request2.requestId === "string")
             this.questions.set(
               questionKey(channel, tabId, request2.requestId),
@@ -4553,8 +4556,8 @@ function tabNoticeOwner(tabId) {
 function tabConditionOwner(tabId, ...kind) {
   return [tabNoticeOwner(tabId), ...kind.map(segment)].join("/");
 }
-function closeOwnedNotices(owner2) {
-  ownedHost?.close(owner2);
+function closeOwnedNotices(owner3) {
+  ownedHost?.close(owner3);
 }
 var ownedHost, segment;
 var init_owned_notices = __esm({
@@ -4608,13 +4611,13 @@ function showTimedNotice(severity, text8, durationMs) {
   }
   void showPlain(severity, text8);
 }
-function showOwnedNotice(owner2, severity, text8, items2 = [], durationMs) {
+function showOwnedNotice(owner3, severity, text8, items2 = [], durationMs) {
   const host = getOwnedNoticeHost();
   if (!host) return Promise.resolve(showPlain(severity, text8, ...items2));
   const waits2 = items2.length > 0 && !durationMs;
   const notify = waits2 ? invokeHumanWait() : null;
   notify?.(true);
-  const options = durationMs ? { severity, owner: owner2, durationMs } : { severity, owner: owner2 };
+  const options = durationMs ? { severity, owner: owner3, durationMs } : { severity, owner: owner3 };
   return host.show(text8, options, ...items2).finally(() => notify?.(false));
 }
 function toastOwner(opts) {
@@ -4624,30 +4627,30 @@ function spawnToast(opts, forceOpts) {
   if (!forceOpts?.bypassEnabledGate && !notificationsEnabled()) return false;
   if (!attentionFor(opts.kind === "question" ? { kind: "question" } : { kind: "turn-end", status: "completed" })) return false;
   const text8 = opts.title ? `${opts.title} \u2014 ${opts.message}` : opts.message;
-  const owner2 = toastOwner(opts);
+  const owner3 = toastOwner(opts);
   let shown2;
   if (opts.kind === "question") {
-    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text8, ["Open"]) : humanWindow.showInformationMessage(text8, "Open");
+    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner3, "info", text8, ["Open"]) : humanWindow.showInformationMessage(text8, "Open");
   } else {
-    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner2, "info", text8, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text8, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text8, "Open");
+    shown2 = getOwnedNoticeHost() ? showOwnedNotice(owner3, "info", text8, ["Open"], FINISHED_TOAST_MS) : transientNotice ? transientNotice(text8, { severity: "info", durationMs: FINISHED_TOAST_MS }, "Open") : humanWindow.showInformationMessage(text8, "Open");
   }
-  liveToasts.set(owner2, opts);
-  const settled = () => {
-    if (liveToasts.get(owner2) === opts) liveToasts.delete(owner2);
+  liveToasts.set(owner3, opts);
+  const settled2 = () => {
+    if (liveToasts.get(owner3) === opts) liveToasts.delete(owner3);
   };
   void Promise.resolve(shown2).then((picked) => {
-    settled();
+    settled2();
     if (picked !== "Open") return;
     if (opts.kind === "question") routeHandler?.({ tabId: opts.tabId, requestId: opts.requestId });
     else if (!activateSessionForTab(opts.tabId)) routeHandler?.({ tabId: opts.tabId });
-  }, settled);
+  }, settled2);
   return true;
 }
 function closeToastsMatching(predicate) {
-  for (const [owner2, opts] of [...liveToasts]) {
+  for (const [owner3, opts] of [...liveToasts]) {
     if (!predicate(opts)) continue;
-    liveToasts.delete(owner2);
-    closeOwnedNotices(owner2);
+    liveToasts.delete(owner3);
+    closeOwnedNotices(owner3);
   }
 }
 var routeHandler, notificationsEnabled, transientNotice, FINISHED_TOAST_MS, liveToasts;
@@ -4862,8 +4865,8 @@ var init_http_routes = __esm({
   "../packages/client/transport/http-routes.ts"() {
     "use strict";
     init_workspace_routes();
-    get = (path131) => ({ method: "GET", path: path131 });
-    post = (path131) => ({ method: "POST", path: path131 });
+    get = (path130) => ({ method: "GET", path: path130 });
+    post = (path130) => ({ method: "POST", path: path130 });
     HTTP_ROUTES = {
       // Dashboard sign-in
       "dashboard.session": get("/api/dashboard/auth/session"),
@@ -5036,8 +5039,8 @@ async function responseText(response, maxBytes) {
     });
   }
 }
-function withSyncAuthorization(path131, init, token) {
-  if (!path131.startsWith("/api/sync/") || !token) return init;
+function withSyncAuthorization(path130, init, token) {
+  if (!path130.startsWith("/api/sync/") || !token) return init;
   return { ...init, headers: { ...init?.headers ?? {}, Authorization: `Bearer ${token}` } };
 }
 var TOO_LARGE;
@@ -5200,10 +5203,10 @@ var init_http = __esm({
     BridgeHttp = class extends HttpClient {
       /** The request of a declared route (./http-routes.ts). */
       routeRequest(name, call) {
-        const { method, path: path131 } = routeTarget(name, ...[call.params, call.query]);
+        const { method, path: path130 } = routeTarget(name, ...[call.params, call.query]);
         const body2 = call.form ?? call.body ?? (call.json === void 0 ? void 0 : JSON.stringify(call.json));
         return {
-          path: path131,
+          path: path130,
           init: {
             method,
             ...body2 !== void 0 ? { body: body2 } : {},
@@ -5214,13 +5217,13 @@ var init_http = __esm({
       }
       /** A declared route read whole, as request() reads one. */
       call(name, ...[call]) {
-        const { path: path131, init } = this.routeRequest(name, call ?? {});
-        return this.request(path131, init, call?.signal, call?.timeoutMs);
+        const { path: path130, init } = this.routeRequest(name, call ?? {});
+        return this.request(path130, init, call?.signal, call?.timeoutMs);
       }
       /** A declared route's response, for a caller that reads its headers or streams its body. */
       callResponse(name, ...[call]) {
-        const { path: path131, init } = this.routeRequest(name, call ?? {});
-        return this.fetchResponse(path131, init, call?.timeoutMs, call?.signal);
+        const { path: path130, init } = this.routeRequest(name, call ?? {});
+        return this.fetchResponse(path130, init, call?.timeoutMs, call?.signal);
       }
       /** A token named `name` (the existing one when the name is taken). Throws an
        *  HttpError: `status` with the server's error text and body, `invalid-answer`
@@ -5672,12 +5675,12 @@ function matches(pattern, text8) {
 function schemaMismatch(schema2, value2) {
   return check(schema2, value2, "", schema2, 0);
 }
-function check(schema2, value2, path131, root, depth) {
-  if (schema2 === false) return `${path131 || "/"}: no value is allowed here`;
+function check(schema2, value2, path130, root, depth) {
+  if (schema2 === false) return `${path130 || "/"}: no value is allowed here`;
   if (!object2(schema2) || depth > MAX_DEPTH) return void 0;
-  const at2 = path131 || "/";
+  const at2 = path130 || "/";
   const s = schema2;
-  const nested = (next, item2, where = path131) => check(next, item2, where, root, depth + 1);
+  const nested = (next, item2, where = path130) => check(next, item2, where, root, depth + 1);
   if (typeof s.$ref === "string") {
     const failed2 = nested(pointer(root, s.$ref), value2);
     if (failed2) return failed2;
@@ -5708,7 +5711,7 @@ function check(schema2, value2, path131, root, depth) {
     const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : Array.isArray(s.items) ? s.items : [];
     const rest = Array.isArray(s.items) ? s.additionalItems : s.items;
     for (let i = 0; i < value2.length; i++) {
-      const failed2 = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path131}/${i}`);
+      const failed2 = nested(i < prefix.length ? prefix[i] : rest, value2[i], `${path130}/${i}`);
       if (failed2) return failed2;
     }
     if (s.contains !== void 0) {
@@ -5728,7 +5731,7 @@ function check(schema2, value2, path131, root, depth) {
     const properties = object2(s.properties) ? s.properties : {};
     const patterns = object2(s.patternProperties) ? s.patternProperties : {};
     for (const key2 of keys) {
-      const where = `${path131}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+      const where = `${path130}/${key2.replace(/~/g, "~0").replace(/\//g, "~1")}`;
       if (s.propertyNames !== void 0) {
         const failed2 = nested(s.propertyNames, key2, where);
         if (failed2) return failed2;
@@ -5917,11 +5920,11 @@ function planMessage(tabId, plan, answer2) {
 }
 async function exitPlanMode(input, context3) {
   if (context3?.signal?.aborted) return errorResult(STOPPED);
-  const owner2 = mainWindow;
+  const owner3 = mainWindow;
   const plan = input.plan;
   if (!nonEmpty(plan)) return errorResult("A nonempty plan is required.");
   const targetTabId = sourceTab(context3);
-  if (!owner2 || owner2.isDestroyed() || !targetTabId) {
+  if (!owner3 || owner3.isDestroyed() || !targetTabId) {
     return textResult(`Plan submitted:
 ${plan.slice(0, 500)}
 
@@ -5936,7 +5939,7 @@ ${plan.slice(0, 500)}
     plan,
     isPlanApproval: true
   }, { signal: context3?.signal, message: (answer3) => planMessage(targetTabId, plan, answer3) });
-  if (answer2 === null || context3?.signal?.aborted || owner2 !== mainWindow || owner2.isDestroyed()) return errorResult(STOPPED);
+  if (answer2 === null || context3?.signal?.aborted || owner3 !== mainWindow || owner3.isDestroyed()) return errorResult(STOPPED);
   if (answer2 === PLAN_APPROVED) {
     if (!approve?.()) return errorResult("The current chat or plan changed. Request approval again.");
     return textResult("The user approved the plan. Check the current permission mode before execution.");
@@ -6364,27 +6367,27 @@ var init_text_codec = __esm({
 });
 
 // ../packages/host/main/utils/file-read-cache.ts
-function streamTail(path131, stat2) {
-  if (tail?.path !== path131) return;
-  const page = lastStreamPage(path131, stat2);
+function streamTail(path130, stat2) {
+  if (tail?.path !== path130) return;
+  const page = lastStreamPage(path130, stat2);
   if (page) return { line: page.next.line, text: tail.text };
   tail = void 0;
 }
-function lastStreamPage(path131, stat2) {
-  const entry = streamPages.get(path131);
+function lastStreamPage(path130, stat2) {
+  const entry = streamPages.get(path130);
   if (!entry) return;
   if (sameRevision(entry.stat, stat2)) return entry.page;
-  streamPages.delete(path131);
+  streamPages.delete(path130);
 }
-function rememberStreamPage(path131, stat2, page, remaining) {
+function rememberStreamPage(path130, stat2, page, remaining) {
   tail = void 0;
   if (remaining?.length) {
     const codec = page.encoding.startsWith("utf16") ? "utf16le" : "utf8";
-    tail = { path: path131, text: remaining.toString(codec, 0, 32 * 1024) };
+    tail = { path: path130, text: remaining.toString(codec, 0, 32 * 1024) };
   }
-  streamPages.delete(path131);
+  streamPages.delete(path130);
   if (streamPages.size >= 64) streamPages.delete(streamPages.keys().next().value);
-  streamPages.set(path131, { stat: stat2, page });
+  streamPages.set(path130, { stat: stat2, page });
 }
 function evictOldest() {
   const oldest = cache.keys().next().value;
@@ -6734,10 +6737,10 @@ var init_hook_declarations = __esm({
 function hashPluginHook(event, matcher, handler2) {
   return import_crypto2.default.createHash("sha256").update(JSON.stringify({ event, matcher, handler: handler2 })).digest("hex").slice(0, 16);
 }
-function approvedHashes(owner2) {
+function approvedHashes(owner3) {
   try {
     const store3 = JSON.parse(import_fs11.default.readFileSync(bridgeStatePath("plugin-hook-approvals.json"), "utf-8"));
-    const hashes = Object.prototype.hasOwnProperty.call(store3, owner2) ? store3[owner2] : void 0;
+    const hashes = Object.prototype.hasOwnProperty.call(store3, owner3) ? store3[owner3] : void 0;
     return Array.isArray(hashes) ? hashes : void 0;
   } catch {
     return void 0;
@@ -6747,8 +6750,8 @@ async function forgetApprovals(owners) {
   try {
     const file = bridgeStatePath("plugin-hook-approvals.json");
     await changeJsonAtomic(file, (store3) => {
-      const known2 = owners.filter((owner2) => Object.hasOwn(store3, owner2));
-      for (const owner2 of known2) delete store3[owner2];
+      const known2 = owners.filter((owner3) => Object.hasOwn(store3, owner3));
+      for (const owner3 of known2) delete store3[owner3];
       return known2.length > 0;
     });
   } catch (error) {
@@ -6839,8 +6842,8 @@ function projectHookOwner(projectPath) {
   const folder = import_node_path27.default.resolve(projectPath);
   return OWNER + (process.platform === "win32" ? folder[0].toUpperCase() + folder.slice(1) : folder);
 }
-function projectOfOwner(owner2) {
-  return owner2.startsWith(OWNER) ? owner2.slice(OWNER.length) : null;
+function projectOfOwner(owner3) {
+  return owner3.startsWith(OWNER) ? owner3.slice(OWNER.length) : null;
 }
 async function settings(projectPath, file) {
   const dir = projectClaudeDir(projectPath);
@@ -6881,9 +6884,9 @@ function watchOpenedProjects(listener) {
 }
 async function publishedProjectHooks(projectPath) {
   if (Object.keys(await readProjectHooks(projectPath)).length) {
-    const owner2 = projectHookOwner(projectPath);
-    openedProjects.add(owner2);
-    opened?.(owner2);
+    const owner3 = projectHookOwner(projectPath);
+    openedProjects.add(owner3);
+    opened?.(owner3);
   }
   const hooks = await approvedProjectHooks(projectPath);
   return Object.keys(hooks).length ? JSON.stringify({ hooks }) : void 0;
@@ -7311,10 +7314,10 @@ function boundedText() {
 }
 function collectHookResult(proc, payload, start, timeoutMs) {
   return new Promise((resolve2) => {
-    let settled = false;
+    let settled2 = false;
     const finish = (result) => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       proc.stdout?.off("data", stdoutCap.add);
       proc.stderr?.off("data", stderrCap.add);
       stdoutCap.text = stderrCap.text = "";
@@ -7347,7 +7350,7 @@ function collectHookResult(proc, payload, start, timeoutMs) {
     }, timeoutMs);
     let drain3;
     const report2 = (code, signal) => {
-      if (settled) return;
+      if (settled2) return;
       clearTimeout3(killer);
       clearTimeout3(drain3);
       const { stdout, stderr } = streams();
@@ -7371,14 +7374,14 @@ function collectHookResult(proc, payload, start, timeoutMs) {
     };
     let exitCode = null;
     proc.once("exit", (code, signal) => {
-      if (settled) return;
+      if (settled2) return;
       clearTimeout3(killer);
       exitCode = code;
       drain3 = setTimeout3(() => report2(code, signal), HOOK_OUTPUT_DRAIN_MS);
     });
     proc.once("close", (code, signal) => report2(code ?? exitCode, signal));
     proc.once("error", (err) => {
-      if (settled) return;
+      if (settled2) return;
       clearTimeout3(killer);
       clearTimeout3(drain3);
       const { stdout, stderr } = streams();
@@ -9899,14 +9902,14 @@ function canonicalResource(serverUrl) {
 function metadataCandidates(issuerOrMetadataUrl) {
   if (/\.well-known\/(oauth-authorization-server|openid-configuration)/.test(issuerOrMetadataUrl)) return [issuerOrMetadataUrl];
   const issuer = new URL(issuerOrMetadataUrl);
-  const path131 = issuer.pathname.replace(/\/$/, "");
-  if (!path131) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
+  const path130 = issuer.pathname.replace(/\/$/, "");
+  if (!path130) return [`${issuer.origin}/.well-known/oauth-authorization-server`, `${issuer.origin}/.well-known/openid-configuration`];
   return [
-    `${issuer.origin}/.well-known/oauth-authorization-server${path131}`,
-    `${issuer.origin}/.well-known/openid-configuration${path131}`,
-    `${issuer.origin}${path131}/.well-known/openid-configuration`,
+    `${issuer.origin}/.well-known/oauth-authorization-server${path130}`,
+    `${issuer.origin}/.well-known/openid-configuration${path130}`,
+    `${issuer.origin}${path130}/.well-known/openid-configuration`,
     // Not in the specification's list; what this client used before, kept for servers that relied on it.
-    `${issuer.origin}${path131}/.well-known/oauth-authorization-server`
+    `${issuer.origin}${path130}/.well-known/oauth-authorization-server`
   ];
 }
 var init_oauth_resource = __esm({
@@ -9982,8 +9985,8 @@ async function fetchArchive(arch, proxy, mirror) {
   const asset = releases[arch];
   const agent = downloadAgent(proxy);
   const signal = AbortSignal.timeout(9e4);
-  const path131 = "github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
-  let url = new URL(path131, mirror ?? "https://github.com/");
+  const path130 = "github/github-mcp-server/releases/download/v" + githubVersion + "/" + asset.file;
+  let url = new URL(path130, mirror ?? "https://github.com/");
   try {
     for (let hop = 0; hop < 4; hop++) {
       const res = await request(url, agent, signal).catch((error) => {
@@ -10690,17 +10693,17 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key2, node, visitor, path131) {
-      const ctrl = callVisitor(key2, node, visitor, path131);
+    function visit_(key2, node, visitor, path130) {
+      const ctrl = callVisitor(key2, node, visitor, path130);
       if (identity2.isNode(ctrl) || identity2.isPair(ctrl)) {
-        replaceNode(key2, path131, ctrl);
-        return visit_(key2, ctrl, visitor, path131);
+        replaceNode(key2, path130, ctrl);
+        return visit_(key2, ctrl, visitor, path130);
       }
       if (typeof ctrl !== "symbol") {
         if (identity2.isCollection(node)) {
-          path131 = Object.freeze(path131.concat(node));
+          path130 = Object.freeze(path130.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path131);
+            const ci = visit_(i, node.items[i], visitor, path130);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -10711,13 +10714,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity2.isPair(node)) {
-          path131 = Object.freeze(path131.concat(node));
-          const ck = visit_("key", node.key, visitor, path131);
+          path130 = Object.freeze(path130.concat(node));
+          const ck = visit_("key", node.key, visitor, path130);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path131);
+          const cv = visit_("value", node.value, visitor, path130);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -10738,17 +10741,17 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key2, node, visitor, path131) {
-      const ctrl = await callVisitor(key2, node, visitor, path131);
+    async function visitAsync_(key2, node, visitor, path130) {
+      const ctrl = await callVisitor(key2, node, visitor, path130);
       if (identity2.isNode(ctrl) || identity2.isPair(ctrl)) {
-        replaceNode(key2, path131, ctrl);
-        return visitAsync_(key2, ctrl, visitor, path131);
+        replaceNode(key2, path130, ctrl);
+        return visitAsync_(key2, ctrl, visitor, path130);
       }
       if (typeof ctrl !== "symbol") {
         if (identity2.isCollection(node)) {
-          path131 = Object.freeze(path131.concat(node));
+          path130 = Object.freeze(path130.concat(node));
           for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path131);
+            const ci = await visitAsync_(i, node.items[i], visitor, path130);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -10759,13 +10762,13 @@ var require_visit = __commonJS({
             }
           }
         } else if (identity2.isPair(node)) {
-          path131 = Object.freeze(path131.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path131);
+          path130 = Object.freeze(path130.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path130);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path131);
+          const cv = await visitAsync_("value", node.value, visitor, path130);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -10792,23 +10795,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key2, node, visitor, path131) {
+    function callVisitor(key2, node, visitor, path130) {
       if (typeof visitor === "function")
-        return visitor(key2, node, path131);
+        return visitor(key2, node, path130);
       if (identity2.isMap(node))
-        return visitor.Map?.(key2, node, path131);
+        return visitor.Map?.(key2, node, path130);
       if (identity2.isSeq(node))
-        return visitor.Seq?.(key2, node, path131);
+        return visitor.Seq?.(key2, node, path130);
       if (identity2.isPair(node))
-        return visitor.Pair?.(key2, node, path131);
+        return visitor.Pair?.(key2, node, path130);
       if (identity2.isScalar(node))
-        return visitor.Scalar?.(key2, node, path131);
+        return visitor.Scalar?.(key2, node, path130);
       if (identity2.isAlias(node))
-        return visitor.Alias?.(key2, node, path131);
+        return visitor.Alias?.(key2, node, path130);
       return void 0;
     }
-    function replaceNode(key2, path131, node) {
-      const parent = path131[path131.length - 1];
+    function replaceNode(key2, path130, node) {
+      const parent = path130[path130.length - 1];
       if (identity2.isCollection(parent)) {
         parent.items[key2] = node;
       } else if (identity2.isPair(parent)) {
@@ -11420,10 +11423,10 @@ var require_Collection = __commonJS({
     var createNode = require_createNode();
     var identity2 = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema2, path131, value2) {
+    function collectionFromPath(schema2, path130, value2) {
       let v = value2;
-      for (let i = path131.length - 1; i >= 0; --i) {
-        const k = path131[i];
+      for (let i = path130.length - 1; i >= 0; --i) {
+        const k = path130[i];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -11442,7 +11445,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path131) => path131 == null || typeof path131 === "object" && !!path131[Symbol.iterator]().next().done;
+    var isEmptyPath = (path130) => path130 == null || typeof path130 === "object" && !!path130[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema2) {
         super(type);
@@ -11472,11 +11475,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path131, value2) {
-        if (isEmptyPath(path131))
+      addIn(path130, value2) {
+        if (isEmptyPath(path130))
           this.add(value2);
         else {
-          const [key2, ...rest] = path131;
+          const [key2, ...rest] = path130;
           const node = this.get(key2, true);
           if (identity2.isCollection(node))
             node.addIn(rest, value2);
@@ -11490,8 +11493,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path131) {
-        const [key2, ...rest] = path131;
+      deleteIn(path130) {
+        const [key2, ...rest] = path130;
         if (rest.length === 0)
           return this.delete(key2);
         const node = this.get(key2, true);
@@ -11505,8 +11508,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path131, keepScalar) {
-        const [key2, ...rest] = path131;
+      getIn(path130, keepScalar) {
+        const [key2, ...rest] = path130;
         const node = this.get(key2, true);
         if (rest.length === 0)
           return !keepScalar && identity2.isScalar(node) ? node.value : node;
@@ -11524,8 +11527,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path131) {
-        const [key2, ...rest] = path131;
+      hasIn(path130) {
+        const [key2, ...rest] = path130;
         if (rest.length === 0)
           return this.has(key2);
         const node = this.get(key2, true);
@@ -11535,8 +11538,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path131, value2) {
-        const [key2, ...rest] = path131;
+      setIn(path130, value2) {
+        const [key2, ...rest] = path130;
         if (rest.length === 0) {
           this.set(key2, value2);
         } else {
@@ -14051,9 +14054,9 @@ var require_Document = __commonJS({
           this.contents.add(value2);
       }
       /** Adds a value to the document. */
-      addIn(path131, value2) {
+      addIn(path130, value2) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path131, value2);
+          this.contents.addIn(path130, value2);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -14128,14 +14131,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path131) {
-        if (Collection.isEmptyPath(path131)) {
+      deleteIn(path130) {
+        if (Collection.isEmptyPath(path130)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path131) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path130) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -14150,10 +14153,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path131, keepScalar) {
-        if (Collection.isEmptyPath(path131))
+      getIn(path130, keepScalar) {
+        if (Collection.isEmptyPath(path130))
           return !keepScalar && identity2.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity2.isCollection(this.contents) ? this.contents.getIn(path131, keepScalar) : void 0;
+        return identity2.isCollection(this.contents) ? this.contents.getIn(path130, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -14164,10 +14167,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path131) {
-        if (Collection.isEmptyPath(path131))
+      hasIn(path130) {
+        if (Collection.isEmptyPath(path130))
           return this.contents !== void 0;
-        return identity2.isCollection(this.contents) ? this.contents.hasIn(path131) : false;
+        return identity2.isCollection(this.contents) ? this.contents.hasIn(path130) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -14184,13 +14187,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path131, value2) {
-        if (Collection.isEmptyPath(path131)) {
+      setIn(path130, value2) {
+        if (Collection.isEmptyPath(path130)) {
           this.contents = value2;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path131), value2);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path130), value2);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path131, value2);
+          this.contents.setIn(path130, value2);
         }
       }
       /**
@@ -16151,9 +16154,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path131) => {
+    visit.itemAtPath = (cst, path130) => {
       let item2 = cst;
-      for (const [field2, index] of path131) {
+      for (const [field2, index] of path130) {
         const tok = item2?.[field2];
         if (tok && "items" in tok) {
           item2 = tok.items[index];
@@ -16162,23 +16165,23 @@ var require_cst_visit = __commonJS({
       }
       return item2;
     };
-    visit.parentCollection = (cst, path131) => {
-      const parent = visit.itemAtPath(cst, path131.slice(0, -1));
-      const field2 = path131[path131.length - 1][0];
+    visit.parentCollection = (cst, path130) => {
+      const parent = visit.itemAtPath(cst, path130.slice(0, -1));
+      const field2 = path130[path130.length - 1][0];
       const coll = parent?.[field2];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path131, item2, visitor) {
-      let ctrl = visitor(item2, path131);
+    function _visit(path130, item2, visitor) {
+      let ctrl = visitor(item2, path130);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field2 of ["key", "value"]) {
         const token = item2[field2];
         if (token && "items" in token) {
           for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path131.concat([[field2, i]])), token.items[i], visitor);
+            const ci = _visit(Object.freeze(path130.concat([[field2, i]])), token.items[i], visitor);
             if (typeof ci === "number")
               i = ci - 1;
             else if (ci === BREAK)
@@ -16189,10 +16192,10 @@ var require_cst_visit = __commonJS({
             }
           }
           if (typeof ctrl === "function" && field2 === "key")
-            ctrl = ctrl(item2, path131);
+            ctrl = ctrl(item2, path130);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item2, path131) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item2, path130) : ctrl;
     }
     exports2.visit = visit;
   }
@@ -17494,14 +17497,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs115 = this.flowScalar(this.type);
+              const fs114 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs115, sep: [] });
+                map.items.push({ start, key: fs114, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs115);
+                this.stack.push(fs114);
               } else {
-                Object.assign(it, { key: fs115, sep: [] });
+                Object.assign(it, { key: fs114, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -17629,13 +17632,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs115 = this.flowScalar(this.type);
+              const fs114 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs115, sep: [] });
+                fc.items.push({ start: [], key: fs114, sep: [] });
               else if (it.sep)
-                this.stack.push(fs115);
+                this.stack.push(fs114);
               else
-                Object.assign(it, { key: fs115, sep: [] });
+                Object.assign(it, { key: fs114, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -21767,7 +21770,7 @@ function shellFileUse(command, dialect, depth = 0) {
     const expanded = dialect === "bash" ? argumentWords.flatMap(expandBraces) : argumentWords;
     for (const word of expanded) {
       const kind = word.value === words[0]?.value ? "read" : kindOf(word.value);
-      for (const path131 of mentions2(word, dialect)) accesses.push({ path: path131, kind });
+      for (const path130 of mentions2(word, dialect)) accesses.push({ path: path130, kind });
     }
   }
   return { accesses, directories };
@@ -22847,7 +22850,7 @@ var init_notebook = __esm({
 });
 
 // ../packages/host/main/mcp/tools/read-image.ts
-async function readImage(path131, ext, stat2, context3) {
+async function readImage(path130, ext, stat2, context3) {
   const mimeType = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/" + ext.slice(1);
   const block = { type: "image", data: "", mimeType };
   const result = { content: [block] };
@@ -22857,7 +22860,7 @@ async function readImage(path131, ext, stat2, context3) {
   }
   const signal = context3?.signal;
   signal?.throwIfAborted();
-  const file = await import_node_fs56.promises.open(path131, READ_FLAGS);
+  const file = await import_node_fs56.promises.open(path130, READ_FLAGS);
   try {
     const changed2 = () => errorResult("Image changed during Read. Read it again.");
     const current3 = await file.stat();
@@ -23020,10 +23023,10 @@ var init_file_order = __esm({
       limit;
       entries = [];
       heap = false;
-      add(path131, mtime) {
+      add(path130, mtime) {
         const entries3 = this.entries;
         if (!this.limit || entries3.length < this.limit) {
-          entries3.push({ path: path131, mtime });
+          entries3.push({ path: path130, mtime });
           return;
         }
         if (!this.heap) {
@@ -23031,8 +23034,8 @@ var init_file_order = __esm({
           this.heap = true;
         }
         const worst = entries3[0];
-        if (mtime < worst.mtime || mtime === worst.mtime && path131 >= worst.path) return;
-        worst.path = path131;
+        if (mtime < worst.mtime || mtime === worst.mtime && path130 >= worst.path) return;
+        worst.path = path130;
         worst.mtime = mtime;
         this.sift(0);
       }
@@ -23887,7 +23890,7 @@ var require_path = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.convertPosixPathToPattern = exports2.convertWindowsPathToPattern = exports2.convertPathToPattern = exports2.escapePosixPath = exports2.escapeWindowsPath = exports2.escape = exports2.removeLeadingDotSegment = exports2.makeAbsolute = exports2.unixify = void 0;
     var os15 = require("os");
-    var path131 = require("path");
+    var path130 = require("path");
     var IS_WINDOWS_PLATFORM = os15.platform() === "win32";
     var LEADING_DOT_SEGMENT_CHARACTERS_COUNT = 2;
     var POSIX_UNESCAPED_GLOB_SYMBOLS_RE = /(\\?)([()*?[\]{|}]|^!|[!+@](?=\()|\\(?![!()*+?@[\]{|}]))/g;
@@ -23899,7 +23902,7 @@ var require_path = __commonJS({
     }
     exports2.unixify = unixify;
     function makeAbsolute(cwd, filepath) {
-      return path131.resolve(cwd, filepath);
+      return path130.resolve(cwd, filepath);
     }
     exports2.makeAbsolute = makeAbsolute;
     function removeLeadingDotSegment(entry) {
@@ -25196,7 +25199,7 @@ var require_braces = __commonJS({
 var require_constants3 = __commonJS({
   "node_modules/picomatch/lib/constants.js"(exports2, module2) {
     "use strict";
-    var path131 = require("path");
+    var path130 = require("path");
     var WIN_SLASH = "\\\\/";
     var WIN_NO_SLASH = `[^${WIN_SLASH}]`;
     var DEFAULT_MAX_EXTGLOB_RECURSION = 0;
@@ -25370,7 +25373,7 @@ var require_constants3 = __commonJS({
       /* | */
       CHAR_ZERO_WIDTH_NOBREAK_SPACE: 65279,
       /* \uFEFF */
-      SEP: path131.sep,
+      SEP: path130.sep,
       /**
        * Create EXTGLOB_CHARS
        */
@@ -25397,7 +25400,7 @@ var require_constants3 = __commonJS({
 var require_utils2 = __commonJS({
   "node_modules/picomatch/lib/utils.js"(exports2) {
     "use strict";
-    var path131 = require("path");
+    var path130 = require("path");
     var win32 = process.platform === "win32";
     var {
       REGEX_BACKSLASH,
@@ -25426,7 +25429,7 @@ var require_utils2 = __commonJS({
       if (options && typeof options.windows === "boolean") {
         return options.windows;
       }
-      return win32 === true || path131.sep === "\\";
+      return win32 === true || path130.sep === "\\";
     };
     exports2.escapeLast = (input, char, lastIdx) => {
       const idx = input.lastIndexOf(char, lastIdx);
@@ -26790,7 +26793,7 @@ var require_parse3 = __commonJS({
 var require_picomatch = __commonJS({
   "node_modules/picomatch/lib/picomatch.js"(exports2, module2) {
     "use strict";
-    var path131 = require("path");
+    var path130 = require("path");
     var scan2 = require_scan();
     var parse2 = require_parse3();
     var utils = require_utils2();
@@ -26875,7 +26878,7 @@ var require_picomatch = __commonJS({
     };
     picomatch.matchBase = (input, glob, options, posix = utils.isWindows(options)) => {
       const regex = glob instanceof RegExp ? glob : picomatch.makeRe(glob, options);
-      return regex.test(path131.basename(input));
+      return regex.test(path130.basename(input));
     };
     picomatch.isMatch = (str, patterns, options) => picomatch(patterns, options)(str);
     picomatch.parse = (pattern, options) => {
@@ -27102,7 +27105,7 @@ var require_pattern = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.isAbsolute = exports2.partitionAbsoluteAndRelative = exports2.removeDuplicateSlashes = exports2.matchAny = exports2.convertPatternsToRe = exports2.makeRe = exports2.getPatternParts = exports2.expandBraceExpansion = exports2.expandPatternsWithBraceExpansion = exports2.isAffectDepthOfReadingPattern = exports2.endsWithSlashGlobStar = exports2.hasGlobStar = exports2.getBaseDirectory = exports2.isPatternRelatedToParentDirectory = exports2.getPatternsOutsideCurrentDirectory = exports2.getPatternsInsideCurrentDirectory = exports2.getPositivePatterns = exports2.getNegativePatterns = exports2.isPositivePattern = exports2.isNegativePattern = exports2.convertToNegativePattern = exports2.convertToPositivePattern = exports2.isDynamicPattern = exports2.isStaticPattern = void 0;
-    var path131 = require("path");
+    var path130 = require("path");
     var globParent = require_glob_parent();
     var micromatch2 = require_micromatch();
     var GLOBSTAR = "**";
@@ -27197,7 +27200,7 @@ var require_pattern = __commonJS({
     }
     exports2.endsWithSlashGlobStar = endsWithSlashGlobStar;
     function isAffectDepthOfReadingPattern(pattern) {
-      const basename = path131.basename(pattern);
+      const basename = path130.basename(pattern);
       return endsWithSlashGlobStar(pattern) || isStaticPattern(basename);
     }
     exports2.isAffectDepthOfReadingPattern = isAffectDepthOfReadingPattern;
@@ -27255,7 +27258,7 @@ var require_pattern = __commonJS({
     }
     exports2.partitionAbsoluteAndRelative = partitionAbsoluteAndRelative;
     function isAbsolute2(pattern) {
-      return path131.isAbsolute(pattern);
+      return path130.isAbsolute(pattern);
     }
     exports2.isAbsolute = isAbsolute2;
   }
@@ -27430,10 +27433,10 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs115 = require_fs();
-    exports2.fs = fs115;
-    var path131 = require_path();
-    exports2.path = path131;
+    var fs114 = require_fs();
+    exports2.fs = fs114;
+    var path130 = require_path();
+    exports2.path = path130;
     var pattern = require_pattern();
     exports2.pattern = pattern;
     var stream = require_stream();
@@ -27545,8 +27548,8 @@ var require_async = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read(path131, settings3, callback) {
-      settings3.fs.lstat(path131, (lstatError, lstat) => {
+    function read(path130, settings3, callback) {
+      settings3.fs.lstat(path130, (lstatError, lstat) => {
         if (lstatError !== null) {
           callFailureCallback(callback, lstatError);
           return;
@@ -27555,7 +27558,7 @@ var require_async = __commonJS({
           callSuccessCallback(callback, lstat);
           return;
         }
-        settings3.fs.stat(path131, (statError, stat2) => {
+        settings3.fs.stat(path130, (statError, stat2) => {
           if (statError !== null) {
             if (settings3.throwErrorOnBrokenSymbolicLink) {
               callFailureCallback(callback, statError);
@@ -27587,13 +27590,13 @@ var require_sync = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.read = void 0;
-    function read(path131, settings3) {
-      const lstat = settings3.fs.lstatSync(path131);
+    function read(path130, settings3) {
+      const lstat = settings3.fs.lstatSync(path130);
       if (!lstat.isSymbolicLink() || !settings3.followSymbolicLink) {
         return lstat;
       }
       try {
-        const stat2 = settings3.fs.statSync(path131);
+        const stat2 = settings3.fs.statSync(path130);
         if (settings3.markSymbolicLink) {
           stat2.isSymbolicLink = () => true;
         }
@@ -27615,12 +27618,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs114 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      stat: fs115.stat,
-      lstatSync: fs115.lstatSync,
-      statSync: fs115.statSync
+      lstat: fs114.lstat,
+      stat: fs114.stat,
+      lstatSync: fs114.lstatSync,
+      statSync: fs114.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -27637,12 +27640,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs115 = require_fs2();
+    var fs114 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs115.createFileSystemAdapter(this._options.fs);
+        this.fs = fs114.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -27664,17 +27667,17 @@ var require_out = __commonJS({
     var sync = require_sync();
     var settings_1 = require_settings();
     exports2.Settings = settings_1.default;
-    function stat2(path131, optionsOrSettingsOrCallback, callback) {
+    function stat2(path130, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path131, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path130, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path131, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path130, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.stat = stat2;
-    function statSync2(path131, optionsOrSettings) {
+    function statSync2(path130, optionsOrSettings) {
       const settings3 = getSettings(optionsOrSettings);
-      return sync.read(path131, settings3);
+      return sync.read(path130, settings3);
     }
     exports2.statSync = statSync2;
     function getSettings(settingsOrOptions = {}) {
@@ -27797,8 +27800,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs115 = require_fs3();
-    exports2.fs = fs115;
+    var fs114 = require_fs3();
+    exports2.fs = fs114;
   }
 });
 
@@ -27890,16 +27893,16 @@ var require_async2 = __commonJS({
           return;
         }
         const tasks = names2.map((name) => {
-          const path131 = common.joinPathSegments(directory, name, settings3.pathSegmentSeparator);
+          const path130 = common.joinPathSegments(directory, name, settings3.pathSegmentSeparator);
           return (done) => {
-            fsStat.stat(path131, settings3.fsStatSettings, (error, stats) => {
+            fsStat.stat(path130, settings3.fsStatSettings, (error, stats) => {
               if (error !== null) {
                 done(error);
                 return;
               }
               const entry = {
                 name,
-                path: path131,
+                path: path130,
                 dirent: utils.fs.createDirentFromStats(name, stats)
               };
               if (settings3.stats) {
@@ -27993,14 +27996,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs114 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      stat: fs115.stat,
-      lstatSync: fs115.lstatSync,
-      statSync: fs115.statSync,
-      readdir: fs115.readdir,
-      readdirSync: fs115.readdirSync
+      lstat: fs114.lstat,
+      stat: fs114.stat,
+      lstatSync: fs114.lstatSync,
+      statSync: fs114.statSync,
+      readdir: fs114.readdir,
+      readdirSync: fs114.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -28017,15 +28020,15 @@ var require_settings2 = __commonJS({
   "node_modules/@nodelib/fs.scandir/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path131 = require("path");
+    var path130 = require("path");
     var fsStat = require_out();
-    var fs115 = require_fs4();
+    var fs114 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs115.createFileSystemAdapter(this._options.fs);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path131.sep);
+        this.fs = fs114.createFileSystemAdapter(this._options.fs);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path130.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
         this.fsStatSettings = new fsStat.Settings({
@@ -28052,17 +28055,17 @@ var require_out2 = __commonJS({
     var sync = require_sync2();
     var settings_1 = require_settings2();
     exports2.Settings = settings_1.default;
-    function scandir(path131, optionsOrSettingsOrCallback, callback) {
+    function scandir(path130, optionsOrSettingsOrCallback, callback) {
       if (typeof optionsOrSettingsOrCallback === "function") {
-        async.read(path131, getSettings(), optionsOrSettingsOrCallback);
+        async.read(path130, getSettings(), optionsOrSettingsOrCallback);
         return;
       }
-      async.read(path131, getSettings(optionsOrSettingsOrCallback), callback);
+      async.read(path130, getSettings(optionsOrSettingsOrCallback), callback);
     }
     exports2.scandir = scandir;
-    function scandirSync(path131, optionsOrSettings) {
+    function scandirSync(path130, optionsOrSettings) {
       const settings3 = getSettings(optionsOrSettings);
-      return sync.read(path131, settings3);
+      return sync.read(path130, settings3);
     }
     exports2.scandirSync = scandirSync;
     function getSettings(settingsOrOptions = {}) {
@@ -28709,7 +28712,7 @@ var require_settings3 = __commonJS({
   "node_modules/@nodelib/fs.walk/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path131 = require("path");
+    var path130 = require("path");
     var fsScandir = require_out2();
     var Settings = class {
       constructor(_options = {}) {
@@ -28719,7 +28722,7 @@ var require_settings3 = __commonJS({
         this.deepFilter = this._getValue(this._options.deepFilter, null);
         this.entryFilter = this._getValue(this._options.entryFilter, null);
         this.errorFilter = this._getValue(this._options.errorFilter, null);
-        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path131.sep);
+        this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path130.sep);
         this.fsScandirSettings = new fsScandir.Settings({
           followSymbolicLinks: this._options.followSymbolicLinks,
           fs: this._options.fs,
@@ -28781,7 +28784,7 @@ var require_reader2 = __commonJS({
   "node_modules/fast-glob/out/readers/reader.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path131 = require("path");
+    var path130 = require("path");
     var fsStat = require_out();
     var utils = require_utils3();
     var Reader = class {
@@ -28794,7 +28797,7 @@ var require_reader2 = __commonJS({
         });
       }
       _getFullEntryPath(filepath) {
-        return path131.resolve(this._settings.cwd, filepath);
+        return path130.resolve(this._settings.cwd, filepath);
       }
       _makeEntry(stats, pattern) {
         const entry = {
@@ -29210,7 +29213,7 @@ var require_provider = __commonJS({
   "node_modules/fast-glob/out/providers/provider.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var path131 = require("path");
+    var path130 = require("path");
     var deep_1 = require_deep();
     var entry_1 = require_entry();
     var error_1 = require_error();
@@ -29224,7 +29227,7 @@ var require_provider = __commonJS({
         this.entryTransformer = new entry_2.default(this._settings);
       }
       _getRootDirectory(task) {
-        return path131.resolve(this._settings.cwd, task.base);
+        return path130.resolve(this._settings.cwd, task.base);
       }
       _getReaderOptions(task) {
         const basePath = task.base === "." ? "" : task.base;
@@ -29405,16 +29408,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs114 = require("fs");
     var os15 = require("os");
     var CPU_COUNT = Math.max(os15.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      lstatSync: fs115.lstatSync,
-      stat: fs115.stat,
-      statSync: fs115.statSync,
-      readdir: fs115.readdir,
-      readdirSync: fs115.readdirSync
+      lstat: fs114.lstat,
+      lstatSync: fs114.lstatSync,
+      stat: fs114.stat,
+      statSync: fs114.statSync,
+      readdir: fs114.readdir,
+      readdirSync: fs114.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -29827,16 +29830,16 @@ async function spawnRipgrep(args, timeoutMs, { signal, onProgress } = {}, single
       stderr += decoder2.write(chunk.length > room ? chunk.subarray(0, room) : chunk);
       diagnosticBytes += chunk.length;
     });
-    let settled = false;
+    let settled2 = false;
     child.on("error", (err) => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       clearTimeout(timer);
       reject(err);
     });
     child.on("close", (code) => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       clearTimeout(timer);
       resolve2({
         stdout: (stdoutChunks.length === 1 ? stdoutChunks[0] : Buffer.concat(stdoutChunks)).toString("utf8"),
@@ -31398,13 +31401,13 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const stderrCapture = new StreamCapture("stderr");
     let timedOut = false;
     let cancelled = false;
-    let settled = false;
+    let settled2 = false;
     let drainTimer;
     let forceTimer;
     let treeKilling = false;
     const finish = async (code, failure3, pipesOpen = false) => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       clearTimeout(timer);
       clearTimeout(drainTimer);
       drainTimer = void 0;
@@ -31500,7 +31503,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     const capture3 = (pipe, output) => {
       const live = new import_node_string_decoder4.StringDecoder("utf8");
       pipe?.on("data", (chunk) => {
-        if (settled) return;
+        if (settled2) return;
         if (onOutput) {
           const text8 = live.write(chunk);
           if (text8) onOutput(text8);
@@ -31513,7 +31516,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
         void pending6.then(() => {
           writes--;
           drainTimer?.refresh();
-          if (!settled) pipe.resume();
+          if (!settled2) pipe.resume();
         });
       });
     };
@@ -31521,7 +31524,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     capture3(child.stderr, stderrCapture);
     child.on("error", (err) => finish(null, `Failed to execute command: ${err.message}`));
     child.once("exit", (code) => {
-      if (settled || forceTimer) return;
+      if (settled2 || forceTimer) return;
       drainTimer = setTimeout(() => {
         if (writes) drainTimer?.refresh();
         else void finish(code, void 0, true);
@@ -36745,32 +36748,32 @@ var require_URL = __commonJS({
           else
             return basepath.substring(0, lastslash + 1) + refpath;
         }
-        function remove_dot_segments(path131) {
-          if (!path131) return path131;
+        function remove_dot_segments(path130) {
+          if (!path130) return path130;
           var output = "";
-          while (path131.length > 0) {
-            if (path131 === "." || path131 === "..") {
-              path131 = "";
+          while (path130.length > 0) {
+            if (path130 === "." || path130 === "..") {
+              path130 = "";
               break;
             }
-            var twochars = path131.substring(0, 2);
-            var threechars = path131.substring(0, 3);
-            var fourchars = path131.substring(0, 4);
+            var twochars = path130.substring(0, 2);
+            var threechars = path130.substring(0, 3);
+            var fourchars = path130.substring(0, 4);
             if (threechars === "../") {
-              path131 = path131.substring(3);
+              path130 = path130.substring(3);
             } else if (twochars === "./") {
-              path131 = path131.substring(2);
+              path130 = path130.substring(2);
             } else if (threechars === "/./") {
-              path131 = "/" + path131.substring(3);
-            } else if (twochars === "/." && path131.length === 2) {
-              path131 = "/";
-            } else if (fourchars === "/../" || threechars === "/.." && path131.length === 3) {
-              path131 = "/" + path131.substring(4);
+              path130 = "/" + path130.substring(3);
+            } else if (twochars === "/." && path130.length === 2) {
+              path130 = "/";
+            } else if (fourchars === "/../" || threechars === "/.." && path130.length === 3) {
+              path130 = "/" + path130.substring(4);
               output = output.replace(/\/?[^\/]*$/, "");
             } else {
-              var segment3 = path131.match(/(\/?([^\/]*))/)[0];
+              var segment3 = path130.match(/(\/?([^\/]*))/)[0];
               output += segment3;
-              path131 = path131.substring(segment3.length);
+              path130 = path130.substring(segment3.length);
             }
           }
           return output;
@@ -39770,14 +39773,14 @@ var require_Document2 = __commonJS({
       for (var kid = node.firstChild; kid !== null; kid = kid.nextSibling)
         recursivelyUproot(kid);
     }
-    function recursivelySetOwner(node, owner2) {
-      node.ownerDocument = owner2;
+    function recursivelySetOwner(node, owner3) {
+      node.ownerDocument = owner3;
       node._lastModTime = void 0;
       if (Object.prototype.hasOwnProperty.call(node, "_tagName")) {
         node._tagName = void 0;
       }
       for (var kid = node.firstChild; kid !== null; kid = kid.nextSibling)
-        recursivelySetOwner(kid, owner2);
+        recursivelySetOwner(kid, owner3);
     }
     function MultiId(node) {
       this.nodes = /* @__PURE__ */ Object.create(null);
@@ -55069,9 +55072,9 @@ var SubmissionLedger = class {
     return this.checking.size > 0;
   }
   inventory(frame, destination, send) {
-    const waiting4 = [...this.checking];
+    const waiting5 = [...this.checking];
     this.checking.clear();
-    for (const id of waiting4) {
+    for (const id of waiting5) {
       const item2 = this.pending.get(id);
       const attempt = this.attempts.get(id);
       if (!item2 || !attempt) continue;
@@ -55324,9 +55327,9 @@ var SubmissionDesk = class {
       this.window = { session: msg.sessionId, generation: msg.receiptWindow };
     if (msg.known) {
       const destination = this.host.destination?.();
-      const waiting4 = this.handoff.awaitingInventory;
+      const waiting5 = this.handoff.awaitingInventory;
       this.handoff.inventory(msg, destination, (text8, id, original) => this.host.resubmit(text8, id, original));
-      if (waiting4) this.flush(destination?.conversation ?? null);
+      if (waiting5) this.flush(destination?.conversation ?? null);
       const known2 = new Set(msg.known);
       for (const id of this.originals.keys()) if (!known2.has(id)) this.originals.delete(id);
     }
@@ -56326,9 +56329,9 @@ function receiveMcpFrame(tab, msg) {
       tab.calls.get(requestId)?.finishPermissionHook?.(msg.ask, msg.reason);
       return true;
     case "mcp:cancel": {
-      const owner2 = msg.taskOwner;
-      if (owner2 === tab.owner && owner2) port.existingExecutor()?.cancel(owner2, requestId);
-      tab.cancel(requestId, owner2);
+      const owner3 = msg.taskOwner;
+      if (owner3 === tab.owner && owner3) port.existingExecutor()?.cancel(owner3, requestId);
+      tab.cancel(requestId, owner3);
       return true;
     }
     case "mcp:call":
@@ -56365,11 +56368,11 @@ function acknowledged(tab, msg) {
   if (msg.sessionId === tab.sessionId && tab.calls.has(msg.requestId)) tab.recent.set(msg.requestId, Date.now() + 12e4);
   if (!msg.executorId || msg.sessionId !== tab.sessionId) return port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
   const socket = port.socket();
-  const owner2 = tab.owner;
-  void tab.executor.acknowledge(msg, owner2).then((accepted) => {
+  const owner3 = tab.owner;
+  void tab.executor.acknowledge(msg, owner3).then((accepted) => {
     if (!accepted) return;
     port.results.acknowledge(msg.sessionId, msg.requestId, msg.accepted);
-    if (msg.accepted && msg.taskOwner === owner2 && port.socket() === socket && tab.sessionId === msg.sessionId)
+    if (msg.accepted && msg.taskOwner === owner3 && port.socket() === socket && tab.sessionId === msg.sessionId)
       port.send({
         type: "mcp:receipt",
         sessionId: msg.sessionId,
@@ -56410,12 +56413,12 @@ var TabMcpCalls = class {
   }
   /** Whether the transport of a step started now is still the one it started on. */
   bound(sessionId) {
-    const owner2 = this.owner;
+    const owner3 = this.owner;
     const socket = this.port.socket();
     return {
-      owner: owner2,
+      owner: owner3,
       sessionId,
-      current: () => this.port.socket() === socket && this.sessionId === sessionId && this.owner === owner2 && this.port.authenticated()
+      current: () => this.port.socket() === socket && this.sessionId === sessionId && this.owner === owner3 && this.port.authenticated()
     };
   }
   /** A call id seen now; true when it was already running or delivered recently. */
@@ -57877,8 +57880,8 @@ async function handleMcpCall(ctx, msg, publishSkills) {
 function reservationBytes() {
   return EXECUTOR_LIMITS.resultBytes + 4096;
 }
-function receiptKey(store3, owner2, id) {
-  return store3.hash(JSON.stringify([owner2, id]));
+function receiptKey(store3, owner3, id) {
+  return store3.hash(JSON.stringify([owner3, id]));
 }
 async function readReceipt(store3, key2, identity2) {
   const name = key2 + ".json";
@@ -57923,10 +57926,10 @@ var ReceiptIndex = class {
     const record7 = this.records.get(key2);
     return record7 && JSON.parse(record7.json);
   }
-  pending(owner2) {
+  pending(owner3) {
     const pending6 = [];
     for (const record7 of this.records.values()) {
-      if (record7.owner === owner2 && record7.state !== "running") pending6.push(JSON.parse(record7.json));
+      if (record7.owner === owner3 && record7.state !== "running") pending6.push(JSON.parse(record7.json));
     }
     return pending6;
   }
@@ -57950,8 +57953,8 @@ var McpExecutorJournal = class {
   loaded = false;
   identity;
   byteLength;
-  key(owner2, id) {
-    return receiptKey(this.store, owner2, id);
+  key(owner3, id) {
+    return receiptKey(this.store, owner3, id);
   }
   run(work) {
     const result = this.tail.then(async () => {
@@ -58023,9 +58026,9 @@ var McpExecutorJournal = class {
     if (existing) return { state: this.active.has(key2) ? "running" : this.lost(existing) ? "lost" : "indeterminate" };
     return void 0;
   }
-  status(owner2, requestId) {
+  status(owner3, requestId) {
     return this.run(async () => {
-      const key2 = this.key(owner2, requestId);
+      const key2 = this.key(owner3, requestId);
       if (!this.active.has(key2) && !this.unsaved.has(key2)) this.unreadable.add(key2);
       return await this.lookup(key2) ?? { state: "indeterminate" };
     });
@@ -58035,12 +58038,12 @@ var McpExecutorJournal = class {
     return entry.state === "running" && entry.runner !== void 0 && entry.runner !== this.store.runner?.() && this.store.runnerGone?.(entry.runner) === true;
   }
   /** `rerunLost`: the server re-offers a lost run of a tool that only reads; it runs again here. */
-  claim(owner2, requestId, rerunLost = false) {
+  claim(owner3, requestId, rerunLost = false) {
     return this.run(async () => {
-      const key2 = this.key(owner2, requestId);
+      const key2 = this.key(owner3, requestId);
       const existing = await this.lookup(key2);
       if (existing?.state === "lost" && rerunLost) {
-        await this.persist(key2, { owner: owner2, requestId, state: "running", ...this.runnerField() });
+        await this.persist(key2, { owner: owner3, requestId, state: "running", ...this.runnerField() });
         this.active.set(key2, void 0);
         return { state: "new" };
       }
@@ -58052,7 +58055,7 @@ var McpExecutorJournal = class {
       }
       const reserved = this.entries.bytes + this.unreadable.size * reservation + temporaryBytes;
       if (reserved + reservation > EXECUTOR_LIMITS.bytes) throw new Error("MCP executor journal is full; awaiting acknowledgement or available storage");
-      const entry = { owner: owner2, requestId, state: "running", ...this.runnerField() };
+      const entry = { owner: owner3, requestId, state: "running", ...this.runnerField() };
       if (!await this.persist(key2, entry, true)) {
         this.unreadable.add(key2);
         return await this.lookup(key2) ?? { state: "indeterminate" };
@@ -58064,54 +58067,54 @@ var McpExecutorJournal = class {
   runnerField() {
     return this.store.runner ? { runner: this.store.runner() } : {};
   }
-  attachCancellation(owner2, id, cancel) {
-    this.active.set(this.key(owner2, id), cancel);
+  attachCancellation(owner3, id, cancel) {
+    this.active.set(this.key(owner3, id), cancel);
   }
-  cancel(owner2, id) {
-    this.active.get(this.key(owner2, id))?.();
+  cancel(owner3, id) {
+    this.active.get(this.key(owner3, id))?.();
   }
-  abandon(owner2, id) {
-    this.active.delete(this.key(owner2, id));
+  abandon(owner3, id) {
+    this.active.delete(this.key(owner3, id));
   }
-  async saveOutcome(key2, owner2, requestId, outcome) {
-    const entry = { owner: owner2, requestId, state: "completed", outcome };
+  async saveOutcome(key2, owner3, requestId, outcome) {
+    const entry = { owner: owner3, requestId, state: "completed", outcome };
     await this.persist(key2, entry);
     this.unsaved.delete(key2);
     this.active.delete(key2);
     return outcome;
   }
-  complete(owner2, outcome) {
+  complete(owner3, outcome) {
     return this.run(async () => {
-      const key2 = this.key(owner2, outcome.requestId);
+      const key2 = this.key(owner3, outcome.requestId);
       const entry = this.entries.get(key2);
       if (!entry) throw new Error("MCP executor result has no admission receipt");
       if (entry.state === "acknowledged") throw new Error("MCP executor result was already acknowledged");
       if (entry.state === "completed") return entry.outcome;
-      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner2, executorId: this.identity }, this.byteLength);
+      const saved = this.unsaved.get(key2) ?? boundedOutcome({ ...outcome, taskOwner: owner3, executorId: this.identity }, this.byteLength);
       this.unsaved.set(key2, saved);
-      return this.saveOutcome(key2, owner2, outcome.requestId, saved);
+      return this.saveOutcome(key2, owner3, outcome.requestId, saved);
     });
   }
-  acknowledge(owner2, id) {
+  acknowledge(owner3, id) {
     return this.run(async () => {
-      const key2 = this.key(owner2, id);
+      const key2 = this.key(owner3, id);
       if (this.entries.state(key2) !== "completed") return;
-      const entry = { owner: owner2, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
+      const entry = { owner: owner3, requestId: id, state: "acknowledged", acknowledgedAt: this.now() };
       await this.persist(key2, entry);
     });
   }
-  pending(owner2) {
+  pending(owner3) {
     return this.run(async () => {
       await this.retryReads();
       for (const [key2, outcome] of this.unsaved) {
-        if (outcome.taskOwner === owner2) await this.saveOutcome(key2, owner2, outcome.requestId, outcome);
+        if (outcome.taskOwner === owner3) await this.saveOutcome(key2, owner3, outcome.requestId, outcome);
       }
-      return this.entries.pending(owner2);
+      return this.entries.pending(owner3);
     });
   }
-  forget(owner2, id) {
+  forget(owner3, id) {
     return this.run(async () => {
-      const key2 = this.key(owner2, id);
+      const key2 = this.key(owner3, id);
       if (this.entries.state(key2) !== "acknowledged") return;
       await this.store.remove(key2 + ".json");
       this.entries.delete(key2);
@@ -58154,11 +58157,11 @@ var McpTaskExecutor = class {
   id() {
     return this.journal.id();
   }
-  cancel(owner2, id) {
-    this.journal.cancel(owner2, id);
+  cancel(owner3, id) {
+    this.journal.cancel(owner3, id);
   }
-  attachCancellation(owner2, id, cancel) {
-    this.journal.attachCancellation(owner2, id, cancel);
+  attachCancellation(owner3, id, cancel) {
+    this.journal.attachCancellation(owner3, id, cancel);
   }
   deliver(outcome, transport) {
     const key2 = JSON.stringify([outcome.taskOwner, outcome.requestId]);
@@ -58228,15 +58231,15 @@ var McpTaskExecutor = class {
     if (!outcome.executorId || !outcome.taskOwner) return Promise.resolve(outcome);
     return this.journal.complete(outcome.taskOwner, outcome);
   }
-  async acknowledge(msg, owner2) {
-    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner2 && msg.executorId === await this.id()) {
+  async acknowledge(msg, owner3) {
+    if (msg.accepted && msg.taskOwner && msg.taskOwner === owner3 && msg.executorId === await this.id()) {
       await this.journal.acknowledge(msg.taskOwner, msg.requestId);
       return true;
     }
     return false;
   }
-  async release(msg, owner2) {
-    if (msg.taskOwner === owner2 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
+  async release(msg, owner3) {
+    if (msg.taskOwner === owner3 && msg.executorId === await this.id()) await this.journal.forget(msg.taskOwner, msg.requestId);
   }
 };
 
@@ -59127,10 +59130,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "streaming:status": {
-      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs
-      });
+      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, "reconnect" in msg ? { reconnect: msg.reconnect } : { code: msg.code, retryAfterMs: msg.retryAfterMs });
       break;
     }
     case "jsonl:display": {
@@ -59273,14 +59273,18 @@ function closeSessionEndTransports() {
 }
 function waitForSessionClosed(sock, runHook2, onMessage = () => {
 }, onClosed = () => {
-}, handoffSession) {
+}, handoffSession, recover) {
   let closed = false;
+  let transferred = [];
+  let afterClosed;
   const finish = () => {
     if (closed) return;
     closed = true;
+    clearTimeout(afterClosed);
     closing.delete(finish);
     onClosed();
     if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close();
+    recover?.(transferred);
   };
   const send = (reply) => {
     if (sock.readyState === SOCKET_OPEN) writeFrame(sock, reply);
@@ -59294,8 +59298,13 @@ function waitForSessionClosed(sock, runHook2, onMessage = () => {
     if (!msg) return;
     if (msg.type === "hook:execute") void runHook2(msg, send).catch(() => {
     });
-    else if (msg.type === "session:closed" || msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) finish();
-    else onMessage(msg);
+    else if (msg.type === "session:handoff" && handoffSession && msg.sessionId === handoffSession) {
+      if (Array.isArray(msg.transferable)) transferred = msg.transferable;
+      finish();
+    } else if (msg.type === "session:closed") {
+      if (!recover || !msg.sessionId) finish();
+      else if (msg.sessionId === handoffSession) afterClosed ??= setTimeout(finish, 5e3);
+    } else onMessage(msg);
   });
   closing.add(finish);
 }
@@ -59848,6 +59857,8 @@ var TabHooks = class {
   onSessionInfo = null;
   // The server told this tab the user's main agent (agent:preferences).
   onAgentPreferences = null;
+  /** An explicit close can ask for proof that the terminal never took queued ids. */
+  closingQueue;
   // Optional callback when session title arrives from server
   onSessionTitle = null;
   // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
@@ -60046,21 +60057,21 @@ function draftOf(value2) {
       unrestored.push(attachmentLabel(item2));
       continue;
     }
-    const { path: path131, name, ext, dataUri } = item2;
-    if (paths2.has(path131)) continue;
-    paths2.add(path131);
-    kept2.push({ path: path131, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
+    const { path: path130, name, ext, dataUri } = item2;
+    if (paths2.has(path130)) continue;
+    paths2.add(path130);
+    kept2.push({ path: path130, name, ext, ...dataUri === void 0 ? {} : { dataUri } });
   }
   return { draft: { text: text8, attachments: kept2 }, unrestored };
 }
 function validAttachment(item2) {
-  const { path: path131, name, ext, dataUri } = item2 && typeof item2 === "object" ? item2 : {};
-  return typeof path131 === "string" && !!path131 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
+  const { path: path130, name, ext, dataUri } = item2 && typeof item2 === "object" ? item2 : {};
+  return typeof path130 === "string" && !!path130 && typeof name === "string" && typeof ext === "string" && (dataUri === void 0 || hasImageDataPrefix(dataUri));
 }
 function attachmentLabel(item2) {
-  const { name, path: path131 } = item2 && typeof item2 === "object" ? item2 : {};
+  const { name, path: path130 } = item2 && typeof item2 === "object" ? item2 : {};
   if (typeof name === "string" && name) return name;
-  if (typeof path131 === "string" && path131) return path131.split(/[\\/]/).pop() || path131;
+  if (typeof path130 === "string" && path130) return path130.split(/[\\/]/).pop() || path130;
   return "an attachment";
 }
 function unrestoredNotice(unrestored) {
@@ -60194,11 +60205,14 @@ function disconnectTab(tab, opts) {
   link.halt();
   tab.hibernating = false;
   if (tab.ws && opts.endSession && !opts.acknowledged && tab.ws.readyState === SOCKET_OPEN) {
+    const session = core.handoffWait?.sessionId ?? tab.connection.state.sessionId;
+    const recover = tab.disposed && session && tab.endsWithReceipt && opts.linger !== false ? tab.tabHooks.closingQueue?.(tab.tabId, session) : void 0;
     let sent = true;
     try {
-      if (!core.handoffWait) writeFrame(tab.ws, { type: "session:end" });
+      if (!core.handoffWait) writeFrame(tab.ws, { type: "session:end", ...recover && { handoff: true } });
     } catch {
       sent = false;
+      recover?.([]);
     }
     if (sent && tab.endsWithReceipt && opts.linger !== false) {
       const { mirror, mirrorHead } = history;
@@ -60212,7 +60226,8 @@ function disconnectTab(tab, opts) {
         () => {
           void mirror?.close();
         },
-        core.handoffWait?.sessionId
+        recover ? session : core.handoffWait?.sessionId,
+        recover
       );
     }
   }
@@ -62084,10 +62099,10 @@ var CommandReporter = class {
 };
 
 // ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending6, owner2, shells, asked2) {
+function commandSnapshot(pending6, owner3, shells, asked2) {
   const calls3 = [];
   for (const [id, call] of pending6) {
-    if (call.taskOwner && call.taskOwner !== owner2) continue;
+    if (call.taskOwner && call.taskOwner !== owner3) continue;
     calls3.push({ id, output: call.output?.last() ?? "", ...asked2.has(id) ? { waiting: true } : {} });
     if (calls3.length === 128) break;
   }
@@ -62180,7 +62195,7 @@ var TabTools = class {
       send: (frame) => tab.send(frame),
       reportDeliveryFailure: () => this.deliveryFailed(),
       deliverResult: (outcome) => mcp.queue(outcome),
-      registerCancellation: (owner2, id, cancel) => this.tasks.attachCancellation(owner2, id, cancel),
+      registerCancellation: (owner3, id, cancel) => this.tasks.attachCancellation(owner3, id, cancel),
       pendingMcpCalls: mcp.calls,
       pendingPermissions: mcp.permissions,
       runHook: (frame) => this.runHook(frame),
@@ -62213,8 +62228,8 @@ var TabTools = class {
       deliveryFailed: () => this.deliveryFailed(),
       nextSession: () => tab.renewTodos(),
       shells: {
-        snapshot: (owner2) => shells.snapshot(tab.tabId, owner2),
-        stop: (owner2, id) => shells.stop(tab.tabId, owner2, id)
+        snapshot: (owner3) => shells.snapshot(tab.tabId, owner3),
+        stop: (owner3, id) => shells.stop(tab.tabId, owner3, id)
       },
       warn: (message, error) => console.warn(message, error)
     };
@@ -63323,8 +63338,8 @@ function registerCoreIpc(context3, configStore, tabs2) {
   ipcMain.handle("bridge:server-version", async (_e, httpBase) => {
     return new BridgeHttp(httpBase).serverVersion();
   });
-  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path131, init) => {
-    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path131, init);
+  ipcMain.handle("bridge:server-fetch", async (_e, httpBase, path130, init) => {
+    return new BridgeHttp(httpBase, configStore.get().token).serverFetch(path130, init);
   });
   ipcMain.handle("save-text-as", async (_e, opts) => {
     try {
@@ -63396,32 +63411,32 @@ var import_node_path22 = require("node:path");
 
 // ../packages/host/rolling-log.ts
 var import_node_fs15 = require("node:fs");
-function removeIfPresent(path131) {
+function removeIfPresent(path130) {
   try {
-    if ((0, import_node_fs15.existsSync)(path131)) (0, import_node_fs15.unlinkSync)(path131);
+    if ((0, import_node_fs15.existsSync)(path130)) (0, import_node_fs15.unlinkSync)(path130);
   } catch {
   }
 }
-function rotateLogFiles(path131, backups) {
+function rotateLogFiles(path130, backups) {
   if (backups <= 0) {
-    removeIfPresent(path131);
-    return !(0, import_node_fs15.existsSync)(path131);
+    removeIfPresent(path130);
+    return !(0, import_node_fs15.existsSync)(path130);
   }
-  removeIfPresent(`${path131}.${String(backups)}`);
+  removeIfPresent(`${path130}.${String(backups)}`);
   for (let i = backups - 1; i >= 1; i -= 1) {
-    const from = `${path131}.${String(i)}`;
+    const from = `${path130}.${String(i)}`;
     if (!(0, import_node_fs15.existsSync)(from)) continue;
-    const to = `${path131}.${String(i + 1)}`;
+    const to = `${path130}.${String(i + 1)}`;
     removeIfPresent(to);
     try {
       (0, import_node_fs15.renameSync)(from, to);
     } catch {
     }
   }
-  if ((0, import_node_fs15.existsSync)(path131)) {
-    removeIfPresent(`${path131}.1`);
+  if ((0, import_node_fs15.existsSync)(path130)) {
+    removeIfPresent(`${path130}.1`);
     try {
-      (0, import_node_fs15.renameSync)(path131, `${path131}.1`);
+      (0, import_node_fs15.renameSync)(path130, `${path130}.1`);
     } catch {
       return false;
     }
@@ -63429,8 +63444,8 @@ function rotateLogFiles(path131, backups) {
   return true;
 }
 var RollingLogWriter = class {
-  constructor(path131, options) {
-    this.path = path131;
+  constructor(path130, options) {
+    this.path = path130;
     this.options = options;
     if (!Number.isSafeInteger(options.maxBytes) || options.maxBytes <= 0) {
       throw new Error("rolling log maxBytes must be a positive safe integer");
@@ -63438,8 +63453,8 @@ var RollingLogWriter = class {
     if (!Number.isSafeInteger(options.backups) || options.backups < 0) {
       throw new Error("rolling log backups must be a non-negative safe integer");
     }
-    if (options.rotateOnOpen && (0, import_node_fs15.existsSync)(path131) && (0, import_node_fs15.statSync)(path131).size > 0) {
-      rotateLogFiles(path131, options.backups);
+    if (options.rotateOnOpen && (0, import_node_fs15.existsSync)(path130) && (0, import_node_fs15.statSync)(path130).size > 0) {
+      rotateLogFiles(path130, options.backups);
     }
     this.open();
   }
@@ -64269,13 +64284,13 @@ function registerConfigIPC(ctx) {
   });
   ipcMain.handle("notifications:test", (_event, variant, tabId) => {
     const mode = variant ?? "single";
-    const owner2 = typeof tabId === "string" && tabId ? tabId : "test";
+    const owner3 = typeof tabId === "string" && tabId ? tabId : "test";
     const force = { bypassFocusGate: true, bypassEnabledGate: true };
     if (mode === "single") {
       spawnToast(
         {
           kind: "finished",
-          tabId: owner2,
+          tabId: owner3,
           title: "Test notification",
           message: "If you can see this, background toasts work."
         },
@@ -64285,7 +64300,7 @@ function registerConfigIPC(ctx) {
       spawnToast(
         {
           kind: "question",
-          tabId: owner2,
+          tabId: owner3,
           requestId: `test-${Date.now()}`,
           title: "Sticky test",
           message: "This toast only goes away when you close it manually.",
@@ -64408,11 +64423,11 @@ function approvalEntries(pluginId, hooks) {
   }
   return { pluginId, hooks: flat, approvedHashes: approvedHashes(pluginId) ?? [] };
 }
-async function currentApproval(owner2) {
-  const projectPath = projectOfOwner(owner2);
+async function currentApproval(owner3) {
+  const projectPath = projectOfOwner(owner3);
   if (projectPath !== null) return approvalEntries(projectHookOwner(projectPath), await readProjectHooks(projectPath));
-  const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === owner2);
-  return plugin ? approvalEntries(owner2, await pluginHooks(owner2, plugin.installPath)) : null;
+  const plugin = (await listEnabledInstalledPlugins()).find((candidate) => candidate.key === owner3);
+  return plugin ? approvalEntries(owner3, await pluginHooks(owner3, plugin.installPath)) : null;
 }
 function waiting2(approval) {
   const approved = new Set(approval.approvedHashes);
@@ -64451,21 +64466,21 @@ async function listPendingHookApprovals(uploaded = false) {
   if (uploaded) await Promise.allSettled(uploads);
   const pending6 = await Promise.all([
     ...(await listEnabledInstalledPlugins()).map((plugin) => getPendingHookApproval(plugin.key, plugin.installPath)),
-    ...[...openedProjects].map(async (owner2) => waiting2(await currentApproval(owner2)))
+    ...[...openedProjects].map(async (owner3) => waiting2(await currentApproval(owner3)))
   ]);
   return pending6.filter((entry) => entry !== null);
 }
-async function hookApprovalOf(owner2) {
-  const approval = await currentApproval(owner2);
+async function hookApprovalOf(owner3) {
+  const approval = await currentApproval(owner3);
   return approval?.hooks.length ? [approval] : [];
 }
 var askedAbout = /* @__PURE__ */ new Map();
-async function requestProjectHookApproval(owner2) {
-  const approval = await currentApproval(owner2);
+async function requestProjectHookApproval(owner3) {
+  const approval = await currentApproval(owner3);
   if (!approval || !waiting2(approval)) return;
   const marker = hookReviewMarker(approval.hooks.map((hook) => hook.hash));
-  if (askedAbout.get(owner2) === marker) return;
-  askedAbout.set(owner2, marker);
+  if (askedAbout.get(owner3) === marker) return;
+  askedAbout.set(owner3, marker);
   pluginStateChanged("changed");
   announceWaiting(approval);
 }
@@ -65288,17 +65303,17 @@ async function forceSync(ctx) {
 
 // ../packages/host/main/sync/review-upload.ts
 var uploads2 = /* @__PURE__ */ new Map();
-function uploadReview(ctx, owner2) {
-  uploads2.set(owner2, upload(ctx, owner2));
+function uploadReview(ctx, owner3) {
+  uploads2.set(owner3, upload(ctx, owner3));
 }
-var reviewUploaded = async (owner2) => await uploads2.get(owner2) ?? { ok: true };
-async function upload(ctx, owner2) {
+var reviewUploaded = async (owner3) => await uploads2.get(owner3) ?? { ok: true };
+async function upload(ctx, owner3) {
   const config = ctx.configStore.get();
   if (!config?.serverUrl || !config.token) return { ok: true };
   try {
     const result = await trackHookUpload(forceSync(ctx));
     if (!result.ok) return { ok: false, error: result.error };
-    announceHookReview(owner2);
+    announceHookReview(owner3);
     const { enabled, off } = homeSyncSettings();
     return { ok: true, live: enabled && !off.includes("plugins") };
   } catch (error) {
@@ -65475,10 +65490,10 @@ function registerHooksIPC(ctx) {
       return hookFailure(err);
     }
   });
-  watchOpenedProjects((owner2) => {
-    void requestProjectHookApproval(owner2);
+  watchOpenedProjects((owner3) => {
+    void requestProjectHookApproval(owner3);
   });
-  ipcMain.handle("hooks:list-pending-plugin-approvals", (_e, owner2) => owner2 ? hookApprovalOf(owner2) : listPendingHookApprovals());
+  ipcMain.handle("hooks:list-pending-plugin-approvals", (_e, owner3) => owner3 ? hookApprovalOf(owner3) : listPendingHookApprovals());
   ipcMain.handle("hooks:get-plugin-approval", async (_e, pluginId) => {
     try {
       const hashes = readJsonObject(bridgeStatePath("plugin-hook-approvals.json"))[pluginId];
@@ -69772,7 +69787,7 @@ async function deliver(kind, { connected, sync }) {
 
 // ../packages/host/main/extensions/operations.ts
 var rowOf = (plugin) => installedPluginRows()[plugin]?.[0];
-var placeOf2 = ({ place: { git: git2, ref: ref2, path: path131 } }, commit) => `${git2}${path131 ? `, folder ${path131}` : ""}${ref2 ? `, ${ref2}` : ""}, commit ${commit.slice(0, 12)}`;
+var placeOf2 = ({ place: { git: git2, ref: ref2, path: path130 } }, commit) => `${git2}${path130 ? `, folder ${path130}` : ""}${ref2 ? `, ${ref2}` : ""}, commit ${commit.slice(0, 12)}`;
 var ExtensionOperations = class {
   constructor(sources) {
     this.sources = sources;
@@ -70297,8 +70312,8 @@ async function missingOptions(id, plugin) {
     fix: "Fill it in."
   }));
 }
-function problemsOf2({ id, plugin, missing: missing3 }, reported2, { waiting: waiting4, connectors }) {
-  const review = waiting4.find((one) => one.pluginId === id);
+function problemsOf2({ id, plugin, missing: missing3 }, reported2, { waiting: waiting5, connectors }) {
+  const review = waiting5.find((one) => one.pluginId === id);
   const unseen = review?.hooks.filter((hook) => !review.approvedHashes.includes(hook.hash)).length ?? 0;
   const notCarried = typeof reported2 === "string" ? void 0 : reported2.notCarried;
   return [
@@ -70351,7 +70366,7 @@ async function readExtensionFiles(cwd) {
   const running2 = await read(["plugin"], requirePluginList().then(() => listEnabledInstalledPlugins({ cwd: cwd ?? void 0 })));
   await (0, import_promises19.setImmediate)();
   const [[own], skills2, agents2] = await Promise.all([
-    read(["plugin"], Promise.all([listPendingHookApprovals(), readPluginFiles()]).then(([waiting4, plugins]) => [{ waiting: waiting4, plugins }])),
+    read(["plugin"], Promise.all([listPendingHookApprovals(), readPluginFiles()]).then(([waiting5, plugins]) => [{ waiting: waiting5, plugins }])),
     read(["skill", "command"], scanSkillRows(cwd, { projectClaudeDir: cwd ? projectClaudeDir(cwd) : null, userDir: bridgeHome().root })),
     read(["agent"], scanAgentRows(cwd, cwd ? [cwd] : []))
   ]);
@@ -70404,10 +70419,10 @@ function withOwnIds(items2) {
   });
 }
 function extensionList(files3, servers, server) {
-  const { running: running2, waiting: waiting4, plugins, unreadable } = files3;
+  const { running: running2, waiting: waiting5, plugins, unreadable } = files3;
   const connectors = connectorItems(servers, files3.cwd).map(({ item: item2 }) => item2);
   const items2 = withOwnIds([
-    ...pluginItems(plugins, { running: running2, waiting: waiting4, connectors, server }),
+    ...pluginItems(plugins, { running: running2, waiting: waiting5, connectors, server }),
     ...skillItems(files3),
     ...agentItems(files3, server),
     ...connectors
@@ -70574,7 +70589,7 @@ var CompatibilityReports = class {
     })();
   }
   async collect({ server, cwd }) {
-    const waiting4 = await this.sources.waiting();
+    const waiting5 = await this.sources.waiting();
     const base = bridgeHttpBase(server.url);
     const query = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";
     const answer2 = await new BridgeHttp(base, server.token).serverFetch(`/api/sync/${tokenHash(server.token)}/compatibility${query}`, {
@@ -70582,7 +70597,7 @@ var CompatibilityReports = class {
     });
     if (!answer2.ok) return failed(answer2.status === 0 ? explainServerError(base, answer2.error) : answer2.error || `The server answered ${answer2.status}.`);
     const report2 = answer2.data;
-    return report2 && Array.isArray(report2.plugins) ? { report: report2, waiting: waiting4, error: null } : failed("The server did not answer with a compatibility report. It may be older than this client.");
+    return report2 && Array.isArray(report2.plugins) ? { report: report2, waiting: waiting5, error: null } : failed("The server did not answer with a compatibility report. It may be older than this client.");
   }
 };
 
@@ -70938,7 +70953,7 @@ init_installed();
 init_manifest_file();
 init_marketplace_file();
 var named = (author) => shownText(author && typeof author === "object" && "name" in author ? author.name : author);
-async function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
+async function declaredPluginRow(p, marketplace, baseDir, owner3, installed3) {
   const key2 = `${p.name}@${marketplace}`;
   const installPath = installed3[key2]?.[0]?.installPath;
   const isCached = !!installPath && import_fs31.default.existsSync(installPath);
@@ -70958,7 +70973,7 @@ async function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
   if (source.kind === "unavailable") {
     return {
       ...row,
-      author: named(p.author) || owner2,
+      author: named(p.author) || owner3,
       keywords: [],
       hasCommands: false,
       counts: { commands: 0, agents: 0, skills: 0, lspServers: 0, mcpServers: 0, hooks: 0 },
@@ -70979,7 +70994,7 @@ async function declaredPluginRow(p, marketplace, baseDir, owner2, installed3) {
     ...row,
     keywords,
     counts,
-    author: named(manifest?.author) || named(p.author) || owner2,
+    author: named(manifest?.author) || named(p.author) || owner3,
     hasCommands: !!pluginDir && import_fs31.default.existsSync(import_path33.default.join(pluginDir, "commands")),
     ...pluginDir ? {} : { isDownloaded: false }
   };
@@ -72181,8 +72196,8 @@ init_shell_background_tools();
 init_shell_output_tail();
 init_shell_stop();
 init_shell_background();
-function backgroundShellSnapshot(tabId, owner2) {
-  return snapshotBackgroundOutput([...backgroundOutput].filter(([, out]) => out.tabId === tabId && out.owner === owner2));
+function backgroundShellSnapshot(tabId, owner3) {
+  return snapshotBackgroundOutput([...backgroundOutput].filter(([, out]) => out.tabId === tabId && out.owner === owner3));
 }
 function localBackgroundShellSnapshot(tabId, includeOutput = true, shellId) {
   if (shellId !== void 0) {
@@ -72231,10 +72246,10 @@ function disposeBackgroundShells(tabId) {
     disposeBackgroundProcess(child);
   }
 }
-async function stopBackgroundShellForOwner(tabId, owner2, id) {
+async function stopBackgroundShellForOwner(tabId, owner3, id) {
   if (!/^shell:[0-9]+$/.test(id)) return;
   const out = backgroundOutput.get(Number(id.slice(6)));
-  if (out?.tabId !== tabId || out.owner !== owner2) return;
+  if (out?.tabId !== tabId || out.owner !== owner3) return;
   await stopLocalBackgroundShell(tabId, id);
 }
 
@@ -72370,7 +72385,7 @@ var kaminTabPorts = {
   shells: {
     prewarm: () => Promise.resolve().then(() => (init_shell_prewarm(), shell_prewarm_exports)).then((m) => m.prewarmShellTools()),
     snapshot: backgroundShellSnapshot,
-    stop: (tabId, owner2, id) => void stopBackgroundShellForOwner(tabId, owner2, id),
+    stop: (tabId, owner3, id) => void stopBackgroundShellForOwner(tabId, owner3, id),
     disposeAll: disposeBackgroundShells
   },
   refreshComponents: (config) => refreshComponents(config.serverUrl, config.token, config.cwd),
@@ -72646,13 +72661,13 @@ var TabQuestions = class {
     this.owner((c) => c.hasPendingElicitation(requestId))?.respondElicitation(requestId, action, content);
   }
   respondMcp(requestId, result) {
-    const owner2 = this.owner((c) => c.hasPendingMcp(requestId));
-    if (owner2) owner2.respondMcp(requestId, result);
+    const owner3 = this.owner((c) => c.hasPendingMcp(requestId));
+    if (owner3) owner3.respondMcp(requestId, result);
     else console.warn("[mcp] respondMcp: no unique owner", requestId);
   }
   denyMcp(requestId, reason2) {
-    const owner2 = this.owner((c) => c.hasPendingMcp(requestId));
-    if (owner2) owner2.denyMcp(requestId, reason2);
+    const owner3 = this.owner((c) => c.hasPendingMcp(requestId));
+    if (owner3) owner3.denyMcp(requestId, reason2);
     else console.warn("[mcp] denyMcp: no unique owner", requestId);
   }
   settle(event, tabId, requestId) {
@@ -73266,10 +73281,10 @@ var WorkspaceDrafts = class {
   }
   async edit(id, write2) {
     for (; ; ) {
-      const owner2 = this.pending.get(id) ?? id;
-      const result = await this.run([id, owner2], async () => {
+      const owner3 = this.pending.get(id) ?? id;
+      const result = await this.run([id, owner3], async () => {
         const key2 = this.pending.get(id) ?? id;
-        return key2 === id || key2 === owner2 ? write2(key2) : void 0;
+        return key2 === id || key2 === owner3 ? write2(key2) : void 0;
       });
       if (result) return result;
     }
@@ -73401,34 +73416,38 @@ var WorkspaceRefusalRestores = class {
   /** The draft revision of its owner when each message was sent (bounded). */
   sentAt = /* @__PURE__ */ new Map();
   owner(tabId) {
-    const owner2 = this.drafts.owner?.(tabId) ?? tabId;
-    this.tabs.set(tabId, owner2);
-    return owner2;
+    const owner3 = this.drafts.owner?.(tabId) ?? tabId;
+    this.tabs.set(tabId, owner3);
+    return owner3;
   }
   /** A message of the tab was accepted for sending: its draft's revision now
    *  tells later whether anything in the draft was written after the send. */
   sent(tabId, id) {
-    const key2 = JSON.stringify([this.owner(tabId), id]);
+    const owner3 = this.owner(tabId), key2 = JSON.stringify([owner3, id]);
     this.sentAt.delete(key2);
-    this.sentAt.set(key2, this.drafts.get(tabId).revision);
+    this.sentAt.set(key2, this.drafts.get(owner3).revision);
     if (this.sentAt.size > 4096) this.sentAt.delete(this.sentAt.keys().next().value);
   }
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  async put(tabId, value2, batch, asked2, sentAt) {
-    const owner2 = this.owner(tabId);
-    await this.drafts.busy?.(tabId)?.catch(() => {
+  async put(tabId, owner3, value2, batch, asked2, sentAt) {
+    const files3 = this.drafts.storeForOwner?.();
+    const store3 = files3 ?? this.drafts;
+    const current3 = () => this.owner(tabId) === owner3 && files3 === this.drafts.storeForOwner?.();
+    await store3.busy?.(owner3)?.catch(() => {
     });
-    const state = this.drafts.get(tabId);
-    const next = returnInto(state.value, value2, this.blocks.get(owner2), asked2, state.revision === sentAt);
+    if (!files3 && !current3()) return "conflict";
+    const state = store3.get(owner3);
+    const next = returnInto(state.value, value2, this.blocks.get(owner3), asked2, state.revision === sentAt);
     if (next.verdict === "held") return "put";
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
     const update = reuse ? { text: next.draft.text } : next.draft;
-    const result = await this.drafts.update(tabId, state.revision, update, batch);
+    const result = await store3.update(owner3, state.revision, update, batch);
     if (!result.accepted) return "conflict";
-    this.blocks.set(owner2, next.block);
+    this.blocks.set(owner3, next.block);
     const announced = asked2 ? result.state : { ...result.state, returned: value2 };
+    if (!current3()) return "put";
     try {
       this.announce(tabId, announced);
     } catch (error) {
@@ -73438,24 +73457,25 @@ var WorkspaceRefusalRestores = class {
   }
   /** One draft write for the entire fallback queue, before dismissing any row. */
   async returnQueue(tabId, items2, ids) {
+    const owner3 = this.owner(tabId);
     try {
       const text8 = items2.map((item2) => item2.text).filter(Boolean).join("\n");
       const attachments = items2.flatMap((item2) => item2.attachments);
-      if (await this.put(tabId, { text: text8, attachments }, { kind: "queue", ids }, true) === "put") return true;
+      if (await this.put(tabId, owner3, { text: text8, attachments }, { kind: "queue", ids }, true) === "put") return true;
     } catch (error) {
       console.warn("[bridge] Could not restore queued messages", error);
     }
-    this.notice(tabId, "Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.");
+    if (owner3 === this.owner(tabId)) this.notice(tabId, "Could not restore queued messages. They remain in the queue. Check the draft and try Escape again.");
     return false;
   }
   /** Claim before awaiting the write. Resolve only once it commits. A view can
    * disconnect before the reply without losing the draft or applying it twice. */
   resolve(tabId, id, action) {
-    const owner2 = this.owner(tabId);
-    const run2 = () => this.resolveOnce(tabId, id, action);
-    const prior = this.restoring.get(owner2);
-    const job = prior ? prior.then(run2, run2) : run2();
-    this.track(owner2, job.then(() => {
+    const owner3 = this.owner(tabId);
+    const run2 = () => owner3 === this.owner(tabId) ? this.resolveOnce(tabId, id, action) : "missing";
+    const prior = this.restoring.get(owner3);
+    const job = prior ? prior.then(run2, run2) : this.resolveOnce(tabId, id, action);
+    this.track(owner3, job.then(() => {
     }, () => {
     }));
     return job;
@@ -73463,6 +73483,7 @@ var WorkspaceRefusalRestores = class {
   async resolveOnce(tabId, id, action) {
     if (action !== "restore" && action !== "discard") throw new Error("Unknown refusal action");
     if (!this.kept) throw new Error("Refusal storage unavailable");
+    const owner3 = this.owner(tabId);
     const saved = this.kept.saved?.(tabId, id);
     if (saved === null) return "missing";
     const checked = this.claim(tabId, id)?.draft ?? saved;
@@ -73470,14 +73491,14 @@ var WorkspaceRefusalRestores = class {
     if (action === "restore") {
       try {
         const { text: text8, attachments } = checked;
-        if (await this.put(tabId, { text: withoutBridgeContext(text8), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
+        if (await this.put(tabId, owner3, { text: withoutBridgeContext(text8), attachments }, { kind: "refusal", ids: [id] }, true) !== "put")
           throw new Error("The draft changed while restoring the message");
       } catch (error) {
-        this.kept.keep(tabId, id, checked);
+        if (this.owner(tabId) === owner3) this.kept.keep(tabId, id, checked);
         throw error;
       }
     }
-    this.kept.notice(tabId, { id, state: "cancelled", rejected: true, kept: null });
+    if (owner3 === this.owner(tabId)) this.kept.notice(tabId, { id, state: "cancelled", rejected: true, kept: null });
     return "done";
   }
   restoring = /* @__PURE__ */ new Map();
@@ -73497,37 +73518,38 @@ var WorkspaceRefusalRestores = class {
     if (frame.channel === "tab:closed") {
       const tabId2 = frame.args[0];
       if (typeof tabId2 !== "string") return;
-      const owner3 = this.tabs.get(tabId2) ?? tabId2;
+      const owner4 = this.tabs.get(tabId2) ?? tabId2;
       this.tabs.delete(tabId2);
-      if ([...this.tabs.values()].includes(owner3)) return;
-      this.blocks.delete(owner3);
-      this.once.forget(owner3);
-      for (const key2 of this.sentAt.keys()) if (JSON.parse(key2)[0] === owner3) this.sentAt.delete(key2);
+      if ([...this.tabs.values()].includes(owner4)) return;
+      this.blocks.delete(owner4);
+      this.once.forget(owner4);
+      for (const key2 of this.sentAt.keys()) if (JSON.parse(key2)[0] === owner4) this.sentAt.delete(key2);
       return;
     }
     if (frame.channel !== "session:submission") return;
     const [tabId, update] = frame.args;
     if (typeof tabId !== "string" || !update || typeof update.id !== "string" || !update.id) return;
     if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== void 0) return;
-    const owner2 = this.owner(tabId);
-    const prior = this.restoring.get(owner2);
-    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner2, update.id)) return prior;
-    const restore = () => this.restore(tabId, owner2, update);
+    const owner3 = this.owner(tabId);
+    const prior = this.restoring.get(owner3);
+    if (this.kept?.saved?.(tabId, update.id) !== void 0 || !this.once.take(owner3, update.id)) return prior;
+    const restore = () => this.restore(tabId, owner3, update);
     const current3 = prior ? prior.then(restore, restore) : restore();
-    return this.track(owner2, current3);
+    return this.track(owner3, current3);
   }
-  track(owner2, current3) {
-    this.restoring.set(owner2, current3);
+  track(owner3, current3) {
+    this.restoring.set(owner3, current3);
     const clear = () => {
-      if (this.restoring.get(owner2) === current3) this.restoring.delete(owner2);
+      if (this.restoring.get(owner3) === current3) this.restoring.delete(owner3);
     };
     void current3.then(clear, clear);
     return current3;
   }
-  async restore(tabId, owner2, update) {
-    const sentKey = JSON.stringify([owner2, update.id]);
+  async restore(tabId, owner3, update) {
+    const sentKey = JSON.stringify([owner3, update.id]);
     const sentAt = this.sentAt.get(sentKey);
     this.sentAt.delete(sentKey);
+    if (owner3 !== this.owner(tabId)) return;
     this.returning(tabId);
     const checked = this.claim(tabId, update.id) ?? draftOf(update.restore) ?? { draft: { text: typeof update.text === "string" ? update.text : "", attachments: [] }, unrestored: [] };
     const told2 = [
@@ -73542,8 +73564,9 @@ var WorkspaceRefusalRestores = class {
     let reason2;
     let size = "";
     try {
-      const put3 = await this.put(tabId, value2, batch, false, sentAt);
-      if (put3 === "put" || put3 === "keep" && !this.kept && await this.put(tabId, value2, batch, true) === "put") {
+      const put3 = await this.put(tabId, owner3, value2, batch, false, sentAt);
+      if (put3 === "put" || put3 === "keep" && !this.kept && await this.put(tabId, owner3, value2, batch, true) === "put") {
+        if (owner3 !== this.owner(tabId)) return;
         if (told2 && !checked.unrestored.length) this.notice(tabId, told2);
         for (const id of earlier) await this.resolveOnce(tabId, id, "discard");
         return;
@@ -73552,8 +73575,9 @@ var WorkspaceRefusalRestores = class {
     } catch (error) {
       reason2 = error instanceof Error ? error.message : String(error);
       const bytes = Buffer.byteLength(value2.text);
-      if (bytes + Buffer.byteLength(this.drafts.get(tabId).value.text) > MAX_DRAFT_BYTES) size = `The message is ${formatBytes(bytes)}.`;
+      if (bytes + Buffer.byteLength(this.drafts.get(owner3).value.text) > MAX_DRAFT_BYTES) size = `The message is ${formatBytes(bytes)}.`;
     }
+    if (owner3 !== this.owner(tabId)) return;
     this.kept?.keep(tabId, update.id, checked.draft);
     for (const id of earlier) await this.resolveOnce(tabId, id, "discard");
     this.kept?.notice(tabId, {
@@ -73566,7 +73590,7 @@ var WorkspaceRefusalRestores = class {
     });
   }
 };
-var sameDraft = (a, b) => a.text === b.text && JSON.stringify(a.attachments.map(({ path: path131 }) => path131)) === JSON.stringify(b.attachments.map(({ path: path131 }) => path131));
+var sameDraft = (a, b) => a.text === b.text && JSON.stringify(a.attachments.map(({ path: path130 }) => path130)) === JSON.stringify(b.attachments.map(({ path: path130 }) => path130));
 function whyRefused(warning) {
   if (typeof warning !== "string" || !warning) return "";
   return warning.replace(/^Returned to your input: /, "Not sent: ").replace(/[^.!?…]$/, "$&.");
@@ -73601,7 +73625,10 @@ function registerDraftsIPC(ctx) {
   const busy = (tab) => refusals.busy(tab) ?? current3?.drafts.busy(chats3.key(tab));
   ipcMain.handle("workspace:draft:get", (_event, id) => {
     const tab = String(id), store3 = drafts(), key2 = chats3.key(tab);
-    const read = () => store3.get(key2);
+    const read = () => {
+      if (store3 !== drafts() || key2 !== chats3.key(tab)) throw new Error("The chat changed while reading its draft");
+      return store3.get(key2);
+    };
     const wait2 = busy(tab);
     return wait2 ? wait2.then(read, read) : read();
   });
@@ -73609,12 +73636,15 @@ function registerDraftsIPC(ctx) {
   ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2) => {
     const tabId = String(id);
     const store3 = drafts(), key2 = chats3.key(tabId);
+    const currentOwner = () => store3 === drafts() && key2 === chats3.key(tabId);
     let result = await store3.update(key2, revision3, value2);
+    if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
     if (result.accepted) ctx.published(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
     if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store3.get(key2).value) === sent.digest) {
       const cleared = await store3.update(key2, result.state.revision, { text: "", attachments: [] });
+      if (!currentOwner()) throw new Error("The draft belongs to a different chat now");
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
@@ -73623,10 +73653,9 @@ function registerDraftsIPC(ctx) {
     return result;
   });
   const byTab = {
-    get: (tabId) => drafts().get(chats3.key(tabId)),
-    update: (tabId, revision3, value2, batch) => drafts().update(chats3.key(tabId), revision3, value2, batch),
-    // Tabs of one chat share its draft: a refusal comes back into it once.
-    busy: (tabId) => drafts().busy(chats3.key(tabId)),
+    storeForOwner: drafts,
+    get: (key2) => drafts().get(key2),
+    update: (...args) => drafts().update(...args),
     owner: (tabId) => chats3.key(tabId)
   };
   const refusals = new WorkspaceRefusalRestores(
@@ -73678,7 +73707,7 @@ function registerDraftsIPC(ctx) {
           ctx.notice?.(tabId, "Could not transfer the saved draft. Keep this chat open and check storage.");
           throw error;
         }
-        if (moved2) ctx.published(tabId, moved2);
+        if (moved2 && target === chats3.key(tabId)) ctx.published(tabId, moved2);
       });
       const notify = () => {
         for (const listener of boundListeners) guard("bind a chat", () => listener(tabId));
@@ -73698,7 +73727,7 @@ function registerDraftsIPC(ctx) {
       if (!source.text && !source.attachments.length) return void 0;
       let found;
       guard("find the draft of a message", () => {
-        const state = byTab.get(tabId);
+        const state = byTab.get(chats3.key(tabId));
         const digest2 = draftDigest(source);
         if (state.revision > 0 && draftDigest(state.value) === digest2) found = { revision: state.revision, digest: digest2 };
       });
@@ -73707,7 +73736,7 @@ function registerDraftsIPC(ctx) {
     expectSent: (tabId, source) => {
       if (!source.text && !source.attachments.length) return;
       guard("note a message sent before its draft was saved", () => {
-        inFlight2.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
+        inFlight2.set(tabId, { revision: byTab.get(chats3.key(tabId)).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS });
       });
     },
     forgetSent: (tabId) => {
@@ -73715,18 +73744,17 @@ function registerDraftsIPC(ctx) {
     },
     clearSent: (tabId, sent) => {
       return guard("clear the draft of a sent message", async () => {
-        const state = byTab.get(tabId);
+        const store3 = drafts(), key2 = chats3.key(tabId), state = store3.get(key2);
         if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return;
-        const result = await byTab.update(tabId, sent.revision, { text: "", attachments: [] });
-        if (result.accepted) ctx.published(tabId, result.state);
+        const result = await store3.update(key2, sent.revision, { text: "", attachments: [] });
+        if (result.accepted && store3 === drafts() && key2 === chats3.key(tabId)) ctx.published(tabId, result.state);
       });
     }
   };
 }
 
 // ../packages/host/main/native-submissions.ts
-var import_node_fs70 = __toESM(require("node:fs"), 1);
-var import_node_path92 = __toESM(require("node:path"), 1);
+init_durable_file();
 init_transcript();
 
 // ../packages/host/presentation.ts
@@ -73735,6 +73763,9 @@ init_transcript();
 init_submission_contract();
 
 // ../packages/host/restored-submissions.ts
+init_submission_contract();
+
+// ../packages/host/submission-lifetime.ts
 init_submission_contract();
 
 // ../packages/host/submission-state.ts
@@ -73761,7 +73792,7 @@ function bySelection(rows2) {
 }
 function deliverySnapshot(value2) {
   const { conversation, engine, model, effort, cwd, steer, attempt } = value2;
-  if (typeof conversation !== "string" || conversation.length > 1024 || !text7(engine, 128) || typeof cwd !== "string" || cwd.length > 32768 || model !== void 0 && !text7(model, 1024) || effort !== void 0 && !text7(effort, 128) || !boolean2(steer) || !boolean2(value2.returning) || attempt !== void 0 && (!attempt || !text7(attempt.session, 1024) || attempt.window !== void 0 && !text7(attempt.window, 128) || !boolean2(attempt.sent) || !boolean2(attempt.answered)))
+  if (typeof conversation !== "string" || conversation.length > 1024 || !text7(engine, 128) || typeof cwd !== "string" || cwd.length > 32768 || model !== void 0 && !text7(model, 1024) || effort !== void 0 && !text7(effort, 128) || value2.returnTo !== void 0 && !text7(value2.returnTo, 128) || !boolean2(steer) || !boolean2(value2.returning) || attempt !== void 0 && (!attempt || !text7(attempt.session, 1024) || attempt.window !== void 0 && !text7(attempt.window, 128) || !boolean2(attempt.sent) || !boolean2(attempt.answered)))
     throw new Error("Invalid submission delivery");
   return {
     conversation,
@@ -73770,6 +73801,7 @@ function deliverySnapshot(value2) {
     ...model ? { model } : {},
     ...effort ? { effort } : {},
     ...steer ? { steer } : {},
+    ...value2.returnTo ? { returnTo: value2.returnTo } : {},
     ...value2.returning ? { returning: true } : {},
     ...attempt ? { attempt: {
       session: attempt.session,
@@ -73805,10 +73837,19 @@ var WorkspaceSubmissionState = class {
     this.file = import_node_path91.default.join(storage, "workspace-submissions.json");
     this.scope = workspaceScope(root, serverUrl, token);
   }
-  load() {
+  preserve;
+  load(preserveInvalidJson) {
     try {
       if (import_node_fs69.default.statSync(this.file).size > MAX_FILE) throw new Error("oversized");
-      const state = JSON.parse(import_node_fs69.default.readFileSync(this.file, "utf8"));
+      const raw = import_node_fs69.default.readFileSync(this.file, "utf8");
+      let state;
+      try {
+        state = JSON.parse(raw.replace(/^\uFEFF/, ""));
+      } catch {
+        if (!preserveInvalidJson) throw new Error("invalid JSON");
+        this.preserve = preserveInvalidJson;
+        return { submissions: [], consumedRows: [] };
+      }
       if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error("invalid scope");
       if (state.scope !== this.scope) return { submissions: [], consumedRows: [] };
       return this.validate(state);
@@ -73824,6 +73865,10 @@ var WorkspaceSubmissionState = class {
     return enqueueState(this.file, async () => {
       if (this.failures !== generation3) throw new Error("Previous submission write failed");
       try {
+        if (this.preserve) {
+          await this.preserve(this.file);
+          this.preserve = void 0;
+        }
         const small = snapshot2.submissions.length <= 64 && !snapshot2.settled?.length && snapshot2.consumedRows.length === 0 && snapshot2.submissions.every((item2) => !item2.source && item2.bytes <= 2048 && !item2.receipt.warning && item2.receipt.id.length <= 128);
         const data = small ? JSON.stringify(snapshot2) : ledgerChunks(snapshot2);
         await replaceFile(this.file, data, true, false);
@@ -73895,14 +73940,140 @@ var WorkspaceSubmissionState = class {
       return [item2[0], [...item2[1]]];
     });
     if (state.settled !== void 0 && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error("Invalid settled identities");
-    const settled = (state.settled ?? []).map((item2) => {
-      if (!Array.isArray(item2) || item2.length !== 3 || !text7(item2[0], 128) || !text7(item2[1], 1024) || typeof item2[2] !== "string" || !/^[a-f0-9]{64}$/.test(item2[2]) || ids.has(identity2(item2[0], item2[1]))) throw new Error("Invalid settled identity");
+    const settled2 = (state.settled ?? []).map((item2) => {
+      if (!Array.isArray(item2) || item2.length !== 3 && (item2.length !== 4 || !["committed", "cancelled", "uncertain"].includes(item2[3])) || !text7(item2[0], 128) || !text7(item2[1], 1024) || typeof item2[2] !== "string" || !/^[a-f0-9]{64}$/.test(item2[2]) || ids.has(identity2(item2[0], item2[1]))) throw new Error("Invalid settled identity");
       ids.add(identity2(item2[0], item2[1]));
-      return [item2[0], item2[1], item2[2]];
+      return [...item2];
     });
-    return { submissions, consumedRows, ...settled.length ? { settled } : {} };
+    return { submissions, consumedRows, ...settled2.length ? { settled: settled2 } : {} };
   }
 };
+
+// ../packages/host/submission-lifetime.ts
+var proved = /* @__PURE__ */ Symbol("submission outcome");
+function proof(receipt) {
+  if (receipt.kept) return;
+  if (receipt.committed) return { [proved]: true, outcome: "committed" };
+  if (receipt.state === "cancelled") return { [proved]: true, outcome: "cancelled" };
+  if (receipt.fallbackQueue?.dismissed) return { [proved]: true, outcome: "uncertain" };
+}
+function confirmReturns(journal, deliveries) {
+  const window10 = journal.submissions;
+  for (const row of [...window10.parked, ...window10.all()]) {
+    if (!row.delivery || !deliveries.has(row.delivery)) continue;
+    Object.assign(row.receipt, endSubmission(row.receipt, { end: "withdrawn" }));
+    if ("open" in row) journal.changed(row);
+    else window10.retire(row);
+  }
+}
+function acceptObserved(journal, item2) {
+  const attempt = item2.delivery?.attempt;
+  if (!attempt || proof(item2.receipt)) return;
+  const h = journal.submissions.get(item2.tabId, item2.receipt.id);
+  if (!h || !observation(h) || !h.receipt.committed || h.receipt.sessionId !== attempt.session) return;
+  Object.assign(item2.receipt, { committed: true, state: "read", actions: [], warning: void 0 });
+  journal.persist();
+}
+function observation(h) {
+  return h.digest === void 0;
+}
+function owner2(item2) {
+  return item2.delivery?.conversation ? deliveryKey(item2.delivery) : item2.tabId;
+}
+function durable2(h) {
+  if (!h.digest || typeof h.receipt.text !== "string") throw new Error("Not a durable submission");
+  return {
+    tabId: h.tabId,
+    digest: h.digest,
+    bytes: h.bytes,
+    receipt: h.receipt,
+    ...h.delivery ? { delivery: h.delivery } : {},
+    ...h.draft ? { draft: h.draft } : {},
+    ...h.source ? { source: h.source } : {}
+  };
+}
+var Reservations = class {
+  pending = /* @__PURE__ */ new Map();
+  idle;
+  busy;
+  bytes = 0;
+  get size() {
+    return this.pending.size;
+  }
+  items() {
+    return this.pending.keys();
+  }
+  prior(tab, key2, id) {
+    for (const row of this.pending.keys()) {
+      if (row.receipt.id === id && (tab === row.tabId || key2 === owner2(row))) return row.digest;
+    }
+  }
+  leave(tab) {
+    for (const [row, status] of this.pending) if (!tab || row.tabId === tab) status.left = true;
+  }
+  begin(row) {
+    const status = { left: false };
+    const size = row.bytes + Buffer.byteLength(row.source?.text ?? "");
+    if (!this.busy) this.busy = new Promise((resolve2) => {
+      this.idle = resolve2;
+    });
+    this.pending.set(row, status);
+    this.bytes += size;
+    return () => {
+      this.pending.delete(row);
+      this.bytes -= size;
+      if (!this.pending.size) {
+        this.busy = void 0;
+        this.idle?.();
+        this.idle = void 0;
+      }
+      return status.left;
+    };
+  }
+};
+var Identities = class {
+  constructor(limits) {
+    this.limits = limits;
+  }
+  limits;
+  dropped = /* @__PURE__ */ new Map();
+  droppedOrder = /* @__PURE__ */ new Map();
+  get(tab, id) {
+    return this.dropped.get(tab)?.get(id);
+  }
+  entries() {
+    return [...this.droppedOrder.values()];
+  }
+  forget(tab) {
+    for (const id of this.dropped.get(tab)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tab, id));
+    this.dropped.delete(tab);
+  }
+  clear() {
+    this.dropped.clear();
+    this.droppedOrder.clear();
+  }
+  remember(entry) {
+    const [tabId, id] = entry;
+    let ids = this.dropped.get(tabId);
+    if (!ids) this.dropped.set(tabId, ids = /* @__PURE__ */ new Map());
+    ids.delete(id);
+    ids.set(id, entry);
+    this.droppedOrder.delete(droppedKey(tabId, id));
+    this.droppedOrder.set(droppedKey(tabId, id), entry);
+    if (ids.size > this.limits.identities) this.undrop(tabId, ids.keys().next().value);
+    while (this.droppedOrder.size > this.limits.identitiesTotal) {
+      const [oldTab, oldId] = this.droppedOrder.values().next().value;
+      this.undrop(oldTab, oldId);
+    }
+  }
+  undrop(tabId, id) {
+    const ids = this.dropped.get(tabId);
+    ids?.delete(id);
+    if (ids && !ids.size) this.dropped.delete(tabId);
+    this.droppedOrder.delete(droppedKey(tabId, id));
+  }
+};
+var droppedKey = (tabId, id) => JSON.stringify([tabId, id]);
 
 // ../packages/host/restored-submissions.ts
 var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
@@ -73933,9 +74104,8 @@ var RestoredSubmissions = class {
     const state = this.journal.load();
     for (const [tabId, rows2] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows2));
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id);
-    const sent = this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk);
-    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId) || tabId.startsWith("conversation-")));
-    return sent;
+    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => this.journal.delivery || tabIds.has(tabId)));
+    return this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk);
   }
   attach(tabIds, incoming2, awaitDisk) {
     const delivery = this.journal.delivery;
@@ -73944,20 +74114,23 @@ var RestoredSubmissions = class {
       const key2 = delivery?.key(tab);
       if (key2) owners.set(key2, tab);
     }
-    for (const item2 of this.journal.parked) {
-      if (!owners.has(item2.tabId)) continue;
-      this.journal.parked.delete(item2);
-      incoming2.push(item2);
-    }
+    this.journal.submissions.takeFor(owners, incoming2);
     const sent = [];
     const rescued = /* @__PURE__ */ new Set();
     for (const item2 of incoming2) {
+      const target = item2.delivery?.returnTo;
+      if (target && this.journal.returns.track(target)?.lookup(item2.receipt.id) === "queue") {
+        Object.assign(item2.receipt, endSubmission(item2.receipt, { end: "withdrawn" }));
+        this.journal.submissions.park(item2);
+        this.journal.persist();
+        continue;
+      }
       if (delivery && item2.delivery?.conversation) {
         const key2 = deliveryKey(item2.delivery);
-        const owner2 = tabIds.has(item2.tabId) && delivery.key(item2.tabId) === key2 ? item2.tabId : owners.get(key2);
-        if (owner2 && (item2.delivery.attempt || item2.tabId === key2 || item2.tabId === owner2)) item2.tabId = owner2;
-        else if (item2.delivery.attempt || item2.tabId === key2) {
-          this.journal.park(item2);
+        const owner3 = tabIds.has(item2.tabId) && delivery.key(item2.tabId) === key2 ? item2.tabId : owners.get(key2);
+        if (owner3 && (item2.delivery.attempt || item2.tabId === key2 || item2.tabId === owner3)) item2.tabId = owner3;
+        else if (item2.delivery.attempt || item2.tabId === key2 || item2.receipt.committed || item2.receipt.state === "cancelled") {
+          this.journal.submissions.park(item2);
           continue;
         } else if (tabIds.has(item2.tabId) && !delivery.belongs(item2.tabId, item2.delivery)) {
           item2.tabId = key2;
@@ -73965,13 +74138,17 @@ var RestoredSubmissions = class {
       }
       if (!tabIds.has(item2.tabId)) {
         const route = item2.delivery;
-        if (!route || route.attempt || !this.journal.delivery || item2.receipt.state !== "queued" || item2.receipt.committed) continue;
+        if (!route || route.attempt || !this.journal.delivery || item2.receipt.state !== "queued" || item2.receipt.committed) {
+          if (route) this.journal.submissions.park(item2);
+          continue;
+        }
         rescued.add(item2.tabId);
         delete item2.draft;
         route.returning = true;
       }
       if (item2.delivery?.conversation === "") item2.delivery.returning = true;
       if (item2.draft) sent.push({ tabId: item2.tabId, draft: item2.draft });
+      acceptObserved(this.journal, item2);
       const receipt = { ...item2.receipt, cancelable: false };
       if (item2.delivery) receipt.requireSubmissionId = true;
       const returned = this.journal.returns.get(item2.tabId)?.lookup(receipt.id);
@@ -73985,8 +74162,7 @@ var RestoredSubmissions = class {
         end: "unconfirmed",
         warning: "Workspace host restarted; delivery is uncertain. This message will not be sent again automatically."
       }));
-      const held2 = this.journal.submissions.add(item2.tabId, receipt.id, receipt, item2.digest, item2.bytes, item2.draft, item2.source);
-      if (item2.delivery) held2.delivery = item2.delivery;
+      this.journal.submissions.add(item2.tabId, receipt.id, receipt, item2.digest, item2.bytes, item2.draft, item2.source, item2.delivery);
       if (uncertain && !receipt.fallbackQueue?.dismissed) track(this.unsettled, item2.tabId, receipt.id);
       if (uncertain && awaitDisk) track(this.awaitingDisk, item2.tabId, receipt.id);
     }
@@ -74008,8 +74184,8 @@ var RestoredSubmissions = class {
       const held2 = this.journal.submissions.get(tabId, id);
       if (!held2 || held2.receipt.committed || held2.receipt.state !== "uncertain" || known2.has(held2.id)) continue;
       if (held2.delivery) {
-        const proof = this.proof.get(tabId);
-        if (proof && this.diskFrom.get(tabId) !== Infinity) this.journal.delivery?.retry(held2, proof);
+        const proof2 = this.proof.get(tabId);
+        if (proof2 && this.diskFrom.get(tabId) !== Infinity) this.journal.delivery?.retry(held2, proof2);
         continue;
       }
       if ((held2.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
@@ -74081,13 +74257,13 @@ var RestoredSubmissions = class {
       const attempt = held2.delivery?.attempt;
       if (!attempt?.sent || attempt.answered || held2.receipt.committed || held2.receipt.state === "cancelled") continue;
       track(this.unsettled, tabId, held2.id);
-      this.journal.delivery?.disconnected(tabId);
+      if (attempt.window) this.journal.delivery?.disconnected(tabId);
     }
   }
   /** Reattach snapshot: pending receipts the server process does not track
    *  will never be updated again; stop offering Cancel for them. */
-  serverTracks(tabId, known2, proof = {}) {
-    this.proof.set(tabId, { ...proof, known: [...known2] });
+  serverTracks(tabId, known2, proof2 = {}) {
+    this.proof.set(tabId, { ...proof2, known: [...known2] });
     const lost = this.journal.receipts(tabId).filter((receipt) => {
       const route = this.journal.submissions.get(tabId, receipt.id)?.delivery;
       if (route?.attempt && known2.has(receipt.id)) route.attempt.answered = true;
@@ -74108,8 +74284,8 @@ var RestoredSubmissions = class {
   }
   /** A receipt of this message arrived: it no longer waits for the disk. */
   answered(tabId, id) {
-    const waiting4 = this.awaitingDisk.get(tabId);
-    if (waiting4?.delete(id) && waiting4.size === 0) {
+    const waiting5 = this.awaitingDisk.get(tabId);
+    if (waiting5?.delete(id) && waiting5.size === 0) {
       this.awaitingDisk.delete(tabId);
       queueMicrotask(() => this.settleUnconfirmed(tabId));
     }
@@ -74162,6 +74338,7 @@ var SubmissionWindow = class {
   constructor(limits = DEFAULT_WINDOW_LIMITS, onEvictedUuid) {
     this.limits = limits;
     this.onEvictedUuid = onEvictedUuid;
+    this.history = new Identities(limits);
   }
   limits;
   onEvictedUuid;
@@ -74170,9 +74347,8 @@ var SubmissionWindow = class {
   // separate from the delivery budget: even a 'read' or uncertain receipt
   // can still be waiting for a row. A dismissed fallback can claim one too.
   matching = /* @__PURE__ */ new Map();
-  dropped = /* @__PURE__ */ new Map();
-  /** Every dropped identity, oldest first, for the overall bound and saving. */
-  droppedOrder = /* @__PURE__ */ new Map();
+  history;
+  inactive = /* @__PURE__ */ new Set();
   finishedOrder = /* @__PURE__ */ new Set();
   openCount = 0;
   openBytes = 0;
@@ -74187,18 +74363,20 @@ var SubmissionWindow = class {
   *all() {
     for (const tab of this.tabs.values()) yield* tab.values();
   }
-  /** The digest an id was accepted with, while it is still a duplicate barrier. */
   identity(tabId, id) {
-    return this.get(tabId, id)?.digest ?? this.dropped.get(tabId)?.get(id);
+    return this.get(tabId, id)?.digest ?? this.settled(tabId, id)?.[2];
   }
-  hasRoom(bytes) {
-    return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes;
+  hasRoom(bytes, reserved = 0) {
+    return this.openCount + reserved < this.limits.open && this.openBytes + bytes <= this.limits.openBytes;
   }
-  add(tabId, id, receipt, digest2, bytes = 0, draft2, source) {
+  add(tabId, id, receipt, digest2, bytes = 0, draft2, source, delivery) {
     const storedBytes = bytes + (source ? Buffer.byteLength(source.text) : 0);
-    const held2 = { tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft2 ? { draft: draft2 } : {}, ...source ? { source } : {}, open: false };
-    let tab = this.tabs.get(tabId);
-    if (!tab) this.tabs.set(tabId, tab = /* @__PURE__ */ new Map());
+    const held2 = { delivery, tabId, id, receipt, digest: digest2, bytes, storedBytes, ...draft2 ? { draft: draft2 } : {}, ...source ? { source } : {}, open: false };
+    const tab = this.tabs.get(tabId) ?? /* @__PURE__ */ new Map();
+    const prior = tab.get(id);
+    if (prior && !observation(prior)) throw new Error("Submission is already owned");
+    if (prior) this.remove(prior);
+    this.tabs.set(tabId, tab);
     tab.set(id, held2);
     this.retainedBytes += storedBytes;
     this.finishedOrder.add(held2);
@@ -74224,7 +74402,7 @@ var SubmissionWindow = class {
       if (!pending6) this.matching.set(held2.tabId, pending6 = /* @__PURE__ */ new Set());
       pending6.add(held2);
     } else this.stopMatching(held2);
-    const open = !finished2(receipt) || !!(held2.digest && receipt.kept);
+    const open = held2.delivery ? !proof(receipt) : !finished2(receipt) || !!(held2.digest && receipt.kept);
     if (open !== held2.open) {
       held2.open = open;
       const sign = open ? 1 : -1;
@@ -74236,41 +74414,65 @@ var SubmissionWindow = class {
     }
     this.evict();
   }
-  /** A refused first acceptance leaves nothing behind. */
+  /** Observations have no acceptance or durable identity of their own. */
   remove(held2) {
-    if (this.tabs.get(held2.tabId)?.get(held2.id) !== held2) return;
-    this.detach(held2);
+    if (!held2.digest && this.get(held2.tabId, held2.id) === held2) this.unindex(held2);
   }
-  /** A message that is over leaves memory now; its identity stays a
-   *  duplicate barrier, as for an evicted one. */
-  retire(held2, owner2 = held2.tabId) {
-    if (this.tabs.get(held2.tabId)?.get(held2.id) !== held2) return;
-    this.detach(held2);
-    if (held2.digest) this.drop(owner2, held2.id, held2.digest);
+  get parked() {
+    return this.inactive;
   }
-  forgetTab(tabId) {
-    for (const held2 of this.of(tabId)) this.detach(held2);
-    this.tabs.delete(tabId);
-    for (const id of this.dropped.get(tabId)?.keys() ?? []) this.droppedOrder.delete(droppedKey(tabId, id));
-    this.dropped.delete(tabId);
+  /** The only transition that replaces a durable record with a bare identity. */
+  finish(row, evidence) {
+    if ("open" in row) {
+      if (this.get(row.tabId, row.id) !== row) return;
+      this.unindex(row);
+    } else this.inactive.delete(row);
+    if (row.digest) this.history.remember([owner2(row), row.receipt.id, row.digest, evidence.outcome]);
   }
-  /** The duplicate barrier of dropped finished receipts, oldest first. */
+  retire(row) {
+    const evidence = proof(row.receipt);
+    if (!evidence) return false;
+    this.finish(row, evidence);
+    return true;
+  }
+  park(row) {
+    if (this.retire(row)) return;
+    if ("open" in row) {
+      if (this.get(row.tabId, row.id) !== row) return;
+      this.unindex(row);
+      if (!row.digest) return;
+      row = durable2(row);
+    }
+    row.tabId = owner2(row);
+    this.inactive.add(row);
+  }
+  takeFor(owners, target) {
+    for (const item2 of this.inactive) if (owners.has(item2.tabId)) {
+      target.push(item2);
+      this.inactive.delete(item2);
+    }
+  }
+  forgetTab(tabId, persistent = false) {
+    for (const h of this.of(tabId)) {
+      if (persistent || h.delivery) this.park(h);
+      else this.unindex(h);
+    }
+    if (!persistent) this.history.forget(tabId);
+  }
+  settled(tab, id) {
+    return this.history.get(tab, id);
+  }
   droppedIdentities() {
-    return [...this.droppedOrder.values()].map(([tabId, id]) => [tabId, id, this.dropped.get(tabId).get(id)]);
+    return this.history.entries();
   }
-  /** Restores a saved barrier (identities that are held again stay held). */
   restoreDropped(identities) {
-    for (const [tabId, id, digest2] of identities) if (!this.get(tabId, id)) this.drop(tabId, id, digest2);
+    for (const entry of identities) if (!this.get(entry[0], entry[1])) this.history.remember(entry);
   }
-  clear() {
-    this.tabs.clear();
-    this.matching.clear();
-    this.dropped.clear();
-    this.droppedOrder.clear();
-    this.finishedOrder.clear();
-    this.openCount = this.openBytes = this.retainedBytes = 0;
+  clear(persistent = false) {
+    for (const tab of this.tabs.keys()) this.forgetTab(tab, persistent);
+    if (!persistent) this.history.clear();
   }
-  detach(held2) {
+  unindex(held2) {
     this.stopMatching(held2);
     const tab = this.tabs.get(held2.tabId);
     tab.delete(held2.id);
@@ -74283,37 +74485,14 @@ var SubmissionWindow = class {
       this.finishedOrder.delete(held2);
     }
   }
-  /** Oldest finished receipts leave memory first; their identity stays a
-   *  duplicate barrier, bounded per tab. Unfinished ones are never dropped. */
   evict() {
     while (this.finishedOrder.size > this.limits.retained || this.retainedBytes > this.limits.retainedBytes) {
       const oldest = this.finishedOrder.values().next().value;
-      this.detach(oldest);
       if (oldest.receipt.uuid) this.onEvictedUuid?.(oldest.tabId, oldest.receipt.uuid);
-      if (oldest.digest) this.drop(oldest.tabId, oldest.id, oldest.digest);
+      this.park(oldest);
     }
-  }
-  drop(tabId, id, digest2) {
-    let ids = this.dropped.get(tabId);
-    if (!ids) this.dropped.set(tabId, ids = /* @__PURE__ */ new Map());
-    ids.delete(id);
-    ids.set(id, digest2);
-    this.droppedOrder.delete(droppedKey(tabId, id));
-    this.droppedOrder.set(droppedKey(tabId, id), [tabId, id]);
-    if (ids.size > this.limits.identities) this.undrop(tabId, ids.keys().next().value);
-    while (this.droppedOrder.size > this.limits.identitiesTotal) {
-      const [oldTab, oldId] = this.droppedOrder.values().next().value;
-      this.undrop(oldTab, oldId);
-    }
-  }
-  undrop(tabId, id) {
-    const ids = this.dropped.get(tabId);
-    ids?.delete(id);
-    if (ids && !ids.size) this.dropped.delete(tabId);
-    this.droppedOrder.delete(droppedKey(tabId, id));
   }
 };
-var droppedKey = (tabId, id) => JSON.stringify([tabId, id]);
 
 // ../packages/host/submission-journal.ts
 var PERSIST_DELAY_MS = 200;
@@ -74336,46 +74515,46 @@ var SubmissionJournal = class {
   delivery;
   /** By tab and id; its accept budget counts unfinished ones only. */
   submissions;
-  /** Unsettled submissions without an open tab. Never part of a view snapshot. */
-  parked = /* @__PURE__ */ new Set();
-  park(item2) {
-    if (!item2.delivery?.conversation || item2.receipt.committed || item2.receipt.state === "cancelled" || item2.receipt.fallbackQueue?.dismissed) return;
-    this.parked.add({ ...item2, tabId: deliveryKey(item2.delivery) });
+  reservations = new Reservations();
+  get parked() {
+    return this.submissions.parked;
   }
-  durable(held2) {
-    return {
-      tabId: held2.tabId,
-      digest: held2.digest,
-      bytes: held2.bytes,
-      receipt: held2.receipt,
-      ...held2.delivery ? { delivery: held2.delivery } : {},
-      ...held2.draft ? { draft: held2.draft } : {},
-      ...held2.source ? { source: held2.source } : {}
-    };
+  hasRoom(bytes) {
+    return this.submissions.hasRoom(bytes + this.reservations.bytes, this.reservations.size);
   }
   detach(held2) {
-    if (held2.digest && held2.receipt.committed && held2.delivery?.conversation) {
-      this.submissions.retire(held2, deliveryKey(held2.delivery));
-    } else {
-      if (held2.digest) this.park(this.durable(held2));
-      this.submissions.remove(held2);
-    }
+    this.submissions.park(held2);
     this.persist();
   }
+  leave(tab) {
+    this.reservations.leave(tab);
+  }
   prior(tab, id, address2, digest2) {
+    const held2 = this.submissions.get(tab, id);
     const key2 = this.delivery?.key(tab, address2);
-    const committed = key2 && this.submissions.identity(key2, id);
-    if (key2 && !committed) {
-      for (const item2 of this.parked) if (item2.tabId === key2 && item2.receipt.id === id) return item2.digest;
+    const pending6 = this.reservations.prior(tab, key2, id);
+    if (pending6) return pending6;
+    if (held2?.digest === digest2 && (!held2.delivery || this.delivery?.current(tab, held2.delivery) && key2 === this.delivery.key(tab))) {
+      this.announce(tab, held2.receipt);
+      return digest2;
     }
-    if (committed === digest2 && key2 === this.delivery?.key(tab)) this.announce(tab, { id, state: "read", committed: true });
-    return committed || this.submissions.identity(tab, id);
+    const settled2 = this.submissions.settled(key2 ?? tab, id);
+    if (settled2 && settled2[2] === digest2 && key2 === this.delivery?.key(tab)) {
+      const outcome = settled2[3] ?? (key2 ? "committed" : "uncertain");
+      this.announce(tab, outcome === "committed" ? { id, state: "read", committed: true } : { id, state: outcome });
+    }
+    if (key2 && !settled2) {
+      for (const item2 of this.parked) if (owner2(item2) === key2 && item2.receipt.id === id) {
+        if (digest2 === item2.digest && key2 === this.delivery?.key(tab)) this.announce(tab, item2.receipt);
+        return item2.digest;
+      }
+    }
+    return settled2?.[2] ?? this.submissions.identity(tab, id);
   }
   disconnect() {
-    if (this.delivery) for (const held2 of this.submissions.all()) this.detach(held2);
-    const retained = this.submissions.droppedIdentities().filter(([id]) => id.startsWith("conversation-"));
-    this.submissions.clear();
-    this.submissions.restoreDropped(retained);
+    this.reservations.leave();
+    this.submissions.clear(!!this.delivery);
+    this.persist();
   }
   rows = new TranscriptClaims();
   returns;
@@ -74395,7 +74574,7 @@ var SubmissionJournal = class {
     consumeCommitted(held2.receipt);
     this.submissions.update(held2, held2.receipt);
     this.persist();
-    if (!this.writing.has(held2.receipt)) this.announce(held2.tabId, held2.receipt);
+    this.announce(held2.tabId, held2.receipt);
   }
   // The broadcast re-enters the ledger synchronously. If it needs to write a
   // draft first, keep the original receipt recoverable until that succeeds.
@@ -74423,7 +74602,7 @@ var SubmissionJournal = class {
       { end: "returned", warning, restore: args[3] && typeof args[3] === "object" ? args[3] : void 0 }
     ), () => {
       const echoed = this.submissions.get(tabId, id);
-      if (echoed?.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed);
+      if (echoed && observation(echoed) && echoed.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed);
     });
   }
   /** No model read it: its draft goes back to its owner, once, and the message
@@ -74435,7 +74614,7 @@ var SubmissionJournal = class {
       { id: held2.id, text: held2.receipt.text },
       { end: "returned", warning, restore: held2.source }
     ), () => {
-      if (!held2.receipt.kept) this.submissions.retire(held2);
+      this.submissions.retire(held2);
     });
   }
   /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
@@ -74444,8 +74623,6 @@ var SubmissionJournal = class {
     this.timer = setTimeout(() => this.commit(!retry), retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS);
     this.timer.unref?.();
   }
-  /** Written at once; a failed write is repeated. It can also fail for the one
-   *  before it in the queue (submission-state.ts). */
   commit(again = true) {
     const settle2 = (ok) => {
       if (!ok && again) this.persist(true);
@@ -74455,23 +74632,27 @@ var SubmissionJournal = class {
     else void saved.then(settle2);
   }
   pending;
-  writing = /* @__PURE__ */ new Set();
-  accept(held2, address2, publish2, refused2) {
-    this.delivery?.address(held2, address2);
-    const { tabId, receipt } = held2;
-    this.writing.add(receipt);
+  accept(row, address2, refused2) {
+    this.delivery?.address(row, address2);
+    const { tabId, receipt } = row;
+    const release = this.reservations.begin(row);
     const finish = (ok) => {
-      this.writing.delete(receipt);
-      if (this.submissions.get(tabId, receipt.id) !== held2) return false;
+      const left = release();
       if (!ok) {
-        this.submissions.remove(held2);
-        refused2();
+        if (!left) refused2();
         return false;
       }
-      publish2();
+      if (left) {
+        if (row.delivery) row.delivery.returning = true;
+        this.submissions.park(row);
+        this.persist();
+      } else {
+        this.submissions.add(tabId, receipt.id, receipt, row.digest, row.bytes, row.draft, row.source, row.delivery);
+        if (!row.delivery || this.delivery?.belongs(tabId, row.delivery)) this.announce(tabId, receipt);
+      }
       return true;
     };
-    const saved = this.save();
+    const saved = this.write();
     return typeof saved === "boolean" ? finish(saved) : saved.then(finish);
   }
   /** One shutdown deadline covers the first save, draft writes and the
@@ -74497,8 +74678,10 @@ var SubmissionJournal = class {
     if (this.timer || this.storageFailed) return this.save();
     return this.pending;
   }
-  /** A failed write retains pending returns until the next successful write. */
   save() {
+    return this.reservations.busy?.then(() => this.save()) ?? this.write();
+  }
+  write() {
     clearTimeout(this.timer);
     this.timer = void 0;
     if (!this.storage) return true;
@@ -74519,8 +74702,8 @@ var SubmissionJournal = class {
       return true;
     };
     try {
-      const submissions = [...this.submissions.all()].filter((h) => h.digest !== void 0).map((h) => this.durable(h));
-      submissions.push(...this.parked);
+      const submissions = [...this.submissions.all()].filter((h) => h.digest !== void 0).map(durable2);
+      submissions.push(...this.parked, ...this.reservations.items());
       const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
       if (!commit) return saved();
       return this.pending = commit.then(saved, failed2);
@@ -74605,7 +74788,7 @@ var WINDOW_FULL_WARNING = "Not sent: too many messages are still on their way in
 function sentDraft(value2) {
   const checked = draftOf(value2);
   if (!checked) return void 0;
-  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path131, name, ext }) => ({ path: path131, name, ext })) };
+  return { text: checked.draft.text, attachments: checked.draft.attachments.map(({ path: path130, name, ext }) => ({ path: path130, name, ext })) };
 }
 var WorkspacePresentation = class {
   constructor(publish2, entries3 = () => [], storage, limits = DEFAULT_WINDOW_LIMITS, returned) {
@@ -74642,7 +74825,9 @@ var WorkspacePresentation = class {
       if (obsoleteSubmission(held2?.receipt, args[1])) return false;
       if (args[1].rejected && held2?.delivery?.attempt) held2.delivery.attempt.answered = true;
       const returning = args[1].rejected && drafts?.observe(frame);
-      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => this.publish("session:submission", ...args)));
+      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => {
+        if (held2 === this.submissions.get(args[0], args[1].id)) this.publish("session:submission", ...args);
+      }));
       held2 = this.submissions.get(args[0], args[1].id);
       this.restored.answered(args[0], args[1].id);
       const previous = held2?.receipt;
@@ -74726,7 +74911,7 @@ var WorkspacePresentation = class {
       return false;
     };
     const source = sentDraft(args[3]);
-    if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) return refuse(WINDOW_FULL_WARNING);
+    if (!this.journal.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) return refuse(WINDOW_FULL_WARNING);
     const now = Date.now();
     const receipt = {
       id,
@@ -74736,8 +74921,7 @@ var WorkspacePresentation = class {
       createdAt: now,
       fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(tab)), enqueuedAt: now }
     };
-    const held2 = this.submissions.add(tab, id, receipt, digest2, bytes, draft2, source);
-    return this.journal.accept(held2, args[4], () => this.publish("session:submission", held2.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING));
+    return this.journal.accept({ tabId: tab, digest: digest2, receipt, bytes, draft: draft2, source }, args[4], () => refuse(STORAGE_REFUSED_WARNING));
   }
   acceptInvoke(frame) {
     if (frame.kind === "invoke" && frame.channel === "workspace:queue-dismiss") {
@@ -74761,7 +74945,7 @@ var WorkspacePresentation = class {
    *  items can no longer be matched. Every page drops them from its queue. */
   endQueueOnEngineSwitch(tabId) {
     this.journal.rows.delete(tabId);
-    const pending6 = this.submissions.of(tabId).filter(({ receipt }) => receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
+    const pending6 = this.submissions.of(tabId).filter(({ delivery, receipt }) => !delivery && receipt.state === "fallback" && receipt.fallbackQueue && !receipt.fallbackQueue.consumed && !receipt.fallbackQueue.dismissed);
     for (const held2 of pending6) {
       held2.receipt.fallbackQueue = { ...held2.receipt.fallbackQueue, dismissed: true };
       this.journal.changed(held2);
@@ -74774,7 +74958,8 @@ var WorkspacePresentation = class {
     for (const [key2, frame] of this.latest) if (frame.args?.[0] === tabId && !GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key2);
     this.journal.returns.delete(String(tabId));
     this.questions.forgetTab(tabId);
-    this.submissions.forgetTab(String(tabId));
+    this.journal.leave(String(tabId));
+    this.submissions.forgetTab(String(tabId), !!this.journal.delivery);
     this.journal.persist();
   }
   forgetSessions() {
@@ -74787,7 +74972,6 @@ var WorkspacePresentation = class {
     this.journal.rows.clear();
     this.journal.persist();
   }
-  /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId, id) {
     const kept2 = this.submissions.get(tabId, id)?.receipt.kept;
     return kept2 ? this.submissionDraft(tabId, id) : kept2;
@@ -74816,12 +75000,73 @@ var WorkspacePresentation = class {
     const frames = only ? [] : [...this.latest.values()].map((frame) => frame.channel === "session:submission" && Array.isArray(frame.args) ? { ...frame, args: [frame.args[0], { ...frame.args[1], snapshot: true }] } : frame);
     const held2 = scope ? this.submissions.of(only ? scope.receipts : scope.shown) : this.submissions.all();
     for (const { tabId, receipt } of held2) {
-      if (!this.journal.writing.has(receipt) && !this.restored.hides(tabId, receipt.id))
+      if (!this.restored.hides(tabId, receipt.id))
         frames.push({ kind: "event", channel: "session:submission", args: [tabId, { ...receipt, snapshot: true }] });
     }
     return only ? frames : frames.concat(this.questions.open());
   }
 };
+
+// ../packages/host/closing-queue.ts
+init_submission_contract();
+var waiting4 = /* @__PURE__ */ new WeakSet();
+function canReturn(delivery) {
+  return !waiting4.has(delivery);
+}
+function settled(receipt) {
+  return isFinal(receipt) || receipt.fallbackQueue?.consumed || receipt.fallbackQueue?.dismissed;
+}
+function parkClosed(journal, tab) {
+  for (const h of journal.submissions.of(tab)) {
+    const attempt = h.delivery?.attempt;
+    if (attempt?.sent || h.receipt.state !== "queued" || h.delivery?.returning) {
+      if (attempt) attempt.answered = true;
+      journal.detach(h);
+    }
+  }
+}
+function closingQueue(journal, tab, session) {
+  const pending6 = /* @__PURE__ */ new Map();
+  const local = /* @__PURE__ */ new Set();
+  for (const { receipt, delivery } of journal.submissions.of(tab)) {
+    if (!delivery?.conversation || settled(receipt)) continue;
+    const attempt = delivery.attempt;
+    if (receipt.state === "queued" && !attempt?.sent && !attempt?.answered) {
+      delivery.returning = true;
+      delete delivery.attempt;
+      local.add(delivery);
+    } else if (attempt?.session === session) {
+      pending6.set(receipt.id, attempt);
+      Object.assign(receipt, endSubmission(receipt, {
+        end: "unconfirmed",
+        warning: "The chat closed before delivery was confirmed. Check the conversation before sending again."
+      }));
+    }
+  }
+  if (!pending6.size) return;
+  for (const delivery of local) waiting4.add(delivery);
+  return (ids) => {
+    const safe = new Set(ids);
+    const withdraw = ({ receipt, delivery }) => {
+      if (!delivery || settled(receipt)) return false;
+      if (local.has(delivery)) return waiting4.delete(delivery);
+      if (!delivery.attempt || pending6.get(receipt.id) !== delivery.attempt || !safe.has(receipt.id)) return false;
+      delivery.returning = true;
+      delete delivery.attempt;
+      Object.assign(receipt, { state: "queued", warning: void 0, actions: [], cancelable: false });
+      return true;
+    };
+    for (const item2 of journal.parked) withdraw(item2);
+    const resumed = /* @__PURE__ */ new Set();
+    for (const held2 of journal.submissions.all()) {
+      if (!withdraw(held2)) continue;
+      journal.submissions.update(held2, held2.receipt);
+      resumed.add(held2.tabId);
+    }
+    journal.commit();
+    for (const owner3 of resumed) journal.delivery?.resume(owner3);
+  };
+}
 
 // ../packages/host/host-delivery.ts
 init_submission_contract();
@@ -74834,10 +75079,13 @@ var HostDelivery = class {
   port;
   windows = /* @__PURE__ */ new Map();
   running = /* @__PURE__ */ new Map();
-  returning = /* @__PURE__ */ new Set();
+  returning = /* @__PURE__ */ new WeakSet();
   preparing = /* @__PURE__ */ new Set();
   waiting = /* @__PURE__ */ new Set();
   owners = /* @__PURE__ */ new Map();
+  closingQueue(tab, session) {
+    return closingQueue(this.journal, tab, session);
+  }
   capture(tab, supplied) {
     const target = this.port.target(tab);
     return target && { ...submissionAddress(target, supplied), ...selection(supplied ?? target) };
@@ -74860,7 +75108,7 @@ var HostDelivery = class {
     held2.receipt.actions = ["cancel"];
   }
   local(tab) {
-    return this.journal.submissions.of(tab).filter((h) => !!h.delivery && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed && h.receipt.state === "queued" && !this.returning.has(h) && !this.journal.writing.has(h.receipt));
+    return this.journal.submissions.of(tab).filter((h) => !!h.delivery && canReturn(h.delivery) && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed && h.receipt.state === "queued" && !this.returning.has(h.delivery));
   }
   async dispatch(tab, id) {
     const route = this.journal.submissions.get(tab, id)?.delivery;
@@ -74898,36 +75146,27 @@ var HostDelivery = class {
   closed(tab) {
     this.windows.delete(tab);
     this.waiting.delete(tab);
-    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state === "uncertain")
-      this.journal.detach(h);
     void this.rescue(tab, this.local(tab));
     this.owners.delete(tab);
   }
   rescue(tab, rows2) {
-    const owner2 = this.owners.get(tab);
-    if (!rows2.length || owner2?.() === false) return;
-    return Promise.all(bySelection(rows2).map((group) => this.rescueDraft(group))).then(() => {
+    const owner3 = this.owners.get(tab);
+    if (!rows2.length || owner3?.() === false) return;
+    return Promise.all(bySelection(rows2).map(async (group) => {
+      const { cwd, engine, model, effort } = group[0].delivery;
+      const next = this.port.rescue({ cwd, engine, model, effort });
+      if (this.port.owner) this.owners.set(next, this.port.owner());
+      await this.restore(next, group, true);
+    })).then(() => {
     });
-  }
-  async rescueDraft(rows2) {
-    const { cwd, engine, model, effort } = rows2[0].delivery;
-    const pick2 = { cwd, engine, model, effort };
-    const next = this.port.rescue(pick2);
-    if (this.port.owner) this.owners.set(next, this.port.owner());
-    const moved2 = rows2.map((h) => {
-      const copy = this.journal.submissions.add(next, h.id, { ...h.receipt }, h.digest, h.bytes, void 0, h.source);
-      copy.delivery = { ...this.capture(next), returning: true };
-      this.journal.submissions.remove(h);
-      return copy;
-    });
-    await this.restore(next, moved2);
-    if (moved2.every((h) => h.receipt.state === "cancelled"))
-      this.port.notice?.(next, "The original chat closed. Check this draft before sending.", pick2);
   }
   observe(channel, args) {
     const [tab, item2] = args;
     if (typeof tab !== "string") return;
-    if (channel === "tab:closed") return this.closed(tab);
+    if (channel === "tab:closed") {
+      parkClosed(this.journal, tab);
+      return this.closed(tab);
+    }
     if (channel === "session:submission") {
       if (Array.isArray(item2?.known)) {
         const local = this.local(tab);
@@ -74974,30 +75213,38 @@ var HostDelivery = class {
     }
     return Promise.resolve(false);
   }
-  async restore(tab, rows2) {
+  async restore(tab, rows2, separate = false) {
+    const destination = this.capture(tab);
+    const owner3 = this.owners.get(tab);
+    if (!destination) return;
+    if (!separate && rows2.some((h) => !sameChat(h.delivery, destination))) return this.rescue(tab, rows2);
     for (const h of rows2) {
-      this.returning.add(h);
+      this.returning.add(h.delivery);
       h.delivery.returning = true;
+      h.delivery.returnTo = this.port.draftOwner?.(tab) ?? tab;
       delete h.delivery.attempt;
+      if (separate) this.journal.detach(h);
     }
     try {
-      if (!await this.journal.save()) return;
-      if (this.owners.get(tab)?.() === false) return;
-      const target = this.port.target(tab);
-      if (!target || rows2.some((h) => !sameChat(h.delivery, target))) return this.rescue(tab, rows2);
+      if (!await this.journal.save() || owner3?.() === false) return;
+      if (!this.belongs(tab, destination)) {
+        if (!separate) await this.rescue(tab, rows2);
+        return;
+      }
       const drafts = rows2.map((h) => h.source ?? { text: withoutBridgeContext(h.receipt.text), attachments: [] });
       if (!await this.port.restore(tab, drafts, rows2.map((h) => h.id))) return;
-      if (rows2.some((h) => h.delivery.engine !== target.engine))
-        this.port.notice?.(tab, "The engine changed. Your queued messages are back in the input.");
-      this.journal.returns.track(tab);
-      for (const h of rows2) {
-        if (this.journal.submissions.get(h.tabId, h.id) !== h) continue;
-        Object.assign(h.receipt, endSubmission(h.receipt, { end: "withdrawn" }));
-        this.journal.changed(h);
+      if (owner3?.() !== false && this.belongs(tab, destination)) {
+        if (separate) {
+          const { engine, model, effort } = rows2[0].delivery;
+          this.port.notice?.(tab, "The original chat closed. Check this draft before sending.", { engine, model, effort });
+        } else if (rows2.some((h) => h.delivery.engine !== destination.engine))
+          this.port.notice?.(tab, "The engine changed. Your queued messages are back in the input.");
+        this.journal.returns.track(tab);
       }
+      confirmReturns(this.journal, new Set(rows2.map((h) => h.delivery)));
       await this.journal.save();
     } finally {
-      for (const h of rows2) this.returning.delete(h);
+      for (const h of rows2) this.returning.delete(h.delivery);
     }
   }
   pump(tab) {
@@ -75018,17 +75265,17 @@ var HostDelivery = class {
   }
   async transmit(tab, target, rows2) {
     const session = target.session;
-    const proof = this.windows.get(tab);
+    const proof2 = this.windows.get(tab);
     for (const h of rows2) {
       this.preparing.add(h);
-      h.delivery.attempt = { session, ...proof?.session === session ? { window: proof.generation } : {} };
+      h.delivery.attempt = { session, ...proof2?.session === session ? { window: proof2.generation } : {} };
     }
     const saved = await this.journal.save();
     let disconnected = false;
     for (const h of rows2) {
       this.preparing.delete(h);
       const current3 = this.port.target(tab);
-      if (!saved || disconnected || !current3 || h.delivery.returning || current3.session !== session || !matches2(h.delivery, current3) || this.returning.has(h) || h.receipt.state !== "queued" || this.journal.submissions.get(tab, h.id) !== h) {
+      if (!saved || disconnected || !current3 || h.delivery.returning || current3.session !== session || !matches2(h.delivery, current3) || this.returning.has(h.delivery) || h.receipt.state !== "queued" || this.journal.submissions.get(tab, h.id) !== h) {
         delete h.delivery.attempt;
         if (!saved) this.journal.giveBack(h, "Not sent. Could not save the delivery attempt.");
         continue;
@@ -75047,7 +75294,6 @@ var HostDelivery = class {
 
 // ../packages/host/main/native-submissions.ts
 var NATIVE_ROOT2 = "kaminide-native";
-var STATE_FILE = "workspace-submissions.json";
 var empty3 = () => ({ submissions: [], consumedRows: [] });
 var ChatFiledStorage = class {
   constructor(ctx) {
@@ -75069,24 +75315,26 @@ var ChatFiledStorage = class {
     }
     return this.store;
   }
+  blocked = false;
   stored() {
     const file = this.file();
     if (!this.dormant) {
-      try {
-        this.dormant = file.load();
-        for (const item2 of this.dormant.submissions) if (item2.delivery?.conversation && item2.delivery.attempt)
+      this.dormant = file.load(keepUnreadable);
+      for (const item2 of this.dormant.submissions) {
+        if (item2.delivery?.conversation && (item2.delivery.attempt || item2.receipt.committed || item2.receipt.state === "cancelled"))
           item2.tabId = deliveryKey(item2.delivery);
-      } catch (error) {
-        const kept2 = `${import_node_path92.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
-        try {
-          import_node_fs70.default.renameSync(import_node_path92.default.join(this.ctx.storageDir(), STATE_FILE), kept2);
-        } catch {
-        }
-        console.warn("[bridge] Could not read the message delivery state; kept aside as", kept2, error);
-        this.dormant = empty3();
       }
     }
     return this.dormant;
+  }
+  readable() {
+    try {
+      this.stored();
+      this.blocked = false;
+    } catch {
+      this.blocked = true;
+    }
+    return !this.blocked;
   }
   /** The records of the chats being restored, under their tab ids; they leave
    *  the dormant set (the presentation holds them from now on). */
@@ -75095,19 +75343,21 @@ var ChatFiledStorage = class {
     const tabOf = this.restoring;
     if (!tabOf?.size) return empty3();
     const mine = (chat) => tabOf.has(chat);
+    const barrier = (key2) => mine(key2) || key2.startsWith("conversation-");
     const out = {
       submissions: dormant.submissions.filter((item2) => mine(item2.tabId)).map((item2) => ({ ...item2, tabId: tabOf.get(item2.tabId) })),
       consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows2]) => [tabOf.get(chat), rows2]),
-      settled: (dormant.settled ?? []).filter(([chat]) => mine(chat)).map(([chat, id, digest2]) => [chat.startsWith("conversation-") ? chat : tabOf.get(chat), id, digest2])
+      settled: (dormant.settled ?? []).filter(([chat]) => barrier(chat)).map(([chat, ...entry]) => [chat.startsWith("conversation-") ? chat : tabOf.get(chat), ...entry])
     };
     this.dormant = {
       submissions: dormant.submissions.filter((item2) => !mine(item2.tabId)),
       consumedRows: dormant.consumedRows.filter(([chat]) => !mine(chat)),
-      settled: (dormant.settled ?? []).filter(([chat]) => !mine(chat))
+      settled: (dormant.settled ?? []).filter(([chat]) => !barrier(chat))
     };
     return out;
   }
   save(state) {
+    if (this.blocked) throw new Error("Waiting to read the submission journal");
     const dormant = this.stored();
     const keys = /* @__PURE__ */ new Map();
     const chat = (tabId) => {
@@ -75117,13 +75367,12 @@ var ChatFiledStorage = class {
     };
     const submissions = state.submissions.map((item2) => ({ ...item2, tabId: item2.delivery?.attempt && item2.delivery.conversation ? item2.tabId : chat(item2.tabId) }));
     const consumedRows = state.consumedRows.map(([tabId, rows2]) => [chat(tabId), rows2]);
-    const settled = (state.settled ?? []).map(([tabId, id, digest2]) => [chat(tabId), id, digest2]);
+    const settled2 = (state.settled ?? []).map(([tabId, ...entry]) => [chat(tabId), ...entry]);
     const held2 = new Set(keys.values());
-    const other = (key2) => !held2.has(key2);
     return this.file().save({
-      submissions: [...submissions, ...dormant.submissions.filter((item2) => other(item2.tabId))],
-      consumedRows: boundClaims([...dormant.consumedRows.filter(([key2]) => other(key2)), ...consumedRows]),
-      settled: [...settled, ...(dormant.settled ?? []).filter(([key2]) => other(key2))]
+      submissions: [...submissions, ...dormant.submissions],
+      consumedRows: boundClaims([...dormant.consumedRows.filter(([key2]) => !held2.has(key2)), ...consumedRows]),
+      settled: [...settled2, ...dormant.settled ?? []]
     });
   }
 };
@@ -75138,6 +75387,10 @@ var NativeSubmissions = class {
   ctx;
   storage;
   presentation;
+  recoverBinding;
+  get blocked() {
+    return !!this.storage?.blocked;
+  }
   restored = /* @__PURE__ */ new Set();
   delivery;
   /** The embedder's tabs are back (its own storage): their state comes back. */
@@ -75150,7 +75403,9 @@ var NativeSubmissions = class {
     this.delivery?.resume(tabId);
     const read = this.ctx.transcriptOnDisk;
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return;
+    const owner3 = this.delivery?.key(tabId);
     const settle2 = (entries3) => {
+      if (owner3 !== this.delivery?.key(tabId)) return;
       this.presentation.restored.settle(tabId, entries3 ?? [], entries3 !== void 0);
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId);
     };
@@ -75186,9 +75441,9 @@ var NativeSubmissions = class {
       this.presentation.restored.observe(frame.channel, frame.args, (id) => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk);
     return this.presentation.observe(frame, drafts);
   }
-  /** A frame a view sends, before it is handled: false when it must not go on
-   *  (a message already accepted, or one refused with its text given back). */
+  /** False stops a duplicate or refused frame before dispatch. */
   accept(frame, draft2) {
+    if (frame.kind === "send" && frame.channel === "pty-submit-text" && typeof frame.args?.[0] === "string" && !this.ready(frame.args[0])) return false;
     return this.presentation.accept(frame, draft2);
   }
   /** A message for a chat this host does not have: its text goes back. */
@@ -75201,22 +75456,27 @@ var NativeSubmissions = class {
   }
   /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
   async submitMessage(tab, text8, id, composer) {
-    if (!this.delivery || !this.ctx.delivery?.target(tab)) return false;
+    if (!this.delivery || !this.ctx.delivery?.target(tab) || !this.ready(tab)) return false;
     const args = [tab, text8, id, composer?.source, composer?.address];
     if (!await this.presentation.acceptSubmission(args, composer?.draft)) return false;
     composer?.accepted();
     await this.delivery.dispatch(tab, id);
     return true;
   }
+  ready(tab) {
+    if (this.storage && (this.delivery || this.blocked)) (this.recoverBinding ?? this.bound).call(this, tab);
+    return !this.blocked;
+  }
   /** The chat owns its accepted drafts even when the tab changes. */
   bound(tabId) {
     if (this.presentation.restored.rebind(tabId, !!this.ctx.transcriptOnDisk)) this.settleFromDisk(tabId);
     if (!this.storage) return [];
+    if (!this.storage.readable()) return [];
     const chat = this.ctx.chat(tabId);
-    if (this.restored.has(chat)) return [];
-    this.restored.add(chat);
-    this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
     const key2 = this.delivery?.key(tabId);
+    if (this.restored.has(key2 ?? chat)) return [];
+    this.restored.add(key2 ?? chat);
+    this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
     if (key2) this.storage.restoring.set(key2, tabId);
     try {
       return this.restore(/* @__PURE__ */ new Set([tabId])).map((item2) => item2.draft);
@@ -75241,7 +75501,8 @@ function acceptSent(submissions, drafts, channel, args, address2) {
   const accept = (args2, draft3) => submissions.accept({ kind: "send", channel, args: args2 }, draft3);
   const tabId = args[0];
   if (typeof tabId === "string" && (channel === "pty-submit-text" || channel === "session:escape")) {
-    if (channel === "pty-submit-text") address2 ??= submissions.delivery?.capture(tabId, args[4]);
+    address2 ??= submissions.delivery?.capture(tabId, channel === "pty-submit-text" ? args[4] : void 0);
+    if (channel === "session:escape" && address2 && !submissions.delivery?.current(tabId, address2)) return false;
     const pending6 = drafts?.busy?.(tabId);
     const resume = () => acceptSent(submissions, drafts, channel, args, address2);
     if (pending6) return pending6.then(resume, resume);
@@ -75260,7 +75521,10 @@ function acceptSent(submissions, drafts, channel, args, address2) {
       }
       const restored = items2.length ? drafts?.returnQueue?.(tabId, items2, ids) : false;
       if (restored instanceof Promise)
-        return restored.then((ok) => accept([tabId, ok ? ids : []]));
+        return restored.then((ok) => {
+          if (address2 && !submissions.delivery?.current(tabId, address2)) return false;
+          return accept([tabId, ok ? ids : []]);
+        });
       args = [tabId, restored ? ids : []];
     }
   }
@@ -75303,10 +75567,31 @@ function fileSend(submissions, drafts, hasChat, channel, args) {
     return failed2(error);
   }
 }
-function bindSentDrafts(submissions, drafts) {
-  drafts.onBound((tabId) => {
+function bindSentDrafts(submissions, drafts, unavailable2) {
+  const pending6 = /* @__PURE__ */ new Map();
+  const restored = (tabId) => {
     for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent);
-  });
+    return !submissions.blocked;
+  };
+  const bind = (tabId) => {
+    const old = pending6.get(tabId);
+    if (restored(tabId)) {
+      clearTimeout(old);
+      pending6.delete(tabId);
+      return;
+    }
+    const route = submissions.delivery?.capture(tabId);
+    if (!route || old) return;
+    unavailable2?.(tabId, "Cannot read saved messages. Retrying before sending.");
+    const retry = () => {
+      if (!submissions.delivery?.current(tabId, route)) return void pending6.delete(tabId);
+      if (restored(tabId)) pending6.delete(tabId);
+      else pending6.set(tabId, setTimeout(retry, 2e3).unref());
+    };
+    pending6.set(tabId, setTimeout(retry, 1e3).unref());
+  };
+  submissions.recoverBinding = bind;
+  drafts.onBound(bind);
 }
 var tabFirst = /* @__PURE__ */ new Set([
   "pty-submit-text",
@@ -75361,16 +75646,34 @@ function frameTab(channel, args) {
   if (channel === "pty:spawn") return args[0]?.tabId;
 }
 var SubmissionOrder = class {
+  constructor(delivery) {
+    this.delivery = delivery;
+  }
+  delivery;
   pending = /* @__PURE__ */ new Map();
   before(channel, args) {
     const tab = frameTab(channel, args);
-    return typeof tab === "string" ? this.pending.get(tab) : void 0;
+    if (typeof tab !== "string") return;
+    const wait2 = this.pending.get(tab);
+    if (!wait2 || !/^(workspace:draft:|workspace:queue-dismiss|submission:)/.test(channel)) return wait2;
+    const delivery = this.delivery?.();
+    const route = delivery?.capture(tab);
+    return wait2.then(() => {
+      if (route && !delivery?.current(tab, route)) throw new Error("The chat changed while waiting for the submission");
+    });
   }
   send(channel, args, dispatch) {
     const tab = frameTab(channel, args);
     if (typeof tab !== "string") return dispatch();
     const previous = this.pending.get(tab);
-    const result = previous ? previous.then(dispatch) : dispatch();
+    const delivery = this.delivery?.();
+    const route = previous && delivery?.capture(tab);
+    if (route && channel === "pty-submit-text" && args[4] === void 0)
+      args[4] = { conversationId: route.conversation, engine: route.engine, cwd: route.cwd };
+    const result = previous ? previous.then(() => {
+      const control = channel === "session:escape" || channel === "submission-action" || channel === "session:interrupt";
+      if (!control || !route || delivery?.current(tab, route)) return dispatch();
+    }) : dispatch();
     if (!result || channel !== "pty-submit-text" && channel !== "session:escape" && channel !== "submission-action") return result;
     const release = () => {
       if (this.pending.get(tab) === barrier) this.pending.delete(tab);
@@ -75435,6 +75738,7 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
       },
       wake,
       notice,
+      draftOwner: drafts.chat,
       send: (tab, text8, id, source) => tabs2.getConnection(tab)?.submitText(text8, id, source, true) ?? false,
       steer: (tab, id) => tabs2.acts.submissionAction(tab, id, "steer"),
       restore: (tab, items2, ids) => {
@@ -75448,7 +75752,8 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
       }, { dormant: true })
     }
   });
-  bindSentDrafts(submissions, drafts);
+  tabs2.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session);
+  bindSentDrafts(submissions, drafts, notice);
   ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {
     if (typeof tabId !== "string" || !tabs2.getConnection(tabId)) throw new Error("Unknown queue session");
     submissions.dismissQueue(tabId, ids);
@@ -75947,10 +76252,10 @@ var InvokeDeadline = class {
     }, this.remaining);
     this.timer.unref?.();
   }
-  human(waiting4) {
-    if (this.ended || this.waiting === waiting4) return;
-    this.waiting = waiting4;
-    if (waiting4) {
+  human(waiting5) {
+    if (this.ended || this.waiting === waiting5) return;
+    this.waiting = waiting5;
+    if (waiting5) {
       clearTimeout(this.timer);
       this.remaining = Math.max(0, this.remaining - (performance.now() - this.started));
     } else this.arm();
@@ -76260,10 +76565,6 @@ var PageInvokes = class {
       return;
     }
     ticket.channel = msg.channel;
-    if (before) {
-      await before;
-      if (!this.held.isCurrent(view, ticket)) return;
-    }
     const reply = async (outcome) => {
       if (!this.held.isCurrent(view, ticket)) return;
       const frame = invokeReply(msg, outcome);
@@ -76275,6 +76576,15 @@ var PageInvokes = class {
       this.held.defer(view, { ticket, frame, flushed: trace.deferred() });
       if (this.reveals.get(view) !== reveal && this.held.isCurrent(view, ticket)) await this.drain(view);
     };
+    if (before) {
+      try {
+        await before;
+      } catch (error) {
+        trace.handler("rejected");
+        return reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
+      if (!this.held.isCurrent(view, ticket)) return;
+    }
     if (!ipcMain.hasHandler(msg.channel)) {
       trace.handler("unregistered");
       logRefusal(msg.channel, "this host has no such request");
@@ -76282,9 +76592,9 @@ var PageInvokes = class {
       return;
     }
     try {
-      await withHumanWait((waiting4) => {
+      await withHumanWait((waiting5) => {
         if (!this.held.isCurrent(view, ticket)) return;
-        void this.humanWait(msg, waiting4, view).catch((error) => console.error("[BridgeHost] Could not deliver human-wait state", error));
+        void this.humanWait(msg, waiting5, view).catch((error) => console.error("[BridgeHost] Could not deliver human-wait state", error));
       }, async () => {
         const handled = await ipcMain.invokeHandler(msg.channel, this.options.event, ...args);
         trace.handler("resolved");
@@ -76300,11 +76610,11 @@ var PageInvokes = class {
       await reply({ ok: false, error: reason2, ...typeof code === "string" ? { errorCode: code } : {} });
     }
   }
-  async humanWait(msg, waiting4, view) {
+  async humanWait(msg, waiting5, view) {
     const ticket = this.held.request(view, msg.generation, msg.id);
-    if (!ticket || typeof waiting4 !== "boolean") return;
-    ticket.deadline?.human(waiting4);
-    ticket.phase = { kind: "invoke-human-wait", id: msg.id, generation: msg.generation, waiting: waiting4 };
+    if (!ticket || typeof waiting5 !== "boolean") return;
+    ticket.deadline?.human(waiting5);
+    ticket.phase = { kind: "invoke-human-wait", id: msg.id, generation: msg.generation, waiting: waiting5 };
     await this.deliverPhase(view, ticket);
   }
   async drain(view) {
@@ -76728,10 +77038,10 @@ var ViewTransport = class {
     return accepted;
   }
   /** A frame of a catch-up, paced by what the page takes. */
-  stream(view, frame, settled, current3) {
+  stream(view, frame, settled2, current3) {
     this.queue(view).box.stream((function* () {
       yield frameForView(frame);
-    })(), settled, current3);
+    })(), settled2, current3);
   }
   close(view) {
     this.queues.get(view)?.box.close();
@@ -76911,9 +77221,9 @@ var ViewFeed = class {
     return this.frames.takeMissed(views);
   }
   /** The page reads packed frames, and shows these messages as on their way. */
-  readsPacks(view, waiting4) {
+  readsPacks(view, waiting5) {
     this.views.saidPacks(view);
-    for (const [tabId, id] of waiting4) this.frames.waitsFor(view, tabId, id);
+    for (const [tabId, id] of waiting5) this.frames.waitsFor(view, tabId, id);
   }
   /** Which messages that are over `views` still wait for, each asked once;
    *  undefined: an older page is told of every one. */
@@ -77032,7 +77342,7 @@ var PageHost = class {
   views = new AttachedViews();
   transport;
   feed;
-  order = new SubmissionOrder();
+  order = new SubmissionOrder(() => this.submissions?.delivery);
   invokes;
   constructor(tabs2, options = {}) {
     const webContents = {
@@ -77142,7 +77452,7 @@ var PageHost = class {
   takeMissedConsoles(views) {
     return this.feed.takeMissedConsoles(views);
   }
-  readsPacks = (view, waiting4) => this.feed.readsPacks(view, waiting4);
+  readsPacks = (view, waiting5) => this.feed.readsPacks(view, waiting5);
   waitedFor = (views) => this.feed.waitedFor(views);
   /** The question cards still waiting for an answer. */
   openQuestions() {
@@ -77232,21 +77542,21 @@ var PageHost = class {
 };
 
 // ../packages/host/plugin-runtime.ts
-var import_node_path94 = __toESM(require("node:path"), 1);
+var import_node_path93 = __toESM(require("node:path"), 1);
 var vscode5 = __toESM(require("vscode"), 1);
 init_plugin_lsp();
 init_plugin_monitors();
 init_page();
 
 // ../packages/host/main/plugins/unused-copies.ts
-var import_node_fs71 = __toESM(require("node:fs"), 1);
-var import_node_path93 = __toESM(require("node:path"), 1);
+var import_node_fs70 = __toESM(require("node:fs"), 1);
+var import_node_path92 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_json_settings();
 init_installed();
 var KEPT_MS = 7 * 24 * 60 * 6e4;
 var MARK = ".kbridge-unused";
-var foldersIn2 = async (folder) => (await import_node_fs71.default.promises.readdir(folder, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map(({ name }) => import_node_path93.default.join(folder, name));
+var foldersIn2 = async (folder) => (await import_node_fs70.default.promises.readdir(folder, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map(({ name }) => import_node_path92.default.join(folder, name));
 var CACHE = "/plugins/cache/";
 function inCache(file) {
   const all2 = `${file.replaceAll("\\", "/").toLowerCase()}/`;
@@ -77254,15 +77564,15 @@ function inCache(file) {
   return at2 < 0 ? [] : [all2.slice(at2 + CACHE.length)];
 }
 async function settle(copy, named2) {
-  const mark = import_node_path93.default.join(copy, MARK);
-  const since = import_node_fs71.default.statSync(mark, { throwIfNoEntry: false })?.mtimeMs;
-  if (named2) await import_node_fs71.default.promises.rm(mark, { force: true });
-  else if (since === void 0) await import_node_fs71.default.promises.writeFile(mark, "");
-  else if (Date.now() - since > KEPT_MS) await import_node_fs71.default.promises.rm(copy, { recursive: true, force: true });
+  const mark = import_node_path92.default.join(copy, MARK);
+  const since = import_node_fs70.default.statSync(mark, { throwIfNoEntry: false })?.mtimeMs;
+  if (named2) await import_node_fs70.default.promises.rm(mark, { force: true });
+  else if (since === void 0) await import_node_fs70.default.promises.writeFile(mark, "");
+  else if (Date.now() - since > KEPT_MS) await import_node_fs70.default.promises.rm(copy, { recursive: true, force: true });
 }
 async function removeUnusedCopies() {
   const { installedPlugins: installedPlugins2, pluginCache } = bridgeHome();
-  if (!import_node_fs71.default.existsSync(pluginCache)) return;
+  if (!import_node_fs70.default.existsSync(pluginCache)) return;
   if ((readJsonObject(installedPlugins2).version ?? 2) !== 2) return;
   const used = Object.values(installedPluginRows()).flat().flatMap(({ installPath }) => inCache(installPath ?? ""));
   const named2 = (copy) => inCache(copy).some((here2) => used.some((file) => file.startsWith(here2) || here2.startsWith(file)));
@@ -77346,8 +77656,8 @@ var PluginRuntime = class {
   projectOf(tabId, file) {
     const own = tabId ? this.tabs.getTab(tabId)?.config.cwd : void 0;
     if (own) return own;
-    const resolved2 = import_node_path94.default.resolve(file);
-    return this.tabs.getDistinctCwds().map((cwd) => import_node_path94.default.resolve(cwd)).filter((cwd) => resolved2 === cwd || resolved2.startsWith(cwd + import_node_path94.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const resolved2 = import_node_path93.default.resolve(file);
+    return this.tabs.getDistinctCwds().map((cwd) => import_node_path93.default.resolve(cwd)).filter((cwd) => resolved2 === cwd || resolved2.startsWith(cwd + import_node_path93.default.sep)).sort((a, b) => b.length - a.length)[0] ?? vscode5.workspace.workspaceFolders?.[0]?.uri.fsPath;
   }
 };
 
@@ -78151,10 +78461,10 @@ async function connectSseLegacy(ctx, id) {
   for (const tool2 of tools) state.toolSchemas.set(tool2.name, tool2);
   ctx.appendLog(id, "info", `[sse] \u2190 tools/list: ${state.tools.length} tools`);
 }
-async function sseReaderLoop(ctx, id, res, owner2, endpoint) {
+async function sseReaderLoop(ctx, id, res, owner3, endpoint) {
   const state = ctx.servers.get(id);
   for await (const { event, data } of sseEvents(res)) {
-    if (owner2.signal.aborted || state.sseAbort !== owner2) throw new Error("SSE connection closed");
+    if (owner3.signal.aborted || state.sseAbort !== owner3) throw new Error("SSE connection closed");
     if (event === "endpoint" && data) {
       endpoint(data);
       continue;
@@ -78169,9 +78479,9 @@ async function sseReaderLoop(ctx, id, res, owner2, endpoint) {
     for (const msg of mcpFrames(parsed2)) {
       if (msg.method) {
         ctx.handleServerMessage(id, msg, (reply) => {
-          if (owner2.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner2) return;
+          if (owner3.signal.aborted || ctx.servers.get(id)?.sseAbort !== owner3) return;
           void ssePostMessage(ctx, id, reply).catch(() => {
-            if (!owner2.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
+            if (!owner3.signal.aborted) ctx.appendLog(id, "error", "[sse] failed to send server response");
           });
         });
         continue;
@@ -78187,22 +78497,22 @@ async function sseJsonRpcRequest(ctx, id, body2) {
   const state = ctx.servers.get(id);
   if (!state.sseMessageEndpoint) throw new Error("SSE endpoint not yet negotiated");
   const endpoint = state.sseMessageEndpoint;
-  const owner2 = state.sseAbort;
+  const owner3 = state.sseAbort;
   const reqId = body2.id;
   const headers = await ctx.buildHttpHeaders(id);
   headers["Content-Type"] = "application/json";
   ctx.shutdownSignal?.throwIfAborted();
-  owner2?.signal.throwIfAborted();
-  if (state.sseAbort !== owner2) throw new Error("SSE connection changed");
+  owner3?.signal.throwIfAborted();
+  if (state.sseAbort !== owner3) throw new Error("SSE connection changed");
   const method = String(body2.method);
   const responsePromise = awaitMcpReply(state, reqId, {
     method,
     signal: ctx.shutdownSignal,
     onProgress: ctx.onProgress,
     cancel: (requestId, reason2) => {
-      if (state.sseAbort !== owner2 || owner2?.signal.aborted) return;
+      if (state.sseAbort !== owner3 || owner3?.signal.aborted) return;
       const timeout = AbortSignal.timeout(5e3);
-      const shutdownSignal = owner2 ? AbortSignal.any([owner2.signal, timeout]) : timeout;
+      const shutdownSignal = owner3 ? AbortSignal.any([owner3.signal, timeout]) : timeout;
       void ssePostMessage({ ...ctx, shutdownSignal }, id, {
         jsonrpc: "2.0",
         method: "notifications/cancelled",
@@ -78236,13 +78546,13 @@ async function ssePostMessage(ctx, id, body2) {
   const state = ctx.servers.get(id);
   if (!state.sseMessageEndpoint) throw new Error("SSE endpoint not yet negotiated");
   const endpoint = state.sseMessageEndpoint;
-  const owner2 = state.sseAbort;
+  const owner3 = state.sseAbort;
   const headers = await ctx.buildHttpHeaders(id);
-  if (owner2 !== state.sseAbort || owner2?.signal.aborted) return;
+  if (owner3 !== state.sseAbort || owner3?.signal.aborted) return;
   headers["Content-Type"] = "application/json";
   const signals = [AbortSignal.timeout(mcpRequestDeadline(String(body2.method)).maxMs)];
   if (ctx.shutdownSignal) signals.push(ctx.shutdownSignal);
-  if (owner2) signals.push(owner2.signal);
+  if (owner3) signals.push(owner3.signal);
   const ack = await fetch(endpoint, {
     method: "POST",
     headers,
@@ -78434,7 +78744,7 @@ function mcpHeaderValue(value2) {
 function mirroredParams(schema2) {
   const params = [];
   const seen = /* @__PURE__ */ new Set();
-  const walk2 = (node, path131) => {
+  const walk2 = (node, path130) => {
     for (const [key2, property] of Object.entries(record6(node?.properties) ?? {})) {
       const prop = record6(property);
       const name = prop?.["x-mcp-header"];
@@ -78443,9 +78753,9 @@ function mirroredParams(schema2) {
         if (seen.has(name.toLowerCase())) return `x-mcp-header "${name}" is repeated`;
         if (!["string", "integer", "boolean"].includes(prop?.type)) return `x-mcp-header "${name}" is on a ${String(prop?.type ?? "untyped")} property`;
         seen.add(name.toLowerCase());
-        params.push([name, [...path131, key2]]);
+        params.push([name, [...path130, key2]]);
       }
-      const nested = walk2(prop, [...path131, key2]);
+      const nested = walk2(prop, [...path130, key2]);
       if (nested) return nested;
     }
     return void 0;
@@ -78462,8 +78772,8 @@ function statelessHeaders(state, body2) {
   const name = method === "resources/read" ? params?.uri : method === "tools/call" || method === "prompts/get" ? params?.name : void 0;
   if (typeof name === "string") headers["Mcp-Name"] = mcpHeaderValue(name);
   const mirrored = method === "tools/call" && typeof name === "string" ? mirroredParams(state.toolSchemas.get(name)?.inputSchema) : void 0;
-  for (const [header, path131] of mirrored && "params" in mirrored ? mirrored.params : []) {
-    const value2 = path131.reduce((node, key2) => record6(node)?.[key2], params?.arguments);
+  for (const [header, path130] of mirrored && "params" in mirrored ? mirrored.params : []) {
+    const value2 = path130.reduce((node, key2) => record6(node)?.[key2], params?.arguments);
     if (typeof value2 === "string" || typeof value2 === "boolean" || Number.isSafeInteger(value2)) {
       headers[`Mcp-Param-${header}`] = mcpHeaderValue(String(value2));
     }
@@ -78640,12 +78950,12 @@ function renewHttpSession(ctx, id, state, sent, connect) {
     throw new Error("MCP session ended during renewal");
   if (sent !== state.httpSessionId) return Promise.resolve();
   const cancel = new AbortController();
-  const owner2 = { ...ctx, shutdownSignal: cancel.signal };
+  const owner3 = { ...ctx, shutdownSignal: cancel.signal };
   ctx.appendLog(id, "warn", "[http] session expired (404); initializing a new one");
-  const done = connect(owner2, id).finally(() => {
-    if (renewing.get(state)?.owner === owner2) renewing.delete(state);
+  const done = connect(owner3, id).finally(() => {
+    if (renewing.get(state)?.owner === owner3) renewing.delete(state);
   });
-  renewing.set(state, { owner: owner2, cancel, done });
+  renewing.set(state, { owner: owner3, cancel, done });
   return currentRenewal(state, ctx);
 }
 async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
@@ -78875,8 +79185,8 @@ init_tool_result();
 init_stop_peer();
 
 // ../packages/host/main/mcp/transports/stdio-launch.ts
-var import_node_fs72 = __toESM(require("node:fs"), 1);
-var import_node_path95 = __toESM(require("node:path"), 1);
+var import_node_fs71 = __toESM(require("node:fs"), 1);
+var import_node_path94 = __toESM(require("node:path"), 1);
 init_script_file();
 function envValue2(env4, name) {
   const key2 = Object.keys(env4).find((key3) => key3.toLowerCase() === name.toLowerCase());
@@ -78884,13 +79194,13 @@ function envValue2(env4, name) {
 }
 function windowsCommand(command, cwd, env4) {
   const directories = /[\\/]/.test(command) ? [""] : [cwd, ...(envValue2(env4, "PATH") ?? "").split(";")];
-  const extensions = import_node_path95.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
+  const extensions = import_node_path94.default.win32.extname(command) ? [""] : (envValue2(env4, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").split(";");
   for (const directory of directories) {
-    const base = import_node_path95.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
+    const base = import_node_path94.default.win32.resolve(cwd, directory.replace(/^"(.*)"$/, "$1"), command);
     for (const extension of extensions) {
       const file = base + extension;
       try {
-        if (import_node_fs72.default.statSync(file).isFile()) return file;
+        if (import_node_fs71.default.statSync(file).isFile()) return file;
       } catch {
       }
     }
@@ -79044,17 +79354,17 @@ async function connectStdio(ctx, id) {
       windowsHide: true,
       cwd
     });
-    let settled = false;
+    let settled2 = false;
     const timeout = setTimeout(() => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       ctx.appendLog(id, "error", `[stdio] connect timeout after ${CONNECT_TIMEOUT_MS / 1e3}s \u2014 no initialize response; killing child`);
       stopPeer(proc);
       reject(new Error(`Connection timeout (${CONNECT_TIMEOUT_MS / 1e3}s)`));
     }, CONNECT_TIMEOUT_MS);
     const finish = (ok, err) => {
-      if (settled) return;
-      settled = true;
+      if (settled2) return;
+      settled2 = true;
       clearTimeout(timeout);
       if (ok) resolve2();
       else reject(err ?? new Error("Unknown error"));
@@ -79328,20 +79638,20 @@ var LazyTools = class {
 
 // ../packages/host/main/mcp/plugin-bootstrap.ts
 var import_promises44 = __toESM(require("node:fs/promises"), 1);
-var import_node_path96 = __toESM(require("node:path"), 1);
+var import_node_path95 = __toESM(require("node:path"), 1);
 var import_node_crypto41 = require("node:crypto");
 async function incompleteInstall(state) {
   const c = state.config;
   if (c.sourceType !== "plugin" || !c.pluginName || !c.marketplace || !c.sourcePath || c.command !== "node" || c.args?.length !== 1 || !c.args[0]) return;
-  const root = import_node_path96.default.resolve(import_node_path96.default.dirname(c.args[0]));
-  if (!import_node_path96.default.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) || !/^cache-[a-f0-9-]{36}$/i.test(import_node_path96.default.basename(root)) || import_node_path96.default.basename(c.args[0]) !== "boot.cjs" || import_node_path96.default.resolve(c.sourcePath) !== import_node_path96.default.join(root, ".mcp.json")) return;
-  const modules = import_node_path96.default.join(root, "node_modules");
+  const root = import_node_path95.default.resolve(import_node_path95.default.dirname(c.args[0]));
+  if (!import_node_path95.default.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) || !/^cache-[a-f0-9-]{36}$/i.test(import_node_path95.default.basename(root)) || import_node_path95.default.basename(c.args[0]) !== "boot.cjs" || import_node_path95.default.resolve(c.sourcePath) !== import_node_path95.default.join(root, ".mcp.json")) return;
+  const modules = import_node_path95.default.join(root, "node_modules");
   const failure3 = state.permanentFailure?.replaceAll("\\", "/");
   const missing3 = failure3?.match(/Cannot find module ['"]([^'"]+)['"]/)?.[1];
-  if (!missing3 || !import_node_path96.default.isAbsolute(missing3)) return;
-  const relative = import_node_path96.default.relative(modules, missing3);
-  if (!relative || relative === ".." || relative.startsWith(".." + import_node_path96.default.sep) || import_node_path96.default.isAbsolute(relative)) return;
-  const regular = async (file) => (await import_promises44.default.lstat(import_node_path96.default.join(root, file)).catch(() => null))?.isFile();
+  if (!missing3 || !import_node_path95.default.isAbsolute(missing3)) return;
+  const relative = import_node_path95.default.relative(modules, missing3);
+  if (!relative || relative === ".." || relative.startsWith(".." + import_node_path95.default.sep) || import_node_path95.default.isAbsolute(relative)) return;
+  const regular = async (file) => (await import_promises44.default.lstat(import_node_path95.default.join(root, file)).catch(() => null))?.isFile();
   if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
   if (!(await import_promises44.default.lstat(modules).catch(() => null))?.isDirectory()) return;
   try {
@@ -79351,7 +79661,7 @@ async function incompleteInstall(state) {
     if (error.code !== "ENOENT") return;
   }
   try {
-    await import_promises44.default.lstat(import_node_path96.default.join(modules, ".package-lock.json"));
+    await import_promises44.default.lstat(import_node_path95.default.join(modules, ".package-lock.json"));
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
@@ -79368,7 +79678,7 @@ async function connectPluginStdio(ctx, id, signal) {
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto41.randomUUID)();
     await import_promises44.default.rename(modules, backup);
-    ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path96.default.basename(backup));
+    ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path95.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
     teardownServer(state);
     beginStart(state);
@@ -79382,7 +79692,7 @@ async function connectPluginStdio(ctx, id, signal) {
 }
 
 // ../packages/host/main/mcp/project-consent.ts
-var import_node_path97 = __toESM(require("node:path"), 1);
+var import_node_path96 = __toESM(require("node:path"), 1);
 init_toast_window();
 
 // ../packages/host/main/mcp/saved-keys.ts
@@ -79465,9 +79775,9 @@ var ProjectConsent = class {
     config.consent = { ...config.consent, given: true };
   }
   /** Asks about the waiting connectors, once for each folder that declares them. */
-  ask(waiting4, decide) {
+  ask(waiting5, decide) {
     const byFolder = /* @__PURE__ */ new Map();
-    for (const config of waiting4) {
+    for (const config of waiting5) {
       const folder = config.projectRoot ?? "";
       byFolder.set(folder, [...byFolder.get(folder) ?? [], config]);
     }
@@ -79478,7 +79788,7 @@ var ProjectConsent = class {
       if (this.asked.has(folder)) this.forget(folder);
       this.asked.set(folder, question);
       const list2 = configs.map((config) => `${config.name} (${startsWhat(config)})`).join("; ");
-      const project = `The project ${import_node_path97.default.basename(folder) || folder}`;
+      const project = `The project ${import_node_path96.default.basename(folder) || folder}`;
       const text8 = `${project} wants to start ${configs.length === 1 ? "an MCP server" : `${configs.length} MCP servers`}: ${list2}`;
       const whole = text8.length <= MAX_QUESTION;
       const shown2 = showOwnedNotice(
@@ -79694,44 +80004,44 @@ async function announce(state, over, error) {
 }
 
 // ../packages/host/main/mcp/project-plugins.ts
-var import_node_path99 = __toESM(require("node:path"), 1);
+var import_node_path98 = __toESM(require("node:path"), 1);
 init_enabled();
 
 // ../packages/host/main/mcp/project-scope.ts
 var import_node_crypto42 = require("node:crypto");
-var import_node_fs73 = __toESM(require("node:fs"), 1);
-var import_node_path98 = __toESM(require("node:path"), 1);
+var import_node_fs72 = __toESM(require("node:fs"), 1);
+var import_node_path97 = __toESM(require("node:path"), 1);
 init_bridge_home();
 init_own_files();
 var isObject4 = (value2) => !!value2 && typeof value2 === "object" && !Array.isArray(value2);
 async function readObject(file) {
   try {
-    const parsed2 = JSON.parse(await import_node_fs73.default.promises.readFile(file, "utf-8"));
+    const parsed2 = JSON.parse(await import_node_fs72.default.promises.readFile(file, "utf-8"));
     return isObject4(parsed2) ? parsed2 : void 0;
   } catch {
     return void 0;
   }
 }
 function upwards(folder) {
-  const all2 = [import_node_path98.default.resolve(folder)];
+  const all2 = [import_node_path97.default.resolve(folder)];
   for (; ; ) {
-    const up = import_node_path98.default.dirname(all2[all2.length - 1]);
+    const up = import_node_path97.default.dirname(all2[all2.length - 1]);
     if (up === all2[all2.length - 1]) return all2;
     all2.push(up);
   }
 }
 var sameFolder = (folder) => {
-  const full = import_node_path98.default.resolve(folder);
+  const full = import_node_path97.default.resolve(folder);
   return process.platform === "win32" ? full.toLowerCase() : full;
 };
 async function repository(folders) {
   for (const [at2, folder] of folders.entries()) {
-    const git2 = import_node_path98.default.join(folder, ".git");
-    const found = await import_node_fs73.default.promises.stat(git2).catch(() => null);
+    const git2 = import_node_path97.default.join(folder, ".git");
+    const found = await import_node_fs72.default.promises.stat(git2).catch(() => null);
     if (!found) continue;
-    const link = found.isFile() ? await import_node_fs73.default.promises.readFile(git2, "utf-8").catch(() => "") : "";
+    const link = found.isFile() ? await import_node_fs72.default.promises.readFile(git2, "utf-8").catch(() => "") : "";
     const main = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(link)?.[1];
-    return { inside: folders.slice(0, at2 + 1), ...main ? { main: import_node_path98.default.resolve(folder, main) } : {} };
+    return { inside: folders.slice(0, at2 + 1), ...main ? { main: import_node_path97.default.resolve(folder, main) } : {} };
   }
   return { inside: folders.slice(0, 1) };
 }
@@ -79752,7 +80062,7 @@ async function projectScope(folder, own, user2) {
   const trusted = [...folders, ...main ? [main] : []].some((at2) => entryOf3(at2)?.hasTrustDialogAccepted === true);
   const local = await Promise.all(inside4.map((at2) => {
     const dir = projectClaudeDir(at2);
-    return dir ? readObject(import_node_path98.default.join(dir, "settings.local.json")) : void 0;
+    return dir ? readObject(import_node_path97.default.join(dir, "settings.local.json")) : void 0;
   }));
   const agreed = [user2, project, ...trusted ? local : []];
   const allowed = new Set(agreed.flatMap((settings3) => names(settings3, "enabledMcpjsonServers")));
@@ -79761,9 +80071,9 @@ async function projectScope(folder, own, user2) {
   const found = /* @__PURE__ */ new Map();
   const mine = isObject4(project?.mcpServers) ? ownConfigs(project.mcpServers) : [];
   for (const config of mine) {
-    found.set(config.name, { ...config, sourceType: "project", projectRoot: projectFolder, description: `Yours, for ${import_node_path98.default.basename(projectFolder)}` });
+    found.set(config.name, { ...config, sourceType: "project", projectRoot: projectFolder, description: `Yours, for ${import_node_path97.default.basename(projectFolder)}` });
   }
-  const files3 = await Promise.all(folders.map(async (at2) => ({ at: at2, file: import_node_path98.default.join(at2, ".mcp.json"), parsed: await readObject(import_node_path98.default.join(at2, ".mcp.json")) })));
+  const files3 = await Promise.all(folders.map(async (at2) => ({ at: at2, file: import_node_path97.default.join(at2, ".mcp.json"), parsed: await readObject(import_node_path97.default.join(at2, ".mcp.json")) })));
   for (const { at: at2, file, parsed: parsed2 } of files3) {
     if (!parsed2) continue;
     const entries3 = isObject4(parsed2.mcpServers) ? parsed2.mcpServers : parsed2;
@@ -79774,7 +80084,7 @@ async function projectScope(folder, own, user2) {
         ...config,
         sourceType: "project",
         projectRoot: at2,
-        description: `From ${import_node_path98.default.basename(at2) || at2}/.mcp.json`,
+        description: `From ${import_node_path97.default.basename(at2) || at2}/.mcp.json`,
         consent: { key: key2, given: everything || allowed.has(config.name) }
       });
     }
@@ -79782,7 +80092,7 @@ async function projectScope(folder, own, user2) {
   return [...found.values()];
 }
 async function discoverProjectScopes(folders) {
-  const absolute = [...folders].filter((folder) => import_node_path98.default.isAbsolute(folder));
+  const absolute = [...folders].filter((folder) => import_node_path97.default.isAbsolute(folder));
   if (!absolute.length) return /* @__PURE__ */ new Map();
   const [own, user2] = [readOwn("connectors"), readOwn("settings")];
   return new Map(await Promise.all(absolute.map(async (folder) => [folder, await projectScope(folder, own, user2)])));
@@ -79796,8 +80106,8 @@ async function discoverFolders(folders) {
   if (!scopes.size) return { scopes, hidden };
   const common = await listEnabledInstalledPlugins({});
   const same = (plugins) => {
-    const known2 = new Set(plugins.map((plugin) => JSON.stringify([plugin.key, import_node_path99.default.resolve(plugin.installPath)])));
-    return (plugin) => known2.has(JSON.stringify([plugin.key, import_node_path99.default.resolve(plugin.installPath)]));
+    const known2 = new Set(plugins.map((plugin) => JSON.stringify([plugin.key, import_node_path98.default.resolve(plugin.installPath)])));
+    return (plugin) => known2.has(JSON.stringify([plugin.key, import_node_path98.default.resolve(plugin.installPath)]));
   };
   await Promise.all([...scopes].map(async ([folder, configs]) => {
     const plugins = await listEnabledInstalledPlugins({ cwd: folder });
@@ -80553,8 +80863,8 @@ var McpServerManager = class {
    *  a clean trace of THIS attempt (otherwise repeated Tests accumulate and
    *  it's unclear which lines are fresh). */
   async testServer(id) {
-    const waiting4 = this.servers.get(id)?.config;
-    if (waiting4 && awaitsConsent(waiting4)) return { ok: false, tools: [], error: "Allow this server first." };
+    const waiting5 = this.servers.get(id)?.config;
+    if (waiting5 && awaitsConsent(waiting5)) return { ok: false, tools: [], error: "Allow this server first." };
     this.clearTestLog(id);
     this.appendLog(id, "info", "[test] starting connection test");
     try {
@@ -81213,35 +81523,35 @@ var ChatAdoption = class {
     const tab = tm.getTab(tabId);
     if (this.disposed || !tab || this.pairs.sessions.has(tabId)) return;
     const conversationId = tab.conversationId ?? null;
-    let owner2 = conversationId ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
-    const previous = owner2 && this.pairs.tabs.get(owner2.id);
+    let owner3 = conversationId ? kaminide.sessions.all.find((s) => readBridgeMeta(s.metadata)?.conversationId === conversationId) : void 0;
+    const previous = owner3 && this.pairs.tabs.get(owner3.id);
     if (previous && previous !== tabId) {
       if (tm.getTab(previous)?.conversationId === conversationId) return;
       this.forget(previous);
     }
-    if (!owner2) {
+    if (!owner3) {
       const pending6 = {};
       this.pending = pending6;
       try {
         const cwd = tab.config.cwd;
         const project = cwd ? kaminide.sessions.projects.find((p) => p.folderPath === cwd) : void 0;
-        owner2 = await kaminide.sessions.createSession(project ? { projectId: project.id } : {});
-        if (!this.disposed && tm.getTab(tabId) && !this.pairs.sessions.has(tabId)) this.bind(owner2.id, tabId);
+        owner3 = await kaminide.sessions.createSession(project ? { projectId: project.id } : {});
+        if (!this.disposed && tm.getTab(tabId) && !this.pairs.sessions.has(tabId)) this.bind(owner3.id, tabId);
       } finally {
         this.pending = void 0;
         if (!this.disposed) pending6.selected?.();
       }
       if (this.disposed || !tm.getTab(tabId)) return;
-      await kaminide.sessions.updateSession(owner2.id, {
+      await kaminide.sessions.updateSession(owner3.id, {
         metadata: { bridge: bridgeMetaFor(conversationId, tab.config.cwd ?? null, tab.connection.getEngine()) },
         ...tab.sessionTitle ? { name: tab.sessionTitle } : {}
       });
     }
     if (previous && previous !== tabId && tm.getTab(previous)) this.enqueue(previous);
     if (this.disposed || !tm.getTab(tabId)) return;
-    if (!this.pairs.sessions.has(tabId)) this.bind(owner2.id, tabId);
-    if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner2.id)
-      kaminide.sessions.setActiveSession(owner2.id);
+    if (!this.pairs.sessions.has(tabId)) this.bind(owner3.id, tabId);
+    if (tm.getActiveTabId() === tabId && kaminide.sessions.active?.id !== owner3.id)
+      kaminide.sessions.setActiveSession(owner3.id);
   }
 };
 
@@ -81480,11 +81790,11 @@ var SessionIndicators = class {
   owners;
   rows = /* @__PURE__ */ new Map();
   row(tabId) {
-    const owner2 = this.owners.get(tabId);
-    if (!owner2) return void 0;
+    const owner3 = this.owners.get(tabId);
+    if (!owner3) return void 0;
     const existing = this.rows.get(tabId);
-    if (existing?.owner === owner2) return existing;
-    const row = { owner: owner2, hookDriven: false, last: {} };
+    if (existing?.owner === owner3) return existing;
+    const row = { owner: owner3, hookDriven: false, last: {} };
     this.rows.set(tabId, row);
     return row;
   }
@@ -81538,7 +81848,7 @@ var SessionIndicators = class {
 // src/session-menu.ts
 var kaminide6 = __toESM(require("kaminide"), 1);
 var import_node_child_process13 = require("node:child_process");
-var import_node_path100 = require("node:path");
+var import_node_path99 = require("node:path");
 async function sessionMenu(id, action) {
   const session = kaminide6.sessions.all.find((s) => s.id === id);
   if (!session) return { ok: false, error: "Session no longer available." };
@@ -81550,16 +81860,16 @@ async function sessionMenu(id, action) {
     return updated?.pinned === pinned ? { ok: true, pinned } : { ok: false, error: "Could not update pinned state." };
   }
   if (action !== "terminal" && action !== "explorer") return { ok: false, error: "Unknown session action." };
-  if (!cwd || !(0, import_node_path100.isAbsolute)(cwd)) return { ok: false, error: "This session has no project folder." };
+  if (!cwd || !(0, import_node_path99.isAbsolute)(cwd)) return { ok: false, error: "This session has no project folder." };
   const windows3 = process.env.SystemRoot || "C:\\Windows";
   const terminal = action === "terminal";
   const launchConsole = process.platform === "win32" && terminal;
-  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path100.join)(windows3, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
+  const [program, args] = process.platform === "win32" ? terminal ? [(0, import_node_path99.join)(windows3, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
     'Start-Process -FilePath "$PSHOME\\powershell.exe" -ArgumentList "-NoProfile" -WorkingDirectory $PWD.ProviderPath -ErrorAction Stop'
-  ]] : [(0, import_node_path100.join)(windows3, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
+  ]] : [(0, import_node_path99.join)(windows3, "explorer.exe"), [cwd]] : process.platform === "darwin" ? ["/usr/bin/open", terminal ? ["-a", "Terminal", cwd] : [cwd]] : terminal ? ["x-terminal-emulator", []] : ["xdg-open", [cwd]];
   return new Promise((resolve2) => {
     const child = (0, import_node_child_process13.spawn)(program, args, { cwd, detached: !launchConsole, windowsHide: launchConsole, stdio: "ignore", shell: false });
     child.once("error", (error) => resolve2({ ok: false, error: error.message }));
