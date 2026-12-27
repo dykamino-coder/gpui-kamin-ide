@@ -4,6 +4,7 @@
 // common plan card: approval leaves Plan and sends codex's own implementation
 // message; a rejection stays in Plan; a message, a command or Stop sent
 // instead withdraws it.
+import { workspacePermission } from '@kamin/bridge-contracts/permission-policy'
 import type { CodexAgentSession } from '../codex/codex-session'
 import type { CollaborationMode } from '../codex/collaboration-modes'
 import type { PtySession } from '../types/pty'
@@ -55,7 +56,7 @@ export class CodexPlanOffer {
     askPlanApproval(this.session, plan.text, ask.signal).then(
       (answer) => {
         if (this.ask === ask) this.ask = undefined
-        if (answer.action === 'accept' && !this.closed) this.implement()
+        if (answer.action === 'accept' && !this.closed) this.implement(answer.content?.workspacePermission)
       },
       () => {
         if (this.ask === ask) this.ask = undefined
@@ -74,9 +75,14 @@ export class CodexPlanOffer {
     this.withdraw()
   }
 
-  private implement(): void {
-    if (chooseCollaboration(this.session, this.agent(), 'default')) this.chat.submit(PLAN_IMPLEMENTATION_MESSAGE)
-    else
+  private implement(previous: unknown): void {
+    const agent = this.agent()
+    if (chooseCollaboration(this.session, agent, 'default')) {
+      // The implementation turn starts before the client's next mode sync.
+      const permission = workspacePermission(previous)
+      if (permission) agent.setWorkspacePermission(permission)
+      this.chat.submit(PLAN_IMPLEMENTATION_MESSAGE)
+    } else
       this.chat.say(
         'The plan was approved, but this ChatGPT server offers no Default mode to implement it in.',
         'warning',

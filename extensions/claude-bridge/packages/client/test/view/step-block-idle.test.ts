@@ -79,3 +79,17 @@ describe('recorded interruptions do not count as work', () => {
       .reduce((sum, b) => sum + b.ms!, 0)).toBe((3610 - 3600) * 1000)
   })
 })
+
+it.each(['claude', 'codex', 'antigravity'])('%s keeps the partial answer visible after Stop and replay', engine => {
+  const stop: ChatRow = engine === 'claude'
+    ? text('stop', 2, '[Request interrupted by user]', 'user')
+    : { type: 'system', uuid: 'stop', timestamp: at(2), content: 'Interrupted by user', interruptedByUser: true }
+  const rows = [text('prompt', 0, 'Go', 'user'), text('reply', 1, 'Part of the reply'), stop]
+  const live = new RenderModels()
+  live.get(engine, [rows[0]!, { ...rows[1]!, __streaming: true }], [], 0, 1)
+  for (const view of [live, new RenderModels()]) {
+    const model = view.get(engine, rows, [], 0, 2)
+    const shown = displayRows(model, rows, undefined, false, {}).rows
+    expect(shown.filter(row => row.uuid === 'reply').map(row => row.message?.content)).toEqual(['Part of the reply'])
+  }
+})

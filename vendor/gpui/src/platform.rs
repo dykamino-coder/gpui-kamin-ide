@@ -2622,6 +2622,11 @@ pub struct WindowOptions {
 pub struct WindowParams {
     pub bounds: Bounds<Pixels>,
 
+    /// KaminIDE patch: open maximized, with `bounds` as the size to restore.
+    /// A platform that ignores this is zoomed after creation.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub maximized: bool,
+
     /// The titlebar configuration of the window
     #[cfg_attr(feature = "wayland", allow(dead_code))]
     pub titlebar: Option<TitlebarOptions>,

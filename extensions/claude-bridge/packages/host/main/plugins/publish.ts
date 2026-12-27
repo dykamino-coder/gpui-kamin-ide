@@ -66,7 +66,7 @@ export function publishPlugin(input: PluginInstall) {
     if (kept && previous?.installPath && previous.version === version) {
       if (update && previous.sourceRevision === revision) return null
       if (await sameTree(source, previous.installPath)) {
-        if (revision && revision !== previous.sourceRevision) data.noteRevision(key, revision)
+        if (revision && revision !== previous.sourceRevision) await data.noteRevision(key, revision)
         return null
       }
     }
@@ -76,7 +76,7 @@ export function publishPlugin(input: PluginInstall) {
     if (activate) await assertCanEnablePlugins(data, [...dependencies, key])
     const cacheDir = await data.stage(pluginName, marketplace, version, source, { revision, repository: input.repository })
     await input.check?.({ data, key, dependencies })
-    data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
+    await data.commit({ dependencies, key, enabled: preserveEnabled ? undefined : activate, activate })
     return { data, dependencies, cacheDir, key, pluginName, version }
   }, input.catalog)
 }

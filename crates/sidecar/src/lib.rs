@@ -77,7 +77,7 @@ impl HostState {
     reason = "preserve supervisor failure diagnostics until a logger is injected"
 )]
 pub fn start(
-    config: HostConfig,
+    mut config: HostConfig,
     state: HostState,
     on_endpoint: Arc<dyn Fn(HostEndpoint) + Send + Sync>,
 ) {
@@ -96,6 +96,7 @@ pub fn start(
                 let run = RunSummary {
                     ready_for: outcome.ready_for,
                 };
+                config.after_run(run.ready_for.is_some());
                 match budget.record(run) {
                     Decision::Restart { failures } => state.set_phase(HostPhase::Restarting {
                         failures,

@@ -114,6 +114,8 @@ fn main() {
 
     #[cfg(feature = "probe")]
     probe::host::start();
+    #[cfg(not(feature = "probe"))]
+    shutdown::listening();
 
     // Подтяжка данных прод-KaminIDE (host-сессии + bridge-конфиг/чаты) — ДО
     // старта host: он читает сторы один раз при подъёме.
@@ -171,8 +173,12 @@ fn main() {
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
                 RootView::guard_window_close(&view, window, cx);
                 view.update(cx, |_, cx| {
+                    cx.observe_window_visibility(window, |_, _, _, cx| cx.notify())
+                        .detach();
                     cx.observe_window_bounds(window, |_, window, cx| {
-                        window_place::remember(window, cx);
+                        if window.is_visible() {
+                            window_place::remember(window, cx);
+                        }
                     })
                     .detach();
                 });
@@ -197,6 +203,12 @@ fn main() {
                         // Имя — до `apply`, который забирает событие: в `[why]`
                         // видно, какое событие хоста заказало кадр окна.
                         let event_name = crate::web::diag_event_name::name(&event);
+                        let output = matches!(
+                            &event,
+                            crate::host_link::ShellEvent::Term(
+                                crate::events::TermEvent::TermWakeup { .. }
+                            )
+                        );
                         let needs_frame = v.apply(event, cx);
                         if needs_frame {
                             crate::web::diag_why::tick(event_name);
@@ -206,7 +218,9 @@ fn main() {
                         // окно грязным и нового кадра не заказывает
                         // (`vendor/gpui/src/window.rs:117-127`), то есть
                         // проверка изменений молча не работала.
-                        v.sync_panels(cx);
+                        if !output {
+                            v.sync_panels(cx);
+                        }
                         // Холостые события (вывод терминала, доставка
                         // страницам) кадра не заказывают; остальные — через
                         // насос, в общем ритме кадров (`frame_rhythm`).

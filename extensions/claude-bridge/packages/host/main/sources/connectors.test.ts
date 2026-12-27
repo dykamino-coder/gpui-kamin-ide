@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { expect, it } from 'vitest'
+import fs from 'node:fs'
+import { expect, it, vi } from 'vitest'
 import { testHome } from './home.test-support'
 import { listSource, takeFromSource } from './transfer'
 
@@ -54,4 +55,16 @@ it('brings what was agreed to about the connectors of projects as one item', asy
   expect(json('.kbridge/settings.json')).toEqual({ enableAllProjectMcpServers: true })
   expect(json('.kbridge/mcp.json')).toEqual({ projects: { 'C:/work': { enabledMcpjsonServers: ['a'], hasTrustDialogAccepted: true } } })
   expect(await states()).toEqual({ 'setting Agreements about connectors of projects': 'same' })
+})
+
+it('leaves credentials untouched when the connector already has a registration', async () => {
+  put('.claude.json', { mcpServers: { docs: { type: 'http', url } } })
+  put('.claude/.credentials.json', { mcpOAuth: { [cliKey]: { serverName: 'docs', serverUrl: url, clientId: 'import' } } })
+  put('.kbridge/credentials.json', { sourcesSalt: 'fixed', mcpOAuth: { kept: { serverUrl: url, clientId: 'local' } } })
+  const rename = vi.spyOn(fs.promises, 'rename')
+  try {
+    await takeFromSource('claude', ['connector/docs'])
+    expect(json('.kbridge/mcp.json').mcpServers.docs.url).toBe(url)
+    expect(rename.mock.calls.some(([, to]) => String(to).endsWith('credentials.json'))).toBe(false)
+  } finally { rename.mockRestore() }
 })
