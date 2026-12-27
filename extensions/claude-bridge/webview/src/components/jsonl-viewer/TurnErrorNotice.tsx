@@ -23,7 +23,7 @@ function resetText(resets: string): string {
   return `Resets ${at ? at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : resets}`
 }
 
-function ErrorDetails({ text }: { text: string }): JSX.Element {
+export function ErrorDetails({ text }: { text: string }): JSX.Element {
   const [open, setOpen] = useState(false)
   return (
     <>
