@@ -6,14 +6,17 @@ use gpui::Context;
 use gpui_component::input::Rope;
 use ropey::extra::esoterica::ropes_are_instances;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
 };
 
+mod verify;
+
 struct Buffer {
+    failure: Option<String>,
     owner: String,
     path: String,
     published: bool,
@@ -39,17 +42,31 @@ type Writes = Vec<std::io::Result<Save>>;
 pub(super) struct Batch {
     buffers: Vec<Buffer>,
     all: bool,
+    skipped: Vec<String>,
     edits: Option<Vec<protocol::Edit>>,
     progress: Arc<AtomicUsize>,
     replacement: Option<protocol::Replacement>,
 }
 
-fn loaded(view: &RootView) -> bool {
-    let state = &view.ed.owners;
-    !state.pending.iter().any(|p| p.entry.draft.is_some())
-        && !state.journal.books.iter().any(|(id, sheet)| {
-            !state.loaded.contains(id) && sheet.tabs.iter().any(|e| e.draft.is_some())
+fn unopened(view: &RootView) -> impl Iterator<Item = &str> {
+    let owners = &view.ed.owners;
+    let waiting = owners.pending.iter().map(|p| &p.entry);
+    let restored = owners
+        .journal
+        .books
+        .iter()
+        // Checkpoints mirror live tabs too. Those owners are already included
+        // by all_documents and must not be counted as competing drafts.
+        .filter(|(id, _)| {
+            !owners.loaded.contains(*id)
+                && view.ed.editor_tabs_session.as_ref() != Some(*id)
+                && !view.ed.editor_tabs_stash.contains_key(*id)
         })
+        .flat_map(|(_, sheet)| &sheet.tabs);
+    waiting
+        .chain(restored)
+        .filter(|e| e.draft.is_some())
+        .map(|e| e.path.as_str())
 }
 
 impl Batch {
@@ -57,6 +74,7 @@ impl Batch {
         let published = view.published_tabs();
         let mut batch = Self {
             buffers: Vec::new(),
+            skipped: Vec::new(),
             all: matches!(action, Action::SaveAll),
             edits: None,
             progress: Default::default(),
@@ -64,9 +82,7 @@ impl Batch {
         };
         let tabs = match &action {
             Action::SaveAll => {
-                if !loaded(view) {
-                    return None;
-                }
+                batch.skipped.extend(unopened(view).map(str::to_owned));
                 view.all_documents().filter(|t| t.dirty).collect::<Vec<_>>()
             }
             Action::Apply(target, _) | Action::Save(target) => {
@@ -82,9 +98,14 @@ impl Batch {
         };
         for tab in tabs {
             if !tab.eligible(cx) {
-                return None;
+                if !batch.all {
+                    return None;
+                }
+                batch.skipped.push(tab.path.clone());
+                continue;
             }
             batch.buffers.push(Buffer {
+                failure: None,
                 published: published
                     .get(tab.path.as_str())
                     .is_some_and(|other| other.document_owner == tab.document_owner),
@@ -109,7 +130,13 @@ impl Batch {
             .map(|b| b.path.as_str())
     }
 
-    pub(super) fn current(&self, view: &RootView, cx: &gpui::App) -> bool {
+    pub(super) fn ready(&mut self, view: &RootView, cx: &gpui::App) -> bool {
+        // Revalidate every owner before committing. Save All may proceed with
+        // independent buffers even when one has changed during the disk check.
+        self.current(view, cx) || self.all
+    }
+
+    pub(super) fn current(&mut self, view: &RootView, cx: &gpui::App) -> bool {
         if self.all {
             let dirty: HashMap<_, _> = view
                 .all_documents()
@@ -117,17 +144,24 @@ impl Batch {
                 .map(|t| (t.document_owner.as_str(), t))
                 .collect();
             let published = view.published_tabs();
-            return loaded(view)
-                && dirty.len() == self.buffers.len()
-                && self.buffers.iter().all(|b| {
-                    let visible = published
-                        .get(b.path.as_str())
-                        .is_some_and(|t| t.document_owner == b.owner);
-                    visible == b.published
-                        && dirty
-                            .get(b.owner.as_str())
-                            .is_some_and(|t| b.matches(t, cx))
-                });
+            let mut complete = self.skipped.is_empty()
+                && unopened(view).next().is_none()
+                && dirty.len() == self.buffers.len();
+            for b in &mut self.buffers {
+                let visible = published
+                    .get(b.path.as_str())
+                    .is_some_and(|t| t.document_owner == b.owner);
+                if visible != b.published
+                    || !dirty
+                        .get(b.owner.as_str())
+                        .is_some_and(|t| b.matches(t, cx))
+                {
+                    b.failure
+                        .get_or_insert_with(|| "Buffer changed during save".into());
+                    complete = false;
+                }
+            }
+            return complete;
         }
         let b = &self.buffers[0];
         view.published_tabs()
@@ -143,21 +177,7 @@ impl Batch {
     }
 
     pub(super) fn check(mut self) -> Result<Self, String> {
-        let mut paths = HashSet::new();
-        for (i, b) in self.buffers.iter().enumerate() {
-            self.progress.store(i, Ordering::Relaxed);
-            let path = &b.path;
-            let failure = |err: std::io::Error| format!("Cannot verify {path}: {err}");
-            if self.all && !paths.insert(std::fs::canonicalize(path).map_err(failure)?) {
-                return Err(format!("Multiple unsaved buffers for {path}"));
-            }
-            if !mirror::disk_writable(path) {
-                return Err(format!("Cannot write {path}"));
-            }
-            if editor_file::read(path).map_err(failure)?.base != Some(b.base) {
-                return Err(format!("File changed on disk: {path}"));
-            }
-        }
+        self.verify_files()?;
         if let Some(edits) = self.edits.as_mut() {
             let text = self.buffers[0].text.to_string();
             let next =
@@ -169,18 +189,14 @@ impl Batch {
         Ok(self)
     }
 
-    pub(super) fn commit(self) -> (Self, Writes) {
+    pub(super) fn commit(mut self) -> (Self, Writes) {
         let mut results = Vec::new();
-        if self.writes() {
-            for (i, b) in self.buffers.iter().enumerate() {
-                self.progress.store(i, Ordering::Relaxed);
-                let result = editor_file::save(b.path.as_ref(), &b.text.to_string(), Some(b.base));
-                let ok = matches!(result, Ok(Save::Saved(_)));
-                results.push(result);
-                if !ok {
-                    break;
-                }
-            }
+        for (i, b) in self.buffers.iter_mut().enumerate() {
+            self.progress.store(i, Ordering::Relaxed);
+            results.push(match b.failure.take() {
+                Some(reason) => Err(std::io::Error::other(reason)),
+                None => editor_file::save(b.path.as_ref(), &b.text.to_string(), Some(b.base)),
+            });
         }
         (self, results)
     }

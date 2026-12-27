@@ -50,6 +50,13 @@ impl RootView {
         .on_action(cx.listener(|this, _: &crate::actions::SaveFile, _, cx| {
             this.save_editor(cx);
         }))
+        .on_action(
+            cx.listener(|this, _: &crate::actions::CloseEditorFile, _, cx| {
+                let active = this.ed.editor_active;
+                this.request_editor_close(|index| index == active);
+                cx.notify();
+            }),
+        )
         .on_action(cx.listener(|this, _: &crate::actions::UndoFileOp, _, cx| {
             this.undo_fs();
             cx.notify();
@@ -60,7 +67,8 @@ impl RootView {
             crate::web::frame_rhythm::input("input/key");
         }))
         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-            if this.tree_key(ev, cx) {
+            if this.tree_key(ev, window, cx) {
+                cx.stop_propagation();
                 return;
             }
             let norm = crate::contrib_keys::normalize_keystroke(&ev.keystroke);
@@ -70,19 +78,23 @@ impl RootView {
                 crate::host::rpc::fire("kamin:command:execute", vec![serde_json::json!(cmd)]);
             }
         }))
-        .on_action(
-            cx.listener(|this, _: &crate::actions::RenameActiveSession, _, cx| {
+        .on_action(cx.listener(
+            |this, _: &crate::actions::RenameActiveSession, window, cx| {
+                if this.rename_tree_row(window, cx) {
+                    return;
+                }
                 // `onKeyDown` висит на САМОЙ строке (`SessionItem.tsx:98`):
                 // F2 переименовывает строку ПОД ФОКУСОМ, а не активную
                 // сессию. Фокуса на строке нет — F2 не делает ничего
                 if let Some(id) = crate::ui::focus_ring::focused_id()
+                    .filter(|id| crate::ui::focus_ring::is_focused(id, window))
                     .and_then(|f| f.strip_prefix("srow:").map(str::to_string))
                 {
                     let _ = this.tx.try_send(ShellEvent::BeginRename(id));
                     cx.notify();
                 }
-            }),
-        )
+            },
+        ))
         .on_action(
             cx.listener(|this, _: &crate::actions::ToggleSidebarAction, _, cx| {
                 let show = !this.layout.sidebar_visible;

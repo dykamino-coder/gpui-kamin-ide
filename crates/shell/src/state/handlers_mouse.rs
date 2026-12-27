@@ -17,6 +17,9 @@ impl RootView {
         root.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
             crate::web::frame_rhythm::input("input/move");
             this.last_mouse = (f32::from(e.position.x), f32::from(e.position.y));
+            if this.popovers.tooltip_blocked_at != Some(this.last_mouse) {
+                this.popovers.tooltip_blocked_at = None;
+            }
             if this.drag.is_some() {
                 let vw = f32::from(window.viewport_size().width);
                 let vh = f32::from(window.viewport_size().height);
@@ -162,7 +165,11 @@ impl RootView {
         )
         // Раньше адресата нажатия: кнопки и страница забирают его себе.
         .capture_any_mouse_down(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
-            if this.press_outside(f32::from(e.position.x), f32::from(e.position.y)) {
+            let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
+            this.last_mouse = (x, y);
+            this.popovers.tooltip_blocked_at = Some((x, y));
+            let hid_tooltip = this.tooltip_live.take().is_some();
+            if this.press_outside(x, y) || hid_tooltip {
                 cx.notify();
             }
         }))
