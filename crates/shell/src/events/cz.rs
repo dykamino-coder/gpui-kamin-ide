@@ -75,7 +75,7 @@ pub enum CzEvent {
     /// Extensions-панель: открыть пикер VSIX для установки.
     InstallVsixPrompt,
     /// kamin:index:status — хост (пере)индексирует воркспейс.
-    IndexStatus(bool),
+    IndexStatus(bool, Option<u64>),
     /// Contributed Customize-страницы из registry: (view_id, name, icon).
     CustomizePages(Vec<CzContainer>),
     /// Клик по contributed-странице Customize: открыть её вебвью.

@@ -9,6 +9,17 @@ use crate::host_link::ShellEvent;
 use crate::root::RootView;
 
 impl RootView {
+    pub(crate) fn retry_indexed_search(&mut self) {
+        if let Some((query, id)) = self.sov.retry_after_walk() {
+            crate::host_link::request_find_in_files(
+                self.tx.clone(),
+                query,
+                self.sov.fif_gen,
+                Some(id),
+            );
+        }
+    }
+
     pub(crate) fn activate_find_hit(&mut self, generation: u64, index: usize) {
         if self.sov.can_activate_find(generation)
             && let Some(hit) = self.sov.fif_results.get(index)
@@ -37,12 +48,14 @@ impl RootView {
                 self.activate_find_hit(g, i);
             }
             ShellEvent::FindInFilesResults(g, report) if self.sov.accepts_find(g) => {
+                self.sov.pending_walk = report.as_ref().and_then(|r| r.pending_walk());
                 self.sov.fif_summary = report
                     .as_ref()
                     .map(|r| r.summary())
                     .unwrap_or_else(|| "Search failed. Check the connection and try again.".into());
                 self.sov.fif_results = report.map(|r| r.hits).unwrap_or_default();
                 self.sov.fif_busy = false;
+                self.retry_indexed_search();
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}

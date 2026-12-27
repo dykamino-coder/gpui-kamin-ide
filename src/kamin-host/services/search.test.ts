@@ -1,8 +1,8 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, expect, it } from "vitest"
-import { clearIndex, ensureIndex, initIndexCacheDir } from "./file-index.js"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { clearIndex, ensureIndex, initIndexCacheDir, setWalkListener } from "./file-index.js"
 import { findFile, findInFiles, textSearch } from "./search.js"
 
 let root: string
@@ -95,4 +95,30 @@ it("distinguishes complete misses from oversized, unreadable and capped searches
   expect(await textSearch("needle")).toMatchObject({ hits: [], skipped: 1 })
   clearIndex()
   expect(await textSearch("missing")).toMatchObject({ indexed: false })
+})
+
+it("announces the walk that an incomplete result was waiting for, even on cache refresh", async () => {
+  await writeFile(join(root, "one.ts"), "needle")
+  const ready: number[] = []
+  setWalkListener(id => { ready.push(id) })
+  try {
+    for (const n of [1, 2]) {
+      clearIndex()
+      const loading = ensureIndex(root)
+      const partial = await textSearch("needle")
+      expect(partial.indexed).toBe(false)
+      expect(partial.pending).toBeTypeOf("number")
+      await loading
+      await vi.waitFor(() => { expect(ready).toHaveLength(n) })
+      expect(ready.at(-1)).toBe(partial.pending)
+      const final = await textSearch("needle", partial.pending)
+      expect(final.indexed).toBe(true)
+      expect(final.hits).toHaveLength(1)
+      expect(final.pending).toBeUndefined()
+    }
+    clearIndex()
+    expect((await textSearch("needle", ready[1])).limit).toBe("cancelled")
+  } finally {
+    setWalkListener(undefined)
+  }
 })

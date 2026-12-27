@@ -31,6 +31,9 @@ pub struct SearchOverlays {
     pub fif_sub: Option<gpui::Subscription>,
     pub fif_results: Vec<crate::ui::find_in_files::TextHit>,
     pub fif_query_len: usize,
+    query: String,
+    pub(crate) pending_walk: Option<u64>,
+    pub(crate) walked: Option<u64>,
     pub fif_busy: bool,
     pub fif_summary: String,
     /// Go to Symbol открыт.
@@ -57,12 +60,29 @@ impl SearchOverlays {
         self.fif_sub = None;
         self.fif_results.clear();
         self.fif_summary.clear();
+        self.query.clear();
+        self.pending_walk = None;
         self.fif_query_len = 0;
         self.fif_active = 0;
         self.fif_busy = false;
     }
 
-    pub(crate) fn begin_find(&mut self, length: usize) {
+    // Either the partial response or the walk notification can arrive first.
+    // A changed query, closed panel or consumed retry has no pending walk.
+    pub(crate) fn retry_after_walk(&mut self) -> Option<(String, u64)> {
+        let id = self.pending_walk?;
+        if self.walked != Some(id) || !self.fif_open || self.fif_busy {
+            return None;
+        }
+        let query = self.query.clone();
+        self.begin_find(&query);
+        Some((query, id))
+    }
+
+    pub(crate) fn begin_find(&mut self, query: &str) {
+        let length = query.chars().count();
+        query.clone_into(&mut self.query);
+        self.pending_walk = None;
         self.fif_gen = self.fif_gen.wrapping_add(1);
         self.fif_query_len = length;
         self.fif_active = 0;
@@ -85,6 +105,49 @@ mod tests {
     use super::SearchOverlays;
 
     #[test]
+    fn retry_once_after_matching_walk_in_either_order() {
+        for early in [true, false] {
+            let mut s = SearchOverlays::default();
+            s.toggle_find();
+            s.begin_find("alpha");
+            let old = s.fif_gen;
+            s.walked = Some(if early { 42 } else { 41 });
+            assert!(s.retry_after_walk().is_none());
+            s.fif_busy = false;
+            s.pending_walk = Some(42);
+            if !early {
+                assert!(s.retry_after_walk().is_none());
+                s.walked = Some(42);
+            }
+            assert_eq!(s.retry_after_walk(), Some(("alpha".into(), 42)));
+            assert!(!s.accepts_find(old));
+            assert!(s.accepts_find(s.fif_gen));
+            s.fif_busy = false;
+            assert!(s.retry_after_walk().is_none());
+        }
+    }
+
+    #[test]
+    fn changing_or_closing_the_query_drops_the_pending_walk() {
+        for close in [true, false] {
+            let mut s = SearchOverlays::default();
+            s.toggle_find();
+            s.begin_find("alpha");
+            s.fif_busy = false;
+            s.pending_walk = Some(42);
+            if close {
+                s.close_find();
+                s.toggle_find();
+            } else {
+                s.begin_find("beta");
+                s.fif_busy = false;
+            }
+            s.walked = Some(42);
+            assert!(s.retry_after_walk().is_none());
+        }
+    }
+
+    #[test]
     fn typing_invalidates_rows_even_before_debounce() {
         let mut state = SearchOverlays::default();
         state.toggle_find();
@@ -97,7 +160,7 @@ mod tests {
             match_end: 5,
         });
         let old = state.fif_gen;
-        state.begin_find(4);
+        state.begin_find("beta");
         assert!(state.fif_results.is_empty());
         assert!(!state.can_activate_find(state.fif_gen));
         state.fif_busy = false;

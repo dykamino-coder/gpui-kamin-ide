@@ -91,6 +91,7 @@ function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknow
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
+  fileIndex.setWalkListener(walked => { broadcast("kamin:index:status", { indexing: false, walked }) })
   setStoreReporter(broadcast)
   initAppPrefs(opts.dataDir, broadcast)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
@@ -211,7 +212,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:iconTheme:load", (jsonPath) => iconTheme.loadIconThemeDoc(jsonPath as string))
 
   methods.set("kamin:index:findFile", (q) => search.findFile(q as string))
-  methods.set("kamin:index:findInFiles", async (q) => await search.textSearch(q as string))
+  methods.set("kamin:index:findInFiles", async (q, walked) => await search.textSearch(q as string, typeof walked === "number" ? walked : undefined))
 
   return methods
 }

@@ -39,7 +39,7 @@ impl RootView {
                         return;
                     }
                     let q = entity.read(cx).value().to_string();
-                    this.sov.begin_find(q.chars().count());
+                    this.sov.begin_find(&q);
                     this.sov.reveal.request();
                     let g = this.sov.fif_gen;
                     if this.sov.fif_busy {
@@ -49,7 +49,7 @@ impl RootView {
                                 .await;
                             let _ = this.update(cx, |this, _| {
                                 if this.sov.accepts_find(g) {
-                                    host_link::request_find_in_files(this.tx.clone(), q, g);
+                                    host_link::request_find_in_files(this.tx.clone(), q, g, None);
                                 }
                             });
                         })

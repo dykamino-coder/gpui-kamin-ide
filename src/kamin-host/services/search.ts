@@ -10,7 +10,7 @@ import { closeSync, openSync, readSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { READ_NOFOLLOW } from "../../../extensions/claude-bridge/packages/host/bounded-file.js"
 import { LocalMetadata } from "../../../extensions/claude-bridge/packages/host/local-metadata.js"
-import { getIndex, getIndexGeneration, hasWalkedIndex, type IndexedFile } from "./file-index.js"
+import { getIndex, getIndexGeneration, hasWalkedIndex, pendingWalk, type IndexedFile } from "./file-index.js"
 
 const FIND_FILE_MAX = 50
 const FIND_TEXT_MAX_HITS = 200
@@ -92,12 +92,18 @@ export async function findInFiles(q: string): Promise<FindTextHit[]> {
 interface SearchReport {
   hits: FindTextHit[]
   indexed: boolean
+  pending?: number
   skipped: number
   limit: "none" | "hits" | "files" | "cancelled"
 }
 
-export async function textSearch(q: string): Promise<SearchReport> {
+export async function textSearch(q: string, expectedWalk?: number): Promise<SearchReport> {
   const report: SearchReport = { hits: [], indexed: hasWalkedIndex(), skipped: 0, limit: "none" }
+  const pending = pendingWalk()
+  if (expectedWalk !== undefined && (expectedWalk !== getIndexGeneration() || !report.indexed)) {
+    return { ...report, limit: "cancelled" }
+  }
+  if (pending !== undefined) report.pending = pending
   const gen = ++findGen
   if (q.length < 2) return report
   // Invalid UTF-8 can decode to U+FFFD without the literal bytes for that

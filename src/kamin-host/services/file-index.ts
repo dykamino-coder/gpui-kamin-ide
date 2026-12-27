@@ -30,6 +30,13 @@ let initial: Promise<readonly IndexedFile[]> | null = null
 let refresh: Promise<void> | null = null
 let indexGeneration = 0
 let indexed = false
+let walkedListener: ((generation: number) => void) | undefined
+
+export function setWalkListener(listener: typeof walkedListener): void { walkedListener = listener }
+
+export function pendingWalk(): number | undefined {
+  return !indexed && (initial || refresh) ? indexGeneration : undefined
+}
 
 export function hasWalkedIndex(): boolean { return indexed }
 
@@ -88,6 +95,7 @@ async function rebuild(root: string, gen: number): Promise<void> {
   indexed = true
   files = walked
   rebuildKey()
+  walkedListener?.(gen)
   await saveCache(root, walked, () => gen === indexGeneration).catch(() => { /* non-fatal */ })
   if (gen === indexGeneration && walked.length >= LARGE_WALK) fullGcAfterWalk()
 }

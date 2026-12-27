@@ -153,6 +153,7 @@ pub fn find_in_files(
 pub struct Report {
     pub hits: Vec<TextHit>,
     indexed: bool,
+    pending: Option<u64>,
     skipped: usize,
     limit: Limit,
 }
@@ -167,6 +168,14 @@ enum Limit {
 }
 
 impl Report {
+    pub(crate) fn pending_walk(&self) -> Option<u64> {
+        if self.indexed || matches!(self.limit, Limit::Cancelled) {
+            None
+        } else {
+            self.pending
+        }
+    }
+
     pub fn summary(&self) -> String {
         let mut notes = Vec::new();
         if !self.indexed {
@@ -205,6 +214,7 @@ mod tests {
         let mut r = Report {
             hits: vec![],
             indexed: true,
+            pending: None,
             skipped: 0,
             limit: Limit::None,
         };
