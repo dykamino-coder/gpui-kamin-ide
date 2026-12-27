@@ -159,6 +159,11 @@ export function archivedVersions(conversationId: string): string[] {
 }
 
 export function readArchiveMeta(conversationId: string): ArchiveMeta | null {
+  return archiveIdentity(conversationId)?.meta ?? null
+}
+
+/** A legacy slug alone can veto deletion, never prove integrity or authorize restoration. */
+export function archiveIdentity(conversationId: string) {
   const dir = entryDir(conversationId)
   if (dir === null) return null
   const text = readIfPresent(() => fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
