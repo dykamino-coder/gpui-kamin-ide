@@ -46,7 +46,9 @@ pub struct FontRequest<'a> {
     pub script: Option<&'a str>,
     pub features: &'a [(String, u32)],
     pub feature_settings: &'a [(String, u32)],
-    pub variations: &'a [(String, f32)],
+    /// `font-variation-settings`, in the author's order.
+    pub variations: &'a [super::axes::AxisValue],
+    /// The size `font-optical-sizing: auto` draws for; none under `none`.
     pub optical_size: Option<f32>,
     pub synthesis: (bool, bool, bool, bool),
     pub orientation: FontOrientation,

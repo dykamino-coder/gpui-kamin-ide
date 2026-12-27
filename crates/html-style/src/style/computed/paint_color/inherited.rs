@@ -65,6 +65,8 @@ fn font_reads(g: &InheritedFont) -> bool {
         zoom_eff: _,
         font_features: _,
         font_settings: _,
+        font_variations: _,
+        font_optical_sizing: _,
         font_alternates: _,
         font_synth: _,
         font_kerning: _,

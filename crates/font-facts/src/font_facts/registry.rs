@@ -121,6 +121,13 @@ impl FontRegistrySnapshot {
             })
     }
 
+    /// The axis values of the variable face `request` selects (`axes::values`).
+    pub fn face_axes(&self, family: &str, request: FontRequest<'_>) -> Vec<super::axes::AxisValue> {
+        self.matching_face(family, request)
+            .map(|face| super::axes::values(&face, &request))
+            .unwrap_or_default()
+    }
+
     pub fn alternates(&self) -> Arc<FeatureDefinitions> {
         self.registry.alternates.clone()
     }

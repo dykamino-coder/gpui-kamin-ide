@@ -48,6 +48,7 @@ impl RootView {
                 style: gpui::FontStyle::Normal,
                 // Ширина начертания у шрифтов оболочки обычная.
                 stretch: gpui::FontStretch::Normal,
+                variations: Default::default(),
             };
             let run = gpui::TextRun {
                 len: req.text.len(),

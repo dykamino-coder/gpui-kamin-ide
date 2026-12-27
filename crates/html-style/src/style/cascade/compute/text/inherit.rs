@@ -215,6 +215,7 @@ pub(in crate::style::cascade::compute) fn inherit_text(
         .font_settings
         .clone()
         .or_else(|| parent.inh.font.font_settings.clone());
+    crate::style::computed::font_family::inherit_axes(c, own, parent);
     c.inh.text_ink.text_shadow = if own.reset_text_box.text_shadow_none {
         None
     } else {

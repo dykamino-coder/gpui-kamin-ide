@@ -8,6 +8,7 @@ use std::rc::Rc;
 /// Маркер CSS-подбора веса для адаптера платформы.
 pub const CSS_WEIGHT_TAG: (&str, u32) = ("cssw", 1);
 
+pub mod axes;
 pub mod coverage;
 mod descriptors;
 mod family_list;
@@ -67,11 +68,7 @@ pub struct SelectedFaceFacts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontInstanceFacts {
     Absent,
-    Unsupported {
-        variations: bool,
-        optical_size: bool,
-        script: bool,
-    },
+    Unsupported { script: bool },
 }
 
 /// Достоверность факта не выводится из числового значения (ноль допустим).

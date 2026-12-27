@@ -81,6 +81,8 @@ mod tests {
             adjust: 1.0,
             features: Vec::new(),
             ranges,
+            axes: Default::default(),
+            auto_slant: false,
         }
     }
 

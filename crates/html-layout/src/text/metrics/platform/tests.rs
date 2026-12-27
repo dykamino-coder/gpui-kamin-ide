@@ -158,9 +158,6 @@ fn backend_face_identity_is_native_document_scoped_and_revision_scoped() {
         .unwrap();
     assert_ne!(first.face, other.face);
     let mut unsupported = request;
-    let variations = [("wght".into(), 700.0)];
-    unsupported.variations = &variations;
-    unsupported.optical_size = Some(16.0);
     unsupported.script = Some("Latn");
     let unsupported = a
         .values
@@ -170,11 +167,7 @@ fn backend_face_identity_is_native_document_scoped_and_revision_scoped() {
     assert_eq!(unsupported.face, first.face);
     assert_eq!(
         unsupported.instance,
-        FontInstanceFacts::Unsupported {
-            variations: true,
-            optical_size: true,
-            script: true,
-        }
+        FontInstanceFacts::Unsupported { script: true }
     );
     crate::text::fonts::load_faces("", &a.text, a.values()).unwrap();
     let later = a

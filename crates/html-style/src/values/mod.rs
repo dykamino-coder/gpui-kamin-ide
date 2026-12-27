@@ -14,6 +14,7 @@ mod budget;
 mod diagnostics;
 pub mod element_states;
 mod font_facts;
+pub use font_facts::FontFile;
 pub use font_facts::UsedFace;
 pub use font_facts::UsedFontKey;
 pub mod image_values;

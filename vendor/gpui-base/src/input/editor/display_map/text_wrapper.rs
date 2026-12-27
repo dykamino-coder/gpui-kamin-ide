@@ -1272,6 +1272,7 @@ mod tests {
             stretch: Default::default(),
             features: FontFeatures::default(),
             fallbacks: None,
+            variations: Default::default(),
         };
 
         let mut wrapper = TextWrapper::new(font, px(14.), None);
@@ -1469,6 +1470,7 @@ mod tests {
             stretch: Default::default(),
             features: FontFeatures::default(),
             fallbacks: None,
+            variations: Default::default(),
         }
     }
 
@@ -1742,6 +1744,7 @@ mod tests {
             stretch: Default::default(),
             features: FontFeatures::default(),
             fallbacks: None,
+            variations: Default::default(),
         };
 
         let mut wrapper = TextWrapper::new(font, px(14.), None);

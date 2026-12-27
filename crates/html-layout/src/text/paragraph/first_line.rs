@@ -15,12 +15,12 @@ pub(super) struct Strut {
 
 impl Paragraph {
     pub fn first_line_box(mut self, font: Font, size: Pixels, height: f32) -> Self {
-        self.first_strut = Some(Strut {
+        self.first_strut = Some(Box::new(Strut {
             font,
             size,
             height,
             metrics: (0.0, 0.0),
-        });
+        }));
         self
     }
 

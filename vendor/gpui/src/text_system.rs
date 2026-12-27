@@ -2,6 +2,7 @@ pub(crate) mod band_piece;
 mod composed;
 mod font_fallbacks;
 mod font_features;
+mod font_variations;
 mod line;
 mod line_layout;
 mod line_wrapper;
@@ -11,6 +12,7 @@ mod shaping;
 pub use composed::LinePiece;
 pub use font_fallbacks::*;
 pub use font_features::*;
+pub use font_variations::*;
 pub use band_piece::BandStyle;
 pub use line::*;
 pub use line_layout::*;
@@ -1520,6 +1522,9 @@ pub struct Font {
     /// OpenType — узкое начертание выбирается при подборе шрифта, поэтому
     /// список возможностей тут не помогает.
     pub stretch: FontStretch,
+
+    /// KaminIDE patch: values on the axes of a variable face.
+    pub variations: FontVariations,
 }
 
 /// KaminIDE patch: ширина начертания шрифта — шкала CSS `font-stretch`.
@@ -1577,6 +1582,7 @@ pub fn font(family: impl Into<SharedString>) -> Font {
         weight: FontWeight::default(),
         style: FontStyle::default(),
         stretch: crate::FontStretch::default(),
+        variations: FontVariations::default(),
         fallbacks: None,
     }
 }
