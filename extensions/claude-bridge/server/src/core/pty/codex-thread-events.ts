@@ -59,9 +59,10 @@ export class CodexThreadEvents {
         chat.activity(true)
         chat.queue.refresh()
         break
-      case 'turn.completed':
+      case 'turn.completed': {
         endCompaction(session)
-        chat.stream.flush()
+        const partial = chat.stream.finish(event)
+        if (partial) transcripts.journal.add(partial)
         chat.plan.turnEnded(event.turnId, event.status)
         chat.activity(false)
         void runObservedLifecycle(session, turnEndHook(event.status, event.error?.message))
@@ -72,12 +73,13 @@ export class CodexThreadEvents {
           this.recordError(raw.kind, event.error.message)
         chat.pushPlanLimits()
         break
+      }
       case 'notice':
         // A retried error is transient; the final outcome is the turn's.
         if (event.level === 'error' && !event.willRetry) this.recordError(raw.kind, event.message)
         break
       case 'message.assistant.delta':
-        chat.stream.delta(event.id, event.delta)
+        chat.stream.delta(event)
         break
       case 'message.assistant':
         chat.stream.end(event.id)
