@@ -26,14 +26,6 @@ export function antigravityToolRules(
 }
 function readRules(settingsDir: string): Rule[] {
   const workspace = path.join(settingsDir, '.agents')
-  const roots = [workspace]
-  const plugins = path.join(workspace, 'plugins')
-  if (fs.existsSync(plugins))
-    for (const entry of fs.readdirSync(plugins, { withFileTypes: true }))
-      if (entry.isDirectory()) roots.push(path.join(plugins, entry.name))
-  return roots.flatMap((root) => {
-    const manifest = path.join(root, 'bridge-conditional-rules.json')
-    if (!fs.existsSync(manifest)) return []
-    return JSON.parse(fs.readFileSync(manifest, 'utf8')) as Rule[]
-  })
+  const manifest = path.join(workspace, 'bridge-conditional-rules.json')
+  return fs.existsSync(manifest) ? (JSON.parse(fs.readFileSync(manifest, 'utf8')) as Rule[]) : []
 }

@@ -12,7 +12,7 @@ import type { ConfigurationRejection } from './skills-snapshot'
 export interface RuleFile {
   /** Its path under the rules folder. */
   name: string
-  owner: 'user' | 'project' | 'plugin'
+  owner: 'user' | 'project'
   /** The files it is for; empty: it always applies. */
   patterns: string[]
   text: string
@@ -118,15 +118,6 @@ export function syncedRules(tokenHash: string, cwd: string | undefined, reject?:
     const user = rulesIn(path.join(roots.user, 'rules'), 'user', report)
     for (const name of project.keys()) user.delete(name)
     const rules = [...user.values(), ...project.values()].filter((rule): rule is RuleFile => !!rule?.text)
-    if (fs.existsSync(roots.pluginRoot)) {
-      for (const dir of fs.readdirSync(roots.pluginRoot, { withFileTypes: true })) {
-        if (!dir.isDirectory()) continue
-        const entries = rulesIn(path.join(roots.pluginRoot, dir.name, 'rules'), 'plugin', (name, error) =>
-          report(dir.name + '/' + name, error),
-        )
-        for (const rule of entries.values()) if (rule?.text) rules.push({ ...rule, name: dir.name + '/' + rule.name })
-      }
-    }
     return { roots: [roots.user, ...(roots.project ? [roots.project] : [])], rules, diagnostics }
   })
   if (reject) for (const [name, error] of index.diagnostics) reject(name, error)

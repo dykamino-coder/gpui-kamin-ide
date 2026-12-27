@@ -16,6 +16,11 @@ const { sessionInstructions } = await import('./session-instructions')
 const { noteSyncedInstructionsUpdated, recordInitialSyncedInstructions, syncedInstructionsBaseline } =
   await import('./instruction-note')
 
+it('keeps PowerShell displays outside conditional rule activation', () => {
+  for (const command of ['Get-Content src/get.txt', 'type src/type.txt'])
+    expect(fileOfCall('PowerShell', { command }, 'file text')).toBeUndefined()
+})
+
 function put(owner: 'user' | 'project', name: string, text: string) {
   const file = path.join(paths.home, 'me', owner, name)
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -30,16 +35,17 @@ afterEach(async () => {
   fs.rmSync(paths.home, { recursive: true, force: true })
 })
 
-it('indexes plugin and personal rules once and invalidates on publication', async () => {
+it('indexes personal rules once, ignores plugin rules and invalidates on publication', async () => {
   put('user', 'rules/own.md', 'personal')
   put('user', 'plugins/demo/rules/own.md', 'PLUGIN_ALWAYS')
   put('user', 'plugins/demo/rules/code.md', '---\npaths: [src/**]\n---\nPLUGIN_TS')
   const initial = sessionInstructions({ cwd: '/work', bearerHash: 'me' }, 'codex')
-  expect(initial).toContain('PLUGIN_ALWAYS')
+  expect(initial).toContain('personal')
+  expect(initial).not.toContain('PLUGIN_ALWAYS')
   expect(initial).not.toContain('PLUGIN_TS')
   const reads = vi.spyOn(fs, 'readFileSync')
   try {
-    for (let i = 0; i < 20; i++) expect(syncedRules('me', '/work').map((r) => r.text)).toContain('PLUGIN_TS')
+    for (let i = 0; i < 20; i++) expect(syncedRules('me', '/work').map((r) => r.text)).toEqual(['personal'])
     expect(reads.mock.calls.filter(([file]) => String(file).endsWith('.md'))).toHaveLength(0)
   } finally {
     reads.mockRestore()

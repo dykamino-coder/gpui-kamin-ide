@@ -31,7 +31,7 @@ function primaryOrFallback(dir: string): string | undefined {
   return fs.existsSync(claude) ? read(claude) : read(path.join(dir, 'AGENTS.md'))
 }
 
-const TITLES = { user: 'User Rule', project: 'Project Rule', plugin: 'Plugin Rule' } as const
+const TITLES = { user: 'User Rule', project: 'Project Rule' } as const
 
 function ruleBlocks(rules: readonly RuleFile[], owner: RuleFile['owner']): string[] {
   return rules
@@ -49,7 +49,7 @@ function rulesForFiles(rules: readonly RuleFile[]): string[] {
   if (!listed.length) return []
   return block(
     'Rules for certain files (synced)',
-    `These rules of the user, project and enabled plugins apply only to files that match their paths. When a tool reads or changes such a file, Bridge adds the text of the rule at the end of the tool result, under "Rule for this file". Follow it like the instructions above.\n\n${listed.join('\n')}`,
+    `These rules of the user and the project apply only to files that match their paths. When a tool reads or changes such a file, Bridge adds the text of the rule at the end of the tool result, under "Rule for this file". Follow it like the instructions above.\n\n${listed.join('\n')}`,
   )
 }
 
@@ -80,7 +80,7 @@ export function syncedInstructions(
       parts.push(...block('Project Instructions (synced)', read(path.join(projDir, name))))
       parts.push(...block('Project Instructions (synced, .claude)', read(path.join(projDir, '.claude', name))))
     }
-    parts.push(...ruleBlocks(rules, 'project'), ...ruleBlocks(rules, 'plugin'), ...(forFiles ? rulesForFiles(all) : []))
+    parts.push(...ruleBlocks(rules, 'project'), ...(forFiles ? rulesForFiles(all) : []))
     return parts.join('\n\n')
   } catch (err) {
     // As for a Claude session: unreadable sync data never blocks the chat.
