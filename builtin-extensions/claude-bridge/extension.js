@@ -984,17 +984,17 @@ async function endGroup(root, pid, deadlineMs, signal = "SIGKILL") {
     return wasAlive ? { tree: false, via: "root", reason: "the process does not lead its own group" } : { tree: false, via: "gone" };
   }
   const until = Date.now() + deadlineMs;
-  let delay2 = 1;
+  let delay3 = 1;
   let inspect = process.platform === "linux" && process.pid === 1;
   while (!groupEmpty(pid)) {
-    if (inspect && delay2 === GROUP_POLL_MS && !alive(root)) {
+    if (inspect && delay3 === GROUP_POLL_MS && !alive(root)) {
       inspect = false;
       if (await onlyAdoptedZombies(pid, until)) return { tree: true, via: "tree" };
     }
     const remaining = until - Date.now();
     if (remaining <= 0) return { tree: false, via: "tree", reason: `the group outlived ${deadlineMs} ms` };
-    await new Promise((resolve2) => setTimeout2(resolve2, Math.min(delay2, remaining)));
-    delay2 = Math.min(delay2 * 2, GROUP_POLL_MS);
+    await new Promise((resolve2) => setTimeout2(resolve2, Math.min(delay3, remaining)));
+    delay3 = Math.min(delay3 * 2, GROUP_POLL_MS);
   }
   return { tree: true, via: "tree" };
 }
@@ -54599,14 +54599,14 @@ var ReconnectSchedule = class {
    *  `due` when it is due. Null, and nothing changes, while one is pending. */
   schedule(due, announce2) {
     if (this.timer) return null;
-    const delay2 = reconnectDelay(this.attempt, this.random);
+    const delay3 = reconnectDelay(this.attempt, this.random);
     this.attempt++;
-    const plan = { delay: delay2, attempt: this.attempt, at: Date.now() + delay2 };
+    const plan = { delay: delay3, attempt: this.attempt, at: Date.now() + delay3 };
     announce2?.(plan);
     this.timer = setTimeout(() => {
       this.timer = null;
       due();
-    }, delay2);
+    }, delay3);
     return plan;
   }
   cancel() {
@@ -57053,10 +57053,10 @@ function peerClosedState(code, reason2, prev) {
     transportFailure: code === 1006 ? prev.transportFailure : void 0
   };
 }
-function retryingState({ delay: delay2, attempt, at: at2 }, prev) {
+function retryingState({ delay: delay3, attempt, at: at2 }, prev) {
   return {
     status: "connecting",
-    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay2 / 1e3)}s)`,
+    error: `Reconnecting... (attempt ${attempt}, ${Math.ceil(delay3 / 1e3)}s)`,
     nextRetryAt: at2,
     retryAttempt: attempt,
     transportFailure: prev.transportFailure
@@ -58151,7 +58151,7 @@ var LiveStreamCache = class {
   imageWithheld = false;
   timer;
   // One wake-up per tab, even when every token extends the deadline.
-  scheduleSweep(delay2) {
+  scheduleSweep(delay3) {
     this.timer = setTimeout(() => {
       this.timer = void 0;
       const now = Date.now();
@@ -58163,7 +58163,7 @@ var LiveStreamCache = class {
         else next = Math.min(next, remaining);
       }
       if (next !== Infinity) this.scheduleSweep(next);
-    }, delay2);
+    }, delay3);
     this.timer.unref?.();
   }
   set(entry, muted) {
@@ -77657,6 +77657,9 @@ async function fetchDispatcher(deadline2) {
   return dispatcher;
 }
 
+// ../packages/host/main/mcp/transports/http-session.ts
+var import_promises41 = require("node:timers/promises");
+
 // ../packages/host/main/mcp/transports/stateless.ts
 var META2 = "io.modelcontextprotocol/";
 var STATELESS_ERRORS = /* @__PURE__ */ new Set([-32020, -32021, -32022]);
@@ -77929,13 +77932,13 @@ function httpSessionExpired(state, method, status) {
   return status === 404 && method !== "initialize" && !!state.httpSessionId;
 }
 async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
-  await new Promise((resolve2, reject) => {
-    const timer = setTimeout(resolve2, cursor.retryMs ?? 1e3);
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      reject(signal.reason);
-    }, { once: true });
-  });
+  try {
+    await (0, import_promises41.setTimeout)(cursor.retryMs ?? 1e3, void 0, { signal });
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
+  }
+  signal.throwIfAborted();
   const res = await fetch(url, {
     method: "GET",
     headers: { ...headers, Accept: "text/event-stream", "Last-Event-ID": cursor.id },
@@ -78581,7 +78584,7 @@ var LazyTools = class {
 };
 
 // ../packages/host/main/mcp/plugin-bootstrap.ts
-var import_promises41 = __toESM(require("node:fs/promises"), 1);
+var import_promises42 = __toESM(require("node:fs/promises"), 1);
 var import_node_path95 = __toESM(require("node:path"), 1);
 var import_node_crypto41 = require("node:crypto");
 async function incompleteInstall(state) {
@@ -78595,17 +78598,17 @@ async function incompleteInstall(state) {
   if (!missing3 || !import_node_path95.default.isAbsolute(missing3)) return;
   const relative = import_node_path95.default.relative(modules, missing3);
   if (!relative || relative === ".." || relative.startsWith(".." + import_node_path95.default.sep) || import_node_path95.default.isAbsolute(relative)) return;
-  const regular = async (file) => (await import_promises41.default.lstat(import_node_path95.default.join(root, file)).catch(() => null))?.isFile();
+  const regular = async (file) => (await import_promises42.default.lstat(import_node_path95.default.join(root, file)).catch(() => null))?.isFile();
   if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
-  if (!(await import_promises41.default.lstat(modules).catch(() => null))?.isDirectory()) return;
+  if (!(await import_promises42.default.lstat(modules).catch(() => null))?.isDirectory()) return;
   try {
-    await import_promises41.default.lstat(missing3);
+    await import_promises42.default.lstat(missing3);
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
   }
   try {
-    await import_promises41.default.lstat(import_node_path95.default.join(modules, ".package-lock.json"));
+    await import_promises42.default.lstat(import_node_path95.default.join(modules, ".package-lock.json"));
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
@@ -78621,7 +78624,7 @@ async function connectPluginStdio(ctx, id, signal) {
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto41.randomUUID)();
-    await import_promises41.default.rename(modules, backup);
+    await import_promises42.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path95.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
     teardownServer(state);
@@ -80913,7 +80916,7 @@ var WarmPool = class {
       if (++warmed === POOL_MAX) break;
     }
   }
-  prefill(sessionId, tabId, delay2) {
+  prefill(sessionId, tabId, delay3) {
     const timer = setTimeout(() => {
       this.prefills.delete(timer);
       if (this.pairs.tabs.get(sessionId) !== tabId) return;
@@ -80923,7 +80926,7 @@ var WarmPool = class {
         (painted) => connection.replayJsonlToRenderer({ mirrorPainted: painted > 0 }),
         () => connection.replayJsonlToRenderer()
       );
-    }, delay2);
+    }, delay3);
     this.prefills.add(timer);
   }
   dispose() {
