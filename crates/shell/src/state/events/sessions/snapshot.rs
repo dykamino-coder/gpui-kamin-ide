@@ -60,7 +60,7 @@ impl RootView {
                     self.prune_session_stash();
                 }
             }
-            Err(e) => eprintln!("sessions snapshot parse failed: {e}"),
+            Err(_) => self.list_failed("Invalid session list", cx),
         }
     }
 }

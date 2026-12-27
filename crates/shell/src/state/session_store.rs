@@ -8,6 +8,7 @@ use std::collections::HashMap;
 pub(super) struct Store {
     seq: u64,
     pub waiting: bool,
+    pub retry: Retry,
     show_error: bool,
     pins: HashMap<String, (bool, u64)>,
     open: HashMap<String, (bool, u64)>,
@@ -17,6 +18,7 @@ impl Default for Store {
         Self {
             seq: 0,
             waiting: true,
+            retry: Default::default(),
             show_error: false,
             pins: Default::default(),
             open: Default::default(),
@@ -36,6 +38,7 @@ impl Store {
         .map_or(0, |(_, n)| *n)
     }
     pub fn ready(&mut self) {
+        self.retry.cancel();
         self.waiting = false;
         self.show_error = false;
         self.pins.clear();
@@ -79,6 +82,7 @@ impl RootView {
             .then_some(crate::ui::sessions_list::UNAVAILABLE)
     }
     pub(super) fn wait_for_session_list(&mut self) {
+        self.session_select.store.retry.cancel();
         self.session_select.store.waiting = true;
         self.session_menu = None;
         self.new_session_menu = None;
@@ -146,5 +150,37 @@ impl RootView {
     }
 }
 
+#[derive(Default, Debug)]
+pub(super) struct Retry {
+    serial: u64,
+    delay_ms: u64,
+    scheduled: bool,
+}
+impl Retry {
+    fn cancel(&mut self) {
+        self.serial += 1;
+        self.scheduled = false;
+        self.delay_ms = 0;
+    }
+    pub fn schedule(&mut self) -> Option<(u64, std::time::Duration)> {
+        if self.scheduled {
+            return None;
+        }
+        self.scheduled = true;
+        self.serial += 1;
+        self.delay_ms = (self.delay_ms * 2).clamp(200, 6400);
+        Some((self.serial, std::time::Duration::from_millis(self.delay_ms)))
+    }
+    pub fn current(&self, id: u64) -> bool {
+        self.scheduled && id == self.serial
+    }
+    pub fn finish(&mut self, id: u64) -> bool {
+        if !self.current(id) {
+            return false;
+        }
+        self.scheduled = false;
+        true
+    }
+}
 #[cfg(test)]
 mod tests;

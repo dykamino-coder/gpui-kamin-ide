@@ -68,6 +68,10 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
         let generation = GENERATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let on_event_tx = tx.clone();
         let on_event: kamin_ws::EventListener = Arc::new(move |channel: &str, payload: &Value| {
+            if channel == "kamin:sessions:changed" {
+                startup::broadcast(generation, &on_event_tx, payload);
+                return;
+            }
             crate::host::ws_events::dispatch(&on_event_tx, channel, payload);
         });
         // host→клиент запросы (shell.*): showMessage → тост (кнопки-actions —
@@ -186,18 +190,15 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
         let on_disconnect = Arc::new(move || {
             #[cfg(test)]
             trace(format_args!("disconnect generation={generation}"));
-            // Only while the slot is still this connection's: a replaced host's
-            // new connection may already own it, and clearing it would cut the
-            // live chat off (and, in tests, the next test's connection).
             {
                 let mut slot = client_slot().lock().unwrap();
                 if slot.as_ref().is_some_and(|(own, _)| *own == generation) {
                     *slot = None;
+                    let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
                 }
             }
             super::webview_inbound::wake();
             deferred::forget(generation);
-            let _ = disc_tx.try_send(ShellEvent::WsDisconnected);
             std::thread::sleep(Duration::from_millis(kamin_ws::RETRY_DELAY_MS));
             if let Some(next) = rebind::retry_target(disc_state.snapshot(), &own) {
                 connect_ws(next, disc_tx.clone(), disc_state.clone());
@@ -222,8 +223,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                 super::webview_inbound::wake();
                 rebind::adopt_endpoint(&endpoint, &tx);
                 super::webview_state::restore_panels(&client);
-                let _ = tx.try_send(ShellEvent::WsConnected);
-                startup::hydrate(&client, &tx);
+                startup::hydrate(generation, &client, &tx);
                 // Contributed-вью: резолвить с РЕТРАЕМ — Bridge-VSIX может
                 // зарегистрировать провайдер позже коннекта. Ошибка запроса
                 // до регистрации оставляет вью доступным для повтора.

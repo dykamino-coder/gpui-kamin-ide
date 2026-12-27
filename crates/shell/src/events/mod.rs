@@ -34,6 +34,9 @@ pub enum ShellEvent {
     /// Ответ kamin:sessions:list / kamin:sessions:changed.
     Sessions(Value),
     SessionListFailed(String),
+    SessionRefresh,
+    InitialSessionList(Value),
+    SessionListRetry(u64, Option<u64>),
     SessionMutationFailed(&'static str, String, u64),
     /// Ответ kamin:workspace:get / событие workspace:changed: {path|null}.
     Workspace(Option<String>),

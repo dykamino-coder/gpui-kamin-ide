@@ -5,37 +5,19 @@ use crate::host_link::{self, ShellEvent};
 use serde_json::Value;
 use smol::channel::Sender;
 
-fn session_failure(method: &str) -> &'static str {
-    match method {
-        "kamin:sessions:setPinned" => {
-            "Could not change the session pin. Its previous setting was restored."
-        }
-        "kamin:sessions:deactivate" => "Could not close the session. It is still open.",
-        "kamin:sessions:delete" => "Could not delete the session. It is still in the list.",
-        "kamin:sessions:deleteProject" => "Could not remove the project. It is still in the list.",
-        "kamin:sessions:rename" => "Could not rename the session. Its name is unchanged.",
-        "kamin:sessions:reorder" => {
-            "Could not save the new session order. Try again when connected."
-        }
-        "kamin:sessions:setColor" => {
-            "Could not change the session color. The previous color was kept."
-        }
-        "kamin:sessions:newSession"
-        | "kamin:sessions:newNoFolderSession"
-        | "kamin:sessions:newSessionInFolder" => {
-            "Could not create the session. Try again when connected."
-        }
-        _ => "Could not save the session settings. Try again when connected.",
-    }
-}
-
-fn report(method: &str, result: Result<Value, String>, tx: Option<&Sender<ShellEvent>>) {
+use kamin_ws::RequestError;
+mod session_failure;
+fn report(method: &str, result: Result<Value, RequestError>, tx: Option<&Sender<ShellEvent>>) {
     if let Err(error) = result {
-        let message = format!("host RPC {method} failed: {error}");
+        let uncertain = matches!(&error, RequestError::Unanswered(_));
+        let message = format!("host RPC {method} failed: {}", error.message());
         eprintln!("{message}");
         if let Some(tx) = tx {
             if method.starts_with("kamin:sessions:") {
-                toast(tx, "error", session_failure(method).into());
+                if uncertain {
+                    let _ = tx.try_send(ShellEvent::SessionRefresh);
+                }
+                toast(tx, "error", session_failure::message(method, uncertain));
             }
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::SystemLog(
                 "error",
@@ -50,15 +32,15 @@ fn report(method: &str, result: Result<Value, String>, tx: Option<&Sender<ShellE
 pub(crate) fn request_on(client: &kamin_ws::WsClient, method: &str, args: Vec<Value>) {
     report(
         method,
-        client.request(method, args),
+        client.request_classified(method, args),
         host_link::event_tx().as_ref(),
     );
 }
 
-fn ask(method: &str, args: Vec<Value>) -> Result<Value, String> {
+fn ask(method: &str, args: Vec<Value>) -> Result<Value, RequestError> {
     host_link::client()
-        .ok_or_else(|| "host is not connected".to_string())
-        .and_then(|client| client.request(method, args))
+        .ok_or_else(|| RequestError::Unanswered("host is not connected".into()))
+        .and_then(|client| client.request_classified(method, args))
 }
 
 /// Блокирующий запрос по действию человека: отказ виден на экране, с причиной.
@@ -69,10 +51,16 @@ pub(crate) fn request_shown(
     failed: &str,
 ) -> bool {
     let result = ask(method, args);
-    let refusal = result.as_ref().err().map(|e| format!("{failed}: {e}"));
+    let refusal = result.as_ref().err().map(|e| match e {
+        RequestError::Rejected(message) | RequestError::Unanswered(message) => {
+            format!("{failed}: {message}")
+        }
+    });
     report(method, result, Some(tx));
     let Some(message) = refusal else { return true };
-    toast(tx, "error", message);
+    if !method.starts_with("kamin:sessions:") {
+        toast(tx, "error", message);
+    }
     false
 }
 
@@ -215,11 +203,24 @@ mod recovery_tests {
         let (tx, rx) = smol::channel::unbounded();
         report(
             "kamin:sessions:deactivate",
-            Err("STORE_UNAVAILABLE".into()),
+            Err(RequestError::Rejected("STORE_UNAVAILABLE".into())),
             Some(&tx),
         );
         assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
             |ev| matches!(ev,ShellEvent::Toast(t) if t.message.contains("still open") && !t.message.contains("STORE_UNAVAILABLE"))
         ));
     }
+}
+
+#[test]
+fn list_retry_unanswered_mutation_makes_no_claim() {
+    let (tx, rx) = smol::channel::unbounded();
+    report(
+        "kamin:sessions:deactivate",
+        Err(RequestError::Unanswered(
+            "request timeout: kamin:sessions:deactivate".into(),
+        )),
+        Some(&tx),
+    );
+    assert!(std::iter::from_fn(||rx.try_recv().ok()).any(|ev|matches!(ev,ShellEvent::Toast(t) if t.message.contains("no reply") && t.message.contains("automatically") && !t.message.contains("still open"))));
 }

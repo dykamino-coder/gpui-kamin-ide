@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 use crate::frame::RpcFrame;
-use crate::request::Completion;
+use crate::request::{Completion, RequestError};
 
 pub type RequestResult = Result<Value, String>;
 /// Ответ на host→клиент запрос: сразу или отложенно (диалоги ждут юзера —
@@ -95,15 +95,7 @@ impl Endpoint {
     /// Отправляет req и возвращает receiver результата. A request that cannot
     /// be queued gets its error at once and leaves no pending entry.
     pub fn request(&self, method: &str, params: Vec<Value>) -> Receiver<RequestResult> {
-        self.start_request(method, params).1
-    }
-
-    pub(crate) fn start_request(
-        &self,
-        method: &str,
-        params: Vec<Value>,
-    ) -> (u64, Receiver<RequestResult>) {
-        self.start_request_with_wake(method, params, None)
+        self.start_request_with_wake(method, params, None).1
     }
 
     pub(crate) fn start_request_with_wake(
@@ -113,11 +105,17 @@ impl Endpoint {
         wake: Option<smol::channel::Sender<()>>,
     ) -> (u64, Receiver<RequestResult>) {
         let (tx, rx) = channel();
+        (
+            self.start(method, params, Completion::Plain { result: tx, wake }),
+            rx,
+        )
+    }
+    pub(crate) fn start(&self, method: &str, params: Vec<Value>, completion: Completion) -> u64 {
         let id = {
             let mut s = self.shared.lock().unwrap();
             s.next_id += 1;
             let id = s.next_id;
-            s.pending.insert(id, Completion { result: tx, wake });
+            s.pending.insert(id, completion);
             id
         };
         let sent = self.post(&RpcFrame::Req {
@@ -128,10 +126,10 @@ impl Endpoint {
         if let Err(error) = sent {
             let tx = self.shared.lock().unwrap().pending.remove(&id);
             if let Some(tx) = tx {
-                tx.finish(Err(error));
+                tx.finish(Err(RequestError::Unanswered(error)));
             }
         }
-        (id, rx)
+        id
     }
 
     /// A request whose answer nobody waits for (pty writes, closed views): no
@@ -193,7 +191,7 @@ impl Endpoint {
                     } else {
                         Err(error.unwrap_or_else(|| "unknown error".into()))
                     };
-                    tx.finish(result);
+                    tx.finish(result.map_err(RequestError::Rejected));
                 }
             }
             RpcFrame::Evt { channel, payload } => (self.on_event)(&channel, &payload),
@@ -233,7 +231,7 @@ impl Endpoint {
     pub fn fail_all(&self, reason: &str) {
         let pending = std::mem::take(&mut self.shared.lock().unwrap().pending);
         for (_, tx) in pending {
-            tx.finish(Err(reason.to_string()));
+            tx.finish(Err(RequestError::Unanswered(reason.to_string())));
         }
     }
 }

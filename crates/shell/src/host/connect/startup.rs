@@ -48,15 +48,23 @@ pub fn start(tx: Sender<ShellEvent>) {
     );
 }
 
-pub(super) fn hydrate(client: &WsClient, tx: &Sender<ShellEvent>) {
-    // Reconnects use the same initial requests.
-    match client.request("kamin:sessions:list", vec![]) {
-        Ok(snap) => {
-            let _ = tx.try_send(ShellEvent::Sessions(snap));
-        }
-        Err(error) => {
-            let _ = tx.try_send(ShellEvent::SessionListFailed(error));
-        }
+fn deliver(generation: u64, tx: &Sender<ShellEvent>, event: ShellEvent) -> bool {
+    let slot = super::client_slot().lock().unwrap();
+    slot.as_ref().is_some_and(|(id, _)| generation == *id) && tx.try_send(event).is_ok()
+}
+pub(super) fn broadcast(generation: u64, tx: &Sender<ShellEvent>, payload: &Value) {
+    deliver(generation, tx, ShellEvent::Sessions(payload.clone()));
+}
+pub(super) fn hydrate(generation: u64, client: &WsClient, tx: &Sender<ShellEvent>) {
+    if !deliver(generation, tx, ShellEvent::WsConnected) {
+        return;
+    }
+    let event = match client.request("kamin:sessions:list", vec![]) {
+        Ok(snap) => ShellEvent::InitialSessionList(snap),
+        Err(error) => ShellEvent::SessionListFailed(error),
+    };
+    if !deliver(generation, tx, event) {
+        return;
     }
     if let Ok(ws_folder) = client.request("kamin:workspace:get", vec![]) {
         // Accept either a path string or an object with a nullable path.

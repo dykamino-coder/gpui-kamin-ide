@@ -156,3 +156,89 @@ fn store_display_only_slow_start_shows_error(cx: &mut TestAppContext) {
         assert!(root.list_message().is_none());
     });
 }
+
+fn check_retry(cx: &mut TestAppContext, failed: ShellEvent, has_rows: bool) {
+    cx.update(gpui_component::init);
+    let clock = cx.background_executor.clone();
+    let (tx, rx) = smol::channel::unbounded();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    view.update(cx, |root, cx| {
+        if has_rows {
+            root.apply(snapshot(), cx);
+            root.wait_for_session_list();
+        }
+        root.ws_connected = true;
+        root.apply(failed.clone(), cx);
+        root.apply(failed, cx);
+    });
+    clock.run_until_parked();
+    clock.advance_clock(std::time::Duration::from_millis(201));
+    clock.run_until_parked();
+    let retries = || {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|ev| matches!(ev, ShellEvent::SessionListRetry(..)))
+            .count()
+    };
+    assert_eq!(retries(), 1);
+    view.update(cx, |root, cx| {
+        assert!(root.list_message().is_some());
+        assert_eq!(root.visible_list().is_some(), has_rows);
+        root.apply(snapshot(), cx);
+        assert!(!root.session_select.store.waiting);
+    });
+    clock.advance_clock(std::time::Duration::from_secs(7));
+    clock.run_until_parked();
+    assert_eq!(retries(), 0);
+}
+#[gpui::test]
+fn list_retry_after_timeout_preserves_rows(cx: &mut TestAppContext) {
+    check_retry(
+        cx,
+        ShellEvent::SessionListFailed("request timeout: kamin:sessions:list".into()),
+        true,
+    )
+}
+#[gpui::test]
+fn list_retry_after_invalid_snapshot(cx: &mut TestAppContext) {
+    check_retry(cx, ShellEvent::Sessions(json!({"sessions":false})), false)
+}
+
+#[test]
+fn list_retry_backs_off_and_supersedes_an_inflight_request() {
+    let mut store = Store::default();
+    for ms in [200, 400, 800, 1600, 3200, 6400, 6400] {
+        let (id, delay) = store.retry.schedule().unwrap();
+        assert_eq!(delay.as_millis(), ms);
+        assert!(store.retry.schedule().is_none());
+        assert!(store.retry.finish(id));
+    }
+    let (stale, _) = store.retry.schedule().unwrap();
+    store.ready();
+    let (next, delay) = store.retry.schedule().unwrap();
+    assert_eq!(delay.as_millis(), 200);
+    assert!(!store.retry.finish(stale));
+    assert!(store.retry.current(next));
+}
+
+#[gpui::test]
+fn list_retry_cancels_a_sleep_on_disconnect_and_on_broadcast(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let clock = cx.background_executor.clone();
+    let (tx, rx) = smol::channel::unbounded();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    for end in [ShellEvent::WsDisconnected, snapshot()] {
+        view.update(cx, |root, cx| {
+            root.wait_for_session_list();
+            root.ws_connected = true;
+            root.apply(ShellEvent::SessionListFailed("timeout".into()), cx);
+            root.apply(end, cx);
+        });
+        clock.run_until_parked();
+        clock.advance_clock(std::time::Duration::from_millis(300));
+        clock.run_until_parked();
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok())
+                .any(|e| matches!(e, ShellEvent::SessionListRetry(..)))
+        );
+    }
+}

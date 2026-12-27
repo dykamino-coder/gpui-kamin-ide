@@ -1,12 +1,8 @@
-//! Сессии: пины, переименование, активация, создание, порядок чипов,
-//! ховер пилюли проекта.
-//!
-//! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
-//! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
-
+//! Session mutations and authoritative snapshots.
 use crate::host_link::ShellEvent;
 use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
+mod retry;
 mod snapshot;
 
 use crate::root::{ChipDrag, RootView};
@@ -20,10 +16,12 @@ impl RootView {
         match event {
             ShellEvent::LocalSessionPinned(id, pinned) => self.optimistic_session(id, Some(pinned)),
             ShellEvent::LocalSessionClosed(id) => self.optimistic_session(id, None),
-            ShellEvent::SessionListFailed(error) => {
-                self.push_syslog("error", "sessions", &error);
-                self.session_list_error();
+            ShellEvent::SessionListFailed(error) => self.list_failed(&error, cx),
+            ShellEvent::SessionListRetry(id, link) => self.retry_list(id, link, cx),
+            ShellEvent::InitialSessionList(v) if self.session_select.store.waiting => {
+                self.session_snapshot(v, cx)
             }
+            ShellEvent::SessionRefresh => self.refresh_list(cx),
             ShellEvent::SessionMutationFailed(method, id, seq) => {
                 self.rollback_session(method, &id, seq)
             }

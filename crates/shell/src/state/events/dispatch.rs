@@ -1,7 +1,6 @@
 //! Route each shell event to a single domain handler.
 use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
-use crate::host_link::ShellEvent;
-use crate::root::RootView;
+use crate::{host_link::ShellEvent, root::RootView};
 use gpui::Context;
 
 impl RootView {
@@ -17,6 +16,9 @@ impl RootView {
             | ShellEvent::WsDisconnected
             | ShellEvent::HostEvent { .. } => self.apply_connection(event, cx),
             ShellEvent::SessionListFailed(..)
+            | ShellEvent::SessionListRetry(..)
+            | ShellEvent::InitialSessionList(..)
+            | ShellEvent::SessionRefresh
             | ShellEvent::SessionMutationFailed(..)
             | ShellEvent::LocalSessionPinned { .. }
             | ShellEvent::LocalSessionClosed { .. }
