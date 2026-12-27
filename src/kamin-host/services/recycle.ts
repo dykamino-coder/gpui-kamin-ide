@@ -30,7 +30,7 @@ function start() {
   return {
     close,
     async send(line: string) {
-      child.stdin.write(line + "\n")
+      child.stdin.write(`${line}\n`)
       const result = await replies.next()
       if (result.done || result.value !== "OK") throw new Error("Recycle Bin operation failed")
     },
@@ -55,6 +55,6 @@ export function recycler(check: (path: string) => void, launch = start) {
 }
 
 export async function trashPath(path: string, recursive = false): Promise<void> {
-  const bin = recycler(() => {})
+  const bin = recycler(() => { /* one path, chosen by the person */ })
   try { await bin.put(path, recursive) } finally { bin.close() }
 }

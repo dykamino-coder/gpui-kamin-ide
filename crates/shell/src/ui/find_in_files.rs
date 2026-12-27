@@ -182,10 +182,8 @@ impl Report {
             notes.push("index not ready".to_string());
         }
         if self.skipped > 0 {
-            notes.push(format!(
-                "{} files skipped (size or read error)",
-                self.skipped
-            ));
+            let files = count(self.skipped, "file");
+            notes.push(format!("{files} skipped (size or read error)"));
         }
         match self.limit {
             Limit::None => {}
@@ -194,15 +192,16 @@ impl Report {
             Limit::Cancelled => return "Search interrupted. Try again.".into(),
         }
         if notes.is_empty() {
-            format!("{} hits", self.hits.len())
+            count(self.hits.len(), "hit")
         } else {
-            format!(
-                "Partial results ({} hits) · {}",
-                self.hits.len(),
-                notes.join(", ")
-            )
+            let hits = count(self.hits.len(), "hit");
+            format!("Partial results ({hits}) · {}", notes.join(", "))
         }
     }
+}
+
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
 }
 
 #[cfg(test)]
@@ -220,7 +219,7 @@ mod tests {
         };
         assert_eq!(r.summary(), "0 hits");
         r.skipped = 1;
-        assert!(r.summary().contains("skipped"));
+        assert!(r.summary().contains("1 file skipped"));
         r.skipped = 0;
         r.limit = Limit::Files;
         assert!(r.summary().contains("file limit"));
