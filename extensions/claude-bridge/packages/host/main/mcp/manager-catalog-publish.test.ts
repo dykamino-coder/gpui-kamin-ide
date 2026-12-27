@@ -57,6 +57,35 @@ afterEach(() => {
 })
 
 describe('MCP catalog publication after cache-only changes', () => {
+  it('cancels one cold tool call without stopping the shared connection', async () => {
+    vi.mocked(discoverPluginConfigs).mockResolvedValue([{ ...dormant }])
+    const { instance } = manager()
+    await instance.initAll()
+    const name = instance.getExternalToolSchemas()[0]!.name
+    let release!: () => void
+    const ready = new Promise<void>(resolve => { release = resolve })
+    vi.mocked(connectStdio).mockImplementationOnce(async (ctx, id) => {
+      await ready
+      const state = ctx.servers.get(id)!
+      state.tools = ['lookup']
+      state.status = 'connected'
+    })
+    const controller = new AbortController()
+    const reason = new Error('stopped by caller')
+    const stopped = vi.fn()
+    const first = instance.callTool(name, {}, controller.signal).catch(stopped)
+    const second = instance.callTool(name, { keep: true })
+    controller.abort(reason)
+    await vi.advanceTimersByTimeAsync(0)
+    const cancelledBeforeReady = stopped.mock.calls[0]?.[0]
+    release()
+    await Promise.all([first, second])
+    expect(cancelledBeforeReady).toBe(reason)
+    expect(connectStdio).toHaveBeenCalledTimes(1)
+    expect(callStdioTool).toHaveBeenCalledTimes(1)
+    expect(callStdioTool).toHaveBeenCalledWith(expect.anything(), dormant.id, 'lookup', { keep: true })
+  })
+
   it('publishes warm-cache tools found by discovery without spawning the connector', async () => {
     vi.mocked(discoverPluginConfigs).mockResolvedValue([{ ...dormant }])
     const { instance, published } = manager()
@@ -108,7 +137,7 @@ describe('MCP catalog publication after cache-only changes', () => {
       expect(callStdioTool).toHaveBeenLastCalledWith(expect.anything(), target.id, raw, {})
     }
     expect(instance.getExternalToolSchemas().map(s => s.name)).toEqual(names)
-    instance.removeServer(first.id)
+    await instance.removeServer(first.id)
     expect(instance.externalServerOf(names[0]!)).toBeUndefined()
     expect(instance.externalServerOf(raw)).toBeUndefined()
     expect(instance.externalServerOf(names[1]!)).toBe(second.id)
@@ -120,7 +149,7 @@ describe('MCP catalog publication after cache-only changes', () => {
     await instance.initAll()
     await vi.advanceTimersByTimeAsync(250)
     published.mockClear()
-    instance.removeServer('dormant')
+    await instance.removeServer('dormant')
     await vi.advanceTimersByTimeAsync(250)
     expect(published).toHaveBeenCalledOnce()
     expect(lastCatalog(published)).toEqual([])
@@ -168,7 +197,7 @@ describe('MCP catalog publication after cache-only changes', () => {
     vi.mocked(connectStdio).mockImplementationOnce(() => new Promise<void>(done => { finish = done }))
     const pending = instance.initAll()
     await vi.advanceTimersByTimeAsync(250)
-    instance.removeServer('dormant')
+    await instance.removeServer('dormant')
     expect(published).toHaveBeenCalledOnce()
     expect(lastCatalog(published)).toEqual([])
     await vi.advanceTimersByTimeAsync(250)

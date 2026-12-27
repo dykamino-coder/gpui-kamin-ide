@@ -118,7 +118,7 @@ class ChatFiledStorage implements SubmissionStorage {
     return out
   }
 
-  save(state: SubmissionState): void {
+  save(state: SubmissionState): Promise<void> {
     const dormant = this.stored()
     // Session keys are hashed. Resolve once per tab, only for this write.
     const keys = new Map<string, string>()
@@ -131,7 +131,7 @@ class ChatFiledStorage implements SubmissionStorage {
     const settled = (state.settled ?? []).map(([tabId, id, digest]): [string, string, string] => [chat(tabId), id, digest])
     const held = new Set(keys.values())
     const other = (key: string) => !held.has(key)
-    this.file().save({
+    return this.file().save({
       submissions: [...submissions, ...dormant.submissions.filter((item) => other(item.tabId))],
       consumedRows: boundClaims([...dormant.consumedRows.filter(([key]) => other(key)), ...consumedRows]),
       settled: [...settled, ...(dormant.settled ?? []).filter(([key]) => other(key))],
@@ -179,6 +179,7 @@ export class NativeSubmissions {
   }
 
   keptDraft(tabId: string, id: string) { return this.presentation.keptDraft(tabId, id) }
+  keptIds(tabId: string) { return this.presentation.keptIds(tabId) }
   openQuestions(): HostFrame[] { return this.presentation.openQuestions() }
   /** Which cards wait for an answer may have changed. */
   onQuestions(changed: () => void): void { this.presentation.questions.onChange = changed }
@@ -196,7 +197,7 @@ export class NativeSubmissions {
 
   /** A frame a view sends, before it is handled: false when it must not go on
    *  (a message already accepted, or one refused with its text given back). */
-  accept(frame: ClientFrame | { kind: string; channel: string; args: unknown[] }, draft?: DraftRef): boolean {
+  accept(frame: ClientFrame | { kind: string; channel: string; args: unknown[] }, draft?: DraftRef): boolean | Promise<boolean> {
     return this.presentation.accept(frame as ClientFrame, draft)
   }
 
@@ -207,11 +208,7 @@ export class NativeSubmissions {
 
   /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId: string, ids: unknown): void {
-    this.presentation.accept({
-      kind: 'invoke',
-      channel: 'workspace:queue-dismiss',
-      args: [tabId, ids],
-    } as ClientFrame)
+    this.presentation.acceptInvoke({ kind: 'invoke', channel: 'workspace:queue-dismiss', args: [tabId, ids] })
   }
 
   /** A tab now shows its chat: what that chat had on its way comes back,
@@ -242,7 +239,7 @@ export class NativeSubmissions {
   }
 
   /** Writes what is pending now (shutdown). */
-  flush(): void {
-    this.presentation.flush()
+  flush() {
+    return this.presentation.flush()
   }
 }

@@ -10,7 +10,10 @@ export function shellStorage(kind: 'scripts' | 'output', root = os.tmpdir()): st
 }
 
 export function assertPrivateDirectory(directory: string): void {
-  const stat = fs.lstatSync(directory)
+  assertPrivateDirectoryStat(fs.lstatSync(directory))
+}
+
+export function assertPrivateDirectoryStat(stat: fs.Stats): void {
   const uid = process.getuid?.()
   if (!stat.isDirectory() || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o077) !== 0))) {
     throw new Error('Expected a private Bridge shell directory')

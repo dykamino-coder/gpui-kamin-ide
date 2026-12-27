@@ -32,6 +32,10 @@ impl Readiness {
         while matches!(&result, Err(Error::Io(e)) if e.kind() == io::ErrorKind::WouldBlock) {
             block_on(future::or(
                 async {
+                    #[allow(
+                        clippy::disallowed_methods,
+                        reason = "Socket thread uses block_on without a GPUI context"
+                    )]
                     Timer::at(deadline).await;
                     Err(io::Error::from(io::ErrorKind::TimedOut))
                 },

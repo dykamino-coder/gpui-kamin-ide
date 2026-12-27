@@ -83,6 +83,24 @@ test('the real resolver tells a refused token from an upstream that cannot answe
   for (status of [401, 403, 404]) assert.equal(await resolve('fixture-token'), null)
   for (status of [500, 502, 503]) await assert.rejects(resolve('fixture-token'))
 })
+test('a live server missing the resolution deadline raises AuthUnavailable and preserves the session', async t => {
+  let stall = false
+  const upstream = createServer((request, response) => {
+    request.resume()
+    if (!stall) response.end('{"id":"fixture"}')
+  })
+  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>(resolve => upstream.close(() => resolve())))
+  const resolve = serverTokenResolver(`http://127.0.0.1:${(upstream.address() as AddressInfo).port}`)
+  const auth = new WorkspaceAuth('fixture-token', resolve)
+  const cookie = await auth.login('fixture-token')
+  assert.ok(cookie)
+  stall = true
+  await assert.rejects(auth.validate(cookie), AuthUnavailable)
+  stall = false
+  assert.equal(await auth.validate(cookie), true)
+})
+
 test('bounded sessions and strict duplicate-cookie handling', async () => {
   const auth = new WorkspaceAuth('test-token', async () => ({ id: 'a' }))
   const cookie = await auth.login('test-token')

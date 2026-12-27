@@ -1,3 +1,5 @@
+import { flushStateWrites } from '../../state-writer'
+import { setTimeout as delay } from 'node:timers/promises'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,7 +21,8 @@ const tabHooks = new TabHooks()
 
 const roots: string[] = []
 const managers: ConnectionManager[] = []
-afterEach(() => {
+afterEach(async () => {
+  await flushStateWrites()
   for (const m of managers.splice(0)) m.disconnect({ endSession: true })
   tabHooks.onConversationId = null
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
@@ -71,3 +74,86 @@ it('drops the title of the chat left by /clear before the new one is named', () 
   tabHooks.onSessionTitle = null
   expect(titles).toEqual(['Fix the parser', '', 'Write the release notes'])
 })
+
+it('processes another chat while a title update waits three seconds for fsync', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'title-sync-'))
+  const config = new ConfigStore(root)
+  const hooks = new TabHooks()
+  const sent: any[] = []
+  const open = (id: string) => {
+    const manager = new ConnectionManager({ serverUrl: 'ws://synthetic', token: 'synthetic' },
+      { isDestroyed: () => false, webContents: { send: vi.fn() } } as never, id, undefined, undefined, undefined, hooks)
+    const { session } = manager as any
+    session.connection.state = { status: 'authenticated' }
+    session.link.adopt({ readyState: 1, bufferedAmount: 0, send: (s: string) => sent.push(JSON.parse(s)),
+      removeAllListeners: vi.fn(), on: vi.fn(), close: vi.fn(), terminate: vi.fn() })
+    session.dispatchMessage({ type: 'session:created', sessionId: id })
+    return { manager, receive: (frame: object) => session.dispatchMessage({ sessionId: id, ...frame }) }
+  }
+  const first = open('a'), second = open('b')
+  const rename = vi.spyOn(fs.promises, 'rename')
+  const save = (title: string) => config.addSavedSession({
+    conversationId: 'a', label: title, cwd: '/w', folderName: 'w', model: '', lastActivity: '',
+  })
+  hooks.onConversationId = () => save('Untitled')
+  hooks.onSessionTitle = (_, title) => save(title)
+  let begin!: () => void, finish!: () => void
+  const started = new Promise<void>(resolve => { begin = resolve })
+  const finished = new Promise<void>(resolve => { finish = resolve })
+  let start = 0, end = 0
+  const sync = fs.fsyncSync
+  vi.spyOn(fs, 'fsyncSync').mockImplementationOnce(fd => {
+    start = performance.now(); begin()
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000)
+    sync(fd)
+    end = performance.now(); finish()
+  })
+  const openFile = fs.promises.open
+  vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+    const handle = await openFile(...args)
+    if (String(args[0]).includes('bridge-config.json.') && !start) {
+      const flush = handle.sync.bind(handle)
+      handle.sync = async () => {
+        start = performance.now(); begin()
+        await delay(3000)
+        await flush()
+        end = performance.now(); finish()
+      }
+    }
+    return handle
+  })
+  let last = performance.now(), maximum = 0, ticks = 0
+  const pulse = setInterval(() => {
+    const now = performance.now()
+    if (start && !end) ticks++
+    maximum = Math.max(maximum, now - last)
+    last = now
+  }, 2)
+  try {
+    first.receive({ type: 'session:conversation-id', conversationId: 'a', revision: 1 })
+    expect(config.getSavedSessions()[0]?.label).toBe('Untitled')
+    await Promise.resolve()
+    first.receive({ type: 'session:title', title: 'New title' })
+    await started
+    second.receive({ type: 'jsonl:entries', entries: [{ _pos: 1, type: 'assistant',
+      message: { content: [{ type: 'tool_use', name: 'Read', id: 'read-1' }] } }] })
+    expect(second.manager.toolUsageEntries('Read')).toHaveLength(1)
+    second.manager.submitText('reply', 'second')
+    expect(sent).toContainEqual(expect.objectContaining({ type: 'session:submitText', data: 'reply' }))
+    const reply = performance.now()
+    await finished
+    await delay(10)
+    clearInterval(pulse)
+    await vi.waitFor(() => expect(new ConfigStore(root).getSavedSessions()[0]?.label).toBe('New title'))
+    console.log('Maximum heartbeat gap (ms)', maximum)
+    expect(ticks).toBeGreaterThan(10)
+    expect(reply).toBeLessThan(end)
+    expect(rename).toHaveBeenCalledTimes(1)
+  } finally {
+    clearInterval(pulse)
+    vi.restoreAllMocks()
+    first.manager.dispose()
+    second.manager.dispose()
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+}, 10000)

@@ -1,4 +1,5 @@
 import { withoutBridgeContext } from './bridge-context.js'
+import type { EndedPrompt } from './prompt-ending.js'
 import { matchSubmissionQueue, type LocalQueueItem, type QueueEntry } from './submission-match.js'
 export {
   matchSubmissionQueue,
@@ -85,7 +86,7 @@ export function matchReceiptsToTranscript(
   entries: readonly QueueEntry[],
   consumed: ReadonlySet<string>,
   owner: 'host' | 'view',
-): Array<{ id: string; entry: QueueEntry }> {
+): Array<{ id: string; entry: QueueEntry; ended?: EndedPrompt }> {
   const items: LocalQueueItem[] = []
   for (const receipt of receipts) {
     const queue = receipt.fallbackQueue
@@ -109,5 +110,5 @@ export function matchReceiptsToTranscript(
       })
     }
   }
-  return matchSubmissionQueue(items, entries, consumed).map(({ item, entry }) => ({ id: item.id, entry }))
+  return matchSubmissionQueue(items, entries, consumed).map(({ item, ...match }) => ({ id: item.id, ...match }))
 }

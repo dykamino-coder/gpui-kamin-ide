@@ -10,16 +10,19 @@
 // NotebookEdit and files named by shell commands) and `Edit(path)` every
 // change. Bash/PowerShell rules see every part of a compound command.
 
-import { readDenyRulesFromFile } from './user-deny-settings'
+import { bareToolName, engineToolNames } from './bridge-tool-name'
+import { collectDenyRules, EDIT_TOOLS, pathRuleKind, READ_TOOLS, type DenyRule, type UserDenyOptions } from './user-deny-settings'
+export type { UserDenyOptions } from './user-deny-settings'
 export { clearUserDenyRuleCache } from './user-deny-settings'
 import os from 'node:os'
 import path from 'node:path'
-import { bridgeHome, projectClaudeDir } from '../bridge-home'
 import {
   expandShellGlob,
   isWindowsPath,
   pathSpecifierCovers,
+  ruleParts,
   resolveTarget,
+  searchTarget,
   targetSpellings,
   type PathRuleContext,
 } from './user-deny-paths'
@@ -27,103 +30,17 @@ import type { ShellDialect } from './user-deny-shell'
 import { shellCommandMatchesRule } from './user-deny-shell-commands'
 import { shellFileUse, type FileAccessKind } from './user-deny-shell-files'
 
-export interface UserDenyOptions {
-  homeDir?: string
-  settingsFiles?: readonly string[]
-}
-
-interface DenyRule {
-  raw: string
-  tool: string
-  specifier?: string
-  /** Where a `/path` specifier anchors for this rule's settings source. */
-  anchorDir?: string
-  /** `!pattern` carve-outs listed after this rule in the same settings file. */
-  exceptions?: string[]
-}
-
 interface FileAccess {
   target: string
   kind: FileAccessKind
 }
 
-const BRIDGE_PREFIX = 'mcp__bridge__'
-const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LspDiagnostics', 'LspHover', 'LspDefinition', 'LspReferences'])
-const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit', 'MultiEdit'])
 const SHELL_TOOLS: Readonly<Record<string, ShellDialect>> = { Bash: 'bash', PowerShell: 'powershell' }
 /** Bare `Read`/`Edit` rules stand for their whole tool family. */
 const TOOL_FAMILIES: Readonly<Record<string, ReadonlySet<string>>> = { Read: READ_TOOLS, Edit: EDIT_TOOLS }
 /** Primary content fields cannot be matched with `Tool(param:value)` (Claude Code ignores such rules). */
 const PRIMARY_FIELDS = new Set(['command', 'file_path', 'path', 'notebook_path', 'url'])
 const PARAMETER_RULE = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([\s\S]*)$/
-
-/** Strip the Bridge MCP namespace so `Read` and `mcp__bridge__Read` match identically. */
-function normalizeToolName(name: string): string {
-  return name.startsWith(BRIDGE_PREFIX) ? name.slice(BRIDGE_PREFIX.length) : name
-}
-
-/** `/path` anchor per Claude Code: user settings -> their folder, project settings -> cwd, other files -> their folder. */
-function anchorFor(file: string, cwd: string | undefined, homeDir: string): string {
-  const dir = path.dirname(file)
-  if (path.resolve(file) === path.resolve(bridgeHome(homeDir).settings)) return dir
-  return path.basename(dir) === '.claude' ? (cwd ?? path.dirname(dir)) : dir
-}
-
-function parseRule(raw: string, anchorDir: string): DenyRule | null {
-  const open = raw.indexOf('(')
-  if (open === -1) return { raw, tool: normalizeToolName(raw), anchorDir }
-  if (!raw.endsWith(')')) return null
-  return { raw, tool: normalizeToolName(raw.slice(0, open).trim()), specifier: raw.slice(open + 1, -1), anchorDir }
-}
-
-function collectDenyRules(cwd: string | undefined, homeDir: string, options?: UserDenyOptions): DenyRule[] {
-  const project = cwd ? projectClaudeDir(cwd, homeDir) : null
-  const files = options?.settingsFiles ?? [
-    bridgeHome(homeDir).settings,
-    ...(project ? [path.join(project, 'settings.json'), path.join(project, 'settings.local.json')] : []),
-  ]
-  const rules: DenyRule[] = []
-  for (const file of files) {
-    const entries = readDenyRulesFromFile(file)
-    if (!entries.length) continue
-    const anchorDir = anchorFor(file, cwd, homeDir)
-    const fromFile: DenyRule[] = []
-    for (const raw of entries) {
-      const rule = parseRule(raw.trim(), anchorDir)
-      if (!rule) continue
-      const negated = rule.specifier?.trim().startsWith('!') ? negationPattern(rule.specifier) : null
-      if (negated === null) {
-        fromFile.push(rule)
-        continue
-      }
-      // Claude Code: a `!` pattern carves its paths out of the `path`/`./path`
-      // rules of the same kind listed before it in the same settings file.
-      const kind = pathRuleKind(rule.tool)
-      for (const earlier of fromFile) {
-        if (kind && pathRuleKind(earlier.tool) === kind && isRelativeSpecifier(earlier.specifier)) {
-          ;(earlier.exceptions ??= []).push(negated)
-        }
-      }
-    }
-    rules.push(...fromFile)
-  }
-  return rules
-}
-
-function pathRuleKind(tool: string): FileAccessKind | null {
-  return READ_TOOLS.has(tool) ? 'read' : EDIT_TOOLS.has(tool) ? 'edit' : null
-}
-
-function isRelativeSpecifier(specifier: string | undefined): boolean {
-  const spec = specifier?.trim()
-  return !!spec && spec !== '*' && !/^(\/|~|[A-Za-z]:|\\\\)/.test(spec)
-}
-
-/** A `!` pattern is read relative to the working directory even when `/`, `~/` or `//` follows. */
-function negationPattern(specifier: string): string {
-  const pattern = specifier.trim().slice(1)
-  return /^[/~]/.test(pattern) ? `./${pattern.replace(/^\/+/, '')}` : pattern
-}
 
 /** Does a path rule cover the target, after its carve-outs? A carve-out never
  *  reopens a file inside a directory the rule blocks as a whole. */
@@ -147,7 +64,7 @@ function toolNameMatches(ruleTool: string, tool: string): boolean {
   if (ruleTool === tool) return true
   if (!/[*?]/.test(ruleTool)) return false
   const re = globRegex(ruleTool)
-  return re.test(tool) || re.test(BRIDGE_PREFIX + tool)
+  return re.test(tool) || engineToolNames(tool).some((name) => re.test(name))
 }
 
 function stringInput(input: Record<string, unknown>, key: string): string | undefined {
@@ -254,7 +171,7 @@ export function findMatchingUserDenyRule(
   const homeDir = options?.homeDir ?? os.homedir()
   const rules = collectDenyRules(cwd, homeDir, options)
   if (rules.length === 0) return null
-  const tool = normalizeToolName(toolName)
+  const tool = bareToolName(toolName)
   // Windows file names compare case-insensitively and lose trailing dots,
   // spaces and stream suffixes; the same rules hold for a Windows-style path.
   const ignoreCase =
@@ -286,21 +203,35 @@ function readPathRules(rules: readonly DenyRule[]): DenyRule[] {
  * deny rules cover, so its name and content never leave the tool. `null` when
  * no such rule exists, so searches without rules pay nothing.
  */
-export function userReadDenyFilter(cwd?: string, options?: UserDenyOptions): ((file: string) => boolean) | null {
+export function userReadDenyFilter(cwd?: string, options?: UserDenyOptions) {
   const homeDir = options?.homeDir ?? os.homedir()
   const rules = readPathRules(collectDenyRules(cwd, homeDir, options))
-  if (rules.length === 0) return null
-  const cache = new Map<string, boolean>()
-  return (file) => {
-    const cached = cache.get(file)
-    if (cached !== undefined) return cached
+  if (!rules.length) return null
+  const roots = new Set<string>()
+  for (const rule of rules) {
+    for (const specifier of [rule.specifier!, ...(rule.exceptions ?? [])]) {
+      const { root } = ruleParts(specifier, { cwd, homeDir, anchorDir: rule.anchorDir })
+      if (root) roots.add(root)
+    }
+  }
+  const searchRoots = new Map<string, string | null>()
+  const ready = Promise.all([...roots].map(async root => searchRoots.set(root, await searchTarget(root))))
+  const check = async (file: string) => {
     const ignoreCase = windowsHost(cwd) || isWindowsPath(file)
-    const targets = targetSpellings(file, cwd, homeDir, ignoreCase)
-    const denied = rules.some((rule) =>
-      targets.some((target) => pathRuleCovers(rule, target, { cwd, homeDir, ignoreCase })),
+    const lexical = resolveTarget(file, cwd, homeDir, ignoreCase)
+    const [real] = await Promise.all([searchTarget(lexical), ready])
+    const targets = real && real !== lexical ? [lexical, real] : [lexical]
+    return rules.some((rule) =>
+      targets.some((target) => pathRuleCovers(rule, target, { cwd, homeDir, ignoreCase, searchRoots })),
     )
-    if (cache.size > 4096) cache.clear()
-    cache.set(file, denied)
-    return denied
+  }
+  const cache = new Map<string, Promise<boolean>>()
+  return (file: string) => {
+    const cached = cache.get(file)
+    if (cached) return cached
+    const decision = check(file)
+    if (cache.size >= 4096) cache.clear()
+    cache.set(file, decision)
+    return decision
   }
 }

@@ -10,7 +10,9 @@ use kamin_metrics as m;
 use kamin_theme::ThemeKind;
 impl RootView {
     pub fn new(tx: smol::channel::Sender<ShellEvent>, cx: &mut Context<Self>) -> Self {
-        let state = Self::initial_state(tx.clone(), cx);
+        let mut state = Self::initial_state(tx.clone(), cx);
+        Self::start_list_deadline(cx);
+        state.ed.owners.journal = super::editor_journal::Journal::start(tx.clone(), cx);
         // Расширения поднимаются НЕЗАВИСИМО от сессий (как в VS Code:
         // активация по `onStartupFinished`, а не по открытию чего-либо):
         // тянем список сразу при старте, загрузчик сам ретраит до ответа.
@@ -227,7 +229,7 @@ impl RootView {
 
             browser_url_stash: std::collections::HashMap::new(),
             file_w_live: None,
-            last_viewport_w: 0.0,
+            panel_scale: Default::default(),
             viewport_settle: None,
             problems_filter: None,
             problems_collapsed: std::collections::HashSet::new(),

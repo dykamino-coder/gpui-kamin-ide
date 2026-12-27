@@ -7,6 +7,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { appendJsonlEntries, forgetJsonlTab, replaceWindowWithSegment } from '../../signals/jsonl'
+import { workspaceOnline } from '../../signals/connection'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { ArchivePages } from './ArchivePages'
@@ -82,6 +83,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => render(null, root))
+  workspaceOnline.value = true
   activeTabId.value = null
   settleSegmentNav(tab)
   forgetJsonlTab(tab)
@@ -92,9 +94,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('keeps question 1117 in place, offers Retry and resumes by itself on reconnect', () => {
+it.each(['workspace', 'server', 'both'])('keeps question 1117 and retries after %s reconnect', link => {
   open()
-  connection('disconnected')
+  if (link !== 'server') act(() => { workspaceOnline.value = false })
+  if (link !== 'workspace') connection('disconnected')
   moveUp()
   expect(bridge.loadOlderPage).toHaveBeenCalledExactlyOnceWith(tab, 111700, 400, undefined)
   const loading = marker()
@@ -108,7 +111,9 @@ it('keeps question 1117 in place, offers Retry and resumes by itself on reconnec
   expect(top()).toBe(0)
   step(30_000)
   expect(bridge.loadOlderPage).toHaveBeenCalledTimes(2)
-  connection('connected')
+  act(() => { workspaceOnline.value = true })
+  if (link === 'both') expect(bridge.loadOlderPage).toHaveBeenCalledTimes(2)
+  if (link !== 'workspace') connection('connected')
   step()
   expect(bridge.loadOlderPage).toHaveBeenCalledTimes(3)
   expect(marker()?.getAttribute('role')).toBe('status')
@@ -186,11 +191,16 @@ it('clears the old failure on opening an archive and retries only that range', (
   expect(marker()).toBeUndefined()
 })
 
-it('recovers a pending offline request on reconnect without waiting for its deadline', () => {
+it.each(['workspace', 'server'])('recovers a pending request on %s reconnect before the deadline', link => {
   open()
-  connection('disconnected')
   moveUp()
-  connection('connected')
+  if (link === 'workspace') {
+    act(() => { workspaceOnline.value = false })
+    act(() => { workspaceOnline.value = true })
+  } else {
+    connection('disconnected')
+    connection('connected')
+  }
   step()
   expect(bridge.loadOlderPage).toHaveBeenCalledTimes(2)
   reply({ nextPos: 0 })

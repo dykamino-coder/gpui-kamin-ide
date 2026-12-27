@@ -8,6 +8,9 @@ export interface KeptRefusal {
   id: string
   bytes: number
   warning: string
+  /** The start of the message and its number of files; absent from an older host. */
+  preview?: string | undefined
+  files?: number | undefined
 }
 export const keptRefusals = signal(new Map<string, KeptRefusal[]>())
 

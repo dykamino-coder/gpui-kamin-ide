@@ -52,7 +52,7 @@ pub(crate) fn switch_signal(showing: bool) -> Option<bool> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     hook.get_or_insert_with(|| DropSignal {
-        left: std::env::var("KAMIN_DEBUG_DROP_SWITCH_SIGNAL")
+        left: crate::environment::var("KAMIN_DEBUG_DROP_SWITCH_SIGNAL")
             .ok()
             .and_then(|n| n.parse().ok())
             .unwrap_or(0),

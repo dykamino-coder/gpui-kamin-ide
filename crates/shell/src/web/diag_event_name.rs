@@ -48,6 +48,11 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::HostReady(..) => "host/HostReady",
         ShellEvent::HoverPill { .. } => "host/HoverPill",
         ShellEvent::ImportPresets => "host/ImportPresets",
+        ShellEvent::InitialSessionList(..) => "host/InitialSessionList",
+        ShellEvent::SessionRefresh => "host/SessionRefresh",
+        ShellEvent::SessionListRetry(..) => "host/SessionListRetry",
+        ShellEvent::SessionListFailed(..) => "host/SessionListFailed",
+        ShellEvent::SessionMutationFailed(..) => "host/SessionMutationFailed",
         ShellEvent::LocalSessionClosed(..) => "host/LocalSessionClosed",
         ShellEvent::LocalSessionPinned(..) => "host/LocalSessionPinned",
         ShellEvent::MoveToolTo(..) => "host/MoveToolTo",
@@ -163,6 +168,7 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::UninstallExtension(..) => "host/Cz/UninstallExtension",
         CzEvent::UpdateAvailable(..) => "host/Cz/UpdateAvailable",
         CzEvent::UpdateInstallFailed(..) => "host/Cz/UpdateInstallFailed",
+        CzEvent::UpdateReady(..) => "host/Cz/UpdateReady",
         CzEvent::UpdateProgress(..) => "host/Cz/UpdateProgress",
     }
 }

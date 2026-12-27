@@ -20,16 +20,17 @@ pub fn request_app_prefs(tx: Sender<ShellEvent>) {
         let Ok(v) = client.request("kamin:prefs:get", vec![]) else {
             return;
         };
-        // Дефолты — те же, что в `services/app-prefs.ts`: ответ старого хоста
-        // (без нового ключа) не должен молча включать пропуск подтверждения.
-        let flag = |key: &str, default: bool| {
-            v.get(key)
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(default)
-        };
-        let _ = tx.try_send(ShellEvent::Cz(CzEvent::PrefsLoaded(
-            flag("backgroundToasts", true),
-            flag("skipDeleteConfirm", false),
-        )));
+        deliver(&tx, &v);
     });
+}
+pub(super) fn deliver(tx: &Sender<ShellEvent>, v: &serde_json::Value) {
+    let flag = |key: &str, default: bool| {
+        v.get(key)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(default)
+    };
+    let _ = tx.try_send(ShellEvent::Cz(CzEvent::PrefsLoaded(
+        flag("backgroundToasts", true),
+        flag("skipDeleteConfirm", false),
+    )));
 }

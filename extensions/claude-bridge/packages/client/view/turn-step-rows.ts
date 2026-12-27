@@ -9,6 +9,7 @@ import { isReaderTool } from './reader-tools.js'
 import { isToolResultEntry, prettyToolName } from './row-kinds.js'
 import { conversationRecordKind } from '../session/conversation-records.js'
 import { recordTime as timeOf } from '../session/order-entries.js'
+import { promptEnding } from '@kamin/bridge-submissions'
 import { turnEndNotice } from './turn-end-notice.js'
 import type { WorkPauses } from './turn-work-pauses.js'
 
@@ -49,6 +50,8 @@ export function staysOut(entry: ChatRow): boolean {
   // An engine error that ended the turn is its last word (contracts turn-end-notice.ts).
   if (turnEndNotice(entry)) return true
   if (isCommandAnswer(entry)) return true
+  // Why a message got no answer, or did not stay in the chat.
+  if (promptEnding(entry)) return true
   // The end of a compaction: what the person waited for, with its saving.
   if (entry.type === 'system' && entry.subtype === 'compact_boundary') return true
   // Bridge's word on a hook that broke: a call it stopped looks broken itself.

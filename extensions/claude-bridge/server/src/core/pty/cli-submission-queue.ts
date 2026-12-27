@@ -1,5 +1,6 @@
 // The messages one CLI session holds, which of them is on its way, and what
 // the clients are told of each. The other cli-submission files act on it.
+import type { PromptEnding } from '@kamin/bridge-submissions'
 import type { PtySession } from '../types/pty'
 import { final, type Awaiting, type Submission } from './cli-submission-state'
 import { submissionActions } from './submission-actions'
@@ -22,6 +23,8 @@ export class SubmissionQueue {
   handOffAt = 0
   /** In hand-off order, which is the order the CLI stores them in. */
   awaiting: Awaiting[] = []
+  /** Ends of prompts the CLI recorded without quoting them, not yet given to a message. */
+  unquoted: Array<{ ended: PromptEnding; at: number }> = []
   /** Rows already matched: a range the watcher re-reads must not match twice. */
   readonly matchedRows = new Set<string>()
   private advertised = new Map<string, string>()

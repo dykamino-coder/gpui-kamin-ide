@@ -15,7 +15,7 @@ fn prod_dir() -> Option<PathBuf> {
     if crate::native_acceptance::config::Config::from_env().no_host {
         return None;
     }
-    let appdata = std::env::var("APPDATA").ok()?;
+    let appdata = crate::environment::var("APPDATA").ok()?;
     let p = PathBuf::from(appdata).join("studio.dykamino.kaminide");
     p.exists().then_some(p)
 }

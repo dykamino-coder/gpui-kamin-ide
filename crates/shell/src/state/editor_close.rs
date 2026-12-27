@@ -63,7 +63,7 @@ impl RootView {
             if !closing.contains(&tab.revision()) {
                 return true;
             }
-            suppress.remove(&tab.path);
+            suppress.remove(&tab.input.entity_id());
             paths.push(tab.path.clone());
             false
         });
@@ -71,7 +71,7 @@ impl RootView {
             crate::editor_lsp::HostLsp::close(paths);
             ed.tabs_reveal_active = true;
             ed.editor_tab_menu = None;
-            self.persist_open_files();
+            self.ed.owners.changed = true;
         }
     }
 }

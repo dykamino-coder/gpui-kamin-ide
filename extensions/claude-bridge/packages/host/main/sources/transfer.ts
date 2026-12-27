@@ -56,7 +56,7 @@ const keyOf = (kind: SourceItemKind, id: string): string => `${kind}/${id}`
 
 async function look(source: SourceId, ledger: Ledger, keep: boolean) {
   const { find, folders } = SOURCES[source]
-  const context: Context = { mark: fingerprinter(keep), taken: ledger.taken, paths: sourcePaths(folders()) }
+  const context: Context = { mark: await fingerprinter(keep), taken: ledger.taken, paths: sourcePaths(folders()) }
   const { found, ...rest } = await find(context)
   return { found: found.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)), ...rest }
 }
@@ -99,7 +99,7 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
       try {
         // Another window may have brought it while this one waited.
         const ours = stateOf(item, takenOf(item, ledger)) === 'same' ? item.ours! : await item.take()
-        changeLedger(source, ({ taken, failed }) => {
+        await changeLedger(source, ({ taken, failed }) => {
           if (item.was) delete taken[keyOf(item.kind, item.was)]
           taken[key] = { theirs: item.theirs, ours }
           delete failed[key]
@@ -108,14 +108,14 @@ export function takeFromSource(source: SourceId, keys: readonly string[], progre
       } catch (error) {
         const failure = { name: item.name, ...explain(error) }
         result.failed.push({ key, ...failure })
-        changeLedger(source, ({ failed }) => { failed[key] = failure })
+        await changeLedger(source, ({ failed }) => { failed[key] = failure })
       }
     }
     for (const key of chosen) {
       result.failed.push({ key, name: key.slice(key.indexOf('/') + 1), error: 'It is no longer there.' })
-      changeLedger(source, ({ failed }) => { delete failed[key] })
+      await changeLedger(source, ({ failed }) => { delete failed[key] })
     }
-    changeLedger(source, (kept) => { Object.assign(kept, { offered: true, left: 0 }) })
+    await changeLedger(source, (kept) => { Object.assign(kept, { offered: true, left: 0 }) })
     progress({ source, done: items.length, total: items.length, name: '' })
     return result
   })

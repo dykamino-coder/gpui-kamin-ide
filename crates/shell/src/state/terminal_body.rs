@@ -25,9 +25,10 @@ impl RootView {
         ) {
             let cols = (w / TERM_CELL_W).floor() as u16;
             let rows = (h / TERM_CELL_H).floor() as u16;
-            term.resize(cols, rows);
+            if term.exit.is_none() {
+                term.resize(cols, rows);
+            }
         }
-        let found = self.term_find_visible();
         let height = crate::probe::registry::bounds_of("terminal").map_or(0.0, |[.., h]| h);
         // Локальный PTY-терминал (создаётся лениво при первом показе)
         let Some(t) = self.term.terminals.get(self.term.term_active) else {
@@ -40,6 +41,7 @@ impl RootView {
                 self.term.term_menu_open,
                 self.term.term_default_shell.as_deref(),
                 &self.term.term_tab_scroll,
+                std::mem::take(&mut self.term.reveal_active),
                 crate::probe::registry::bounds_of("terminal")
                     .map(|[_, _, w, _]| w)
                     .unwrap_or(280.0),
@@ -83,7 +85,11 @@ impl RootView {
                     .into_any_element(),
             );
         };
-        let grid_el = crate::state::term_grid::term_grid(self, t, found, p, cx);
+        let screen = t.screen(
+            &crate::state::term_grid::ink(p),
+            self.term.find.as_mut().map(|f| &mut f.find),
+        );
+        let grid_el = crate::state::term_grid::term_grid(self, t, screen.clone(), p, cx);
         let find = self
             .term
             .find
@@ -98,6 +104,7 @@ impl RootView {
             self.term.term_menu_open,
             self.term.term_default_shell.as_deref(),
             &self.term.term_tab_scroll,
+            std::mem::take(&mut self.term.reveal_active),
             panel_w,
             self.main_viewport.0,
             self.main_viewport.1,
@@ -197,19 +204,24 @@ impl RootView {
                                 .flex()
                                 .flex_col()
                                 .child(
-                                    div()
-                                        .relative()
-                                        .flex_1()
-                                        .min_h(px(0.))
-                                        .flex()
-                                        .flex_col()
-                                        .child(grid_el)
-                                        .child(crate::ui::term_scrollbar::term_scrollbar(
-                                            t, height,
-                                        )),
+                                    viewport::slot(
+                                        grid_el,
+                                        t.exit.map(|_| t.term.clone()),
+                                        viewport::updated(t.id, cx.weak_entity()),
+                                    )
+                                    .child(
+                                        crate::ui::term_scrollbar::term_scrollbar(
+                                            t, height, &screen,
+                                        ),
+                                    ),
                                 )
+                                .when_some(t.error.clone(), |el, message| {
+                                    el.child(div().text_color(rgba(p.accent_red)).child(message))
+                                })
                                 .when_some(t.exit, |el, code| {
-                                    el.child(crate::ui::term_exit::term_exit(code, p, &self.tx))
+                                    el.child(crate::ui::term_exit::term_exit(
+                                        t.id, code, p, &self.tx,
+                                    ))
                                 }),
                         ),
                 )
@@ -219,3 +231,6 @@ impl RootView {
         )
     }
 }
+
+#[path = "terminal_viewport.rs"]
+mod viewport;

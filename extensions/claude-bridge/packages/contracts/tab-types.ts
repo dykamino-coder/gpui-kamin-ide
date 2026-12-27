@@ -16,11 +16,7 @@ export interface TabInfo extends PermissionState {
   /** Policy enforced by this tab's workspace host for incoming tool calls. */
   workspacePermission?: WorkspacePermissionMode
   /** Saved unified choice: its engine half is what a refused change retries. */
-  permissionSelection?: {
-    workspace: WorkspacePermissionMode
-    engine?: WorkspacePermissionMode
-    origin: 'manual' | 'default'
-  }
+  permissionSelection?: import('./permission-policy.js').PermissionSelection
   /** A Console choice the engine has not run yet: neither layer has changed. */
   permissionPending?: boolean
   id: string

@@ -56,7 +56,7 @@ function supported(convert: () => Pick<AgentEngineSupport, 'limit' | 'notCarried
 /** The agent's own tool lists, as written: Claude holds them natively. */
 function limitOf(meta: Record<string, unknown>): Pick<AgentEngineSupport, 'limit'> {
   try {
-    const { limit } = codexRoleReport({ tools: meta.tools, disallowedTools: meta.disallowedTools }, 'mcp__user-tools__')
+    const { limit } = codexRoleReport({ tools: meta.tools, disallowedTools: meta.disallowedTools })
     return limit ? { limit } : {}
   } catch {
     return {}

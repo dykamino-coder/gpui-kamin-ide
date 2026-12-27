@@ -190,7 +190,7 @@ async function runPromptHooks(
     const data = jsonOutput(result)
     const specific = record(data?.hookSpecificOutput) ? data.hookSpecificOutput : {}
     if (result.exitCode === 2 || data?.decision === 'block' || data?.continue === false) {
-      outcome.blocked = String(data?.reason || data?.stopReason || result.stderr.trim() || 'blocked by a hook')
+      outcome.blocked = String(data?.reason || data?.stopReason || result.stderr.trim() || 'It gave no reason.')
       return outcome
     }
     noticeFailure(session, hook, result)

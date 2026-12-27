@@ -1,31 +1,63 @@
 //! Ответы эмулятора программе и сообщения окну.
 
-use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
-use smol::channel::Sender;
 
 use super::colors::{Ink, to_rgb};
 use super::io;
 use crate::events::TermEvent;
-use crate::host_link::ShellEvent;
+
 use crate::root::{TERM_CELL_H, TERM_CELL_W};
 
 /// То, что поток чтения и окно видят оба. Grid в это время под мьютексом,
 /// поэтому размер и цвета лежат отдельно от него.
 #[derive(Default)]
 pub(crate) struct Shared {
+    pub exited: AtomicBool,
+    pub dirty: AtomicBool,
+    pub visible: AtomicBool,
+    pub pending: AtomicBool,
+    pub title_pending: AtomicBool,
+    pub reset: AtomicBool,
+    pub mode: AtomicU32,
     title: Mutex<Option<String>>,
     /// cols << 16 | rows.
     size: AtomicU32,
+    resize: AtomicU32,
     fg: AtomicU32,
     bg: AtomicU32,
     cursor: AtomicU32,
 }
 
 impl Shared {
+    // A single marker occupies the FIFO until the worker takes the latest dimensions.
+    pub(super) fn request_resize(&self, cols: u16, rows: u16) -> bool {
+        self.resize
+            .swap(u32::from(cols) << 16 | u32::from(rows), SeqCst)
+            == 0
+    }
+    pub(super) fn take_resize(&self) -> (u16, u16) {
+        let size = self.resize.swap(0, SeqCst);
+        ((size >> 16) as u16, size as u16)
+    }
+
+    pub(super) fn publish(&self, term: &alacritty_terminal::Term<Proxy>) {
+        self.mode.store(term.mode().bits(), SeqCst);
+    }
+
+    pub(super) fn changed(&self, events: &io::Events) {
+        self.dirty.store(true, SeqCst);
+        if self.visible.load(SeqCst) && !self.pending.swap(true, SeqCst) {
+            events.send(TermEvent::TermWakeup {
+                id: events.id,
+                title: false,
+            });
+        }
+    }
+
     pub(crate) fn title(&self) -> Option<String> {
         self.title.lock().ok()?.clone()
     }
@@ -54,19 +86,29 @@ impl Shared {
 /// получают ответ сразу: без него PSReadLine и vim ВИСНУТ в ожидании.
 #[derive(Clone)]
 pub struct Proxy {
-    pub(super) tx: Sender<ShellEvent>,
-    pub(super) writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    pub(super) writer: io::Input,
     pub(super) shared: Arc<Shared>,
 }
 
 impl Proxy {
     fn reply(&self, text: &str) {
-        io::report("reply", io::write(&self.writer, text.as_bytes()));
+        if !self.shared.exited.load(SeqCst) {
+            self.writer.send(text.as_bytes(), &self.shared);
+        }
     }
 
     fn set_title(&self, title: Option<String>) {
         if let Ok(mut slot) = self.shared.title.lock() {
-            *slot = title.as_deref().and_then(shown_title);
+            let next = title.as_deref().and_then(shown_title);
+            if *slot != next {
+                *slot = next;
+                if !self.shared.title_pending.swap(true, SeqCst) {
+                    self.writer.events.send(TermEvent::TermWakeup {
+                        id: self.writer.events.id,
+                        title: true,
+                    });
+                }
+            }
         }
     }
 }
@@ -92,19 +134,13 @@ impl EventListener for Proxy {
             // OSC 52: программа (vim, tmux по ssh) кладёт текст в буфер обмена.
             // Чтение буфера ей не разрешено.
             Event::ClipboardStore(_, text) => {
-                let _ = self
-                    .tx
-                    .try_send(ShellEvent::Term(TermEvent::TermClipboard(text)));
-                return;
+                self.writer.events.send(TermEvent::TermClipboard(text));
             }
             _ => {}
         }
-        let _ = self.tx.try_send(ShellEvent::Term(TermEvent::TermWakeup));
     }
 }
 
-/// Заголовок для таба. Windows сам ставит им путь к exe шелла — тогда имя
-/// профиля понятнее.
 fn shown_title(title: &str) -> Option<String> {
     let title = title.trim();
     let path = title.to_ascii_lowercase();
@@ -120,5 +156,31 @@ mod tests {
         assert_eq!(shown_title(r"C:\Windows\System32\cmd.exe "), None);
         assert_eq!(shown_title("  "), None);
         assert_eq!(shown_title("vim notes.md").as_deref(), Some("vim notes.md"));
+    }
+
+    #[test]
+    fn output_burst_has_one_pending_signal_only_when_visible() {
+        let (tx, rx) = smol::channel::unbounded();
+        let events = io::Events { id: 3, tx };
+        let shared = Shared::default();
+        for _ in 0..8192 {
+            shared.changed(&events);
+        }
+        assert!(rx.is_empty());
+        shared.visible.store(true, SeqCst);
+        for _ in 0..8192 {
+            shared.changed(&events);
+        }
+        assert_eq!(rx.len(), 1);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(crate::host_link::ShellEvent::Term(TermEvent::TermWakeup {
+                id: 3,
+                title: false
+            }))
+        ));
+        shared.pending.store(false, SeqCst);
+        shared.changed(&events);
+        assert_eq!(rx.len(), 1);
     }
 }

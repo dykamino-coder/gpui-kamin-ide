@@ -9,7 +9,7 @@ import { editHook, type HookDraft } from './hook-edit'
 import path from 'path'
 import { projectClaudeDir } from '../bridge-home'
 import { changeUserHooks, userHooks } from '../hooks/user-hooks'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
+import { readJsonObject, changeJsonAtomic } from '../json-settings'
 import { bridgeStatePath } from '../bridge-state'
 import { announceHookReview, getHookApprovalReviewMarker, hookApprovalOf, listPendingHookApprovals, requestProjectHookApproval, reviewedHashes, type SeenReview } from '../sync/hook-approvals'
 import { readEffectivePluginManifestSync } from '../plugins/effective-manifest'
@@ -193,7 +193,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
       const tmpl = templates.find(t => t.id === templateId)
       if (!tmpl) return { ok: false, error: `Template "${templateId}" not found` }
 
-      changeUserHooks<MinimalHookCmd>(hooks => { (hooks[tmpl.event] ??= []).push({ matcher: tmpl.matcher, hooks: [tmpl.handler] }) })
+      await changeUserHooks<MinimalHookCmd>(hooks => { (hooks[tmpl.event] ??= []).push({ matcher: tmpl.matcher, hooks: [tmpl.handler] }) })
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -204,7 +204,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Create a new hook in user settings (HookEditor "Save"). ──
   ipcMain.handle('hooks:save', async (_e, draft: HookDraft<MinimalHookCmd>) => {
     try {
-      changeUserHooks<MinimalHookCmd>(hooks => editHook(hooks, draft))
+      await changeUserHooks<MinimalHookCmd>(hooks => editHook(hooks, draft))
       await syncHookConfig()
       return { ok: true }
     } catch (err) {
@@ -258,7 +258,6 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     }
   })
 
-  // ── Plugin and project hook approval store. ──
   watchOpenedProjects(owner => { void requestProjectHookApproval(owner) })
   // Without an owner: every review that waits. With one: that review, also an answered one.
   ipcMain.handle('hooks:list-pending-plugin-approvals', (_e, owner?: string) =>
@@ -276,9 +275,10 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
     try {
       const approvalsFile = bridgeStatePath('plugin-hook-approvals.json')
       const reviewMarker = await getHookApprovalReviewMarker(pluginId, seen)
-      const parsed = readJsonObject(approvalsFile)
-      parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
-      writeJsonAtomic(approvalsFile, parsed)
+      await changeJsonAtomic(approvalsFile, parsed => {
+        parsed[pluginId] = reviewedHashes(pluginId, parsed[pluginId], [...hashes, ...(reviewMarker ? [reviewMarker] : [])], seen)
+        return true
+      })
       announceHookReview(pluginId)
       uploadReview(ctx, pluginId)
       return { ok: true }
@@ -292,7 +292,7 @@ export function registerHooksIPC(ctx: HooksIpcContext): void {
   // ── Delete a hook by index (in user settings only). ──
   ipcMain.handle('hooks:delete', async (_e, event: string, matcherIdx: number, handlerIdx: number) => {
     try {
-      changeUserHooks(hooks => {
+      await changeUserHooks(hooks => {
         const matchers = hooks[event]
         if (!Number.isInteger(matcherIdx) || !Number.isInteger(handlerIdx) || !matchers?.[matcherIdx]?.hooks[handlerIdx]) {
           throw new Error('Hook not found. Refresh the list before deleting.')

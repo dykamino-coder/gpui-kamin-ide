@@ -4,7 +4,7 @@ use gpui::{Context, Entity, Focusable as _, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState, SelectAll};
 
 use crate::root::RootView;
-use crate::term::search::{Find, Found};
+use crate::term::search::Find;
 
 /// Вывод идёт потоком: счётчик догоняет его не чаще.
 const RECOUNT: std::time::Duration = std::time::Duration::from_millis(250);
@@ -72,13 +72,6 @@ impl RootView {
         cx.notify();
     }
 
-    /// Совпадения на экране активного терминала.
-    pub(crate) fn term_find_visible(&mut self) -> Vec<Found> {
-        let mut found = Vec::new();
-        self.with_find(|find, term| found = find.visible(term));
-        found
-    }
-
     /// Пришёл вывод или сменился таб: счётчик пересчитывается.
     pub(crate) fn term_find_recount(&mut self, cx: &mut Context<Self>) {
         let Some(open) = self.term.find.as_mut().filter(|f| !f.recounting) else {
@@ -106,6 +99,7 @@ impl RootView {
         if let (Some(open), Some(session)) =
             (state.find.as_mut(), state.terminals.get(state.term_active))
         {
+            session.invalidate();
             run(&mut open.find, &mut session.term.lock().unwrap());
         }
     }

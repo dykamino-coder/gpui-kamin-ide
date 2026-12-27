@@ -79,7 +79,7 @@ export async function uninstallPlugin(id: string, check?: PluginCheck): Promise<
     if (data.plugins[id]) await check?.({ data, key: id, dependencies: [] })
     await data.uninstall(name, marketplace)
   })
-  forgetApprovals([id])
+  await forgetApprovals([id])
 }
 export const toldUninstalled = (id: string) => tellHooks('PluginUninstalled', { pluginId: id })
 
@@ -94,7 +94,7 @@ export async function switchPlugin(id: string, enabled: boolean, check?: PluginC
       if (dependants.length) throw new Error('Required by enabled plugin(s): ' + dependants.join(', '))
     }
     await check?.({ data, key: id, dependencies })
-    data.commit({ dependencies, key: id, enabled })
+    await data.commit({ dependencies, key: id, enabled })
     return { data, dependencies }
   })
   if (!enabled) return

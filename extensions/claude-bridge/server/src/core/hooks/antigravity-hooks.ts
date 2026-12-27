@@ -3,7 +3,7 @@ import { takeWake } from './hook-wake'
 import { reportMissingStartupFile } from './bridge-lifecycle'
 import { mergeClientHooks } from './source-merger'
 import { listSession, registerSessionHooks, removeSessionHooks } from './registry'
-import { matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
+import { callNames, matcherAccepts, BRIDGE_TOOL_PREFIX } from './tool-names'
 import { relayCondition } from './hook-condition'
 import { antigravityToolRules } from './antigravity-rules'
 import { userConfigSnapshot, type UserConfigRoots } from '../pty/user-config-snapshot'
@@ -11,10 +11,11 @@ import type { PtySession } from '../types/pty'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
 import { hookBlockedReason, hookCapability, runsInBackground, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
+import { stopped } from './antigravity-stopped-event'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
 import { basePayload } from './bridge-hook-run'
-import { noticeStoppedCall } from './stopped-call-notice'
+import { noticeEndedPrompt, noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
@@ -145,13 +146,6 @@ function output(result: HookExecutionResult): Record<string, unknown> {
   }
 }
 
-/** The event does not go on without its hooks. */
-function stopped(event: HookEvent, reason: string): Record<string, unknown> {
-  if (event === 'PreToolUse') return { decision: 'deny', reason }
-  if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
-  return { terminationBehavior: 'terminate' }
-}
-
 /** Aggregate all declarations once behind the fixed, session-authenticated relay.
  * No user command or hook id is ever written to the account's shared hooks.json. */
 export async function antigravityUserHooks(
@@ -234,13 +228,13 @@ export async function antigravityUserHooks(
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'
-    if (toolEvent && ![rawName, bareName, toolName].some((name) => matcherAccepts(hook.matcher, name))) continue
+    if (toolEvent && !callNames(rawName, bareName).some((name) => matcherAccepts(hook.matcher, name))) continue
     const matchValue = event === 'SessionStart' ? payload.source : end?.event === 'StopFailure' ? end.error : undefined
     if (matchValue !== undefined && hook.matcher && !matcherAccepts(hook.matcher, String(matchValue))) continue
     if (!hook.blockedReason && hook.handler.if !== undefined) {
       if (!toolEvent) continue
       if (
-        !relayCondition(hook.handler.if, bareName, [rawName, toolName], call.args, {
+        !relayCondition(hook.handler.if, bareName, callNames(rawName, bareName), call.args, {
           cwd: session.cwd,
           home: session.host?.home,
           bashHome: session.host?.home,
@@ -300,7 +294,11 @@ export async function antigravityUserHooks(
     } else if (event === 'Stop' && blocked) {
       answer.decision = 'continue'
       answer.reason = reason
-    } else if (event === 'UserPromptSubmit' && blocked) answer.terminationBehavior = 'terminate'
+    } else if (event === 'UserPromptSubmit' && blocked) {
+      if (answer.terminationBehavior !== 'terminate') noticeEndedPrompt(session, hook, reason)
+      Object.assign(answer, stopped(event, reason))
+      prompts.delete(conversation) // the same text sent again is a new message: its hooks run again
+    }
     if (decision.additionalContext) contexts.push(decision.additionalContext)
     else if (
       (event === 'SessionStart' || event === 'UserPromptSubmit') &&

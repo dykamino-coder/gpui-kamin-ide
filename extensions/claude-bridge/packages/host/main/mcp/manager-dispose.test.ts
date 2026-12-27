@@ -5,9 +5,13 @@ import type { ExternalMcpServerConfig } from '../../shared/types'
 import type { TransportContext } from './transports/context'
 import { executeTool, setExternalMcpManager } from './executor'
 import { McpServerManager } from './manager'
-
 // Keep operator files and real connector processes out of this lifecycle test.
 vi.mock('vscode', () => ({}))
+vi.mock('./saved-keys', () => ({ SavedKeys: class {
+  private keys = new Set<string>()
+  has(key: string) { return this.keys.has(key) }
+  async set(...changes: [string, boolean][]) { for (const [key, on] of changes) on ? this.keys.add(key) : this.keys.delete(key) }
+} }))
 vi.mock('./state-persistence', () => ({
   getMcpStore: () => ({ get: () => [] }),
   loadToolSchemaCache: () => ({}),
@@ -24,10 +28,8 @@ vi.mock('./transports/stdio', async (importOriginal) => ({
   ...await importOriginal<typeof import('./transports/stdio')>(),
   connectStdio: vi.fn(),
 }))
-
 import { discoverOwnConnectors } from './discovery'
 import { connectStdio } from './transports/stdio'
-
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>(done => { resolve = done })
@@ -44,7 +46,6 @@ function manager() {
   return { instance, send }
 }
 afterEach(() => { for (const instance of managers.splice(0)) instance.dispose(); vi.clearAllMocks() })
-
 it('routes catalog calls to the negotiated SSE endpoint and cancels only the owner', async () => {
   const { instance } = manager()
   const pendingRequests = new Map()
@@ -82,7 +83,6 @@ it('routes catalog calls to the negotiated SSE endpoint and cancels only the own
     vi.unstubAllGlobals()
   }
 })
-
 describe('MCP manager final shutdown', () => {
   it('ignores discovery that finishes after disposal and cannot reinitialize', async () => {
     const discovery = deferred<ExternalMcpServerConfig[]>()

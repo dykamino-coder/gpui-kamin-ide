@@ -80,7 +80,7 @@ export class PageInvokes {
     }
   }
 
-  async run(msg: InboundMessage, args: unknown[], view: vscode.Webview): Promise<void> {
+  async run(msg: InboundMessage, args: unknown[], view: vscode.Webview, before?: Promise<void>): Promise<void> {
     const trace = this.diagnostics.begin(view, msg.id, msg.channel, msg.generation)
     const ticket = this.held.reserve(view, msg.generation, msg.id)
     if (!ticket) {
@@ -90,6 +90,12 @@ export class PageInvokes {
       return
     }
     ticket.channel = msg.channel
+    // Reserve in wire order. A later, unrelated invoke can run immediately
+    // and advance the document's request id while this chat waits for disk.
+    if (before) {
+      await before
+      if (!this.held.isCurrent(view, ticket)) return
+    }
     const reply = async (outcome: InvokeOutcome): Promise<void> => {
       if (!this.held.isCurrent(view, ticket)) return
       const frame = invokeReply(msg, outcome)
