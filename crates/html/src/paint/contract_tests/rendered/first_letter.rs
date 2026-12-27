@@ -10,7 +10,7 @@ fn same_box(container: &str, content: &str, rule: &str) {
         } else {
             content.replace(['[',']'],"")
         };
-        let body = container.replace("{}", &body);
+        let body = container.replace("{}", &format!("{body}<span style='background:#123'>z</span>"));
         format!("<!doctype html><style>body,p,ul{{margin:0}} body{{font:18px/1.2 monospace}}\
             .host{{width:155px}} {selector}{{{rule}}}</style>{body}")
     };
@@ -62,17 +62,13 @@ fn first_formatted_line_of_block_containers() {
 
 #[test]
 fn a_generated_opening_quote_and_the_letter_are_both_styled() {
-    let render = |rule:&str| quads(&format!(
-        "<style>p:before{{content:'“'}}p{{font:16px monospace}}{rule}</style><p>Abc</p>"
+    let render=|style:&str,body:&str| quads(&format!(
+        "<style>p{{font:16px monospace}}{style}</style><p>{body}</p>"
     ),300.,150.);
-    let styled = render("p:first-letter{font-size:40px;background:lime}");
-    let glyphs = |scene: &[(gpui::Bounds<gpui::Pixels>,gpui::Hsla)]| scene.iter()
-        .filter(|(_,c)|c.a == 0.999).map(|(b,_)|f32::from(b.size.height)).collect::<Vec<_>>();
-    let plain = glyphs(&render(""));
-    let large = glyphs(&styled);
-    assert_eq!(large.len(),4);
-    assert!(large[0]>plain[0] && large[1]>plain[1]);
-    assert_eq!(large[2..],plain[2..]);
+    let expected=render("span{font-size:40px;background:lime}","<span>“A</span>bc");
+    assert!(!expected.is_empty());
+    assert_eq!(render("p:before{content:'“'}p:first-letter{font-size:40px;background:lime}","Abc"),expected);
+
 }
 
 #[test]
@@ -91,8 +87,10 @@ fn nested_initial_letter_sizes_the_whole_unit() {
     let direct=page("“A!”bc def ghi jkl mno");
     let nested=page("<span>“A!”bc def ghi jkl mno</span>");
     assert_eq!(nested,direct);
-    let heights:Vec<_>=nested.iter().filter(|(_,c)|c.a==0.999).map(|(b,_)|f32::from(b.size.height)).collect();
-    assert!(heights[1]>heights[4],"{heights:?}");
+    let single=page("Abc def ghi jkl mno");
+    assert!(!nested.is_empty());
+    assert!(nested[0].0.size.width>single[0].0.size.width,"{nested:?}");
+
 }
 
 #[test]
@@ -109,5 +107,39 @@ fn paused_keyframes_style_the_letter_alone() {
 fn out_of_flow_content_does_not_consume_the_letter() {
     for prefix in ["<span style='float:right'>X</span>","<i style='position:absolute'>X</i>","<span style='display:none'>X</span>","<br style='display:contents'>"] {
         same_box(P,&format!("{prefix}[A]bc"),EDGES);
+    }
+}
+
+#[test]
+fn inline_and_float_fragments_keep_source_identity(){
+    use crate::dom::{Node,Element};
+    use crate::style::computed::{BoxStyle,Computed};
+    use std::rc::Rc;
+    fn get(nodes:&[Node])->Option<&Element>{
+        nodes.iter().find_map(|n|match n {
+            Node::Element(e) if e.tag=="p"=>Some(e),
+            Node::Element(e)=>get(&e.children),
+            _=>None
+        })
+    }
+    for rule in ["color:red","float:left","initial-letter:2"]{
+        let doc=crate::Document::builder(&format!("<style>p:first-letter{{{rule}}}</style><p><i>“A\u{301}!”bc</i></p>"),"").build().unwrap();
+        crate::style::cascade::materialize::materialize(doc.nodes(),&Rc::new(Computed::default()),doc.values());
+        let block=get(doc.nodes()).unwrap();
+        let opts=crate::layout::options::RenderOpts {
+            text:Default::default(),viewport:(300.,200.), normal_line_height:1.2,cx:Default::default(),frag:Default::default(),
+        };
+        let wrapped=crate::layout::box_tree::first_letter::wrap(block.children.to_vec(),&BoxStyle::shared(block.style.used().style),&doc.frame_opts(&opts));
+        let Node::Element(original)=&block.children[0] else{panic!()};
+        let Node::Text(source)=&original.children[0] else{panic!()};
+        let Node::Element(inner)=&wrapped[0] else{panic!()};
+        let [Node::Element(letter),Node::Text(rest)]=&inner.children[..] else{panic!("missing letter for {rule}")};
+        assert_eq!(letter.tag,"::first-letter");
+        let Node::Text(first)=&letter.children[0] else{panic!()};
+        assert!(source.source().is_some());
+        assert_eq!(first.source(),source.source());
+        assert_eq!(rest.source(),source.source());
+        assert_eq!(first.as_str(),"“A\u{301}!”");
+        assert_eq!(format!("{first}{rest}"),source.as_str());
     }
 }
