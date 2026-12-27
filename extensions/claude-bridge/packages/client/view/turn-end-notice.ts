@@ -9,6 +9,7 @@
 // Antigravity's turn errors, and a turn cut by a server restart, as system rows
 // with `level: 'error'` and the same `error` vocabulary (server hooks/turn-end.ts).
 
+import { transportFailure } from '../session/transport-failure.js'
 import { userText } from '../session/transcript-roles.js'
 
 export type TurnEndAction = 'switch-model' | 'sign-in' | 'retry'
@@ -16,8 +17,10 @@ export type TurnEndAction = 'switch-model' | 'sign-in' | 'retry'
 export interface TurnEndNotice {
   /** The error kind in Claude's vocabulary (`rate_limit`, ...); `unknown` when not named. */
   kind: string
-  /** The engine's own words. */
+  /** The summary shown in chat. */
   text: string
+  /** The underlying diagnostic, only when the person opens Details. */
+  details?: string
   /** When the engine says the limit resets, as it says it ("3:04 PM", "in 4h12m"). */
   resets?: string
   action: TurnEndAction
@@ -63,6 +66,22 @@ function resetsOf(text: string): string | undefined {
   return epochReset(text)
 }
 
+// A gateway can wrap a socket failure in an HTTP response. Use the same
+// error codes as the connection status, but this hop is to the provider.
+export function providerNetworkFailure(text: string): boolean {
+  for (const [code] of text.matchAll(/\bE[A-Z_]+\b/g)) {
+    switch (transportFailure({ code })) {
+      case 'unreachable':
+      case 'refused':
+      case 'reset':
+      case 'timeout':
+      case 'dns':
+        return true
+    }
+  }
+  return false
+}
+
 /** The notice a row stands for, or null when it is not a turn-ending engine error. */
 export function turnEndNotice(row: NoticeRow): TurnEndNotice | null {
   let raw: string
@@ -70,6 +89,13 @@ export function turnEndNotice(row: NoticeRow): TurnEndNotice | null {
   else if (row.type === 'assistant' && row.isApiErrorMessage) raw = userText(row.message?.content)
   else return null
   const kind = typeof row.error === 'string' ? row.error : 'unknown'
+  if (!ACTIONS[kind] && providerNetworkFailure(raw)) {
+    return {
+      kind, action: 'retry',
+      text: 'Bridge could not reach the model provider. Check the network and proxy settings on the Bridge server.',
+      details: raw.trim(),
+    }
+  }
   const resets = resetsOf(raw)
   const text = raw.replace(/\|\d{10}\s*$/, '').trim()
   return { kind, text, ...(resets ? { resets } : {}), action: ACTIONS[kind] ?? 'retry' }

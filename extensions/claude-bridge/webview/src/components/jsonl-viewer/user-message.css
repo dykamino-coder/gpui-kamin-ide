@@ -19,13 +19,12 @@
 .user-message-meta .msg-actions { margin-left: 0; padding-left: 0; gap: 2px; }
 .user-message-meta > :first-child { font-size: inherit !important; white-space: nowrap; }
 .user-attachment-chip {
-  display: inline-block;
-  max-width: 100%;
-  padding: 4px 8px;
-  border: 1px solid var(--vscode-panel-border, var(--border-color));
-  border-radius: var(--radius-sm, 6px);
-  background: var(--vscode-input-background, var(--bg-base));
-  overflow-wrap: anywhere;
+  display: inline-flex;
+  max-width: min(100%, 260px);
+  padding: 4px 9px;
+  border: 1px solid var(--bg-overlay);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
 }
 .user-bubble {
   box-sizing: border-box;
