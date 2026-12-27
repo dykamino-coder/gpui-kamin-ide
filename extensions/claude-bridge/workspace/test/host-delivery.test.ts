@@ -203,6 +203,11 @@ for (const closed of ['live', 'before restart']) test('rescue the draft of a cha
   const tabs = await host.invoke('tab:list')
   const rescued = tabs.find((row: any) => row.id !== 'other' && row.id !== tab && !row.conversationId)
   assert.ok(rescued)
+  // Membership is visible before the journal and draft writes complete.
+  // As in connectWorkspaceDrafts, accept the initial read or the later event.
+  const initial = await host.invoke('workspace:draft:get', rescued.id)
+  if (!initial.revision) await host.wait(frame =>
+    frame.channel === 'workspace:draft:state' && frame.args[0] === rescued.id && frame.args[1].revision > 0, 'returned draft')
   assert.deepEqual((await host.invoke('workspace:draft:get', rescued.id)).value, original)
   assert.deepEqual(f.sent(), [])
 })
