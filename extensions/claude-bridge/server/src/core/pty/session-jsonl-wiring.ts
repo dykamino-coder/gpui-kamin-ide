@@ -207,9 +207,9 @@ function startJsonlWatcher(
       resetJsonlStats(session)
       conversationCostPublisher(session).reset(jsonlWatcher.getFilePath())
     },
-    (entry, end, file, start) => {
+    (entry, end, file, start, toolCalls) => {
       accumulateJsonlStats(session, entry)
-      conversationCostPublisher(session).accept(entry, end, file)
+      conversationCostPublisher(session).accept(entry, end, file, toolCalls)
       const source = publishTitle(entry)
       if (source) jsonlWatcher.noteTitle(source, start, end)
     },
@@ -230,7 +230,7 @@ function startJsonlWatcher(
       session,
       conversationCostPublisher(session),
       pagedIndexStore(session, async () => (await import('../stats/database/lifecycle')).getDb()),
-      VERSION + '/5',
+      VERSION + '/6',
       publishTitle,
     )
   jsonlWatcher.onStatsReady = (file) => conversationCostPublisher(session).finishReplay(file)

@@ -3,7 +3,9 @@
 // remembered are a bounded window of the most recent ones. A replay from the
 // start resets the tab, so nothing older than the window comes back.
 import { beforeEach, expect, it } from 'vitest'
-import { TOOL_USAGE_SEEN_MAX, recordToolUsage, resetToolUsage, toolUsageForTab, toolUsageSeenCount } from './tool-usage'
+import {
+  TOOL_USAGE_SEEN_MAX, acceptToolUsage, recordToolUsage, resetToolUsage, toolUsageForTab, toolUsageScope, toolUsageSeenCount,
+} from './tool-usage'
 
 const use = (id: string, name = 'Read') => ({
   type: 'assistant', uuid: `r-${id}`, timestamp: '2026-12-09T00:00:00Z',
@@ -47,4 +49,31 @@ it('counts failed calls per tool, once, whichever batch brings the result', () =
   const byName = new Map(toolUsageForTab('t').map(u => [u.name, u]))
   expect(byName.get('Read')).toMatchObject({ count: 2, failed: 1 })
   expect(byName.get('Bash')).toMatchObject({ count: 1, failed: 1 })
+})
+
+// The host answers for a chat before its first message with an empty list.
+// A server that never sends totals would leave the calls made after it unseen.
+it('counts rows that follow an empty snapshot until a fuller one replaces them', () => {
+  acceptToolUsage('t', [])
+  expect(toolUsageScope('t')).toBe('complete')
+  recordToolUsage('t', [use('a'), use('b')])
+  expect(count('t')).toBe(2)
+  acceptToolUsage('t', [{ name: 'Read', count: 3, failed: 0, lastTs: '2026-12-09T00:00:02Z' }])
+  expect(count('t')).toBe(3)
+  recordToolUsage('t', [use('c')])
+  expect(count('t')).toBe(3)
+})
+
+it('keeps the rows after an empty snapshot when the server is too old to send totals', () => {
+  acceptToolUsage('t', [])
+  recordToolUsage('t', [use('a')])
+  acceptToolUsage('t', undefined)
+  expect(toolUsageScope('t')).toBe('window')
+  expect(count('t')).toBe(1)
+})
+
+it('takes an empty snapshot over rows counted before it', () => {
+  recordToolUsage('t', [use('a')])
+  acceptToolUsage('t', [])
+  expect(count('t')).toBe(0)
 })

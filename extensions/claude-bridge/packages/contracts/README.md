@@ -36,7 +36,7 @@ Files that are not listed are internal.
 
 | About | Entries |
 |---|---|
-| Chat journal: rows, parts, roles, history | `attachment-formats`, `conversation-messages`, `conversation-records`, `history-range`, `jsonl-types`, `message-parts`, `streaming-delta`, `task-history-index`, `task-notification`, `transcript-roles` |
+| Chat journal: rows, parts, roles, history | `attachment-formats`, `conversation-messages`, `conversation-records`, `history-range`, `jsonl-types`, `message-parts`, `streaming-delta`, `task-history-index`, `task-notification`, `tool-usage-index`, `transcript-roles` |
 | Agents, their tasks and todo lists | `agent-events`, `agent-info`, `collaboration`, `plan-approval`, `todo-view`, `todos`, `turn-retry` |
 | Engines: what each can do, and its models | `agent-preferences`, `claude-models`, `component-limits`, `engine-account`, `engine-account-snapshot`, `engine-capabilities`, `engine-icons`, `engine-switch-timing`, `engine-types`, `model-id`, `plugin-compatibility`, `sync-types`, `types` |
 | Usage, prices and cost | `anthropic-pricing`, `auto-compact`, `context-occupancy`, `conversation-cost`, `cost-window`, `engine-accounting`, `engine-cost-projection`, `engine-observations`, `engine-pricing`, `engine-spend`, `gemini-pricing`, `legacy-usage`, `openai-pricing`, `plan-usage`, `session-usage`, `statusline` |
