@@ -35,12 +35,12 @@ pub(super) fn blank_box(
     // Коробка с элементами внутри (атомы, `<br>`) не пустая, даже
     // без текста: слой нарисовал бы её одной строкой поверх
     // настоящих фрагментов (`border-radius-012`).
-    let blank = text_is_blank(
-        e,
-        merged.inh.text_flow.keep_spaces == Some(true),
-        painted_bg,
-    );
-    if blank && (lead != 0.0 || trail != 0.0) {
+    let keep = merged.inh.text_flow.keep_spaces == Some(true);
+    let edges = lead != 0.0 || trail != 0.0;
+    // With edges the spacers already supply the inline's metrics. Only the
+    // decision to paint a separate overlay may depend on the background.
+    let blank = text_is_blank(e, keep, edges && painted_bg);
+    if blank && edges {
         let px_of = px_lossy_zero;
         let size = merged.used_font(MEDIUM_FONT_SIZE_PX, cx.vcx()).size_px;
         let bs = e.style.used().borders();

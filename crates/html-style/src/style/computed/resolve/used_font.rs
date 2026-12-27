@@ -172,3 +172,14 @@ impl Computed {
 mod from_font_tests;
 #[cfg(test)]
 mod tests;
+
+impl BoxStyle {
+    /// The first-line variant follows the same inline ancestry as the ordinary
+    /// run. Only inherited font and foreground change here, never box geometry.
+    pub fn apply_first_line_font(&mut self, line: &Computed) {
+        let variant = self.first_line_variant.take();
+        let style = variant.as_deref().unwrap_or(line);
+        self.inh.font = style.inh.font.clone();
+        self.overlay_pseudo_color(style.inh.ui.color);
+    }
+}

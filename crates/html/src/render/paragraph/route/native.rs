@@ -228,7 +228,8 @@ pub(crate) fn native_paragraph(
             usize::from(inherited.inh.text_flow.widows.unwrap_or(2)),
         ),
     );
-    let para = crate::render::paragraph::first_line_box::configure(para, inherited, opts);
+    let para = crate::render::paragraph::first_line_box::configure(para, inherited, opts)
+        .report_first_line(native_request.and_then(|r| r.first_line.clone()));
     let mut para = if selectable {
         para.selectable(id, opts.selection_color())
     } else {

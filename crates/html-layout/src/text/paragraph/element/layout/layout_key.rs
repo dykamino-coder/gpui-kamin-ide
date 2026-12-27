@@ -145,7 +145,8 @@ impl Paragraph {
 
     /// Whether the probe reads only the paragraph's own values and atoms.
     fn keyable(&self) -> bool {
-        self.overlays.is_empty()
+        self.first_strut.is_none()
+            && self.overlays.is_empty()
             && self.atom_boxes.len() == self.atoms.len()
             && self.ruby_base_sink.is_none()
             && self.ruby_layers.is_none()

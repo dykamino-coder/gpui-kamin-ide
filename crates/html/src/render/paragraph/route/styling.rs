@@ -65,6 +65,10 @@ pub(crate) fn style_pieces(
             }
         }
     }
+    if first_line_at > 0 {
+        let bytes = crate::render::first_line_text::text_offset(&pieces, first_line_at);
+        pieces = inline::style_first_line(pieces, bytes, first_line, inherited);
+    }
     // Буквица: первая буква абзаца — свой кусок со своим стилем. Кегль куска
     // доезжает до прогона (патч GPUI), поэтому она может быть крупнее строки.
     // Слой с `initial-letter` сюда не доходит: такая буквица уже ушла
@@ -103,9 +107,6 @@ pub(crate) fn style_pieces(
             first.inh.font.italic = None;
         }
         pieces = inline::split_first_letter(pieces, &first, fonts, vcx);
-    }
-    if first_line_at > 0 {
-        pieces = inline::style_first_line(pieces, first_line_at, first_line, inherited);
     }
     pieces
 }

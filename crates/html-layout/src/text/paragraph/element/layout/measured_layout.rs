@@ -64,6 +64,7 @@ pub(crate) fn measured_layout(
         probe.refresh_run_metrics(window);
     }
     let lines = probe.split(limit, window);
+    probe.publish_first_line(lines.first().map_or(0, |l| l.range.end));
     // Ширина — по самой длинной строке. Вся отведённая ширина
     // берётся только под выключку по ширине: там остаток строки
     // раздаётся пробелам, и без полной колонки раздавать нечего.

@@ -53,7 +53,11 @@ fn trim_edge<'a>(pieces: impl Iterator<Item = &'a mut Piece>, leading: bool, sol
             // ними по-прежнему стоит на КРАЮ строки (css-text-3 §4.1.3).
             // Прежде первая же распорка обрывала проход, и ведущий пробел
             // после `<span style="padding-left:1em">` не срезался никогда.
-            Piece::Text { text, style } if style.is_spacer || text == ZWSP => continue,
+            Piece::Text { text, style }
+                if style.is_spacer || style.reset_context.inline_control || text == ZWSP =>
+            {
+                continue;
+            }
             Piece::Text { text, style } => {
                 // `white-space: pre*` пробелы бережёт — там удалять нечего.
                 if style.inh.text_flow.keep_spaces == Some(true) {

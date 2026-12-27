@@ -78,3 +78,5 @@ fn end_trim_stops_at_bottom_padding_before_phantom_inline() {
     assert_eq!(reference[0].0.size.height, gpui::px(22.));
     assert_eq!(render("block-end"), reference);
 }
+
+mod shared;

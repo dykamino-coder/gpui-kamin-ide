@@ -65,6 +65,7 @@ pub struct BoxStyle {
     pub is_spacer: bool,
     /// A blank inline still contributes metrics when its last space is trimmed.
     pub metrics_if_trimmed: bool,
+    pub first_line_variant: Option<Rc<Computed>>,
     /// Оформление разрезанного inline, не вычисленные CSS-значения.
     pub inline_decoration: crate::style::inline_decoration::InlineDecoration,
     /// Вычисленный стиль (с used-значениями раскладки); общий для коробок элемента.
@@ -166,6 +167,7 @@ impl BoxStyle {
             inline_format: None,
             is_spacer: false,
             metrics_if_trimmed: false,
+            first_line_variant: None,
             element_style: None,
             self_node: 0,
             decor_box,

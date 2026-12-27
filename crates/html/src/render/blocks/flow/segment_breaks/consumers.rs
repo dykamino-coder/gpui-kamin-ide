@@ -90,14 +90,8 @@ fn first_line_and_pieces_agree() {
         ("\n    first\n    line", "first line"),
     ] {
         let (doc, style) = paragraph(body);
-        let nodes = &div(doc.nodes()).unwrap().children;
-        let input = crate::render::first_line_text::measure(
-            nodes,
-            &style,
-            &LayoutCx::default(),
-            &mut |_, _| None,
-        );
-        let measured = input.text();
+        let runs = pieces(&doc, &style);
+        let measured = first_line_input(&runs);
         assert_eq!(measured, want, "{body}");
         assert_eq!(measured, display(body));
         let mut layer = Computed::default();
@@ -174,4 +168,41 @@ fn authored_feff_is_not_a_layout_spacer() {
             reference
         );
     }
+}
+
+#[test]
+fn isolated_edges() {
+    for direction in ["ltr", "rtl"] {
+        for isolation in ["isolate", "embed", "bidi-override", "isolate-override"] {
+            let mark =
+                format!("<span style='direction:{direction};unicode-bidi:{isolation}'>\n</span>");
+            for body in [
+                format!("{mark}A B<br>x"),
+                format!("<b>{mark}</b>A B<br>x"),
+                format!("A B<br>x{mark}"),
+            ] {
+                let (doc, style) = paragraph(&body);
+                let runs = pieces(&doc, &style);
+                assert_eq!(first_line_input(&runs), "A B\nx", "{body}");
+            }
+        }
+    }
+}
+
+fn first_line_input(runs: &[Piece]) -> String {
+    let mut text = String::new();
+    let mut raw = 0;
+    for piece in runs {
+        if let Piece::Text { text: part, style } = piece {
+            raw += part.len();
+            if !style.reset_context.inline_control {
+                text.push_str(part);
+            }
+            assert_eq!(
+                crate::render::first_line_text::text_offset(runs, raw),
+                text.len()
+            );
+        }
+    }
+    text
 }

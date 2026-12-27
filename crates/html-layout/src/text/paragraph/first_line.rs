@@ -11,6 +11,7 @@ pub(super) struct Strut {
     size: Pixels,
     height: f32,
     metrics: (f32, f32),
+    boundary: Option<std::rc::Rc<std::cell::Cell<usize>>>,
 }
 
 impl Paragraph {
@@ -20,8 +21,29 @@ impl Paragraph {
             size,
             height,
             metrics: (0.0, 0.0),
+            boundary: None,
         });
         self
+    }
+
+    pub fn report_first_line(
+        mut self,
+        boundary: Option<std::rc::Rc<std::cell::Cell<usize>>>,
+    ) -> Self {
+        if let Some(strut) = &mut self.first_strut {
+            strut.boundary = boundary;
+        }
+        self
+    }
+
+    pub(super) fn publish_first_line(&self, end: usize) {
+        if let Some(boundary) = self.first_strut.as_ref().and_then(|s| s.boundary.as_ref()) {
+            boundary.set(if end < self.text.len() {
+                end
+            } else {
+                usize::MAX
+            });
+        }
     }
 
     pub(super) fn measure_first_strut(&mut self, window: &mut Window) {

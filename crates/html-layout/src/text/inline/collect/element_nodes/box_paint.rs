@@ -34,6 +34,17 @@ pub(super) fn element_style(
 ) -> (BoxStyle, bool) {
     let mut merged = box_style(inherited, &e.style, vcx);
     merged.self_node = e.node_id;
+    // CSS Pseudo 4 first-line inheritance follows the nested inline cascade.
+    if let Some(line) = inherited
+        .first_line_variant
+        .as_deref()
+        .or(inherited.reset_text_box.first_line.as_deref())
+    {
+        let parent = BoxStyle::from(line.clone());
+        let variant =
+            crate::style::cascade::inherit::inherit_unpainted(&parent, e.style.cascaded(), vcx);
+        merged.first_line_variant = Some(variant.style_rc().clone());
+    }
     let viewport = vcx.viewport;
     merged.resolve_decor_inset_viewport(viewport, vcx);
     // Относительный сдвиг строчного КОПИТСЯ вниз: вложенные
