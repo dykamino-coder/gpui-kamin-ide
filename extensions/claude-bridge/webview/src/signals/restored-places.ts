@@ -4,6 +4,12 @@ import { signal } from '@preact/signals'
 // window and the scroll hold for that tab, never for ordinary scroll events.
 export const restoredPlaces = signal<ReadonlyMap<string, number>>(new Map())
 
+/** Chats whose saved row is still being read: they do not settle at another one. */
+const onTheWay = new Set<string>()
+export const placeOnTheWay = (tab: string): boolean => onTheWay.has(tab)
+export const awaitPlace = (tab: string): unknown => onTheWay.add(tab)
+export const giveUpPlace = (tab: string): unknown => onTheWay.delete(tab)
+
 export function receivedPlaces(tabs: string[]): void {
   if (!tabs.length) return
   const revisions = new Map(restoredPlaces.peek())

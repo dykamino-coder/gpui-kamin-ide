@@ -30969,9 +30969,9 @@ async function* scanBatches(file, size, literal, signal, turn) {
     const text8 = decoder2.write(buffer.subarray(0, length)) + (eof ? decoder2.end() : "");
     if (literal) {
       const literalLength = literal.source.length;
-      const span = pending6 + text8;
-      if (text8) yield [span];
-      pending6 = literalLength > 1 ? span.slice(1 - literalLength) : "";
+      const span2 = pending6 + text8;
+      if (text8) yield [span2];
+      pending6 = literalLength > 1 ? span2.slice(1 - literalLength) : "";
       continue;
     }
     const lines2 = text8.split("\n");
@@ -64548,13 +64548,16 @@ function workspaceScope(root, serverUrl, token) {
 function row(value2) {
   return typeof value2?.key === "string" && value2.key.length <= 512 && Number.isFinite(value2.offset);
 }
+function span(value2) {
+  return value2 === void 0 || Array.isArray(value2) && value2.length === 2 && value2.every(Number.isSafeInteger) && value2[0] >= 0 && value2[0] < value2[1];
+}
 function place(value2, previous) {
   if (typeof value2?.atBottom !== "boolean" || !Number.isFinite(value2.scrollTop)) return false;
   if (value2.changedAt !== void 0 && !Number.isFinite(value2.changedAt)) return false;
   if ((value2.changedAt ?? 0) < (previous?.changedAt ?? 0)) return false;
   const anchor = value2.anchor;
   if (!anchor) return true;
-  return row(anchor) && (!anchor.below || Array.isArray(anchor.below) && anchor.below.length <= 3 && anchor.below.every(row));
+  return row(anchor) && span(anchor.span) && (!anchor.below || Array.isArray(anchor.below) && anchor.below.length <= 3 && anchor.below.every(row));
 }
 function merge(old = [], delta, limit, valid) {
   if (!Array.isArray(delta) || !delta.length) return old;

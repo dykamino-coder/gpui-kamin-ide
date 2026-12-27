@@ -52,8 +52,9 @@ export function useRowWindow(): RowWindow {
   return { cap, ...kept.current }
 }
 
-/** A chat opens with a short window, or with one that reaches the row it was left at. */
-export function useWindowOfTab({ floor, growing, setCap }: RowWindow, tab: string | null): void {
+/** A chat opens with a short window, or with one that reaches the row it was left at.
+ *  `hasRows`: after a reload the rows come later than the tab and the place. */
+export function useWindowOfTab({ floor, growing, setCap }: RowWindow, tab: string | null, hasRows: boolean): void {
   const revision = tab && restoredPlaces.value.get(tab)
   useEffect(() => {
     if (!tab) return
@@ -66,5 +67,5 @@ export function useWindowOfTab({ floor, growing, setCap }: RowWindow, tab: strin
         : INITIAL_RENDER_CAP,
     )
     growing.current = false
-  }, [tab, revision])
+  }, [tab, hasRows, revision])
 }

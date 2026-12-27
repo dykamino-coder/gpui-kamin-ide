@@ -81,7 +81,8 @@ export interface LayoutState {
       changedAt?: number
       scrollTop: number
       atBottom: boolean
-      anchor?: (ReadingRow & { below?: ReadingRow[] }) | null
+      /** `span`: from the row's position in the transcript to that of a row a screen below. */
+      anchor?: (ReadingRow & { below?: ReadingRow[]; span?: [from: number, before: number] }) | null
     }][]
     steps?: [string, boolean][]
   }
