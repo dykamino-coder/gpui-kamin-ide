@@ -57,7 +57,8 @@ export { spentReceipt, repeatsSpent, rowOwnersNeeded } from './spent-receipts.js
 export { hasSubmissionContent } from './submission-content.js'
 export { settleFromTranscript, settledReceipt, transcriptHasUuid, QueueRowClaims, type HeldReceipt } from './transcript-settle.js'
 
-export type { SubmissionState, SubmissionAction, SubmissionRequest, SubmissionActionRequest, SubmissionReceipt, SubmissionReceiptFields, PublishedSubmissionReceipt, SubmissionClientState, SubmissionPresentation } from './submission-wire.js'
+export type { SubmissionState, SubmissionAction, SubmissionRequest, SubmissionActionRequest, SubmissionReceipt, SubmissionReceiptFields, PublishedSubmissionReceipt, SubmissionClientState, SubmissionPresentation, KeptMessage } from './submission-wire.js'
+export { KEPT_PREVIEW_CHARS } from './submission-wire.js'
 export { parseSubmissionRequest, parseSubmissionAction, parseSubmissionReceipt, normalizeSubmissionFrame, serializeSubmissionFrame, SubmissionContractError } from './submission-validation.js'
 export { readSubmissionFrame, encodeSubmissionFrame, type SubmissionFrameRead, type SubmissionRefusal } from './submission-validation.js'
 export { SUBMISSION_WIRE, peerSubmissionWire, type SubmissionWireVersion } from './wire-version.js'

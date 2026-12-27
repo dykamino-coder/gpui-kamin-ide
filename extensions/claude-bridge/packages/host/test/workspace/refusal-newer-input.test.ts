@@ -52,8 +52,8 @@ test('a refusal that arrives after newer typing leaves it alone and stays restor
   assert.deepEqual([...f.kept], [['one', sent]], 'the refused message is kept with its attachments')
   assert.equal(f.notices.length, 1)
   assert.deepEqual({ id: f.notices[0]!.id, rejected: f.notices[0]!.rejected, kept: f.notices[0]!.kept },
-    { id: 'one', rejected: true, kept: { bytes: 5 } })
-  assert.match(f.notices[0]!.warning, /written after this message was sent.*Put back/)
+    { id: 'one', rejected: true, kept: { bytes: 5, preview: 'first', files: 1 } })
+  assert.equal(f.notices[0]!.warning, '', 'the card itself says that the typed text stays')
   // The user takes it back: it joins the draft, once.
   assert.equal(await f.restores.resolve('tab', 'one', 'restore'), 'done')
   assert.deepEqual(f.draft(), { text: 'first\ntyped meanwhile', attachments: [file('a.png'), file('mine.png')] })
@@ -71,7 +71,7 @@ test('a message refused again keeps one card, with its latest reason; another me
   await f.restores.observe(f.refusal('tab', 'other'))
   assert.deepEqual([...f.kept.keys()], ['two', 'other'])
   assert.deepEqual(f.notices.map(({ id, kept }) => [id, kept === null]), [['one', false], ['one', true], ['two', false], ['other', false]])
-  assert.match(f.notices[2]!.warning, /Second\. It waits here/)
+  assert.equal(f.notices[2]!.warning, 'Not sent: a hook blocked it. Second.')
   assert.equal(f.draft().text, 'typed meanwhile')
 })
 
@@ -92,8 +92,7 @@ test('a card never says that its message is in the input, whatever server refuse
   const f = fixture(t, { one: { text: 'words', attachments: [] } })
   await f.drafts.update('chat', 0, { text: 'typed meanwhile', attachments: [] })
   await f.restores.observe(f.refusal('tab', 'one', 'Returned to your input: Escape stopped the turn before this message was sent.'))
-  assert.match(f.notices[0]!.warning, /^Not sent: Escape stopped the turn before this message was sent\. It waits here/)
-  assert.doesNotMatch(f.notices[0]!.warning, /KB|bytes/)
+  assert.equal(f.notices[0]!.warning, 'Not sent: Escape stopped the turn before this message was sent.')
 })
 
 test('what the draft held when the message was sent is not newer input: the refusal joins it, once', async t => {

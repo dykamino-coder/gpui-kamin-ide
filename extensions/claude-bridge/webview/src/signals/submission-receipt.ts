@@ -42,10 +42,10 @@ function restoreRefusal(tabId: string, data: SubmissionUpdate, existing?: Submis
 
 export function receiptForQueue(tabId: string, data: SubmissionUpdate, existing?: Submission): SubmissionUpdate | undefined {
   // A kept-draft decision can outlive the receipt's display window. The host
-  // owns this draft, so only the notice changes on a later Put back or Discard.
+  // owns this draft, so only the notice changes when the person settles it later.
   const hostHandled = data.kept !== undefined
   if (hostHandled) {
-    if (data.kept) noteKept(tabId, { id: data.id, bytes: data.kept.bytes, warning: data.warning ?? '' })
+    if (data.kept) noteKept(tabId, { id: data.id, ...data.kept, warning: data.warning ?? '' })
     else dropKept(tabId, data.id)
     if (data.state !== 'cancelled' || (existing && isFinal(existing))) return
     // This may be the only cancellation the page receives. Apply the usual

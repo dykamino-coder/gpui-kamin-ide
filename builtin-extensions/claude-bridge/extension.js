@@ -3453,6 +3453,15 @@ var init_spent_receipts = __esm({
   }
 });
 
+// ../packages/submission-contract/submission-wire.ts
+var KEPT_PREVIEW_CHARS;
+var init_submission_wire = __esm({
+  "../packages/submission-contract/submission-wire.ts"() {
+    "use strict";
+    KEPT_PREVIEW_CHARS = 200;
+  }
+});
+
 // ../packages/submission-contract/navigation.ts
 function parseNavigationDraft(value2) {
   if (!value2 || typeof value2 !== "object") return void 0;
@@ -3746,6 +3755,7 @@ var init_submission_contract = __esm({
     init_submission_lifecycle();
     init_receipt_identities();
     init_spent_receipts();
+    init_submission_wire();
     init_submission_validation();
     init_submission_validation();
     init_wire_version();
@@ -73246,7 +73256,7 @@ var WorkspaceRefusalRestores = class {
     } catch (error) {
       reason2 = error instanceof Error ? error.message : String(error);
       const bytes = Buffer.byteLength(value2.text);
-      if (bytes + Buffer.byteLength(this.drafts.get(tabId).value.text) > MAX_DRAFT_BYTES) size = ` The message is ${formatBytes(bytes)}.`;
+      if (bytes + Buffer.byteLength(this.drafts.get(tabId).value.text) > MAX_DRAFT_BYTES) size = `The message is ${formatBytes(bytes)}.`;
     }
     this.kept?.keep(tabId, update.id, checked.draft);
     for (const id of earlier) await this.resolveOnce(tabId, id, "discard");
@@ -73255,19 +73265,19 @@ var WorkspaceRefusalRestores = class {
       state: "cancelled",
       rejected: true,
       cancelable: false,
-      kept: { bytes: Buffer.byteLength(value2.text) },
-      warning: `${whyRefused(update.warning)}${waits(reason2)}${size}`
+      kept: { bytes: Buffer.byteLength(value2.text), preview: value2.text.slice(0, KEPT_PREVIEW_CHARS), files: value2.attachments.length },
+      warning: [whyRefused(update.warning), waits(reason2), size].filter(Boolean).join(" ")
     });
   }
 };
 var sameDraft = (a, b) => a.text === b.text && JSON.stringify(a.attachments.map(({ path: path132 }) => path132)) === JSON.stringify(b.attachments.map(({ path: path132 }) => path132));
 function whyRefused(warning) {
   if (typeof warning !== "string" || !warning) return "";
-  return `${warning.replace(/^Returned to your input: /, "Not sent: ").replace(/[^.!?…]$/, "$&.")} `;
+  return warning.replace(/^Returned to your input: /, "Not sent: ").replace(/[^.!?…]$/, "$&.");
 }
 function waits(reason2) {
-  if (reason2 === NEWER_INPUT) return `It waits here, because ${reason2}. Put back adds it in front of that text.`;
-  return `It waits here, because the input could not take it: ${reason2.replace(/[^.!?…]$/, "$&.")} Clear or shorten the input, then press Put back.`;
+  if (reason2 === NEWER_INPUT) return "";
+  return `The input could not take it: ${reason2.replace(/[^.!?…]$/, "$&.")} Clear or shorten the input first.`;
 }
 
 // ../packages/host/main/ipc/drafts.ts
@@ -74205,6 +74215,7 @@ var import_node_crypto41 = require("node:crypto");
 init_state_writer();
 var import_node_fs72 = __toESM(require("node:fs"), 1);
 var import_node_path91 = __toESM(require("node:path"), 1);
+init_submission_contract();
 init_transcript();
 var MAX_TEXT = 32 * 1024 * 1024;
 var MAX_SETTLED = 2e4;
@@ -74284,7 +74295,7 @@ var WorkspaceSubmissionState = class {
       if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
       ids.add(key2);
       const kept2 = receipt.kept;
-      if (kept2 !== void 0 && (receipt.state !== "cancelled" || kept2 !== null && (!Number.isSafeInteger(kept2?.bytes) || kept2.bytes < 0 || kept2.bytes > MAX_TEXT))) throw new Error("Invalid kept refusal");
+      if (kept2 !== void 0 && (receipt.state !== "cancelled" || kept2 !== null && (!Number.isSafeInteger(kept2?.bytes) || kept2.bytes < 0 || kept2.bytes > MAX_TEXT || !(kept2.preview === void 0 || typeof kept2.preview === "string" && kept2.preview.length <= KEPT_PREVIEW_CHARS) || !(kept2.files === void 0 || Number.isSafeInteger(kept2.files) && kept2.files >= 0)))) throw new Error("Invalid kept refusal");
       const queue = receipt.fallbackQueue;
       if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean2(queue.consumed) || !boolean2(queue.dismissed))) throw new Error("Invalid queue receipt");
       return {
@@ -74301,7 +74312,7 @@ var WorkspaceSubmissionState = class {
           text: receipt.text,
           state: receipt.state,
           uuid: receipt.uuid,
-          ...kept2 !== void 0 ? { rejected: true, kept: kept2 && { bytes: kept2.bytes } } : {},
+          ...kept2 !== void 0 ? { rejected: true, kept: kept2 && { bytes: kept2.bytes, preview: kept2.preview, files: kept2.files } } : {},
           committed: receipt.committed,
           cancelable: receipt.cancelable,
           warning: receipt.warning,

@@ -32,8 +32,8 @@ test('a refusal the input cannot take is kept whole and announced, the input unc
   const [tab, update] = notices[0] as [string, Record<string, any>]
   assert.equal(tab, 'tab')
   assert.deepEqual({ id: update.id, rejected: update.rejected, kept: update.kept },
-    { id: 'big', rejected: true, kept: { bytes: refused.text.length } })
-  assert.match(update.warning, /^Blocked by a hook\. It waits here, because the input holds what was written after this message was sent\. Put back /)
+    { id: 'big', rejected: true, kept: { bytes: refused.text.length, preview: 'y'.repeat(200), files: 0 } })
+  assert.equal(update.warning, 'Blocked by a hook.')
   assert.equal(JSON.stringify(update).length < 1024, true, 'the notice does not carry the text')
   assert.equal(warn.mock.callCount(), 0, 'nothing is swallowed into a console warning')
 })
