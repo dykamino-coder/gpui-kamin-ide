@@ -1,24 +1,12 @@
+import { noticeStack } from './notice-stack'
 import { copyText } from '@kamin/bridge-ui/copy-text'
+import { keyboardPasteHint } from '../lib/clipboard'
 import { downloadExport } from './download-export'
 import { sendToWorkspaceHost, type WebviewApi } from '../lib/webview-api'
 
 interface Effect { id: string; operation: string; payload: Record<string, unknown> }
 /** How long a notice without actions stays on screen. */
 export const NOTICE_MS = 8000
-
-/** The top-right column non-blocking notices stack in, one under another. */
-function noticeStack(): HTMLElement {
-  const existing = document.querySelector<HTMLElement>('.browser-notices')
-  if (existing) return existing
-  const stack = document.createElement('div')
-  stack.className = 'browser-notices'
-  Object.assign(stack.style, {
-    position: 'fixed', top: '8px', right: '8px', zIndex: '1000', display: 'flex', flexDirection: 'column', gap: '6px',
-    maxWidth: 'min(420px, calc(100vw - 16px))', maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', pointerEvents: 'none',
-  })
-  document.body.append(stack)
-  return stack
-}
 
 /** Use chat theme tokens for workspace dialogs and notices. */
 const EFFECT_STYLE = `
@@ -81,6 +69,7 @@ export function installBrowserEffects(api: WebviewApi): void {
     catch { /* A detached view cannot complete an effect. Host rejects on detach. */ }
   }
   async function render({ id, operation, payload }: Effect): Promise<unknown> {
+    if (operation === 'clipboard-read' && !navigator.clipboard?.readText) throw new Error(keyboardPasteHint)
     const notice = operation === 'message' && !(Array.isArray(payload.actions) && payload.actions.length)
     const ms = payload.durationMs
     const duration = operation === 'message' && typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : 0
