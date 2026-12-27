@@ -50,10 +50,9 @@ async function mutateNotebook(
     const offset = encoding === 'utf8bom' ? 3 : 0
     const size = Buffer.byteLength(serialized) + offset
     if (size > MAX_READ_BYTES) return errorResult('Edited notebook exceeds 50 MB cap')
-    // The input buffer is private. Reuse it if the new JSON fits, leaving the BOM in place.
-    const bytes = size <= raw.length ? raw.subarray(offset, size) : Buffer.allocUnsafe(size - offset)
+    const bytes = Buffer.allocUnsafe(size - offset)
     if (bytes.write(serialized) !== bytes.length) throw new Error('Incomplete notebook encoding')
-    await commitFileChange(file, handle, stat, { bytes, offset, size }, signal)
+    await commitFileChange(file, handle, stat, raw, { bytes, offset, size }, signal)
     if (context?.fileOwner) viewed(context, file, fileVersion(raw.subarray(0, offset), bytes))
     return result
   } finally {

@@ -30,7 +30,8 @@ function literalEdit(raw: Buffer, start: number, before: string, after: string, 
     if (!all || Buffer.byteLength(after) !== needle.length) return
     const replacement = Buffer.from(after)
     // Equal byte widths leave every subsequent match at its original offset.
-    // Mutate the private snapshot only and write through the last match.
+    // Preserve the old bytes for rollback.
+    raw = Buffer.from(raw)
     raw.set(replacement, index)
     let last = next
     if (needle.length === 1) {
@@ -58,15 +59,49 @@ function literalEdit(raw: Buffer, start: number, before: string, after: string, 
 
 const changed = () => new Error('File changed during edit. Read it again and retry.')
 
+// Allocate growth with real writes first. Setting the length alone can
+// leave a sparse hole, with the allocation failure still ahead.
+async function replaceBytes(handle: FileHandle, old: Buffer, change: Change) {
+  const { bytes, offset, size } = change
+  const overlap = Math.min(bytes.length, old.length - offset)
+  let started = false
+  try {
+    if (size > old.length)
+      await writeRange(handle, old.length, { bytes: bytes.subarray(overlap), offset: old.length, size })
+    started = true
+    await writeRange(handle, old.length, { bytes: bytes.subarray(0, overlap), offset, size })
+  } catch (cause) {
+    try {
+      if (size > old.length) await handle.truncate(old.length)
+      if (started) {
+        const end = size < old.length ? old.length : offset + overlap
+        await writeRange(handle, old.length, { bytes: old.subarray(offset, end), offset, size: old.length })
+      }
+      if ((await handle.stat()).size !== old.length || !(await readVersion(handle, old.length))?.equals(old))
+        throw new Error('original bytes could not be verified')
+    } catch (failure) {
+      throw new Error(`Write failed (${String(cause)}). Restoration could not be confirmed (${String(failure)}). Stop and check the file.`)
+    }
+    throw new Error(`Write failed (${String(cause)}). Original bytes restored. Resolve the error and retry.`)
+  }
+}
+
+function invalidText(raw: Buffer, file: string) {
+  const encoding = detectEncoding(raw)
+  if (looksBinary(raw, encoding)) return 'Cannot edit a binary file: ' + file
+  if (encoding === 'utf8' || encoding === 'utf8bom' ? !isUtf8(raw) : raw.length % 2 !== 0)
+    return 'Invalid ' + encoding + ' content. File unchanged. Check its encoding before editing.'
+}
+
 // Never reopen by path after checking identity. Do not abandon a partial
 // write on cancellation. Shorten the file only after the last byte is written.
 export async function commitFileChange(
-  file: string, handle: FileHandle, stat: Stats, change: Change, signal?: AbortSignal,
+  file: string, handle: FileHandle, stat: Stats, raw: Buffer, change: Change, signal?: AbortSignal,
 ): Promise<void> {
   if (!sameRevision(stat, await fs.stat(file))) throw changed()
   signal?.throwIfAborted()
   try {
-    await writeRange(handle, stat.size, change)
+    await replaceBytes(handle, raw, change)
   } finally {
     invalidateFileCache(file)
   }
@@ -76,11 +111,26 @@ export async function createFile(file: string, text: string, context?: ToolCallC
   const signal = context?.signal
   await fs.mkdir(path.dirname(file), { recursive: true })
   signal?.throwIfAborted()
+  const handle = await fs.open(file, 'wx')
   try {
-    await fs.writeFile(file, text, { flag: 'wx' })
+    const original = await handle.stat()
+    try {
+      await handle.writeFile(text)
+    } catch (cause) {
+      try {
+        const current = await fs.lstat(file)
+        if (!original.ino || original.dev !== current.dev || original.ino !== current.ino)
+          throw new Error('path changed')
+        await fs.unlink(file)
+      } catch (cleanup) {
+        throw new Error(`Creation failed (${String(cause)}). Check for a partial file (${String(cleanup)}).`)
+      }
+      throw new Error(`Creation failed (${String(cause)}). Partial file removed. Resolve the error and retry.`)
+    }
     if (context?.fileOwner) viewed(context, file, fileVersion(Buffer.from(text)))
   } finally {
     invalidateFileCache(file)
+    await handle.close()
   }
 }
 
@@ -101,9 +151,11 @@ export async function writeContents(file: string, text: string, context?: ToolCa
     if (stat.size > MAX_READ_BYTES) throw new Error('File too large to verify. Use a targeted change instead.')
     const raw = await readVersion(handle, stat.size, signal)
     if (!raw) throw changed()
+    const problem = invalidText(raw, file)
+    if (problem) throw new Error(problem)
     requireViewed(context, file, raw)
     const bytes = encodeText(text, detectEncoding(raw))
-    await commitFileChange(file, handle, stat, { bytes, offset: 0, size: bytes.length }, signal)
+    await commitFileChange(file, handle, stat, raw, { bytes, offset: 0, size: bytes.length }, signal)
     if (context?.fileOwner) viewed(context, file, fileVersion(bytes))
     return bytes.length
   } finally {
@@ -124,11 +176,9 @@ export async function editExistingFile(
     if (!raw) throw changed()
     signal?.throwIfAborted()
     const encoding = detectEncoding(raw)
-    if (looksBinary(raw, encoding)) return errorResult('Cannot edit a binary file: ' + file)
+    const problem = invalidText(raw, file)
+    if (problem) return errorResult(problem)
     const utf8 = encoding === 'utf8' || encoding === 'utf8bom'
-    if (utf8 ? !isUtf8(raw) : raw.length % 2 !== 0) {
-      return errorResult('Invalid ' + encoding + ' content. Edit would change bytes outside the selected text.')
-    }
     const advance = wasViewed(context, file, raw)
     let change = utf8 ? literalEdit(raw, encoding === 'utf8bom' ? 3 : 0, before, after, all) : undefined
     if (!change) {
@@ -138,7 +188,7 @@ export async function editExistingFile(
       if (bytes.length > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR)
       change = { bytes, offset: 0, size: bytes.length }
     }
-    await commitFileChange(file, handle, stat, change, signal)
+    await commitFileChange(file, handle, stat, raw, change, signal)
     if (advance) viewed(context, file, fileVersion(
       raw.subarray(0, change.offset), change.bytes, raw.subarray(change.offset + change.bytes.length, change.size),
     ))

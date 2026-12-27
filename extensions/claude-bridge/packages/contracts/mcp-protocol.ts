@@ -142,8 +142,7 @@ export type ServerMessage =
       type: 'mcp:call'
       confirmed?: boolean; permissionHook?: boolean; taskCompletionHook?: boolean; taskCreationHook?: boolean; rerunLost?: boolean
       postHooks?: PostHookCall[] // run on the result before it is sent (client post-tool-hooks.ts)
-      progress?: boolean
-      fileOwner?: string
+      progress?: boolean; fileOwner?: string
       serverSkillCatalog?: boolean
       preparation?: boolean // Bounded Read during cold resume, before session binding.
       executorId?: string
