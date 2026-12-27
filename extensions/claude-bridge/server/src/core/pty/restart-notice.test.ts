@@ -114,6 +114,10 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
     })
     receipt('m3', 'with coverage', 'read', { cutIn: true })
     interruptedTurn(live)?.()
-    expect(retryOf(frames)).toEqual({ uuids: ['row-m1', 'row-m3'], text: 'run the build\n/tmp/a.png\n\nwith coverage' })
+    expect(retryOf(frames)).toEqual({
+      uuids: ['row-m1', 'row-m3'],
+      text: 'run the build\n/tmp/a.png\n\nwith coverage',
+      draft: { text: 'run the build\n\nwith coverage', attachments: original.attachments },
+    })
   },
 )

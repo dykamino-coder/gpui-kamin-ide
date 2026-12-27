@@ -3,6 +3,14 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { AttachmentData } from './media'
 
+export async function cachedMedia(file: string): Promise<AttachmentData | undefined> {
+  try {
+    return JSON.parse(await fs.promises.readFile(file, 'utf8')) as AttachmentData
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+}
+
 /** Both the URL cache and Read URIs must expose only complete snapshots. */
 export async function saveMedia(file: string, source: AttachmentData) {
   await fs.promises.mkdir(path.dirname(file), { recursive: true })

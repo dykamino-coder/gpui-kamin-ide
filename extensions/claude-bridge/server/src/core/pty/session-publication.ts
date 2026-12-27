@@ -8,13 +8,16 @@ const CHAT_IDENTITY = ['conversationId', 'cliConversationId', 'continues'] as co
 /** What may pass a hold: a receipt. It acknowledges a message the client sent
  *  (an `…-ack` frame naming that message's `requestId`) and carries no chat
  *  identity. It is not the chat's history, so no switch outcome can change it,
- *  and the client's durable outbox waits on it. Every other frame of a held
+ *  and the client's durable outbox waits on it. A rejected submission also
+ *  belongs to the sender, even if the switch commits. Every other frame of a held
  *  session waits for the outcome. */
 export function passesPublicationHold(frame: Record<string, unknown>): boolean {
   return (
-    typeof frame.type === 'string' &&
-    frame.type.endsWith('-ack') &&
-    typeof frame.requestId === 'string' &&
+    ((typeof frame.type === 'string' && frame.type.endsWith('-ack') && typeof frame.requestId === 'string') ||
+      (frame.type === 'session:submission' &&
+        frame.state === 'cancelled' &&
+        frame.rejected === true &&
+        typeof frame.id === 'string')) &&
     !CHAT_IDENTITY.some((key) => frame[key] !== undefined)
   )
 }

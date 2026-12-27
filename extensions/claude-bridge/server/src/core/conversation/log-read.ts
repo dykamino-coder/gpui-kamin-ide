@@ -6,7 +6,10 @@ import * as accounting from '@kamin/bridge-contracts/engine-accounting'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { readRange, withLog } from './log-lines'
 
+import type { UploadManifest } from './upload-manifest'
+
 export interface LogItem {
+  uploads?: UploadManifest
   entry: JsonlEntry
   /** Byte offset of the entry's line; `end` = where the next line starts. */
   offset: number

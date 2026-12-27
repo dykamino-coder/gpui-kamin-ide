@@ -3,17 +3,25 @@ import type { PublishedSubmissionReceipt } from '@kamin/bridge-submissions'
 import type { TurnRetry } from '@kamin/bridge-contracts/turn-retry'
 // All delivery paths share addressed receipts, including native agentInput.
 import type { PtySession } from '../types/pty'
+import { sendDismissed } from './submission-dismissed'
 import { sendToClient } from './session-io'
 import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
-import { rememberAttachments } from '../conversation/submission-attachments'
+import { SubmissionUploads } from './submission-uploads'
 import { inputBudget, releasesInput } from './session-input-budget'
 import { publishSessionTitle } from './session-title-publication'
-import { attachmentDisplay, recordAttachmentRow, recordTerminalAttachments, type AttachmentSend } from './attachment-rows'
+import {
+  attachmentDisplay,
+  recordAttachmentRow,
+  recordTerminalAttachments,
+  type AttachmentSend,
+} from './attachment-rows'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { combinedDraft } from './combined-draft'
 import { titleSnippet } from './session-title'
 
 interface Entry extends AttachmentSend {
+  uploads?: SubmissionUploads
   sentAsFile?: boolean
   delivering?: boolean
   recordedUuid?: string
@@ -79,8 +87,10 @@ export function registerSubmission(session: PtySession, id: string, text: string
     if (settled) forgetQueueReceipt(session, settled[0])
   }
   const original = parseSubmissionContext(context)?.original
-  items.set(id, { text, original, attachmentDisplay: attachmentDisplay(session, text, original) })
-  rememberSubmissionAttachments(session, items.get(id)!)
+  const uploads = original?.attachments.length
+    ? new SubmissionUploads(session, submissionNativeId(session), id, original.attachments)
+    : undefined
+  items.set(id, { text, original, uploads, attachmentDisplay: attachmentDisplay(session, text, original) })
 }
 
 export function submissionNativeId(session: PtySession): string | undefined {
@@ -88,9 +98,11 @@ export function submissionNativeId(session: PtySession): string | undefined {
 }
 
 function rememberSubmissionAttachments(session: PtySession, entry: Entry): void {
-  const nativeId = submissionNativeId(session) ?? (!session.conversation ? session.cliConversationId : undefined)
-  const paths = entry.original?.attachments.map((a) => a.path) ?? []
-  if (paths.length && nativeId) rememberAttachments(session.engine ?? 'claude', nativeId, entry.text, paths)
+  const identity = () => submissionNativeId(session) ?? (session.conversation ? undefined : session.cliConversationId)
+  entry.uploads?.record(identity, entry.receipt)
+}
+export function submissionUploads(session: PtySession, id: string) {
+  return receipts.get(session)?.get(id)?.uploads
 }
 
 /** Flush submissions accepted before the CLI declared its native identity. */
@@ -150,7 +162,6 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
   if (entry.recordedUuid && receipt.state === 'read' && !receipt.rejected)
     receipt = { ...receipt, uuid: entry.recordedUuid, committed: true }
   if (receipt.uuid && !receipt.rejected) recordAttachmentRow(session, entry, receipt.uuid)
-  if (receipt.committed && !receipt.rejected) rememberSubmissionAttachments(session, entry)
   // A refused message goes back to a composer. The view that sent it may be
   // gone (reloaded, another window), so the refusal itself carries the draft.
   const restore = receipt.rejected ? parseNavigationDraft(entry.original) : undefined
@@ -165,6 +176,7 @@ export function publishSubmission(session: PtySession, receipt: PublishedSubmiss
     ...(restore ? { restore } : {}),
     ...(entry.notice ? { notice: entry.notice } : {}),
   }
+  rememberSubmissionAttachments(session, entry)
   sendToClient(session.ws, { ...entry.receipt, type: 'session:submission', sessionId: session.id })
 }
 
@@ -186,19 +198,6 @@ export function replaySubmissionReceipts(session: PtySession): void {
 
 export function submissionReceiptIds(session: PtySession): string[] {
   return [...(receipts.get(session)?.keys() ?? []), ...(dismissed.get(session) ?? [])]
-}
-
-function sendDismissed(session: PtySession, id: string, receiptMissing = false): void {
-  sendToClient(session.ws, {
-    type: 'session:submission',
-    sessionId: session.id,
-    id,
-    state: 'cancelled',
-    committed: true,
-    cancelable: false,
-    actions: [],
-    ...(receiptMissing ? { receiptMissing: true } : {}),
-  })
 }
 
 function closeReceipt(session: PtySession, id: string, receiptMissing = false): void {
@@ -223,7 +222,8 @@ export function latestTurnMessage(session: PtySession): TurnRetry | undefined {
     if (!receipt.cutIn) break
   }
   if (!parts.length) return undefined
-  const draft = parts.length === 1 ? parseNavigationDraft(parts[0]!.entry.original) : undefined
+  const draft = combinedDraft(parts.map((part) => part.entry))
+  if (draft === null) return undefined
   return {
     uuids: parts.map((part) => part.uuid),
     text: parts.map((part) => part.entry.text).join('\n\n'),

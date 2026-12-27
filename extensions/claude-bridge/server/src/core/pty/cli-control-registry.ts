@@ -1,6 +1,8 @@
 import type { PtySession } from '../types/pty'
 import type { SessionCliControl } from './session-cli-control'
 
+import { returnPreparing } from './submission-expansion'
+
 export const controls = new WeakMap<PtySession, SessionCliControl>()
 
 export function sessionCliControl(session: PtySession): SessionCliControl | undefined {
@@ -12,5 +14,7 @@ export function sessionCliControl(session: PtySession): SessionCliControl | unde
 export function returnSessionQueue(session: PtySession | undefined, fromConsole: boolean): string[] {
   if (!session) return []
   const control = sessionCliControl(session)
-  return (control ? control.returnQueue(fromConsole) : session.agentInput?.queue?.returnAll()) ?? []
+  if (control) return control.returnQueue(fromConsole)
+  const returned = session.agentInput?.queue?.returnAll() ?? []
+  return [...returned, ...returnPreparing(session, undefined, 'identified')]
 }

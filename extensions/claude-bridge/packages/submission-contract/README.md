@@ -62,11 +62,11 @@ Required fields below have no default. Optional fields remain absent; parsers
 do not invent empty strings, arrays or false values. **No known network field
 accepts `null`.** An absent receipt field makes no new assertion about that
 field; consumers retain their existing patch semantics. Empty strings and
-empty arrays are explicit values, not absence.
+empty arrays are explicit values, except for an empty `submissionId` on a send.
 
 | Event | Required fields | Optional fields and absence |
 | --- | --- | --- |
-| `session:submitText` | `type`, `data: string` | `submissionId: string`: legacy anonymous send when absent. `submissionContext.original`: no restorable original draft when absent; a malformed context is dropped and the send kept, as the 1.0.179 server did. |
+| `session:submitText` | `type`, `data: string` | An absent or empty `submissionId: string` makes each send anonymous and independent. Escape cannot return an anonymous send to the composer during preparation, so it stays queued and is sent once when the hold clears. `submissionContext.original`: no restorable original draft when absent; a malformed context is dropped and the send kept, as the 1.0.179 server did. |
 | `session:submission-action` | `type`, `id: string`, `action` | `dialogEpoch: string`: no dialog generation guard when absent. |
 | `session:submission` | `type`, `id: string` | `sessionId: string`: absent on a refusal made before any session exists (the socket's chat); 1.0.179 servers send such refusals too. The receipt fields below; absent fields do not clear existing state. |
 
