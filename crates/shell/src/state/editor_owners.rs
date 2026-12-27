@@ -95,6 +95,12 @@ impl Owners {
 }
 
 impl RootView {
+    pub(super) fn checkpoint_if_changed(&mut self, cx: &gpui::App) {
+        if self.ed.owners.changed {
+            self.checkpoint(cx);
+        }
+    }
+
     pub(super) fn checkpoint(&mut self, cx: &gpui::App) {
         self.sync_documents(cx);
         let ed = &mut self.ed;

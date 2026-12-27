@@ -14,7 +14,13 @@ fn fixture(text: &str, cx: &mut VisualTestContext) -> EditorTab {
 }
 
 fn save(tab: &EditorTab) -> Action {
-    Action::parse("kamin:editor:save",&[json!({"uri":tab.path,"owner":tab.document_owner,"version":tab.edit_revision,"complete":true})]).unwrap()
+    let target = json!({
+        "uri": tab.path,
+        "owner": tab.document_owner,
+        "version": tab.edit_revision,
+        "complete": true
+    });
+    Action::parse("kamin:editor:save", &[target]).unwrap()
 }
 
 #[gpui::test]
@@ -34,6 +40,10 @@ fn extension_documents_refuse_stale_owner_revision_preview_and_disk(cx: &mut Tes
             r.ed.editor_tabs_stash
                 .insert("inactive".into(), (vec![original], 0));
             assert!(!r.perform_document_action(first.clone(), cx));
+            // A second dirty editor for the same URI has no unambiguous save order.
+            assert!(!r.perform_document_action(Action::SaveAll, cx));
+            assert_eq!(r.dirty_revisions().len(), 2);
+            assert_eq!(std::fs::read(&path).unwrap(), b"original");
             r.ed.editor_tabs.clear();
             let t = &mut r.ed.editor_tabs_stash.get_mut("inactive").unwrap().0[0];
             t.edit_revision += 1;
@@ -102,9 +112,14 @@ fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut 
     let path = tab.path.clone();
     let edit =
         |a, b| json!({"range":{"startLine":0,"startChar":a,"endLine":0,"endChar":b},"text":"!"});
-    let action=Action::parse("kamin:editor:applyVersionedEdits",&[json!({
-        "uri":tab.path,"owner":tab.document_owner,"version":0,"complete":true,"edits":[edit(2,3),edit(0,1)]
-    })]).unwrap();
+    let batch = json!({
+        "uri": tab.path,
+        "owner": tab.document_owner,
+        "version": 0,
+        "complete": true,
+        "edits": [edit(2,3),edit(0,1)]
+    });
+    let action = Action::parse("kamin:editor:applyVersionedEdits", &[batch]).unwrap();
     root.update(cx, |r, cx| {
         r.ed.editor_tabs = vec![tab];
         assert!(r.perform_document_action(action.clone(), cx));

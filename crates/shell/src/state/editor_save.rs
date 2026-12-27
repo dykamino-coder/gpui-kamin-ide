@@ -34,8 +34,12 @@ impl RootView {
             return;
         }
         let name = basename_of(&tab.path);
-        match tab.commit_document(expected, cx) {
-            Ok(Save::Saved(_)) => {
+        let text = tab.input.read(cx).text().to_string();
+        match crate::editor_file::save(tab.path.as_ref(), &text, expected) {
+            Ok(Save::Saved(base)) => {
+                tab.base = Some(base);
+                tab.dirty = false;
+                tab.publish_save();
                 self.checkpoint(cx);
                 self.push_syslog("info", "editor", &format!("Saved {name}"));
             }

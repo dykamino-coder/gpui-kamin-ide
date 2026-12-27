@@ -49,18 +49,21 @@ impl EditorTab {
         if let Save::Saved(base) = result {
             self.base = Some(base);
             self.dirty = false;
-            if let Some(client) = host_link::client() {
-                client.send(
-                    "kamin:doc:save",
-                    vec![
-                        json!(self.path),
-                        json!(self.document_owner),
-                        json!(self.edit_revision),
-                    ],
-                );
-            }
+            self.publish_save();
         }
         Ok(result)
+    }
+    pub(in crate::state) fn publish_save(&self) {
+        if let Some(client) = host_link::client() {
+            client.send(
+                "kamin:doc:save",
+                vec![
+                    json!(self.path),
+                    json!(self.document_owner),
+                    json!(self.edit_revision),
+                ],
+            );
+        }
     }
 }
 
@@ -109,10 +112,15 @@ impl RootView {
                 dirty: tab.dirty,
                 complete: tab.writable(cx),
             };
-            client.send("kamin:doc:open",vec![json!({
-                "uri":uri,"version":stamp.version,"languageId":crate::file_names::editor_lang(uri),
-                "dirty":stamp.dirty,"complete":stamp.complete,"content":tab.input.read(cx).text().to_string()
-            }),json!(stamp.owner)]);
+            let document = json!({
+                "uri":uri,
+                "version":stamp.version,
+                "languageId":crate::file_names::editor_lang(uri),
+                "dirty":stamp.dirty,
+                "complete":stamp.complete,
+                "content":tab.input.read(cx).text().to_string(),
+            });
+            client.send("kamin:doc:open", vec![document, json!(stamp.owner)]);
             next.insert(uri.into(), stamp);
         }
         self.ed.owners.mirrors = next;

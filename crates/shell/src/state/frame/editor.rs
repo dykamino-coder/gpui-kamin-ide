@@ -77,9 +77,7 @@ impl RootView {
                     self.ed.editor_active = index;
                     self.ed.tabs_reveal_active = true;
                 }
-                if self.ed.owners.changed {
-                    self.checkpoint(cx);
-                }
+                self.checkpoint_if_changed(cx);
                 return;
             }
             let dirty = request.entry.draft.is_some();
@@ -195,9 +193,7 @@ impl RootView {
                 self.ed.tabs_reveal_active = true;
             }
         }
-        if self.ed.owners.changed {
-            self.checkpoint(cx);
-        }
+        self.checkpoint_if_changed(cx);
         // LRU-штамп активного таба (каждый кадр — всегда актуален)
         if let Some(tab) = self.ed.editor_tabs.get_mut(self.ed.editor_active) {
             tab.last_used = std::time::Instant::now();

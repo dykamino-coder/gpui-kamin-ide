@@ -243,9 +243,7 @@ impl RootView {
             | ShellEvent::ToolPress { .. }
             | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
-        if self.ed.owners.changed {
-            self.checkpoint(cx);
-        }
+        self.checkpoint_if_changed(cx);
         needs_frame
     }
 }
