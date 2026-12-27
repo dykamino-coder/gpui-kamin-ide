@@ -41,6 +41,7 @@ impl RootView {
         }
         self.ed.pending_goto.clear();
         self.ed.pending_reload.clear();
+        self.ed.reloads.generation += 1;
         self.ed.tab_drag = None;
         self.ed.editor_tab_menu = None;
         self.tree_synced_path = None;
