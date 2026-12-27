@@ -1,6 +1,6 @@
 //! События редактора и файловых операций.
 
-use super::FsUndo;
+use crate::file_undo::Record;
 
 #[derive(Clone)]
 pub enum EdEvent {
@@ -41,7 +41,7 @@ pub enum EdEvent {
     /// «N ▾» скрытых файл-табов.
     ToggleFileTabsOverflow,
     /// Успешная файл-операция → запись в undo-стек (пуш только по факту).
-    PushFsUndo(FsUndo),
+    PushFsUndo(Record),
     /// Ctrl+Z — откат последней файл-операции.
     UndoFsOp,
     /// Удаление в корзину (подтверждённое модалкой или probe-эмитом).

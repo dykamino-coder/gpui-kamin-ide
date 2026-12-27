@@ -179,3 +179,36 @@ mod batches;
 
 #[path = "editor_recovery_tests.rs"]
 mod recovery;
+
+#[gpui::test]
+fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
+    use crate::{
+        host_link::{FsUndo, ShellEvent},
+        state::model::RootView,
+    };
+    cx.update(gpui_component::init);
+    let (tx, _rx) = smol::channel::unbounded();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    view.update(cx, |root, cx| {
+        let snap = |active: &str| {
+            ShellEvent::Sessions(serde_json::json!({
+                "projects":[],"sessions":(["a","b"].map(|id|serde_json::json!({
+                    "id":id,"name":id,"projectId":id,"open":true,"createdAt":1,"lastOpened":1
+                }))),"activeSessionId":active
+            }))
+        };
+        root.apply(snap("a"), cx);
+        let path = crate::test_temp::dir("test-project-a");
+        std::fs::create_dir_all(&path).unwrap();
+        let action = FsUndo::Create(path.display().to_string());
+        root.fs_undo
+            .push(crate::file_undo::Record::capture(root.undo_project().unwrap(), action).unwrap());
+        root.apply(snap("b"), cx);
+        assert!(root.take_undo().is_none());
+        root.apply(snap("a"), cx);
+        assert!(root.take_undo().is_some());
+    });
+}
+
+#[path = "editor_fallback_tests.rs"]
+mod fallback;
