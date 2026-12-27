@@ -14,16 +14,8 @@ import { stdioWorkingDirectory } from './stdio-cwd'
 import { openStdio, statelessBody, statelessRounds } from './stateless'
 export { stdioWorkingDirectory } from './stdio-cwd'
 
-/** MCP peers use stderr for ordinary logging as well as transport failures. */
-function stderrFailure(line: string): boolean {
-  if (/^\s*\[?(?:trace|debug|info)\b/i.test(line)) return false
-  return /\b(?:error|fatal|panic|exception|failed|refused|ENOENT|ECONNREFUSED|EPIPE|MODULE_NOT_FOUND)\b|cannot find module/i.test(line)
-}
-
-function missingProfile(line: string): boolean {
-  return /конфигурация не найдена|configuration (?:file )?not found/i.test(line)
-    || /(?:^|\s)(?:стенд|профиль)\s+.{1,120}?\s+не настроен(?:[.!,;:\s]|$)/i.test(line)
-}
+import { watchStderr } from './stdio-stderr'
+import { afterBackgroundDrain } from '../tools/shell-stop'
 
 export async function connectStdio(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
@@ -80,7 +72,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     // ChildProcess 'error' covers spawn/kill; stdin emits its own error when
     // the peer closes its read end between the writable check and the write.
     proc.stdin.on('error', err => {
-      if (state.process !== proc) return
+      // Once the peer exits, let the drain deliver its final reply or launch error.
+      if (state.process !== proc || proc.exitCode != null || proc.signalCode != null) return
       const failure = new Error(`[stdio] stdin write failed: ${err.message}`)
       ctx.appendLog(id, 'error', failure.message)
       rejectPendingMcpRequests(state, failure)
@@ -92,93 +85,9 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     proc.stderr?.setEncoding('utf8')
     ctx.appendLog(id, 'info', `[stdio] spawned pid=${proc.pid ?? 'n/a'}`); if (proc.pid !== undefined) reachStage(state, 'initialize')
 
-    let stderrBuf = ''
-    let missingConfig = false
-    // Circuit breaker: some MCP servers (e.g. unity-mcp) hammer their own
-    // internal reconnect loop and dump identical errors several times per
-    // second when the upstream (named pipe / socket / external app) is
-    // offline. Kill the child after either:
-    //   (a) a sustained burst — N stderr errors in W seconds, or
-    //   (b) the SAME error line repeated R times in a row.
-    const STDERR_BURST_LIMIT = 20     // lines
-    const STDERR_BURST_WINDOW = 10000 // 10s
-    const STDERR_REPEAT_LIMIT = 8     // identical-line streak
-    let stderrTimes: number[] = []
-    let lastLine = ''
-    let lastLineCount = 0
-    let circuitTripped = false
-    // How many stderr lines go to the process console (the log panel gets them all)
-    const STDERR_CONSOLE_LIMIT = 5
-    let stderrConsoleCount = 0
-    const tripCircuit = (reason: string) => {
-      if (circuitTripped) return
-      circuitTripped = true
-      const msg = `[stdio] circuit breaker tripped — ${reason}; killing child to stop the spam loop`
-      console.error(`[MCP ${state.config.name}]`, msg)
-      ctx.appendLog(id, 'error', msg)
-      state.status = 'error'
-      state.error = 'Circuit breaker: too many stderr errors'
-      stopPeer(proc)
-      ctx.notifyChanged()
-      // Settle a pending connect Promise so the manager doesn't sit on the
-      // connection timeout — reject immediately as a connect failure.
-      finish(false, new Error('Circuit breaker: too many stderr errors'))
-    }
-    proc.stderr?.on('data', (data: string) => {
-      if (circuitTripped || state.process !== proc) return
-      const text = data
-      stderrBuf += text
-      let idx: number
-      while ((idx = stderrBuf.indexOf('\n')) !== -1) {
-        const line = stderrBuf.slice(0, idx).replace(/\r$/, '')
-        stderrBuf = stderrBuf.slice(idx + 1)
-        if (!line) continue
-        const failure = stderrFailure(line)
-        if (failure) {
-          const now = Date.now()
-          stderrTimes = stderrTimes.filter(t => now - t < STDERR_BURST_WINDOW)
-          stderrTimes.push(now)
-          if (line === lastLine) lastLineCount++
-          else { lastLine = line; lastLineCount = 1 }
-          if (stderrTimes.length > STDERR_BURST_LIMIT) {
-            tripCircuit(`${stderrTimes.length} stderr errors in ${STDERR_BURST_WINDOW / 1000}s`)
-            return
-          }
-          if (lastLineCount > STDERR_REPEAT_LIMIT) {
-            tripCircuit(`identical line repeated ${lastLineCount}× ("${line.slice(0, 80)}")`)
-            return
-          }
-        } else {
-          lastLineCount = 0
-        }
-        // Only the first lines go to the CONSOLE: each one travels child →
-        // parent → stdout → client, and a broken server (unity-mcp: 168 lines
-        // in one run) blocked that path on a cold start. The log panel gets
-        // EVERYTHING. A missing server file (the plugin was removed, its entry
-        // stayed) is not cured by retries: the exit handler sees the reason and
-        // does not reconnect.
-        if (!state.permanentFailure && (line.includes('Cannot find module') || line.includes('MODULE_NOT_FOUND'))) {
-          state.permanentFailure = line.trim()
-        }
-        stderrConsoleCount += 1
-        if (stderrConsoleCount <= STDERR_CONSOLE_LIMIT) {
-          const log = failure ? console.error : console.info
-          log(`[MCP ${state.config.name}] stderr:`, line)
-        } else if (stderrConsoleCount === STDERR_CONSOLE_LIMIT + 1) {
-          console.info(`[MCP ${state.config.name}] stderr: …the rest is only in the log panel`)
-        }
-        ctx.appendLog(id, 'stderr', line)
-        // A launcher can print instructions after its actual error. Keep the
-        // diagnosis without forwarding local paths or token setup links.
-        if (missingProfile(line)) missingConfig = true
-        if (state.start) state.start.lastStderr = missingConfig
-          ? 'Missing configuration. Set up this connector profile before retrying.'
-          : line.trim()
-      }
-    })
-
+    const circuitTripped = watchStderr(ctx, id, state, proc, finish)
     proc.stdout?.on('data', (data: string) => {
-      if (circuitTripped || state.process !== proc) return
+      if (circuitTripped() || state.process !== proc) return
       state.inputBuffer += data
 
       // Try to parse complete JSON-RPC messages (newline-delimited)
@@ -209,13 +118,16 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       finish(false, err)
     })
 
-    proc.on('exit', (code, signal) => {
-      const failure = new Error(`Process exited early (code=${code ?? 'null'})`)
+    // exit can precede the last JSON-RPC frame. Use the same bounded
+    // pipe drain as shell commands with descendants that inherit stdout.
+    proc.once('exit', (code, signal) => afterBackgroundDrain(proc, () => {
+      const failure = Object.assign(new Error(`Process exited early (code=${code ?? 'null'})`), { exitCode: code })
       finish(false, failure)
       if (state.process !== proc) return
+      state.process = undefined
       rejectPendingMcpRequests(state, failure)
       ctx.appendLog(id, code === 0 ? 'info' : 'warn', `[stdio] process exited code=${code} signal=${signal ?? 'none'}`)
-      state.status = circuitTripped ? 'error' : 'disconnected'
+      state.status = circuitTripped() ? 'error' : 'disconnected'
       state.tools = []
       ctx.notifyChanged()
       ctx.onToolsChanged?.()
@@ -232,8 +144,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
       // manager raised `expectedDisconnect` first (user disabled the
       // server, app shutting down) — see TransportContext docs.
       ctx.onUnexpectedDisconnect?.(id, `process exited code=${code ?? 'null'} signal=${signal ?? 'none'}`,
-        circuitTripped ? 'stderr-flood' : undefined)
-    })
+        circuitTripped() ? 'stderr-flood' : undefined)
+    }))
 
     // server/discover first, else the initialize handshake (stateless.ts).
     openStdio(ctx, id, message => stdioSend(state, message)).then(async () => {
@@ -244,6 +156,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
         'tools/list',
         'tools',
       )
+      if (state.process !== proc || proc.exitCode !== null || proc.signalCode !== null) return
       state.tools = tools.map((tool: { name: string }) => tool.name)
       state.toolSchemas.clear()
       for (const tool of tools) {

@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
 import { createReadStream } from "node:fs"
-import { mkdir, open, rename, unlink } from "node:fs/promises"
+import { mkdir, open, unlink } from "node:fs/promises"
 import { join, sep } from "node:path"
+import { renameWithRetry } from "../rename.js"
 import type { IndexedFile } from "./file-index.js"
 
 const HASH_PREFIX_LEN = 16
@@ -118,7 +119,7 @@ export async function saveCache(root: string, list: readonly IndexedFile[], curr
       await handle.close()
     }
     if (!current()) return
-    await rename(temp, join(dir, CACHE_FILE))
+    await renameWithRetry(temp, join(dir, CACHE_FILE))
     published = true
   } finally {
     if (!published) await unlink(temp).catch(() => { /* best effort */ })

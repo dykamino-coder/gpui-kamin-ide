@@ -3,10 +3,12 @@
 
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { readFile, open, unlink, link, mkdtemp, realpath, readlink, readdir, stat, lstat, mkdir, rm, rmdir, rename, cp } from "node:fs/promises"
+import type { Stats } from "node:fs"
+import { readFile, open, unlink, link, mkdtemp, realpath, readlink, readdir, stat, lstat, mkdir, rm, rmdir, cp } from "node:fs/promises"
 import { dirname, join, normalize, relative, resolve, sep } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
+import { renameWithRetry, RETRY_DELAYS_MS } from "../rename.js"
 
 const execFileAsync = promisify(execFile)
 
@@ -83,24 +85,24 @@ export async function trashPath(absPath: string): Promise<void> {
 }
 
 /** Keep a displaced directory in an exclusively owned sibling until commit. */
-async function replaceDirectory(src: string, dst: string): Promise<void> {
+async function replaceDirectory(src: string, dst: string, source: Stats, target: Stats): Promise<void> {
   const stage = await mkdtemp(join(dirname(dst), ".kamin-replace-"))
   const saved = join(stage, "original")
   try {
-    await rename(dst, saved)
+    await renameWithRetry(dst, saved, { source: target, target: null })
   } catch (err) {
     await rmdir(stage).catch(() => undefined)
     throw err
   }
   try {
-    await rename(src, dst)
+    await renameWithRetry(src, dst, { source, target: null })
   } catch (err) {
     try {
       // Do not replace a new occupant that arrived during publication.
       const vacant = await lstat(dst).then(() => false, (failure: unknown) =>
         (failure as NodeJS.ErrnoException).code === "ENOENT")
       if (!vacant) throw new Error("destination occupied", { cause: err })
-      await rename(saved, dst)
+      await renameWithRetry(saved, dst, { source: target, target: null })
     } catch (rollbackError) {
       const failure = new Error(`Rename failed. Recover the original from ${saved}`, { cause: err })
       throw Object.assign(failure, { code: "ROLLBACK_FAILED", rollbackError })
@@ -152,11 +154,11 @@ export async function movePath(srcAbs: string, dstAbs: string, overwrite = true)
   }
   if (target?.isDirectory() && !same) {
     if (!source.isDirectory() && !source.isSymbolicLink()) throw new Error("Cannot replace a directory with a file")
-    await replaceDirectory(src, dst)
+    await replaceDirectory(src, dst, source, target)
     return
   }
   await mkdir(dirname(dst), { recursive: true })
-  await rename(src, dst)
+  await renameWithRetry(src, dst, { source, target })
 }
 
 interface FileStatInfo {
@@ -182,22 +184,6 @@ export async function readBytes(absPath: string): Promise<Uint8Array> {
   return new Uint8Array(await readFile(absPath))
 }
 
-// Windows scanners can briefly hold the destination without delete sharing.
-const FIRST_DELAY_MS = 10
-const SECOND_DELAY_MS = 30
-const LAST_DELAY_MS = 90
-const RETRY_DELAYS_MS = [FIRST_DELAY_MS, SECOND_DELAY_MS, LAST_DELAY_MS]
-async function publishFile(tmp: string, path: string): Promise<void> {
-  for (const ms of RETRY_DELAYS_MS) {
-    try { await rename(tmp, path); return }
-    catch (err) {
-      if (process.platform !== "win32" || (err as NodeJS.ErrnoException).code !== "EPERM") throw err
-      await delay(ms)
-    }
-  }
-  await rename(tmp, path)
-}
-
 async function writeExclusive(path: string, data: Uint8Array): Promise<void> {
   const handle = await open(path, "wx")
   try {
@@ -220,7 +206,7 @@ export async function writeBytes(absPath: string, data: Uint8Array, overwrite = 
   await writeExclusive(tmp, data)
   try {
     if (overwrite) {
-      await publishFile(tmp, absPath)
+      await renameWithRetry(tmp, absPath)
       return
     }
     try { await link(tmp, absPath) }
