@@ -51,6 +51,14 @@ mod tests {
     use gpui::{AppContext as _, Entity, IntoElement, Render, TestAppContext};
 
     struct Fixture(Entity<RootView>);
+
+    fn ready(root: &mut RootView, cx: &mut Context<RootView>) {
+        let empty = serde_json::json!({
+            "projects": [], "sessions": [], "activeSessionId": null
+        });
+        root.apply(crate::host_link::ShellEvent::Sessions(empty), cx);
+        assert!(!root.session_select.store.waiting);
+    }
     impl Render for Fixture {
         fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
             gpui::div()
@@ -66,6 +74,7 @@ mod tests {
         visual.update(|_, cx| {
             let root = fixture.read(cx).0.clone();
             root.update(cx, |root, cx| {
+                ready(root, cx);
                 for i in 0..100 {
                     root.apply(
                         crate::host_link::ShellEvent::ActivateSession(format!("timer-{i}")),
@@ -98,6 +107,7 @@ mod tests {
         visual.update(|_, cx| {
             let root = fixture.read(cx).0.clone();
             root.update(cx, |root, cx| {
+                ready(root, cx);
                 root.apply(ShellEvent::ActivateSession("retry-B".into()), cx);
                 let expired = std::time::Instant::now() - std::time::Duration::from_secs(3);
                 root.chat_cover = Some((expired, None));
@@ -126,6 +136,7 @@ mod tests {
         visual.update(|_, cx| {
             let root = fixture.read(cx).0.clone();
             root.update(cx, |root, cx| {
+                ready(root, cx);
                 for engine in ["claude", "codex", "antigravity"] {
                     let b = format!("{engine}-B");
                     let c = format!("{engine}-C");

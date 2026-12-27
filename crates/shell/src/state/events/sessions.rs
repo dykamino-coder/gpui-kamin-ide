@@ -14,20 +14,18 @@ use crate::root::{ChipDrag, RootView};
 impl RootView {
     /// Сессии: пины, переименование, активация, создание, порядок чипов.
     pub(crate) fn apply_sessions(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
+        if self.session_select.store.waiting && super::super::session_store::mutation(&event) {
+            return;
+        }
         match event {
-            ShellEvent::LocalSessionPinned(id, pinned) => {
-                if let Some(snap) = self.sessions.as_mut()
-                    && let Some(s) = snap.sessions.iter_mut().find(|s| s.id == id)
-                {
-                    s.pinned = pinned;
-                }
+            ShellEvent::LocalSessionPinned(id, pinned) => self.optimistic_session(id, Some(pinned)),
+            ShellEvent::LocalSessionClosed(id) => self.optimistic_session(id, None),
+            ShellEvent::SessionListFailed(error) => {
+                self.push_syslog("error", "sessions", &error);
+                self.session_list_error();
             }
-            ShellEvent::LocalSessionClosed(id) => {
-                if let Some(snap) = self.sessions.as_mut()
-                    && let Some(s) = snap.sessions.iter_mut().find(|s| s.id == id)
-                {
-                    s.open = false;
-                }
+            ShellEvent::SessionMutationFailed(method, id, seq) => {
+                self.rollback_session(method, &id, seq)
             }
             ShellEvent::Sessions(value) => self.session_snapshot(value, cx),
             ShellEvent::ToggleProjectCollapse(pid) => {
@@ -71,8 +69,13 @@ impl RootView {
                 crate::host::session_select::select(generation, id, false);
             }
             ShellEvent::SessionSelectSettled(generation, answer) => {
-                if let Err(error) = &answer {
-                    eprintln!("setActive failed: {error}");
+                if answer.is_err() {
+                    crate::host::rpc::toast(
+                        &self.tx,
+                        "error",
+                        "Could not switch sessions. Your previous session is still selected."
+                            .into(),
+                    );
                 }
                 if let Some(active) = self.session_select.settled(generation, answer.ok()) {
                     if let Some(snap) = self.sessions.as_mut() {
@@ -139,7 +142,7 @@ impl RootView {
                         && let Some(path) = paths.first()
                     {
                         let path = path.to_string_lossy().to_string();
-                        crate::host::rpc::fire(
+                        crate::host_link::send_rpc(
                             "kamin:sessions:newSessionInFolder",
                             vec![serde_json::json!(path)],
                         );

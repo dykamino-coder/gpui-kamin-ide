@@ -2,10 +2,10 @@
 
 use crate::events::CzEvent;
 pub use crate::events::ShellEvent;
-use crate::host::paths::{data_dirs, dev_repo};
+
 use crate::host::{deferred, rebind, status::request_status};
-use crate::host_link::{EVENT_TX, client_slot, t0};
-use kamin_sidecar::{HostConfig, HostEndpoint, HostMode, HostState};
+use crate::host_link::{client_slot, t0};
+use kamin_sidecar::{HostEndpoint, HostState};
 use kamin_ws::WsClient;
 use serde_json::Value;
 use smol::channel::Sender;
@@ -15,50 +15,8 @@ use std::time::Duration;
 pub(crate) use super::webview_resolve::request_view;
 pub use super::webview_resolve::resolve_webview;
 
-/// Старт всей связки. Дёргается один раз из main.
-pub fn start(tx: Sender<ShellEvent>) {
-    let _ = EVENT_TX.set(tx.clone());
-    #[cfg(debug_assertions)]
-    if crate::native_acceptance::config::Config::from_env().no_host {
-        return;
-    }
-    let (data_dir, cache_dir) = data_dirs();
-    let _ = std::fs::create_dir_all(&data_dir);
-    let _ = std::fs::create_dir_all(&cache_dir);
-
-    let state = crate::shutdown::host().clone();
-    let state_for_reconnect = state.clone();
-    let tx_endpoint = tx;
-
-    // runtime/kamin-host.mjs рядом с exe выбирает packaged-режим, иначе dev-репо.
-    let runtime_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("runtime")))
-        .filter(|d| d.join("kamin-host.mjs").is_file());
-    let mode = match runtime_dir {
-        Some(runtime_dir) => HostMode::Runtime { runtime_dir },
-        None => HostMode::DevRepo {
-            repo_root: dev_repo(),
-        },
-    };
-    super::webview_inventory::start(&mode, &data_dir, &cache_dir);
-    kamin_sidecar::start(
-        HostConfig {
-            mode,
-            app_version: env!("CARGO_PKG_VERSION"),
-            data_dir,
-            cache_dir,
-            // «Open with KaminIDE» на холодном старте: host сам создаст/
-            // активирует сессию в папке (host-main.ts openFolderPath).
-            open_folder: crate::win_integration::stored_launch_folder(),
-        },
-        state,
-        Arc::new(move |endpoint| {
-            let _ = tx_endpoint.try_send(ShellEvent::HostReady(endpoint.clone()));
-            connect_ws(endpoint, tx_endpoint.clone(), state_for_reconnect.clone());
-        }),
-    );
-}
+mod startup;
+pub use startup::start;
 
 /// Вебвью-id синхронны с картами root.rs.
 pub const KNOWN_WEBVIEWS: &[&str] = &[
@@ -265,20 +223,7 @@ pub(crate) fn connect_ws(endpoint: HostEndpoint, tx: Sender<ShellEvent>, state: 
                 rebind::adopt_endpoint(&endpoint, &tx);
                 super::webview_state::restore_panels(&client);
                 let _ = tx.try_send(ShellEvent::WsConnected);
-                // Гидрация: сессии + воркспейс (re-seed на реконнект — тот же путь)
-                if let Ok(snap) = client.request("kamin:sessions:list", vec![]) {
-                    let _ = tx.try_send(ShellEvent::Sessions(snap));
-                }
-                if let Ok(ws_folder) = client.request("kamin:workspace:get", vec![]) {
-                    // ответ: {path|null} ИЛИ строка — берём обе формы
-                    let path = ws_folder
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .or_else(|| ws_folder.as_str())
-                        .map(String::from);
-                    super::webview_owner::workspace(path.clone(), &tx);
-                    let _ = tx.try_send(ShellEvent::Workspace(path));
-                }
+                startup::hydrate(&client, &tx);
                 // Contributed-вью: резолвить с РЕТРАЕМ — Bridge-VSIX может
                 // зарегистрировать провайдер позже коннекта. Ошибка запроса
                 // до регистрации оставляет вью доступным для повтора.

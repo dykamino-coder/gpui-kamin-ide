@@ -59,6 +59,7 @@ pub(crate) mod rename_transition;
 mod reveal_slot;
 pub(crate) mod session_select;
 pub(crate) mod session_stash;
+mod session_store;
 pub mod splitters;
 pub mod term_find;
 pub mod term_grid;

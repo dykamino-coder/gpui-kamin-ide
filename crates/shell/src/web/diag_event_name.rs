@@ -48,6 +48,8 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::HostReady(..) => "host/HostReady",
         ShellEvent::HoverPill { .. } => "host/HoverPill",
         ShellEvent::ImportPresets => "host/ImportPresets",
+        ShellEvent::SessionListFailed(..) => "host/SessionListFailed",
+        ShellEvent::SessionMutationFailed(..) => "host/SessionMutationFailed",
         ShellEvent::LocalSessionClosed(..) => "host/LocalSessionClosed",
         ShellEvent::LocalSessionPinned(..) => "host/LocalSessionPinned",
         ShellEvent::MoveToolTo(..) => "host/MoveToolTo",

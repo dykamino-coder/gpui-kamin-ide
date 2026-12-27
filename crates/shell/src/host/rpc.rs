@@ -5,11 +5,38 @@ use crate::host_link::{self, ShellEvent};
 use serde_json::Value;
 use smol::channel::Sender;
 
+fn session_failure(method: &str) -> &'static str {
+    match method {
+        "kamin:sessions:setPinned" => {
+            "Could not change the session pin. Its previous setting was restored."
+        }
+        "kamin:sessions:deactivate" => "Could not close the session. It is still open.",
+        "kamin:sessions:delete" => "Could not delete the session. It is still in the list.",
+        "kamin:sessions:deleteProject" => "Could not remove the project. It is still in the list.",
+        "kamin:sessions:rename" => "Could not rename the session. Its name is unchanged.",
+        "kamin:sessions:reorder" => {
+            "Could not save the new session order. Try again when connected."
+        }
+        "kamin:sessions:setColor" => {
+            "Could not change the session color. The previous color was kept."
+        }
+        "kamin:sessions:newSession"
+        | "kamin:sessions:newNoFolderSession"
+        | "kamin:sessions:newSessionInFolder" => {
+            "Could not create the session. Try again when connected."
+        }
+        _ => "Could not save the session settings. Try again when connected.",
+    }
+}
+
 fn report(method: &str, result: Result<Value, String>, tx: Option<&Sender<ShellEvent>>) {
     if let Err(error) = result {
         let message = format!("host RPC {method} failed: {error}");
         eprintln!("{message}");
         if let Some(tx) = tx {
+            if method.starts_with("kamin:sessions:") {
+                toast(tx, "error", session_failure(method).into());
+            }
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::SystemLog(
                 "error",
                 "host RPC".into(),
@@ -71,9 +98,18 @@ pub(crate) fn fire_then(
     args: Vec<Value>,
     tx: Sender<ShellEvent>,
     completion: Option<Box<ShellEvent>>,
+    seq: u64,
 ) {
     std::thread::spawn(move || {
-        request(method, args, Some(&tx));
+        let id = args.first().and_then(Value::as_str).map(str::to_owned);
+        let result = ask(method, args);
+        if result.is_err()
+            && method.starts_with("kamin:sessions:")
+            && let Some(id) = id
+        {
+            let _ = tx.try_send(ShellEvent::SessionMutationFailed(method, id, seq));
+        }
+        report(method, result, Some(&tx));
         if let Some(event) = completion {
             let _ = tx.try_send(*event);
         }
@@ -142,6 +178,7 @@ mod tests {
             vec![json!("session")],
             tx,
             Some(Box::new(ShellEvent::CloseSessionMenu)),
+            0,
         );
         assert_eq!(
             received.recv_timeout(Duration::from_secs(5)).unwrap(),
@@ -167,5 +204,22 @@ mod tests {
         ));
         assert!(matches!(completion, Some(ShellEvent::CloseSessionMenu)));
         assert!(rx.try_recv().is_err(), "completion must be sent once");
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    #[test]
+    fn failure_is_visible_outside_diagnostic_log() {
+        let (tx, rx) = smol::channel::unbounded();
+        report(
+            "kamin:sessions:deactivate",
+            Err("STORE_UNAVAILABLE".into()),
+            Some(&tx),
+        );
+        assert!(std::iter::from_fn(|| rx.try_recv().ok()).any(
+            |ev| matches!(ev,ShellEvent::Toast(t) if t.message.contains("still open") && !t.message.contains("STORE_UNAVAILABLE"))
+        ));
     }
 }
