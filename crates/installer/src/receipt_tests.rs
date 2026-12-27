@@ -177,6 +177,9 @@ fn junction_never_grants_ownership() {
     fs::remove_dir(a.path().join("runtime.before-KaminIDE-1")).unwrap();
 }
 
+#[path = "preservation_tests.rs"]
+mod preservation_tests;
+
 #[path = "recovery_tests.rs"]
 mod recovery_tests;
 
