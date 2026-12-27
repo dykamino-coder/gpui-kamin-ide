@@ -58,7 +58,7 @@ it('leaves project servers and completed installs alone', async () => {
   expect(await incompleteInstall(state)).toBeUndefined()
 })
 
-it('recovers a real launcher after the first process exits with missing dependencies', async () => {
+it.each([false, true])('recovers missing dependencies after real launcher exit (late stdin error %s)', async lateError => {
   const root = path.dirname(modules)
   state.permanentFailure = undefined
   await fs.writeFile(path.join(root, 'boot.cjs'), `
@@ -87,7 +87,10 @@ it('recovers a real launcher after the first process exits with missing dependen
     },
   } as unknown as TransportContext
   try {
-    await connectPluginStdio(ctx, 'test', new AbortController().signal)
+    const connecting = connectPluginStdio(ctx, 'test', new AbortController().signal)
+    const first = state.process!
+    if (lateError) first.prependOnceListener('exit', () => first.stdin!.emit('error', new Error('late EPIPE')))
+    await connecting
     expect(state.tools).toEqual(['ready'])
     const names = await fs.readdir(root)
     expect(names.filter(n => n.startsWith('node_modules.incomplete-'))).toHaveLength(1)

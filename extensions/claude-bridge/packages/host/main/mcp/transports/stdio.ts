@@ -72,7 +72,8 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     // ChildProcess 'error' covers spawn/kill; stdin emits its own error when
     // the peer closes its read end between the writable check and the write.
     proc.stdin.on('error', err => {
-      if (state.process !== proc) return
+      // Once the peer exits, let the drain deliver its final reply or launch error.
+      if (state.process !== proc || proc.exitCode != null || proc.signalCode != null) return
       const failure = new Error(`[stdio] stdin write failed: ${err.message}`)
       ctx.appendLog(id, 'error', failure.message)
       rejectPendingMcpRequests(state, failure)

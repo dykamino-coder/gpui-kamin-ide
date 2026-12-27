@@ -78326,7 +78326,7 @@ async function connectStdio(ctx, id) {
     state.process = proc;
     state.inputBuffer = "";
     proc.stdin.on("error", (err) => {
-      if (state.process !== proc) return;
+      if (state.process !== proc || proc.exitCode != null || proc.signalCode != null) return;
       const failure3 = new Error(`[stdio] stdin write failed: ${err.message}`);
       ctx.appendLog(id, "error", failure3.message);
       rejectPendingMcpRequests(state, failure3);
