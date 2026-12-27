@@ -73,3 +73,19 @@ it('keeps held notices on EIO', () => {
   vi.restoreAllMocks()
   expect(fs.readFileSync(file, 'utf8')).toBe('[]')
 })
+
+it.each(['{bad', '{}', '[null]'])(
+  'keeps damaged held notices separately and accepts the next notice (%s)',
+  async (bytes) => {
+    const { writeHeldNotices } = await import('../pty/claude-held-notices')
+    const transcript = path.join(root, 'chat.jsonl')
+    const file = heldNoticesPath(transcript)
+    seed(file, bytes)
+    expect(readHeldNotices(transcript)).toEqual([])
+    const saved = fs.readdirSync(root).filter((name) => name.includes('.damaged-'))
+    expect(saved).toHaveLength(1)
+    expect(fs.readFileSync(path.join(root, saved[0]!), 'utf8')).toBe(bytes)
+    writeHeldNotices(transcript, [{ uuid: 'u', timestamp: 't', role: 'user', meta: true, content: 'ok' }])
+    expect(readHeldNotices(transcript)[0]?.content).toBe('ok')
+  },
+)

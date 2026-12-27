@@ -9,6 +9,9 @@
 
 import { readIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import path from 'node:path'
+import { warnLog } from '../logging'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import type { PtySession } from '../types/pty'
 import { replaceFile } from '../utils/replace-file'
@@ -26,6 +29,18 @@ export const heldNoticesPath = (transcript: string): string => `${transcript}.br
 export function readHeldNotices(transcript: string): HeldNotice[] {
   const bytes = readIfPresent(() => fs.readFileSync(heldNoticesPath(transcript), 'utf8'))
   if (bytes === undefined) return []
+  try {
+    return decodeNotices(bytes)
+  } catch {
+    const file = heldNoticesPath(transcript)
+    const saved = file + '.damaged-' + randomUUID()
+    fs.renameSync(file, saved)
+    warnLog('Damaged held notices set aside', { saved: path.basename(saved) })
+    return []
+  }
+}
+
+function decodeNotices(bytes: string): HeldNotice[] {
   const saved: unknown = JSON.parse(bytes)
   if (!Array.isArray(saved)) throw new Error('Invalid held notices')
   return saved.map(({ uuid, timestamp, content }: Partial<HeldNotice>) => {

@@ -761,3 +761,35 @@ it('restores the running chat after EIO recording its new model and accepts a re
   const next = await core.restartWithSettings(err.restored.id, chosen, ws, 'tester', 'tid')
   expect(core.getSession(next.id)).toBe(next)
 })
+
+it.each(['deliver', 'manifest'])('removes a marker if %s fails before the undo hook is returned', async (stage) => {
+  const { source } = await start('claude', false)
+  const { session } = await core.switchSessionEngine(
+    source.id,
+    { engine: 'antigravity', model: null },
+    ws,
+    'tester',
+    'tid',
+  )
+  const file = unifiedLogPath(session.conversation!)
+  const before = fs.readFileSync(file)
+  const native = await import('./model-switch-native')
+  const manifests = await import('../conversation/manifest')
+  const { recordRestartModelSwitch } = await import('./model-switch-record')
+  const delivery = vi.spyOn(native, 'deliverSwitchNative')
+  const save = vi.spyOn(manifests, 'saveManifest')
+  if (stage === 'deliver') delivery.mockRejectedValueOnce(new Error('EIO'))
+  else {
+    delivery.mockResolvedValueOnce(true)
+    save.mockImplementationOnce(() => {
+      throw new Error('EIO')
+    })
+  }
+  try {
+    await expect(recordRestartModelSwitch(session, 'before', 'after')).rejects.toThrow('EIO')
+    expect(fs.readFileSync(file)).toEqual(before)
+  } finally {
+    delivery.mockRestore()
+    save.mockRestore()
+  }
+})

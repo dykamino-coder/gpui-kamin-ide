@@ -1,3 +1,4 @@
+import { rollbackRestart } from './restart-rollback'
 // Restarting a session on the same engine with another model or effort.
 import { debugLog } from '../logging'
 import { startOrRestore } from './session-start-or-restore'
@@ -209,12 +210,17 @@ async function restartResumed(
       carryRegistrations: session,
     })
   // The choice was recorded for later respawns; a failed start takes it back.
-  const undo = () => {
-    undoSwitch?.()
-    undoSegment?.()
-    if (effort && effort !== previous.effort && previous.effort)
-      rememberEffortSelection(conversationId, previous.effort)
-    if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
-  }
+  const undo = () =>
+    rollbackRestart({
+      marker: undoSwitch,
+      segment: undoSegment,
+      effort: () => {
+        if (effort && effort !== previous.effort && previous.effort)
+          rememberEffortSelection(conversationId, previous.effort)
+      },
+      model: () => {
+        if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
+      },
+    })
   return startOrRestore(start, settings, previous, undo, record)
 }

@@ -19,6 +19,7 @@
 // stale archive replacing a newer live file would be exactly the data loss this
 // module exists to prevent.
 
+import { parseArchiveMeta, type ArchiveMeta } from './archive-meta'
 import { absent, present, readIfPresent } from '../utils/file-state'
 import fs from 'fs'
 import fsp from 'fs/promises'
@@ -53,19 +54,7 @@ function archivingEnabled(): boolean {
   return (process.env.KAMIN_TRANSCRIPT_ARCHIVE ?? '').toLowerCase() !== 'off'
 }
 
-export interface ArchiveMeta {
-  /** `~/.claude/projects/<slug>/` the transcript was taken from — restoring
-   *  needs it, because the slug is what ties the file to its settingsDir. */
-  slug: string
-  bytes: number
-  archivedAt: string
-  /** Generation identity of the archived tip: head hash and the live file's
-   *  mtime when it was copied. Absent in archives written before versioning. */
-  head?: string
-  mtimeMs?: number
-  /** Of the `bytes` archived. The live file still begins with them: it only grew. */
-  sha256?: string
-}
+export type { ArchiveMeta } from './archive-meta'
 
 export function archiveRoot(): string {
   return path.join(getDataDir(), 'transcripts')
@@ -138,7 +127,7 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
     if (outcome === 'rewritten') {
       // An archive from before the sum was kept cannot tell a growth from a
       // rewrite in the middle: its ends decide, once.
-      const grew = !meta?.sha256 && !!existing && (await sharesEnds(target, existing.size, jsonlPath, st.size))
+      const grew = !!meta && !meta.sha256 && !!existing && (await sharesEnds(target, existing.size, jsonlPath, st.size))
       outcome = await publishTranscript(jsonlPath, target, st, next, existing && !grew ? meta : undefined)
     }
     if (outcome === 'refused') {
@@ -174,16 +163,7 @@ export function readArchiveMeta(conversationId: string): ArchiveMeta | null {
   if (dir === null) return null
   const text = readIfPresent(() => fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
   if (text === undefined) return null
-  const raw = JSON.parse(text) as Partial<ArchiveMeta>
-  if (typeof raw.slug !== 'string' || !raw.slug) throw new Error('Invalid archive metadata')
-  return {
-    slug: raw.slug,
-    bytes: Number(raw.bytes) || 0,
-    archivedAt: String(raw.archivedAt ?? ''),
-    ...(typeof raw.head === 'string' ? { head: raw.head } : {}),
-    ...(typeof raw.mtimeMs === 'number' ? { mtimeMs: raw.mtimeMs } : {}),
-    ...(raw.sha256 === undefined ? {} : { sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '' }),
-  }
+  return parseArchiveMeta(text)
 }
 
 /**

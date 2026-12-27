@@ -89,12 +89,18 @@ it('drops links to Bridge side files and resolves an id taken from one to its ch
 it.each(['{broken', '[]', ' '.repeat(1024 * 1024 + 1)])(
   'bounds invalid or oversized cold reads (%#)',
   async (contents) => {
-    const { store } = await fixture(contents)
+    const { store, file, dir } = await fixture(contents)
     await store.load()
     expect(store.counts()).toEqual({ entries: 0, readsPending: 0, writesPending: 0 })
     store.record('valid', 'tip')
     await store.flush()
     expect(store.follow('valid')).toBe('tip')
+    const saved = (await fs.readdir(dir)).filter((name) => name.includes('.damaged-'))
+    expect(saved).toHaveLength(1)
+    expect(await fs.readFile(path.join(dir, saved[0]!), 'utf8')).toBe(contents)
+    const reopened = createCompactLinkStore(file)
+    await reopened.load()
+    expect(reopened.follow('valid')).toBe('tip')
   },
 )
 
@@ -116,6 +122,6 @@ it('retries a failed cold read before replacing the map', async () => {
   store.record('new', 'end')
   await store.flush()
   expect(await fs.readFile(file, 'utf8')).toBe('{"old":"tip"}')
-  await store.flush()
+  await store.load()
   expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual({ old: 'tip', new: 'end' })
 })

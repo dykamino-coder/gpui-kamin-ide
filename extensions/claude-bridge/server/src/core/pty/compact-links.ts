@@ -27,7 +27,11 @@ export function createCompactLinkStore(file: string) {
     links.set(oldId, newId)
     if (links.size > CAP) links.delete(links.keys().next().value!)
   }
-  function load(): Promise<void> {
+  async function load(): Promise<void> {
+    await readMap()
+    if (loaded && dirty) await flush()
+  }
+  function readMap(): Promise<void> {
     if (loaded) return Promise.resolve()
     if (loading) return loading
     loading = (async () => {
@@ -41,9 +45,20 @@ export function createCompactLinkStore(file: string) {
           if (!bytesRead) break
           size += bytesRead
         }
-        if (size > MAX_FILE_BYTES) throw new Error('Compact map exceeds read budget')
-        const value: unknown = JSON.parse(buffer.toString('utf8', 0, size))
-        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid compact map')
+        await handle.close()
+        handle = undefined
+        let value: object
+        try {
+          if (size > MAX_FILE_BYTES) throw new Error('Compact map exceeds read budget')
+          const decoded: unknown = JSON.parse(buffer.toString('utf8', 0, size))
+          if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('Invalid compact map')
+          value = decoded
+        } catch {
+          const saved = file + '.damaged-' + randomUUID()
+          await fs.rename(file, saved)
+          warnLog('Damaged compact map set aside', { saved: path.basename(saved) })
+          value = {}
+        }
         // Records made while the first read was in flight take precedence.
         const recent = [...links]
         links.clear()
@@ -65,7 +80,7 @@ export function createCompactLinkStore(file: string) {
   function flush(): Promise<void> {
     if (writing) return writing
     writing = (async () => {
-      await load()
+      await readMap()
       if (!loaded) return
       while (dirty) {
         dirty = false

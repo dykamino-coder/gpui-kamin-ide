@@ -423,3 +423,28 @@ describe('AB-01 delete namespace isolation', () => {
     },
   )
 })
+
+it.each(['delete', 'resume'])(
+  'allows %s using the live transcript despite damaged archive metadata',
+  async (action) => {
+    const { jsonl, settingsDir } = seedConversation()
+    const helpers = await freshHelpers()
+    await helpers.findOrRecreateSettingsDir(CONV, TOKEN)
+    const archive = await import('./transcript-archive')
+    const tip = archive.archivedTranscriptPath(CONV)!
+    const old = fs.readFileSync(tip)
+    fs.writeFileSync(path.join(path.dirname(tip), 'meta.json'), '{broken')
+    if (action === 'delete') {
+      const { deleteSessionByConversationId } = await import('./session-core')
+      await deleteSessionByConversationId(CONV, 'test', TOKEN)
+      expect(fs.existsSync(tip)).toBe(false)
+      expect(fs.existsSync(jsonl)).toBe(false)
+    } else {
+      expect(await helpers.findOrRecreateSettingsDir(CONV, TOKEN)).toBe(settingsDir)
+      const versions = archive.archivedVersions(CONV)
+      expect(versions).toHaveLength(1)
+      const { zstdDecompressSync } = await import('node:zlib')
+      expect(zstdDecompressSync(fs.readFileSync(versions[0]!))).toEqual(old)
+    }
+  },
+)
