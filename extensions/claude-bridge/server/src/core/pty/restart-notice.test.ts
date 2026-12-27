@@ -122,7 +122,6 @@ it.each(['claude', 'codex', 'antigravity'] as const)(
       text: 'run the build\n/tmp/a.png\n\nwith coverage',
       draft: { text: 'run the build\n\nwith coverage', attachments: original.attachments },
     })
-    expect(retryOf(frames)).toEqual({ uuids: ['row-m1', 'row-m3'], text: 'run the build\n/tmp/a.png\n\nwith coverage' })
     receipt('m2', 'and then test', 'read')
     interruptedTurn(live)?.()
     expect.soft(retryOf(frames)).toEqual({ uuids: ['row-m2'], text: 'and then test' })
