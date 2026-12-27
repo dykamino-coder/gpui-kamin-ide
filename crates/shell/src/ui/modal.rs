@@ -4,6 +4,7 @@
 //! danger=accent-red). Esc/бэкдроп-клик закрывают. (Переименование сессии —
 //! inline в строке, НЕ модалка — см. sessions_list.)
 
+pub mod workspace;
 use crate::ui::dialog_controls::dialog_button_bg;
 use crate::ui::dialog_controls::{body_text, dialog_button};
 pub use crate::ui::modal_model::{Modal, ModalAction};
@@ -39,12 +40,19 @@ pub fn render_modal(
     on_confirm: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     let title = modal.title.clone();
+    let explicit_answer = matches!(modal.action, ModalAction::WorkspaceEdit(..));
     let body_el = div()
         .mb(px(m::SPACE_4))
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_secondary))
         .line_height(px(m::FS_SM * 1.3))
-        .child(body_text(&modal.body, p, base_font))
+        .child(match &modal.action {
+            ModalAction::WorkspaceEdit(ticket, question) => div()
+                .child(modal.body.clone())
+                .child(question.render(*ticket, p))
+                .into_any_element(),
+            _ => body_text(&modal.body, p, base_font),
+        })
         .into_any_element();
     let confirm_label = modal.confirm_label.clone();
     let cancel_label = modal
@@ -120,7 +128,7 @@ pub fn render_modal(
                         ux >= x && ux <= x + bw && uy >= y && uy <= y + bh
                     },
                 );
-                if started_outside && !inside_dialog {
+                if !explicit_answer && started_outside && !inside_dialog {
                     on_cancel_scrim(w, cx);
                 }
             }

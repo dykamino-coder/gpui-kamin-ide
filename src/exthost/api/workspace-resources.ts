@@ -1,6 +1,7 @@
 //! Validate the sequential filesystem view before running any destructive steps.
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { URI } from "vscode-uri"
+import type { WorkspaceTarget } from "../api-kaminide.js"
 import type { HostFs } from "../host-services.js"
 import type { WorkspaceFileOp, WorkspaceFileOpOptions } from "./classes-core.js"
 
@@ -53,7 +54,7 @@ export function editFailure(step: string, err: unknown): false {
   return false
 }
 
-type Approve = (labels: string[]) => Promise<boolean>
+export type Approve = (files: WorkspaceTarget[]) => Promise<boolean>
 
 export async function applyResources(fs: HostFs, ops: readonly WorkspaceFileOp[], approve: Approve): Promise<boolean> {
   let step = "preflight"
@@ -64,11 +65,14 @@ export async function applyResources(fs: HostFs, ops: readonly WorkspaceFileOp[]
       path: pathOf(op.type === "rename" ? op.to : op.uri),
       from: op.type === "rename" ? pathOf(op.from) : undefined,
     }))
-    const describe = (s: Step) => s.op.type + " " + (s.from ? s.from + " → " : "") + s.path
     const guarded = changes.some(s => needsConfirmation(s.op))
-    if (guarded && !await approve(changes.map(s => describe(s) + (s.op.options.overwrite ? " (replace if different)" : "")))) return false
+    if (guarded && !await approve(changes.map(({ op, path, from }) => ({
+      path,
+      action: (from ? `Rename from ${  from}` : op.type === "delete" ? "Delete" : "Create")
+        + (op.options.overwrite ? " (replace if different)" : ""),
+    })))) return false
     const steps: Step[] = []
-    const replacements: string[] = []
+    const replacements: WorkspaceTarget[] = []
     for (const change of changes) {
       const { op, path, from } = change
       step = op.type
@@ -94,7 +98,7 @@ export async function applyResources(fs: HostFs, ops: readonly WorkspaceFileOp[]
         if (target) {
           const same = await equal(fs, source, target)
           if (same && !from) continue
-          if (!same) replacements.push("Replace " + path + (from ? " with " + from : " with " + (source as Uint8Array).length + " bytes"))
+          if (!same) replacements.push({ path, action: `Replace with ${  from ?? `${(source as Uint8Array).length  } bytes`}` })
         }
       }
       steps.push(change)
@@ -128,7 +132,7 @@ async function contents(data: WorkspaceFileOpOptions["contents"]): Promise<Uint8
 async function equal(fs: HostFs, a: string | Uint8Array, b: string | Uint8Array): Promise<boolean> {
   if (a === b) return true
   const read = async (v: string | Uint8Array) => typeof v !== "string" ? v
-    : (await fs.stat(v)).type === "file" ? fs.readFile(v) : undefined
+    : (await fs.stat(v)).type === "file" ? await fs.readFile(v) : undefined
   const [left, right] = await Promise.all([read(a), read(b)])
   return !!left && !!right && left.length === right.length && left.every((n, i) => right[i] === n)
 }

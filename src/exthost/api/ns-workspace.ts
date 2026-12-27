@@ -4,6 +4,7 @@
 import { basename, relative } from "node:path"
 import { minimatch } from "minimatch"
 import { URI } from "vscode-uri"
+import type { WorkspaceTarget } from "../api-kaminide.js"
 import type { HostFileType } from "../host-services.js"
 import type { WorkspaceFileOp } from "./classes-core.js"
 import { FileType } from "./enums.js"
@@ -40,7 +41,7 @@ function relPosix(root: string, abs: string): string | null {
   return rel.startsWith("..") ? null : rel
 }
 
-export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
+export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Extension") {
   // Live folder lookup — read on each access so it tracks Open Folder (B1).
   const folders = () => {
     const path = h.workspaceHost.getFolderPath()
@@ -92,18 +93,16 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
         const s = await fsHost.stat(pathOf(uri))
         return { type: toFileType(s.type), ctime: s.ctimeMs, mtime: s.mtimeMs, size: s.size }
       },
-      readFile: async (uri: URI) => fsHost.readFile(pathOf(uri)),
-      writeFile: async (uri: URI, content: Uint8Array) => fsHost.writeFile(pathOf(uri), content),
+      readFile: async (uri: URI) => await fsHost.readFile(pathOf(uri)),
+      writeFile: async (uri: URI, content: Uint8Array) => { await fsHost.writeFile(pathOf(uri), content); },
       async readDirectory(uri: URI): Promise<[string, number][]> {
         const entries = await fsHost.readDirectory(pathOf(uri))
         return entries.map(([name, t]) => [name, toFileType(t)])
       },
-      createDirectory: async (uri: URI) => fsHost.createDirectory(pathOf(uri)),
-      delete: async (uri: URI, options?: { recursive?: boolean; useTrash?: boolean }) =>
-        fsHost.delete(pathOf(uri), options?.recursive ?? false, options?.useTrash ?? false),
-      rename: async (source: URI, target: URI, options?: { overwrite?: boolean }) =>
-        fsHost.rename(pathOf(source), pathOf(target), options?.overwrite ?? false),
-      copy: async (source: URI, target: URI, options?: { overwrite?: boolean }) => fsHost.copy(pathOf(source), pathOf(target), options?.overwrite ?? false),
+      createDirectory: async (uri: URI) => { await fsHost.createDirectory(pathOf(uri)); },
+      delete: async (uri: URI, options?: { recursive?: boolean; useTrash?: boolean }) => { await fsHost.delete(pathOf(uri), options?.recursive ?? false, options?.useTrash ?? false); },
+      rename: async (source: URI, target: URI, options?: { overwrite?: boolean }) => { await fsHost.rename(pathOf(source), pathOf(target), options?.overwrite ?? false); },
+      copy: async (source: URI, target: URI, options?: { overwrite?: boolean }) => { await fsHost.copy(pathOf(source), pathOf(target), options?.overwrite ?? false); },
       isWritableFileSystem: (scheme: string) => scheme === "file" ? true : undefined,
     },
     registerTextDocumentContentProvider: () => new Disposable(() => {}),
@@ -150,8 +149,10 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
       }
       if (!we || typeof we.entries !== "function") return false
       try {
-        const approve = async (paths: string[]) =>
-          await h.showMessage("warning", "Apply workspace changes?\n" + paths.join("\n"), ["Cancel", "Apply"]) === "Apply"
+        const approve = async (files: WorkspaceTarget[]) =>
+          await h.showMessage("warning", "Apply workspace changes?", ["Cancel", "Apply"], {
+            workspaceEdit: { extension, files },
+          }) === "Apply"
         const entries = we.entries()
         if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries, approve)
         return !we.fileOps?.length || await applyResources(fsHost, we.fileOps, approve)
