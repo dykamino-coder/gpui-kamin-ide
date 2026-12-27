@@ -134,7 +134,7 @@ export async function startHeadlessWorkspace(options: HeadlessWorkspaceOptions):
     address: server.address,
     preview,
     close() {
-      closed ??= (async () => { dispose(); await Promise.all([server.close(), flushStateWrites()]) })()
+      closed ??= (async () => { dispose(); await Promise.all([server.close(), flushStateWrites(5000)]) })()
       return closed
     },
   }

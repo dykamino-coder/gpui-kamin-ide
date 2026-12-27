@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import { toolsForRoute } from '@kamin/bridge-contracts/client-tools'
 import { bridgeStatePath } from '../bridge-state'
-import { readJsonObject, writeJsonAtomic } from '../json-settings'
+import { changeJsonAtomic } from '../json-settings'
 import { readEffectivePluginManifest } from '../plugins/effective-manifest'
 import { listEnabledInstalledPlugins } from '../plugins/enabled'
 import { collectPluginHooks, type HookSettings } from '../plugins/hook-declarations'
@@ -23,14 +23,14 @@ export function approvedHashes(owner: string): string[] | undefined {
 }
 
 /** The review ends with the plugin: installed again, it asks again. */
-export function forgetApprovals(owners: readonly string[]): void {
+export async function forgetApprovals(owners: readonly string[]): Promise<void> {
   try {
     const file = bridgeStatePath('plugin-hook-approvals.json')
-    const store = readJsonObject(file)
-    const known = owners.filter((owner) => Object.hasOwn(store, owner))
-    if (!known.length) return
-    for (const owner of known) delete store[owner]
-    writeJsonAtomic(file, store)
+    await changeJsonAtomic(file, store => {
+      const known = owners.filter((owner) => Object.hasOwn(store, owner))
+      for (const owner of known) delete store[owner]
+      return known.length > 0
+    })
   } catch (error) {
     console.warn('[hooks] the review of a removed plugin was not forgotten:', error)
   }

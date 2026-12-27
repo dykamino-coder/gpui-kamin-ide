@@ -9,6 +9,7 @@ import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-cont
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId } from '../signals/tabs'
 import { errorText } from '../lib/own-errors'
+import { ReturnedMessage } from '../components/input-bar/ReturnedMessage'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
@@ -94,24 +95,6 @@ function choose(id: string, act: () => void): void {
   if (client.status(id) !== before) setNotice(id, undefined)
 }
 
-const PREVIEW_CHARS = 80
-
-/** A refused message came back while this page held text typed after it. It is
- *  offered back; neither choice touches the typed text. Why it came back is said
- *  in the same notice, and is settled with it. */
-function ReturnedNotice({ id, message, files, reason }: { id: string; message: string; files: number; reason?: string | undefined }) {
-  const line = message.replace(/\s+/g, ' ').trim()
-  const preview = line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line
-  const attached = files ? ` (${files} attached file${files === 1 ? '' : 's'})` : ''
-  const settle = (putBack: boolean): void => choose(id, () => client.settleReturned(id, putBack))
-  return <div role="alert" data-workspace-draft="returned" class="ws-draft-status">
-    <span><i class="fas fa-rotate-left" aria-hidden="true" />
-      <span>{reason && <>{reason}<br /></>}Your message was not sent{preview ? <>: <q>{preview}</q></> : ''}{attached}. What you typed after it stays in the input.</span></span>
-    <div><button type="button" onClick={() => settle(true)}>Put it back in front</button>
-      <button type="button" onClick={() => settle(false)}>Discard it</button></div>
-  </div>
-}
-
 /** One notice per tab: why a message came back stands beside the state of the
  *  draft, never instead of it. `problemsOnly`: the KaminIDE panel shows only what needs the person: a
  *  returned message, a conflict or a failed save. */
@@ -122,7 +105,9 @@ export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean }
   const reason = notices.value.get(id)
   const status = client.status(id)
   const returned = status === 'returned' ? client.returnedMessage(id) : undefined
-  if (returned) return <ReturnedNotice id={id} message={returned.text} files={returned.attachments.length} reason={reason} />
+  // It came back while this page held text typed after it: neither choice touches that text.
+  if (returned) return <ReturnedMessage message={returned.text} files={returned.attachments.length} reason={reason}
+    onSettle={putBack => choose(id, () => client.settleReturned(id, putBack))} />
   const problem = status === 'conflict' || status === 'unsaved'
   if (reason && !problem) return <div role="alert" data-workspace-draft="notice" class="ws-draft-status">
     <span><span>{reason}{back.value.has(id) && <><br />Your message is back in the input.</>}</span></span>

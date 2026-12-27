@@ -1,5 +1,38 @@
 // A separate HOME and process are essential: real shared handlers use singleton
 // registries and ~/.claude. This fixture never loads the operator's profile.
+// Gate just the primary membership replacement in the recovery fixture.
+const disk = require('node:fs/promises')
+const renameFile = disk.rename
+async function rename(from, to) {
+  await renameFile(from, to)
+  if (to.endsWith('workspace-sessions.json') && process.connected) process.send('membership-written')
+}
+process.on('message', message => {
+  if (message === 'fail-membership') {
+    disk.rename = async (from, to) => {
+      if (to.endsWith('workspace-sessions.json')) throw new Error('disk full')
+      return rename(from, to)
+    }
+    process.send('membership-blocked')
+    return
+  }
+  if (message === 'allow-membership') {
+    disk.rename = rename
+    process.send('membership-allowed')
+    return
+  }
+  if (message !== 'hold-membership') return
+  disk.rename = async (from, to) => {
+    if (to.endsWith('workspace-sessions.json')) {
+      disk.rename = rename
+      const release = require('node:events').once(process, 'message')
+      process.send('membership-held')
+      await release
+    }
+    return rename(from, to)
+  }
+  process.send('membership-armed')
+})
 const path = require('node:path')
 // Delay real directory reads in this isolated child only. The tool, reporter,
 // socket and HTTP heartbeat all run on their production clocks.
@@ -34,7 +67,9 @@ async function main() {
     root, storage: path.join(root, 'storage'), serverUrl: upstream, token: 'synthetic-workspace-token', version: 'fixture',
     environment: browser?.environment ?? {
       clipboard: { readText: async () => clipboard, writeText: async text => { clipboard = text } },
-      message: async () => undefined,
+      message: async (level, text) => {
+        if (level === 'warning' && text.includes('Open chats')) process.send('storage-warning')
+      },
       pickPaths: async () => { throw new Error('No browser path chooser in this fixture') },
       savePath: async () => { throw new Error('No browser save dialog in this fixture') },
       openExternal: async () => { throw new Error('No browser navigation in this fixture') },

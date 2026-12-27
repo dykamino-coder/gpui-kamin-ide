@@ -1,6 +1,5 @@
 import fs from 'node:fs'
-import path from 'node:path'
-import { replaceState } from '@kamin/bridge-host/atomic-state'
+import { enqueueState, jsonChunks, replaceFile } from '@kamin/bridge-host/state-writer'
 import { applyShellOperation, defaultShellState, validateShellState } from '@kamin/bridge-contracts/workspace-shell'
 import type { WorkspaceBackend, ClientView } from './protocol.js'
 import { invokeReply, invokeResult } from '@kamin/bridge-contracts/workspace-protocol'
@@ -13,6 +12,16 @@ export function withWorkspaceShell(backend: WorkspaceBackend, file?: string): Wo
     catch { throw new Error('Workspace shell state is invalid') }
   }
   const views = new Set<ClientView>()
+  type Change = (current: typeof state) => typeof state
+  const pending: Change[] = []
+  async function commit() {
+    // Rebase the next batch on the last successful revision, even after a
+    // failed replacement. Each caller keeps its own result for publication.
+    const next = pending.splice(0).reduce((current, change) => change(current), state)
+    if (next === state) return
+    if (file) await replaceFile(file, jsonChunks(next))
+    state = next
+  }
   return { attach(view) {
     const inner = backend.attach(view)
     views.add(view)
@@ -28,13 +37,15 @@ export function withWorkspaceShell(backend: WorkspaceBackend, file?: string): Wo
         let result = state
         try {
           if (frame.channel === 'workspace:shell:update') {
-            const next = applyShellOperation(state, frame.args[0])
-            if (file) {
-              fs.mkdirSync(path.dirname(file), { recursive: true })
-              replaceState(file, JSON.stringify(next))
-            }
-            result = state = next
-            await Promise.allSettled([...views].map(v => v.postMessage({ kind: 'event', channel: 'workspace:shell:state', args: [next] })))
+            let invalid = false
+            pending.push(current => {
+              try { return result = applyShellOperation(current, frame.args[0]) }
+              catch { invalid = true; return current }
+            })
+            if (file) await enqueueState(file, commit, pending)
+            else await commit()
+            if (invalid) throw new Error('Invalid layout change')
+            await Promise.allSettled([...views].map(v => v.postMessage({ kind: 'event', channel: 'workspace:shell:state', args: [result] })))
           }
           if (!closed) await view.postMessage(invokeResult(frame, result))
         } catch {

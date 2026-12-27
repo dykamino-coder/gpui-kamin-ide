@@ -101,7 +101,7 @@ for (const blockJournal of [false, true]) test('a refused draft survives host de
   const read = view => view.evaluate(async id => (await window.kaminBridge.invoke('workspace:draft:get', id)).value, tab.id)
   assert.equal(await save(page, busy), true)
   const messages = [original, { text: 'И второй', attachments: [file('second.txt')] }]
-  const button = view => view.getByRole('button', { name: 'Put back', exact: true })
+  const button = view => view.getByRole('button', { name: 'Put it back in front', exact: true })
   for (const [index, source] of messages.entries()) {
     const key = 'held-restart-' + index
     await page.evaluate(({ id, source, key }) => window.kaminBridge.submitText(id,

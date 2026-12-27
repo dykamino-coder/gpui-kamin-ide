@@ -6,17 +6,38 @@ use std::sync::{
     mpsc::{Receiver, Sender, TryRecvError},
 };
 
-pub(crate) struct Completion {
-    pub result: Sender<RequestResult>,
-    pub wake: Option<smol::channel::Sender<()>>,
+/// A negative host reply is distinct from a transport error or a timeout.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RequestError {
+    Rejected(String),
+    Unanswered(String),
 }
-
+impl RequestError {
+    pub fn message(self) -> String {
+        match self {
+            Self::Rejected(s) | Self::Unanswered(s) => s,
+        }
+    }
+}
+pub(crate) enum Completion {
+    Plain {
+        result: Sender<RequestResult>,
+        wake: Option<smol::channel::Sender<()>>,
+    },
+    Classified(Sender<Result<Value, RequestError>>),
+}
 impl Completion {
-    pub fn finish(self, result: RequestResult) {
-        let _ = self.result.send(result);
-        // Publish the result first, including when completion beats the waiter.
-        if let Some(wake) = self.wake {
-            let _ = wake.try_send(());
+    pub fn finish(self, result: Result<Value, RequestError>) {
+        match self {
+            Self::Plain { result: tx, wake } => {
+                let _ = tx.send(result.map_err(RequestError::message));
+                if let Some(wake) = wake {
+                    let _ = wake.try_send(());
+                }
+            }
+            Self::Classified(tx) => {
+                let _ = tx.send(result);
+            }
         }
     }
 }
@@ -88,6 +109,29 @@ mod tests {
             value: Some(json!(id)),
             error: None,
         });
+    }
+
+    #[test]
+    fn list_retry_only_a_reply_proves_a_refusal() {
+        let (ep, _frames) = endpoint(8192);
+        let (tx, rx) = mpsc::channel();
+        let id = ep.start("x", vec![], Completion::Classified(tx.clone()));
+        ep.start("y", vec![], Completion::Classified(tx));
+        ep.dispatch(RpcFrame::Res {
+            id,
+            ok: false,
+            value: None,
+            error: Some("lost".into()),
+        });
+        ep.fail_all("lost");
+        assert_eq!(
+            rx.recv().unwrap(),
+            Err(RequestError::Rejected("lost".into()))
+        );
+        assert_eq!(
+            rx.recv().unwrap(),
+            Err(RequestError::Unanswered("lost".into()))
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 // The input side of a ChatGPT chat: a message or command waits for its turn,
 // goes to the thread, and its receipt says what became of it.
+import { promptRefusal } from '@kamin/bridge-submissions'
 import { CodexUploads } from '../codex/prompt-input'
 import { classifyCodexError, describeCodexError, loginRequired } from '../codex/codex-errors'
 import { SteerRefused } from '../codex/steer-refusal'
@@ -119,8 +120,10 @@ export class CodexInput {
       const hooks = command ? null : await runPromptSubmit(this.chat.session, userText)
       if (hooks?.blocked) {
         settleHeld(item, false)
-        const why = `Not sent: a UserPromptSubmit hook blocked it. ${hooks.blocked}`
-        this.receipt(userText, submissionId, 'read', undefined, why)
+        const why = promptRefusal({ kind: 'blocked_by_hook', reason: hooks.blocked })
+        // A message of a hook or a monitor has no sender to go back to: the chat says what became of it.
+        if (submissionId) this.receipt(userText, submissionId, 'cancelled', why)
+        else this.chat.appendSystem(why, 'warning')
         return
       }
       const prompt = hooks?.context.length ? withLeadingContextBlock(text, promptHookContext(hooks.context)) : text
@@ -153,7 +156,7 @@ export class CodexInput {
   private receipt(
     text: string,
     id: string | undefined,
-    state: 'read' | 'uncertain',
+    state: 'read' | 'uncertain' | 'cancelled',
     warning?: string,
     localResponse?: string,
   ): void {
@@ -166,6 +169,7 @@ export class CodexInput {
       state,
       cancelable: false,
       ...(warning ? { warning } : {}),
+      ...(state === 'cancelled' ? { rejected: true } : {}),
       ...(localResponse ? { committed: true, localResponse } : {}),
       createdAt: Date.now(),
     })

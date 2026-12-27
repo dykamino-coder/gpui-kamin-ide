@@ -30,7 +30,7 @@ export function registerMarketplaceIPC(getMainWindow: () => BrowserWindow | null
   })
 
   ipcMain.handle('plugins:remove-marketplace', async (_event: IpcMainInvokeEvent, name: string) => {
-    if (removeMarketplace(name)) await reloadPlugins()
+    if (await removeMarketplace(name)) await reloadPlugins()
   })
 
   ipcMain.handle('plugins:update-marketplace', async (_event: IpcMainInvokeEvent, name: string) => {

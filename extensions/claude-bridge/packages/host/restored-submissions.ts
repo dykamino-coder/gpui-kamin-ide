@@ -70,13 +70,11 @@ export class RestoredSubmissions {
       if (!held || held.receipt.committed || held.receipt.state !== 'uncertain' || known.has(held.id)) continue
       // Sent before the part of the transcript that was read: it stays unconfirmed.
       if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue
-      this.journal.publish('session:submission', tabId, endSubmission({ id: held.id, text: held.receipt.text },
-        { end: 'returned', warning: NEVER_SENT_WARNING, restore: held.source }))
-      if (!held.receipt.kept) this.journal.submissions.retire(held)
+      this.journal.giveBack(held, NEVER_SENT_WARNING)
       refused = true
     }
     // Written at once: a second restart must not give the text back again.
-    if (refused) this.journal.save()
+    if (refused) this.journal.commit()
   }
 
   /** Restored messages of this tab wait for the server's list (its chat has

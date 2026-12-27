@@ -1,6 +1,6 @@
 // An accepted message and the draft it was sent from are one fact. The ledger
 // records which draft (its revision and digest) before the send goes on; once
-// that is on disk the draft is cleared in the same call. A stop between the
+// that is on disk the clear joins the draft queue. A stop between the
 // two writes is settled when the chat comes back: the ledger wins, and a
 // draft still holding exactly that revision is cleared then. A newer revision
 // is the user's next text and stays.
@@ -10,11 +10,18 @@ import type { NativeSubmissions } from './native-submissions'
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
   submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'>,
-  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
+  drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'busy' | 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
   channel: string,
   args: unknown[],
 ): boolean | Promise<boolean> {
+  const accept = (args: unknown[], draft?: ReturnType<NativeDrafts['sentFrom']>) =>
+    submissions.accept({ kind: 'send', channel, args }, draft)
   const tabId = args[0]
+  if (typeof tabId === 'string' && (channel === 'pty-submit-text' || channel === 'session:escape')) {
+    const pending = drafts?.busy?.(tabId)
+    const resume = () => acceptSent(submissions, drafts, channel, args)
+    if (pending) return pending.then(resume, resume)
+  }
   if (channel === 'session:escape' && typeof tabId === 'string') {
     drafts?.forgetSent?.(tabId)
     // Capture original drafts before dismissal can evict their receipts. A
@@ -30,7 +37,10 @@ export function acceptSent(
         items.push(item)
       }
       // Failure leaves the rows retryable. Escape still stops the active turn.
-      args = [tabId, items.length && drafts?.returnQueue?.(tabId, items, ids) ? ids : []]
+      const restored = items.length ? drafts?.returnQueue?.(tabId, items, ids) : false
+      if (restored instanceof Promise)
+        return restored.then(ok => accept([tabId, ok ? ids : []]))
+      args = [tabId, restored ? ids : []]
     }
   }
   const source =
@@ -38,14 +48,15 @@ export function acceptSent(
       ? sentSource(args[1], args[3])
       : undefined
   const draft = source && drafts?.sentFrom(tabId as string, source)
-  const accepted = submissions.accept({ kind: 'send', channel, args }, draft)
+  const accepted = accept(args, draft)
   const finish = (accepted: boolean) => {
-    if (accepted && draft) drafts?.clearSent(tabId as string, draft)
-    // Sent before the page's save of it landed: that save is cleared when it does.
-    else if (accepted && source) drafts?.expectSent?.(tabId as string, source)
-    // After its draft was settled: only what is written from here on is newer than it.
-    if (accepted && source && typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
-    return accepted
+    if (!accepted || !source) return accepted
+    if (typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
+    // Reserve the clear before dispatch. Later reads and edits queue behind
+    // it, while delivery only needs the durable submission and draft ref.
+    if (draft) void drafts?.clearSent(tabId as string, draft)
+    else drafts?.expectSent?.(tabId as string, source)
+    return true
   }
   return typeof accepted === 'boolean' ? finish(accepted) : accepted.then(finish)
 }
@@ -125,7 +136,7 @@ export class SubmissionOrder {
     if (typeof tab !== 'string') return dispatch()
     const previous = this.pending.get(tab)
     const result = previous ? previous.then(dispatch) : dispatch()
-    if (channel !== 'pty-submit-text' || !result) return result
+    if (!result || (channel !== 'pty-submit-text' && channel !== 'session:escape')) return result
     const release = () => { if (this.pending.get(tab) === barrier) this.pending.delete(tab) }
     const barrier = result.then(release, release)
     this.pending.set(tab, barrier)

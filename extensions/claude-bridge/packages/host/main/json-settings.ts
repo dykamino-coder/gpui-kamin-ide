@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { enqueueState, jsonChunks, replaceFile } from '../state-writer'
 
 /** Only a missing file allows starting from empty settings. Never include
  * parser excerpts from a private file in a renderer error. */
@@ -12,6 +12,10 @@ export function readJsonObject(file: string): Record<string, any> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
     throw error
   }
+  return parseObject(file, raw)
+}
+
+function parseObject(file: string, raw: string): Record<string, any> {
   try {
     const parsed = JSON.parse(raw.replace(/^\uFEFF/, ''))
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
@@ -19,18 +23,36 @@ export function readJsonObject(file: string): Record<string, any> {
   throw new Error('Expected a JSON object in ' + path.basename(file))
 }
 
-/** Write beside the resolved file so a linked settings file stays linked. */
-export function writeJsonAtomic(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const target = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.realpathSync(file) : file
-  const tmp = target + '.' + randomUUID() + '.tmp'
-  const json = JSON.stringify(value, null, 2)
-  const fd = fs.openSync(tmp, 'wx', 0o600)
-  try {
-    try { fs.writeFileSync(fd, json) } finally { fs.closeSync(fd) }
-    fs.renameSync(tmp, target)
-  } catch (error) {
-    try { fs.unlinkSync(tmp) } catch { /* preserve original error */ }
-    throw error
-  }
+/** Keep a linked settings file linked. Order the read, comparison and rename
+ * together so two windows answering the same review cannot both succeed. */
+export function changeJsonAtomic(file: string, edit: (data: Record<string, any>) => boolean | Promise<boolean>) {
+  return write(file, async () => {
+    const raw = await fs.promises.readFile(file, 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return '{}'
+    })
+    const data = parseObject(file, raw)
+    return await edit(data) ? data : undefined
+  })
+}
+
+export function writeJsonAtomic(file: string, value: unknown) {
+  const snapshot = structuredClone(value)
+  return write(file, async () => snapshot)
+}
+
+function write(file: string, snapshot: () => Promise<unknown>) {
+  return enqueueState(file, async () => {
+    const link = await fs.promises.lstat(file).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return undefined
+    })
+    const target = link?.isSymbolicLink() ? await fs.promises.realpath(file) : file
+    const commit = async () => {
+      const data = await snapshot()
+      if (data !== undefined) await replaceFile(target, jsonChunks(data, true))
+    }
+    if (target === file) await commit()
+    else await enqueueState(target, commit)
+  })
 }
