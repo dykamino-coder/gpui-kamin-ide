@@ -19,7 +19,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
   private readonly native: NativeTranscriptFile
   private readonly media = new StepMediaReader()
   private readonly stream = new AntigravityStepStream()
-  streaming?: (entry: AntigravityEntry & { __streaming: true; __streamingActiveBlock: number }) => void
+  streaming?: Parameters<AntigravityStepStream['project']>[2]
   thinking?: (index: number) => { thinkingDurationMs?: number; thinkingExpanded?: boolean }
   /** Asked when a compaction step is projected: `manual` for the chat's own `/compact`. */
   compactTrigger?: () => 'manual' | 'auto'

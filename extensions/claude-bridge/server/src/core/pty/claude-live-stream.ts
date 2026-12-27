@@ -14,6 +14,7 @@ import { registeredTimers } from '../utils/registered-timers'
 import type { devCli } from './dev-cli'
 import type { EngineLaunch } from './engine-driver'
 import { noteToolContext } from './claude-call-context'
+import { streamDelta, streamEntry } from './stream-delivery'
 import { sendToClient } from './session-io'
 import { startupStep } from './session-startup'
 
@@ -51,11 +52,10 @@ export class LiveAnswerFrames {
     onStatus: (info) => this.send({ type: 'streaming:status', sessionId: this.sessionId, ...info }),
     // At once: text added later must not overtake the copy that opened its block.
     onSnapshot: (entry) => {
-      if (this.isCurrent() && !isHidden(entry, this.settings))
-        this.send({ type: 'streaming:entry', sessionId: this.sessionId, entry })
+      if (this.isCurrent() && !isHidden(entry, this.settings)) streamEntry(this.session(), entry)
     },
     onDelta: (delta) => {
-      if (this.isCurrent()) this.send({ type: 'streaming:delta', sessionId: this.sessionId, ...delta })
+      if (this.isCurrent()) streamDelta(this.session(), delta)
     },
     onEntryUpdate: (entry) => {
       if (!this.isCurrent() && !isHidden(entry, this.settings)) this.copy(entry)
@@ -77,17 +77,18 @@ export class LiveAnswerFrames {
     if (!entry.__streaming) {
       if (waiting) clearTimeout(waiting.timer)
       this.waiting.delete(id)
-      return this.send({ type: 'streaming:entry', sessionId: this.sessionId, entry })
+      return streamEntry(this.session(), entry)
     }
     if (waiting) {
+      streamEntry(this.session(), entry, true)
       waiting.latest = entry
       return
     }
-    this.send({ type: 'streaming:entry', sessionId: this.sessionId, entry })
+    streamEntry(this.session(), entry)
     const timer = setTimeout(() => {
       const latest = this.waiting.get(id)?.latest
       this.waiting.delete(id)
-      if (latest) this.send({ type: 'streaming:entry', sessionId: this.sessionId, entry: latest })
+      if (latest && !this.isCurrent()) streamEntry(this.session(), latest)
     }, OLD_CLIENT_PAUSE_MS)
     this.waiting.set(id, { timer })
   }

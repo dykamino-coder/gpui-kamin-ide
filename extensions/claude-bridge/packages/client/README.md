@@ -373,6 +373,9 @@ Use `assistantBlocks(record)` when combining replies. It wraps a string
 in a single text block and returns an existing block array unchanged. Treat the
 result as read-only if you still need the original snapshot. For a string,
 `appendStreamingText` accepts only text deltas at block index zero.
+When supplied, `offset` counts UTF-16 code units in the block before the append.
+A gap or duplicate returns `false` and leaves the block intact. Replace the
+entry on the next full snapshot. Older peers can still omit `offset`.
 
 To restore agent cards, feed the original ordered records to the index before
 folding assistant messages for display. Keep one index per conversation.
