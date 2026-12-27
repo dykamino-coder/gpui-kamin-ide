@@ -98,7 +98,7 @@ export async function fixture(t: TestContext) {
     }
     const reattached = () => wait(f => f.channel === 'session:submission' && f.args[1].known &&
       f.args[1].known.includes('inventory-barrier'), 'inventory after reconnect')
-    return { frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
+    return { peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
   }
   return { root, start, sent, wire,
     reconnect: (peer: WebSocket) => waitFrame(wires, events,

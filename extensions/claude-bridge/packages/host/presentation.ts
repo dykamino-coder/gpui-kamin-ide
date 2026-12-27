@@ -65,7 +65,9 @@ export class WorkspacePresentation {
       // Re-enter once the draft and its marker commit, before settling the receipt.
       if (args[1].rejected && held?.delivery?.attempt) held.delivery.attempt.answered = true
       const returning = args[1].rejected && drafts?.observe(frame)
-      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => this.publish('session:submission', ...args)))
+      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => {
+        if (held === this.submissions.get(args[0], args[1].id)) this.publish('session:submission', ...args)
+      }))
       held = this.submissions.get(args[0], args[1].id)
       this.restored.answered(args[0], args[1].id)
       const previous = held?.receipt
@@ -212,7 +214,6 @@ export class WorkspacePresentation {
     this.journal.persist()
   }
 
-  /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId: string, id: string): WorkspaceDraft | null | undefined {
     const kept = this.submissions.get(tabId, id)?.receipt.kept
     return kept ? this.submissionDraft(tabId, id) : kept

@@ -92,10 +92,6 @@ export class PageInvokes {
     ticket.channel = msg.channel
     // Reserve in wire order. A later, unrelated invoke can run immediately
     // and advance the document's request id while this chat waits for disk.
-    if (before) {
-      await before
-      if (!this.held.isCurrent(view, ticket)) return
-    }
     const reply = async (outcome: InvokeOutcome): Promise<void> => {
       if (!this.held.isCurrent(view, ticket)) return
       const frame = invokeReply(msg, outcome)
@@ -106,6 +102,13 @@ export class PageInvokes {
       }
       this.held.defer(view, { ticket, frame, flushed: trace.deferred() })
       if (this.reveals.get(view) !== reveal && this.held.isCurrent(view, ticket)) await this.drain(view)
+    }
+    if (before) {
+      try { await before } catch (error) {
+        trace.handler('rejected')
+        return reply({ ok: false, error: error instanceof Error ? error.message : String(error) })
+      }
+      if (!this.held.isCurrent(view, ticket)) return
     }
     if (!ipcMain.hasHandler(msg.channel)) {
       trace.handler('unregistered')

@@ -1,3 +1,4 @@
+import { deliveryKey, type Settled } from './submission-state.js'
 import { unresolvedReceipt, type SubmissionUpdate } from '@kamin/bridge-submissions'
 
 /** How much the host holds. Unfinished messages are what it must deliver;
@@ -81,9 +82,9 @@ export class SubmissionWindow {
   // separate from the delivery budget: even a 'read' or uncertain receipt
   // can still be waiting for a row. A dismissed fallback can claim one too.
   private matching = new Map<string, Set<Held>>()
-  private dropped = new Map<string, Map<string, string>>()
+  private dropped = new Map<string, Map<string, Settled>>()
   /** Every dropped identity, oldest first, for the overall bound and saving. */
-  private droppedOrder = new Map<string, [tabId: string, id: string]>()
+  private droppedOrder = new Map<string, Settled>()
   private finishedOrder = new Set<Held>()
   private openCount = 0
   private openBytes = 0
@@ -105,18 +106,17 @@ export class SubmissionWindow {
     for (const tab of this.tabs.values()) yield* tab.values()
   }
 
-  /** The digest an id was accepted with, while it is still a duplicate barrier. */
   identity(tabId: string, id: string): string | undefined {
-    return this.get(tabId, id)?.digest ?? this.dropped.get(tabId)?.get(id)
+    return this.get(tabId, id)?.digest ?? this.settled(tabId, id)?.[2]
   }
 
   hasRoom(bytes: number): boolean {
     return this.openCount < this.limits.open && this.openBytes + bytes <= this.limits.openBytes
   }
 
-  add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0, draft?: DraftRef, source?: SentDraft): Held {
+  add(tabId: string, id: string, receipt: Receipt, digest?: string, bytes = 0, draft?: DraftRef, source?: SentDraft, delivery?: Held['delivery']): Held {
     const storedBytes = bytes + (source ? Buffer.byteLength(source.text) : 0)
-    const held: Held = { tabId, id, receipt, digest, bytes, storedBytes, ...(draft ? { draft } : {}), ...(source ? { source } : {}), open: false }
+    const held: Held = { delivery, tabId, id, receipt, digest, bytes, storedBytes, ...(draft ? { draft } : {}), ...(source ? { source } : {}), open: false }
     let tab = this.tabs.get(tabId)
     if (!tab) this.tabs.set(tabId, tab = new Map())
     tab.set(id, held)
@@ -170,10 +170,10 @@ export class SubmissionWindow {
 
   /** A message that is over leaves memory now; its identity stays a
    *  duplicate barrier, as for an evicted one. */
-  retire(held: Held, owner = held.tabId): void {
+  retire(held: Held): void {
     if (this.tabs.get(held.tabId)?.get(held.id) !== held) return
     this.detach(held)
-    if (held.digest) this.drop(owner, held.id, held.digest)
+    this.remember(held)
   }
 
   forgetTab(tabId: string): void {
@@ -183,14 +183,16 @@ export class SubmissionWindow {
     this.dropped.delete(tabId)
   }
 
-  /** The duplicate barrier of dropped finished receipts, oldest first. */
-  droppedIdentities(): Array<[tabId: string, id: string, digest: string]> {
-    return [...this.droppedOrder.values()].map(([tabId, id]) => [tabId, id, this.dropped.get(tabId)!.get(id)!])
+  settled(owner: string, id: string) { return this.dropped.get(owner)?.get(id) }
+  droppedIdentities() { return [...this.droppedOrder.values()] }
+  restoreDropped(identities: Iterable<Settled>): void {
+    for (const entry of identities) if (!this.get(entry[0], entry[1])) this.drop(entry)
   }
 
-  /** Restores a saved barrier (identities that are held again stay held). */
-  restoreDropped(identities: Iterable<[tabId: string, id: string, digest: string]>): void {
-    for (const [tabId, id, digest] of identities) if (!this.get(tabId, id)) this.drop(tabId, id, digest)
+  remember({ delivery, tabId, receipt, digest }: Pick<Held, 'delivery' | 'tabId' | 'receipt' | 'digest'>): void {
+    if (!digest) return
+    const key = delivery?.conversation ? deliveryKey(delivery) : tabId
+    this.drop([key, receipt.id, digest, receipt.committed ? 'committed' : receipt.state === 'cancelled' ? 'cancelled' : 'uncertain'])
   }
 
   clear(): void {
@@ -218,20 +220,21 @@ export class SubmissionWindow {
       const oldest = this.finishedOrder.values().next().value as Held
       this.detach(oldest)
       if (oldest.receipt.uuid) this.onEvictedUuid?.(oldest.tabId, oldest.receipt.uuid)
-      if (oldest.digest) this.drop(oldest.tabId, oldest.id, oldest.digest)
+      this.remember(oldest)
     }
   }
 
-  private drop(tabId: string, id: string, digest: string): void {
+  private drop(entry: Settled): void {
+    const [tabId, id] = entry
     let ids = this.dropped.get(tabId)
     if (!ids) this.dropped.set(tabId, ids = new Map())
     ids.delete(id)
-    ids.set(id, digest)
+    ids.set(id, entry)
     this.droppedOrder.delete(droppedKey(tabId, id))
-    this.droppedOrder.set(droppedKey(tabId, id), [tabId, id])
+    this.droppedOrder.set(droppedKey(tabId, id), entry)
     if (ids.size > this.limits.identities) this.undrop(tabId, ids.keys().next().value as string)
     while (this.droppedOrder.size > this.limits.identitiesTotal) {
-      const [oldTab, oldId] = this.droppedOrder.values().next().value as [string, string]
+      const [oldTab, oldId] = this.droppedOrder.values().next().value as Settled
       this.undrop(oldTab, oldId)
     }
   }

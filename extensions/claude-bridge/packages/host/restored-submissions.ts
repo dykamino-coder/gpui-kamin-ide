@@ -33,9 +33,8 @@ export class RestoredSubmissions {
     const state = this.journal.load()
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows))
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id)
-    const sent = this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk)
     this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId) || tabId.startsWith('conversation-')))
-    return sent
+    return this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk)
   }
 
   attach(tabIds: Set<string>, incoming: DurableSubmission[], awaitDisk: boolean) {
@@ -57,7 +56,7 @@ export class RestoredSubmissions {
         const key = deliveryKey(item.delivery)
         const owner = tabIds.has(item.tabId) && delivery.key(item.tabId) === key ? item.tabId : owners.get(key)
         if (owner && (item.delivery.attempt || item.tabId === key || item.tabId === owner)) item.tabId = owner
-        else if (item.delivery.attempt || item.tabId === key) {
+        else if (item.delivery.attempt || item.tabId === key || item.receipt.committed || item.receipt.state === 'cancelled') {
           this.journal.park(item)
           continue
         } else if (tabIds.has(item.tabId) && !delivery.belongs(item.tabId, item.delivery)) {
@@ -87,8 +86,7 @@ export class RestoredSubmissions {
       const uncertain = !local && !receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed
       if (uncertain) Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed',
         warning: 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.' }))
-      const held = this.journal.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source)
-      if (item.delivery) held.delivery = item.delivery
+      this.journal.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source, item.delivery)
       if (uncertain && !receipt.fallbackQueue?.dismissed) track(this.unsettled, item.tabId, receipt.id)
       if (uncertain && awaitDisk) track(this.awaitingDisk, item.tabId, receipt.id)
     }
@@ -189,7 +187,9 @@ export class RestoredSubmissions {
       const attempt = held.delivery?.attempt
       if (!attempt?.sent || attempt.answered || held.receipt.committed || held.receipt.state === 'cancelled') continue
       track(this.unsettled, tabId, held.id)
-      this.journal.delivery?.disconnected(tabId)
+      // No receipt window means no replay can precede new messages. Older
+      // peers may never send an inventory, so only a replayable send waits.
+      if (attempt.window) this.journal.delivery?.disconnected(tabId)
     }
   }
 

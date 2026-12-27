@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { ipcMain } from '@kaminide/host-compat'
 import { WorkspaceDrafts } from '../../draft-state'
 import { WorkspaceRefusalRestores } from '../../refusal-restores'
-import type { DraftReturn, Returned } from '../../draft-recovery'
+import type { Returned } from '../../draft-recovery'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import type { DraftRef } from '../../submission-window'
 import type { CheckedDraft, WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
@@ -121,7 +121,10 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   const busy = (tab: string) => refusals.busy(tab) ?? current?.drafts.busy(chats.key(tab))
   ipcMain.handle('workspace:draft:get', (_event: unknown, id: unknown) => {
     const tab = String(id), store = drafts(), key = chats.key(tab)
-    const read = () => store.get(key)
+    const read = () => {
+      if (store !== drafts() || key !== chats.key(tab)) throw new Error('The chat changed while reading its draft')
+      return store.get(key)
+    }
     const wait = busy(tab)
     return wait ? wait.then(read, read) : read()
   })
@@ -131,13 +134,16 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   ipcMain.handle('workspace:draft:update', async (_event: unknown, id: unknown, revision: unknown, value: unknown) => {
     const tabId = String(id)
     const store = drafts(), key = chats.key(tabId)
+    const currentOwner = () => store === drafts() && key === chats.key(tabId)
     let result = await store.update(key, revision, value)
+    if (!currentOwner()) throw new Error('The draft belongs to a different chat now')
     if (result.accepted) ctx.published(tabId, result.state)
     const sent = inFlight.get(tabId)
     if (result.accepted || (sent && sent.until <= Date.now())) inFlight.delete(tabId)
     if (result.accepted && sent && sent.until > Date.now() && revision === sent.revision &&
         draftDigest(store.get(key).value) === sent.digest) {
       const cleared = await store.update(key, result.state.revision, { text: '', attachments: [] })
+      if (!currentOwner()) throw new Error('The draft belongs to a different chat now')
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state)
         result = cleared
@@ -147,10 +153,9 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
   })
   // The same store under the tab's chat: what a view sees for this tab.
   const byTab = {
-    get: (tabId: string) => drafts().get(chats.key(tabId)),
-    update: (tabId: string, revision: unknown, value: unknown, batch?: DraftReturn) => drafts().update(chats.key(tabId), revision, value, batch),
-    // Tabs of one chat share its draft: a refusal comes back into it once.
-    busy: (tabId: string) => drafts().busy(chats.key(tabId)),
+    storeForOwner: drafts,
+    get: (key: string) => drafts().get(key),
+    update: (...args: Parameters<WorkspaceDrafts['update']>) => drafts().update(...args),
     owner: (tabId: string) => chats.key(tabId),
   }
   const refusals = new WorkspaceRefusalRestores(
@@ -199,7 +204,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
           ctx.notice?.(tabId, 'Could not transfer the saved draft. Keep this chat open and check storage.')
           throw error
         }
-        if (moved) ctx.published(tabId, moved)
+        if (moved && target === chats.key(tabId)) ctx.published(tabId, moved)
       })
       const notify = () => { for (const listener of boundListeners) guard('bind a chat', () => listener(tabId)) }
       if (moving && busy(tabId)) void moving.then(notify)
@@ -218,7 +223,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
       let found: DraftRef | undefined
       // A draft store that cannot be read never stops the message itself.
       guard('find the draft of a message', () => {
-        const state = byTab.get(tabId)
+        const state = byTab.get(chats.key(tabId))
         const digest = draftDigest(source)
         if (state.revision > 0 && draftDigest(state.value) === digest) found = { revision: state.revision, digest }
       })
@@ -227,7 +232,7 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     expectSent: (tabId, source) => {
       if (!source.text && !source.attachments.length) return
       guard('note a message sent before its draft was saved', () => {
-        inFlight.set(tabId, { revision: byTab.get(tabId).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS })
+        inFlight.set(tabId, { revision: byTab.get(chats.key(tabId)).revision, digest: draftDigest(source), until: Date.now() + IN_FLIGHT_MS })
       })
     },
     forgetSent: (tabId) => {
@@ -235,10 +240,10 @@ export function registerDraftsIPC(ctx: DraftsIpcContext): NativeDrafts {
     },
     clearSent: (tabId, sent) => {
       return guard('clear the draft of a sent message', async () => {
-        const state = byTab.get(tabId)
+        const store = drafts(), key = chats.key(tabId), state = store.get(key)
         if (state.revision !== sent.revision || draftDigest(state.value) !== sent.digest) return
-        const result = await byTab.update(tabId, sent.revision, { text: '', attachments: [] })
-        if (result.accepted) ctx.published(tabId, result.state)
+        const result = await store.update(key, sent.revision, { text: '', attachments: [] })
+        if (result.accepted && store === drafts() && key === chats.key(tabId)) ctx.published(tabId, result.state)
       })
     },
   }
