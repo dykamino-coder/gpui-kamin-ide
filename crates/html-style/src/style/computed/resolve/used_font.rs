@@ -177,10 +177,16 @@ mod from_font_tests;
 mod tests;
 
 impl BoxStyle {
+    /// In an inline the first-line style is the variant inherited through
+    /// its ancestors. Only a block can originate a first formatted line.
+    pub fn install_inline_first_line(&mut self, variant: BoxStyle) {
+        self.reset_text_box.first_line = Some(Box::new(variant.into_computed()));
+    }
+
     /// The first-line variant follows the same inline ancestry as the ordinary
     /// run. Preserve box geometry and the local vertical alignment.
     pub fn apply_first_line_font(&mut self, line: &Computed) {
-        let variant = self.first_line_variant.take();
+        let variant = self.reset_text_box.first_line.take();
         let style = variant.as_deref().unwrap_or(line);
         self.inh.font = style.inh.font.clone();
         self.inh.text_ink = style.inh.text_ink.clone();

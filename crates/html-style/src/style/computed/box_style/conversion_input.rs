@@ -29,7 +29,6 @@ impl BoxStyle {
             paint: _,
             is_spacer: _,
             metrics_if_trimmed: _,
-            first_line_variant: _,
             context,
             canvas_background,
             background_paint,

@@ -95,15 +95,11 @@ pub(super) fn inline_style(
 ) -> BoxStyle {
     let mut merged = box_style(inherited, &e.style, vcx);
     // CSS Pseudo 4 first-line inheritance follows the nested inline cascade.
-    if let Some(line) = inherited
-        .first_line_variant
-        .as_deref()
-        .or(inherited.reset_text_box.first_line.as_deref())
-    {
+    if let Some(line) = inherited.reset_text_box.first_line.as_deref() {
         let parent = BoxStyle::from(line.clone());
         let variant =
             crate::style::cascade::inherit::inherit_unpainted(&parent, e.style.cascaded(), vcx);
-        merged.first_line_variant = Some(variant.style_rc().clone());
+        merged.install_inline_first_line(variant);
     }
     merged
 }

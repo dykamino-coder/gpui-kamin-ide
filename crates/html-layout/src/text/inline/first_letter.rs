@@ -92,7 +92,7 @@ fn letter_style(
     // CSS Pseudo 4 places the initial inside the innermost inline on
     // the first line. Keep its source and inline boundaries on the run.
     let mut letter = crate::style::cascade::inherit::inherit(own, style, vcx);
-    letter.inline_decoration = own.inline_decoration.clone();
+    letter.inline_decoration = own.inline_decoration;
     letter.self_node = own.self_node;
     if let Some(bg) = style.reset_background.background {
         letter.inline_decoration.band_color = Some(bg);
