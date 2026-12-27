@@ -19,6 +19,7 @@ export interface FsEvent {
 }
 
 const GAP_QUIET_MS = 300
+const GAP_MAX_WAIT_MS = 3000
 const DEBOUNCE_MS = 80                 // Rider-ish; balances ui freshness vs spam.
 // Match from the chosen project down. An ancestor such as .codex or
 // OneDrive must not disable every notification for an explicitly opened repo.
@@ -42,6 +43,7 @@ interface ActiveWatch {
   reads: WatchReads
   queue: Promise<void>
   gapTimer?: NodeJS.Timeout
+  gapDeadline?: NodeJS.Timeout
   recovering?: boolean
   trailingGap?: boolean
   retries: number
@@ -109,6 +111,7 @@ export function stopWorkspaceWatch(): void {
   active = null
   clearTimeout(old.timer)
   clearTimeout(old.gapTimer)
+  clearTimeout(old.gapDeadline)
   old.watcher?.close()
   pending = new WatchBatch()
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
@@ -117,8 +120,9 @@ export function stopWorkspaceWatch(): void {
 function watchRecursive(owner: ActiveWatch): nodeFs.FSWatcher {
   const w = nodeFs.watch(owner.root, { recursive: true }, (kind, filename) => {
     if (active !== owner) return
+    if (filename && ignored(filename)) return
     if (!filename || owner.gapTimer) afterQuiet(owner)
-    if (!filename || ignored(filename)) return
+    if (!filename) return
     pending.push({ kind, path: joinPath(owner.root, filename) }, owner.reads, () => active === owner)
     flushTimer ??= setTimeout(() => { flush(owner) }, DEBOUNCE_MS)
   })
@@ -146,31 +150,37 @@ function deliver(events: FsEvent[], index: IndexEvent[], recoveredRoot?: string)
   }
 }
 
-// Only a nameless callback arms recovery. Further traffic postpones it until
-// the burst ends. At most one trailing walk can be requested during a walk.
+// Only a nameless callback arms recovery. Named traffic may extend the
+// quiet timer but never the deadline measured from the first gap.
 function afterQuiet(owner: ActiveWatch): void {
+  if (owner.trailingGap) return
+  owner.gapDeadline ??= setTimeout(() => { recover(owner) }, GAP_MAX_WAIT_MS).unref()
   clearTimeout(owner.gapTimer)
-  owner.gapTimer = setTimeout(() => {
-    delete owner.gapTimer
+  owner.gapTimer = setTimeout(() => { recover(owner) }, GAP_QUIET_MS).unref()
+}
+
+function recover(owner: ActiveWatch): void {
+  clearTimeout(owner.gapTimer)
+  clearTimeout(owner.gapDeadline)
+  delete owner.gapTimer
+  delete owner.gapDeadline
+  if (active !== owner) return
+  if (owner.recovering) { owner.trailingGap = true; return }
+  owner.recovering = true
+  owner.queue = owner.queue.then(async () => {
     if (active !== owner) return
-    if (owner.recovering) { owner.trailingGap = true; return }
-    owner.recovering = true
-    owner.queue = owner.queue.then(async () => {
-      if (active !== owner) return
-      const events = await recoverIndex(owner.root, () => active === owner)
-      if (active !== owner || !events) return
-      // The index already reflects the walk. Keep extension IPC frames small.
-      const limit = 512
-      let i = 0
-      for (; i + limit < events.length; i += limit) deliver(events.slice(i, i + limit), [])
-      deliver(events.slice(i), [], owner.root)
-    }).catch((err: unknown) => { console.error("fs/watcher recovery failed", err) }).finally(() => {
-      owner.recovering = false
-      if (active === owner && owner.trailingGap) {
-        owner.trailingGap = false
-        afterQuiet(owner)
-      }
-    })
-  }, GAP_QUIET_MS)
-  owner.gapTimer.unref()
+    const events = await recoverIndex(owner.root, () => active === owner)
+    if (active !== owner || !events) return
+    // The index already reflects the walk. Keep extension IPC frames small.
+    const limit = 512
+    let i = 0
+    for (; i + limit < events.length; i += limit) deliver(events.slice(i, i + limit), [])
+    deliver(events.slice(i), [], owner.root)
+  }).catch((err: unknown) => { console.error("fs/watcher recovery failed", err) }).finally(() => {
+    owner.recovering = false
+    if (active === owner && owner.trailingGap) {
+      owner.trailingGap = false
+      recover(owner)
+    }
+  })
 }

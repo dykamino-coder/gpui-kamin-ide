@@ -194,3 +194,32 @@ it("keeps inaccessible rows during recovery instead of announcing false deletion
   expect(getIndex().map(file => file.rel)).toEqual(["a.ts"])
   expect(events).toEqual([{ kind: "change", path: join(root, "a.ts") }])
 })
+
+it.each([
+  ["target/build.log", 400],
+  ["a.ts", 3100],
+] as const)("bounds recovery while a writer updates %s and waits for a new gap before repeating", async (name, deadline) => {
+  // Keep filesystem latency out of the timer assertion and let named batches drain.
+  const info = await vi.importActual<typeof asyncFs>("node:fs/promises")
+  const stat = await info.lstat(join(root, "a.ts"))
+  const previous = mocks.read.getMockImplementation()
+  mocks.read.mockResolvedValue(stat)
+  vi.useFakeTimers()
+  try {
+    report("rename", null)
+    for (let elapsed = 0; elapsed < deadline; elapsed += 100) {
+      report("change", name)
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    expect(mocks.walk).toHaveBeenCalledOnce()
+    vi.useRealTimers()
+    await vi.waitFor(() => { expect(recoveries).toEqual([root]) }, { timeout: 5000 })
+    vi.useFakeTimers()
+    report("change", name)
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(mocks.walk).toHaveBeenCalledOnce()
+  } finally {
+    vi.useRealTimers()
+    if (previous) mocks.read.mockImplementation(previous)
+  }
+})
