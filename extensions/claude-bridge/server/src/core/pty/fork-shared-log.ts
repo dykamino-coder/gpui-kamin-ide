@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { recordUuid } from '../conversation/record-uuid'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { type ConversationRef, unifiedLogPath } from '../conversation/conversation-ref'
@@ -24,25 +24,12 @@ interface CopiedRow {
 async function forkPrefix(file: string, log: string, until: number) {
   const offsetOf = (await UnifiedLog.ready(log)).rowPositions()
   const aliases = new Map<number, string>()
-  let previous: Map<string, number> | undefined
   let pos = 0
   let end = 0
   for await (const { row, end: nativeEnd } of journalRows<CopiedRow>(file, until)) {
     const origin = row.forkedFrom?.messageUuid ?? row.uuid
     if (!origin) continue
-    let offset = offsetOf(origin)
-    if (offset === undefined && row.forkedFrom) {
-      // In a fork of a fork the CLI names the first copy, whose shared row
-      // still carries the original ID. Read its aliases once, only on a miss.
-      if (!previous) {
-        previous = new Map()
-        for await (const item of logRows(log)) {
-          const alias = (item.entry as CopiedRow).bridgeForkUuid
-          if (alias) previous.set(alias, item.offset)
-        }
-      }
-      offset = previous.get(origin)
-    }
+    const offset = offsetOf(origin)
     if (offset === undefined) {
       if (row.forkedFrom) continue
       break
@@ -95,20 +82,39 @@ export async function discardFork(ref: ConversationRef) {
   await fs.rm(ref.dir, { recursive: true, force: true })
 }
 
-/** The native fork is for the engine. Its transcript can omit other engines'
- * turns, or contain a condensed handoff. Only the common log is a replay.
- * The new manifest owns just the new journal. Subsequent switches seed from
- * the copied history instead of reopening a native session of the source. */
-export async function forkSharedLog(
-  session: PtySession,
-  nativeId: string,
-  partial: boolean,
-): Promise<ConversationRef | undefined> {
+// Duplicate SessionStart deliveries can overlap, or arrive after a restart.
+// The native file identifies the fork even when its parent chat has changed.
+const creating = new Map<string, Promise<ConversationRef | undefined>>()
+
+export async function forkSharedLog(session: PtySession, nativeId: string, partial: boolean) {
   const source = session.conversation
   if (!source) return
   if (!/^[\w-]+$/.test(nativeId)) throw new Error('Invalid fork identity')
   const manifest = loadManifest(source.dir)
   if (!manifest) throw new Error('Missing source conversation')
+  const { settingsDir } = activeSegment(manifest)
+  const id = recordUuid('fork:' + path.resolve(settingsDir) + ':' + nativeId)
+  if (source.id === id) return source
+  const dir = path.join(path.dirname(source.dir), id)
+  const pending = creating.get(dir)
+  if (pending) return pending
+  if (loadManifest(dir)?.id === id) return { id, dir }
+  const fork = createFork({ id, dir }, session, nativeId, partial)
+  creating.set(dir, fork)
+  try {
+    return await fork
+  } finally {
+    creating.delete(dir)
+  }
+}
+
+/** The native fork is for the engine. Its transcript can omit other engines'
+ * turns, or contain a condensed handoff. Only the common log is a replay.
+ * The new manifest owns just the new journal. Subsequent switches seed from
+ * the copied history instead of reopening a native session of the source. */
+async function createFork(ref: ConversationRef, session: PtySession, nativeId: string, partial: boolean) {
+  const source = session.conversation!
+  const manifest = loadManifest(source.dir)!
   session.segmentPump?.flush()
   const { engine, settingsDir, model, effort } = activeSegment(manifest)
   const file = transcriptPathOf(settingsDir, nativeId)
@@ -117,9 +123,7 @@ export async function forkSharedLog(
   const prefix = partial ? await forkPrefix(file, log, until) : undefined
   const pos = prefix?.pos ?? until
   const end = prefix?.end ?? wholeLinesEnd(log, true)
-  const id = randomUUID()
-  const dir = path.join(path.dirname(source.dir), id)
-  const ref = { id, dir }
+  const { dir } = ref
   await fs.mkdir(dir)
   try {
     await fs.mkdir(slugDirOf(dir), { recursive: true })
