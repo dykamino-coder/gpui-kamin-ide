@@ -155,7 +155,7 @@ pub(crate) fn paragraph_pieces_routed(
     } else {
         inline::trim_edge_spaces(&mut pieces);
     }
-    pieces = style_pieces(pieces,inherited,first_line_at,first_line);
+    pieces = style_pieces(pieces, inherited, first_line_at, first_line);
     let mixed = match inherited.inh.text_flow.text_indent {
         Some(Len::Calc(i)) => crate::style::values::value::calc_get(i, vcx).pct_px(),
         _ => None,

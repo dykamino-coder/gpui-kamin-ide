@@ -97,7 +97,7 @@ impl Computed {
             // строках (не меньше 1); целое — осадка; `raise` = 1; `drop` и
             // умолчание — осадка равна размеру, округлённому вниз. Порядок
             // слов свободный (`drop 3`). Кегль и строку буквицы считает
-            // раскладка (`render::initial_letter_float`).
+            // раскладка (`layout::float::initial_letter::size`).
             "initial-letter" => {
                 self.reset_text_box.initial_letter = parsed_value!(self, initial_letter(v));
             }

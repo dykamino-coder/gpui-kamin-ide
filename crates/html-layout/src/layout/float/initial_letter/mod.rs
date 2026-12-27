@@ -1,7 +1,7 @@
 //! CSS Inline 3 initial-letter sizing and baseline placement for a selected box.
 
 use crate::layout::options::RenderOpts;
-use crate::style::computed::{Computed,BoxStyle};
+use crate::style::computed::{BoxStyle, Computed};
 use crate::style::values::value::Len;
 use crate::text::text_box::normal_fraction;
 
@@ -13,12 +13,15 @@ pub(super) use leading::split_leading_float;
 /// The target cap height spans the paragraph cap and N - 1 line advances.
 /// Return the number of lines to reserve above a raised initial.
 pub(crate) fn size(
-    style:&mut Computed, parent:&BoxStyle, inherited:&Computed, opts:&RenderOpts,
-)->Option<u32>{
-    let (size_lines,sink)=style.reset_text_box.initial_letter?;
-    let first=crate::style::cascade::inherit::inherit_unpainted(parent,style,opts.cx.vcx());
-    let vert=inherited.wm().vertical();
-    let sideways=inherited.wm().sideways();
+    style: &mut Computed,
+    parent: &BoxStyle,
+    inherited: &Computed,
+    opts: &RenderOpts,
+) -> Option<u32> {
+    let (size_lines, sink) = style.reset_text_box.initial_letter?;
+    let first = crate::style::cascade::inherit::inherit_unpainted(parent, style, opts.cx.vcx());
+    let vert = inherited.wm().vertical();
+    let sideways = inherited.wm().sideways();
     let font_px = match inherited.inh.font.font_size {
         Some(Len::Px(v)) => v,
         _ => opts.base_size(),
@@ -64,6 +67,6 @@ pub(crate) fn size(
     } else {
         size_lines * line - l_asc - (desc + half_leading)
     };
-    style.place_initial_letter(inherited,letter_px,box_h,top);
+    style.place_initial_letter(inherited, letter_px, box_h, top);
     Some(rows.saturating_sub(sink))
 }

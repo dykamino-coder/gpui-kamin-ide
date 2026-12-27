@@ -60,7 +60,7 @@ pub(crate) async fn animated(
     opts: &RenderOpts,
 ) -> AnyElement {
     let vcx = opts.cx.vcx();
-    if let Some(animated)=super::first_letter::animated(e,inherited,opts) {
+    if let Some(animated) = super::first_letter::animated(e, inherited, opts) {
         return animated;
     }
     let (Some(frames), Some(spec)) = (

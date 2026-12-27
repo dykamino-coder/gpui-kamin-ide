@@ -37,26 +37,35 @@ fn joins_letter(c: char) -> bool {
 
 /// Byte offsets of the core unit and the end including trailing punctuation.
 /// Stop on the first ordinary character after the unit.
-pub(super) fn first_letter_end(chars: impl Iterator<Item=(usize,char)>) -> Option<(usize,usize)> {
+pub(super) fn first_letter_end(
+    chars: impl Iterator<Item = (usize, char)>,
+) -> Option<(usize, usize)> {
     let mut chars = chars.peekable();
-    while chars.next_if(|(_,c)|is_punct(*c)||typographic_space(*c)).is_some() {}
+    while chars
+        .next_if(|(_, c)| is_punct(*c) || typographic_space(*c))
+        .is_some()
+    {}
     let (core, mut prev) = chars.next()?;
-    if prev.is_whitespace() { return None; }
+    if prev.is_whitespace() {
+        return None;
+    }
     let mut end = core + prev.len_utf8();
-    while let Some(&(at,c))=chars.peek() {
-        let conjunct=brahmic_offset(prev)==Some(0x4d)
-            && brahmic_offset(c).is_some_and(|o|(0x15..=0x39).contains(&o));
-        if !joins_letter(c) && !conjunct && prev!='\u{200d}' {break;}
-        end=at+c.len_utf8();
-        prev=c;
+    while let Some(&(at, c)) = chars.peek() {
+        let conjunct = brahmic_offset(prev) == Some(0x4d)
+            && brahmic_offset(c).is_some_and(|o| (0x15..=0x39).contains(&o));
+        if !joins_letter(c) && !conjunct && prev != '\u{200d}' {
+            break;
+        }
+        end = at + c.len_utf8();
+        prev = c;
         chars.next();
     }
-    for (at,c) in chars {
+    for (at, c) in chars {
         if is_punct(c) && !open_or_dash(c) {
-            end=at+c.len_utf8();
-        } else if !typographic_space(c)||matches!(c,' '|'\u{a0}') {
+            end = at + c.len_utf8();
+        } else if !typographic_space(c) || matches!(c, ' ' | '\u{a0}') {
             break;
         }
     }
-    Some((core,end))
+    Some((core, end))
 }

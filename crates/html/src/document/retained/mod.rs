@@ -16,8 +16,6 @@
 #[cfg(test)]
 mod animation_tests;
 #[cfg(test)]
-mod first_letter_tests;
-#[cfg(test)]
 mod auto_margin_center_tests;
 #[cfg(test)]
 mod auto_margin_context_tests;
@@ -45,6 +43,8 @@ mod content_resize_tests;
 mod counters;
 #[cfg(test)]
 mod decor_repaint_tests;
+#[cfg(test)]
+mod first_letter_tests;
 #[cfg(test)]
 mod hover_repaint_tests;
 #[cfg(test)]

@@ -51,7 +51,11 @@ pub(super) fn prepare(
     let collapsed = if ordered_context {
         collapsed
     } else {
-        first_letter::wrap(first_line_descendants::route(collapsed, inherited), inherited, opts)
+        first_letter::wrap(
+            first_line_descendants::route(collapsed, inherited),
+            inherited,
+            opts,
+        )
     };
     let cb_top_open = !own_context_style(inherited)
         && zero_len(inherited.reset_box_layout.padding.top)

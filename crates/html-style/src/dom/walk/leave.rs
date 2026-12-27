@@ -119,15 +119,15 @@ pub(super) fn leave(
     if p.tag == "details" {
         children = details_content::wrap(children, &p.attrs, rules, vars, me, path, sibs, vcx);
     }
-    if let Some(own)=p.style.reset_text_box.first_letter_own.as_deref()
-        && let Some(spec)=own.reset_context.animation.as_ref()
-        && let Some(track)=animation_frames(own,frames,vars,None,vcx)
+    if let Some(own) = p.style.reset_text_box.first_letter_own.as_deref()
+        && let Some(spec) = own.reset_context.animation.as_ref()
+        && let Some(track) = animation_frames(own, frames, vars, None, vcx)
     {
         if spec.frozen() {
-            if let Some(sample)=crate::style::animation::sample_at(&track,spec,0.0,vcx) {
+            if let Some(sample) = crate::style::animation::sample_at(&track, spec, 0.0, vcx) {
                 p.style.sample_first_letter(sample);
             }
-        }else{
+        } else {
             p.style.set_first_letter_frames(track);
         }
     }
