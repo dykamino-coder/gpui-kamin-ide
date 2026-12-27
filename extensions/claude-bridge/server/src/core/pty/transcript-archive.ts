@@ -203,11 +203,15 @@ async function restoreGeneration(projectsDir: string, conversationId: string): P
 
 /** Explicit deletion of a conversation removes its durable copy as well —
  *  otherwise "delete" would leave a resumable transcript behind. */
-export function dropArchivedTranscript(conversationId: string): boolean {
+export function dropArchivedTranscript(conversationId: string, allowed?: ReadonlySet<string>): boolean {
   const dir = entryDir(conversationId)
   if (dir === null) return false
+  if (allowed) {
+    const identity = archiveIdentity(conversationId)
+    if (!identity || !allowed.has(identity.slug)) return false
+  }
   try {
-    if (!fs.existsSync(dir)) return false
+    if (!present(dir)) return false
     fs.rmSync(dir, { recursive: true, force: true })
     debugLog('Archived transcript dropped', { conversationId })
     return true

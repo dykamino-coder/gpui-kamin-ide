@@ -15,6 +15,7 @@ import { forgetDigest } from '../engine/transcript-digest'
 import type { PtySession } from '../types/pty'
 import { purgePromptHistory, removeTracesIn } from './conversation-traces'
 import { SESSIONS_BASE } from './session-paths'
+import { lockDeletion } from './archive-deletion'
 import { dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
 
 const CONVERSATION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
@@ -97,14 +98,16 @@ export async function removeOrphanTranscript(tokenId: string, id: string, file?:
     archived !== undefined && (slugs.has(archived) || (await projectOwner(SESSIONS_BASE, tokenId)).owns(archived))
   if (owned) slugs.add(archived)
   if (slugs.size === 0) return false
-  await purgePromptHistory([id])
-  let removed = false
-  for (const slug of slugs) {
-    const transcript = path.join(projects, slug, `${id}.jsonl`)
-    await removeTracesIn(path.dirname(transcript), id)
-    removed ||= fs.existsSync(transcript)
-    await fsp.rm(transcript, { force: true })
-    forgetDigest(transcript)
-  }
-  return (owned && dropArchivedTranscript(id)) || removed
+  return lockDeletion(new Set([id]), async () => {
+    await purgePromptHistory([id])
+    let removed = false
+    for (const slug of slugs) {
+      const transcript = path.join(projects, slug, `${id}.jsonl`)
+      await removeTracesIn(path.dirname(transcript), id)
+      removed ||= fs.existsSync(transcript)
+      await fsp.rm(transcript, { force: true })
+      forgetDigest(transcript)
+    }
+    return (owned && dropArchivedTranscript(id, slugs)) || removed
+  })
 }
