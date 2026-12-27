@@ -148,10 +148,22 @@ impl Element for Popover {
             }
         };
 
-        let max_width = px(500.)
-            .min(window.bounds().size.width - SNAP_TO_EDGE * 2)
-            .max(px(1.));
-        let max_height = (window.bounds().size.height - SNAP_TO_EDGE * 2).min(px(320.));
+        // KaminIDE patch: keep the popup in the editor, even when the
+        // trigger extends across the gutter or beyond a horizontal scroll.
+        let viewport = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
+        let editor = self.editor.read(cx).input_bounds().intersect(&viewport);
+        let visible = trigger_bounds.intersect(&editor);
+        if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
+            return (
+                div().into_any_element().request_layout(window, cx),
+                PopoverLayoutState { bounds: Bounds::default(), element: None },
+            );
+        }
+        let inset = px(8.).min(editor.size.width / 4.).min(editor.size.height / 4.);
+        let max_width = px(500.).min(editor.size.width - inset * 2);
+        let above = visible.top() - editor.top() - inset;
+        let below = editor.bottom() - visible.bottom() - inset;
+        let max_height = above.max(below).min(px(320.)).max(px(1.));
 
         let mut popover = deferred(
             div()
@@ -171,23 +183,22 @@ impl Element for Popover {
         )
         .into_any_element();
 
-        // KaminIDE patch: wrap at the viewport/500px cap, not the longest word.
+        // KaminIDE patch: measure natural width up to the editor or 500px cap.
         let space = gpui::size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
         let popover_size = popover.layout_as_root(space, window, cx);
-        const SNAP_TO_EDGE: Pixels = px(8.);
-        let top_space = trigger_bounds.top() - SNAP_TO_EDGE;
-        let right_space = window.bounds().size.width - trigger_bounds.left() - SNAP_TO_EDGE;
-
-        let mut pos = point(
-            trigger_bounds.left(),
-            trigger_bounds.top() - popover_size.height,
+        let pointer = window.mouse_position();
+        let anchor = if visible.contains(&pointer) { pointer.x } else { visible.left() };
+        let left = editor.left() + inset;
+        let right = editor.right() - inset - popover_size.width;
+        let y = if popover_size.height <= above || above > below {
+            visible.top() - popover_size.height
+        } else {
+            visible.bottom()
+        };
+        let pos = point(
+            anchor.max(left).min(right.max(left)),
+            y.max(editor.top()).min((editor.bottom() - popover_size.height).max(editor.top())),
         );
-        if popover_size.height > top_space {
-            pos.y = trigger_bounds.bottom();
-        }
-        if popover_size.width > right_space {
-            pos.x = (trigger_bounds.right() - popover_size.width).max(SNAP_TO_EDGE);
-        }
 
         let mut empty = div().into_any_element();
         let layout_id = empty.request_layout(window, cx);

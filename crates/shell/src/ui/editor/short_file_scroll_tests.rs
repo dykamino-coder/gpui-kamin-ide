@@ -12,12 +12,14 @@ use gpui_component::input::{Editor, EditorState as CodeEditorState};
 
 struct Host {
     input: Entity<CodeEditorState>,
+    inset: f32,
 }
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
+            .pl(px(self.inset))
             .child(Editor::new(&self.input).h_full().appearance(false))
     }
 }
@@ -27,10 +29,19 @@ fn editor(
     lines: usize,
     beyond: bool,
 ) -> (Entity<CodeEditorState>, &mut VisualTestContext) {
-    cx.update(gpui_component::init);
     let text: String = (1..=lines)
         .map(|i| format!("const v{i} = {i};\n"))
         .collect();
+    with_text(cx, text, beyond, 0.)
+}
+
+fn with_text(
+    cx: &mut TestAppContext,
+    text: String,
+    beyond: bool,
+    inset: f32,
+) -> (Entity<CodeEditorState>, &mut VisualTestContext) {
+    cx.update(gpui_component::init);
     let mut input = None;
     let w = cx.add_window(|window, cx| {
         let st = cx.new(|cx| {
@@ -45,7 +56,7 @@ fn editor(
             st
         });
         input = Some(st.clone());
-        let host = cx.new(|_| Host { input: st });
+        let host = cx.new(|_| Host { input: st, inset });
         // Input читает `Root` окна (оверлеи, фокус), как в приложении
         gpui_component::Root::new(host, window, cx)
     });
@@ -121,6 +132,11 @@ fn extension_hover_fits_content_before_wrapping(cx: &mut TestAppContext) {
     use lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
     let (input, cx) = editor(cx, 9, false);
     let mut show = |i: usize, value: String| {
+        let target = input
+            .read_with(cx, |st, _| st.range_to_bounds(&(i..i + 1)))
+            .unwrap_or_else(|| panic!("symbol {i} must be laid out"));
+        cx.simulate_mouse_move(target.center(), None, Modifiers::none());
+        cx.run_until_parked();
         input.update(cx, |st, cx| {
             st.present_hover(
                 i..i + 1,
@@ -136,7 +152,15 @@ fn extension_hover_fits_content_before_wrapping(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        cx.debug_bounds("editor-hover-size").unwrap().size
+        cx.debug_bounds("editor-hover-size")
+            .unwrap_or_else(|| {
+                let active = input.read_with(cx, |st, _| st.hover_popover().is_some());
+                panic!(
+                    "missing popup for show({i}), target={target:?}, hover={active}, debug={}",
+                    cfg!(debug_assertions)
+                )
+            })
+            .size
     };
     let word = show(0, "hover".into());
     let short = show(1, "test hover".into());
@@ -145,4 +169,47 @@ fn extension_hover_fits_content_before_wrapping(cx: &mut TestAppContext) {
     assert_eq!(short.height, word.height);
     assert!(short.width > word.width && short.width < long.width);
     assert!(long.width <= px(500.) && long.height > short.height);
+}
+
+#[gpui::test]
+fn extension_hover_stays_in_a_narrow_editor_near_the_pointer(cx: &mut TestAppContext) {
+    use lsp_types::{Hover, HoverContents, MarkedString};
+    let (input, cx) = with_text(cx, "x".repeat(220), false, 290.);
+    let (editor, trigger) = cx.update(|_, cx| {
+        let st = input.read(cx);
+        (st.input_bounds(), st.range_to_bounds(&(0..220)).unwrap())
+    });
+    assert!(trigger.size.width > editor.size.width);
+    let pos = point(editor.right() - px(55.), trigger.center().y);
+    cx.simulate_mouse_move(pos, None, Modifiers::none());
+    cx.run_until_parked();
+    for (i, value) in ["short".to_owned(), "wide hover ".repeat(80)]
+        .into_iter()
+        .enumerate()
+    {
+        input.update(cx, |st, cx| {
+            st.present_hover(
+                i..220,
+                Hover {
+                    contents: HoverContents::Scalar(MarkedString::String(value)),
+                    range: None,
+                },
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let popup = cx.debug_bounds("editor-hover-size").expect("visible popup");
+        assert!(
+            popup.left() >= editor.left()
+                && popup.right() <= editor.right()
+                && popup.top() >= editor.top()
+                && popup.bottom() <= editor.bottom(),
+            "popup {popup:?} escaped {editor:?}"
+        );
+        assert!(
+            popup.left() <= pos.x + px(8.) && popup.right() >= pos.x - px(8.),
+            "popup {popup:?} away from {pos:?}"
+        );
+    }
 }

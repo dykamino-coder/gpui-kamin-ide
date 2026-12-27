@@ -24,6 +24,8 @@ actions!(
         FocusPrevious,
         /// Ctrl+S — сохранить открытый в редакторе файл.
         SaveFile,
+        /// Ctrl+W closes the active file through the tab close prompt.
+        CloseEditorFile,
         /// Ctrl+B — тоггл сайдбара.
         ToggleSidebarAction,
         /// Ctrl+Z — откат последней файл-операции дерева (не редактора:

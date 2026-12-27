@@ -9,9 +9,8 @@ use crate::ui::fmenu::items::{
     divider, item, item_owned,
 };
 use crate::ui::fmenu::model::FileMenu;
-use crate::ui::fmenu::model::base_name;
+use crate::ui::fmenu::prompts;
 use crate::ui::modal::{Modal, ModalAction};
-use gpui::SharedString;
 use gpui::prelude::*;
 use kamin_theme::Palette;
 use smol::channel::Sender;
@@ -119,93 +118,30 @@ pub(crate) fn builtin_items(
 
     // ── Modify
     if !menu.is_root {
-        let name = base_name(path);
+        let multi = menu.multi.clone();
+        let label = if multi.len() > 1 {
+            format!("Delete {} items", multi.len())
+        } else {
+            "Delete".to_owned()
+        };
         rest = rest
             .child(item("fm-rename", FA_PEN, "Rename…", false, p, {
                 let tx = tx.clone();
                 let path = path.to_string();
-                let name = name.clone();
                 move || {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                    let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                        title: "Rename".into(),
-                        body: "".into(),
-                        confirm_label: "OK".into(),
-                        danger: false,
-                        prompt: Some(name.clone()),
-                        placeholder: None,
-                        validate: Some(file_name_error),
-                        cancel_label: None,
-                        action: ModalAction::RenameFs { path: path.clone() },
-                    }));
+                    let _ = tx.try_send(ShellEvent::OpenModal(prompts::rename(path.clone())));
                 }
             }))
-            .child({
-                let multi = menu.multi.clone();
-                if multi.len() > 1 {
-                    let n = multi.len();
-                    let tx = tx.clone();
-                    item_owned(
-                        "fm-delete",
-                        FA_TRASH,
-                        format!("Delete {n} items"),
-                        true,
-                        p,
-                        move || {
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                            let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                                title: "Delete".into(),
-                                body: SharedString::from(format!(
-                                    "{n} items will be moved to the Recycle Bin (Ctrl+Z to undo)."
-                                )),
-                                confirm_label: "Delete".into(),
-                                danger: true,
-                                prompt: None,
-                                placeholder: None,
-                                validate: None,
-                                cancel_label: None,
-                                action: ModalAction::DeleteFsMany {
-                                    paths: multi.clone(),
-                                },
-                            }));
-                        },
-                    )
-                } else {
-                    let tx = tx.clone();
-                    let path = path.to_string();
-                    // Зарезервированное имя устройства в корзину не уходит —
-                    // оригинал предлагает удалить навсегда
-                    // (`file-context-menu.ts::deleteEntry`)
-                    let reserved = crate::file_names::is_reserved_name(&name);
-                    item("fm-delete", FA_TRASH, "Delete", true, p, move || {
-                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                        let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                            title: "Delete".into(),
-                            body: SharedString::from(if reserved {
-                                format!(
-                                    "<b>{name}</b> is a reserved system name and can't go to the Recycle Bin. Delete it permanently?"
-                                )
-                            } else {
-                                format!("Move <b>{name}</b> to the Recycle Bin?")
-                            }),
-                            confirm_label: if reserved {
-                                "Delete permanently".into()
-                            } else {
-                                "Move to Recycle Bin".into()
-                            },
-                            danger: true,
-                            prompt: None,
-                            placeholder: None,
-                            validate: None,
-                            cancel_label: None,
-                            action: ModalAction::DeleteFs {
-                                path: path.clone(),
-                                is_dir,
-                            },
-                        }));
-                    })
+            .child(item_owned("fm-delete", FA_TRASH, label, true, p, {
+                let tx = tx.clone();
+                let path = path.to_string();
+                move || {
+                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
+                    let prompt = prompts::delete(path.clone(), is_dir, multi.clone());
+                    let _ = tx.try_send(ShellEvent::OpenModal(prompt));
                 }
-            })
+            }))
             .child(divider(p));
     }
 
