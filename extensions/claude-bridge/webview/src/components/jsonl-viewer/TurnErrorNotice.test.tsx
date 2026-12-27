@@ -43,6 +43,21 @@ describe('the notice of a turn that ended on an error', () => {
     expect(root.textContent).not.toMatch(/System|Provider usage limit/)
   })
 
+  it.each(['claude', 'codex', 'antigravity'])('%s puts a nested network failure behind Details', engine => {
+    const raw = 'unexpected status 502 Bad Gateway: connect EHOSTUNREACH 192.0.2.17:8080'
+    const entry = engine === 'claude' ? claude(raw, 'server_error') : system(engine, raw, 'server_error')
+    const notice = shown(entry).querySelector<HTMLElement>('.turn-error')!
+    expect(notice.textContent).not.toMatch(/502|EHOSTUNREACH|192\.0\.2/)
+    expect(notice.textContent).toMatch(/check.*proxy/i)
+    expect(notice.dataset.action).toBe('retry')
+    const details = notice.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+    expect(details.textContent).toBe('Details')
+    act(() => details.click())
+    expect(notice.textContent).toContain(raw)
+    act(() => details.click())
+    expect(notice.textContent).not.toContain('192.0.2.17')
+  })
+
   it('shows another error the same way, without a title it does not have', () => {
     for (const entry of [system('codex', 'stream disconnected', 'unknown'), system('antigravity', 'old row without kind'), claude('API Error: 500', 'server_error')]) {
       const notice = shown(entry).querySelector<HTMLElement>('.turn-error')
