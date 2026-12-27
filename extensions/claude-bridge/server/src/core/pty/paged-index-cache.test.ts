@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateSync } from 'node:zlib'
@@ -10,6 +10,7 @@ import { initSchema } from '../stats/database/schema'
 import { pagedIndexStore, type PagedIndexStore } from '../stats/database/paged-index-store'
 import { accumulateJsonlStats, checkpointJsonlStats, resetJsonlStats } from './session-jsonl-stats'
 import { JsonlWatcher } from './jsonl-watcher'
+import { HISTORY_PAGE_RECORDS, readHistoryPage } from './jsonl-page'
 import { partsOf } from './jsonl-watcher.test-support'
 import { ConversationCostPublisher } from './conversation-cost-publisher'
 import { CHECKPOINT_BYTES, PagedIndexCache } from './paged-index-cache'
@@ -153,6 +154,32 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
     publisher.dispose()
   }
 }
+
+it('restores Tools from a recorded Antigravity journal with both calls outside the page', async () => {
+  // Sanitized stand recording shared with engine-chat-records.test.ts.
+  const fixture = join(__dirname, '../../../../packages/client/test/view/fixtures/engine-chat-records.json')
+  const { antigravity }: { antigravity: JsonlEntry[] } = JSON.parse(await readFile(fixture, 'utf8'))
+  const tail = Array.from({ length: HISTORY_PAGE_RECORDS }, (_, i) =>
+    line({ type: 'user', uuid: `tail-${i}`, message: { role: 'user', content: 'next' } }),
+  ).join('')
+  const text = pad() + antigravity.map(line).join('') + tail
+  const file = await journal(text)
+  const page = await readHistoryPage(file, Buffer.byteLength(text))
+  expect(page.records).toHaveLength(HISTORY_PAGE_RECORDS)
+  expect(page.records.every((row) => row.uuid.startsWith('tail-'))).toBe(true)
+
+  const store = memoryStore()
+  const first = await scan(file, store, 'v1', true)
+  const restored = await scan(file, store)
+  expect(restored.folded).toEqual([])
+  for (const { result } of [first, restored]) {
+    expect(result.index).toHaveProperty('toolUsage', [
+      { name: 'Agent', count: 1, failed: 0, lastTs: '2026-12-14T11:01:36Z' },
+      { name: 'read_file', count: 1, failed: 1, lastTs: '2026-12-14T11:02:01Z' },
+    ])
+    expect(result.publisher.statistics.totals.toolCalls).toBe(2)
+  }
+})
 
 it('restores complete counts, compact boundaries and agent state, then folds only appended rows', async () => {
   const file = await journal(pad() + prompt + boundary + usage + agent + response(5))
