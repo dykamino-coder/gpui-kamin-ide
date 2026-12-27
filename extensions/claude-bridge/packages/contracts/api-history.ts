@@ -8,7 +8,7 @@ export interface HistoryApi {
   /** Live text override by journal UUID. Never part of history or model context. */
   onMessageDisplay?(cb: (tabId: string, messageId: string, displayContent: string) => void): () => void
   onJsonlEntries(cb: (tabId: string, entries: any[]) => void): () => void
-  onJsonlStatus(cb: (tabId: string, status: JsonlStatus) => void): () => void
+  onJsonlStatus(cb: (tabId: string, status: JsonlStatus & { historyId?: string }) => void): () => void
   onJsonlSubagentEntries(cb: (tabId: string, agentName: string, entries: any[], agentId?: string) => void): () => void
   // ─── Live MITM streaming (replaces by message.id) ────
   onStreamingEntry?(cb: (tabId: string, entry: any) => void): () => void

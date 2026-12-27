@@ -42,6 +42,7 @@ export function isPromptRow(entry: ChatRow): boolean {
 
 /** A row that stays in view: it is not a step even inside a turn. */
 export function staysOut(entry: ChatRow): boolean {
+  if (entry.type === 'history_gap') return true
   const kind = conversationRecordKind(entry)
   if (entry.__streaming !== undefined && kind !== 'thought' && kind !== 'tool') return true
   if (kind === 'human' || kind === 'assistant' || kind === 'action') return true

@@ -1,14 +1,4 @@
-//! Per-session stashes (file tabs and the Web URL of inactive sessions) live
-//! only as long as their session does.
-//!
-//! An inactive session's file tabs wait in `EditorState::editor_tabs_stash`
-//! and its Web URL in `browser_url_stash`; both are taken back only when that
-//! session becomes active again. A deleted session can never become active,
-//! so its entry (two code editors and two minimaps per file) used to stay
-//! until exit: every "new session, open files, delete it" round kept about
-//! 7 MB. Invariant: a stash key is a session id present in the latest host
-//! snapshot. Until the first snapshot nothing is known and nothing is dropped.
-
+//! Closed sessions keep their tabs. Deleted owners leave recoverable drafts only.
 use std::collections::HashMap;
 
 use kamin_model::SessionsSnapshot;
@@ -32,8 +22,33 @@ impl RootView {
     /// Release the stashed tabs and URLs of deleted sessions.
     pub(crate) fn prune_session_stash(&mut self) {
         let snap = self.sessions.as_ref();
-        retain_alive(&mut self.ed.editor_tabs_stash, snap);
+        let state = &mut self.ed.owners;
+        self.ed.editor_tabs_stash.retain(|id, (tabs, _)| {
+            if session_alive(id, snap) {
+                return true;
+            }
+            crate::editor_lsp::HostLsp::close(tabs.iter().map(|t| t.path.clone()).collect());
+            false
+        });
+        state.offered.retain(|id| !session_alive(id, snap));
+        state.loaded.retain(|id| session_alive(id, snap));
+        state
+            .pending
+            .retain(|r| r.owner.is_empty() || session_alive(&r.owner, snap));
+        retain_alive(&mut state.layouts, snap);
+        retain_alive(&mut state.errors, snap);
+        let before = state.journal.books.len();
+        state
+            .journal
+            .books
+            .retain(|id, s| session_alive(id, snap) || s.tabs.iter().any(|e| e.draft.is_some()));
+        if before != state.journal.books.len() {
+            state.journal.write();
+        }
+
         retain_alive(&mut self.browser_url_stash, snap);
+        self.announce_recovery();
+        self.offer_orphan();
     }
 }
 

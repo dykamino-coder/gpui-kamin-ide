@@ -99,7 +99,8 @@ export function createCompactLinkStore(file: string) {
   }
   /** Up to 1.0.197 a chat started by `/clear`, and up to 1.1.7 one made by
    *  `/branch`, was recorded as the successor of the chat it left, which then
-   *  opened as the new one. Such links of this chat's chain are dropped before
+   *  opened as the new one. A reopened branch was linked back to its original
+   *  the same way. Such links of this chat's chain are dropped before
    *  the chain is followed. */
   async function loadFor(conversationId: string): Promise<void> {
     await load()

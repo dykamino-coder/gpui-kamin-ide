@@ -1,5 +1,6 @@
 import './linux-browser-only.mjs'
 import { firstConversation } from './fixtures/host-read.mjs'
+import { framesOf } from './fixtures/socket-frames.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -30,10 +31,11 @@ test('a resumed document reconciles unanswered questions and SDK sync reads one 
     const frames = [], statuses = []
     sockets.push({ ws, frames, statuses })
     for (const event of ['framesent', 'framereceived']) ws.on(event, ({ payload }) => {
-      const frame = JSON.parse(payload.toString())
-      if (frame.channel === 'jsonl-status') statuses.push(frame)
-      if (['workspace:sync', 'workspace:snapshot-start', 'workspace:snapshot-end', 'elicitation-request'].includes(frame.channel))
-        frames.push(frame)
+      for (const frame of framesOf(payload)) {
+        if (frame.channel === 'jsonl-status') statuses.push(frame)
+        if (['workspace:sync', 'workspace:snapshot-start', 'workspace:snapshot-end', 'elicitation-request'].includes(frame.channel))
+          frames.push(frame)
+      }
     })
   })
   await fixture.openPage(a)

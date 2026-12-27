@@ -1,6 +1,7 @@
 import './linux-browser-only.mjs'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { framesOf } from './fixtures/socket-frames.mjs'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
@@ -48,10 +49,11 @@ test('native submissions committed with zero pages stay absent from optimistic r
     const batches = []
     let snapshotComplete = false
     page.on('websocket', socket => socket.on('framereceived', event => {
-      const frame = JSON.parse(event.payload.toString())
-      if (frame.channel === 'session:submission') receipts.push(frame.args[1])
-      if (frame.channel === 'jsonl-entries') batches.push(frame.args[1].length)
-      if (frame.channel === 'workspace:snapshot-end') snapshotComplete = true
+      for (const frame of framesOf(event.payload)) {
+        if (frame.channel === 'session:submission') receipts.push(frame.args[1])
+        if (frame.channel === 'jsonl-entries') batches.push(frame.args[1].length)
+        if (frame.channel === 'workspace:snapshot-end') snapshotComplete = true
+      }
     }))
     await fixture.openPage(page)
     try {
@@ -69,7 +71,7 @@ test('native submissions committed with zero pages stay absent from optimistic r
       await sleep(25)
     }
     const receipt = receipts.find(receipt => receipt.id === 'native-identity')
-    assert.equal(receipt?.committed, true, 'Host snapshot must carry commitment to each new page')
+    assert.ok(!receipt || receipt.committed === true, 'A new page is told of a delivered message as committed or not at all')
     assert.equal(await page.evaluate(id => window.__jsonlEntries[id].some(row => row.uuid === 'stored-native'), tab.id), false)
     assert.equal(await page.locator('.jsonl-entry-user').filter({ hasText: text }).count(), 0,
       'A trimmed committed submission must not return as a new optimistic message')

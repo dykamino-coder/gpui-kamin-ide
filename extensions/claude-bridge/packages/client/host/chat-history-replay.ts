@@ -11,7 +11,7 @@ const REPLAY_FRAME_ENTRIES = 150
 export interface ViewSnapshot {
   entries: SentRecord[]
   streams: ReturnType<LiveStreamCache['snapshot']>
-  status: JsonlStatus
+  status: JsonlStatus & { historyId?: string }
   subagents: { agentName: string; agentId: string; entries: SentRecord[] }[]
   boundaries: { boundaries: { ts: string }[]; counts: number[] } | null
 }
@@ -47,7 +47,7 @@ export function getViewSnapshot(this: ChatHistoryStore, maxRecords = 200): ViewS
       entries: slot.entries.slice(-count),
     })),
     boundaries: this.lastSegmentIndex,
-    status: this.cachedJsonlStatus ?? unsaid,
+    status: { ...(this.cachedJsonlStatus ?? unsaid), historyId: this.historyId },
   }
 }
 
@@ -104,7 +104,7 @@ export function replayJsonlToRenderer(this: ChatHistoryStore, opts: { mirrorPain
     // Replay actual cached status LAST so replayComplete transition happens
     // after all historical entries have been processed.
     if (this.cachedJsonlStatus) {
-      send('jsonl-status', this.tabId, this.cachedJsonlStatus)
+      send('jsonl-status', this.tabId, { ...this.cachedJsonlStatus, historyId: this.historyId })
     } else if (this.state.status !== 'authenticated') {
       // The page was filled from the mirror and the server has sent no
       // replayComplete: there is no kept status, the live flag was reset above,

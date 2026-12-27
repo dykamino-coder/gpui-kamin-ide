@@ -23,6 +23,10 @@ export interface ViewOptions {
   shell?: boolean
   /** Draws a chat's console (KaminIDE's Console panel). */
   console?: boolean
+  /** Reads several frames in one message, and knows that a catch-up leaves out
+   *  the messages that are over (the default). False: a browser page of an
+   *  older version, until its sync says otherwise. */
+  packs?: boolean
 }
 
 interface AttachedView extends ViewOptions {
@@ -102,6 +106,15 @@ export class AttachedViews {
     if (role === 'tools' && channel === 'jsonl-subagent-entries') return !!page.agents
     if (role !== 'customize' && CUSTOMIZE_ONLY_CHANNELS.has(channel)) return !!page.shell
     return true
+  }
+
+  readsPacks(view: vscode.Webview): boolean {
+    return this.attached.get(view)?.packs !== false
+  }
+
+  saidPacks(view: vscode.Webview): void {
+    const page = this.attached.get(view)
+    if (page) page.packs = true
   }
 
   drawsConsole(view: vscode.Webview): boolean {

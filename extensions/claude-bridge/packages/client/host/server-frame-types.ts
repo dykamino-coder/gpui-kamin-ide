@@ -51,6 +51,7 @@ export interface HandlerCtx {
   noteTranscriptFingerprint: (head: string) => void
   /** The file was rewritten — throw the local copy away rather than extend it. */
   resetTranscriptMirror: () => void
+  historyId?: () => string
   beginDownload: (frame: { transferId?: unknown; total?: number }) => void
   appendDownloadChunk: (frame: { transferId?: unknown; chunk?: string; sent?: number; total?: number }) => void
   endDownload: (frame: { transferId?: unknown; fileName?: string | null }) => void

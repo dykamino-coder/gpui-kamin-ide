@@ -48,12 +48,12 @@ beforeEach(() => {
 afterAll(() => fs.rmSync(fixture.home, { recursive: true, force: true }))
 
 describe('INC-2026-0111 profile-owned Bridge state', () => {
-  it('keeps tabs isolated with the same home and connection token, including reopen', () => {
+  it('keeps tabs isolated with the same home and connection token, including reopen', async () => {
     initBridgeState(profile('a'))
-    saveTabsState([tab('a')], 'synthetic-token')
+    await saveTabsState([tab('a')], 'synthetic-token')
     initBridgeState(profile('b'))
     expect(loadTabsState('synthetic-token')).toBeNull()
-    saveTabsState([tab('b')], 'synthetic-token')
+    await saveTabsState([tab('b')], 'synthetic-token')
     initBridgeState(profile('a'))
     expect(loadTabsState('synthetic-token')).toEqual([tab('a')])
     expect(loadTabsState('different-token')).toBeNull()

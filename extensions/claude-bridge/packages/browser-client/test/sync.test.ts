@@ -27,6 +27,39 @@ test('simultaneous sync calls use one replay and expose independent snapshots', 
   } finally { client.disconnect() }
 })
 
+test('a page names the messages it has not heard the outcome of, and reads a packed snapshot in order', async () => {
+  const { client, peer, host } = await connected()
+  const heard: string[] = []
+  client.onSubmission((tab, update) => heard.push(`${tab}:${update.id}:${update.state}`))
+  try {
+    client.submitPrompt('a', 'first', 'm1')
+    client.submitPrompt('a', 'second', 'm2')
+    client.submitPrompt('closed', 'third', 'm3')
+    peer.push(event('session:submission', 'a', { id: 'm1', state: 'read' }))
+    peer.push(event('session:submission', 'b', { id: 'theirs', state: 'native' }))
+    peer.push(event('session:submission', 'b', { id: '', capable: true }))
+    peer.push(event('tab:closed', 'closed'))
+    void client.sync().catch(() => {})
+    assert.deepEqual(peer.sent.at(-1).args, [{ syncId: 1, waiting: [['a', 'm2'], ['b', 'theirs']] }])
+    peer.drop(1006)
+    while (host.sockets.length < 2) await new Promise(resolve => setTimeout(resolve, 20))
+    const next = host.sockets[1]!
+    next.open()
+    assert.deepEqual(next.sent.at(-1).args, [{ syncId: 2, waiting: [['a', 'm2'], ['b', 'theirs']] }], 'a new connection names them too')
+    const done = client.sync()
+    const of = (frame: object) => ({ ...frame, syncId: 2 })
+    heard.length = 0
+    next.push({ kind: 'pack', frames: [of(event('workspace:snapshot-start', [{ id: 'a' }], 'a')),
+      of(event('session:submission', 'a', { id: 'm2', state: 'cancelled', rejected: true, snapshot: true })),
+      of(event('session:submission', 'b', { id: 'theirs', state: 'read', committed: true, snapshot: true })),
+      of(event('workspace:snapshot-end'))] })
+    assert.equal((await done).active, 'a')
+    assert.deepEqual(heard, ['a:m2:cancelled', 'b:theirs:read'])
+    void client.sync().catch(() => {})
+    assert.deepEqual(next.sent.at(-1).args, [{ syncId: 3, waiting: [] }])
+  } finally { client.disconnect() }
+})
+
 test('a sync during transcript replay waits for a new snapshot', async () => {
   const { client, peer } = await connected()
   const a = client.sync()

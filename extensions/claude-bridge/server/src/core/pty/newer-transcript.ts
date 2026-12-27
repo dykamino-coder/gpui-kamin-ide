@@ -89,7 +89,9 @@ export class NewerTranscript {
     // The CLI said so itself: nothing to read, and no other question holds it up.
     if (this.cleared !== null && this.cleared === transcriptIdOf(path.basename(next))) return follow('separate')
     if (this.judging || this.leftByResume(next)) return
-    if (this.reported !== null && this.foreign(next)) return
+    // Before reading: a chat beside this one repeats its history when one is a
+    // branch of the other, which reads as a continuation in either direction.
+    if (this.foreign(next)) return
     this.judging = true
     let continues: boolean | null = null
     try {
@@ -103,8 +105,8 @@ export class NewerTranscript {
     } finally {
       this.judging = false
     }
-    if (this.leftByResume(next)) return
-    if (continues) follow('continued')
-    else if (!this.foreign(next)) follow('separate')
+    // Asked again: the CLI may have reported its chat while the rows were read.
+    if (this.leftByResume(next) || this.foreign(next)) return
+    follow(continues ? 'continued' : 'separate')
   }
 }

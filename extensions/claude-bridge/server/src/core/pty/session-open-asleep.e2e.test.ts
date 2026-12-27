@@ -111,6 +111,44 @@ it('reads older pages and the segment index of an asleep chat without an engine'
   expect(await sessions()).toHaveLength(0)
 }, 60_000)
 
+it.each(
+  ['claude', 'codex', 'antigravity'].flatMap((engine) => [
+    [engine, 'wakes', true] as const,
+    [engine, 'is opened to be used', false] as const,
+  ]),
+)(
+  'reads the file of a %s chat that %s before its engine takes input',
+  async (engine, _how, startAsleep) => {
+    const id = await conversation(engine, 'remember the harbour')
+    // The engine cannot start: it waits for the upload of the hooks.
+    const chat = await open(id, { configPending: true, configOnAttach: true, startAsleep })
+    const last = await chat.entry((e) => e.type === 'assistant')
+    if (startAsleep) {
+      await asleep(chat)
+      chat.send({ type: 'session:warm' })
+      await chat.next((f) => f.type === 'session:activity' && f.hibernation === 'waking')
+    }
+    chat.send({ type: 'jsonl:segment-request', fromTs: '', toTs: '', paged: true, beforePos: last._pos })
+    const page = await chat.next((f) => f.type === 'jsonl:segment-response')
+    expect(page.records.some((e: { type: string }) => e.type === 'user')).toBe(true)
+    chat.send({ type: 'jsonl:download-request', transferId: 'copy' })
+    const copy = await chat.next((f) => f.type === 'jsonl:download-response' && f.transferId === 'copy')
+    expect(copy.content).toContain('"user"')
+    chat.send({ type: 'engine:models', engine: 'codex', token: 'tok-a' })
+    await chat.next((f) => f.type === 'engine:models')
+    expect(await sessions()).toHaveLength(0)
+    // The start goes on, and the running chat answers the same way.
+    chat.send({ type: 'session:config-ready', hookSyncFailed: false, codexHookProtocol: 1 })
+    chat.send({ type: 'session:submitText', data: 'one', submissionId: 'one' })
+    await vi.waitFor(() => expect(turns(chat)).toBeGreaterThan(1), 30_000)
+    const from = chat.frames.length
+    chat.send({ type: 'jsonl:segment-request', fromTs: '', toTs: '', paged: true, beforePos: last._pos })
+    const again = await chat.next((f) => f.type === 'jsonl:segment-response', 10_000, from)
+    expect(again.records.map(text)).toEqual(page.records.map(text))
+  },
+  90_000,
+)
+
 it('downloads the transcript of an asleep chat without an engine', async () => {
   const id = await conversation('codex', 'remember the harbour')
   const chat = await open(id)
