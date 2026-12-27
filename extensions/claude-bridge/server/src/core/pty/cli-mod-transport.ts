@@ -134,6 +134,7 @@ export class CliModTransport extends CliModCommands {
             data.acks,
             (id) => this.onUncertain(id, true),
             (id) => this.onReturned(id),
+            this.stood,
           )
           const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
           if (commands && !commands.length && data.wait === true && !this.held) {

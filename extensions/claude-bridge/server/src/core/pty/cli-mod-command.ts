@@ -1,4 +1,5 @@
 import type { InputState } from './cli-mod-transport'
+import type { WhenShown } from './session-paste'
 
 export type Command =
   | { id: number; kind: 'submit' | 'steer'; text: string; submissionId?: string }
@@ -57,9 +58,12 @@ export function settleAcks(
   uncertain: (id?: string) => void,
   /** The CLI never read this submission, whatever became of the command that carried it. */
   returned: (submissionId: string) => void = () => {},
+  /** Its text stands in the composer. */
+  stood: (submissionId: string) => void = () => {},
 ): void {
   for (const ack of Array.isArray(acks) ? acks.slice(0, 128) : []) {
     if (typeof ack.returned === 'string') returned(ack.returned)
+    if (typeof ack.stood === 'string') stood(ack.stood)
     const item = pending.get(ack.id)
     if (!item?.claimed) continue
     pending.delete(ack.id)
@@ -83,24 +87,37 @@ export function promptCommand(
   return { command: { id, kind, text, ...(submissionId ? { submissionId } : {}) }, claimed: false, fallback, accepted }
 }
 
+export interface TerminalDelivery {
+  needs(text: string): boolean
+  /** `stopped`: the interrupted line is back in the composer. `why`: the reason nothing was sent. */
+  send(
+    text: string,
+    done: (sent: boolean | 'waiting', why?: string) => void,
+    shown?: WhenShown,
+    stopped?: boolean,
+  ): void
+}
+
 /** Types the text into the composer, which an arm has found free. */
 export function typing(
-  terminal: { send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void },
+  terminal: TerminalDelivery,
   text: string,
-  ends: { accepted?: () => void; dropped?: () => void; deferred?: () => void },
+  ends: { accepted?: () => void; dropped?: (why?: string) => void; deferred?: () => void },
   /** Whether Enter was pressed, before anyone acts on it; `waiting`: nothing was typed. */
   entered: (sent: boolean | 'waiting') => void,
+  shown: WhenShown,
   stopped?: boolean,
 ): () => void {
   return () =>
     terminal.send(
       text,
-      (sent) => {
+      (sent, why) => {
         entered(sent)
         if (sent === 'waiting') ends.deferred?.()
         else if (sent) ends.accepted?.()
-        else ends.dropped?.()
+        else ends.dropped?.(why)
       },
+      shown,
       stopped,
     )
 }

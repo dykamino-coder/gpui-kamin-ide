@@ -19,7 +19,7 @@ import {
 } from './returned-text.js'
 import { CLI_MOD_VERSION } from './version.js'
 import { moduleRequest, readModuleAnswer, STOPPED_BEFORE_RUN } from './protocol.js'
-/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, returned?: string} | {returned: string}} Ack */
+/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, returned?: string} | {returned: string} | {stood: string}} Ack */
 /** `submissionId`: the message the turn belongs to, when Bridge sent it.
  * @typedef {{turnId: string | null, submissionId?: string}} Turn */
 /** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
@@ -73,11 +73,16 @@ const IDLE_POLLS = 5
  * Acks and turns raised while that poll is held go out at once on a
  * second request instead of waiting behind it.
  * @param {import('claude-code').EngineInterface} $ @param {State} state */
-function tick($, state) {
+async function tick($, state) {
   if (!state.active) return
-  void advanceInput($, state.inputDelivery, state).catch(() => {
+  await advanceInput($, state.inputDelivery, state).catch(() => {
     /* A missing signal never grants delivery. */
   })
+  return report($, state)
+}
+
+/** @param {import('claude-code').EngineInterface} $ @param {State} state */
+function report($, state) {
   const news = state.acks.length + state.turns.length + state.inputEvents.length + state.inputObservations.length > 0
   if (state.polling) {
     if (!state.waiting || state.reporting || !news) return
@@ -221,7 +226,11 @@ export function registerTransport(on, state) {
     }
   })
   on('prompt.change', ($, e, next) => {
-    if (state.active) boxChanged(state.inputDelivery.returned, e)
+    if (state.active) {
+      boxChanged(state.inputDelivery.returned, e)
+      // The server waits for this one to press Enter. A dialog that has come meanwhile is told first.
+      if (state.inputDelivery.returned.stood) void tick($, state)
+    }
     return next(e)
   })
   on('turn.start', ($, e, next) => {

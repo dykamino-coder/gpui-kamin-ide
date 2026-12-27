@@ -1,3 +1,4 @@
+import type { WhenShown } from './session-paste'
 import type { InputSurface } from './terminal-input-screen'
 
 /** How a submission reaches the CLI: its mod (cli-mod-transport.ts), or the
@@ -10,12 +11,14 @@ export interface SubmissionTransport {
     fallback: () => void,
     submissionId?: string,
     accepted?: (boundary?: InputSurface) => void,
-    dropped?: () => void,
+    dropped?: (why?: string) => void,
     userText?: string,
     deferred?: () => void,
   ): boolean
   /** Asks for a free composer; `text`: what is typed there next. */
   arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string): boolean
+  /** Tells when the composer shows the message that is typed there under this id. */
+  shows?(submissionId: string): WhenShown
   /** Takes a text back that the CLI has not got yet; false when it may have it. */
   withdrawSubmission(submissionId: string): boolean
   /** The CLI's own queue cannot be addressed by id: a message stays with
@@ -30,7 +33,7 @@ export interface SubmissionTransport {
   readonly steer?: (
     text: string,
     accepted: () => void,
-    dropped: () => void,
+    dropped: (why?: string) => void,
     submissionId?: string,
     deferred?: () => void,
   ) => boolean

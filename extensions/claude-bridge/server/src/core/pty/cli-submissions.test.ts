@@ -686,6 +686,8 @@ describe('hybrid message receipts', () => {
           expect.any(Function),
           undefined,
           expect.any(Function),
+          undefined,
+          expect.anything(),
         )
       // The CLI stores the text it got: that row is still the read receipt.
       f.queue.transcript([prompt(engine, 'uuid-handoff')])
