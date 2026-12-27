@@ -123,6 +123,7 @@ export interface StorageHost {
 /** One mirrored open document (B5) — content is the live, possibly-dirty
  *  editor buffer, not the on-disk file. */
 export interface HostDocument {
+  editorVersion?: number
   owner?: string
   complete?: boolean | undefined
   dirty?: boolean
