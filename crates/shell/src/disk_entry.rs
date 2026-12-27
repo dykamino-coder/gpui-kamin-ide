@@ -3,8 +3,8 @@ use std::{fs::File, io, path::Path};
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub(crate) struct Info {
-    device: u64,
-    index: u64,
+    pub(crate) device: u64,
+    pub(crate) index: u64,
     pub links: u64,
 }
 

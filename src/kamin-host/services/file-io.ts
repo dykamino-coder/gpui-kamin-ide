@@ -114,7 +114,15 @@ async function targetsDestination(src: string, dst: string): Promise<boolean> {
   }
   return false
 }
-export async function movePath(srcAbs: string, dstAbs: string, overwrite = true): Promise<void> {
+
+interface Move {
+  from: string
+  to: string
+  undo?: Record<string, string> | undefined
+}
+export async function movePath(
+  srcAbs: string, dstAbs: string, overwrite = true, moved?: (move: Move) => void,
+): Promise<void> {
   const src = resolve(srcAbs)
   const dst = resolve(dstAbs)
   const source = await lstat(src)
@@ -137,10 +145,19 @@ export async function movePath(srcAbs: string, dstAbs: string, overwrite = true)
   if (target?.isDirectory() && !same) {
     if (!source.isDirectory() && !source.isSymbolicLink()) throw new Error("Cannot replace a directory with a file")
     await replaceDirectory(src, dst, source, target)
+    moved?.({ from: src, to: dst })
     return
   }
   await mkdir(dirname(dst), { recursive: true })
+  // Keep full precision across JSON. A replacement cannot restore the overwritten target.
+  const meta = moved && !target && !source.isSymbolicLink() ? await lstat(src, { bigint: true }) : null
+  const undo = meta && Number(meta.dev) === source.dev && Number(meta.ino) === source.ino ? {
+    device: String(meta.dev), index: String(meta.ino), links: String(meta.nlink),
+    size: String(meta.size), modified: String(meta.mtimeNs),
+  } : undefined
   await renameWithRetry(src, dst, { source, target })
+  // Renaming one existing hard link over another can succeed as a no-op.
+  if (!same || key(src) === key(dst)) moved?.({ from: src, to: dst, undo })
 }
 
 interface FileStatInfo {

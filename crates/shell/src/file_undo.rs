@@ -97,6 +97,36 @@ fn target(op: &FsUndo) -> Option<&Path> {
 }
 
 impl Record {
+    /// Reuse the normal undo checks without touching the disk on the WebSocket thread.
+    pub(crate) fn host_move(from: &str, to: &str, payload: &serde_json::Value) -> Option<Self> {
+        let project = payload["project"].as_str()?.to_owned();
+        let undo = &payload["undo"];
+        let number = |key: &str| undo[key].as_str()?.parse::<u64>().ok();
+        let index = number("index")?;
+        if index == 0 || project.is_empty() {
+            return None;
+        }
+        let identity = disk_entry::Info {
+            device: number("device")?,
+            index,
+            links: number("links")?,
+        };
+        let modified = std::time::UNIX_EPOCH
+            .checked_add(std::time::Duration::from_nanos(number("modified")?))?;
+        Some(Self {
+            project,
+            action: FsUndo::Rename {
+                from: from.into(),
+                to: to.into(),
+            },
+            object: Some(Object {
+                identity,
+                size: number("size")?,
+                modified,
+                revision: None,
+            }),
+        })
+    }
     pub(crate) fn capture(project: String, action: FsUndo) -> io::Result<Self> {
         let object = if let Some(path) = target(&action) {
             let file = open(path)?;
