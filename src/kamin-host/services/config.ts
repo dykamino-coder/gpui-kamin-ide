@@ -5,7 +5,8 @@
 // `.vscode/settings.json` (VS Code's own location, so the file round-trips
 // with a real editor). Flat dotted keys throughout — the vscode-api layer
 // (ns-config.ts) handles section prefixing and sub-tree reconstruction.
-import { existsSync, readFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
+import { existsSync, readFileSync, unwatchFile, watchFile } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { applyEdits, modify, parse as parseJsonc, type ParseError } from "jsonc-parser"
@@ -29,11 +30,9 @@ const changeListeners = new Set<(keys: readonly string[]) => void>()
 export function initConfig(dataDir: string): void {
   globalStore = new JsonStore<GlobalConfig>(dataDir, "config", { values: {} }, repairConfig)
   globalStore.onRecovery(() => { fire(Object.keys(getAllConfig())) })
-  onWorkspaceChange(() => {
-    wsCache = null
-    wsCacheFolder = null
-    fire(Object.keys(getAllConfig()))
-  })
+  stopFolder?.()
+  followFolder(getWorkspaceFolder().path)
+  stopFolder = onWorkspaceChange(followFolder)
 }
 
 /** Merge contributed defaults (flat dotted key → default value). Last wins,
@@ -46,24 +45,55 @@ function settingsPath(folder: string): string {
   return join(folder, ".vscode", "settings.json")
 }
 
-/** Read + cache the open folder's `.vscode/settings.json`. The file is JSONC
- *  (comments + trailing commas) — VS Code's own format — so we parse it
- *  tolerantly; recoverable syntax issues are logged, not fatal. */
-function readWorkspace(): Record<string, unknown> {
-  const folder = getWorkspaceFolder().path
-  if (!folder) return {}
-  if (wsCache && wsCacheFolder === folder) return wsCache
-  let parsed: Record<string, unknown> = {}
-  const p = settingsPath(folder)
-  if (existsSync(p)) {
-    const errors: ParseError[] = []
-    const value: unknown = parseJsonc(readFileSync(p, "utf8"), errors, { allowTrailingComma: true })
-    if (errors.length > 0) console.warn(`config: ${p} has ${errors.length} JSONC issue(s); using best-effort parse`)
-    if (value && typeof value === "object") parsed = value as Record<string, unknown>
-  }
-  wsCache = parsed
+// Poll the path, not a file handle. Atomic save, deletion and a missing
+// .vscode directory at startup must all leave the subscription intact.
+let stopFolder: (() => void) | undefined
+let stopWatching: (() => void) | undefined
+const SETTINGS_POLL_MS = 350
+
+function replaceLayer(next: Record<string, unknown>): void {
+  const prev = wsCache ?? {}
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)])
+  wsCache = next
+  const changed = [...keys].filter(key => !isDeepStrictEqual(prev[key], next[key]))
+  if (changed.length) fire(changed)
+}
+
+function followFolder(folder: string | null): void {
+  stopWatching?.()
+  stopWatching = undefined
   wsCacheFolder = folder
-  return parsed
+  if (!folder) {
+    replaceLayer({})
+    return
+  }
+  const path = settingsPath(folder)
+  const refresh = () => {
+    if (getWorkspaceFolder().path !== folder) return
+    const values = readSettings(path)
+    if (values) replaceLayer(values)
+  }
+  watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, refresh)
+  stopWatching = () => { unwatchFile(path, refresh) }
+  replaceLayer(readSettings(path) ?? {})
+}
+
+// Keep the last good layer during a partial write or a transient read error.
+// A deleted file, in contrast, removes the overrides.
+function readSettings(path: string): Record<string, unknown> | null {
+  try {
+    const errors: ParseError[] = []
+    const value: unknown = parseJsonc(readFileSync(path, "utf8"), errors, { allowTrailingComma: true, allowEmptyContent: true })
+    if (!errors.length && value === undefined) return {}
+    if (errors.length || !value || typeof value !== "object" || Array.isArray(value)) return null
+    return value as Record<string, unknown>
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? {} : null
+  }
+}
+
+function readWorkspace(): Record<string, unknown> {
+  return wsCacheFolder === getWorkspaceFolder().path ? wsCache ?? {} : {}
 }
 
 function globalValues(): Record<string, unknown> {
@@ -146,8 +176,9 @@ export async function updateConfig(key: string, value: unknown, target: number):
   if (target >= WORKSPACE_TARGET_FLOOR) {
     const folder = getWorkspaceFolder().path
     if (!folder) throw new Error("No workspace open: cannot write workspace configuration")
-    wsCache = await writeWorkspaceSetting(folder, key, value)
-    wsCacheFolder = folder
+    const next = await writeWorkspaceSetting(folder, key, value)
+    if (folder === getWorkspaceFolder().path) replaceLayer(next)
+    return
   } else {
     globalStore?.set({ values: writeGlobalLayer(globalValues(), key, value) })
   }
