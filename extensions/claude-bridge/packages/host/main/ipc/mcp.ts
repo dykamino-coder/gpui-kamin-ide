@@ -54,7 +54,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
   })
 
   ipcMain.handle('mcp:remove-server', (_event: IpcMainInvokeEvent, id: string) => {
-    mgr()?.removeServer(id)
+    return mgr()?.removeServer(id)
   })
 
   ipcMain.handle('mcp:toggle-server', (_event: IpcMainInvokeEvent, id: string, enabled: boolean) => {
@@ -136,7 +136,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         resource: canonicalResource(server.url),
         openAuthorizationUrl: async (url) => { await ctx.openUrlInBrowser(url) },
       })
-      mcpServerManager.saveOAuthTokens(id, {
+      await mcpServerManager.saveOAuthTokens(id, {
         ...tokens,
         authServerUrl: server.oauth.authServerUrl,
         lastRefreshAt: Date.now(),
@@ -148,8 +148,8 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
     }
   })
 
-  ipcMain.handle('mcp:oauth-disconnect', (_event: IpcMainInvokeEvent, id: string) => {
-    mgr()?.clearOAuthTokens(id)
+  ipcMain.handle('mcp:oauth-disconnect', async (_event: IpcMainInvokeEvent, id: string) => {
+    await mgr()?.clearOAuthTokens(id)
     return { ok: true }
   })
 

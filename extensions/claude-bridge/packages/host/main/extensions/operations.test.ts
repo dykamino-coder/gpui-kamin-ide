@@ -35,7 +35,7 @@ const connectors = {
     return server
   },
   updateServer: (id: string, patch: object) => Object.assign(servers.find((one) => one.id === id)!, patch),
-  removeServer: (id: string) => { servers = servers.filter((one) => one.id !== id) },
+  removeServer: async (id: string) => { servers = servers.filter((one) => one.id !== id) },
   toggleServer: async (id: string, enabled: boolean) => { servers.find((one) => one.id === id)!.enabled = enabled },
 }
 let received: ReceivedFolders

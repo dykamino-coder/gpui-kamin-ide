@@ -1582,6 +1582,9 @@ function readJsonFile(file) {
     if (error.code === "ENOENT") return void 0;
     throw new UnreadableStateError(file, error);
   }
+  return parseState(file, raw);
+}
+function parseState(file, raw) {
   try {
     return JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch {
@@ -1708,15 +1711,38 @@ var init_settings_file = __esm({
       /** What the last read could not read. */
       inTheWay = false;
       told = false;
+      object(value2) {
+        if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
+          throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
+        this.inTheWay = this.told = false;
+        return value2;
+      }
+      /** Read inside the write queue so another edit cannot replace a field
+       *  between this one reading its value and committing its change. */
+      change(edit) {
+        return this.commit(async () => {
+          let data;
+          try {
+            const raw = await import_fs3.default.promises.readFile(this.file, "utf8").catch((error) => {
+              if (error.code !== "ENOENT") throw error;
+              return "{}";
+            });
+            data = this.object(parseState(this.file, raw));
+          } catch (error) {
+            if (!(error instanceof UnreadableStateError)) throw error;
+            if (!this.replaceable) throw new Error(`mend or delete ${this.file} first`);
+            this.inTheWay = true;
+            this.say(`Bridge could not read ${import_path5.default.basename(this.file)}. The next change keeps the old file beside the new one.`);
+            data = this.restore?.().value ?? {};
+          }
+          return edit(data) === false ? void 0 : data;
+        });
+      }
       /** The stored object; undefined when there is none, 'unreadable' when it could not be read. */
       read() {
         if (this.pending) return this.pending();
         try {
-          const value2 = readJsonFile(this.file);
-          if (value2 !== void 0 && (!value2 || typeof value2 !== "object" || Array.isArray(value2)))
-            throw new UnreadableStateError(this.file, new Error("unexpected content"), true);
-          this.inTheWay = this.told = false;
-          return value2;
+          return this.object(readJsonFile(this.file));
         } catch (error) {
           this.inTheWay = true;
           const restored = error instanceof UnreadableStateError && error.damaged ? this.restore?.() : void 0;
@@ -1753,11 +1779,14 @@ var init_settings_file = __esm({
       /** A connection becomes visible only after its exact snapshot commits. */
       commit(snapshot2, publish2, group, delayMs = 0) {
         return enqueueState(this.file, async () => {
+          const result = snapshot2();
+          const value2 = result instanceof Promise ? await result : result;
+          if (value2 === void 0) return;
           if (this.inTheWay) {
             await keepUnreadable(this.file, true);
             this.inTheWay = false;
           }
-          await replaceFile(this.file, jsonChunks(copyJson(snapshot2()), true));
+          await replaceFile(this.file, jsonChunks(copyJson(value2), true));
           publish2?.();
         }, group, delayMs);
       }
@@ -1787,6 +1816,14 @@ function ownFile(name) {
 function readOwn(name) {
   const stored = ownFile(name).read();
   return stored === void 0 || stored === "unreadable" ? {} : stored;
+}
+async function changeOwn(name, edit) {
+  const target = ownFile(name);
+  try {
+    await target.change(edit);
+  } catch (error) {
+    throw new Error(`${import_path6.default.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error });
+  }
 }
 function writeOwn(name, value2) {
   const target = ownFile(name);
@@ -6706,8 +6743,8 @@ function hashPluginHook(event, matcher, handler2) {
 }
 function approvedHashes(owner2) {
   try {
-    const store2 = JSON.parse(import_fs11.default.readFileSync(bridgeStatePath("plugin-hook-approvals.json"), "utf-8"));
-    const hashes = Object.prototype.hasOwnProperty.call(store2, owner2) ? store2[owner2] : void 0;
+    const store3 = JSON.parse(import_fs11.default.readFileSync(bridgeStatePath("plugin-hook-approvals.json"), "utf-8"));
+    const hashes = Object.prototype.hasOwnProperty.call(store3, owner2) ? store3[owner2] : void 0;
     return Array.isArray(hashes) ? hashes : void 0;
   } catch {
     return void 0;
@@ -6716,9 +6753,9 @@ function approvedHashes(owner2) {
 async function forgetApprovals(owners) {
   try {
     const file = bridgeStatePath("plugin-hook-approvals.json");
-    await changeJsonAtomic(file, (store2) => {
-      const known2 = owners.filter((owner2) => Object.hasOwn(store2, owner2));
-      for (const owner2 of known2) delete store2[owner2];
+    await changeJsonAtomic(file, (store3) => {
+      const known2 = owners.filter((owner2) => Object.hasOwn(store3, owner2));
+      for (const owner2 of known2) delete store3[owner2];
       return known2.length > 0;
     });
   } catch (error) {
@@ -10421,8 +10458,11 @@ function findKeyByServerUrl(map, serverUrl) {
   }
   return null;
 }
-function saveTokens(ctx, tokens) {
-  const creds = readOwn("credentials");
+async function saveTokens(ctx, tokens) {
+  if (migrating) await migrating;
+  return changeOwn("credentials", (creds) => store2(creds, ctx, tokens));
+}
+function store2(creds, ctx, tokens) {
   if (!creds.mcpOAuth) creds.mcpOAuth = {};
   const mcpOAuth = creds.mcpOAuth;
   const existingKey = findKeyByServerUrl(mcpOAuth, ctx.serverUrl);
@@ -10442,7 +10482,6 @@ function saveTokens(ctx, tokens) {
     ...ctx.authServerUrl ? { authorizationServerUrl: ctx.authServerUrl } : {}
   };
   mcpOAuth[key2] = entry;
-  writeOwn("credentials", creds);
 }
 function loadTokens(serverUrl) {
   const creds = readOwn("credentials");
@@ -10465,20 +10504,26 @@ function registrationFor(serverUrl) {
   const { clientId, clientSecret } = map[findKeyByServerUrl(map, serverUrl) ?? ""] ?? {};
   return clientId ? { clientId, ...clientSecret ? { clientSecret } : {} } : void 0;
 }
-function deleteTokens(serverUrl) {
-  const creds = readOwn("credentials");
-  if (!creds.mcpOAuth) return;
-  const map = creds.mcpOAuth;
-  const key2 = findKeyByServerUrl(map, serverUrl);
-  if (!key2) return;
-  delete map[key2];
-  writeOwn("credentials", creds);
+async function deleteTokens(serverUrl) {
+  if (migrating) await migrating;
+  return changeOwn("credentials", (creds) => {
+    const map = creds.mcpOAuth;
+    if (!map) return false;
+    const key2 = findKeyByServerUrl(map, serverUrl);
+    if (!key2) return false;
+    delete map[key2];
+  });
 }
 function migrateLegacyStore(resolver) {
+  return migrating ??= migrate(resolver).finally(() => {
+    migrating = void 0;
+  });
+}
+async function migrate(resolver) {
   const legacyPath = import_path27.default.join(app.getPath("userData"), "mcp-oauth-tokens.json");
   let raw;
   try {
-    raw = import_fs24.default.readFileSync(legacyPath, "utf-8");
+    raw = await import_fs24.default.promises.readFile(legacyPath, "utf-8");
   } catch {
     return 0;
   }
@@ -10489,7 +10534,7 @@ function migrateLegacyStore(resolver) {
     return 0;
   }
   if (!parsed2 || typeof parsed2 !== "object") return 0;
-  let moved2 = 0;
+  const matched = [];
   for (const [, blob] of Object.entries(parsed2)) {
     if (typeof blob !== "string") continue;
     let plain = null;
@@ -10513,20 +10558,23 @@ function migrateLegacyStore(resolver) {
     }
     const ctx = resolver(tokens);
     if (!ctx) continue;
-    saveTokens(ctx, tokens);
-    moved2++;
+    matched.push([ctx, tokens]);
   }
+  if (matched.length) await changeOwn("credentials", (creds) => {
+    for (const [ctx, tokens] of matched) store2(creds, ctx, tokens);
+  });
   try {
-    import_fs24.default.renameSync(legacyPath, legacyPath + ".migrated");
+    await retryHeld(() => import_fs24.default.promises.rename(legacyPath, legacyPath + ".migrated"));
   } catch {
   }
-  return moved2;
+  return matched.length;
 }
-var import_fs24, import_path27, import_crypto6;
+var import_fs24, import_path27, import_crypto6, migrating;
 var init_oauth_store = __esm({
   "../packages/host/main/mcp/oauth-store.ts"() {
     "use strict";
     import_fs24 = __toESM(require("fs"), 1);
+    init_move_folder();
     import_path27 = __toESM(require("path"), 1);
     import_crypto6 = __toESM(require("crypto"), 1);
     init_host_compat();
@@ -56349,8 +56397,8 @@ function leftQuestion(channel, card) {
 }
 var present = (value2) => value2 !== void 0;
 var LeftQuestions = class {
-  constructor(store2) {
-    this.store = store2;
+  constructor(store3) {
+    this.store = store3;
   }
   store;
   stored;
@@ -57631,18 +57679,18 @@ async function handleMcpCall(ctx, msg, publishSkills) {
 function reservationBytes() {
   return EXECUTOR_LIMITS.resultBytes + 4096;
 }
-function receiptKey(store2, owner2, id) {
-  return store2.hash(JSON.stringify([owner2, id]));
+function receiptKey(store3, owner2, id) {
+  return store3.hash(JSON.stringify([owner2, id]));
 }
-async function readReceipt(store2, key2, identity2) {
+async function readReceipt(store3, key2, identity2) {
   const name = key2 + ".json";
   try {
-    const size = await store2.size(name);
+    const size = await store3.size(name);
     if (size === void 0) throw new Error("MCP executor receipt is missing");
     if (size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
-    const json = (await store2.read(name) ?? "").trim();
+    const json = (await store3.read(name) ?? "").trim();
     const entry = JSON.parse(json);
-    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store2, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
+    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store3, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
       throw new Error("Invalid MCP executor receipt");
     }
     return { entry, json };
@@ -57688,10 +57736,10 @@ var ReceiptIndex = class {
 
 // ../packages/client/host/mcp-journal.ts
 var McpExecutorJournal = class {
-  constructor(store2, now = Date.now) {
-    this.store = store2;
+  constructor(store3, now = Date.now) {
+    this.store = store3;
     this.now = now;
-    this.byteLength = store2.byteLength ? (text8) => store2.byteLength(text8) : utf8Length;
+    this.byteLength = store3.byteLength ? (text8) => store3.byteLength(text8) : utf8Length;
     this.entries = new ReceiptIndex(this.byteLength);
   }
   store;
@@ -61095,10 +61143,10 @@ async function toolUsageHistory(toolName, max = 60) {
 // ../packages/client/host/chat-history-replay.ts
 init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
-function unreadHistory(store2, streams) {
-  const { status } = store2.state;
-  if (!store2.conversationId)
-    return status !== "authenticated" || store2.emptyBeforeFirstTurn(streams) ? { status: "watching", replayComplete: true } : void 0;
+function unreadHistory(store3, streams) {
+  const { status } = store3.state;
+  if (!store3.conversationId)
+    return status !== "authenticated" || store3.emptyBeforeFirstTurn(streams) ? { status: "watching", replayComplete: true } : void 0;
   return status === "disconnected" ? { status: "offline", historyOffline: true } : void 0;
 }
 function getViewSnapshot(maxRecords = 200) {
@@ -66631,7 +66679,7 @@ function registerMcpIPC(ctx) {
     return mgr()?.updateServer(id, config) ?? null;
   });
   ipcMain.handle("mcp:remove-server", (_event, id) => {
-    mgr()?.removeServer(id);
+    return mgr()?.removeServer(id);
   });
   ipcMain.handle("mcp:toggle-server", (_event, id, enabled) => {
     return mgr()?.toggleServer(id, enabled);
@@ -66702,7 +66750,7 @@ function registerMcpIPC(ctx) {
           await ctx.openUrlInBrowser(url);
         }
       });
-      mcpServerManager.saveOAuthTokens(id, {
+      await mcpServerManager.saveOAuthTokens(id, {
         ...tokens,
         authServerUrl: server.oauth.authServerUrl,
         lastRefreshAt: Date.now()
@@ -66713,8 +66761,8 @@ function registerMcpIPC(ctx) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
-  ipcMain.handle("mcp:oauth-disconnect", (_event, id) => {
-    mgr()?.clearOAuthTokens(id);
+  ipcMain.handle("mcp:oauth-disconnect", async (_event, id) => {
+    await mgr()?.clearOAuthTokens(id);
     return { ok: true };
   });
   ipcMain.handle("mcp:oauth-status", (_event, id) => {
@@ -69572,7 +69620,7 @@ var ExtensionOperations = class {
         switchComponent(id, true);
       } else {
         const server = connectorNow(id, this.sources);
-        if (server) this.sources.connectors.removeServer(server);
+        if (server) await this.sources.connectors.removeServer(server);
       }
       return this.done(kind, id);
     });
@@ -73321,21 +73369,21 @@ function registerDraftsIPC(ctx) {
   let chats3 = { key: (id) => id, live: () => ctx.tabIds() };
   const busy = (tab) => refusals.busy(tab) ?? current3?.drafts.busy(chats3.key(tab));
   ipcMain.handle("workspace:draft:get", (_event, id) => {
-    const tab = String(id), store2 = drafts(), key2 = chats3.key(tab);
-    const read = () => store2.get(key2);
+    const tab = String(id), store3 = drafts(), key2 = chats3.key(tab);
+    const read = () => store3.get(key2);
     const wait2 = busy(tab);
     return wait2 ? wait2.then(read, read) : read();
   });
   const inFlight2 = /* @__PURE__ */ new Map();
   ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2) => {
     const tabId = String(id);
-    const store2 = drafts(), key2 = chats3.key(tabId);
-    let result = await store2.update(key2, revision3, value2);
+    const store3 = drafts(), key2 = chats3.key(tabId);
+    let result = await store3.update(key2, revision3, value2);
     if (result.accepted) ctx.published(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
-    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store2.get(key2).value) === sent.digest) {
-      const cleared = await store2.update(key2, result.state.revision, { text: "", attachments: [] });
+    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store3.get(key2).value) === sent.digest) {
+      const cleared = await store3.update(key2, result.state.revision, { text: "", attachments: [] });
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
@@ -79248,10 +79296,10 @@ function setDiscoveredOAuthMetadata(state, asUrl, scopes) {
   };
   return true;
 }
-function saveOAuthTokensFor(state, tokens) {
+async function saveOAuthTokensFor(state, tokens) {
   const ctx = buildTokenCtx(state);
   if (!ctx) return;
-  saveTokens(ctx, {
+  await saveTokens(ctx, {
     ...tokens,
     clientId: tokens.clientId ?? state?.config.oauth?.clientId,
     clientSecret: tokens.clientSecret ?? state?.config.oauth?.clientSecret
@@ -79266,9 +79314,9 @@ function setOAuthClientCredentialsFor(state, clientId, clientSecret) {
   };
   return true;
 }
-function clearOAuthTokensFor(state) {
+async function clearOAuthTokensFor(state) {
   const url = state?.config.url;
-  if (url) deleteTokens(url);
+  if (url) await deleteTokens(url);
 }
 function hasOAuthTokensFor(state) {
   const url = state?.config.url;
@@ -79316,7 +79364,7 @@ async function doRefreshTokens(state) {
       clientId: state.config.oauth.clientId,
       clientSecret: state.config.oauth.clientSecret
     };
-    saveTokens(ctx, next);
+    await saveTokens(ctx, next);
     return true;
   } catch (err) {
     console.error(`[MCP OAuth] Refresh failed for "${state.config.name}":`, err instanceof Error ? err.message : err);
@@ -79332,10 +79380,10 @@ async function httpHeadersFor(id, state) {
   headers["Authorization"] = `Bearer ${(loadTokens(url) ?? tokens).access_token}`;
   return headers;
 }
-function migrateLegacyTokens(servers) {
+async function migrateLegacyTokens(servers) {
   try {
     const states = [...servers];
-    const moved2 = migrateLegacyStore(({ authServerUrl }) => {
+    const moved2 = await migrateLegacyStore(({ authServerUrl }) => {
       const state = authServerUrl ? states.find(({ config }) => config.oauth?.authServerUrl === authServerUrl && config.url) : void 0;
       return state ? { serverName: state.config.name, serverUrl: state.config.url, authServerUrl } : null;
     });
@@ -79490,7 +79538,8 @@ var McpServerManager = class {
     if (this.disposed) return;
     await this.scan.run();
     if (this.disposed) return;
-    migrateLegacyTokens(this.servers.values());
+    await migrateLegacyTokens(this.servers.values());
+    if (this.disposed) return;
     await this.connectEnabled((state) => (state.reconnectAttempts ?? 0) < MAX_RECONNECT_ATTEMPTS);
   }
   connectEnabled(wanted) {
@@ -79614,7 +79663,7 @@ var McpServerManager = class {
     return { ...fullConfig, status: state.status, tools: state.tools };
   }
   /** Remove a server */
-  removeServer(id) {
+  async removeServer(id) {
     const state = this.servers.get(id);
     if (!state) return;
     const { url, name } = state.config;
@@ -79625,7 +79674,7 @@ var McpServerManager = class {
     this.switchedOff.forget(state.config);
     if (url) {
       try {
-        deleteTokens(url);
+        await deleteTokens(url);
       } catch (error) {
         console.error(`[MCP OAuth] The sign-in of the removed connector "${name}" stays on disk:`, error);
       }
@@ -79774,7 +79823,7 @@ var McpServerManager = class {
   }
   /** Save freshly acquired tokens (called from the OAuth flow launcher). */
   saveOAuthTokens(id, tokens) {
-    saveOAuthTokensFor(this.servers.get(id), tokens);
+    return saveOAuthTokensFor(this.servers.get(id), tokens);
   }
   /** Merge newly registered OAuth credentials (Dynamic Client Registration). */
   setOAuthClientCredentials(id, clientId, clientSecret) {
@@ -79782,7 +79831,7 @@ var McpServerManager = class {
   }
   /** Remove stored tokens for a server (logout). */
   clearOAuthTokens(id) {
-    clearOAuthTokensFor(this.servers.get(id));
+    return clearOAuthTokensFor(this.servers.get(id));
   }
   /** Check whether a server currently has valid-looking stored tokens. */
   hasOAuthTokens(id) {
@@ -80074,8 +80123,8 @@ var BridgeHost2 = class extends BridgeHost {
       // One-shot: bring an upgrading user's Electron Bridge sessions/projects into
       // KaminIDE's sidebar (same store shape + token-key; transcripts resolve
       // server-side by conversationId). No-op after the first run.
-      prepareConfig: (store2) => {
-        if (defaultProfile) store2.migrateFromElectron();
+      prepareConfig: (store3) => {
+        if (defaultProfile) store3.migrateFromElectron();
       }
     });
     this.onRegenerateTitle = onRegenerateTitle;
