@@ -94,7 +94,11 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
         tick = callback
       },
     },
-    prompt: { fill: async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true }), submit },
+    prompt: {
+      fill: async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true }),
+      read: async () => ({ text: '', cursor: 0 }),
+      submit,
+    },
   }
   await hooks.get('session.start')!(engine, { isInteractive: true, surface: 'terminal' }, () => {})
   return {
@@ -108,7 +112,7 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
       loseCommands = true
     },
     tick: () => tick(),
-    turn: (turnId: string) => hooks.get('turn.start')!(engine, { turnId }, () => {}),
+    turn: (turnId: string, text?: string) => hooks.get('turn.start')!(engine, { turnId, text }, () => {}),
     run: (name: string, event: object, next: () => unknown = () => {}) =>
       hooks.get(name)!(engine, event, next as () => void),
     dialog: (value: boolean) => {

@@ -3,7 +3,20 @@ import type { InputState } from './cli-mod-transport'
 export type Command =
   | { id: number; kind: 'submit' | 'steer'; text: string; submissionId?: string }
   | { id: number; kind: 'abort'; turnId: string }
-  | { id: number; kind: 'arm'; submissionId: string; duringTurn?: true }
+  /** Enter was pressed and no turn has begun: the module drops the prompt, or rejects as too late. */
+  | { id: number; kind: 'stop'; submissionId: string }
+  /** `text`: what will be typed once the composer is free, so that the module knows it when it comes back;
+   * `unsent`: the submission whose text before got no Enter, so that the CLI never takes it, and
+   * `untyped`: nor was it typed. */
+  | {
+      id: number
+      kind: 'arm'
+      submissionId: string
+      duringTurn?: true
+      text?: string
+      unsent?: string
+      untyped?: true
+    }
 export type Pending = {
   command: Command
   claimed: boolean
@@ -12,17 +25,20 @@ export type Pending = {
   accepted?: () => void
   /** The CLI was stopped from its terminal and takes no prompt from the mod: deliver there. */
   stopped?: () => void
+  /** The CLI's word: the prompt starts no turn, now or later, and no record will say so. */
+  dropped?: () => void
   progressAt?: number
   waiting?: boolean
 }
 
 /** Reports on commands the module has not answered yet; each one restarts its silence limit.
- * `waiting` and `ready` also tell what the composer does. `submitted`: the CLI runs the
+ * `waiting` and `ready` also tell what the composer does; `draft`: it holds a text that is not
+ * Bridge's, which says nothing of the CLI's work. `submitted`: the CLI runs the
  * prompt's hooks, before any turn exists; a slow hook is not a silent CLI. */
 export function* noteProgress(
   pending: Map<number, Pending>,
   events: unknown,
-): Generator<{ sequence: number; state: InputState }> {
+): Generator<{ sequence: number; state: InputState | 'draft' }> {
   for (const event of Array.isArray(events) ? events.slice(0, 128) : []) {
     const item = pending.get(event.id)
     if (!item?.claimed || !['submitted', 'waiting', 'ready'].includes(event.state)) continue
@@ -35,14 +51,22 @@ export function* noteProgress(
 
 /** The module's answers. A rejected submit can have passed another plugin's gate:
  * it is not replayed, unless the CLI said it was refused before that. */
-export function settleAcks(pending: Map<number, Pending>, acks: unknown, uncertain: (id?: string) => void): void {
+export function settleAcks(
+  pending: Map<number, Pending>,
+  acks: unknown,
+  uncertain: (id?: string) => void,
+  /** The CLI never read this submission, whatever became of the command that carried it. */
+  returned: (submissionId: string) => void = () => {},
+): void {
   for (const ack of Array.isArray(acks) ? acks.slice(0, 128) : []) {
+    if (typeof ack.returned === 'string') returned(ack.returned)
     const item = pending.get(ack.id)
     if (!item?.claimed) continue
     pending.delete(ack.id)
     if (!ack.rejected) item.accepted?.()
-    else if (item.command.kind === 'abort') item.fallback()
+    else if (item.command.kind === 'abort' || item.command.kind === 'stop') item.fallback()
     else if (ack.stopped && item.stopped) item.stopped()
+    else if (ack.untaken && item.dropped) item.dropped()
     else uncertain(item.command.submissionId)
   }
 }
@@ -64,12 +88,19 @@ export function typing(
   terminal: { send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void },
   text: string,
   ends: { accepted?: () => void; dropped?: () => void; deferred?: () => void },
+  /** Whether Enter was pressed, before anyone acts on it; `waiting`: nothing was typed. */
+  entered: (sent: boolean | 'waiting') => void,
   stopped?: boolean,
 ): () => void {
   return () =>
     terminal.send(
       text,
-      (sent) => (sent === 'waiting' ? ends.deferred?.() : sent ? ends.accepted?.() : ends.dropped?.()),
+      (sent) => {
+        entered(sent)
+        if (sent === 'waiting') ends.deferred?.()
+        else if (sent) ends.accepted?.()
+        else ends.dropped?.()
+      },
       stopped,
     )
 }

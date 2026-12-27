@@ -60,8 +60,8 @@ export async function handleSessionInterrupt(
   // then SIGINT the CLI to end the turn. Escape in the chat also takes
   // back the queue, first, so the turn's end cannot send it.
   if (!ctx.authenticatedSessionId) return
-  if (msg.returnQueue) returnSessionQueue(getSession(ctx.authenticatedSessionId), false)
-  interruptClaudeTurn(ctx.authenticatedSessionId, getSession, writeInput)
+  const returned = msg.returnQueue ? returnSessionQueue(getSession(ctx.authenticatedSessionId), false) : []
+  interruptClaudeTurn(ctx.authenticatedSessionId, getSession, writeInput, returned.length)
   return
 }
 export async function handleSessionSubmitText(
