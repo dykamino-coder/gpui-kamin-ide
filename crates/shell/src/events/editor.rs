@@ -4,6 +4,11 @@ use super::FsUndo;
 
 #[derive(Clone)]
 pub enum EdEvent {
+    Document {
+        generation: u64,
+        id: u64,
+        action: Box<crate::state::extension_documents::Action>,
+    },
     /// Каскад «Open In ▸» файлового меню (true = открыт).
     FileMenuOpenIn(bool),
     /// Locate: раскрыть предков выбранного файла в дереве и выделить его.

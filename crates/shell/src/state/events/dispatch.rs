@@ -83,7 +83,8 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::FsDeletePermanent { .. }) => {
                 self.apply_tree_interaction(event)
             }
-            ShellEvent::Ed(EdEvent::FsDelete { .. })
+            ShellEvent::Ed(EdEvent::Document { .. })
+            | ShellEvent::Ed(EdEvent::FsDelete { .. })
             | ShellEvent::Ed(EdEvent::FilesChanged { .. }) => self.apply_editor(event, cx),
             ShellEvent::ToggleFindInFiles
             | ShellEvent::CloseFindInFiles

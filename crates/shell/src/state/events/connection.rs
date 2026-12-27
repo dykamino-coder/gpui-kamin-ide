@@ -19,27 +19,8 @@ impl RootView {
     /// Текст берётся из самого таба, а не с диска: в буфере могут быть
     /// несохранённые правки, и расширение обязано видеть именно их.
     fn reseed_exthost_documents(&mut self, cx: &mut Context<Self>) {
-        let docs: Vec<(String, String)> = self
-            .ed
-            .editor_tabs
-            .iter()
-            .map(|tab| (tab.path.clone(), tab.input.read(cx).text().to_string()))
-            .collect();
-        if docs.is_empty() {
-            return;
-        }
-        self.push_syslog(
-            "info",
-            "shell",
-            &format!(
-                "exthost respawned: reseeding {} open document(s)",
-                docs.len()
-            ),
-        );
-        for (path, text) in docs {
-            let lang = crate::file_names::editor_lang(&path);
-            crate::editor_lsp::HostLsp::new(&path, lang).open(&text);
-        }
+        self.ed.owners.mirrors.clear();
+        self.sync_documents(cx);
     }
 
     /// Связь с хостом: готовность, подключение и обрыв WS.
@@ -55,6 +36,7 @@ impl RootView {
             ShellEvent::WsConnected => {
                 self.wait_for_session_list();
                 self.ws_connected = true;
+                self.reseed_exthost_documents(cx);
                 self.push_syslog("info", "shell", "Connected to kamin-host");
                 // Префы нужны ДО Customize: `skipDeleteConfirm` спрашивают на
                 // первом же удалении сессии, а панель могут не открыть вовсе.

@@ -25,6 +25,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
         dirty: false,
         base: None,
         edit_revision: 0,
+        document_owner: crate::state::extension_documents::owner(),
         eol: "LF",
         last_used: std::time::Instant::now(),
         pinned: false,
@@ -179,3 +180,6 @@ mod batches;
 
 #[path = "editor_recovery_tests.rs"]
 mod recovery;
+
+#[path = "extension_document_tests.rs"]
+mod extension_document_tests;

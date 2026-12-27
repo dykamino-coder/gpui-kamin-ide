@@ -72,6 +72,7 @@ impl RootView {
                 self.ed.pending_goto.push((path.clone(), line, column));
             }
             if let Some(index) = self.ed.editor_tabs.iter().position(|t| t.path == path) {
+                self.sync_documents(cx);
                 if request.select {
                     self.ed.editor_active = index;
                     self.ed.tabs_reveal_active = true;
@@ -96,8 +97,7 @@ impl RootView {
             let eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
             // LSP поверх редактора: hover/definition через exthost-каналы
             // хоста + doc-sync (те же провайдеры расширений, что у Monaco)
-            let lsp = std::rc::Rc::new(crate::editor_lsp::HostLsp::new(&path, lang));
-            lsp.open(&text);
+            let lsp = std::rc::Rc::new(crate::editor_lsp::HostLsp::new(&path));
             let mirror_src = text.clone();
             let input = cx.new(|cx| {
                 // 0.7.1 сворачивает блоки по умолчанию; у нас сворачивания не
@@ -137,6 +137,7 @@ impl RootView {
                             tab.dirty = true;
                             this.schedule_checkpoint(cx);
                         }
+                        this.sync_documents(cx);
                         cx.notify();
                     }
                 }
@@ -157,7 +158,6 @@ impl RootView {
                     .min_by_key(|(_, t)| t.last_used)
                     .map(|(i, _)| i)
             {
-                crate::editor_lsp::HostLsp::close(vec![self.ed.editor_tabs[evict].path.clone()]);
                 self.ed.editor_tabs.remove(evict);
                 if self.ed.editor_active > evict {
                     self.ed.editor_active -= 1;
@@ -182,12 +182,14 @@ impl RootView {
                     dirty,
                     base,
                     edit_revision: 0,
+                    document_owner: crate::state::extension_documents::owner(),
                     eol,
                     last_used: std::time::Instant::now(),
                     pinned: request.entry.pinned,
                     _sub: sub,
                 },
             );
+            self.sync_documents(cx);
             if request.select {
                 self.ed.editor_active = index;
                 self.ed.tabs_reveal_active = true;

@@ -1,0 +1,153 @@
+//! Node requests are only authoritative while the same connection, tab,
+//! published revision and disk baseline still exist.
+mod mirror;
+mod protocol;
+use super::{editor_tab::EditorTab, model::RootView};
+use crate::{editor_file, host_link};
+use gpui::Context;
+pub(crate) use mirror::{Mirrors, owner};
+pub(crate) use protocol::Action;
+
+fn current(tab: &EditorTab, cx: &gpui::App) -> bool {
+    tab.writable(cx) && editor_file::read(&tab.path).is_ok_and(|doc| doc.base == tab.base)
+}
+
+impl RootView {
+    fn all_documents(&self) -> impl Iterator<Item = &EditorTab> {
+        self.ed.editor_tabs.iter().chain(
+            self.ed
+                .editor_tabs_stash
+                .values()
+                .flat_map(|(tabs, _)| tabs),
+        )
+    }
+    fn document_mut(&mut self, id: &str) -> Option<&mut EditorTab> {
+        self.ed
+            .editor_tabs
+            .iter_mut()
+            .chain(
+                self.ed
+                    .editor_tabs_stash
+                    .values_mut()
+                    .flat_map(|(tabs, _)| tabs),
+            )
+            .find(|t| t.document_owner == id)
+    }
+
+    pub(super) fn extension_request(
+        &mut self,
+        generation: u64,
+        id: u64,
+        action: Action,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((_, client)) = host_link::current_link().filter(|(g, _)| *g == generation) else {
+            return;
+        };
+        let result = self.perform_document_action(action, cx);
+        client.respond(id, Ok(result.into()));
+    }
+
+    pub(super) fn perform_document_action(
+        &mut self,
+        action: Action,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.modal.is_some() || self.pending_quit || self.saving_for_quit.is_some() {
+            return false;
+        }
+        let (target, edits) = match action {
+            Action::SaveAll => return self.save_all_documents(cx),
+            Action::Save(target) => (target, None),
+            Action::Apply(target, edits) => (target, Some(edits)),
+        };
+        let Some(tab) = self.published_tabs().get(target.uri.as_str()).copied() else {
+            return false;
+        };
+        if tab.document_owner != target.owner
+            || tab.edit_revision != target.version
+            || !current(tab, cx)
+        {
+            return false;
+        }
+        if let Some(edits) = edits {
+            let input = tab.input.clone();
+            let text = input.read(cx).text().to_string();
+            let Some(next) = protocol::apply(&text, edits) else {
+                return false;
+            };
+            if next == text {
+                return true;
+            }
+            let Some(handle) = cx
+                .windows()
+                .into_iter()
+                .find(|h| h.downcast::<gpui_component::Root>().is_some())
+            else {
+                return false;
+            };
+            if handle
+                .update(cx, |_, window, cx| {
+                    input.update(cx, |state, cx| state.replace_all(next, window, cx))
+                })
+                .is_err()
+            {
+                return false;
+            }
+            // replace_all records one undo step but emits no InputEvent::Change.
+            let Some(tab) = self.document_mut(&target.owner) else {
+                return false;
+            };
+            tab.dirty = true;
+            tab.minimap_stale = true;
+            tab.edit_revision += 1;
+            self.sync_documents(cx);
+            self.schedule_checkpoint(cx);
+            cx.notify();
+            true
+        } else {
+            !tab.dirty || self.save_owners(vec![target.owner], cx)
+        }
+    }
+
+    fn save_all_documents(&mut self, cx: &mut Context<Self>) -> bool {
+        let state = &self.ed.owners;
+        if state.pending.iter().any(|p| p.entry.draft.is_some())
+            || state.journal.books.iter().any(|(id, sheet)| {
+                !state.loaded.contains(id) && sheet.tabs.iter().any(|e| e.draft.is_some())
+            })
+        {
+            return false;
+        }
+        let mut paths = std::collections::HashSet::new();
+        let mut owners = Vec::new();
+        for tab in self.all_documents().filter(|t| t.dirty) {
+            let Ok(path) = std::fs::canonicalize(&tab.path) else {
+                return false;
+            };
+            if !paths.insert(path) || !current(tab, cx) {
+                return false;
+            }
+            owners.push(tab.document_owner.clone());
+        }
+        self.save_owners(owners, cx)
+    }
+
+    fn save_owners(&mut self, owners: Vec<String>, cx: &mut Context<Self>) -> bool {
+        if owners.is_empty() {
+            return true;
+        }
+        let success = owners.into_iter().all(|owner| {
+            self.document_mut(&owner).is_some_and(|tab| {
+                matches!(
+                    tab.commit_document(tab.base, cx),
+                    Ok(editor_file::Save::Saved(_))
+                )
+            })
+        });
+        // A later write can fail after an earlier one committed.
+        self.checkpoint(cx);
+        cx.notify();
+        success
+    }
+}

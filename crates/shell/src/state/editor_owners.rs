@@ -24,6 +24,7 @@ pub(super) struct Open {
 #[derive(Default)]
 pub(super) struct Owners {
     pub journal: Journal,
+    pub mirrors: super::extension_documents::Mirrors,
     pub layouts: HashMap<String, LayoutSnapshot>,
     pub loaded: HashSet<String>,
     pub pending: Vec<Open>,
@@ -95,6 +96,7 @@ impl Owners {
 
 impl RootView {
     pub(super) fn checkpoint(&mut self, cx: &gpui::App) {
+        self.sync_documents(cx);
         let ed = &mut self.ed;
         if let Some(id) = &ed.editor_tabs_session {
             ed.owners.capture(id, &ed.editor_tabs, ed.editor_active, cx);

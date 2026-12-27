@@ -1,14 +1,4 @@
-//! LSP поверх code_editor (Zed-паттерн gpui-component: InputState.lsp.*_provider)
-//! через exthost-каналы хоста — ТЕ ЖЕ провайдеры расширений, что у Monaco
-//! оригинала: kamin:lang:hover / kamin:lang:definition. Ключ документа =
-//! абсолютный fsPath (DocState.uri хоста). Синк: kamin:doc:open при открытии
-//! таба; before-request re-open, если буфер менялся (полный текст —
-//! инкременты не нужны при наших размерах); kamin:doc:close при закрытии.
-
-use std::cell::Cell;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
+//! Host language providers use the full snapshots published by extension_documents.
 use anyhow::{Result, anyhow};
 use gpui::{App, Task, Window};
 use gpui_component::input::{Rope, RopeExt};
@@ -18,70 +8,11 @@ use serde_json::{Value, json};
 pub struct HostLsp {
     /// Абсолютный fsPath — ключ документа в mirror хоста.
     pub path: String,
-    language_id: String,
-    version: Cell<i64>,
-    last_hash: Cell<u64>,
-}
-
-fn hash_str(text: &str) -> u64 {
-    let mut h = DefaultHasher::new();
-    text.hash(&mut h);
-    h.finish()
 }
 
 impl HostLsp {
-    pub fn new(path: &str, language_id: &str) -> Self {
-        Self {
-            path: path.to_string(),
-            language_id: language_id.to_string(),
-            version: Cell::new(1),
-            last_hash: Cell::new(0),
-        }
-    }
-
-    /// Открыть документ в mirror хоста (звать при создании таба).
-    pub fn open(&self, text: &str) {
-        self.last_hash.set(hash_str(text));
-        let payload = json!({
-            "uri": &self.path,
-            "languageId": &self.language_id,
-            "version": self.version.get(),
-            "content": text,
-        });
-        std::thread::spawn(move || {
-            if let Some(client) = crate::host_link::client() {
-                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![payload]);
-            }
-        });
-    }
-
-    /// Закрыть документ (звать при закрытии таба).
-    pub fn close(paths: Vec<String>) {
-        std::thread::spawn(move || {
-            if let Some(client) = crate::host_link::client() {
-                for path in paths {
-                    crate::host::rpc::request_on(&client, "kamin:doc:close", vec![json!(path)]);
-                }
-            }
-        });
-    }
-
-    /// Полный re-open, если буфер менялся с последнего синка (child
-    /// syncDocOpen перезаписывает состояние — инкременты не нужны).
-    fn sync_payload(&self, text: &Rope) -> Option<Value> {
-        let full = text.to_string();
-        let h = hash_str(&full);
-        if h == self.last_hash.get() {
-            return None;
-        }
-        self.last_hash.set(h);
-        self.version.set(self.version.get() + 1);
-        Some(json!({
-            "uri": &self.path,
-            "languageId": &self.language_id,
-            "version": self.version.get(),
-            "content": full,
-        }))
+    pub fn new(path: &str) -> Self {
+        Self { path: path.into() }
     }
 }
 
@@ -108,14 +39,10 @@ impl gpui_component::input::HoverProvider for HostLsp {
     ) -> Task<Result<Option<lsp_types::Hover>>> {
         let pos = text.offset_to_position(offset);
         let uri = self.path.clone();
-        let sync = self.sync_payload(text);
         cx.background_executor().spawn(async move {
             let Some(client) = crate::host_link::client() else {
                 return Ok(None);
             };
-            if let Some(doc) = sync {
-                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![doc]);
-            }
             let v = client
                 .request(
                     "kamin:lang:hover",
@@ -160,14 +87,10 @@ impl gpui_component::input::DefinitionProvider for HostLsp {
     ) -> Task<Result<Vec<lsp_types::LocationLink>>> {
         let pos = text.offset_to_position(offset);
         let uri = self.path.clone();
-        let sync = self.sync_payload(text);
         cx.background_executor().spawn(async move {
             let Some(client) = crate::host_link::client() else {
                 return Ok(Vec::new());
             };
-            if let Some(doc) = sync {
-                crate::host::rpc::request_on(&client, "kamin:doc:open", vec![doc]);
-            }
             let v = client
                 .request(
                     "kamin:lang:definition",

@@ -1,0 +1,125 @@
+use super::*;
+use crate::state::{extension_documents::Action, model::RootView};
+use serde_json::json;
+
+fn fixture(text: &str, cx: &mut VisualTestContext) -> EditorTab {
+    let dir = crate::test_temp::dir("extension-documents");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(crate::state::extension_documents::owner().replace(':', "-"));
+    std::fs::write(&path, "original").unwrap();
+    let mut tab = tab(path.to_str().unwrap(), text, cx);
+    tab.base = crate::editor_file::read(&path).unwrap().base;
+    tab.dirty = true;
+    tab
+}
+
+fn save(tab: &EditorTab) -> Action {
+    Action::parse("kamin:editor:save",&[json!({"uri":tab.path,"owner":tab.document_owner,"version":tab.edit_revision,"complete":true})]).unwrap()
+}
+
+#[gpui::test]
+fn extension_documents_refuse_stale_owner_revision_preview_and_disk(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (tx, _rx) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let original = fixture("edits", cx);
+    let mut alternate = tab(&original.path, "another", cx);
+    alternate.base = original.base;
+    alternate.dirty = true;
+    let path = original.path.clone();
+    cx.update(|_, cx| {
+        root.update(cx, |r, cx| {
+            let first = save(&original);
+            r.ed.editor_tabs = vec![alternate];
+            r.ed.editor_tabs_stash
+                .insert("inactive".into(), (vec![original], 0));
+            assert!(!r.perform_document_action(first.clone(), cx));
+            r.ed.editor_tabs.clear();
+            let t = &mut r.ed.editor_tabs_stash.get_mut("inactive").unwrap().0[0];
+            t.edit_revision += 1;
+            let fresh = save(t);
+            assert!(!r.perform_document_action(first, cx));
+            std::fs::write(&path, "outside").unwrap();
+            assert!(!r.perform_document_action(fresh.clone(), cx));
+            assert_eq!(std::fs::read(&path).unwrap(), b"outside");
+            std::fs::write(&path, "original").unwrap();
+            r.ed.editor_tabs_stash.get_mut("inactive").unwrap().0[0].base = None;
+            assert!(!r.perform_document_action(fresh, cx));
+            assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        })
+    });
+}
+
+#[gpui::test]
+fn extension_documents_all_commits_stashed_buffers_after_preflight(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (tx, _rx) = smol::channel::unbounded();
+    let root = cx.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+    let active = fixture("active", cx);
+    let inactive = fixture("stashed", cx);
+    let a = active.path.clone();
+    let b = inactive.path.clone();
+    let saved = save(&active);
+    cx.update(|_, cx| {
+        root.update(cx, |r, cx| {
+            r.ed.editor_tabs = vec![active];
+            r.ed.editor_tabs_stash
+                .insert("inactive".into(), (vec![inactive], 0));
+            std::fs::write(&b, "outside").unwrap();
+            assert!(!r.perform_document_action(Action::SaveAll, cx));
+            assert_eq!(std::fs::read(&a).unwrap(), b"original");
+            std::fs::write(&b, "original").unwrap();
+            assert!(r.perform_document_action(Action::SaveAll, cx));
+            assert_eq!(std::fs::read(&a).unwrap(), b"active");
+            assert_eq!(std::fs::read(&b).unwrap(), b"stashed");
+            assert!(r.dirty_revisions().is_empty());
+            assert!(r.perform_document_action(saved, cx));
+        })
+    });
+}
+
+#[gpui::test]
+fn extension_documents_batch_changes_the_buffer_once_and_can_be_undone(cx: &mut TestAppContext) {
+    let tab = fixture("abc", window(cx));
+    struct Host(Entity<CodeEditorState>);
+    impl gpui::Render for Host {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            gpui_component::input::Editor::new(&self.0)
+        }
+    }
+    let (tx, _rx) = smol::channel::unbounded();
+    let root = cx.new(|cx| RootView::initial_state(tx, cx));
+    let w = cx.add_window(|window, cx| {
+        gpui_component::Root::new(cx.new(|_| Host(tab.input.clone())), window, cx)
+    });
+    let mut visual = VisualTestContext::from_window(*w, cx);
+    visual.run_until_parked();
+    let input = tab.input.clone();
+    let path = tab.path.clone();
+    let edit =
+        |a, b| json!({"range":{"startLine":0,"startChar":a,"endLine":0,"endChar":b},"text":"!"});
+    let action=Action::parse("kamin:editor:applyVersionedEdits",&[json!({
+        "uri":tab.path,"owner":tab.document_owner,"version":0,"complete":true,"edits":[edit(2,3),edit(0,1)]
+    })]).unwrap();
+    root.update(cx, |r, cx| {
+        r.ed.editor_tabs = vec![tab];
+        assert!(r.perform_document_action(action.clone(), cx));
+        assert_eq!(r.ed.editor_tabs[0].edit_revision, 1);
+        assert!(r.ed.editor_tabs[0].dirty);
+        assert!(!r.perform_document_action(action, cx));
+    });
+    assert_eq!(text(&input, &mut visual), "!b!");
+    assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    visual.update(|window, cx| {
+        use gpui::Focusable as _;
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+    });
+    visual.run_until_parked();
+    visual.dispatch_action(gpui_component::input::Undo);
+    visual.run_until_parked();
+    assert_eq!(text(&input, &mut visual), "abc");
+}
