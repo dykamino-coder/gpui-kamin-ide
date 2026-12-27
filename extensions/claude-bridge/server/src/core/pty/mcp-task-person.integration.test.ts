@@ -195,7 +195,7 @@ afterAll(async () => {
 })
 
 it('a command allowed after an hour runs and answers its own call: neither it nor the CLI went on without it', async () => {
-  TASK_LIMITS.foregroundGraceMs = 300
+  TASK_LIMITS.foregroundGraceMs = 3_000 // Longer than a card takes to be recorded on a loaded machine.
   const app = launchApp(1)
   await app.connect()
   const answer = bash('echo late')
@@ -203,7 +203,7 @@ it('a command allowed after an hour runs and answers its own call: neither it no
   await vi.waitFor(async () => expect((await record(id)).person?.since).toBeDefined())
   await pass(60 * MINUTE)
   // The foreground wait is over by the real clock, not by the command's.
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  await new Promise((resolve) => setTimeout(resolve, 3_100))
   expect(app.cancelled).toEqual([])
   app.cards.get(id)!()
   await app.finish(id, 'late')

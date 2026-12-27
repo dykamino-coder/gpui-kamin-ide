@@ -49,8 +49,8 @@ export type AgentEvent = Base &
     | { kind: 'session.title'; title: string; source: 'custom' | 'ai' }
     /** Earlier frames were omitted; consumers must reread authoritative history. */
     | { kind: 'stream.gap'; droppedEvents: number }
-    | { kind: 'turn.started'; turnId: string }
-    | { kind: 'turn.requestAccepted'; turnId: string; requestedEffort: string | null; clientUserMessageId?: string }
+    | { kind: 'turn.started'; turnId: string; requestedModel?: string | null }
+    | { kind: 'turn.requestAccepted'; turnId: string; requestedModel?: string | null; requestedEffort: string | null; clientUserMessageId?: string }
     | {
         kind: 'turn.completed'
         turnId: string

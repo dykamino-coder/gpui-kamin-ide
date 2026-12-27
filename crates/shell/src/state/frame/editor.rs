@@ -96,7 +96,11 @@ impl RootView {
                     this.record_editor_change(input.entity_id(), reload, false, cx);
                 }
             });
-            if !request.restore && request.select {
+            // A click on a tree row owns F2 and Delete after the disk read too.
+            if !request.restore
+                && request.select
+                && !crate::ui::focus_ring::is_focused(&format!("frow:{path}"), window)
+            {
                 window.focus(&input.read(cx).focus_handle(cx), cx);
             }
             // LRU-лимит: 13-й таб вытесняет самый давний ЧИСТЫЙ (dirty не трогаем)

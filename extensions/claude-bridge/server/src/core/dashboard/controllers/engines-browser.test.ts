@@ -11,6 +11,7 @@ import type { NetworkSnapshot } from '../../../shared/network-check'
 
 const settings = vi.hoisted(() => ({ value: '{}' }))
 vi.mock('../../config/settings', () => ({
+  primeSettingsCache: async () => {},
   getSetting: () => settings.value,
   setSetting: async (_key: string, value: string) => {
     settings.value = value

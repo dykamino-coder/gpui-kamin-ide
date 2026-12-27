@@ -1,3 +1,4 @@
+import { observeFileCaller } from './antigravity-file-caller'
 // One answer to agy for its hook call: Bridge's own gate and the user's hooks.
 import type { PtySession } from '../types/pty'
 import { antigravityHookPolicy, antigravityUserHooks } from './antigravity-hooks'
@@ -55,6 +56,7 @@ export async function withAntigravityUserHooks(
       Object.assign(user, await askPerson(session, payload, reason, signal))
     }
     const answer = { ...gate, ...user }
+    if (answer.decision !== 'deny') observeFileCaller(session, payload, true)
     observeAntigravitySubagents(session, event, payload, answer)
     return answer
   }
@@ -63,6 +65,7 @@ export async function withAntigravityUserHooks(
     if (user.decision === 'continue') return user
     return { ...(await native(payload)), ...user }
   }
+  if (event === 'PostToolUse') observeFileCaller(session, payload, false)
   const base = await native(payload)
   const answer = { ...base, ...(await antigravityUserHooks(session, event, payload)) }
   observeAntigravitySubagents(session, event, payload, answer)

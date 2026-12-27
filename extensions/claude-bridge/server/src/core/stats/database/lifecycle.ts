@@ -1,15 +1,6 @@
-// ============================================================================
-// Database Lifecycle — DuckDB connection + one-time SQLite migration
-// ============================================================================
-//
-// A pool of connections shares one DuckDB instance. Opening the pool and
-// running schema migrations count as one operation until every slot is ready.
-//
-// First-boot migration: if proxy.db (SQLite) exists and proxy.duckdb
-// doesn't, attach SQLite read-only and copy every table over. The
-// SQLite file is then renamed to proxy.db.pre-duckdb-backup so a manual
-// rollback path exists.
-
+// One in-flight open covers recovery, migration and all pool slots. Only a
+// complete pool is reusable. A failed preflight must not poison future opens.
+import { present, fileSize } from '../../utils/file-state'
 import { DuckDBInstance, DuckDBConnection } from '@duckdb/node-api'
 import path from 'path'
 import fs from 'fs'
@@ -142,7 +133,10 @@ const handles: DuckDBConnection[] = []
 function openPool(): Promise<DuckDBConnection> {
   if (!initPromise) {
     inFlight++
-    initPromise = initDb().finally(callDone)
+    initPromise = initDb().finally(() => {
+      initPromise = null
+      callDone()
+    })
   }
   return initPromise
 }
@@ -246,6 +240,15 @@ export async function getDbByIndex(idx: number): Promise<DuckDBConnection> {
 }
 
 async function initDb(): Promise<DuckDBConnection> {
+  fs.mkdirSync(DATA_DIR, { recursive: true })
+  recoverSwap(DUCKDB_PATH)
+
+  // One-time migration: SQLite → DuckDB.
+  if (fileSize(SQLITE_PATH) > 0 && !present(DUCKDB_PATH)) {
+    debugLog('Migrating SQLite stats DB to DuckDB...', { sqlite: SQLITE_PATH, duckdb: DUCKDB_PATH })
+    await migrateFromSqlite(SQLITE_PATH, SQLITE_BACKUP_PATH, DUCKDB_PATH)
+  }
+
   try {
     return await openDb()
   } catch (error) {
@@ -268,15 +271,6 @@ async function openDb(): Promise<DuckDBConnection> {
 }
 
 async function prepareDb(pending: DuckDBConnection[]): Promise<void> {
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-  recoverSwap(DUCKDB_PATH)
-
-  // One-time migration: SQLite → DuckDB.
-  if (fs.existsSync(SQLITE_PATH) && fs.statSync(SQLITE_PATH).size > 0 && !fs.existsSync(DUCKDB_PATH)) {
-    debugLog('Migrating SQLite stats DB to DuckDB...', { sqlite: SQLITE_PATH, duckdb: DUCKDB_PATH })
-    await migrateFromSqlite(SQLITE_PATH, SQLITE_BACKUP_PATH, DUCKDB_PATH)
-  }
-
   // `create`, not `fromCache`: compaction swaps the file at this path, and
   // closeDb() drains the previous instance before a reopen.
   // Explicit budget: DuckDB's defaults (80% of RAM, one thread per core)
@@ -315,6 +309,5 @@ function disconnectPool(connections = pool): void {
     warnLog('stats: pool instance close failed', { error: String(error) })
   }
   instance = null
-  initPromise = null
   nextConn = 0
 }

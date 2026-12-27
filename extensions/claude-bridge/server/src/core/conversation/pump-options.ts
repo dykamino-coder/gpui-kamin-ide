@@ -13,6 +13,8 @@ export interface SegmentPumpOptions {
   dir: string
   log: UnifiedLog
   from: PumpPosition
+  /** Segment-local translations, including earlier points of this native session. */
+  joinFor?: (key: string) => string | undefined
   /** Native files modified before this are not the segment's (ms). */
   since: number
   onProgress?: (position: PumpPosition) => void

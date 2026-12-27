@@ -1,37 +1,47 @@
-// A small JSON object kept in one file of the server's data. A file that cannot
-// be read is not an empty store: it is moved aside, so that the next write does
-// not replace what it held.
+// Preserve damaged Bridge-owned settings, but never move an unreadable file.
+import { randomUUID } from 'node:crypto'
+import { readIfPresent } from './file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import { warnLog } from '../logging'
 import { replaceFile } from './replace-file'
 
-export function readJsonStore<T>(file: string): Record<string, T> {
-  let raw: string
+export function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** Only parsing happens here. A failed read must never enter recovery. */
+export function decodeSetting(raw: string): unknown {
   try {
-    raw = fs.readFileSync(file, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
-    return setAside(file, error)
-  }
-  try {
-    const value: unknown = JSON.parse(raw)
-    if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, T>
-    throw new Error('not an object')
-  } catch (error) {
-    return setAside(file, error)
+    return JSON.parse(raw)
+  } catch {
+    return undefined
   }
 }
 
-function setAside(file: string, error: unknown): Record<string, never> {
-  const kept = `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`
-  try {
-    fs.renameSync(file, kept)
-    warnLog('Store unreadable; kept aside', { file: path.basename(kept), error: String(error) })
-  } catch (failure) {
-    warnLog('Store unreadable', { file: path.basename(file), error: String(error), failure: String(failure) })
+export function readSettingFile<T>(
+  file: string,
+  valid: (value: unknown) => value is T,
+  salvage?: (value: unknown) => T | undefined,
+): T | undefined {
+  const raw = readIfPresent(() => fs.readFileSync(file, 'utf8'))
+  if (raw === undefined) return
+  const value = decodeSetting(raw)
+  if (valid(value)) return value
+  const kept = file + '.unreadable-' + randomUUID()
+  const recovered = salvage?.(value)
+  if (recovered === undefined) fs.renameSync(file, kept)
+  else {
+    // A failed repair must leave a readable queue for the next attempt.
+    fs.copyFileSync(file, kept, fs.constants.COPYFILE_EXCL)
+    replaceFile(file, JSON.stringify(recovered))
   }
-  return {}
+  warnLog('Damaged settings set aside', { file: path.basename(kept) })
+  return recovered
+}
+
+export function readJsonStore<T>(file: string): Record<string, T> {
+  return (readSettingFile(file, isObject) ?? {}) as Record<string, T>
 }
 
 /** Whole or not at all; a failure is logged and leaves the previous file. */

@@ -11,7 +11,7 @@ import {
   type ConversationContinuation,
   type NativeSession,
 } from './continuation'
-import { heldBy, nativeDeltaRows, syncedEnd } from './native-segments'
+import { heldBy, nativeDeltaRows, needsNewContext, syncedEnd } from './native-segments'
 import { prepareDelivery, prepareSegmentDelivery } from './prepare-delivery'
 import { hasTurns } from './turn-entries'
 import { nativeSerialized, serialized } from './write-queue'
@@ -20,7 +20,8 @@ import { nativeTranscriptPath } from './native-paths'
 import { warnLog } from '../logging'
 import { loadManifest, saveManifest, type ConversationManifest, type ConversationSegment } from './manifest'
 import { lineCountBefore, wholeLinesEnd } from './log-read'
-import { allRows, logRows } from './log-rows'
+import { allRows } from './log-rows'
+import { activeRows } from './active-history'
 import { hasWholeTurn } from './delivery-read'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchFrom, SwitchContinuation, SwitchPlan, SwitchDriver } from './switch-types'
@@ -49,6 +50,9 @@ export async function resumeSegment(
   // into it may run meanwhile.
   return serialized(manifest.id, () =>
     nativeSerialized(native, async () => {
+      const file = unifiedLogPath(manifest)
+      if (await needsNewContext(file, prior, syncedEnd(manifest, index, wholeLinesEnd(file))))
+        return { reason: 'native_session_gone' as const }
       if (driver?.prepareSegmentResume && !(await driver.prepareSegmentResume({ ...prior }, {})))
         return { reason: 'native_session_gone' as const }
       return resumeHeld(manifest, index, native, from, target, driver, switchMarker)
@@ -179,7 +183,7 @@ export async function resumeLostInPlan(
 ): Promise<void> {
   const manifest = plan.existing ? loadManifest(plan.ref.dir) : null
   const target = { engine: plan.segment.engine, model: plan.segment.model }
-  if (opensToWrite(continuation) && (await hasWholeTurn(logRows(unifiedLogPath(plan.ref))))) {
+  if (opensToWrite(continuation) && (await hasWholeTurn(activeRows(unifiedLogPath(plan.ref))))) {
     // The session it started takes the whole conversation natively; the
     // block is built only if that fails (deliverOpened).
     const fresh = await freshSegment(plan, manifest, target, { block: false })

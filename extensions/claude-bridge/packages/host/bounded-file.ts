@@ -88,12 +88,14 @@ export async function writeRange(
   handle: FileHandle,
   previousSize: number,
   { bytes, offset, size }: { bytes: Buffer; offset: number; size: number },
+  progress?: (written: number) => void,
 ): Promise<void> {
   let written = 0
   while (written < bytes.length) {
     const { bytesWritten } = await handle.write(bytes, written, bytes.length - written, offset + written)
     if (!bytesWritten) throw new Error('Unable to finish file write')
     written += bytesWritten
+    progress?.(written)
   }
   if (size < previousSize) await handle.truncate(size)
 }

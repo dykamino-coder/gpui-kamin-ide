@@ -71,7 +71,7 @@ impl HostState {
 /// ready (шелл переподключает WS-клиента — аналог kamin://host-endpoint).
 /// A run counts as healthy only once it stays up after READY
 /// (`budget::STABLE_UPTIME`); after too many unhealthy runs in a row the
-/// supervisor stops with `HostPhase::Stopped`.
+/// supervisor stops with `HostPhase::Stopped` and reports the final failure once.
 #[allow(
     clippy::print_stderr,
     reason = "preserve supervisor failure diagnostics until a logger is injected"
@@ -80,6 +80,7 @@ pub fn start(
     mut config: HostConfig,
     state: HostState,
     on_endpoint: Arc<dyn Fn(HostEndpoint) + Send + Sync>,
+    on_stopped: impl FnOnce(String) + Send + 'static,
 ) {
     std::thread::Builder::new()
         .name("kamin-sidecar".into())
@@ -108,7 +109,10 @@ pub fn start(
                             outcome.reason
                         );
                         eprintln!("{reason} — giving up; restart app");
-                        state.set_phase(HostPhase::Stopped { reason });
+                        state.set_phase(HostPhase::Stopped {
+                            reason: reason.clone(),
+                        });
+                        on_stopped(reason);
                         break;
                     }
                 }

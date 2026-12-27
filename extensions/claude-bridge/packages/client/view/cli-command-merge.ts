@@ -10,6 +10,10 @@
 //
 // A local command never reaches the model (the CLI says so in its caveat).
 // Its block is therefore a system line, not a user message.
+//
+// A command from a file or a skill is a message: the CLI stores the echo and
+// then, as a service row with the same `promptId`, the text it stands for. The
+// chat shows what the person typed, and leaves that text among the steps.
 import type { ChatRow, ChatBlock } from './chat-row.js'
 
 const COMMAND = /<command-name>/i
@@ -36,6 +40,19 @@ const promptIdOf = (entry: ChatRow): string | undefined => {
   return typeof id === 'string' && id ? id : undefined
 }
 
+/** Whether `next` is the text that the command of `head` stands for. */
+function isExpansionOf(head: ChatRow, next: ChatRow | undefined): boolean {
+  if (head.type !== 'user' || next?.type !== 'user' || next.isMeta !== true) return false
+  const id = promptIdOf(head)
+  return id !== undefined && id === promptIdOf(next) && !LOCAL_OUTPUT.test(entryText(next))
+}
+
+/** The command as the person typed it. */
+function typedCommand(text: string): string {
+  const part = (tag: string) => new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i').exec(text)?.[1]?.trim() ?? ''
+  return `${part('command-name')} ${part('command-args')}`.trim()
+}
+
 /** Whether `next` is output of the command row `head`. */
 function isOutputOf(head: ChatRow, next: ChatRow, nextText: string): boolean {
   if (next.type !== head.type || !nextText || COMMAND.test(nextText)) return false
@@ -54,9 +71,16 @@ const MAINTENANCE = /<command-name>\s*\/reload-skills\s*</i
 /** The compaction card says the same with its numbers. */
 const COMPACTED = /<local-command-stdout>\s*Compacted\b/i
 
+/** The CLI keeps no other record of a command it does not know. */
+function isUnknownCommand(entry: ChatRow): boolean {
+  return entry.type === 'system' && entry.subtype === 'informational' &&
+    typeof entry.content === 'string' && entry.content.startsWith('Unknown command: ')
+}
+
 /** Whether the row is the CLI's answer to a command the person ran: it stays in
  *  view like any answer. "Session x was not found" was hidden among the steps. */
 export function isCommandAnswer(entry: ChatRow): boolean {
+  if (isUnknownCommand(entry)) return true
   if (entry.type !== 'system' || entry.subtype !== 'local_command' || typeof entry.content !== 'string') return false
   const text = entry.content
   return /<local-command-(stdout|stderr)>\s*[^\s<]/i.test(text) && !MAINTENANCE.test(text) && !COMPACTED.test(text)
@@ -71,6 +95,10 @@ export function mergeConsecutiveCliEntries(entries: ChatRow[]): ChatRow[] {
     const text = entryText(entry)
     if ((entry.type !== 'user' && entry.type !== 'system') || !text || !COMMAND.test(text)) {
       result.push(entry)
+      continue
+    }
+    if (isExpansionOf(entry, entries[i + 1])) {
+      result.push({ ...entry, message: { ...entry.message, content: typedCommand(text) }, _merged: true } as unknown as ChatRow)
       continue
     }
     let merged = text

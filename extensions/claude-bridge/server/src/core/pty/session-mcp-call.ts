@@ -12,10 +12,11 @@ import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 import { dropClientElicitations } from './client-elicitation'
 import { mcpCallTimeoutMs } from './mcp-call-timeout'
 import { writeWithTaskHooks } from '../hooks/task-completed'
-import { hookOffer, noteClientRan } from '../hooks/call-offer'
+import { hookOffer, noteClientResult } from '../hooks/call-offer'
 import { mcpCallFrame } from './mcp-progress'
 import { traceSent } from './mcp-trace'
 import { readServerAttachment } from './attachment-read'
+import { componentAuthorization } from './component-authorization'
 import { COMPONENT_URI, listComponentSkills, readComponent } from './user-components'
 import { onSocketWritable } from '../utils/socket-writes'
 import { commandsChanged } from './commands-change'
@@ -85,8 +86,6 @@ function sendWorkspaceCall(
     return Promise.reject(error)
   }
 
-  // Use the existing client Read pipeline (including allow/deny/ask and retry).
-  // Only an authorized successful read may expose the immutable published copy.
   let componentResult: unknown
   if (toolName === 'Read' && typeof input.file_path === 'string' && input.file_path.startsWith(COMPONENT_URI)) {
     try {
@@ -94,6 +93,7 @@ function sendWorkspaceCall(
       if (!source) throw new Error('Component has no authenticated source path; synchronize configuration again')
       componentResult = { content }
       input = { ...input, file_path: source }
+      componentAuthorization.add(input)
     } catch (error) {
       return Promise.reject(error)
     }
@@ -242,7 +242,7 @@ export function settleMcpResult(sessionId: string, outcome: WsMsgMcpResponse | W
   const pending = pendingMcpCalls.get(outcome.requestId)
   if (!pending || pending.sessionId !== sessionId) return false
   rememberResult(outcome.requestId, sessionId)
-  if (outcome.type === 'mcp:response') noteClientRan(sessionId, pending.toolName, pending.input, outcome.postHooks)
+  noteClientResult(sessionId, pending, outcome)
   if (outcome.type === 'mcp:response') handleMcpResponse(outcome.requestId, outcome.result)
   else handleMcpDenied(outcome.requestId, outcome.reason)
   return true

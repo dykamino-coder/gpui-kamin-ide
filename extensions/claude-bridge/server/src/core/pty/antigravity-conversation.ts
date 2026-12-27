@@ -19,6 +19,7 @@ import { readModelSelection, rememberModelSelection } from './model-selection'
 import { retainModeSelection } from './permission-selections'
 import { PersonWaits } from './person-waits'
 import { declareConversationIdentity } from './session-conversation-identity'
+import { previewStream } from './stream-delivery'
 import { publishSessionTitle, sendToClient } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { settleTerminalCommand } from './terminal-command-receipts'
@@ -194,9 +195,7 @@ export class AntigravityConversation {
     )
     transcript.thinking = (index) => antigravityThinking(appDir, id, index)
     transcript.streaming = (entry) => {
-      const { session } = chat
-      if (session && chat.conversation?.transcript === transcript)
-        sendToClient(session.ws, { type: 'streaming:entry', sessionId: session.id, entry })
+      if (chat.session && chat.conversation?.transcript === transcript) return previewStream(chat.session, entry)
     }
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,

@@ -164,10 +164,13 @@ fn free_name(dst: PathBuf) -> PathBuf {
         .expect("a free name exists")
 }
 
-/// Вставка из файлового буфера: cut → rename (fallback copy+delete), copy →
-/// рекурсивная копия. Занятое имя не затирается: копия получает суффикс
-/// « copy», перенос отклоняется. Возвращает фактический dst (для undo-стека).
-pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<PathBuf> {
+/// A recycled source cannot be restored with a reverse rename.
+#[derive(Debug)]
+pub(crate) struct Paste {
+    pub path: PathBuf,
+    pub undoable: bool,
+}
+pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<Paste> {
     let src_p = Path::new(src);
     let name = src_p
         .file_name()
@@ -177,46 +180,41 @@ pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<
     // dst ВНУТРИ src, обход src тут же находит свежий dst и копирует его в
     // него же — бесконечная рекурсия валила приложение stack overflow
     // (дамп 2026-07-31, `copy_recursive` через весь стек).
-    if src_p.is_dir() && wanted != src_p && wanted.starts_with(src_p) {
+    if src_p.symlink_metadata()?.is_dir()
+        && wanted != src_p
+        && (wanted.starts_with(src_p)
+            || Path::new(target_dir)
+                .canonicalize()?
+                .starts_with(src_p.canonicalize()?))
+    {
         return Err(io::Error::other("a folder cannot be put into itself"));
     }
     if !is_cut {
         let dst = free_name(wanted);
         copy_recursive(src_p, &dst)?;
-        return Ok(dst);
+        return Ok(Paste {
+            path: dst,
+            undoable: true,
+        });
     }
     match rename_new(src_p, &wanted) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            copy_recursive(src_p, &wanted)?;
-            if src_p.is_dir() {
-                std::fs::remove_dir_all(src_p)?;
-            } else {
-                std::fs::remove_file(src_p)?;
-            }
+            cross_volume(src_p, &wanted, || {}, cut::put)?;
+            return Ok(Paste {
+                path: wanted,
+                undoable: false,
+            });
         }
         Err(e) => return Err(e),
     }
-    Ok(wanted)
+    Ok(Paste {
+        path: wanted,
+        undoable: true,
+    })
 }
-fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    if src.is_dir() {
-        std::fs::create_dir(dst)?;
-        for entry in std::fs::read_dir(src)? {
-            let entry = entry?;
-            // Страховка от копии «в себя»: свежесозданный dst внутри src не
-            // обходим, иначе рекурсия без дна (см. проверку в `fs_paste`).
-            if entry.path() == *dst {
-                continue;
-            }
-            copy_recursive(&entry.path(), &dst.join(entry.file_name()))?;
-        }
-        Ok(())
-    } else {
-        copy_new(src, dst)
-    }
-}
-
+mod cut;
+use cut::{copy_recursive, cross_volume};
 #[cfg(windows)]
 fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
     use windows::{
@@ -247,3 +245,6 @@ fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cut_tests;

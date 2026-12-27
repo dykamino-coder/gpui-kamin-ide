@@ -1,16 +1,14 @@
 // The disk as `vscode.workspace.fs` of an extension sees it. The extension host
 // is a process of its own and reaches these over RPC.
 
-import { execFile } from "node:child_process"
+export { trashPath } from "./recycle.js"
 import { randomUUID } from "node:crypto"
 import type { Stats } from "node:fs"
 import { readFile, open, unlink, link, mkdtemp, realpath, readlink, readdir, stat, lstat, mkdir, rm, rmdir, cp } from "node:fs/promises"
 import { dirname, join, normalize, relative, resolve, sep } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-import { promisify } from "node:util"
 import { renameWithRetry, RETRY_DELAYS_MS } from "../rename.js"
 
-const execFileAsync = promisify(execFile)
 
 export interface DirEntry {
   name: string
@@ -68,22 +66,6 @@ export async function deletePath(absPath: string, recursive = true): Promise<voi
   else await rm(p, { force: true })
 }
 
-/** Move a path to the OS Recycle Bin (Windows) so the user can restore it —
- *  unlike the permanent `deletePath`. Uses the VB FileSystem helper; the whole
- *  subtree recycles for a directory.
- *  security: the path is passed via an ENV var (read as `$env:KAMIN_TRASH_PATH`)
- *  rather than interpolated into the script, so no string-escaping is needed and
- *  the path can never break out of the literal into executable PowerShell. */
-export async function trashPath(absPath: string): Promise<void> {
-  const s = await stat(absPath)
-  const method = s.isDirectory() ? "DeleteDirectory" : "DeleteFile"
-  const script = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${method}($env:KAMIN_TRASH_PATH,'OnlyErrorDialogs','SendToRecycleBin')`
-  await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    windowsHide: true,
-    env: { ...process.env, KAMIN_TRASH_PATH: absPath },
-  })
-}
-
 /** Keep a displaced directory in an exclusively owned sibling until commit. */
 async function replaceDirectory(src: string, dst: string, source: Stats, target: Stats): Promise<void> {
   const stage = await mkdtemp(join(dirname(dst), ".kamin-replace-"))
@@ -132,7 +114,15 @@ async function targetsDestination(src: string, dst: string): Promise<boolean> {
   }
   return false
 }
-export async function movePath(srcAbs: string, dstAbs: string, overwrite = true): Promise<void> {
+
+interface Move {
+  from: string
+  to: string
+  undo?: Record<string, string> | undefined
+}
+export async function movePath(
+  srcAbs: string, dstAbs: string, overwrite = true, moved?: (move: Move) => void,
+): Promise<void> {
   const src = resolve(srcAbs)
   const dst = resolve(dstAbs)
   const source = await lstat(src)
@@ -155,10 +145,19 @@ export async function movePath(srcAbs: string, dstAbs: string, overwrite = true)
   if (target?.isDirectory() && !same) {
     if (!source.isDirectory() && !source.isSymbolicLink()) throw new Error("Cannot replace a directory with a file")
     await replaceDirectory(src, dst, source, target)
+    moved?.({ from: src, to: dst })
     return
   }
   await mkdir(dirname(dst), { recursive: true })
+  // Keep full precision across JSON. A replacement cannot restore the overwritten target.
+  const meta = moved && !target && !source.isSymbolicLink() ? await lstat(src, { bigint: true }) : null
+  const undo = meta && Number(meta.dev) === source.dev && Number(meta.ino) === source.ino ? {
+    device: String(meta.dev), index: String(meta.ino), links: String(meta.nlink),
+    size: String(meta.size), modified: String(meta.mtimeNs),
+  } : undefined
   await renameWithRetry(src, dst, { source, target })
+  // Renaming one existing hard link over another can succeed as a no-op.
+  if (!same || key(src) === key(dst)) moved?.({ from: src, to: dst, undo })
 }
 
 interface FileStatInfo {

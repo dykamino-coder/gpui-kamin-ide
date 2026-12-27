@@ -28,21 +28,36 @@ export class TurnSender {
     private readonly requireThread: () => string,
   ) {}
 
+  // Thread submissions are serialized. A native start notification can
+  // precede the reply that supplies the turn id to deliver().
+  private startingModel?: string | null
+
+  annotate(event: AgentEvent): AgentEvent {
+    if (event.kind === 'turn.started' && this.startingModel !== undefined) event.requestedModel = this.startingModel
+    return event
+  }
+
   /** A running turn is steered; otherwise a new turn starts. */
   async deliver(input: UserInput[], submissionId?: string, context?: () => TurnContext | null): Promise<void> {
     if (this.turn.id) return this.steer(input, submissionId, context)
     const threadId = this.requireThread()
     // Only a new turn carries the context: a steer joins a turn that already has it.
     const extra = context?.() ?? null
-    const { effort, params, taken } = this.settings.forTurn()
+    const { effort, model, params, taken } = this.settings.forTurn()
     // Counted from the attempt: a turn codex took before failing still saved it.
     this.begun = true
-    const response = await this.host.rpc.request<TurnStartResponse>('turn/start', {
-      threadId,
-      input: extra ? [...textInput(extra.text), ...input] : input,
-      ...(submissionId ? { clientUserMessageId: submissionId } : {}),
-      ...params,
-    })
+    let response: TurnStartResponse
+    this.startingModel = model
+    try {
+      response = await this.host.rpc.request<TurnStartResponse>('turn/start', {
+        threadId,
+        input: extra ? [...textInput(extra.text), ...input] : input,
+        ...(submissionId ? { clientUserMessageId: submissionId } : {}),
+        ...params,
+      })
+    } finally {
+      this.startingModel = undefined
+    }
     taken()
     extra?.delivered()
     const turn = response.turn
@@ -51,6 +66,7 @@ export class TurnSender {
       threadId,
       turnId: turn.id,
       at: Date.now(),
+      requestedModel: model,
       requestedEffort: effort ?? null,
       ...(submissionId ? { clientUserMessageId: submissionId } : {}),
     })

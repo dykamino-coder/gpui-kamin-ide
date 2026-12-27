@@ -32,6 +32,8 @@ pub mod overlay_stack;
 pub mod overlays_main;
 pub mod popovers;
 pub(crate) mod session_delete;
+#[cfg(test)]
+mod tree_command_tests;
 pub mod tree_keys;
 pub mod tree_select;
 pub mod tree_store;
@@ -69,6 +71,7 @@ pub mod term_find;
 pub mod term_grid;
 mod term_input;
 mod term_mouse;
+mod term_paste;
 mod term_text_input;
 pub mod terminal_body;
 pub mod toast_owners;

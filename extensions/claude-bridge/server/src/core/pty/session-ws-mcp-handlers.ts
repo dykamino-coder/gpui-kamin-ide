@@ -6,7 +6,7 @@ import { checkMcpPermission } from './mcp-permission'
 import { mcpTasks, receiveMcpReceipt, registerMcpExecutor, settleMcpTask } from './mcp-tasks'
 import { settleLostTask } from './mcp-task-lost'
 import { noticeClientStoppedCall } from '../hooks/stopped-call-notice'
-import { noteClientRan } from '../hooks/client-post-hooks'
+import { noteClientResult } from '../hooks/client-post-hooks'
 import { traceAnswered } from './mcp-trace'
 import { sendToClient } from './session-io'
 import { getSession, handleElicitationResponse as settleElicitationResponse } from './session-manager'
@@ -59,10 +59,8 @@ export async function handleMcpResponse(
   try {
     const session = getSession(ctx.authenticatedSessionId)
     // A task's post hooks the client ran, recorded before the result can reach an engine relay.
-    const task =
-      msg.taskOwner && msg.type === 'mcp:response' ? await mcpTasks.get(msg.taskOwner, msg.requestId) : undefined
-    if (task && session && msg.type === 'mcp:response')
-      noteClientRan(session.id, task.toolName, task.input, msg.postHooks)
+    const task = msg.taskOwner ? await mcpTasks.get(msg.taskOwner, msg.requestId) : undefined
+    if (task && session) noteClientResult(session.id, task, msg)
     accepted = msg.taskOwner
       ? msg.sessionId === ctx.authenticatedSessionId && !!session && (await settleMcpTask(session, msg))
       : settleMcpResult(ctx.authenticatedSessionId, msg)

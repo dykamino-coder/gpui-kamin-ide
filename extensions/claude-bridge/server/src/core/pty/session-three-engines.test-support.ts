@@ -190,6 +190,7 @@ export {
   knows,
   MODEL,
   PAIRS,
+  port,
   say,
   switchTo,
   teach,

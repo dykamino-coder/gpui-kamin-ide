@@ -1,11 +1,12 @@
+import { rollbackRestart } from './restart-rollback'
 // Restarting a session on the same engine with another model or effort.
+import { debugLog } from '../logging'
+import { startOrRestore } from './session-start-or-restore'
 import type { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
-import { debugLog, warnLog } from '../logging'
-import { activeSegment, loadManifest, saveManifest } from '../conversation/manifest'
+import { activeSegment, loadManifest, saveManifest, UnreadableManifestError } from '../conversation/manifest'
 import { engineOrLegacy } from '../engine/engines'
 import { sessionClosing } from '../hooks/session-end'
-import { registeredTimers } from '../utils/registered-timers'
 import { rememberEffortSelection } from './effort-selection'
 import { EngineResumeUnsupportedError } from './engine-driver'
 import { engineDriver } from './engine-drivers'
@@ -20,14 +21,9 @@ import { retireSessionQueues, type RetiredSubmissions } from './session-exit-que
 import { closeTerminalQueue } from './session-io'
 import { rejectPendingForSession } from './session-mcp-call'
 import { sessions } from './session-registry'
-import { RestartFailedError } from './session-restart-error'
 import { finishRetiredSessionHooks } from './session-retire'
 import { killPtyAndWait } from './session-stop'
 import { destroySession } from './session-teardown'
-
-const { setTimeout } = registeredTimers('core.pty.session-restart')
-const RESTORE_ATTEMPTS = 3
-const RESTORE_RETRY_MS = 250
 
 /** The model and effort a restart launches with (an engine driver's
  *  `changeSettings` outcome); null: the engine's own default. */
@@ -120,6 +116,9 @@ async function restartResumed(
   const { model, effort } = settings
   const modelChanged = !!model && model !== session.model
   debugLog('Restarting session with new settings', { sessionId, model, effort, conversationId })
+  // Keep queued /model notices across effort-only restarts (the model did not
+  // change again, so recordRestartModelSwitch will not recreate them).
+  if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   // Later respawns would otherwise fall back to the older transcript level or model (a wake, a server restart).
   if (effort && effort !== session.effort) rememberEffortSelection(conversationId, effort)
   if (modelChanged && model) rememberModelSelection(conversationId, model)
@@ -129,9 +128,6 @@ async function restartResumed(
   session.isRestarting = true
   // The respawned CLI's system prompt names the current instructions.
   forgetInstructionsUpdate(session)
-  // Keep queued /model notices across effort-only restarts (the model did not
-  // change again, so recordRestartModelSwitch will not recreate them).
-  if (modelChanged && settings.reason !== 'effort') forgetLiveModelSwitch(session)
   session.outputDebounce?.dispose()
   closeTerminalQueue(session)
   sessionCliControl(session)?.close()
@@ -165,21 +161,28 @@ async function restartResumed(
   closeToolNotificationStream(sessionId)
   // Remove from sessions map (without broadcasting exit events)
   sessions.delete(sessionId)
-  // The segment runs the new model from now on (resume and later switches).
-  const manifest = modelChanged && session.conversation ? loadManifest(session.conversation.dir) : null
-  if (manifest && model) {
-    activeSegment(manifest).model = model
-    saveManifest(manifest)
-  }
   const previous = {
     model: session.model ?? session.launchConfig?.model ?? null,
     effort: session.effort ?? session.launchConfig?.effort ?? null,
   }
-  const undoSwitch =
-    modelChanged && model && settings.reason !== 'effort'
-      ? await recordRestartModelSwitch(session, previous.model, model)
-      : () => {}
-
+  let undoSwitch: (() => void) | undefined
+  let undoSegment: (() => void) | undefined
+  const record = async () => {
+    if (!modelChanged || !model) return
+    const manifest = session.conversation ? loadManifest(session.conversation.dir) : null
+    if (session.conversation && !manifest) throw new UnreadableManifestError()
+    if (settings.reason !== 'effort') undoSwitch = await recordRestartModelSwitch(session, previous.model, model)
+    if (manifest) {
+      const segment = activeSegment(manifest)
+      const old = segment.model
+      undoSegment = () => {
+        segment.model = old
+        saveManifest(manifest)
+      }
+      segment.model = model
+      saveManifest(manifest)
+    }
+  }
   // Create new session with resume + settings, reusing settingsDir so CLI finds JSONL
   const start = (chosen: RestartSettings) =>
     createSession(ws, userName, tokenId, {
@@ -207,44 +210,17 @@ async function restartResumed(
       carryRegistrations: session,
     })
   // The choice was recorded for later respawns; a failed start takes it back.
-  const undo = () => {
-    undoSwitch()
-    if (effort && effort !== previous.effort && previous.effort)
-      rememberEffortSelection(conversationId, previous.effort)
-    if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
-    if (manifest && previous.model) {
-      activeSegment(manifest).model = previous.model
-      saveManifest(manifest)
-    }
-  }
-  return startOrRestore(start, settings, previous, undo)
-}
-
-/** Start with the new settings, or with the previous ones when that fails. */
-async function startOrRestore(
-  start: (settings: RestartSettings) => Promise<PtySession>,
-  settings: RestartSettings,
-  previous: RestartSettings,
-  undo: () => void = () => {},
-): Promise<PtySession> {
-  try {
-    return await start(settings)
-  } catch (error) {
-    undo()
-    // The old CLI is already gone (one writer per transcript): the chat must
-    // not stay without one. The last working settings are retried, spaced out,
-    // before the failure is reported with no live session.
-    let restored: PtySession | null = null
-    for (let attempt = 0; attempt < RESTORE_ATTEMPTS && !restored; attempt++) {
-      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RESTORE_RETRY_MS * attempt))
-      restored = await start(previous).catch((restoreError: unknown) => {
-        warnLog('Restart: restoring the previous settings failed', {
-          attempt: attempt + 1,
-          error: restoreError instanceof Error ? restoreError.message : String(restoreError),
-        })
-        return null
-      })
-    }
-    throw new RestartFailedError(error instanceof Error ? error.message : String(error), restored)
-  }
+  const undo = () =>
+    rollbackRestart({
+      marker: undoSwitch,
+      segment: undoSegment,
+      effort: () => {
+        if (effort && effort !== previous.effort && previous.effort)
+          rememberEffortSelection(conversationId, previous.effort)
+      },
+      model: () => {
+        if (modelChanged && previous.model) rememberModelSelection(conversationId, previous.model)
+      },
+    })
+  return startOrRestore(start, settings, previous, undo, record)
 }

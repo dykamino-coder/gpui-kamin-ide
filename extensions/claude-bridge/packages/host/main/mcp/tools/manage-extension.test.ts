@@ -93,7 +93,8 @@ it('shows what a plugin of a marketplace is and runs, and installs it once the p
   }])
   expect(isError).toBe(false)
   expect(text).toContain('Installed plugin/lint@shop.')
-  expect(text).toContain('This chat takes the change after the user presses "Reconnect session" in its header; the conversation stays. New chats have it. Its hooks and connectors do not wait for that.')
+  expect(text).toContain('Changes apply when this chat is idle.')
+  expect(text).not.toContain('Reconnect session')
   expect(rows()['lint@shop']).toHaveLength(1)
 })
 

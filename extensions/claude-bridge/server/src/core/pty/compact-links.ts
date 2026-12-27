@@ -1,3 +1,4 @@
+import { absent } from '../utils/file-state'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,7 +28,11 @@ export function createCompactLinkStore(file: string) {
     links.set(oldId, newId)
     if (links.size > CAP) links.delete(links.keys().next().value!)
   }
-  function load(): Promise<void> {
+  async function load(): Promise<void> {
+    await readMap()
+    if (loaded && dirty) await flush()
+  }
+  function readMap(): Promise<void> {
     if (loaded) return Promise.resolve()
     if (loading) return loading
     loading = (async () => {
@@ -41,29 +46,42 @@ export function createCompactLinkStore(file: string) {
           if (!bytesRead) break
           size += bytesRead
         }
-        if (size > MAX_FILE_BYTES) throw new Error('Compact map exceeds read budget')
-        const value: unknown = JSON.parse(buffer.toString('utf8', 0, size))
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return
+        await handle.close()
+        handle = undefined
+        let value: object
+        try {
+          if (size > MAX_FILE_BYTES) throw new Error('Compact map exceeds read budget')
+          const decoded: unknown = JSON.parse(buffer.toString('utf8', 0, size))
+          if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) throw new Error('Invalid compact map')
+          value = decoded
+        } catch {
+          const saved = file + '.damaged-' + randomUUID()
+          await fs.rename(file, saved)
+          warnLog('Damaged compact map set aside', { saved: path.basename(saved) })
+          value = {}
+        }
         // Records made while the first read was in flight take precedence.
         const recent = [...links]
         links.clear()
         for (const [oldId, newId] of Object.entries(value)) if (validId(oldId) && validId(newId)) insert(oldId, newId)
         for (const [oldId, newId] of recent) insert(oldId, newId)
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
-          warnLog('Compact map read failed', { err: String(error) })
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw error
+        }
       } finally {
         await handle?.close().catch((error) => warnLog('Compact map close failed', { err: String(error) }))
-        loaded = true
         loading = undefined
       }
+      loaded = true
     })()
     return loading
   }
   function flush(): Promise<void> {
     if (writing) return writing
     writing = (async () => {
-      await load()
+      await readMap()
+      if (!loaded) return
       while (dirty) {
         dirty = false
         const snapshot = JSON.stringify(Object.fromEntries(links))
@@ -82,7 +100,7 @@ export function createCompactLinkStore(file: string) {
       })
       .finally(() => {
         writing = undefined
-        if (dirty) return flush()
+        if (dirty && loaded) return flush()
       })
     return writing
   }
@@ -113,7 +131,7 @@ export function createCompactLinkStore(file: string) {
       const [previous, following] = [fileOf(id), fileOf(next)]
       const separate = async () =>
         (await startedByClear(previous, following)) || (await branchedOff(previous, following))
-      if (!(await separate().catch(() => false))) continue
+      if (!(await separate().catch(absent))) continue
       links.delete(id)
       dirty = true
       void flush()

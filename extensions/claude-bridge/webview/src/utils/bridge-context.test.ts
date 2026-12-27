@@ -7,6 +7,14 @@ import { receiveSubmission, submissions } from '../signals/submissions'
 const block = '<bridge-context>\nBridge note…\n<conversation-history>\nUser: old\n</conversation-history>\n</bridge-context>'
 
 describe('bridge context in the chat', () => {
+  it.each(['claude', 'codex', 'antigravity'])('%s hides upload metadata from chat and the copy/save source', engine => {
+    const inner = '<bridge-context>\nBridge uploads v1 {"owner":"chat","id":"id","attachments":[{"path":"secret.png"}]}\n</bridge-context>'
+    const content = `hello\n\n<!-- bridge-context hmac=${'b'.repeat(64)} length=${inner.length} -->\n${inner}`
+    const key = 'uploads-' + engine
+    appendJsonlEntries(key, [{ type:'user', engine, uuid:key, parentUuid:null, message:{role:'user',content} } as unknown as JsonlEntryData])
+    expect(jsonlEntriesByTab.value.get(key)?.[0]?.message?.content).toBe('hello')
+  })
+
   it('shows only what the user wrote', () => {
     expect(withoutBridgeContext(`what was it?\n\n${block}`)).toBe('what was it?')
     expect(withoutBridgeContext('plain <b>text</b>')).toBe('plain <b>text</b>')
@@ -21,6 +29,15 @@ describe('bridge context in the chat', () => {
     expect(withoutBridgeContext(`${typed}\n\n${sign(block)}`)).toBe(typed)
     expect(withoutBridgeContext(`${sign(expansion)}\n\n${typed}`)).toBe(typed)
     expect(withoutBridgeContext(`${sign(`${expansion}\n\n${sign(block)}`)}\n\n${typed}`)).toBe(typed)
+  })
+
+  it('uses each signed span even beside literal opening and closing tags', () => {
+    const mark = (inner: string) => `<!-- bridge-context hmac=${'a'.repeat(64)} length=${inner.length} -->\n${inner}`
+    const typed = 'Explain <bridge-context> in my document, and </bridge-context> too'
+    const signed = mark(block)
+    expect(withoutBridgeContext(`${typed}\n\n${signed}`)).toBe(typed)
+    expect(withoutBridgeContext(`${signed}\n\n${typed}`)).toBe(typed)
+    expect(withoutBridgeContext(`${signed}\n\n${typed}\n\n${signed}`)).toBe(typed)
   })
 
   it('hides a block whose history quotes an earlier block', () => {

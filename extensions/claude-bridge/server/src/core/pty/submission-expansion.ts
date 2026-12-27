@@ -1,6 +1,7 @@
 import type { PtySession } from '../types/pty'
 import { deliveredInvocation, type ComponentInvocation } from './user-components'
-import { publishSubmission, replaySubmissionReceipt } from './submission-receipts'
+import { workspaceAttachments } from './conversation-media'
+import { submissionUploads, publishSubmission, replaySubmissionReceipt } from './submission-receipts'
 
 /** A pending hook and the first prompt share the same ordered submission queue. */
 export const deliveryGates = new WeakMap<PtySession, Promise<void>>()
@@ -25,9 +26,10 @@ export function expandForDelivery(
         warning: error instanceof Error ? error.message : String(error),
       })
   }
-  let invocation: ReturnType<typeof deliveredInvocation>
+  let invocation: ComponentInvocation | Promise<ComponentInvocation | undefined> | undefined
   try {
-    invocation = deliveredInvocation(session, text)
+    const images = submissionId && submissionUploads(session, submissionId)?.prepare(workspaceAttachments(session))
+    invocation = images ? images.then(() => deliveredInvocation(session, text)) : deliveredInvocation(session, text)
   } catch (error) {
     return reject(error)
   }

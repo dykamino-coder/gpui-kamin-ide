@@ -49,9 +49,13 @@ impl RootView {
             return;
         }
         match modal.action {
+            ModalAction::WorkspaceEdit(ticket, _) => {
+                crate::host::deferred::reply(ticket, "Apply".into());
+            }
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
+            ModalAction::TerminalPaste(id, text) => self.confirm_terminal_paste(id, &text),
             ModalAction::QuitWithoutSaving => {
                 if self.unsaved_files().is_empty() {
                     self.finish_quit(cx)

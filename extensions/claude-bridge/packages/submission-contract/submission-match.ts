@@ -48,9 +48,10 @@ export function queueRowIdentity(row: QueueEntry): string | undefined {
   if (typeof row._ord === 'number') return `ord:${row._ord}`
 }
 
-/** `/name args` as typed: the CLI reads only the first line as the command. */
+/** `/name args` as typed: the CLI reads only the first line as the command. A name is a file's
+ *  name: any letters, dots and brackets. A path only looks like one, and no row records it. */
 function typedCommand(text: string): string | undefined {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text)
+  const match = /^\s*\/([^\s/]\S*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text)
   return match ? `${match[1]!.toLowerCase()} ${norm(match[2] ?? '')}` : undefined
 }
 

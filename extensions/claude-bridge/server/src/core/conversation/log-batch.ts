@@ -1,8 +1,13 @@
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
+import { warnLog } from '../logging'
+import { recordUuid } from './record-uuid'
+import type { ParentLookup } from './pump-parents'
 import type { LogIndex } from './log-index'
 import type { AppendedRow, Recovered } from './log-lines'
 import { offChain, readLogEntries } from './log-read'
 import { newlyRecovered, textOf, withoutRecovered } from './recovered-answer'
+
+const warned = new WeakSet<LogIndex>()
 
 type Entry = JsonlEntry & { uuid?: string; parentUuid?: string | null; subtype?: string }
 
@@ -10,9 +15,9 @@ type Entry = JsonlEntry & { uuid?: string; parentUuid?: string | null; subtype?:
 export interface BatchTarget {
   file: string
   index: LogIndex
+  native?: ParentLookup
+  joinFor?: (key: string) => string | undefined
   size: number
-  /** Where the segment being copied starts: parents inside it are kept. */
-  segmentStart: number
   /** The row the next one hangs on. */
   last: string | null
 }
@@ -24,7 +29,7 @@ export class LogBatch {
   readonly recovered = new Map<string, Recovered>()
   /** The row the next batch hangs on. */
   last: string | null
-  private readonly added = new Set<string>()
+  private readonly added = new Map<string, string>()
   /** Answers by message id: until the write these rows are read from here. */
   private readonly answers = new Map<string, JsonlEntry[]>()
 
@@ -43,8 +48,12 @@ export class LogBatch {
     const row = this.once({ ...(source as Entry) })
     if (!row) return
     if (typeof uuid === 'string' && uuid) {
-      if (!row.isSidechain && !this.keepsParent(row)) row.parentUuid = this.last
-      this.added.add(uuid)
+      if (!row.isSidechain && row.subtype !== 'compact_boundary') row.parentUuid = this.parent(row.parentUuid)
+      this.added.set(uuid, uuid)
+      const projected = recordUuid(uuid)
+      if (projected !== uuid) this.added.set(projected, uuid)
+      const fork = (row as { bridgeForkUuid?: string }).bridgeForkUuid
+      if (fork) this.added.set(fork, uuid)
       if (!offChain(row)) this.last = uuid
     }
     const id = row.message?.id
@@ -59,12 +68,23 @@ export class LogBatch {
     return this.lookup ? this.log.index.offsetOf(uuid) : undefined
   }
 
-  private keepsParent(row: Entry): boolean {
-    if (row.subtype === 'compact_boundary') return true
-    const parent = row.parentUuid
-    return (
-      typeof parent === 'string' && (this.added.has(parent) || (this.stored(parent) ?? -1) >= this.log.segmentStart)
-    )
+  // Resolve renamed copies before walking native links omitted by the pump.
+  // A dangling parent would hide every earlier rewind from the branch walk.
+  private parent(id?: string | null): string | null {
+    if (typeof id !== 'string' || !id) return this.last
+    if (!this.lookup || id === this.last) return id
+    const { index, native } = this.log
+    const known = (key: string) => {
+      // A skipped row can lead to the same point. A fork can rename it.
+      return this.added.get(key) ?? index.sourceOf(this.log.joinFor?.(key) ?? key)
+    }
+    const found = known(id) ?? native?.(id, known)
+    if (found) return found
+    if (!warned.has(index)) {
+      warned.add(index)
+      warnLog('Conversation copy could not resolve a native parent. Continuing from the shared tail.')
+    }
+    return this.last
   }
 
   /** The row with the text of a recovered answer in it only once. */

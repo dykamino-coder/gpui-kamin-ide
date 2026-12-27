@@ -50,6 +50,26 @@ describe('a stream frame', () => {
     expect(before[0]?.message?.content).toEqual([{ type: 'text', text: '' }])
   })
 
+  it('waits for a complete snapshot instead of joining text across a gap', () => {
+    const id = TAB + '-gap'
+    const write = (offset: number, appendText: string) =>
+      applyStreamingDelta(TAB, { msgId: id, blockIdx: 0, appendText, offset, kind: 'text' })
+    const show = (text: string) => {
+      vi.advanceTimersByTime(100)
+      expect(getJsonlEntries(TAB)[0]?.message?.content).toEqual([{ type: 'text', text }])
+    }
+    applyStreamingEntry(TAB, stub(id))
+    write(0, 'a')
+    write(2, 'c')
+    show('a')
+    const full = stub(id)
+    full.message!.content = [{ type: 'text', text: 'abc' }]
+    applyStreamingEntry(TAB, full)
+    write(3, 'd')
+    write(3, 'd')
+    show('abcd')
+  })
+
   it('re-points only the stub whose text grew', () => {
     applyStreamingEntry(TAB, stub(`${TAB}-a`))
     applyStreamingEntry(TAB, stub(`${TAB}-b`))

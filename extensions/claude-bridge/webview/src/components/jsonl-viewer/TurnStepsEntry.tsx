@@ -1,6 +1,7 @@
 import { type ToolResultMap, workedMs, workedText, type TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
 import type { JSX } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { computed } from '@preact/signals'
+import { useEffect, useMemo, useState } from 'preact/hooks'
 import { isTurnStepsOpen, toggleTurnSteps } from '../../signals/turn-steps'
 import { JsonlEntry } from './JsonlEntry'
 import { StepExpansion } from './step-expansion'
@@ -32,7 +33,8 @@ export function TurnStepsEntry({
 }): JSX.Element {
   const info = entry._turnSteps
   const key = String(entry.uuid)
-  const open = entry._stepEntries.length > 0 && isTurnStepsOpen(key)
+  const choice = useMemo(() => computed(() => isTurnStepsOpen(key)), [key])
+  const open = entry._stepEntries.length > 0 && choice.value
   const worked = useWorkedMs(info)
   const time = worked === undefined ? '' : info.running ? workedText(worked) : `worked ${workedText(worked)}`
   const count = `${info.steps} step${info.steps === 1 ? '' : 's'}`

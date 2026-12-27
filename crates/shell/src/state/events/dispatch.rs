@@ -86,6 +86,7 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::FilesChanged { .. }) => self.apply_editor(event, cx),
             ShellEvent::ToggleFindInFiles
             | ShellEvent::CloseFindInFiles
+            | ShellEvent::ActivateFindHit { .. }
             | ShellEvent::FindInFilesResults { .. } => self.apply_find_in_files(event),
             ShellEvent::OpenDevtools { .. }
             | ShellEvent::Cz(CzEvent::DiagSnapshot { .. })
@@ -107,6 +108,7 @@ impl crate::root::RootView {
             | ShellEvent::OpenSaveLayoutPrompt
             | ShellEvent::ToggleQuickOpen
             | ShellEvent::CloseQuickOpen
+            | ShellEvent::ActivateQuickHit { .. }
             | ShellEvent::QuickOpenResults { .. }
             | ShellEvent::Ed(EdEvent::EditorFind) => self.apply_editor(event, cx),
             ShellEvent::TooltipShow { .. }

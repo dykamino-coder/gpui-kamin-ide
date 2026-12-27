@@ -1,3 +1,4 @@
+import { antigravityFileCaller } from '../hooks/antigravity-file-caller'
 // Antigravity as one of Bridge's engines: what the core may ask of it.
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
 import { observedCapacity } from '../engine/native-capacity'
@@ -72,6 +73,7 @@ export const antigravityDriver: EngineDriver = {
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
   typedSettings: {},
+  fileCaller: antigravityFileCaller,
   settingsAtIdle: true,
   listModels: listAntigravityModels,
   nativeCapacity: async (model) => ({

@@ -251,3 +251,37 @@ describe('in-engine model switches across Claude, Codex and Antigravity', () => 
     expect(peekModelSwitchNote(s, 'again')).toBeNull()
   })
 })
+
+it.each(['unified', 'sidecar'])('refuses a restart with an unknown %s rollback position', async (kind) => {
+  const { unifiedLogPath } = await import('../conversation/conversation-ref')
+  const { singleEngineSwitchesPath } = await import('../conversation/switch-record')
+  const ref = { id: 'example', dir: tmp }
+  const native = nativeTranscriptPath({ settingsDir: tmp, nativeId: ref.id })!
+  fs.mkdirSync(path.dirname(native), { recursive: true })
+  fs.writeFileSync(native, JSON.stringify(row('a', 'user', 'before')) + '\n')
+  const file = kind === 'unified' ? unifiedLogPath(ref) : singleEngineSwitchesPath(native)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(row('b', 'user', 'before')) + '\n')
+  const before = fs.readFileSync(file)
+  const session = {
+    engine: 'claude',
+    settingsDir: tmp,
+    cliConversationId: ref.id,
+    conversation: kind === 'unified' ? ref : undefined,
+  } as PtySession
+  const stat = fs.statSync
+  const spy = vi.spyOn(fs, 'statSync').mockImplementation(
+    new Proxy(stat, {
+      apply(target, self, args) {
+        if (String(args[0]) === file) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    await expect(recordRestartModelSwitch(session, 'old', 'new')).rejects.toThrow('EIO')
+    expect(fs.readFileSync(file)).toEqual(before)
+  } finally {
+    spy.mockRestore()
+  }
+})

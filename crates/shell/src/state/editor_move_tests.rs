@@ -155,3 +155,68 @@ fn exercise_move(cx: &mut TestAppContext, rename: bool) {
         })
     });
 }
+
+// A host message takes the same route as the explorer, including undo.
+#[gpui::test]
+fn host_move_relinks_sessions_and_undo(cx: &mut TestAppContext) {
+    let visual = window(cx);
+    let (tx, rx) = smol::channel::unbounded();
+    let root = visual.update(|_, cx| cx.new(|cx| RootView::initial_state(tx.clone(), cx)));
+    let dir = crate::test_temp::dir("host-moved");
+    let from = dir.join("source");
+    let to = dir.join("target");
+    fs::create_dir_all(&from).unwrap();
+    let old = from.join("draft.rs");
+    fs::write(&old, "disk").unwrap();
+    let first = dirty(&old, "a", visual);
+    let second = dirty(&old, "b", visual);
+    let file = crate::file_undo::open(&from).unwrap();
+    let meta = file.metadata().unwrap();
+    let id = crate::disk_entry::info(&file).unwrap();
+    drop(file);
+    let snapshot = serde_json::json!({
+        "from":from, "to":to, "project":"project",
+        "undo":{"device":id.device.to_string(),"index":id.index.to_string(),"links":id.links.to_string(),
+            "size":meta.len().to_string(),
+            "modified":meta.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos().to_string()}
+    });
+    fs::rename(&from, &to).unwrap();
+    let sessions = serde_json::json!({
+        "projects": [],
+        "sessions": [{
+            "id": "A", "name": "A", "projectId": "project",
+            "open": true, "createdAt": 1, "lastOpened": 1
+        }],
+        "activeSessionId": "A"
+    });
+    visual.update(|_, cx| {
+        root.update(cx, |r, cx| {
+            r.apply(ShellEvent::Sessions(sessions), cx);
+            while rx.try_recv().is_ok() {}
+            r.ed.editor_tabs.push(first);
+            r.ed.editor_tabs_stash.insert("B".into(), (vec![second], 0));
+            r.checkpoint(cx);
+            crate::host::ws_events::dispatch(&tx, "kamin:fs:moved", &snapshot);
+            let mut moves = 0;
+            while let Ok(event) = rx.try_recv() {
+                if matches!(event, ShellEvent::Ed(EdEvent::PathMoved(..))) {
+                    moves += 1;
+                }
+                r.apply(event, cx);
+            }
+            assert_eq!(moves, 1);
+            assert_eq!(Path::new(&r.ed.editor_tabs[0].path), to.join("draft.rs"));
+            assert_eq!(
+                r.ed.owners.journal.books["B"].active.as_deref(),
+                to.join("draft.rs").to_str()
+            );
+            assert_eq!(r.fs_undo.len(), 1);
+            r.undo_fs();
+            finish(r, &rx, cx);
+            assert_eq!(Path::new(&r.ed.editor_tabs[0].path), old);
+            assert_eq!(Path::new(&r.ed.editor_tabs_stash["B"].0[0].path), old);
+            assert_eq!(r.ed.editor_tabs[0].input.read(cx).value().to_string(), "a");
+            assert_eq!(fs::read(&old).unwrap(), b"disk");
+        })
+    });
+}
