@@ -1,4 +1,8 @@
 # Runtime backlog: что осталось и как продолжать
+## Draft recovery — 2026-12-27
+
+- [INC-0337](runtime-issues/INC-2026-0337.md) Verify Enter and reload while a returned message or another page’s draft awaits a choice.
+
 ## ChatGPT verification — 2026-12-27
 
 - [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.

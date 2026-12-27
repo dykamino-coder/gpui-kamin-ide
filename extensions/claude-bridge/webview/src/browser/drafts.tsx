@@ -17,6 +17,7 @@ import { draftNotices as notices, setDraftNotice as setNotice } from '../signals
 import { activeTabId } from '../signals/tabs'
 import { errorText } from '../lib/own-errors'
 import { ReturnedMessage } from '../components/input-bar/ReturnedMessage'
+import { choiceWarning, draftChoices, retainChoices } from './draft-choices'
 import { clearLegacyDraft, readLegacyDraft } from '../lib/legacy-drafts'
 
 const revision = signal(0)
@@ -85,6 +86,7 @@ function selectionWarning(selection: Selection): string {
 }
 
 function retainDrafts(keep: ReadonlySet<string>): void {
+  retainChoices(keep)
   for (const id of recovered.keys()) if (!keep.has(id)) recovered.delete(id)
   for (const id of returnedBlocks.keys()) if (!keep.has(id)) returnedBlocks.delete(id)
   for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
@@ -102,6 +104,7 @@ export function connectDrafts(): void {
     on: sub,
     onDisconnect: handler => vscodeApi.onDisconnect?.(handler) ?? (() => {}),
   }, {
+    choices: draftChoices,
     changed: () => { revision.value++ },
     notice: notify,
     state: (id, { returned, value }) => returned ? setBack(id, returned) : followBack(id, value),
@@ -112,13 +115,13 @@ export function connectDrafts(): void {
     migrateLegacy(id)
     return unwatch
   }, save: (id, value) => {
-    if (!value.text && !value.attachments.length) setNotice(id, undefined)
+    if (!value.text && !value.attachments.length && !client.returnedMessage(id)) setNotice(id, undefined)
     followBack(id, value)
     client.save(id, value)
   },
     edit: (id, change) => { void client.edit(id, change) },
     restore: (id, value) => client.restore(id, value),
-    ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
+    ready(id) { void revision.value; return client.ready(id) } })
 }
 
 // Keep the cancellation record until the draft client has saved the edit,
@@ -176,12 +179,12 @@ function choose(id: string, act: () => void): void {
  *  draft, never instead of it. `problemsOnly`: the KaminIDE panel shows only what needs the person: a
  *  returned message, a conflict or a failed save. */
 export function DraftNotice({ problemsOnly = false }: { problemsOnly?: boolean } = {}) {
-  revision.value
+  void revision.value
   const id = activeTabId.value
   if (!id) return null
   const notice = notices.value.get(id)
   const recovery = recovered.get(id)
-  const reason = recovery && notice === recovery.text ? selectionWarning(recovery.selection) + notice : notice
+  const reason = choiceWarning(id) + (recovery && notice === recovery.text ? selectionWarning(recovery.selection) + notice : notice ?? '')
   const status = client.status(id)
   const returned = status === 'returned' ? client.returnedMessage(id) : undefined
   // It came back while this page held text typed after it: neither choice touches that text.
