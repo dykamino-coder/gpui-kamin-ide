@@ -433,7 +433,9 @@ function shellStorage(kind, root = import_node_os2.default.tmpdir()) {
   return import_node_path3.default.join(root, "kamin-bridge-" + kind + suffix);
 }
 function assertPrivateDirectory(directory) {
-  const stat2 = import_node_fs2.default.lstatSync(directory);
+  assertPrivateDirectoryStat(import_node_fs2.default.lstatSync(directory));
+}
+function assertPrivateDirectoryStat(stat2) {
   const uid = process.getuid?.();
   if (!stat2.isDirectory() || uid !== void 0 && (stat2.uid !== uid || (stat2.mode & 63) !== 0)) {
     throw new Error("Expected a private Bridge shell directory");
@@ -17488,14 +17490,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs115 = this.flowScalar(this.type);
+              const fs116 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs115, sep: [] });
+                map.items.push({ start, key: fs116, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs115);
+                this.stack.push(fs116);
               } else {
-                Object.assign(it, { key: fs115, sep: [] });
+                Object.assign(it, { key: fs116, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -17623,13 +17625,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs115 = this.flowScalar(this.type);
+              const fs116 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs115, sep: [] });
+                fc.items.push({ start: [], key: fs116, sep: [] });
               else if (it.sep)
-                this.stack.push(fs115);
+                this.stack.push(fs116);
               else
-                Object.assign(it, { key: fs115, sep: [] });
+                Object.assign(it, { key: fs116, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -27391,8 +27393,8 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs115 = require_fs();
-    exports2.fs = fs115;
+    var fs116 = require_fs();
+    exports2.fs = fs116;
     var path130 = require_path();
     exports2.path = path130;
     var pattern = require_pattern();
@@ -27576,12 +27578,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs116 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      stat: fs115.stat,
-      lstatSync: fs115.lstatSync,
-      statSync: fs115.statSync
+      lstat: fs116.lstat,
+      stat: fs116.stat,
+      lstatSync: fs116.lstatSync,
+      statSync: fs116.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -27598,12 +27600,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs115 = require_fs2();
+    var fs116 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs115.createFileSystemAdapter(this._options.fs);
+        this.fs = fs116.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -27758,8 +27760,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs115 = require_fs3();
-    exports2.fs = fs115;
+    var fs116 = require_fs3();
+    exports2.fs = fs116;
   }
 });
 
@@ -27954,14 +27956,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs116 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      stat: fs115.stat,
-      lstatSync: fs115.lstatSync,
-      statSync: fs115.statSync,
-      readdir: fs115.readdir,
-      readdirSync: fs115.readdirSync
+      lstat: fs116.lstat,
+      stat: fs116.stat,
+      lstatSync: fs116.lstatSync,
+      statSync: fs116.statSync,
+      readdir: fs116.readdir,
+      readdirSync: fs116.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -27980,12 +27982,12 @@ var require_settings2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var path130 = require("path");
     var fsStat = require_out();
-    var fs115 = require_fs4();
+    var fs116 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs115.createFileSystemAdapter(this._options.fs);
+        this.fs = fs116.createFileSystemAdapter(this._options.fs);
         this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path130.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
@@ -29366,16 +29368,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs116 = require("fs");
     var os15 = require("os");
     var CPU_COUNT = Math.max(os15.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      lstatSync: fs115.lstatSync,
-      stat: fs115.stat,
-      statSync: fs115.statSync,
-      readdir: fs115.readdir,
-      readdirSync: fs115.readdirSync
+      lstat: fs116.lstat,
+      lstatSync: fs116.lstatSync,
+      stat: fs116.stat,
+      statSync: fs116.statSync,
+      readdir: fs116.readdir,
+      readdirSync: fs116.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -29840,95 +29842,28 @@ async function grepPage(stdout, partial, options, signal) {
   const lines2 = records(stdout, partial);
   const end = headLimit ? offset + headLimit : Infinity;
   if (outputMode === "files_with_matches") {
-    const paths2 = await newestPaths(lines2, headLimit ? end + 1 : 0, signal, onProgress, options.deniedPath);
+    const paths2 = await newestPaths(lines2, headLimit ? end + 1 : 0, signal, onProgress, deniedLine);
     return { page: paths2.slice(offset, end), available: paths2.length };
   }
   const page = [];
   let available2 = 0;
   let inspected = 0;
-  const batch = [];
-  const flush = async () => {
-    const hidden = await Promise.all(batch.map((line) => deniedLine(line)));
-    signal?.throwIfAborted();
-    for (const [index, line] of batch.entries()) {
-      if (!hidden[index] && ++available2 > offset && available2 <= end) page.push(line);
-    }
-    batch.length = 0;
-  };
   for (const line of lines2) {
     if (++inspected % (deniedLine ? 256 : 8192) === 0) {
-      await (0, import_promises30.setImmediate)();
+      await (0, import_promises29.setImmediate)();
       signal?.throwIfAborted();
     }
-    if (deniedLine) {
-      batch.push(line);
-      if (batch.length >= Math.min(STAT_CONCURRENCY, end + 1 - available2)) await flush();
-    } else if (++available2 > offset && available2 <= end) page.push(line);
-    if (available2 > end) break;
+    if (deniedLine?.(line)) continue;
+    if (++available2 > end) break;
+    if (available2 > offset) page.push(line);
   }
-  if (batch.length) await flush();
   return { page, available: available2 };
 }
-function deniedLineFilter(o, denied) {
-  const fold = process.platform === "win32";
-  const norm = (p) => fold ? p.replaceAll("\\", "/").toLowerCase() : p;
-  const root = `${norm(o.searchPath).replace(/\/+$/, "")}/`;
-  const context3 = o.outputMode === "content" && Boolean(o.contextLines || o.afterContext || o.beforeContext);
-  const files3 = /* @__PURE__ */ new Map();
-  const isFile2 = (p) => {
-    let known2 = files3.get(p);
-    if (!known2) {
-      known2 = import_promises29.default.stat(p).then((stat2) => stat2.isFile(), () => false);
-      if (files3.size >= 4096) files3.clear();
-      files3.set(p, known2);
-    }
-    return known2;
-  };
-  const followsPath = (rest) => {
-    if (o.outputMode === "count") return /^:\d+$/.test(rest);
-    if (!o.showLineNumbers) return true;
-    return context3 ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest);
-  };
-  return async (line) => {
-    if (!norm(line).startsWith(root)) return false;
-    const separator = context3 ? /[:-]/g : /:/g;
-    separator.lastIndex = root.length;
-    let previous;
-    for (let m = separator.exec(line); m; m = separator.exec(line)) {
-      if (!followsPath(line.slice(m.index))) continue;
-      if (previous && await isFile2(previous)) return false;
-      const file = line.slice(0, m.index);
-      if (denied(file)) return true;
-      previous = file;
-    }
-    return false;
-  };
-}
-function presentMatches(lines2, o) {
-  if (lines2.length === 0) return "";
-  const files3 = o.outputMode === "files_with_matches";
-  const header = files3 ? `Found ${lines2.length} file${lines2.length === 1 ? "" : "s"}
-` : "";
-  const relative = o.cwd && (!files3 || o.relativePaths);
-  return header + (relative ? lines2.map(searchPathDisplay(o.cwd)) : lines2).join("\n");
-}
-function paginate(lines2, offset, headLimit) {
-  return lines2.slice(offset, headLimit > 0 ? offset + headLimit : void 0);
-}
-function paginationNotice(available2, offset, headLimit) {
-  if (headLimit <= 0 || available2 - offset <= headLimit) return "";
-  return `
-
-[Showing results with pagination = limit: ${headLimit}${offset > 0 ? `, offset: ${offset}` : ""}]`;
-}
-var import_promises29, import_promises30;
+var import_promises29;
 var init_grep_records = __esm({
   "../packages/host/main/mcp/tools/grep-records.ts"() {
     "use strict";
-    import_promises29 = __toESM(require("node:fs/promises"), 1);
-    init_search_paths();
-    import_promises30 = require("node:timers/promises");
-    init_fs_shared();
+    import_promises29 = require("node:timers/promises");
     init_file_order();
   }
 });
@@ -30374,7 +30309,7 @@ function literalSlices(regex, newest, expired, probeMs) {
     if (slow) return false;
     let start = performance.now();
     if (start >= nextYield) {
-      await (0, import_promises31.setImmediate)();
+      await (0, import_promises30.setImmediate)();
       start = performance.now();
       nextYield = start + 1;
     }
@@ -30389,11 +30324,11 @@ function literalSlices(regex, newest, expired, probeMs) {
     }
   };
 }
-var import_promises31, import_node_path80, SLICE_BYTES;
+var import_promises30, import_node_path80, SLICE_BYTES;
 var init_grep_fallback_small = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-small.ts"() {
     "use strict";
-    import_promises31 = require("node:timers/promises");
+    import_promises30 = require("node:timers/promises");
     import_node_path80 = __toESM(require("node:path"), 1);
     init_fs_shared();
     init_grep_globs();
@@ -30515,7 +30450,7 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
   let handle;
   try {
     signal?.throwIfAborted();
-    handle = await import_promises32.default.open(file, READ_FLAGS);
+    handle = await import_promises31.default.open(file, READ_FLAGS);
     const stat2 = await handle.stat();
     if (!stat2.isFile() || stat2.size > MAX_READ_BYTES) return null;
     const lines2 = [];
@@ -30552,12 +30487,12 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
     await handle?.close();
   }
 }
-var import_promises32, import_node_string_decoder2;
+var import_promises31, import_node_string_decoder2;
 var init_grep_fallback_file = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-file.ts"() {
     "use strict";
     init_bounded_file();
-    import_promises32 = __toESM(require("node:fs/promises"), 1);
+    import_promises31 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder2 = require("node:string_decoder");
     init_fs_shared();
     init_rg_regex();
@@ -30757,6 +30692,15 @@ function ripgrepArgs(o) {
 function pageWindow(o) {
   return o.headLimit > 0 ? o.offset + o.headLimit + 1 : 0;
 }
+function paginate(lines2, offset, headLimit) {
+  return lines2.slice(offset, headLimit > 0 ? offset + headLimit : void 0);
+}
+function paginationNotice(available2, offset, headLimit) {
+  if (headLimit <= 0 || available2 - offset <= headLimit) return "";
+  return `
+
+[Showing results with pagination = limit: ${headLimit}${offset > 0 ? `, offset: ${offset}` : ""}]`;
+}
 async function grepSearch(input, context3) {
   const signal = context3?.signal;
   signal?.throwIfAborted();
@@ -30764,10 +30708,7 @@ async function grepSearch(input, context3) {
   if (typeof options === "string") return errorResult(options);
   options.onProgress = context3?.onProgress;
   const denied = userReadDenyFilter(context3?.cwd);
-  if (denied) {
-    if (options.outputMode === "files_with_matches") options.deniedPath = denied;
-    else options.deniedLine = deniedLineFilter(options, denied);
-  }
+  if (denied) options.deniedLine = deniedLineFilter(options, denied);
   try {
     const local = localGrep({
       ...options,
@@ -30786,7 +30727,7 @@ async function grepSearch(input, context3) {
   if (!await ripgrepPath()) return grepFallback(options, denied, signal);
   const args = ripgrepArgs(options);
   try {
-    const window10 = denied ? 0 : pageWindow(options);
+    const window10 = options.deniedLine ? 0 : pageWindow(options);
     const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context3, options.outputMode, window10);
     return await ripgrepResult(res, options, signal);
   } catch {
@@ -30849,13 +30790,59 @@ async function grepFallback(o, denied, signal) {
   }
   let isFile2 = false;
   try {
-    isFile2 = (await import_promises33.default.stat(o.searchPath)).isFile();
+    isFile2 = (await import_promises32.default.stat(o.searchPath)).isFile();
   } catch {
     return errorResult(`Path does not exist: ${o.searchPath}`);
   }
   const { walkFallback: walkFallback2 } = await Promise.resolve().then(() => (init_grep_fallback_walk(), grep_fallback_walk_exports));
   const walk2 = await walkFallback2(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied, isFile2, o.onProgress);
   return fallbackResult(walk2.results, o.offset, o.headLimit, walk2.timedOut, FALLBACK_TIMEOUT_MS, fallbackNotice(o.globs), o);
+}
+function deniedLineFilter(o, denied) {
+  if (o.outputMode === "files_with_matches") return denied;
+  const fold = process.platform === "win32";
+  const norm = (p) => fold ? p.replaceAll("\\", "/").toLowerCase() : p;
+  const root = `${norm(o.searchPath).replace(/\/+$/, "")}/`;
+  const context3 = o.outputMode === "content" && Boolean(o.contextLines || o.afterContext || o.beforeContext);
+  const separator = context3 ? /[:-]/g : /:/g;
+  const files3 = /* @__PURE__ */ new Map();
+  const isFile2 = (p) => {
+    let known2 = files3.get(p);
+    if (known2 === void 0) {
+      try {
+        known2 = import_node_fs65.default.statSync(p).isFile();
+      } catch {
+        known2 = false;
+      }
+      if (files3.size > 4096) files3.clear();
+      files3.set(p, known2);
+    }
+    return known2;
+  };
+  const followsPath = (rest) => {
+    if (o.outputMode === "count") return /^:\d+$/.test(rest);
+    if (!o.showLineNumbers) return true;
+    return context3 ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest);
+  };
+  return (line) => {
+    if (!norm(line).startsWith(root)) return false;
+    separator.lastIndex = root.length;
+    for (let m = separator.exec(line); m; m = separator.exec(line)) {
+      if (!followsPath(line.slice(m.index))) continue;
+      const file = line.slice(0, m.index);
+      if (denied(file)) return true;
+      if (isFile2(file)) return false;
+    }
+    return false;
+  };
+}
+function presentMatches(lines2, o) {
+  if (lines2.length === 0) return "";
+  const files3 = o.outputMode === "files_with_matches";
+  const header = files3 ? `Found ${lines2.length} file${lines2.length === 1 ? "" : "s"}
+` : "";
+  const relative = o.cwd && (!files3 || o.relativePaths);
+  return header + (relative ? lines2.map(searchPathDisplay(o.cwd)) : lines2).join("\n");
 }
 function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice = "", present3) {
   const page = paginate(results, offset, headLimit);
@@ -30870,14 +30857,16 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
   return textResult((output || "No matches found.") + suffix + notice);
 }
-var import_promises33, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
+var import_node_fs65, import_promises32, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
 var init_grep_tool = __esm({
   "../packages/host/main/mcp/tools/grep-tool.ts"() {
     "use strict";
     init_file_tool_contract();
+    import_node_fs65 = __toESM(require("node:fs"), 1);
     init_file_input();
     init_grep_links();
-    import_promises33 = __toESM(require("node:fs/promises"), 1);
+    import_promises32 = __toESM(require("node:fs/promises"), 1);
+    init_search_paths();
     init_grep_ripgrep();
     init_grep_records();
     init_working_directory();
@@ -30888,7 +30877,6 @@ var init_grep_tool = __esm({
     init_search_fifo();
     init_grep_globs();
     init_user_deny_rules();
-    init_grep_records();
     init_grep_globs();
     RIPGREP_TIMEOUT_MS = 54e4;
     FALLBACK_TIMEOUT_MS = 54e4;
@@ -30903,7 +30891,7 @@ function readStat(file) {
   if (existing) return existing;
   const stat2 = Promise.resolve().then(() => {
     queuedStats.delete(file);
-    return import_promises34.default.stat(file);
+    return import_promises33.default.stat(file);
   });
   queuedStats.set(file, stat2);
   return stat2;
@@ -31014,7 +31002,7 @@ async function editFile(input, context3) {
   return withFileAccess(filePath, "write", context3?.signal, async () => {
     let stat2;
     try {
-      stat2 = await import_promises34.default.stat(filePath);
+      stat2 = await import_promises33.default.stat(filePath);
     } catch (err) {
       if (err?.code === "ENOENT" && oldString === "") {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
@@ -31045,7 +31033,7 @@ async function globSearch(input, context3) {
     return errorResult("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
   }
   try {
-    if (!(await import_promises34.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
+    if (!(await import_promises33.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
   } catch (err) {
     return fsError(err, query.base);
   }
@@ -31063,12 +31051,12 @@ async function globSearch(input, context3) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
 }
-var import_promises34, import_node_path83, queuedStats, GLOB_SHOWN;
+var import_promises33, import_node_path83, queuedStats, GLOB_SHOWN;
 var init_file_system = __esm({
   "../packages/host/main/mcp/tools/file-system.ts"() {
     "use strict";
     init_file_tool_contract();
-    import_promises34 = __toESM(require("node:fs/promises"), 1);
+    import_promises33 = __toESM(require("node:fs/promises"), 1);
     import_node_path83 = __toESM(require("node:path"), 1);
     init_notebook();
     init_file_read_cache();
@@ -31095,37 +31083,38 @@ var init_file_system = __esm({
 function outputDirectory() {
   return shellStorage("output");
 }
-function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), capBytes = DIRECTORY_CAP_BYTES) {
+async function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), capBytes = DIRECTORY_CAP_BYTES) {
   let names2;
   try {
-    assertPrivateDirectory(directory);
-    names2 = import_node_fs65.default.readdirSync(directory);
+    assertPrivateDirectoryStat(await import_promises34.default.lstat(directory));
+    names2 = await import_promises34.default.readdir(directory);
   } catch {
     return 0;
   }
   let removed = 0;
   const kept2 = [];
-  for (const name of names2) {
+  const inspect = async (name) => {
     const file = import_node_path84.default.join(directory, name);
-    if (activeFiles.has(file)) continue;
+    if (activeFiles.has(file)) return;
     try {
-      const stat2 = import_node_fs65.default.statSync(file);
-      if (!stat2.isFile()) continue;
-      if (now - stat2.mtimeMs > STALE_MS3) {
-        import_node_fs65.default.unlinkSync(file);
-        removed++;
-      } else {
-        kept2.push({ file, size: stat2.size, mtime: stat2.mtimeMs });
-      }
+      const stat2 = await import_promises34.default.stat(file);
+      if (!stat2.isFile()) return;
+      if (now - stat2.mtimeMs <= STALE_MS3) return { file, size: stat2.size, mtime: stat2.mtimeMs };
+      await import_promises34.default.unlink(file);
+      removed++;
     } catch {
     }
+  };
+  for (let i = 0; i < names2.length; i += STAT_CONCURRENCY) {
+    const batch = await Promise.all(names2.slice(i, i + STAT_CONCURRENCY).map(inspect));
+    for (const entry of batch) if (entry) kept2.push(entry);
   }
   let total2 = kept2.reduce((sum, entry) => sum + entry.size, 0);
   kept2.sort((a, b) => a.mtime - b.mtime);
   for (const entry of kept2) {
     if (total2 <= capBytes) break;
     try {
-      import_node_fs65.default.unlinkSync(entry.file);
+      await import_promises34.default.unlink(entry.file);
       total2 -= entry.size;
       removed++;
     } catch {
@@ -31144,14 +31133,15 @@ function decodeTail(tail3) {
   while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
   return tail3.subarray(start).toString("utf8");
 }
-var import_node_crypto31, import_node_fs65, import_node_path84, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS3, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
+var import_node_crypto31, import_promises34, import_node_path84, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS3, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "../packages/host/main/mcp/tools/shell-output.ts"() {
     "use strict";
     import_node_crypto31 = require("node:crypto");
-    import_node_fs65 = __toESM(require("node:fs"), 1);
+    import_promises34 = __toESM(require("node:fs/promises"), 1);
     init_shell_storage();
     import_node_path84 = __toESM(require("node:path"), 1);
+    init_fs_shared();
     import_node_string_decoder3 = require("node:string_decoder");
     INLINE_BYTES = 100 * 1024;
     HEAD_BYTES = 40 * 1024;
@@ -31171,12 +31161,14 @@ var init_shell_output = __esm({
       pending = 0;
       total = 0;
       fd = null;
+      writing;
       file = null;
       written = 0;
       saveError = null;
       head = null;
       tail = null;
       cursor = 0;
+      /** Pause the producer until the returned write finishes. Inline chunks need no I/O. */
       push(chunk) {
         if (!chunk.length) return;
         const before = this.total;
@@ -31191,59 +31183,66 @@ var init_shell_output = __esm({
           chunk.copy(this.inline, before);
           return;
         }
+        const data = Buffer.from(chunk);
+        this.writing = (this.writing ?? Promise.resolve()).then(() => this.append(data, before));
+        return this.writing;
+      }
+      async append(chunk, before) {
         if (this.head === null) {
-          this.overflow(this.inline.subarray(0, before), chunk);
+          await this.overflow(this.inline.subarray(0, before), chunk);
           this.inline = Buffer.alloc(0);
           return;
         }
-        if (this.pending + chunk.length > TAIL_BYTES) this.flushPending();
-        if (chunk.length >= TAIL_BYTES) this.save(chunk);
+        if (this.pending + chunk.length > TAIL_BYTES) await this.flushPending();
+        if (chunk.length >= TAIL_BYTES) await this.save(chunk);
         else if (this.fd !== null && this.written < FILE_CAP_BYTES) this.pending += chunk.length;
         this.keepTail(chunk);
       }
-      flushPending() {
+      async flushPending() {
         if (!this.pending) return;
         const start = this.cursor - this.pending;
         this.pending = 0;
-        if (start < 0) this.save(this.tail.subarray(TAIL_BYTES + start));
-        if (this.cursor) this.save(this.tail.subarray(Math.max(start, 0), this.cursor));
+        if (start < 0) await this.save(this.tail.subarray(TAIL_BYTES + start));
+        if (this.cursor) await this.save(this.tail.subarray(Math.max(start, 0), this.cursor));
       }
       get bytes() {
         return this.total;
       }
-      overflow(prefix, last) {
+      async overflow(prefix, last) {
         this.head = Buffer.concat([prefix, last], HEAD_BYTES);
         this.tail = Buffer.alloc(TAIL_BYTES);
         try {
-          ensurePrivateDirectory(this.directory);
-          sweepOutputDirectory(this.directory);
+          await import_promises34.default.mkdir(this.directory, { recursive: true, mode: 448 });
+          await sweepOutputDirectory(this.directory);
+          assertPrivateDirectoryStat(await import_promises34.default.lstat(this.directory));
           this.file = import_node_path84.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto31.randomBytes)(6).toString("hex")}.txt`);
-          this.fd = import_node_fs65.default.openSync(this.file, "wx", 384);
           activeFiles.add(this.file);
+          this.fd = await import_promises34.default.open(this.file, "wx", 384);
         } catch (err) {
+          if (this.file) activeFiles.delete(this.file);
           this.saveError = err instanceof Error ? err.message : String(err);
           this.file = null;
         }
-        this.save(prefix);
+        await this.save(prefix);
         this.keepTail(prefix);
-        this.save(last);
+        await this.save(last);
         this.keepTail(last);
       }
-      save(chunk) {
+      async save(chunk) {
         if (this.fd === null) return;
         const room = FILE_CAP_BYTES - this.written;
         if (room <= 0) return;
         const part = chunk.length > room ? chunk.subarray(0, room) : chunk;
         try {
           for (let offset = 0; offset < part.length; ) {
-            const n = import_node_fs65.default.writeSync(this.fd, part, offset, part.length - offset);
+            const { bytesWritten: n } = await this.fd.write(part, offset, part.length - offset);
             if (!n) throw new Error("write returned zero bytes");
             this.written += n;
             offset += n;
           }
         } catch (err) {
           this.saveError = err instanceof Error ? err.message : String(err);
-          this.close();
+          await this.close();
         }
       }
       keepTail(chunk) {
@@ -31257,10 +31256,10 @@ var init_shell_output = __esm({
         if (copied < chunk.length) chunk.copy(tail3, 0, copied);
         this.cursor = (this.cursor + chunk.length) % TAIL_BYTES;
       }
-      close() {
+      async close() {
         if (this.fd === null) return;
         try {
-          import_node_fs65.default.closeSync(this.fd);
+          await this.fd.close();
         } catch (err) {
           this.saveError ??= err instanceof Error ? err.message : String(err);
         }
@@ -31276,10 +31275,11 @@ var init_shell_output = __esm({
         return `Full output saved to ${this.file}; read it with Read (offset/limit) or search it with Grep.`;
       }
       /** The text returned to the model. Closes the file. */
-      finish() {
+      async finish() {
+        await this.writing;
         if (this.head === null) return this.inline.toString("utf8", 0, this.total);
-        this.flushPending();
-        this.close();
+        await this.flushPending();
+        await this.close();
         const ring = this.tail;
         const tail3 = this.cursor ? Buffer.concat([ring.subarray(this.cursor), ring.subarray(0, this.cursor)]) : ring;
         const omitted = this.total - this.head.length - tail3.length;
@@ -31314,7 +31314,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     let drainTimer;
     let forceTimer;
     let treeKilling = false;
-    const finish = (code, failure3, pipesOpen = false) => {
+    const finish = async (code, failure3, pipesOpen = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -31324,8 +31324,7 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
       signal?.removeEventListener("abort", abort);
       child.stdout?.destroy();
       child.stderr?.destroy();
-      const stdout = stdoutCapture.finish();
-      const stderr = stderrCapture.finish();
+      const [stdout, stderr] = await Promise.all([stdoutCapture.finish(), stderrCapture.finish()]);
       if (failure3) {
         resolve2(errorResult(failure3));
         return;
@@ -31409,28 +31408,36 @@ function runForegroundCommand(command, shell2, timeout, shellFlags = ["-c"], env
     }, timeout);
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) abort();
-    const liveStdout = new import_node_string_decoder4.StringDecoder("utf8");
-    const liveStderr = new import_node_string_decoder4.StringDecoder("utf8");
-    child.stdout?.on("data", (chunk) => {
-      if (onOutput) {
-        const text8 = liveStdout.write(chunk);
-        if (text8) onOutput(text8);
-      }
-      drainTimer?.refresh();
-      stdoutCapture.push(chunk);
-    });
-    child.stderr?.on("data", (chunk) => {
-      if (onOutput) {
-        const text8 = liveStderr.write(chunk);
-        if (text8) onOutput(text8);
-      }
-      drainTimer?.refresh();
-      stderrCapture.push(chunk);
-    });
+    let writes = 0;
+    const capture3 = (pipe, output) => {
+      const live = new import_node_string_decoder4.StringDecoder("utf8");
+      pipe?.on("data", (chunk) => {
+        if (settled) return;
+        if (onOutput) {
+          const text8 = live.write(chunk);
+          if (text8) onOutput(text8);
+        }
+        drainTimer?.refresh();
+        const pending6 = output.push(chunk);
+        if (!pending6) return;
+        writes++;
+        pipe.pause();
+        void pending6.then(() => {
+          writes--;
+          drainTimer?.refresh();
+          if (!settled) pipe.resume();
+        });
+      });
+    };
+    capture3(child.stdout, stdoutCapture);
+    capture3(child.stderr, stderrCapture);
     child.on("error", (err) => finish(null, `Failed to execute command: ${err.message}`));
     child.once("exit", (code) => {
       if (settled || forceTimer) return;
-      drainTimer = setTimeout(() => finish(code, void 0, true), EXIT_PIPE_IDLE_MS);
+      drainTimer = setTimeout(() => {
+        if (writes) drainTimer?.refresh();
+        else void finish(code, void 0, true);
+      }, EXIT_PIPE_IDLE_MS);
     });
     child.on("close", (code) => finish(code));
   });
