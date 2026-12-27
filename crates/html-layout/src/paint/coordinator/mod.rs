@@ -24,7 +24,7 @@ pub use deferred::{PaintInline, PaintKey, PaintLast};
 pub(crate) use recording::with_late_jobs;
 pub use root::roots;
 
-use gpui::{PaintPassId, Window};
+use gpui::{AnyElement, App, PaintPassId, Window};
 use recording::recording;
 use state::PaintJobQueue;
 use std::{
@@ -145,6 +145,24 @@ fn boundary(window: &mut Window) -> Box<dyn std::any::Any> {
 #[test_pub]
 pub(crate) fn inline_capacities(window: &Window) -> Vec<usize> {
     current(window).map_or_else(Vec::new, |pass| pass.jobs.inline_capacities())
+}
+
+/// Paint `child`, an atom of a line or a box anchored in one, from inside its
+/// paragraph. Its line content is painted with it (CSS 2.1 Appendix E step
+/// 7.2.1.4); a box with a stack level joins the queue of the stacking context
+/// around the paragraph.
+pub(crate) fn paint_in_line(child: &mut AnyElement, window: &mut Window, cx: &mut App) {
+    reopen(window, |window| {
+        let queued = child.paint_metadata().is_some_and(deferred::positioned);
+        let pass = current(window).filter(|pass| !queued && pass.is_open(window));
+        let Some(pass) = pass else {
+            child.paint(window, cx);
+            return;
+        };
+        let guard = pass.open(window);
+        child.paint(window, cx);
+        pass.finish_atomic(guard.depth(), window, cx);
+    });
 }
 
 /// Явный адаптер восстанавливает collector через непрозрачного GPUI consumer.

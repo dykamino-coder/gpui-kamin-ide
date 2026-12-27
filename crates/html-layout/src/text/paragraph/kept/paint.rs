@@ -1,6 +1,7 @@
 //! Paint of the paragraph's atoms, each with its own line (`super`).
 
 use super::*;
+use crate::hooks::paint_in_line;
 use crate::layout::fragment::line_admission;
 use gpui::{App, Window};
 
@@ -20,8 +21,10 @@ impl Paragraph {
             |slot: &mut AtomSlot, row: Option<usize>, window: &mut Window, cx: &mut App| match row
                 .and_then(|row| bands.get(row))
             {
-                Some(&band) => line_admission::paint(window, band, |w| slot.el.paint(w, cx)),
-                None => slot.el.paint(window, cx),
+                Some(&band) => {
+                    line_admission::paint(window, band, |w| paint_in_line(&mut slot.el, w, cx))
+                }
+                None => paint_in_line(&mut slot.el, window, cx),
             };
         if let Some(s) = self.kept.resumed() {
             let mut cursor = 0;

@@ -16,6 +16,7 @@ pub(crate) use paint::{paint_collect, paint_inline};
 mod painter;
 pub(crate) use paint::BareRecords;
 pub(crate) use paint::paint_atomic;
+pub(crate) use paint::paint_in_line;
 pub(crate) use paint::{LineCapture, deferred_movable, paint_capturing, replay_deferred_moved};
 pub(crate) use paint::{
     Replay, SlotScopes, presented_hit_scopes, with_copy_area, with_copy_hits, with_copy_segment,

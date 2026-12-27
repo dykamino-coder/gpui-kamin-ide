@@ -47,6 +47,11 @@ pub(crate) fn deferred_movable(record: &LineCapture) -> bool {
     crate::paint::coordinator::movable(record)
 }
 
+/// Paint an atom of a line, or a box anchored in it, from inside its paragraph.
+pub(crate) fn paint_in_line(child: &mut AnyElement, window: &mut Window, cx: &mut gpui::App) {
+    crate::paint::coordinator::paint_in_line(child, window, cx);
+}
+
 pub fn paint_reopen<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
     crate::paint::coordinator::reopen(window, f)
 }
