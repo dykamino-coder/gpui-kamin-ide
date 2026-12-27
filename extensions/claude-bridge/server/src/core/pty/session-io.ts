@@ -42,7 +42,9 @@ const UNCOMPRESSED_TYPES: ReadonlySet<string> = new Set([
   'session:submission',
 ])
 
-export function trySendToClient(ws: WS | null, msg: ServerMessage): SendOutcome {
+/** A retrying sender may remember the measured size of a refused frame.
+ * Nothing is measured when the socket is already over the limit. */
+export function trySendToClient(ws: WS | null, msg: ServerMessage, refused?: (bytes: number) => void): SendOutcome {
   if (ws?.readyState !== 1 /* WS.OPEN */) return 'closed'
   // Checked BEFORE serialising: a congested socket costs no JSON.stringify.
   if ((ws.bufferedAmount ?? 0) > WS_SEND_MAX_BUFFER) return 'backpressured'
@@ -52,7 +54,10 @@ export function trySendToClient(ws: WS | null, msg: ServerMessage): SendOutcome 
   if (frame === 'oversized') return frame
   const bytes = Buffer.byteLength(frame, 'utf8')
   if (bytes > WS_SEND_MAX_BUFFER) return 'oversized'
-  if ((ws.bufferedAmount ?? 0) + bytes > WS_SEND_MAX_BUFFER) return 'backpressured'
+  if ((ws.bufferedAmount ?? 0) + bytes > WS_SEND_MAX_BUFFER) {
+    refused?.(bytes)
+    return 'backpressured'
+  }
   const deferred = deferSessionPublication(msg, bytes, () => {
     // Re-enter the normal guards after rollback; retain an immutable frame.
     trySendToClient(ws, JSON.parse(frame))

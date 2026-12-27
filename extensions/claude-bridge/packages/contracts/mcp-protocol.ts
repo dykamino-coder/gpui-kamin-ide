@@ -1,6 +1,7 @@
 import type { CommandSnapshot } from './commands'
 import type { PostHookCall } from './hook-decision'
 import type { ConversationCostTotals } from './conversation-cost'
+import type { StreamingTextDelta } from './streaming-delta'
 import type { JsonlStatus, StreamingStatus } from './jsonl-types'
 import type { WireRefusal } from './wire-versions'
 import type {
@@ -319,12 +320,5 @@ export type ServerMessage =
       /** A transcript entry with its live-only fields. */
       entry: object
     }
-  | {
-      type: 'streaming:delta'
-      sessionId: string
-      msgId: string
-      blockIdx: number
-      appendText: string
-      kind: 'text' | 'thinking'
-    }
+  | ({ type: 'streaming:delta'; sessionId: string } & StreamingTextDelta)
   | ({ type: 'streaming:status'; sessionId: string } & StreamingStatus)

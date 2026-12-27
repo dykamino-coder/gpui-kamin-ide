@@ -3803,11 +3803,14 @@ function appendStreamingText(frame, delta) {
   const content = entry.message?.content;
   if (typeof content === "string") {
     if (delta.blockIdx !== 0 || delta.kind !== "text") return false;
+    if (delta.offset !== void 0 && delta.offset !== content.length) return false;
     entry.message = { ...entry.message, content: content + delta.appendText };
     return true;
   }
   if (!Array.isArray(content)) return false;
   const block = content[delta.blockIdx];
+  if (delta.kind !== "text" && delta.kind !== "thinking") return false;
+  if (delta.offset !== void 0 && delta.offset !== (block?.[delta.kind] ?? "").length) return false;
   if (delta.kind === "text" && block?.type === "text") block.text = (block.text ?? "") + delta.appendText;
   else if (delta.kind === "thinking" && block?.type === "thinking") block.thinking = (block.thinking ?? "") + delta.appendText;
   else return false;
@@ -58528,7 +58531,7 @@ function writableStream(entry) {
   const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
   return { ...entry, message: { ...entry.message, content: blocks2 } };
 }
-var MAX_PENDING = 16;
+var MAX_COMPACTIONS = 16;
 var LiveStreamCache = class {
   pending = /* @__PURE__ */ new Map();
   imageProgress = null;
@@ -58564,16 +58567,9 @@ var LiveStreamCache = class {
       return;
     }
     const now = Date.now();
-    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
-      let oldest;
-      let time = Infinity;
-      for (const [key2, slot] of this.pending) {
-        if (slot.updated < time) {
-          oldest = key2;
-          time = slot.updated;
-        }
-      }
-      if (oldest !== void 0) this.pending.delete(oldest);
+    if (entry.__compaction && !this.pending.has(id) && this.pending.size >= MAX_COMPACTIONS) {
+      const markers = [...this.pending].filter(([, slot]) => slot.entry.__compaction);
+      if (markers.length >= MAX_COMPACTIONS) this.pending.delete(markers[0][0]);
     }
     this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
     if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);
@@ -59327,6 +59323,7 @@ function transcriptFrame(msg, ctx) {
       ctx.streams?.append(d, muted);
       if (muted) break;
       emitPageEvent(ctx.window.webContents, "streaming-delta", ctx.tabId, {
+        ...d.offset !== void 0 ? { offset: d.offset } : {},
         msgId: d.msgId,
         blockIdx: d.blockIdx,
         appendText: d.appendText,

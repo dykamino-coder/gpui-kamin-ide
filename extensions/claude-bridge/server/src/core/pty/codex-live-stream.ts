@@ -3,7 +3,7 @@
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { PtySession } from '../types/pty'
 import { registeredTimers } from '../utils/registered-timers'
-import { sendToClient } from './session-io'
+import { streamDelta, streamEntry, forgetStream } from './stream-delivery'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.codex-live-stream')
 const STREAM_THROTTLE_MS = 100
@@ -25,9 +25,7 @@ export class CodexLiveStream {
     const firstChunk = s.text === ''
     s.text += delta
     if ((this.session.streamProtocol ?? 0) >= 1 && !firstChunk) {
-      sendToClient(this.session.ws, {
-        type: 'streaming:delta',
-        sessionId: this.session.id,
+      streamDelta(this.session, {
         msgId: id,
         blockIdx: 0,
         appendText: delta,
@@ -36,19 +34,26 @@ export class CodexLiveStream {
       return
     }
     if (firstChunk || Date.now() - s.sentAt >= STREAM_THROTTLE_MS) this.sendStub()
-    else s.timer ??= setTimeout(() => this.sendStub(), STREAM_THROTTLE_MS)
+    else {
+      this.sendStub(true, true)
+      s.timer ??= setTimeout(() => {
+        s.timer = undefined
+        if ((this.session.streamProtocol ?? 0) < 1) this.sendStub()
+      }, STREAM_THROTTLE_MS)
+    }
   }
 
-  private sendStub(streaming = true): void {
+  private sendStub(streaming = true, defer = false): void {
     const s = this.stream
     if (!s) return
-    clearTimeout(s.timer)
-    s.timer = undefined
-    s.sentAt = Date.now()
-    sendToClient(this.session.ws, {
-      type: 'streaming:entry',
-      sessionId: this.session.id,
-      entry: {
+    if (!defer) {
+      clearTimeout(s.timer)
+      s.timer = undefined
+      s.sentAt = Date.now()
+    }
+    streamEntry(
+      this.session,
+      {
         type: 'assistant',
         uuid: `stream:${s.id}`,
         timestamp: new Date().toISOString(),
@@ -56,7 +61,8 @@ export class CodexLiveStream {
         message: { id: s.id, role: 'assistant', content: streaming ? [{ type: 'text', text: s.text }] : [] },
         __streaming: streaming,
       },
-    })
+      defer,
+    )
   }
 
   // A turn may end without item/completed. Its final error notification
@@ -78,17 +84,20 @@ export class CodexLiveStream {
 
   flush(): void {
     if (this.stream?.timer) this.sendStub()
+    if (this.stream) forgetStream(this.session, this.stream.id)
     this.stream = undefined
   }
 
   end(id: string): void {
     if (this.stream?.id === id) {
+      forgetStream(this.session, id)
       clearTimeout(this.stream.timer)
       this.stream = undefined
     }
   }
 
   dispose(): void {
+    if (this.stream) forgetStream(this.session, this.stream.id)
     clearTimeout(this.stream?.timer)
   }
 }

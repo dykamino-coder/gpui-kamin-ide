@@ -10,6 +10,10 @@ import { CodexThreadEvents } from './codex-thread-events'
 import { CodexLiveStream } from './codex-live-stream'
 
 vi.mock('./session-io', () => ({
+  trySendToClient: (sink: unknown[], frame: unknown) => {
+    sink.push(structuredClone(frame))
+    return 'sent'
+  },
   sendToClient: (sink: unknown[], frame: unknown) => sink.push(frame),
 }))
 vi.mock('../hooks/bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn(), turnEndHook: vi.fn() }))
