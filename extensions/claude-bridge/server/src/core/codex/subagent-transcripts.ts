@@ -104,11 +104,25 @@ export class CodexSubagentTranscripts {
       created = true
       try {
         const projector = new CodexTranscriptProjector(this.cwd)
+        let batch = ''
+        let bytes = 0
+        let deadline = performance.now() + 8
         for await (const event of events) {
           if (!active()) return false
           const rows = output(projector, agentId, event)
-          if (rows.length) await handle.writeFile(rows.map((row) => JSON.stringify(row) + '\n').join(''))
+          for (const row of rows) {
+            const line = JSON.stringify(row) + '\n'
+            batch += line
+            bytes += Buffer.byteLength(line)
+          }
+          if (bytes >= 65536 || performance.now() >= deadline) {
+            await handle.writeFile(batch)
+            batch = ''
+            bytes = 0
+            deadline = performance.now() + 8
+          }
         }
+        if (batch) await handle.writeFile(batch)
         await handle.sync()
       } finally {
         await handle.close()
