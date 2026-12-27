@@ -59,7 +59,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
           session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
       wake,
-      send: (tab, text, id, source) => tabs.acts.submitText(tab, text, id, source),
+      send: (tab, text, id, source) => tabs.getConnection(tab)?.submitText(text, id, source, true) ?? false,
       steer: (tab, id) => tabs.acts.submissionAction(tab, id, 'steer'),
       restore: (tab, items, ids) => {
         drafts.forgetSent(tab)

@@ -14,6 +14,7 @@ export type { SubmissionContext, SubmissionUpdate } from './submission-wire.js'
 
 // A late receipt must not bring the queue back after Escape or an accepted journal entry.
 export function retainDeliveryProgress(previous: SubmissionUpdate | undefined, receipt: SubmissionUpdate): void {
+  if (previous?.requireSubmissionId) receipt.requireSubmissionId = true
   if (previous?.committed) receipt.committed = true
   receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue)
 }
@@ -105,6 +106,7 @@ export function matchReceiptsToTranscript(
         engine: receipt.engine,
         content: receipt.text!,
         enqueuedAt: 0,
+        ...(receipt.requireSubmissionId ? { requireSubmissionId: true } : {}),
         afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
         ...(receipt.createdAt !== undefined ? { notBefore: receipt.createdAt } : { requireOrdinal: true }),
       })

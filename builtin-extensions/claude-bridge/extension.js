@@ -3135,7 +3135,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   const textLengths = new Set([...rows2.keys()].map((text8) => text8.length));
   const identities = /* @__PURE__ */ new Map();
   for (const { item: item2 } of pending6) identities.set(item2.uuid ? `uuid:${item2.uuid}` : `id:${item2.id}`, []);
-  const textFallback = items2.some((item2) => !item2.uuid);
+  const textFallback = items2.some((item2) => !item2.uuid && !item2.requireSubmissionId);
   const seen = /* @__PURE__ */ new Set();
   for (const [position3, entry] of entries3.entries()) {
     const identity2 = queueRowIdentity(entry);
@@ -3201,6 +3201,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   }
   for (const { item: item2, text: text8, command } of pending6) {
     let match = directMatches.get(item2);
+    if (!match && item2.requireSubmissionId) continue;
     if (!match && !item2.uuid) match = firstEligible(rows2.get(text8), cursor, item2, used);
     if (!match && !item2.uuid && command !== void 0) {
       const echo = firstEligible(commands8.get(command), cursor, item2, used);
@@ -3230,6 +3231,7 @@ var init_submission_match = __esm({
 
 // ../packages/submission-contract/submission-queue.ts
 function retainDeliveryProgress(previous, receipt) {
+  if (previous?.requireSubmissionId) receipt.requireSubmissionId = true;
   if (previous?.committed) receipt.committed = true;
   receipt.fallbackQueue = mergeFallbackQueue(previous?.fallbackQueue, receipt.fallbackQueue);
 }
@@ -3283,6 +3285,7 @@ function matchReceiptsToTranscript(receipts, entries3, consumed, owner2) {
         engine: receipt.engine,
         content: receipt.text,
         enqueuedAt: 0,
+        ...receipt.requireSubmissionId ? { requireSubmissionId: true } : {},
         afterOrd: queue?.afterOrd ?? receipt.afterOrd ?? -1,
         ...receipt.createdAt !== void 0 ? { notBefore: receipt.createdAt } : { requireOrdinal: true }
       });
@@ -54863,6 +54866,9 @@ var SessionLink = class {
 init_submission_contract();
 
 // ../packages/client/session/handoff.ts
+function canReplay(attempt, inventory, id, conversation, current3) {
+  return !!conversation && conversation === current3 && !!attempt?.window && !attempt.answered && attempt.session === inventory.sessionId && attempt.window === inventory.receiptWindow && !!inventory.known && !inventory.known.includes(id);
+}
 var SubmissionLedger = class {
   constructor(emit2) {
     this.emit = emit2;
@@ -54870,13 +54876,14 @@ var SubmissionLedger = class {
   emit;
   pending = /* @__PURE__ */ new Map();
   ready = /* @__PURE__ */ new Set();
-  inFlight = /* @__PURE__ */ new Set();
+  attempts = /* @__PURE__ */ new Map();
+  checking = /* @__PURE__ */ new Set();
   /** Sent ids the server answered for; the rest may have died with their socket. */
   confirmed = /* @__PURE__ */ new Set();
   /** A message went out on the socket; it is in flight until the server answers. */
-  remember(id, text8, original) {
+  remember(id, text8, original, attempt) {
     if (!this.pending.has(id)) this.pending.set(id, { id, text: text8, original, state: "queued" });
-    if (!this.confirmed.has(id)) this.inFlight.add(id);
+    if (!this.confirmed.has(id)) this.attempts.set(id, attempt);
   }
   get empty() {
     return this.pending.size === 0;
@@ -54888,7 +54895,7 @@ var SubmissionLedger = class {
   }
   receive(update) {
     if (!update.id) return;
-    this.inFlight.delete(update.id);
+    this.attempts.delete(update.id);
     if (["read", "cancelled", "fallback"].includes(update.state ?? "")) {
       this.pending.delete(update.id);
       this.ready.delete(update.id);
@@ -54907,45 +54914,56 @@ var SubmissionLedger = class {
   }
   /** A snapshot may race the new session's first receipts. */
   tracked() {
-    return [...this.ready, ...this.inFlight];
+    return [...this.ready, ...this.attempts.keys()];
   }
   replay() {
     for (const item2 of this.pending.values()) this.emit({ ...item2 });
   }
-  /**
-   * A new socket is authenticated. What went out on an earlier one without any
-   * answer may have died with it (the server had already closed it). The same
-   * server session keeps every id it took, so it gets them again under their
-   * ids and drops a repeat; another session may have run them, so the user
-   * checks the transcript and retries. Call before `resume`.
-   */
-  reattached(sameSession, send) {
+  /** A created frame establishes the transport only. Wait for its inventory. */
+  reattached(sameSession) {
+    this.checking.clear();
     for (const item2 of [...this.pending.values()]) {
-      if (this.ready.has(item2.id) || item2.retryable) continue;
-      if (this.confirmed.has(item2.id)) {
-        if (sameSession || item2.committed || item2.uuid) continue;
-        this.confirmed.delete(item2.id);
-      }
-      if (sameSession) {
-        this.inFlight.add(item2.id);
-        send(item2.text, item2.id, item2.original);
-        continue;
-      }
-      this.inFlight.delete(item2.id);
-      item2.state = "uncertain";
-      item2.retryable = true;
-      item2.cancelable = true;
-      item2.actions = ["push", "cancel"];
-      item2.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
-      this.emit({ ...item2 });
+      if (this.ready.has(item2.id) || item2.retryable || item2.committed || item2.uuid) continue;
+      if (this.confirmed.has(item2.id) && sameSession) continue;
+      if (sameSession && this.attempts.get(item2.id)?.window) this.checking.add(item2.id);
+      else this.uncertain(item2.id);
     }
+  }
+  get awaitingInventory() {
+    return this.checking.size > 0;
+  }
+  inventory(frame, destination, send) {
+    const waiting4 = [...this.checking];
+    this.checking.clear();
+    for (const id of waiting4) {
+      const item2 = this.pending.get(id);
+      const attempt = this.attempts.get(id);
+      if (!item2 || !attempt) continue;
+      if (frame.known?.includes(id)) {
+        this.confirmed.add(id);
+        this.attempts.delete(id);
+      } else if (destination && destination.session === frame.sessionId && canReplay(attempt, frame, id, attempt.conversation, destination.conversation)) {
+        send(item2.text, id, item2.original);
+      } else this.uncertain(id);
+    }
+  }
+  uncertain(id) {
+    const item2 = this.pending.get(id);
+    this.confirmed.delete(id);
+    this.attempts.delete(id);
+    item2.state = "uncertain";
+    item2.retryable = true;
+    item2.cancelable = true;
+    item2.actions = ["push", "cancel"];
+    item2.warning = "The connection dropped before Bridge confirmed this message. Check the transcript, then retry or cancel.";
+    this.emit({ ...item2 });
   }
   resume(send) {
     for (const id of this.ready) {
       this.ready.delete(id);
       const item2 = this.pending.get(id);
       if (!item2) continue;
-      this.inFlight.add(id);
+      this.attempts.set(id, void 0);
       item2.warning = void 0;
       item2.actions = [];
       this.emit({ ...item2 });
@@ -54957,9 +54975,9 @@ var SubmissionLedger = class {
     if (!item2 || !this.ready.has(id) && !item2.retryable) return false;
     if (action === "cancel") {
       this.ready.delete(id);
+      this.attempts.delete(id);
       this.pending.delete(id);
       this.confirmed.delete(id);
-      this.inFlight.delete(id);
       this.emit({
         ...item2,
         state: "cancelled",
@@ -54975,7 +54993,7 @@ var SubmissionLedger = class {
       item2.actions = [];
       item2.warning = void 0;
       this.ready.delete(id);
-      this.inFlight.add(id);
+      this.attempts.set(id, void 0);
       this.emit({ ...item2 });
       send(item2.text, id, item2.original);
     } else if (action === "push") {
@@ -55067,6 +55085,9 @@ var SubmissionDesk = class {
   }
   host;
   handoff;
+  window;
+  // Only the journal may replay these IDs. Retain the original for live refusals.
+  originals = /* @__PURE__ */ new Map();
   outbox;
   /** No message is held, in flight or without its final receipt. */
   get idle() {
@@ -55074,14 +55095,15 @@ var SubmissionDesk = class {
   }
   /** Send one message, hold it for its reconnecting conversation, or return it.
    *  False when it was returned (or the desk is closed). */
-  submit(text8, id, original) {
+  submit(text8, id, original, journaled = false) {
     if (this.host.closed()) return false;
     const reject = () => this.refuse(id ?? newId(), text8, RECONNECTING_REFUSAL, original);
     if (this.host.refusing()) {
       reject();
       return false;
     }
-    if (!this.host.ready()) {
+    if (!this.host.ready() || !journaled && this.handoff.awaitingInventory) {
+      if (journaled) return false;
       const conversationId = this.host.holdFor();
       if (id && conversationId) {
         this.outbox.hold({ id, text: text8, conversationId, original });
@@ -55102,7 +55124,12 @@ var SubmissionDesk = class {
       else reject();
       return false;
     }
-    if (id) this.handoff.remember(id, text8, original);
+    if (id && journaled) this.originals.set(id, original);
+    else if (id) {
+      const route = this.host.destination?.();
+      const window10 = this.window?.session === route?.session ? this.window?.generation : void 0;
+      this.handoff.remember(id, text8, original, route && { ...route, window: window10 });
+    }
     return true;
   }
   /** Refuse a message: its draft waits for a composer, and the views say why. */
@@ -55126,6 +55153,7 @@ var SubmissionDesk = class {
   }
   /** The session is back: send what waited, in order, into `conversationId` only. */
   flush(conversationId) {
+    if (this.handoff.awaitingInventory) return;
     for (const held2 of this.outbox.take()) {
       if (conversationId !== null && conversationId === held2.conversationId) {
         this.host.resubmit(held2.text, held2.id, held2.original);
@@ -55133,11 +55161,11 @@ var SubmissionDesk = class {
       } else this.refuse(held2.id, held2.text, CHANGED_WARNING, held2.original);
     }
   }
-  /** A socket was confirmed: re-send what an earlier socket may have lost (same
-   *  session) or mark it uncertain (another session), then deliver handed-off messages. */
+  /** Only an explicit handoff permits immediate transfer to a new socket. */
   reattach(sameSession) {
     const resend = (text8, id, original) => this.host.resubmit(text8, id, original);
-    this.handoff.reattached(sameSession, resend);
+    this.window = void 0;
+    this.handoff.reattached(sameSession);
     this.handoff.resume(resend);
   }
   /** A user action on a row; `connected` says whether a retry can go out now. */
@@ -55156,9 +55184,21 @@ var SubmissionDesk = class {
   /** A server receipt: keep a live refusal's draft before anything forgets it,
    *  record the state, and return the frame as views should see it. */
   receipt(msg) {
+    if (msg.receiptWindow && msg.sessionId)
+      this.window = { session: msg.sessionId, generation: msg.receiptWindow };
+    if (msg.known) {
+      const destination = this.host.destination?.();
+      const waiting4 = this.handoff.awaitingInventory;
+      this.handoff.inventory(msg, destination, (text8, id, original) => this.host.resubmit(text8, id, original));
+      if (waiting4) this.flush(destination?.conversation ?? null);
+      const known2 = new Set(msg.known);
+      for (const id of this.originals.keys()) if (!known2.has(id)) this.originals.delete(id);
+    }
     if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
-      this.host.keep(msg.id, String(msg.text ?? ""), [msg.restore, this.handoff.original(msg.id)]);
-    if (!msg.actionRejected) this.handoff.receive(msg);
+      this.host.keep(msg.id, String(msg.text ?? ""), [msg.restore, this.originals.get(msg.id) ?? this.handoff.original(msg.id)]);
+    if (this.originals.has(msg.id)) {
+      if (msg.committed || ["read", "cancelled", "fallback"].includes(msg.state ?? "")) this.originals.delete(msg.id);
+    } else if (!msg.actionRejected) this.handoff.receive(msg);
     let view = { ...msg, retryable: false };
     if (view.known) view = { ...view, known: [.../* @__PURE__ */ new Set([...view.known, ...this.handoff.tracked()])] };
     return view;
@@ -55357,6 +55397,7 @@ var CoreBase = class {
     this.identity = new ConversationIdentity(conversationId, log);
     this.link = new SessionLink(socket, this.linkHost(), heartbeat);
     this.desk = new SubmissionDesk({
+      destination: () => ({ session: host.sessionId() ?? "", conversation: this.identity.conversationId ?? "" }),
       emit: (update) => host.desk.emit(update),
       keep: (id, text8, drafts) => host.desk.keep(id, text8, drafts),
       resubmit: (text8, id, original) => host.desk.resubmit(text8, id, original),
@@ -55382,6 +55423,18 @@ var CoreBase = class {
   automatic = false;
   /** The server session the last confirmed socket belonged to (a create names it). */
   authenticatedSessionId;
+  /** The confirmed session is the one the last confirmed socket had (a reattach). */
+  sameSession() {
+    const sessionId = this.host.sessionId();
+    return sessionId !== void 0 && sessionId === this.authenticatedSessionId;
+  }
+  /** Start the inventory check before releasing messages waiting for this conversation. */
+  reattached(before) {
+    this.desk.reattach(this.sameSession());
+    this.authenticatedSessionId = this.host.sessionId();
+    before?.();
+    this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
+  }
   /** A frame for the server; refused while the identity is on hold (except a resume). */
   send(frame) {
     if (this.identity.hold && frame.type !== "session:resume") return false;
@@ -55523,7 +55576,10 @@ var SessionProtocol = class extends CoreBase {
   receive(frame) {
     const msg = frame;
     if (msg.type === "session:handoff" || msg.type === "session:closed" || msg.type === "session:closing") return void 0;
-    if (msg.type === "session:submission") frame = this.desk.receipt(msg);
+    if (msg.type === "session:submission") {
+      if (msg.sessionId && this.host.sessionId() && msg.sessionId !== this.host.sessionId()) return;
+      frame = this.desk.receipt(msg);
+    }
     if (msg.type === "session:resume-not-found" || msg.type === "session:created" && msg.resumeNotFound) {
       if (msg.type === "session:created") this.sendRaw({ type: "session:end" });
       this.identity.pendingNewConversation = false;
@@ -55579,19 +55635,6 @@ var SessionProtocol = class extends CoreBase {
     const deferred = this.deferred.filter(ours);
     this.deferred = this.deferred.filter((frame) => !ours(frame));
     for (const frame of deferred) dispatch(frame);
-  }
-  /** The confirmed session is the one the last confirmed socket had (a reattach). */
-  sameSession() {
-    const sessionId = this.host.sessionId();
-    return sessionId !== void 0 && sessionId === this.authenticatedSessionId;
-  }
-  /** The session is confirmed: re-send what an earlier socket of the same
-   *  session may have lost, then (after `before`) what waited. */
-  reattached(before) {
-    this.desk.reattach(this.sameSession());
-    this.authenticatedSessionId = this.host.sessionId();
-    before?.();
-    this.desk.flush(this.identity.hold ? null : this.identity.conversationId);
   }
   /** What a frame says about the chat's engine. Only an engine that runs, or a
    *  chat that sleeps without one, may prove the connection stable: a chat shown
@@ -62190,12 +62233,12 @@ var TabSession = class {
   /** A message of the user. None waits for, or is refused by, component publication
    *  (main's contract for every engine): expansion uses the server's current snapshot,
    *  and a slash message only refreshes it in the background for later commands. */
-  submitText(text8, submissionId, original) {
+  submitText(text8, submissionId, original, journaled = false) {
     if (/^\s*\//.test(text8))
       void this.ports.refreshComponents(this.config).catch(
         (error) => console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`)
       );
-    return this.core.desk.submit(text8, submissionId, original);
+    return this.core.desk.submit(text8, submissionId, original, journaled);
   }
   /** The todo list of the session that ended stays with it. */
   renewTodos() {
@@ -62349,8 +62392,8 @@ var SessionTab = class {
   }
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. */
-  submitText(text8, submissionId, original) {
-    return this.session.submitText(text8, submissionId, original);
+  submitText(text8, submissionId, original, journaled = false) {
+    return this.session.submitText(text8, submissionId, original, journaled);
   }
   submissionAction(id, action, dialogEpoch) {
     this.session.core.desk.action(id, action, this.session.connection.authenticated, dialogEpoch);
@@ -73529,12 +73572,164 @@ var import_node_path91 = __toESM(require("node:path"), 1);
 init_transcript();
 
 // ../packages/host/presentation.ts
-var import_node_crypto38 = require("node:crypto");
+var import_node_crypto39 = require("node:crypto");
 init_transcript();
 init_submission_contract();
 
 // ../packages/host/restored-submissions.ts
 init_submission_contract();
+
+// ../packages/host/submission-state.ts
+var import_node_crypto38 = require("node:crypto");
+init_state_writer();
+var import_node_fs71 = __toESM(require("node:fs"), 1);
+var import_node_path90 = __toESM(require("node:path"), 1);
+init_submission_contract();
+init_transcript();
+function deliverySnapshot(value2) {
+  const { conversation, engine, cwd, steer, attempt } = value2;
+  if (typeof conversation !== "string" || conversation.length > 1024 || !text7(engine, 128) || typeof cwd !== "string" || cwd.length > 32768 || !boolean2(steer) || !boolean2(value2.returning) || attempt !== void 0 && (!attempt || !text7(attempt.session, 1024) || attempt.window !== void 0 && !text7(attempt.window, 128) || !boolean2(attempt.sent) || !boolean2(attempt.answered)))
+    throw new Error("Invalid submission delivery");
+  return {
+    conversation,
+    engine,
+    cwd,
+    ...steer ? { steer } : {},
+    ...value2.returning ? { returning: true } : {},
+    ...attempt ? { attempt: {
+      session: attempt.session,
+      ...attempt.window ? { window: attempt.window } : {},
+      ...attempt.sent ? { sent: true } : {},
+      ...attempt.answered ? { answered: true } : {}
+    } } : {}
+  };
+}
+function deliveryKey({ conversation, engine, cwd }) {
+  return "conversation-" + (0, import_node_crypto38.createHash)("sha256").update(JSON.stringify([conversation, engine, cwd])).digest("hex");
+}
+var MAX_TEXT = 32 * 1024 * 1024;
+var MAX_SETTLED = 2e4;
+var MAX_FILE = 256 * 1024 * 1024;
+async function* ledgerChunks(snapshot2) {
+  let bytes = 0;
+  for await (const chunk of jsonChunks(snapshot2)) {
+    bytes += Buffer.byteLength(chunk);
+    if (bytes > MAX_FILE) throw new Error("Workspace submission state limit reached");
+    yield chunk;
+  }
+}
+var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
+var text7 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
+var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
+var WorkspaceSubmissionState = class {
+  // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
+  verified = /* @__PURE__ */ new WeakMap();
+  file;
+  scope;
+  constructor(storage, root, serverUrl, token) {
+    this.file = import_node_path90.default.join(storage, "workspace-submissions.json");
+    this.scope = workspaceScope(root, serverUrl, token);
+  }
+  load() {
+    try {
+      if (import_node_fs71.default.statSync(this.file).size > MAX_FILE) throw new Error("oversized");
+      const state = JSON.parse(import_node_fs71.default.readFileSync(this.file, "utf8"));
+      if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error("invalid scope");
+      if (state.scope !== this.scope) return { submissions: [], consumedRows: [] };
+      return this.validate(state);
+    } catch (error) {
+      if (error.code === "ENOENT") return { submissions: [], consumedRows: [] };
+      throw new Error("Workspace submission state is unreadable; restore storage before starting");
+    }
+  }
+  failures = 0;
+  save(state) {
+    const snapshot2 = { version: 1, scope: this.scope, ...this.validate(state) };
+    const generation3 = this.failures;
+    return enqueueState(this.file, async () => {
+      if (this.failures !== generation3) throw new Error("Previous submission write failed");
+      try {
+        const small = snapshot2.submissions.length <= 64 && !snapshot2.settled?.length && snapshot2.consumedRows.length === 0 && snapshot2.submissions.every((item2) => !item2.source && item2.bytes <= 2048 && !item2.receipt.warning && item2.receipt.id.length <= 128);
+        const data = small ? JSON.stringify(snapshot2) : ledgerChunks(snapshot2);
+        await replaceFile(this.file, data, true, false);
+      } catch (error) {
+        this.failures++;
+        throw error;
+      }
+    }, this);
+  }
+  validContent({ receipt, bytes, digest: digest2 }) {
+    const value2 = receipt.text;
+    if (typeof value2 !== "string" || value2.length > MAX_TEXT) return false;
+    const known2 = this.verified.get(receipt);
+    if (known2?.text === value2) return known2.bytes === bytes && known2.digest === digest2;
+    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto38.createHash)("sha256").update(value2).digest("hex")) return false;
+    this.verified.set(receipt, { text: value2, bytes, digest: digest2 });
+    return true;
+  }
+  validate(state) {
+    if (!Array.isArray(state.submissions) || state.submissions.length > 1e4 || !Array.isArray(state.consumedRows) || state.consumedRows.length > MAX_CLAIM_TABS) throw new Error("Invalid submission state");
+    const ids = /* @__PURE__ */ new Set();
+    const identity2 = (tab, id) => `${tab.length}:${tab}${id}`;
+    let bytes = 0;
+    const submissions = state.submissions.map((item2) => {
+      const receipt = item2?.receipt;
+      if (!text7(item2?.tabId, 128) || !receipt || !text7(receipt.id, 1024) || !this.validContent(item2) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean2(receipt.cancelable) || !boolean2(receipt.committed) || !(receipt.uuid === void 0 || text7(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
+      const draft2 = item2.draft;
+      if (draft2 !== void 0 && (draft2 === null || typeof draft2 !== "object" || !Number.isSafeInteger(draft2.revision) || draft2.revision < 0 || typeof draft2.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft2.digest))) throw new Error("Invalid submission draft");
+      const source = item2.source;
+      const field2 = (value2) => typeof value2 === "string" && value2.length <= 4096;
+      if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text7(a.path, 4096) || !field2(a.name) || !field2(a.ext)))) throw new Error("Invalid submission source");
+      const key2 = identity2(item2.tabId, receipt.id);
+      bytes += item2.bytes + (source ? Buffer.byteLength(source.text) : 0);
+      if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
+      ids.add(key2);
+      const kept2 = receipt.kept;
+      if (kept2 !== void 0 && (receipt.state !== "cancelled" || kept2 !== null && (!Number.isSafeInteger(kept2?.bytes) || kept2.bytes < 0 || kept2.bytes > MAX_TEXT || !(kept2.preview === void 0 || typeof kept2.preview === "string" && kept2.preview.length <= KEPT_PREVIEW_CHARS) || !(kept2.files === void 0 || Number.isSafeInteger(kept2.files) && kept2.files >= 0)))) throw new Error("Invalid kept refusal");
+      const queue = receipt.fallbackQueue;
+      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean2(queue.consumed) || !boolean2(queue.dismissed))) throw new Error("Invalid queue receipt");
+      return {
+        tabId: item2.tabId,
+        digest: item2.digest,
+        bytes: item2.bytes,
+        ...item2.delivery !== void 0 ? { delivery: deliverySnapshot(item2.delivery) } : {},
+        ...draft2 ? { draft: { revision: draft2.revision, digest: draft2.digest } } : {},
+        ...source ? { source: {
+          text: source.text,
+          attachments: source.attachments.map((a) => ({ path: a.path, name: a.name, ext: a.ext }))
+        } } : {},
+        receipt: {
+          id: receipt.id,
+          text: receipt.text,
+          state: receipt.state,
+          uuid: receipt.uuid,
+          ...kept2 !== void 0 ? { rejected: true, kept: kept2 && { bytes: kept2.bytes, preview: kept2.preview, files: kept2.files } } : {},
+          committed: receipt.committed,
+          cancelable: receipt.cancelable,
+          warning: receipt.warning,
+          createdAt: receipt.createdAt,
+          fallbackQueue: queue && { afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt, consumed: queue.consumed, dismissed: queue.dismissed }
+        }
+      };
+    });
+    const tabs2 = /* @__PURE__ */ new Set();
+    let rows2 = 0;
+    const consumedRows = state.consumedRows.map((item2) => {
+      if (!Array.isArray(item2) || item2.length !== 2 || !text7(item2[0], 128) || tabs2.has(item2[0]) || !Array.isArray(item2[1]) || item2[1].some((row) => !text7(row, 2048)) || new Set(item2[1]).size !== item2[1].length || (rows2 += item2[1].length) > MAX_CLAIM_ROWS) throw new Error("Invalid consumed rows");
+      tabs2.add(item2[0]);
+      return [item2[0], [...item2[1]]];
+    });
+    if (state.settled !== void 0 && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error("Invalid settled identities");
+    const settled = (state.settled ?? []).map((item2) => {
+      if (!Array.isArray(item2) || item2.length !== 3 || !text7(item2[0], 128) || !text7(item2[1], 1024) || typeof item2[2] !== "string" || !/^[a-f0-9]{64}$/.test(item2[2]) || ids.has(identity2(item2[0], item2[1]))) throw new Error("Invalid settled identity");
+      ids.add(identity2(item2[0], item2[1]));
+      return [item2[0], item2[1], item2[2]];
+    });
+    return { submissions, consumedRows, ...settled.length ? { settled } : {} };
+  }
+};
+
+// ../packages/host/restored-submissions.ts
 var NEVER_SENT_WARNING = "Not sent: the workspace stopped before this message reached the agent, and neither the server nor the chat has it.";
 function track(tabs2, tabId, id) {
   const ids = tabs2.get(tabId);
@@ -73557,14 +73752,42 @@ var RestoredSubmissions = class {
   proof = /* @__PURE__ */ new Map();
   /** Earliest entry on disk. Older messages cannot be ruled out. */
   diskFrom = /* @__PURE__ */ new Map();
+  bindings = /* @__PURE__ */ new Map();
   /** Restore the duplicate barrier first. Await the transcript before showing uncertain receipts. */
   load(tabIds, options) {
     const state = this.journal.load();
     for (const [tabId, rows2] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows2));
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id);
+    const sent = this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk);
+    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
+    return sent;
+  }
+  attach(tabIds, incoming2, awaitDisk) {
+    const delivery = this.journal.delivery;
+    const owners = /* @__PURE__ */ new Map();
+    for (const tab of tabIds) {
+      const key2 = delivery?.key(tab);
+      if (key2) owners.set(key2, tab);
+    }
+    for (const item2 of this.journal.parked) {
+      if (!owners.has(item2.tabId)) continue;
+      this.journal.parked.delete(item2);
+      incoming2.push(item2);
+    }
     const sent = [];
     const rescued = /* @__PURE__ */ new Set();
-    for (const item2 of state?.submissions ?? []) {
+    for (const item2 of incoming2) {
+      if (delivery && item2.delivery?.conversation) {
+        const key2 = deliveryKey(item2.delivery);
+        const owner2 = tabIds.has(item2.tabId) && delivery.key(item2.tabId) === key2 ? item2.tabId : owners.get(key2);
+        if (owner2 && (item2.delivery.attempt || item2.tabId === owner2)) item2.tabId = owner2;
+        else if (item2.delivery.attempt) {
+          this.journal.park(item2);
+          continue;
+        } else if (tabIds.has(item2.tabId)) {
+          item2.tabId = key2;
+        }
+      }
       if (!tabIds.has(item2.tabId)) {
         const route = item2.delivery;
         if (!route || route.attempt || !this.journal.delivery || item2.receipt.state !== "queued" || item2.receipt.committed) continue;
@@ -73575,6 +73798,7 @@ var RestoredSubmissions = class {
       if (item2.delivery?.conversation === "") item2.delivery.returning = true;
       if (item2.draft) sent.push({ tabId: item2.tabId, draft: item2.draft });
       const receipt = { ...item2.receipt, cancelable: false };
+      if (item2.delivery) receipt.requireSubmissionId = true;
       const returned = this.journal.returns.get(item2.tabId)?.lookup(receipt.id);
       reconcileReturn(receipt, returned);
       if (item2.delivery && returned === "queue") Object.assign(receipt, endSubmission(receipt, { end: "withdrawn" }));
@@ -73589,10 +73813,9 @@ var RestoredSubmissions = class {
       const held2 = this.journal.submissions.add(item2.tabId, receipt.id, receipt, item2.digest, item2.bytes, item2.draft, item2.source);
       if (item2.delivery) held2.delivery = item2.delivery;
       if (uncertain && !receipt.fallbackQueue?.dismissed) track(this.unsettled, item2.tabId, receipt.id);
-      if (uncertain && options?.awaitDisk) track(this.awaitingDisk, item2.tabId, receipt.id);
+      if (uncertain && awaitDisk) track(this.awaitingDisk, item2.tabId, receipt.id);
     }
-    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)));
-    if (!options?.awaitDisk) queueMicrotask(() => {
+    if (!awaitDisk) queueMicrotask(() => {
       for (const tabId of tabIds) this.settleUnconfirmed(tabId);
     });
     for (const tab of rescued) queueMicrotask(() => this.journal.delivery?.closed(tab));
@@ -73611,7 +73834,7 @@ var RestoredSubmissions = class {
       if (!held2 || held2.receipt.committed || held2.receipt.state !== "uncertain" || known2.has(held2.id)) continue;
       if (held2.delivery) {
         const proof = this.proof.get(tabId);
-        if (this.diskFrom.get(tabId) !== Infinity) this.journal.delivery?.retry(held2, proof?.sessionId, proof?.receiptWindow);
+        if (proof && this.diskFrom.get(tabId) !== Infinity) this.journal.delivery?.retry(held2, proof);
         continue;
       }
       if ((held2.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue;
@@ -73648,13 +73871,51 @@ var RestoredSubmissions = class {
     this.journal.persist();
     this.settleUnconfirmed(tabId);
   }
+  observe(channel, args, settle2, awaitDisk) {
+    if (!this.journal.delivery) return;
+    const [id, state] = args;
+    if (channel === "connection-state-changed" && ["disconnected", "connecting", "error"].includes(state?.status))
+      this.disconnected(id);
+    const bind = (tab) => {
+      if (tab && this.rebind(tab, awaitDisk)) settle2(tab);
+    };
+    if (channel === "tab:created") bind(id?.id);
+    if (channel === "tab:list-changed" && Array.isArray(id)) for (const tab of id) bind(tab.id);
+    if (channel === "session-restarted") bind(id);
+  }
+  rebind(tab, awaitDisk) {
+    const key2 = this.journal.delivery?.key(tab);
+    if (!key2 || this.bindings.get(tab) === key2 && !this.journal.parked.size) return false;
+    this.bindings.set(tab, key2);
+    for (const held2 of this.journal.submissions.of(tab)) {
+      if (!held2.delivery?.conversation || deliveryKey(held2.delivery) === key2) continue;
+      if (held2.delivery.attempt || held2.receipt.state !== "queued") this.journal.detach(held2);
+    }
+    if (![...this.journal.parked].some((item2) => item2.tabId === key2)) return false;
+    this.forgetTab(tab);
+    this.bindings.set(tab, key2);
+    this.attach(/* @__PURE__ */ new Set([tab]), [], awaitDisk);
+    return true;
+  }
+  disconnected(tabId) {
+    this.serverKnown.delete(tabId);
+    this.proof.delete(tabId);
+    for (const held2 of this.journal.submissions.of(tabId)) {
+      const attempt = held2.delivery?.attempt;
+      if (!attempt?.sent || attempt.answered || held2.receipt.committed || held2.receipt.state === "cancelled") continue;
+      track(this.unsettled, tabId, held2.id);
+      this.journal.delivery?.disconnected(tabId);
+    }
+  }
   /** Reattach snapshot: pending receipts the server process does not track
    *  will never be updated again; stop offering Cancel for them. */
   serverTracks(tabId, known2, proof = {}) {
-    this.proof.set(tabId, proof);
+    this.proof.set(tabId, { ...proof, known: [...known2] });
     const lost = this.journal.receipts(tabId).filter((receipt) => {
       const route = this.journal.submissions.get(tabId, receipt.id)?.delivery;
-      return (!route || route.attempt?.sent) && lostAfterSnapshot(receipt, known2);
+      if (route?.attempt && known2.has(receipt.id)) route.attempt.answered = true;
+      const pending6 = route?.attempt?.sent && (route.attempt.answered || this.unsettled.get(tabId)?.has(receipt.id));
+      return (!route || pending6) && lostAfterSnapshot(receipt, known2);
     });
     for (const receipt of lost) {
       Object.assign(receipt, endSubmission(receipt, { end: "unconfirmed", warning: LOST_RECEIPT_WARNING }));
@@ -73680,10 +73941,11 @@ var RestoredSubmissions = class {
     for (const tabs2 of this.all()) tabs2.delete(tabId);
   }
   clear() {
+    this.journal.parked.clear();
     for (const tabs2 of this.all()) tabs2.clear();
   }
   all() {
-    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom, this.proof];
+    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom, this.proof, this.bindings];
   }
 };
 
@@ -73883,6 +74145,28 @@ var SubmissionJournal = class {
   delivery;
   /** By tab and id; its accept budget counts unfinished ones only. */
   submissions;
+  /** Unanswered attempts without an open tab. Never part of a view snapshot. */
+  parked = /* @__PURE__ */ new Set();
+  park(item2) {
+    if (!item2.delivery?.attempt || !item2.delivery.conversation || item2.receipt.committed || item2.receipt.state === "cancelled" || item2.receipt.fallbackQueue?.dismissed) return;
+    this.parked.add({ ...item2, tabId: deliveryKey(item2.delivery) });
+  }
+  durable(held2) {
+    return {
+      tabId: held2.tabId,
+      digest: held2.digest,
+      bytes: held2.bytes,
+      receipt: held2.receipt,
+      ...held2.delivery ? { delivery: held2.delivery } : {},
+      ...held2.draft ? { draft: held2.draft } : {},
+      ...held2.source ? { source: held2.source } : {}
+    };
+  }
+  detach(held2) {
+    if (held2.digest) this.park(this.durable(held2));
+    this.submissions.remove(held2);
+    this.persist();
+  }
   rows = new TranscriptClaims();
   returns;
   timer;
@@ -74022,15 +74306,8 @@ var SubmissionJournal = class {
       return true;
     };
     try {
-      const submissions = [...this.submissions.all()].filter((held2) => held2.digest !== void 0).map((held2) => ({
-        tabId: held2.tabId,
-        digest: held2.digest,
-        bytes: held2.bytes,
-        receipt: held2.receipt,
-        ...held2.delivery ? { delivery: held2.delivery } : {},
-        ...held2.draft ? { draft: held2.draft } : {},
-        ...held2.source ? { source: held2.source } : {}
-      }));
+      const submissions = [...this.submissions.all()].filter((h) => h.digest !== void 0).map((h) => this.durable(h));
+      submissions.push(...this.parked);
       const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() });
       if (!commit) return saved();
       return this.pending = commit.then(saved, failed2);
@@ -74220,7 +74497,7 @@ var WorkspacePresentation = class {
     }
     if (channel === "pty-submit-text" && typeof args[0] === "string" && typeof args[1] === "string" && typeof args[2] === "string") {
       if (!args[2] || args[2].length > 1024) throw new Error("Expected a submission identity");
-      const digest2 = (0, import_node_crypto38.createHash)("sha256").update(args[1]).digest("hex");
+      const digest2 = (0, import_node_crypto39.createHash)("sha256").update(args[1]).digest("hex");
       const prior = this.submissions.identity(args[0], args[2]);
       if (prior !== void 0) {
         if (prior !== digest2) throw new Error("Submission identity already used for different text");
@@ -74351,25 +74628,26 @@ var HostDelivery = class {
   preparing = /* @__PURE__ */ new Set();
   waiting = /* @__PURE__ */ new Set();
   owners = /* @__PURE__ */ new Map();
+  key(tab) {
+    const target = this.port.target(tab);
+    return target?.conversation ? deliveryKey(target) : void 0;
+  }
   address(held2) {
     const target = this.port.target(held2.tabId);
     if (!target) return;
     if (this.port.owner) this.owners.set(held2.tabId, this.port.owner());
     const { conversation, engine, cwd } = target;
     held2.delivery = { conversation, engine, cwd };
+    held2.receipt.requireSubmissionId = true;
     held2.receipt.actions = ["cancel"];
   }
   local(tab) {
     return this.journal.submissions.of(tab).filter((h) => !!h.delivery && (!h.delivery.attempt || this.preparing.has(h)) && !h.receipt.committed && h.receipt.state === "queued" && !this.returning.has(h) && !this.journal.writing.has(h.receipt));
   }
-  /** False consumes the page frame. Only unaddressed messages use ordinary IPC. */
   async dispatch(tab, id) {
-    if (typeof id !== "string") return true;
-    const held2 = this.journal.submissions.get(tab, id);
-    if (!held2?.delivery) return !!held2;
+    if (!this.journal.submissions.get(tab, id)?.delivery) return;
     this.port.wake(tab);
     await this.pump(tab);
-    return false;
   }
   resume(tab) {
     const rows2 = this.journal.submissions.of(tab);
@@ -74382,14 +74660,11 @@ var HostDelivery = class {
       void this.pump(tab);
     });
   }
-  /** Only an uninterrupted server inventory for this exact attempt can
-   * turn absence into proof that the server never took the message. */
-  retry(held2, session, window10) {
+  retry(held2, inventory) {
     const route = held2.delivery;
-    const attempt = route?.attempt;
     const target = this.port.target(held2.tabId);
-    if (!route?.conversation || !attempt || attempt.answered || !window10 || attempt.window !== window10 || attempt.session !== session || !target || session !== target.session || !matches2(route, target)) return;
-    this.windows.set(held2.tabId, { session, generation: window10 });
+    if (!route || !target || target.session !== inventory.sessionId || !matches2(route, target) || !canReplay(route.attempt, inventory, held2.id, route.conversation, target.conversation)) return;
+    this.windows.set(held2.tabId, { session: target.session, generation: inventory.receiptWindow });
     delete route.attempt;
     Object.assign(held2.receipt, { state: "queued", actions: ["cancel"], cancelable: true, warning: void 0 });
     this.journal.changed(held2);
@@ -74398,12 +74673,20 @@ var HostDelivery = class {
     this.waiting.delete(tab);
     void this.pump(tab);
   }
+  disconnected(tab) {
+    this.windows.delete(tab);
+    this.waiting.add(tab);
+  }
   closed(tab) {
     this.windows.delete(tab);
     this.waiting.delete(tab);
-    const rows2 = this.local(tab);
-    const owner2 = this.owners.get(tab);
+    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state === "uncertain")
+      this.journal.detach(h);
+    this.rescue(tab, this.local(tab));
     this.owners.delete(tab);
+  }
+  rescue(tab, rows2) {
+    const owner2 = this.owners.get(tab);
     if (!rows2.length || owner2?.() === false) return;
     const next = this.port.rescue(rows2[0].delivery.cwd);
     if (this.port.owner) this.owners.set(next, this.port.owner());
@@ -74425,8 +74708,10 @@ var HostDelivery = class {
         const local = this.local(tab);
         if (local.length) item2.known = [.../* @__PURE__ */ new Set([...item2.known, ...local.map((h) => h.id)])];
       }
-      if (item2?.receiptWindow && item2.sessionId)
+      if (item2?.receiptWindow && item2.sessionId) {
         this.windows.set(tab, { session: item2.sessionId, generation: item2.receiptWindow });
+        void this.pump(tab);
+      }
       if (item2?.id && item2.sessionId) {
         const attempt = this.journal.submissions.get(tab, item2.id)?.delivery?.attempt;
         if (attempt) attempt.answered = true;
@@ -74438,8 +74723,12 @@ var HostDelivery = class {
         this.waiting.delete(tab);
       }
       const session = this.port.target(tab)?.session;
-      if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some((h) => h.delivery?.attempt?.session === session && h.receipt.state === "uncertain")) this.waiting.delete(tab);
-      void this.pump(tab);
+      if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some((h) => h.delivery?.attempt?.session === session && !h.delivery.attempt.answered)) this.waiting.delete(tab);
+      if (session && item2?.sessionId && !this.windows.has(tab) && this.local(tab).length)
+        setTimeout(() => {
+          void this.pump(tab);
+        }, 1e3).unref();
+      else void this.pump(tab);
     }
   }
   control(channel, args) {
@@ -74489,7 +74778,12 @@ var HostDelivery = class {
     const target = this.port.target(tab);
     if (!target) return;
     const rows2 = this.local(tab);
-    const changed2 = rows2.filter((h) => h.delivery.returning || !matches2(h.delivery, target) || !h.delivery.conversation && !target.session);
+    const orphaned = rows2.filter((h) => !h.delivery.returning && !matches2(h.delivery, target));
+    if (orphaned.length) {
+      this.rescue(tab, orphaned);
+      return rows2.length === orphaned.length ? void 0 : this.pump(tab);
+    }
+    const changed2 = rows2.filter((h) => h.delivery.returning || !h.delivery.conversation && !target.session);
     if (!changed2.length && !target.session) return;
     const work = changed2.length ? this.restore(tab, changed2) : this.transmit(tab, target, rows2);
     const done = work.finally(() => this.running.delete(tab));
@@ -74525,153 +74819,6 @@ var HostDelivery = class {
   }
 };
 
-// ../packages/host/submission-state.ts
-var import_node_crypto39 = require("node:crypto");
-init_state_writer();
-var import_node_fs71 = __toESM(require("node:fs"), 1);
-var import_node_path90 = __toESM(require("node:path"), 1);
-init_submission_contract();
-init_transcript();
-function deliverySnapshot(value2) {
-  const { conversation, engine, cwd, steer, attempt } = value2;
-  if (typeof conversation !== "string" || conversation.length > 1024 || !text7(engine, 128) || typeof cwd !== "string" || cwd.length > 32768 || !boolean2(steer) || !boolean2(value2.returning) || attempt !== void 0 && (!attempt || !text7(attempt.session, 1024) || attempt.window !== void 0 && !text7(attempt.window, 128) || !boolean2(attempt.sent) || !boolean2(attempt.answered)))
-    throw new Error("Invalid submission delivery");
-  return {
-    conversation,
-    engine,
-    cwd,
-    ...steer ? { steer } : {},
-    ...value2.returning ? { returning: true } : {},
-    ...attempt ? { attempt: {
-      session: attempt.session,
-      ...attempt.window ? { window: attempt.window } : {},
-      ...attempt.sent ? { sent: true } : {},
-      ...attempt.answered ? { answered: true } : {}
-    } } : {}
-  };
-}
-var MAX_TEXT = 32 * 1024 * 1024;
-var MAX_SETTLED = 2e4;
-var MAX_FILE = 256 * 1024 * 1024;
-async function* ledgerChunks(snapshot2) {
-  let bytes = 0;
-  for await (const chunk of jsonChunks(snapshot2)) {
-    bytes += Buffer.byteLength(chunk);
-    if (bytes > MAX_FILE) throw new Error("Workspace submission state limit reached");
-    yield chunk;
-  }
-}
-var STATES = /* @__PURE__ */ new Set(["queued", "sending", "native", "read", "cancelled", "uncertain", "fallback"]);
-var text7 = (value2, max) => typeof value2 === "string" && value2.length > 0 && value2.length <= max;
-var boolean2 = (value2) => value2 === void 0 || typeof value2 === "boolean";
-var WorkspaceSubmissionState = class {
-  // Status updates reuse most receipts. Keep hashes only as long as their receipts live.
-  verified = /* @__PURE__ */ new WeakMap();
-  file;
-  scope;
-  constructor(storage, root, serverUrl, token) {
-    this.file = import_node_path90.default.join(storage, "workspace-submissions.json");
-    this.scope = workspaceScope(root, serverUrl, token);
-  }
-  load() {
-    try {
-      if (import_node_fs71.default.statSync(this.file).size > MAX_FILE) throw new Error("oversized");
-      const state = JSON.parse(import_node_fs71.default.readFileSync(this.file, "utf8"));
-      if (state.version !== 1 || !/^[a-f0-9]{64}$/.test(state.scope)) throw new Error("invalid scope");
-      if (state.scope !== this.scope) return { submissions: [], consumedRows: [] };
-      return this.validate(state);
-    } catch (error) {
-      if (error.code === "ENOENT") return { submissions: [], consumedRows: [] };
-      throw new Error("Workspace submission state is unreadable; restore storage before starting");
-    }
-  }
-  failures = 0;
-  save(state) {
-    const snapshot2 = { version: 1, scope: this.scope, ...this.validate(state) };
-    const generation3 = this.failures;
-    return enqueueState(this.file, async () => {
-      if (this.failures !== generation3) throw new Error("Previous submission write failed");
-      try {
-        const small = snapshot2.submissions.length <= 64 && !snapshot2.settled?.length && snapshot2.consumedRows.length === 0 && snapshot2.submissions.every((item2) => !item2.source && item2.bytes <= 2048 && !item2.receipt.warning && item2.receipt.id.length <= 128);
-        const data = small ? JSON.stringify(snapshot2) : ledgerChunks(snapshot2);
-        await replaceFile(this.file, data, true, false);
-      } catch (error) {
-        this.failures++;
-        throw error;
-      }
-    }, this);
-  }
-  validContent({ receipt, bytes, digest: digest2 }) {
-    const value2 = receipt.text;
-    if (typeof value2 !== "string" || value2.length > MAX_TEXT) return false;
-    const known2 = this.verified.get(receipt);
-    if (known2?.text === value2) return known2.bytes === bytes && known2.digest === digest2;
-    if (bytes !== Buffer.byteLength(value2) || bytes > MAX_TEXT || digest2 !== (0, import_node_crypto39.createHash)("sha256").update(value2).digest("hex")) return false;
-    this.verified.set(receipt, { text: value2, bytes, digest: digest2 });
-    return true;
-  }
-  validate(state) {
-    if (!Array.isArray(state.submissions) || state.submissions.length > 1e4 || !Array.isArray(state.consumedRows) || state.consumedRows.length > MAX_CLAIM_TABS) throw new Error("Invalid submission state");
-    const ids = /* @__PURE__ */ new Set();
-    const identity2 = (tab, id) => `${tab.length}:${tab}${id}`;
-    let bytes = 0;
-    const submissions = state.submissions.map((item2) => {
-      const receipt = item2?.receipt;
-      if (!text7(item2?.tabId, 128) || !receipt || !text7(receipt.id, 1024) || !this.validContent(item2) || receipt.state !== void 0 && !STATES.has(receipt.state) || !boolean2(receipt.cancelable) || !boolean2(receipt.committed) || !(receipt.uuid === void 0 || text7(receipt.uuid, 1024)) || !(receipt.warning === void 0 || typeof receipt.warning === "string" && receipt.warning.length <= 4096) || !(receipt.createdAt === void 0 || Number.isSafeInteger(receipt.createdAt) && receipt.createdAt >= 0)) throw new Error("Invalid submission");
-      const draft2 = item2.draft;
-      if (draft2 !== void 0 && (draft2 === null || typeof draft2 !== "object" || !Number.isSafeInteger(draft2.revision) || draft2.revision < 0 || typeof draft2.digest !== "string" || !/^[a-f0-9]{64}$/.test(draft2.digest))) throw new Error("Invalid submission draft");
-      const source = item2.source;
-      const field2 = (value2) => typeof value2 === "string" && value2.length <= 4096;
-      if (source !== void 0 && (source === null || typeof source !== "object" || typeof source.text !== "string" || !Array.isArray(source.attachments) || source.attachments.length > 256 || source.attachments.some((a) => !a || !text7(a.path, 4096) || !field2(a.name) || !field2(a.ext)))) throw new Error("Invalid submission source");
-      const key2 = identity2(item2.tabId, receipt.id);
-      bytes += item2.bytes + (source ? Buffer.byteLength(source.text) : 0);
-      if (ids.has(key2) || bytes > MAX_TEXT) throw new Error("Invalid submission identities");
-      ids.add(key2);
-      const kept2 = receipt.kept;
-      if (kept2 !== void 0 && (receipt.state !== "cancelled" || kept2 !== null && (!Number.isSafeInteger(kept2?.bytes) || kept2.bytes < 0 || kept2.bytes > MAX_TEXT || !(kept2.preview === void 0 || typeof kept2.preview === "string" && kept2.preview.length <= KEPT_PREVIEW_CHARS) || !(kept2.files === void 0 || Number.isSafeInteger(kept2.files) && kept2.files >= 0)))) throw new Error("Invalid kept refusal");
-      const queue = receipt.fallbackQueue;
-      if (queue && (!Number.isSafeInteger(queue.afterOrd) || queue.afterOrd < -1 || !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 || !boolean2(queue.consumed) || !boolean2(queue.dismissed))) throw new Error("Invalid queue receipt");
-      return {
-        tabId: item2.tabId,
-        digest: item2.digest,
-        bytes: item2.bytes,
-        ...item2.delivery !== void 0 ? { delivery: deliverySnapshot(item2.delivery) } : {},
-        ...draft2 ? { draft: { revision: draft2.revision, digest: draft2.digest } } : {},
-        ...source ? { source: {
-          text: source.text,
-          attachments: source.attachments.map((a) => ({ path: a.path, name: a.name, ext: a.ext }))
-        } } : {},
-        receipt: {
-          id: receipt.id,
-          text: receipt.text,
-          state: receipt.state,
-          uuid: receipt.uuid,
-          ...kept2 !== void 0 ? { rejected: true, kept: kept2 && { bytes: kept2.bytes, preview: kept2.preview, files: kept2.files } } : {},
-          committed: receipt.committed,
-          cancelable: receipt.cancelable,
-          warning: receipt.warning,
-          createdAt: receipt.createdAt,
-          fallbackQueue: queue && { afterOrd: queue.afterOrd, enqueuedAt: queue.enqueuedAt, consumed: queue.consumed, dismissed: queue.dismissed }
-        }
-      };
-    });
-    const tabs2 = /* @__PURE__ */ new Set();
-    let rows2 = 0;
-    const consumedRows = state.consumedRows.map((item2) => {
-      if (!Array.isArray(item2) || item2.length !== 2 || !text7(item2[0], 128) || tabs2.has(item2[0]) || !Array.isArray(item2[1]) || item2[1].some((row) => !text7(row, 2048)) || new Set(item2[1]).size !== item2[1].length || (rows2 += item2[1].length) > MAX_CLAIM_ROWS) throw new Error("Invalid consumed rows");
-      tabs2.add(item2[0]);
-      return [item2[0], [...item2[1]]];
-    });
-    if (state.settled !== void 0 && (!Array.isArray(state.settled) || state.settled.length > MAX_SETTLED)) throw new Error("Invalid settled identities");
-    const settled = (state.settled ?? []).map((item2) => {
-      if (!Array.isArray(item2) || item2.length !== 3 || !text7(item2[0], 128) || !text7(item2[1], 1024) || typeof item2[2] !== "string" || !/^[a-f0-9]{64}$/.test(item2[2]) || ids.has(identity2(item2[0], item2[1]))) throw new Error("Invalid settled identity");
-      ids.add(identity2(item2[0], item2[1]));
-      return [item2[0], item2[1], item2[2]];
-    });
-    return { submissions, consumedRows, ...settled.length ? { settled } : {} };
-  }
-};
-
 // ../packages/host/main/native-submissions.ts
 var NATIVE_ROOT2 = "kaminide-native";
 var STATE_FILE = "workspace-submissions.json";
@@ -74701,6 +74848,8 @@ var ChatFiledStorage = class {
     if (!this.dormant) {
       try {
         this.dormant = file.load();
+        for (const item2 of this.dormant.submissions) if (item2.delivery?.conversation && item2.delivery.attempt)
+          item2.tabId = deliveryKey(item2.delivery);
       } catch (error) {
         const kept2 = `${import_node_path91.default.join(this.ctx.storageDir(), STATE_FILE)}.unreadable-${Date.now()}`;
         try {
@@ -74739,7 +74888,7 @@ var ChatFiledStorage = class {
       if (!keys.has(tabId)) keys.set(tabId, this.ctx.chat(tabId));
       return keys.get(tabId);
     };
-    const submissions = state.submissions.map((item2) => ({ ...item2, tabId: chat(item2.tabId) }));
+    const submissions = state.submissions.map((item2) => ({ ...item2, tabId: item2.delivery?.attempt && item2.delivery.conversation ? item2.tabId : chat(item2.tabId) }));
     const consumedRows = state.consumedRows.map(([tabId, rows2]) => [chat(tabId), rows2]);
     const settled = (state.settled ?? []).map(([tabId, id, digest2]) => [chat(tabId), id, digest2]);
     const held2 = new Set(keys.values());
@@ -74778,13 +74927,11 @@ var NativeSubmissions = class {
       this.presentation.restored.settle(tabId, entries3 ?? [], entries3 !== void 0);
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId);
     };
-    let pending6;
     try {
-      pending6 = read(tabId);
+      void read(tabId).then(settle2, () => settle2());
     } catch {
-      return settle2();
+      settle2();
     }
-    void pending6.then(settle2, () => settle2());
   }
   keptDraft(tabId, id) {
     return this.presentation.keptDraft(tabId, id);
@@ -74808,6 +74955,8 @@ var NativeSubmissions = class {
   }
   /** Every frame the host sends its views. */
   observe(frame, drafts) {
+    if (frame.kind === "event" && typeof frame.channel === "string" && Array.isArray(frame.args))
+      this.presentation.restored.observe(frame.channel, frame.args, (id) => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk);
     return this.presentation.observe(frame, drafts);
   }
   /** A frame a view sends, before it is handled: false when it must not go on
@@ -74823,21 +74972,30 @@ var NativeSubmissions = class {
   dismissQueue(tabId, ids) {
     this.presentation.acceptInvoke({ kind: "invoke", channel: "workspace:queue-dismiss", args: [tabId, ids] });
   }
-  /** A tab now shows its chat: what that chat had on its way comes back,
-   *  with the drafts its accepted messages were sent from (presentation.ts). */
+  /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
+  async submitMessage(tab, text8, id, composer) {
+    if (!this.delivery || !this.ctx.delivery?.target(tab)) return false;
+    const args = [tab, text8, id, composer?.source];
+    if (!await this.accept({ kind: "send", channel: "pty-submit-text", args }, composer?.draft)) return false;
+    composer?.accepted();
+    await this.delivery.dispatch(tab, id);
+    return true;
+  }
+  /** The chat owns its accepted drafts even when the tab changes. */
   bound(tabId) {
+    if (this.presentation.restored.rebind(tabId, !!this.ctx.transcriptOnDisk)) this.settleFromDisk(tabId);
+    if (!this.storage) return [];
     const chat = this.ctx.chat(tabId);
-    if (!this.storage || this.restored.has(chat)) return [];
+    if (this.restored.has(chat)) return [];
     this.restored.add(chat);
     this.storage.restoring = /* @__PURE__ */ new Map([[chat, tabId]]);
-    let drafts;
+    const key2 = this.delivery?.key(tabId);
+    if (key2) this.storage.restoring.set(key2, tabId);
     try {
-      drafts = this.presentation.restored.load(/* @__PURE__ */ new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk }).map((item2) => item2.draft);
+      return this.restore(/* @__PURE__ */ new Set([tabId])).map((item2) => item2.draft);
     } finally {
       this.storage.restoring = void 0;
     }
-    this.settleFromDisk(tabId);
-    return drafts;
   }
   submissionDraft(tabId, id, queuedOnly = false) {
     return this.presentation.submissionDraft(tabId, id, queuedOnly);
@@ -74880,7 +75038,6 @@ function acceptSent(submissions, drafts, channel, args) {
   }
   const source = channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" ? sentSource(args[1], args[3]) : void 0;
   const draft2 = source && drafts?.sentFrom(tabId, source);
-  const accepted = accept(args, draft2);
   const finish = (accepted2) => {
     if (!accepted2 || !source) return accepted2;
     if (typeof args[2] === "string" && args[2]) drafts?.sent?.(tabId, args[2]);
@@ -74888,6 +75045,14 @@ function acceptSent(submissions, drafts, channel, args) {
     else drafts?.expectSent?.(tabId, source);
     return true;
   };
+  if (channel === "pty-submit-text" && typeof tabId === "string" && typeof args[1] === "string" && typeof args[2] === "string" && submissions.delivery && submissions.submitMessage)
+    return submissions.submitMessage(
+      tabId,
+      args[1],
+      args[2],
+      { source: args[3], draft: draft2, accepted: () => finish(true) }
+    ).then(() => false);
+  const accepted = accept(args, draft2);
   return typeof accepted === "boolean" ? finish(accepted) : accepted.then(finish);
 }
 function fileSend(submissions, drafts, hasChat, channel, args) {
@@ -74904,8 +75069,6 @@ function fileSend(submissions, drafts, hasChat, channel, args) {
     const owned = delivery?.control(channel, args);
     if (owned !== void 0) return owned.then((forward) => forward && acceptSent(submissions, drafts, channel, args)).catch(failed2);
     const result = acceptSent(submissions, drafts, channel, args);
-    if (channel === "pty-submit-text" && delivery)
-      return Promise.resolve(result).then((ok) => ok && delivery.dispatch(args[0], args[2])).catch(failed2);
     return typeof result === "boolean" ? result : result.catch(failed2);
   } catch (error) {
     return failed2(error);
@@ -75039,7 +75202,7 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
         };
       },
       wake,
-      send: (tab, text8, id, source) => tabs2.acts.submitText(tab, text8, id, source),
+      send: (tab, text8, id, source) => tabs2.getConnection(tab)?.submitText(text8, id, source, true) ?? false,
       steer: (tab, id) => tabs2.acts.submissionAction(tab, id, "steer"),
       restore: (tab, items2, ids) => {
         drafts.forgetSent(tab);

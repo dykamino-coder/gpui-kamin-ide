@@ -130,8 +130,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. */
-  submitText(text: string, submissionId?: string, original?: unknown): boolean {
-    return this.session.submitText(text, submissionId, original)
+  submitText(text: string, submissionId?: string, original?: unknown, journaled = false): boolean {
+    return this.session.submitText(text, submissionId, original, journaled)
   }
 
   submissionAction(id: string, action: SubmissionAction, dialogEpoch?: string): void {

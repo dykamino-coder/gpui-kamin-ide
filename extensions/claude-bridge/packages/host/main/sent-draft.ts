@@ -9,7 +9,7 @@ import type { NativeSubmissions } from './native-submissions'
 
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
-  submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'>,
+  submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'> & Partial<Pick<NativeSubmissions, 'delivery' | 'submitMessage'>>,
   drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'busy' | 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
   channel: string,
   args: unknown[],
@@ -48,7 +48,6 @@ export function acceptSent(
       ? sentSource(args[1], args[3])
       : undefined
   const draft = source && drafts?.sentFrom(tabId as string, source)
-  const accepted = accept(args, draft)
   const finish = (accepted: boolean) => {
     if (!accepted || !source) return accepted
     if (typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
@@ -58,6 +57,11 @@ export function acceptSent(
     else drafts?.expectSent?.(tabId as string, source)
     return true
   }
+  if (channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string' &&
+      typeof args[2] === 'string' && submissions.delivery && submissions.submitMessage)
+    return submissions.submitMessage(tabId, args[1], args[2],
+      { source: args[3], draft, accepted: () => finish(true) }).then(() => false)
+  const accepted = accept(args, draft)
   return typeof accepted === 'boolean' ? finish(accepted) : accepted.then(finish)
 }
 
@@ -86,8 +90,6 @@ export function fileSend(
     const owned = delivery?.control(channel, args)
     if (owned !== undefined) return owned.then(forward => forward && acceptSent(submissions, drafts, channel, args)).catch(failed)
     const result = acceptSent(submissions, drafts, channel, args)
-    if (channel === 'pty-submit-text' && delivery)
-      return Promise.resolve(result).then(ok => ok && delivery.dispatch(args[0] as string, args[2] as string)).catch(failed)
     return typeof result === 'boolean' ? result : result.catch(failed)
   } catch (error) { return failed(error) }
 }

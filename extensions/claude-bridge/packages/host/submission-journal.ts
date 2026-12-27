@@ -3,7 +3,7 @@ import { flushStateWrites } from './state-writer.js'
 import { TranscriptClaims } from '@kamin/bridge-client/transcript'
 import { endSubmission, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { PendingReturns, type Returned } from './draft-recovery.js'
-import type { SubmissionStorage } from './submission-state.js'
+import { deliveryKey, type DurableSubmission, type SubmissionStorage } from './submission-state.js'
 import { SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
 
 /** Receipt status changes are written together: one write per burst. */
@@ -23,6 +23,27 @@ export class SubmissionJournal {
   delivery?: import('./host-delivery.js').HostDelivery
   /** By tab and id; its accept budget counts unfinished ones only. */
   readonly submissions: SubmissionWindow
+  /** Unanswered attempts without an open tab. Never part of a view snapshot. */
+  readonly parked = new Set<DurableSubmission>()
+
+  park(item: DurableSubmission): void {
+    if (!item.delivery?.attempt || !item.delivery.conversation || item.receipt.committed ||
+        item.receipt.state === 'cancelled' || item.receipt.fallbackQueue?.dismissed) return
+    this.parked.add({ ...item, tabId: deliveryKey(item.delivery) })
+  }
+
+  private durable(held: Held): DurableSubmission {
+    return { tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as DurableSubmission['receipt'],
+      ...(held.delivery ? { delivery: held.delivery } : {}), ...(held.draft ? { draft: held.draft } : {}),
+      ...(held.source ? { source: held.source } : {}) }
+  }
+
+  detach(held: Held): void {
+    if (held.digest) this.park(this.durable(held))
+    this.submissions.remove(held)
+    this.persist()
+  }
+
   readonly rows = new TranscriptClaims()
   readonly returns: PendingReturns
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -171,10 +192,8 @@ export class SubmissionJournal {
       return true
     }
     try {
-      const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
-        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string },
-          ...(held.delivery ? { delivery: held.delivery } : {}),
-          ...(held.draft ? { draft: held.draft } : {}), ...(held.source ? { source: held.source } : {}) }))
+      const submissions = [...this.submissions.all()].filter(h => h.digest !== undefined).map(h => this.durable(h))
+      submissions.push(...this.parked)
       const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() })
       if (!commit) return saved()
       return this.pending = commit.then(saved, failed)

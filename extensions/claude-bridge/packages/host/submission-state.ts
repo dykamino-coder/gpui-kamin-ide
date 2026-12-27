@@ -28,6 +28,11 @@ function deliverySnapshot(value: Delivery): Delivery {
       ...(attempt.sent ? { sent: true } : {}), ...(attempt.answered ? { answered: true } : {}) } } : {}) }
 }
 
+/** Closed tabs have no durable identity. An unanswered send still has an owner. */
+export function deliveryKey({ conversation, engine, cwd }: Pick<Delivery, 'conversation' | 'engine' | 'cwd'>): string {
+  return 'conversation-' + createHash('sha256').update(JSON.stringify([conversation, engine, cwd])).digest('hex')
+}
+
 export interface DurableSubmission {
   delivery?: Delivery
   tabId: string

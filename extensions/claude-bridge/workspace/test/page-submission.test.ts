@@ -7,6 +7,7 @@ import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createBrowserSocket, type BridgeSocketOptions } from '@kamin/bridge-browser-client/socket'
+import { WorkspaceSessionState } from '../src/session-state.js'
 import { startRuntimeProcess } from './fixtures/runtime-process.js'
 import { waitFrame } from './fixtures/runtime-protocol.js'
 
@@ -49,9 +50,14 @@ async function fixture(t: TestContext) {
   const posts: string[] = []
   let runtime = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
   const endpoint = runtime.ready.origin.replace('http:', 'ws:') + '/bridge'
-  async function restart() {
+  async function restart(replace = false) {
     runtime.child.send('shutdown')
     await runtime.exited
+    if (replace) {
+      const state = new WorkspaceSessionState(path.join(root, 'storage'), root, upstreamUrl, 'synthetic-workspace-token')
+      await state.save([{ id: tab, cwd: root, engine: 'claude', label: '#1', createdAt: new Date().toISOString(),
+        conversationId: '00000000-0000-4000-8000-000000000003' }], tab)
+    }
     runtime = await startRuntimeProcess(root, tmp, home, upstreamUrl, cleanup)
   }
   async function open() {
@@ -114,6 +120,20 @@ async function fixture(t: TestContext) {
   const delivered = (id: string) => waitFrame(sent, events, f => f.submissionId === id, id)
   return { view, tab, send, delivered, disk, storage, posts, sent, open, restart, upstream, controls, returned, events }
 }
+
+test('page backlog cannot follow a tab into another conversation', async t => {
+  const f = await fixture(t)
+  f.view.page.suspend()
+  f.send(f.view, 'first')
+  f.view.page.dispose()
+  await f.restart(true)
+  const page = await f.open()
+  f.send(page, 'two')
+  await f.delivered('two')
+  assert.deepEqual(f.sent.map(frame => frame.submissionId), ['two'])
+  const args = await waitFrame(f.returned, f.events, args => args[2] === 'first', 'orphaned draft')
+  assert.equal(args[3].attachments[0].name, 'file.txt')
+})
 
 test('Escape after a lost frame sends only its cancellation to a reconnected workspace', async t => {
   const f = await fixture(t)

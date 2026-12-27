@@ -28,6 +28,7 @@ function fixture() {
   internal.session.link.adopt(first)
   internal.session.dispatchMessage({ type: 'session:created', sessionId: 'live' })
   internal.session.identity.conversationId = 'conv-1'
+  internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: '', known: [], receiptWindow: 'before' })
   const rows = () => publish.mock.calls.filter(c => c[0] === 'session:submission').map(c => c[2])
   // The socket is gone: its frames went nowhere, the tab reconnects.
   const drop = () => { internal.session.link.adopt(null); internal.session.connection.state = { status: 'connecting' } }
@@ -47,14 +48,25 @@ it('sends a message the dead socket swallowed again, under its id, when the same
   expect(f.submits(f.first)).toHaveLength(1)
   f.drop()
   const next = f.back('live')
+  expect(f.submits(next)).toEqual([])
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: '', known: [], receiptWindow: 'before' })
   expect(f.submits(next)).toEqual([{ type: 'session:submitText', data: 'swallowed', submissionId: 'lost' }])
-  // The reattach snapshot was taken before the server read it: it stays tracked.
-  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: '', known: [] })
   expect(f.rows().at(-1).known).toContain('lost')
   // Once only.
   f.drop()
   f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: 'lost', state: 'read' })
   expect(f.submits(f.back('live'))).toEqual([])
+})
+
+it.each(['rotated', 'absent', 'tracked', 'journal', 'different chat'])('does not replay on %s', mode => {
+  const f = fixture()
+  f.manager.submitText('swallowed', 'lost', undefined, mode === 'journal')
+  f.drop()
+  const next = f.back('live')
+  if (mode === 'different chat') f.internal.session.identity.conversationId = 'conv-2'
+  f.internal.session.dispatchMessage({ type: 'session:submission', sessionId: 'live', id: '',
+    known: mode === 'tracked' ? ['lost'] : [], receiptWindow: mode === 'absent' ? undefined : mode === 'rotated' ? 'after' : 'before' })
+  expect(f.submits(next)).toEqual([])
 })
 
 it('does not send again what the server already confirmed', () => {

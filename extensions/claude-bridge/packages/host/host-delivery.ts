@@ -1,7 +1,8 @@
+import { canReplay } from '@kamin/bridge-client/session/handoff'
 import { endSubmission, withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { SubmissionJournal } from './submission-journal.js'
 import type { Held, SentDraft } from './submission-window.js'
-import type { Delivery } from './submission-state.js'
+import { deliveryKey, type Delivery } from './submission-state.js'
 
 type Target = Pick<Delivery, 'conversation' | 'engine' | 'cwd'> & { session: string | undefined }
 export interface DeliveryPort {
@@ -31,12 +32,18 @@ export class HostDelivery {
 
   constructor(private journal: SubmissionJournal, private port: DeliveryPort) {}
 
+  key(tab: string): string | undefined {
+    const target = this.port.target(tab)
+    return target?.conversation ? deliveryKey(target) : undefined
+  }
+
   address(held: Held): void {
     const target = this.port.target(held.tabId)
     if (!target) return
     if (this.port.owner) this.owners.set(held.tabId, this.port.owner())
     const { conversation, engine, cwd } = target
     held.delivery = { conversation, engine, cwd }
+    held.receipt.requireSubmissionId = true
     held.receipt.actions = ['cancel']
   }
 
@@ -46,14 +53,10 @@ export class HostDelivery {
       h.receipt.state === 'queued' && !this.returning.has(h) && !this.journal.writing.has(h.receipt))
   }
 
-  /** False consumes the page frame. Only unaddressed messages use ordinary IPC. */
-  async dispatch(tab: string, id: string): Promise<boolean> {
-    if (typeof id !== 'string') return true
-    const held = this.journal.submissions.get(tab, id)
-    if (!held?.delivery) return !!held
+  async dispatch(tab: string, id: string): Promise<void> {
+    if (!this.journal.submissions.get(tab, id)?.delivery) return
     this.port.wake(tab)
     await this.pump(tab)
-    return false
   }
 
   resume(tab: string): void {
@@ -69,15 +72,12 @@ export class HostDelivery {
     })
   }
 
-  /** Only an uninterrupted server inventory for this exact attempt can
-   * turn absence into proof that the server never took the message. */
-  retry(held: Held, session?: string, window?: string): void {
+  retry(held: Held, inventory: Parameters<typeof canReplay>[1]): void {
     const route = held.delivery
-    const attempt = route?.attempt
     const target = this.port.target(held.tabId)
-    if (!route?.conversation || !attempt || attempt.answered || !window || attempt.window !== window ||
-        attempt.session !== session || !target || session !== target.session || !matches(route, target)) return
-    this.windows.set(held.tabId, { session, generation: window })
+    if (!route || !target || target.session !== inventory.sessionId || !matches(route, target) ||
+        !canReplay(route.attempt, inventory, held.id, route.conversation, target.conversation)) return
+    this.windows.set(held.tabId, { session: target.session!, generation: inventory.receiptWindow! })
     delete route.attempt
     Object.assign(held.receipt, { state: 'queued', actions: ['cancel'], cancelable: true, warning: undefined })
     this.journal.changed(held)
@@ -88,12 +88,22 @@ export class HostDelivery {
     void this.pump(tab)
   }
 
+  disconnected(tab: string): void {
+    this.windows.delete(tab)
+    this.waiting.add(tab)
+  }
+
   closed(tab: string): void {
     this.windows.delete(tab)
     this.waiting.delete(tab)
-    const rows = this.local(tab)
-    const owner = this.owners.get(tab)
+    for (const h of this.journal.submissions.of(tab)) if (h.delivery?.attempt?.sent || h.receipt.state === 'uncertain')
+      this.journal.detach(h)
+    this.rescue(tab, this.local(tab))
     this.owners.delete(tab)
+  }
+
+  private rescue(tab: string, rows: Local[]) {
+    const owner = this.owners.get(tab)
     if (!rows.length || owner?.() === false) return
     const next = this.port.rescue(rows[0]!.delivery.cwd)
     if (this.port.owner) this.owners.set(next, this.port.owner())
@@ -118,8 +128,10 @@ export class HostDelivery {
         const local = this.local(tab)
         if (local.length) item.known = [...new Set([...item.known, ...local.map(h => h.id)])]
       }
-      if (item?.receiptWindow && item.sessionId)
+      if (item?.receiptWindow && item.sessionId) {
         this.windows.set(tab, { session: item.sessionId, generation: item.receiptWindow })
+        void this.pump(tab)
+      }
       if (item?.id && item.sessionId) {
         const attempt = this.journal.submissions.get(tab, item.id)?.delivery?.attempt
         if (attempt) attempt.answered = true
@@ -132,8 +144,12 @@ export class HostDelivery {
       }
       const session = this.port.target(tab)?.session
       if (session && this.waiting.has(tab) && !this.journal.submissions.of(tab).some(h =>
-        h.delivery?.attempt?.session === session && h.receipt.state === 'uncertain')) this.waiting.delete(tab)
-      void this.pump(tab)
+        h.delivery?.attempt?.session === session && !h.delivery.attempt.answered)) this.waiting.delete(tab)
+      // A restored local send needs the generation announced immediately after creation.
+      // Older servers send no generation. Let them take a first attempt without retry proof.
+      if (session && item?.sessionId && !this.windows.has(tab) && this.local(tab).length)
+        setTimeout(() => { void this.pump(tab) }, 1000).unref()
+      else void this.pump(tab)
     }
   }
 
@@ -187,7 +203,12 @@ export class HostDelivery {
     const target = this.port.target(tab)
     if (!target) return
     const rows = this.local(tab)
-    const changed = rows.filter(h => h.delivery.returning || !matches(h.delivery, target) ||
+    const orphaned = rows.filter(h => !h.delivery.returning && !matches(h.delivery, target))
+    if (orphaned.length) {
+      this.rescue(tab, orphaned)
+      return rows.length === orphaned.length ? undefined : this.pump(tab)
+    }
+    const changed = rows.filter(h => h.delivery.returning ||
       (!h.delivery.conversation && !target.session))
     if (!changed.length && !target.session) return
     const work = changed.length ? this.restore(tab, changed) : this.transmit(tab, target, rows)

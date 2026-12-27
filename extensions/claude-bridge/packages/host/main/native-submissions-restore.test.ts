@@ -8,12 +8,7 @@ import { NativeSubmissions } from './native-submissions'
 import { WorkspaceDrafts } from '../draft-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
 
-// After a restart, a message that was on its way when KaminIDE stopped comes
-// back as a receipt. If the CLI had already written it, the transcript the
-// host keeps on disk shows it: the receipt is settled against that copy
-// before any view sees it, instead of reading "Unconfirmed … delivery is
-// uncertain" until the chat is woken and the server replays it.
-
+// A restored send stays hidden until its chat's local transcript has been checked.
 let dir: string
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-submissions-restore-'))
@@ -70,7 +65,7 @@ it.each(['same', 'switch', 'close', 'cancel', 'escape'])('maps an offline send t
     expect(send).toHaveBeenNthCalledWith(1, 'new', 'expanded', 'one', original)
     expect(port.steer).toHaveBeenCalledWith('new', 'one')
   } else {
-    expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'rescued' : 'new', expect.arrayContaining([original]),
+    expect(restore).toHaveBeenCalledWith(mode === 'close' || mode === 'switch' ? 'rescued' : 'new', expect.arrayContaining([original]),
       mode === 'cancel' ? ['one'] : ['one', 'two'])
     if (mode === 'close') expect(rescue).toHaveBeenCalledWith('/project')
   }
@@ -98,8 +93,7 @@ it.each([false, true])('loses the socket at send after writing the attempt, expl
     },
   }
   const { ledger } = host(new Map([['tab', 'chat-a']]), undefined, undefined, port)
-  await ledger.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'expanded', 'one'] })
-  await ledger.delivery!.dispatch('tab', 'one')
+  expect(await ledger.submitMessage('tab', 'expanded', 'one')).toBe(true)
   if (!refused) expect(attempt()).toBeUndefined()
   target.session = 'back'
   const connect = () => ledger.observe({ kind: 'event', channel: 'connection-state-changed', args: ['tab', {}] })
@@ -113,7 +107,7 @@ it.each([false, true])('loses the socket at send after writing the attempt, expl
   if (refused) expect(receipts(ledger.snapshot(), 'tab')[0].state).toBe('cancelled')
 })
 
-it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk', 'unreadable'])(
+it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk', 'other writer', 'closed', 'unreadable'])(
   'requires positive proof before replaying an attempt after rebinding: %s', async mode => {
     const target = { conversation: 'same', engine: 'original', cwd: '/project', session: 'session' }
     const send = vi.fn(() => true)
@@ -124,24 +118,34 @@ it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk',
         { id: '', known, sessionId: target.session, receiptWindow }] })
     inventory(before, 'old', [], 'window')
     const time = Date.now()
-    await before.accept({ kind: 'send', channel: 'pty-submit-text', args: ['old', 'test', 'one'] })
-    await before.delivery!.dispatch('old', 'one')
+    expect(await before.submitMessage('old', 'test', 'one')).toBe(true)
     if (mode === 'answered') before.observe({ kind: 'event', channel: 'session:submission', args: ['old',
       { id: 'one', sessionId: target.session, state: 'queued' }] })
     await before.flush()
+    expect(await before.submitMessage('old', 'test', 'one')).toBe(false)
     expect(send).toHaveBeenCalledOnce()
     send.mockClear()
     if (mode === 'another session') target.session = 'other'
     const after = host(new Map([['new', 'chat-a']]), async () => {
       if (mode === 'unreadable') throw new Error('unreadable mirror')
-      return mode === 'on disk' ? [prompt('test', time)] : []
+      if (mode === 'other writer') return [prompt('test', time)]
+      return mode === 'on disk' ? [{ ...prompt('test', time), submissionId: 'one' }] : []
     }, undefined, port).ledger
     after.bound('new')
-    inventory(after, 'new', mode === 'known' ? ['one'] : [], mode === 'no window' ? undefined : 'window')
-    await after.accept({ kind: 'send', channel: 'pty-submit-text', args: ['new', 'next', 'two'] })
-    await after.delivery!.dispatch('new', 'two')
+    inventory(after, 'new', mode === 'known' ? ['one'] : [], mode === 'no window' ? undefined : mode === 'closed' ? 'changed' : 'window')
+    if (mode === 'closed') {
+      await after.flush()
+      expect(receipts(after.snapshot(), 'new')[0].state).toBe('uncertain')
+      after.observe({ kind: 'event', channel: 'tab:closed', args: ['new'] })
+      await after.flush()
+      const again = host(new Map([['again', 'chat-a']]), undefined, undefined, port).ledger
+      again.bound('again')
+      expect(again.submissionDraft('again', 'one')?.text).toBe('test')
+      return
+    }
+    expect(await after.submitMessage('new', 'next', 'two')).toBe(true)
     await after.flush()
-    expect(send.mock.calls.map(call => (call as unknown[])[2])).toEqual(mode === 'safe' ? ['one', 'two'] : ['two'])
+    expect(send.mock.calls.map(call => (call as unknown[])[2])).toEqual(mode === 'safe' || mode === 'other writer' ? ['one', 'two'] : ['two'])
   })
 
 /** A KaminIDE run that sent `text` and stopped before the receipt was settled. */
