@@ -9,6 +9,7 @@ pub fn start(tx: Sender<ShellEvent>) {
     let _ = EVENT_TX.set(tx.clone());
     #[cfg(debug_assertions)]
     if crate::native_acceptance::config::Config::from_env().no_host {
+        let _ = tx.try_send(ShellEvent::Workspace(Ok(None)));
         return;
     }
     let (data_dir, cache_dir) = data_dirs();
@@ -17,7 +18,7 @@ pub fn start(tx: Sender<ShellEvent>) {
 
     let state = crate::shutdown::host().clone();
     let state_for_reconnect = state.clone();
-    let tx_endpoint = tx;
+    let tx_endpoint = tx.clone();
 
     // Prefer the packaged host beside the executable when present.
     let runtime_dir = std::env::current_exe()
@@ -45,6 +46,9 @@ pub fn start(tx: Sender<ShellEvent>) {
             let _ = tx_endpoint.try_send(ShellEvent::HostReady(endpoint.clone()));
             connect_ws(endpoint, tx_endpoint.clone(), state_for_reconnect.clone());
         }),
+        move |reason| {
+            let _ = tx.try_send(ShellEvent::Workspace(Err(reason)));
+        },
     );
 }
 
@@ -66,14 +70,18 @@ pub(super) fn hydrate(generation: u64, client: &WsClient, tx: &Sender<ShellEvent
     if !deliver(generation, tx, event) {
         return;
     }
-    if let Ok(ws_folder) = client.request("kamin:workspace:get", vec![]) {
-        // Accept either a path string or an object with a nullable path.
-        let path = ws_folder
-            .get("path")
-            .and_then(Value::as_str)
-            .or_else(|| ws_folder.as_str())
-            .map(String::from);
+    let workspace = client
+        .request("kamin:workspace:get", vec![])
+        .map(|ws_folder| {
+            // Accept either a path string or an object with a nullable path.
+            ws_folder
+                .get("path")
+                .and_then(Value::as_str)
+                .or_else(|| ws_folder.as_str())
+                .map(String::from)
+        });
+    if let Ok(path) = &workspace {
         crate::host::webview_owner::workspace(path.clone(), tx);
-        let _ = tx.try_send(ShellEvent::Workspace(path));
     }
+    deliver(generation, tx, ShellEvent::Workspace(workspace));
 }
