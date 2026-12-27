@@ -2967,16 +2967,24 @@ function withoutBridgeContext(text8) {
   if (start < 0) return text8;
   const end = text8.lastIndexOf(CLOSE);
   if (end < start) return text8;
+  let visible = "";
+  let from = 0;
+  for (const marker of text8.matchAll(/<!-- bridge-context hmac=[a-f0-9]{64} length=(\d+) -->\n(?=<bridge-context>)/g)) {
+    if (marker.index < from || marker.index > end) continue;
+    visible += text8.slice(from, marker.index);
+    const after = marker.index + marker[0].length + Number(marker[1]);
+    from = text8.startsWith(CLOSE, after - CLOSE.length) ? after : end + CLOSE.length;
+  }
+  if (from) return (visible + text8.slice(from)).trim();
   return `${text8.slice(0, start)}
-${text8.slice(end + CLOSE.length)}`.replace(SIGNATURE, "").trim();
+${text8.slice(end + CLOSE.length)}`.trim();
 }
-var OPEN, CLOSE, SIGNATURE;
+var OPEN, CLOSE;
 var init_bridge_context = __esm({
   "../packages/submission-contract/bridge-context.ts"() {
     "use strict";
     OPEN = "<bridge-context>";
     CLOSE = "</bridge-context>";
-    SIGNATURE = /<!-- bridge-context hmac=[a-f0-9]{64} length=\d+ -->\n?/g;
   }
 });
 

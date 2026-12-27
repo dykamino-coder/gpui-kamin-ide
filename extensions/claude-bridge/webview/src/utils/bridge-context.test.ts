@@ -31,6 +31,15 @@ describe('bridge context in the chat', () => {
     expect(withoutBridgeContext(`${sign(`${expansion}\n\n${sign(block)}`)}\n\n${typed}`)).toBe(typed)
   })
 
+  it('uses each signed span even beside literal opening and closing tags', () => {
+    const mark = (inner: string) => `<!-- bridge-context hmac=${'a'.repeat(64)} length=${inner.length} -->\n${inner}`
+    const typed = 'Explain <bridge-context> in my document, and </bridge-context> too'
+    const signed = mark(block)
+    expect(withoutBridgeContext(`${typed}\n\n${signed}`)).toBe(typed)
+    expect(withoutBridgeContext(`${signed}\n\n${typed}`)).toBe(typed)
+    expect(withoutBridgeContext(`${signed}\n\n${typed}\n\n${signed}`)).toBe(typed)
+  })
+
   it('hides a block whose history quotes an earlier block', () => {
     const quoted = `<bridge-context>\nBridge note…\n<conversation-history>\nUser: hi\nAssistant: echo: hi ${block} [model=gpt]\n</conversation-history>\n</bridge-context>`
     expect(withoutBridgeContext(`next question\n\n${quoted}`)).toBe('next question')
