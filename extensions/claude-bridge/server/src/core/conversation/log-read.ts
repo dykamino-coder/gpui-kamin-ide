@@ -52,9 +52,16 @@ export function visitLinesBackwards(
   }
 }
 
+/** A line can span many chunks (a picture is one of several megabytes): its parts
+ *  wait in a list and are joined once, when its beginning is read. */
 function scanBackwards(fd: number, size: number, visit: (line: string) => boolean): void {
   let pos = size
-  let carry = Buffer.alloc(0)
+  let parts: Buffer[] = []
+  const joined = (first: Buffer): string => {
+    const line = parts.length ? Buffer.concat([first, ...parts.reverse()]) : first
+    parts = []
+    return line.toString('utf8')
+  }
   const buf = Buffer.allocUnsafe(SCAN_CHUNK)
   while (pos > 0) {
     const len = Math.min(SCAN_CHUNK, pos)
@@ -65,16 +72,16 @@ function scanBackwards(fd: number, size: number, visit: (line: string) => boolea
       if (!n) throw new Error('Conversation journal ended during parent lookup')
       read += n
     }
-    const data = carry.length ? Buffer.concat([buf.subarray(0, len), carry]) : buf.subarray(0, len)
-    let end = data.length
+    const data = buf.subarray(0, len)
+    let end = len
     for (let nl = data.lastIndexOf(10, end - 1); nl !== -1; nl = data.lastIndexOf(10, end - 1)) {
-      if (visit(data.subarray(nl + 1, end).toString('utf8'))) return
+      if (visit(joined(data.subarray(nl + 1, end)))) return
       end = nl
       if (end === 0) break
     }
-    carry = Buffer.from(data.subarray(0, end))
+    if (end) parts.push(Buffer.from(data.subarray(0, end)))
   }
-  if (carry.length) visit(carry.toString('utf8'))
+  if (parts.length) visit(joined(Buffer.alloc(0)))
 }
 
 /** Last main-chain uuid in a transcript file (side chains and usage rows

@@ -8,6 +8,21 @@ async function rename(from, to) {
   if (to.endsWith('workspace-sessions.json') && process.connected) process.send('membership-written')
 }
 process.on('message', message => {
+  if (typeof message === 'object' && message.pauseAfter) {
+    let remaining = message.count ?? 1
+    disk.rename = async (from, to) => {
+      await rename(from, to)
+      const matches = message.pauseAfter === 'draft'
+        ? to.includes(path.sep + 'workspace-drafts' + path.sep) && to.endsWith('.json')
+        : to.endsWith('workspace-submissions-v2.json')
+      if (matches && --remaining === 0) {
+        process.send('saved')
+        await new Promise(() => {})
+      }
+    }
+    process.send('armed')
+    return
+  }
   if (message === 'fail-membership') {
     disk.rename = async (from, to) => {
       if (to.endsWith('workspace-sessions.json')) throw new Error('disk full')

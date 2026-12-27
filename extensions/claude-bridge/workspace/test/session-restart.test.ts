@@ -97,12 +97,16 @@ test('real host restores open conversations, titles and active selection from di
   const emptyTab = await view.invoke('tab:create', { cwd: root, engine: 'antigravity', effort: 'low' }) // No session:created from this fixture.
   const refused = 'one\ntwo\nthree\nfour'
   view.send('pty-submit-text', emptyTab, refused, 'offline-identity')
+  // The new chat has its own record before its session exists: the message waits for it.
   await waitFrame(view.frames, view.events, f => f.channel === 'session:submission' &&
-    f.args[0] === emptyTab && f.args[1].id === 'offline-identity' && f.args[1].rejected)
+    f.args[0] === emptyTab && f.args[1].id === 'offline-identity' && f.args[1].state === 'queued' && f.args[1].cancelable)
+  view.send('submission-action', emptyTab, 'offline-identity', 'cancel')
+  await waitFrame(view.frames, view.events, f => f.channel === 'session:submission' &&
+    f.args[0] === emptyTab && f.args[1].id === 'offline-identity' && f.args[1].state === 'cancelled')
   view.send('pty-submit-text', emptyTab, refused, 'offline-identity')
   const restoredDraft = await view.invoke('workspace:draft:get', emptyTab)
-  // The host puts the refused text back into the tab's stored draft, once:
-  // the repeated frame of the same refusal changes nothing.
+  // Cancel puts the waiting text back into the tab's stored draft, once:
+  // sending the same identity again changes nothing.
   assert.equal(restoredDraft.revision, 1)
   assert.deepEqual(restoredDraft.value, { text: refused, attachments: [] })
   assert.match(restoredDraft.manifest, /^[a-f0-9]{64}$/)

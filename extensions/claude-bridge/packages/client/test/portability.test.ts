@@ -47,7 +47,8 @@ it('bundles the entry and both examples for the browser without a Node built-in'
   // it joins a several-record answer by (about 10 kB, API 7), and the rule that
   // stops starting an engine that ends at its start (about 2 kB). The rule that tells
   // Claude's notes from its reasoning is about 1 kB.
-  expect(entry.text.length).toBeLessThan(118_500)
+  // Receipt-window validation and ordering across a reconnect add about 2 kB.
+  expect(entry.text.length).toBeLessThan(121_000)
 }, 30_000)
 
 it('type-checks with neither Node nor DOM types', () => {

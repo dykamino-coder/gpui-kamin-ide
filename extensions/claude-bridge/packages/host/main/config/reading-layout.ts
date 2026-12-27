@@ -8,13 +8,18 @@ function row(value: Row): boolean {
   return typeof value?.key === 'string' && value.key.length <= 512 && Number.isFinite(value.offset)
 }
 
+function span(value: Row['span']): boolean {
+  return value === undefined || (Array.isArray(value) && value.length === 2 && value.every(Number.isSafeInteger) &&
+    value[0] >= 0 && value[0] < value[1])
+}
+
 function place(value: Place, previous?: Place): boolean {
   if (typeof value?.atBottom !== 'boolean' || !Number.isFinite(value.scrollTop)) return false
   if (value.changedAt !== undefined && !Number.isFinite(value.changedAt)) return false
   if ((value.changedAt ?? 0) < (previous?.changedAt ?? 0)) return false
   const anchor = value.anchor
   if (!anchor) return true
-  return row(anchor) && (!anchor.below ||
+  return row(anchor) && span(anchor.span) && (!anchor.below ||
     (Array.isArray(anchor.below) && anchor.below.length <= 3 && anchor.below.every(row)))
 }
 

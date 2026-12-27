@@ -479,6 +479,7 @@ describe('interactive CLI control', () => {
       sessionId: 'control',
       id: '',
       known: ['kept-id'],
+      receiptWindow: expect.stringMatching(/\S/),
     })
     f.frames.length = 0
     ;(f.session as { state: string }).state = 'exited'

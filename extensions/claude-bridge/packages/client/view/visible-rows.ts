@@ -132,18 +132,17 @@ export function buildInterruptSkipFlags(merged: ChatRow[]): {
 } {
   const interruptFlags = new Set<ChatRow>()
   const skippedFlags = new Set<ChatRow>()
-  let lastUser: ChatRow | null = null
-  for (const e of merged) {
-    if (e.type !== 'user') continue
-    if (isInterruptUserEntry(e)) {
-      if (lastUser) interruptFlags.add(lastUser)
-      continue
+  // Markers are rare and reading who wrote a row is not cheap: look for the
+  // prompt from the marker back instead of classifying every row of the chat.
+  for (const [i, e] of merged.entries()) {
+    const flags = isInterruptUserEntry(e) ? interruptFlags : isSkippedUserEntry(e) ? skippedFlags : undefined
+    if (!flags) continue
+    for (let j = i - 1; j >= 0; j--) {
+      const row = merged[j]!
+      if (row.type !== 'user' || isInterruptUserEntry(row) || isSkippedUserEntry(row) || conversationRecordKind(row) !== 'human') continue
+      flags.add(row)
+      break
     }
-    if (isSkippedUserEntry(e)) {
-      if (lastUser) skippedFlags.add(lastUser)
-      continue
-    }
-    if (conversationRecordKind(e) === 'human') lastUser = e
   }
   return { interruptFlags, skippedFlags }
 }

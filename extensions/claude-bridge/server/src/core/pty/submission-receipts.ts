@@ -2,6 +2,8 @@ import type { PublishedSubmissionReceipt } from '@kamin/bridge-submissions'
 import type { TurnRetry } from '@kamin/bridge-contracts/turn-retry'
 // All delivery paths share addressed receipts, including native agentInput.
 import type { PtySession } from '../types/pty'
+import { renewReceiptWindow } from './receipt-window'
+import { sendDismissed } from './submission-dismissed'
 import { sendToClient } from './session-io'
 import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
 import { parseSubmissionContext, type SubmissionContext } from '../types/submission'
@@ -53,7 +55,7 @@ export function retainQueueReceipts(session: PtySession, owns: (id: string) => b
 }
 
 export function forgetQueueReceipt(session: PtySession, id: string): void {
-  receipts.get(session)?.delete(id)
+  if (receipts.get(session)?.delete(id)) renewReceiptWindow(session)
 }
 
 function entries(session: PtySession): Map<string, Entry> {
@@ -75,7 +77,7 @@ export function registerSubmission(session: PtySession, id: string, text: string
         item.receipt &&
         (item.receipt.committed || item.receipt.rejected || ['read', 'cancelled'].includes(String(item.receipt.state))),
     )
-    if (settled) items.delete(settled[0])
+    if (settled) forgetQueueReceipt(session, settled[0])
   }
   const original = parseSubmissionContext(context)?.original
   const uploads = original?.attachments.length
@@ -190,19 +192,6 @@ export function replaySubmissionReceipts(session: PtySession): void {
 
 export function submissionReceiptIds(session: PtySession): string[] {
   return [...(receipts.get(session)?.keys() ?? []), ...(dismissed.get(session) ?? [])]
-}
-
-function sendDismissed(session: PtySession, id: string, receiptMissing = false): void {
-  sendToClient(session.ws, {
-    type: 'session:submission',
-    sessionId: session.id,
-    id,
-    state: 'cancelled',
-    committed: true,
-    cancelable: false,
-    actions: [],
-    ...(receiptMissing ? { receiptMissing: true } : {}),
-  })
 }
 
 function closeReceipt(session: PtySession, id: string, receiptMissing = false): void {

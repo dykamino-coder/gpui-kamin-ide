@@ -9,7 +9,7 @@ async function main() {
   // The draft and all other files keep their real filesystem operations.
   const fs = require('node:fs/promises')
   const rename = fs.rename
-  const journal = path.join(root, 'storage', 'workspace-submissions.json')
+  const journal = path.join(root, 'storage', 'workspace-submissions-v2.json')
   fs.rename = async (from, to) => {
     if (to === journal && await fs.stat(journal + '.block-rename').then(() => true, () => false)) {
       await fs.writeFile(journal + '.refused', '')

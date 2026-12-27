@@ -13,6 +13,7 @@
       "@kamin/bridge-elicitation": ["../elicitation-contract/index.ts"],
       "@kamin/bridge-submissions/navigation": ["../submission-contract/navigation.ts"],
       "@kamin/bridge-client": ["../client/index.ts"],
+      "@kamin/bridge-client/session/handoff": ["../client/session/handoff.ts"],
       "@kamin/bridge-client/http": ["../client/http.ts"],
       "@kamin/bridge-client/composer": ["../client/composer.ts"],
       "@kamin/bridge-client/protocol": ["../client/protocol.ts"],

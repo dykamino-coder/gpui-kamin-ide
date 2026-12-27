@@ -226,7 +226,7 @@ async function runRetention(t, constrained) {
   // The host must settle the queue before any page can reconcile it locally.
   const limit = Date.now() + 15000
   for (;;) {
-    const journal = JSON.parse(await readFile(path.join(fixture.root, 'storage/workspace-submissions.json'), 'utf8'))
+    const journal = JSON.parse(await readFile(path.join(fixture.root, 'storage/workspace-submissions-v2.json'), 'utf8'))
     const item = journal.submissions.find(s => s.receipt.id === 'follow-up')
     if (item?.receipt.fallbackQueue?.consumed) break
     assert.ok(Date.now() < limit, 'Host did not consume the queued follow-up with zero pages')

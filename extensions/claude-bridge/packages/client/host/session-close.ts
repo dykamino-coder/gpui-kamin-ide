@@ -27,14 +27,19 @@ export function waitForSessionClosed(
   onMessage: (msg: ServerFrame) => void = () => {},
   onClosed: () => void = () => {},
   handoffSession?: string,
+  recover?: (ids: readonly string[]) => void,
 ): void {
   let closed = false
+  let transferred: readonly string[] = []
+  let afterClosed: ReturnType<typeof setTimeout> | undefined
   const finish = () => {
     if (closed) return
     closed = true
+    clearTimeout(afterClosed)
     closing.delete(finish)
     onClosed()
     if (sock.readyState === SOCKET_OPEN || sock.readyState === SOCKET_CONNECTING) sock.close()
+    recover?.(transferred)
   }
   const send = (reply: ClientMessage) => {
     if (sock.readyState === SOCKET_OPEN) writeFrame(sock, reply)
@@ -47,9 +52,15 @@ export function waitForSessionClosed(
     const msg = parseFrame(raw) as ServerFrame | undefined
     if (!msg) return
     if (msg.type === 'hook:execute') void runHook(msg, send).catch(() => {})
-    else if (msg.type === 'session:closed' ||
-      (msg.type === 'session:handoff' && handoffSession && msg.sessionId === handoffSession)) finish()
-    else onMessage(msg)
+    else if (msg.type === 'session:handoff' && handoffSession && msg.sessionId === handoffSession) {
+      if (Array.isArray(msg.transferable)) transferred = msg.transferable
+      finish()
+    } else if (msg.type === 'session:closed') {
+      // SessionEnd sends closed synchronously. The handoff follows from the
+      // completion promise. Only bound this tail, never an unfinished hook.
+      if (!recover || !msg.sessionId) finish()
+      else if (msg.sessionId === handoffSession) afterClosed ??= setTimeout(finish, 5000)
+    } else onMessage(msg)
   })
   closing.add(finish)
 }

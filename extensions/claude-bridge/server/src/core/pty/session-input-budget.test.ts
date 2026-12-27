@@ -1,7 +1,10 @@
 // Every input of a session waits inside Bridge under one budget of messages and
 // bytes. Beyond it the sender is told why and gets the message back; nothing is
 // held silently while the CLI's prompt does not come.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { INPUT_BUDGET } from './session-input-budget'
@@ -90,6 +93,8 @@ describe('session input budget', () => {
   it('refuses a message that would exceed the byte budget, whatever the count', () => {
     const f = fakeSession(false)
     sessions.push(f.session)
+    f.session.settingsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'input-budget-'))
+    onTestFinished(() => fs.rmSync(f.session.settingsDir, { recursive: true, force: true }))
     submitTextToSession(f.session, 'x'.repeat(INPUT_BUDGET.bytes - 10), 'big')
     expect(f.receipt('big')?.rejected).toBeUndefined()
     submitTextToSession(f.session, 'y'.repeat(11), 'small')

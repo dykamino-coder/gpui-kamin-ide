@@ -88,9 +88,12 @@ export function useOlderPages(opts: {
   }, [tab, segment, generation])
 
   /** Where the held rows begin in the file; undefined when nothing says so. */
-  const begin = (id: string) =>
+  const begin = (id: string) => {
     // Local rows can precede the first persisted record after a host restart.
-    cursor.current ?? getJsonlEntries(id).find((row) => typeof row._pos === 'number')?._pos
+    const first = getJsonlEntries(id).find((row) => typeof row._pos === 'number')?._pos
+    // The part of the history around the reader's place comes without this cursor.
+    return cursor.current === null ? first : Math.min(cursor.current, first ?? Infinity)
+  }
 
   const onNearTop = useCallback((fill = false) => {
     if (rows.growing.current) return

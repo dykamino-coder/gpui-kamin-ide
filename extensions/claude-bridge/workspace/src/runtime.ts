@@ -10,7 +10,7 @@ import { configureEnvironment, withEnvironment, type WorkspaceEnvironment } from
 import type { ClientFrame, ClientView, HostAttachment, HostFrame, WorkspaceBackend } from './protocol.js'
 import { WORKSPACE_HOST_PLACE, projectDirectory, workspaceSessionInstructions } from './session-context.js'
 import { SkippedProjects, WorkspaceSessionState } from './session-state.js'
-import { tabBindings } from './session-publication.js'
+import { publication } from './session-publication.js'
 import { WorkspaceSubmissionState } from '@kamin/bridge-host/submission-state'
 import { isAgentEngine } from '@kamin/bridge-host/shared/types'
 import { catchUp } from '@kamin/bridge-host/catch-up'
@@ -62,9 +62,6 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
     sessionInstructions: cwd => workspaceSessionInstructions(cwd || root),
     afterOpening: async () => { await latest },
     hostTraits: { place: WORKSPACE_HOST_PLACE, preview: Boolean(options.environment.preview) },
-    // The host keeps drafts and the delivery state of messages, as in KaminIDE;
-    // here they are filed under this workspace and by tab (tab ids outlive a
-    // restart), in storage checked above before any session starts.
     ledgers: { root, submissions: submissionState } })
   // The browser workspace has no active editor. Match the native snapshot
   // contract instead of reporting a missing handler during composer startup.
@@ -88,11 +85,14 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   async function persistSessions(): Promise<boolean> {
     if (disposed || restoring) return false
     try {
-      await sessionState.save(sessions.listTabs(), sessions.getActiveTabId(), live => skipped.reconcile(live, (from, to) => {
-        const drafts = host.getDrafts()
-        if (!drafts?.refile) throw new Error('Cannot restore draft ownership')
-        return drafts.refile(from, to)
-      }))
+      await sessionState.save(sessions.listTabs(), sessions.getActiveTabId(), async live => {
+        if (!await host.flushChatRecords()) throw new Error('Could not save chat records')
+        return skipped.reconcile(live, (from, to) => {
+          const drafts = host.getDrafts()
+          if (!drafts?.refile) throw new Error('Cannot restore draft ownership')
+          return drafts.refile(from, to)
+        })
+      })
       warned = false
       return true
     }
@@ -115,10 +115,16 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   // Subscribe at the source. A view's transport can still be draining an
   // earlier snapshot when the create handler returns its new id.
   let latest: Promise<boolean> | undefined
+  const bindings = publication(sessionState, () => latest, () => host.getTabManager().notifyTabListChanged())
   function changed() {
-    if (restoring || disposed) return
+    if (restoring || disposed || bindings.refreshing) return
     latest = persistSessions()
-    void latest.then(saved => { if (saved && !disposed) host.getDrafts()?.prune() })
+    const writing = latest
+    void writing.then(saved => {
+      if (!saved || disposed) return
+      if (writing === latest) bindings.saved()
+      host.getDrafts()?.prune()
+    })
   }
   const unsubscribe = host.getTabManager().onDidChangeTabs(changed)
   for (const tab of saved.tabs) {
@@ -142,12 +148,7 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
   const active = saved.active && sessions.getConnection(saved.active) ? saved.active : sessions.listTabs()[0]?.id
   if (active) sessions.switchTab(active)
   restoring = false
-  // A restored chat whose saved permissions were migrated (an old Antigravity
-  // chat's automatic 'ask') is saved now, so the reset and its notice happen
-  // once, not at every start.
-  const savedSelection = new Map(saved.tabs.map(tab => [tab.id, JSON.stringify(tab.permissionSelection ?? null)]))
-  if (sessions.listTabs().some(tab => savedSelection.has(tab.id) &&
-      savedSelection.get(tab.id) !== JSON.stringify(tab.permissionSelection ?? null))) changed()
+  if (saved.tabs.length) changed()
 
   // The shared core exposes desktop server administration helpers with arbitrary
   // HTTP destinations. Only withBrowserServer may serve these through its pinned origin.
@@ -165,19 +166,8 @@ export function createSharedBackend(options: SharedBackendOptions): WorkspaceBac
       async postMessage(frame: HostFrame) {
         if (detached) return false
         const copy = redact(frame) as HostFrame
-        const bindings = tabBindings(copy)
-        const pending = (tab: { id: string; conversationId?: string }) =>
-          sessionState.committed.get(tab.id) !== tab.conversationId
-        if (bindings.some(pending)) {
-          // tab:created can precede the synchronous list observer. Keep the
-          // view's ordered outbox here until this change reaches both files.
-          await Promise.resolve()
-          await latest
-          if (detached) return false
-          // A failed or superseded write must not advertise an unsaved
-          // binding. Keep the tab usable, as with other storage warnings.
-          for (const tab of bindings) if (pending(tab)) delete tab.conversationId
-        }
+        await bindings.publish(copy)
+        if (detached) return false
         return view.postMessage(copy)
       },
       onDidReceiveMessage(callback: (frame: ClientFrame) => unknown) {

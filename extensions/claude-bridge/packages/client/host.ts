@@ -160,6 +160,7 @@ export { deleteConversationOnServer, HTTP_DELETION_TIMEOUT_MS, type DeletionConn
 export { exportTranscripts, transcriptRanges, validTranscript, TRANSCRIPTS_ROUTE, TRANSCRIPT_RANGE_BYTES, type ExportResult, type FetchRange, type Transcript, type TranscriptProgress, type TranscriptSink } from './session/transcript-export.js'
 
 // Shared tab lifecycle and host policies for the native and standalone adapters.
+export { canReplay } from './session/handoff.js'
 export { SessionTab, type ExtendedConnectionState, type PermissionMode } from './host/session-tab.js'
 export type { SessionTabs, TabCreation } from './host/session-tabs.js'
 export { choiceUpdate, openSessionRecord, sessionChoice, sessionRecordOf, type SessionRecord } from './host/session-record.js'

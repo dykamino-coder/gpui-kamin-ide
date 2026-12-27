@@ -4,7 +4,7 @@ import type { PersistedTabState, StartState, TabInfo } from './tab-types.js'
 /** Tabs and the connection of each tab to its Bridge session. */
 export interface TabsApi {
   // ─── Tabs ──────────────────────────────────────────────
-  createTab(config: ConnectionConfig): Promise<string>
+  createTab(config: ConnectionConfig & { backgroundDraft?: boolean }): Promise<string>
   closeTab(tabId: string): void
   disconnectTab(tabId: string): void
   reconnectTab(tabId: string): void

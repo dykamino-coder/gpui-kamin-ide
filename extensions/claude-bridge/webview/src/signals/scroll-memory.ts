@@ -11,7 +11,8 @@
 // written once the scrolling settles, for the most recently read chats.
 
 import type { LayoutState } from '@kamin/bridge-contracts/types'
-import type { ScrollAnchor } from '../components/jsonl-viewer/scroll-anchor'
+import { anchorSpan, type ScrollAnchor } from '../components/jsonl-viewer/scroll-anchor'
+import { heldRows } from './jsonl-store'
 import { readingKey, storageOwner, type Owners } from './reading-key'
 import { receivedPlaces } from './restored-places'
 import { tabs } from './tabs'
@@ -76,7 +77,7 @@ export function namePlace(tab: string, chat: string): void {
   dirty.delete(tab)
   if ((get(chat)?.changedAt ?? 0) > (place.changedAt ?? 0)) return
   tabScrollMemory.set(chat, place)
-  dirty.add(chat)
+  dirty.set(chat, tab)
   saveTimer ??= setTimeout(save, SAVE_AFTER_MS)
 }
 
@@ -99,7 +100,8 @@ function keptPlaces(): Record<string, KeptPlace> {
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
 let writePlaces: ((layout: LayoutState) => void) | undefined
-const dirty = new Set<string>()
+/** The changed places by owner, with the tab that shows the rows of each. */
+const dirty = new Map<string, string>()
 
 export function bindPlaces(write?: typeof writePlaces): void {
   writePlaces = write
@@ -127,6 +129,11 @@ export function save(): void {
   if (saveTimer === undefined) return
   clearTimeout(saveTimer)
   saveTimer = undefined
+  for (const [owner, tab] of dirty) {
+    const anchor = Map.prototype.get.call(tabScrollMemory, owner)?.anchor as ScrollAnchor | null | undefined
+    const span = anchor && anchorSpan(heldRows(tab), anchor.key)
+    if (span) anchor.span = span
+  }
   const places = [...tabScrollMemory].filter(([id]) => dirty.has(id))
     .map(([id, place]): [string, TabScroll] => [storageOwner(id), place])
   dirty.clear()
@@ -143,7 +150,7 @@ export function save(): void {
 /** Remember where the reader is in a tab; the newest place moves to the end. */
 export function rememberScroll(tabId: string, place: TabScroll): void {
   const owner = readingKey(tabId)
-  if (!place.atBottom || !tabScrollMemory.get(tabId)?.atBottom) dirty.add(owner)
+  if (!place.atBottom || !tabScrollMemory.get(tabId)?.atBottom) dirty.set(owner, tabId)
   tabScrollMemory.delete(tabId)
   tabScrollMemory.set(owner, { ...place, changedAt: Date.now() })
   for (const oldest of tabScrollMemory.keys()) {

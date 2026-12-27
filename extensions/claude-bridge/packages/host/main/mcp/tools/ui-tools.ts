@@ -147,11 +147,12 @@ export async function enterPlanMode(_input: Record<string, unknown>, context?: T
 }
 
 /** The decision about a plan whose call ended. It is about the chat as it is now. */
-function planMessage(tabId: string, plan: string, answer: string): string | null {
+function planMessage(tabId: string, plan: string, answer: string) {
   if (!answer) return null
   if (answer === PLAN_REJECTED) return rejectedPlanMessage(plan)
   if (answer !== PLAN_APPROVED) return planAnswerMessage(plan, `I do not approve it yet: ${answer}`)
-  return approvedPlanMessage(plan, captureApproval?.(tabId)?.() === true)
+  const approve = captureApproval?.(tabId)
+  return { text: approvedPlanMessage(plan, !!approve), accepted: () => { approve?.() } }
 }
 
 export async function exitPlanMode(input: Record<string, unknown>, context?: ToolContext): Promise<McpResult> {

@@ -1,4 +1,8 @@
 # Runtime backlog: что осталось и как продолжать
+## Draft recovery — 2026-12-27
+
+- [INC-0337](runtime-issues/INC-2026-0337.md) Verify Enter and reload while a returned message or another page’s draft awaits a choice.
+
 - [INC-2026-0321](runtime-issues/INC-2026-0321.md) — replay Antigravity steps from the durable cursor. Awaiting maintainer review.
 - [INC-2026-0324](runtime-issues/INC-2026-0324.md) — recover stalled ChatGPT subagent history without queuing events. Awaiting maintainer review.
 - [INC-2026-0307](runtime-issues/INC-2026-0307.md) — finish subagent transcripts after transient failures. Awaiting maintainer review.
@@ -29,6 +33,7 @@ Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dy
 - New: [INC-2026-0242](runtime-issues/INC-2026-0242.md), a reopened branch can turn into the chat it was made of.
 - New: [INC-2026-0241](runtime-issues/INC-2026-0241.md), saving Bridge state can stall unrelated chats.
 - New: [INC-2026-0250](runtime-issues/INC-2026-0250.md), an interrupted turn can still show Working after a Bridge server restart.
+- New: [INC-2026-0253](runtime-issues/INC-2026-0253.md), losing the workspace connection at Enter can strand or lose a message before host acceptance.
 - Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
 - Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
 
