@@ -58,7 +58,7 @@ export const FILE_TOOLS = [
   {
     name: 'Write',
     description:
-      'Create or overwrite a file. Read existing files first. Use Edit for partial changes.',
+      'Create or overwrite a file. Before overwriting, use Read on the current file (any page). Read again if it changed. Use Edit for partial changes.',
     inputSchema: {
       type: 'object',
       properties: {

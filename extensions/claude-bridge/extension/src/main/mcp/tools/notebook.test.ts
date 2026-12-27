@@ -14,8 +14,10 @@ const cells = ['first', 'second'].map(id => ({
   id, cell_type: 'code', metadata: {}, source: [id + ' source'], outputs: [], execution_count: 1,
 }))
 const original = JSON.stringify({ cells, nbformat: 4, nbformat_minor: 5, metadata: { name: 'A' } })
+const reader = { fileOwner: 'notebook-test' }
+const observe = () => readFile({ file_path: file }, reader)
 const edit = (input: Record<string, unknown>, signal?: AbortSignal) =>
-  notebookEdit({ notebook_path: file, ...input }, { signal })
+  notebookEdit({ notebook_path: file, ...input }, { ...reader, signal })
 const content = () => fs.readFileSync(file, 'utf8')
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-nb-'))
@@ -36,7 +38,7 @@ it('offers both selectors and does not require replacement text for delete', () 
 
 it('returns the stable ID needed for editing and preserves the UTF-8 BOM', async () => {
   fs.writeFileSync(file, '\ufeff' + original)
-  const result = await readFile({ file_path: file })
+  const result = await observe()
   expect(result.content[0]?.text).toContain('id=second')
   expect((await edit({ cell_id: 'second', new_source: '🌍' })).isError).toBeFalsy()
   expect(content().startsWith('\ufeff')).toBe(true)
@@ -44,6 +46,7 @@ it('returns the stable ID needed for editing and preserves the UTF-8 BOM', async
 })
 
 it('serializes inserts with other file tools and returns every inserted cell with a unique id', async () => {
+  await observe()
   const text = Array.from({ length: 12 }, (_, i) => 'текст ' + i)
   const results = await Promise.all([
     ...text.map(new_source => edit({ edit_mode: 'insert', cell_type: 'markdown', new_source })),
@@ -60,6 +63,7 @@ it('serializes inserts with other file tools and returns every inserted cell wit
 })
 
 it('keeps metadata and removes code-only fields when changing type', async () => {
+  await observe()
   expect((await edit({ cell_number: 0, new_source: '# md', cell_type: 'markdown' })).isError).toBeFalsy()
   expect(JSON.parse(content()).cells[0]).toEqual({ id: 'first', metadata: {}, cell_type: 'markdown', source: ['# md'] })
   expect((await edit({ cell_id: 'second', edit_mode: 'delete' })).isError).toBeFalsy()
@@ -79,6 +83,7 @@ it.each([
 it('refuses an ambiguous id', async () => {
   const duplicate = original.replace('"second"', '"first"')
   fs.writeFileSync(file, duplicate)
+  await observe()
   expect((await edit({ cell_id: 'first', edit_mode: 'delete' })).isError).toBe(true)
   expect(content()).toBe(duplicate)
 })
@@ -97,6 +102,7 @@ it('does not save after cancellation', async () => {
 })
 
 it('does not overwrite a concurrent external change', async () => {
+  await observe()
   const open = fsp.open
   vi.spyOn(fsp, 'open').mockImplementation(async (name, flags, mode) => {
     if (flags === 'r+') fs.writeFileSync(file, 'external')
@@ -108,7 +114,7 @@ it('does not overwrite a concurrent external change', async () => {
 
 it('shares rendered reads without confusing JSON with the rendered notebook or sharing response objects', async () => {
   const open = vi.spyOn(fsp, 'open')
-  const read = () => readFile({ file_path: file })
+  const read = observe
   const results = await Promise.all(Array.from({ length: 8 }, read))
   for (const r of results) expect(r.content[0]?.text).toContain('id=first')
   results[0]!.content[0]!.text = 'mutated'
@@ -124,6 +130,7 @@ it('shares rendered reads without confusing JSON with the rendered notebook or s
 
 it('keeps the UTF-8 BOM on a shorter replacement and truncates the tail', async () => {
   fs.writeFileSync(file, '\ufeff' + original + ' '.repeat(4096))
+  await observe()
   const open = vi.spyOn(fsp, 'open')
   expect((await edit({ cell_number: 1, new_source: '文字' })).isError).toBeFalsy()
   expect(open).toHaveBeenCalledOnce()
@@ -133,6 +140,7 @@ it('keeps the UTF-8 BOM on a shorter replacement and truncates the tail', async 
 })
 
 it('does not recreate a notebook removed immediately before commit', async () => {
+  await observe()
   const originalStat = fs.statSync(file)
   vi.spyOn(fsp, 'stat').mockResolvedValueOnce(originalStat).mockImplementationOnce(async () => {
     fs.unlinkSync(file)

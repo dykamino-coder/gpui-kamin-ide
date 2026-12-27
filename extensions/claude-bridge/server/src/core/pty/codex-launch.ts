@@ -50,6 +50,10 @@ export const codexDriver: EngineDriver = {
   },
   userConfiguration: { refresh: registerCodexToolHooks },
   toolLimit: codexToolLimit,
+  fileCaller: (_session, params) => {
+    const id = (params as { _meta?: { threadId?: unknown } })?._meta?.threadId
+    return typeof id === 'string' ? id : undefined
+  },
   callContext: codexCallContext,
   // A reattaching host must have synchronized its workspace hooks; the live
   // thread then reloads them under the host's hook protocol.

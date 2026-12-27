@@ -103,7 +103,8 @@ describe('Read', () => {
 describe('Write', () => {
   it('keeps the encoding of the file it replaces', async () => {
     const p = file('u16.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('old', 'utf16le')]))
-    await writeFile({ file_path: p, content: 'new' })
+    await readFile({ file_path: p }, { fileOwner: 'test' })
+    await writeFile({ file_path: p, content: 'new' }, { fileOwner: 'test' })
     expect(fs.readFileSync(p)).toEqual(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('new', 'utf16le')]))
   })
 })

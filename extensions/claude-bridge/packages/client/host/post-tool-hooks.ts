@@ -24,7 +24,7 @@ export async function runPostToolHooks(
   hooks: readonly PostHookCall[],
   call: { requestId: string; toolName: string; input: Record<string, unknown>; cwd: string | undefined },
   result: unknown,
-): Promise<{ result: unknown; ran: PostHookRun[] }> {
+): Promise<{ result: unknown; ran: PostHookRun[]; replaced?: boolean }> {
   const failed = (result as { isError?: unknown } | null)?.isError === true
   const event = failed ? 'PostToolUseFailure' : 'PostToolUse'
   const ran: PostHookRun[] = []
@@ -67,5 +67,9 @@ export async function runPostToolHooks(
   const refusal = (reason: string | undefined) =>
     `${event} (${call.toolName}): ${reason ?? 'blocked by the hook'}. Tool already ran; its result was withheld.`
   // Replacements were applied in order above; what is left is the verdict and the context.
-  return { result: applyPostDecision(current, { ...folded, updatedOutput: undefined }, refusal), ran }
+  return {
+    result: applyPostDecision(current, { ...folded, updatedOutput: undefined }, refusal),
+    ran,
+    replaced: decisions.some(({ decision }) => decision.updatedOutput !== undefined),
+  }
 }
