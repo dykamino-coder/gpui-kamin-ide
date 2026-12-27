@@ -58,10 +58,11 @@ impl Paragraph {
 
     pub(super) fn publish_first_line(&self, lines: &[Line]) {
         if let Some(report) = self.boundary().filter(|b| !b.frozen) {
-            *report.measured.borrow_mut() = lines
+            let measured = lines
                 .first()
                 .zip(lines.get(1))
                 .map(|(line, next)| (line.clone(), next.range.start));
+            report.measured.replace(measured);
         }
     }
 
