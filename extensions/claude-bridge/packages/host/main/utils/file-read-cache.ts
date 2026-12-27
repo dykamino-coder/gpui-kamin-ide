@@ -30,7 +30,6 @@ export interface CachedText {
 }
 
 interface CachedRange {
-  complete?: boolean
   offset: number
   limit: number
   showTotal: boolean

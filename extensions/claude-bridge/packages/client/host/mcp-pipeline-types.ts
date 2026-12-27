@@ -80,6 +80,7 @@ export interface McpExecuteOptions {
   taskDeadlineMs: number | undefined
   shellOwner: string | undefined
   fileOwner: string
+  fileChat: string
   afterRead?: ((commit: () => void) => void) | undefined
   serverSkillCatalog: boolean
   onProgress?: (() => void) | undefined
@@ -113,6 +114,7 @@ export interface McpCallCtx<D extends string = string> {
   pendingMcpCalls: Map<string, PendingMcpExecution>
   pendingPermissions: Map<string, (decision: PendingPermissionDecision<D>) => void>
   workingDirectory?: () => string | undefined
+  conversationId?: string | null | undefined
   commandOwner?: () => string | undefined
   permissionMode: () => string
   permissionManager: McpPermissionPolicy

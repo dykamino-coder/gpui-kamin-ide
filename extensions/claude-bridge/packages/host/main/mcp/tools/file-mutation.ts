@@ -88,9 +88,10 @@ async function replaceBytes(handle: FileHandle, old: Buffer, change: Change) {
 
 function invalidText(raw: Buffer, file: string) {
   const encoding = detectEncoding(raw)
-  if (looksBinary(raw, encoding)) return 'Cannot edit a binary file: ' + file
+  const remedy = ' File unchanged. Convert the encoding with a command, or delete the file first if replacing it entirely.'
+  if (looksBinary(raw, encoding)) return 'Cannot edit a binary file: ' + file + remedy
   if (encoding === 'utf8' || encoding === 'utf8bom' ? !isUtf8(raw) : raw.length % 2 !== 0)
-    return 'Invalid ' + encoding + ' content. File unchanged. Check its encoding before editing.'
+    return 'Invalid ' + encoding + ' content.' + remedy
 }
 
 // Never reopen by path after checking identity. Do not abandon a partial

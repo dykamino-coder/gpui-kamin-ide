@@ -6,8 +6,8 @@ import { notebookRead } from './notebook'
 import { MAX_CACHEABLE_FILE_BYTES, readTextCached, rememberRange, streamTail } from '../../utils/file-read-cache'
 import { formatKb, formatRead } from './read-format'
 import { readImage } from './read-image'
-import { viewed } from './file-versions'
-import { lineWindow, readLineWindow, MAX_LINE_LENGTH } from './read-range'
+import { viewed, viewedRange } from './file-versions'
+import { lineWindow, readLineWindow } from './read-range'
 import { invalidUnicode, pathError } from './file-input'
 import { withFileAccess } from './file-access'
 import { EDIT_SIZE_ERROR } from './edit-text'
@@ -31,6 +31,8 @@ import {
 export type { McpResult } from './fs-shared'
 export { grepSearch } from './grep-tool'
 
+// Only join callers queued before stat starts. A later Read must always see
+// a fresh revision, even if an earlier stat is still in flight.
 const queuedStats = new Map<string, Promise<fs.Stats>>()
 function readStat(file: string): Promise<fs.Stats> {
   const existing = queuedStats.get(file)
@@ -96,34 +98,38 @@ export async function readFile(input: Record<string, unknown>, context?: ToolCal
     const showTotal = input.limit === undefined
     if (ranged && stat.size > MAX_CACHEABLE_FILE_BYTES) {
       context?.signal?.throwIfAborted()
+      const pageResult = async (result: McpResult) => {
+        if (context?.fileOwner && !result.isError && stat.size <= MAX_READ_BYTES)
+          await viewedRange(context, filePath, stat)
+        return result
+      }
       const tail = !showTotal && streamTail(filePath, stat)
       if (tail && offset >= tail.line) {
         const cached = lineWindow(tail.text, offset - tail.line, limit)
         // Only a terminating LF proves that the last requested line is complete.
-        if (cached.more) return formatRead(cached, offset, false)
+        if (cached.more) return pageResult(formatRead(cached, offset, false))
       }
       const view = await readLineWindow(filePath, offset, limit, showTotal, context?.signal, stat)
-      return view ? formatRead(view, offset, showTotal) : binaryReadError(filePath)
+      return view ? pageResult(formatRead(view, offset, showTotal)) : binaryReadError(filePath)
     }
     const file = await readTextCached(filePath, stat)
     context?.signal?.throwIfAborted()
     const hit = file.range
     if (hit && hit.offset === offset && hit.limit === limit && hit.showTotal === showTotal) {
-      if (hit.complete && file.version) viewed(context, filePath, file.version)
+      if (file.version) viewed(context, filePath, file.version)
       return textResult(hit.text)
     }
     if (file.binary) return binaryReadError(filePath)
     const raw = file.content
     if (raw.length === 0 || raw.trim().length === 0) {
-      if (!offset && file.version) viewed(context, filePath, file.version)
+      if (file.version) viewed(context, filePath, file.version)
       return textResult('<system-reminder>Warning: File exists but has empty contents.</system-reminder>')
     }
     const page = lineWindow(file, offset, limit)
     const result = formatRead(page, offset, showTotal)
-    const complete = !offset && !page.more && page.lines.every(line => line.length <= MAX_LINE_LENGTH)
-    if (!result.isError && complete && file.version) viewed(context, filePath, file.version)
+    if (!result.isError && file.version) viewed(context, filePath, file.version)
     const text = result.content[0]?.text
-    if (!result.isError && text) rememberRange(filePath, file, { offset, limit, showTotal, text, complete })
+    if (!result.isError && text) rememberRange(filePath, file, { offset, limit, showTotal, text })
     return result
   }).catch(err => fsError(err, filePath))
 }

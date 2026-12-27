@@ -90,8 +90,7 @@ export async function notebookRead(input: Record<string, unknown>, context?: Too
     })
     signal?.throwIfAborted()
     const content = withinLimit(JSON.parse(rendered.content) as McpResult['content'], context?.resultByteLimit)
-    if (rendered.version && content.reduce((n, b) => n + (b.text?.length ?? 0), 0) <= 497952)
-      viewed(context, notebookPath, rendered.version)
+    if (rendered.version) viewed(context, notebookPath, rendered.version)
     return { content }
   } catch (err) {
     return failure(err, notebookPath)

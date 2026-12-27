@@ -6161,121 +6161,6 @@ var init_publication_budget = __esm({
   }
 });
 
-// ../packages/host/main/mcp/tools/file-versions.ts
-function fileVersion(...parts) {
-  const hash = (0, import_node_crypto15.createHash)("sha256");
-  for (const part of parts) hash.update(part);
-  return hash.digest("hex");
-}
-function remember(lru, key2, value2) {
-  lru.delete(key2);
-  lru.set(key2, value2);
-  if (lru.size > 256) lru.delete(lru.keys().next().value);
-}
-function viewed(context3, file, version2) {
-  const owner2 = context3?.fileOwner;
-  if (!owner2) return;
-  if (context3?.afterRead) {
-    context3.afterRead(() => viewed({ fileOwner: owner2 }, file, version2));
-    return;
-  }
-  const files3 = readers.get(owner2) ?? /* @__PURE__ */ new Map();
-  remember(readers, owner2, files3);
-  remember(files3, file, version2);
-}
-function wasViewed(context3, file, raw) {
-  const seen = context3?.fileOwner && readers.get(context3.fileOwner)?.get(file);
-  return !!seen && seen === fileVersion(raw);
-}
-function requireViewed(context3, file, raw) {
-  const owner2 = context3?.fileOwner;
-  if (owner2 === void 0) return;
-  if (!owner2) throw new Error("Cannot identify this agent. Use Read again from an identified conversation before overwriting.");
-  if (!wasViewed(context3, file, raw))
-    throw new Error("File unread, incomplete or changed. Use Read on the current file in this conversation, then retry.");
-}
-var import_node_crypto15, readers;
-var init_file_versions = __esm({
-  "../packages/host/main/mcp/tools/file-versions.ts"() {
-    "use strict";
-    import_node_crypto15 = require("node:crypto");
-    readers = /* @__PURE__ */ new Map();
-  }
-});
-
-// ../packages/contracts/file-tool-contract.ts
-function rangeError(input, fields4) {
-  for (const key2 in fields4) {
-    const value2 = input[key2];
-    if (value2 === void 0) continue;
-    const { minimum, maximum } = fields4[key2];
-    if (typeof value2 !== "number" || !Number.isSafeInteger(value2) || value2 < minimum || maximum !== void 0 && value2 > maximum) {
-      if (maximum !== void 0) return key2 + " must be an integer from " + minimum + " to " + maximum;
-      return key2 + (minimum ? " must be a positive integer" : " must be a non-negative integer");
-    }
-  }
-}
-var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, GREP_RANGES;
-var init_file_tool_contract = __esm({
-  "../packages/contracts/file-tool-contract.ts"() {
-    "use strict";
-    READ_TEXT_BYTES = 256 * 1024;
-    READ_MEDIA_BYTES = 256 * 1024;
-    READ_LINE_LIMIT = 2e3;
-    READ_LINE_LENGTH = 2e3;
-    GLOB_LIST_LIMIT = 5e4;
-    GLOB_DISPLAY_LIMIT = 100;
-    nonnegative = { type: "integer", minimum: 0 };
-    READ_LINES = {
-      offset: nonnegative,
-      limit: { type: "integer", minimum: 1 }
-    };
-    GREP_RANGES = {
-      "-A": nonnegative,
-      "-B": nonnegative,
-      "-C": nonnegative,
-      context: nonnegative,
-      head_limit: nonnegative,
-      offset: nonnegative
-    };
-  }
-});
-
-// ../packages/host/main/mcp/tools/fs-shared.ts
-function isBlockedDevicePath(filePath) {
-  if (BLOCKED_DEVICE_PATHS.has(filePath)) return true;
-  if (filePath.startsWith("/proc/") && (filePath.endsWith("/fd/0") || filePath.endsWith("/fd/1") || filePath.endsWith("/fd/2"))) return true;
-  return false;
-}
-var MAX_READ_BYTES, MAX_GREP_BYTES, STAT_CONCURRENCY, VCS_DIRECTORIES, MAX_GREP_COLUMNS, IMAGE_EXTENSIONS, BLOCKED_DEVICE_PATHS;
-var init_fs_shared = __esm({
-  "../packages/host/main/mcp/tools/fs-shared.ts"() {
-    "use strict";
-    init_tool_result();
-    init_file_tool_contract();
-    MAX_READ_BYTES = 50 * 1024 * 1024;
-    MAX_GREP_BYTES = 10 * 1024 * 1024;
-    STAT_CONCURRENCY = 32;
-    VCS_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
-    MAX_GREP_COLUMNS = 500;
-    IMAGE_EXTENSIONS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
-    BLOCKED_DEVICE_PATHS = /* @__PURE__ */ new Set([
-      "/dev/zero",
-      "/dev/random",
-      "/dev/urandom",
-      "/dev/full",
-      "/dev/stdin",
-      "/dev/tty",
-      "/dev/console",
-      "/dev/stdout",
-      "/dev/stderr",
-      "/dev/fd/0",
-      "/dev/fd/1",
-      "/dev/fd/2"
-    ]);
-  }
-});
-
 // ../packages/host/bounded-file.ts
 function sameRevision(a, b) {
   return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.dev === b.dev && a.ino === b.ino;
@@ -6355,6 +6240,153 @@ var init_bounded_file = __esm({
   }
 });
 
+// ../packages/host/main/mcp/tools/file-versions.ts
+function fileVersion(...parts) {
+  const hash = (0, import_node_crypto15.createHash)("sha256");
+  for (const part of parts) hash.update(part);
+  return hash.digest("hex");
+}
+function remember(lru, key2, value2) {
+  lru.delete(key2);
+  lru.set(key2, value2);
+  if (lru.size > 256) lru.delete(lru.keys().next().value);
+}
+function viewed(context3, file, version2) {
+  const owner2 = context3?.fileOwner;
+  if (!owner2) return;
+  const chat = context3?.fileChat;
+  if (context3?.afterRead) {
+    context3.afterRead(() => viewed({ fileOwner: owner2, ...chat && { fileChat: chat } }, file, version2));
+    return;
+  }
+  if (chat) store("any:" + chat, file, version2);
+  store(owner2, file, version2);
+}
+function store(owner2, file, version2) {
+  const files3 = readers.get(owner2) ?? /* @__PURE__ */ new Map();
+  remember(readers, owner2, files3);
+  remember(files3, file, version2);
+}
+function wasViewed(context3, file, raw) {
+  const owner2 = context3?.fileOwner;
+  if (!owner2) return false;
+  const chat = context3?.fileChat;
+  const hash = fileVersion(raw);
+  if (chat === owner2) return readers.get("any:" + chat)?.get(file) === hash;
+  return readers.get(owner2)?.get(file) === hash || !!chat && readers.get(chat)?.get(file) === hash;
+}
+function requireViewed(context3, file, raw) {
+  if (context3?.fileOwner === void 0) return;
+  if (!wasViewed(context3, file, raw))
+    throw new Error("File unread or changed. Use Read on the current file in this conversation, then retry.");
+}
+async function viewedRange(context3, file, stat2) {
+  const hit = streamed.get(file);
+  if (hit && sameRevision(hit.stat, stat2)) return viewed(context3, file, hit.hash);
+  const handle = await import_promises13.default.open(file, "r");
+  try {
+    const hash = (0, import_node_crypto15.createHash)("sha256");
+    const buffer = Buffer.allocUnsafe(128 * 1024);
+    for (let pos = 0; pos < stat2.size; ) {
+      context3.signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, stat2.size - pos), pos);
+      if (!bytesRead) return;
+      hash.update(buffer.subarray(0, bytesRead));
+      pos += bytesRead;
+    }
+    if (!sameRevision(stat2, await handle.stat())) return;
+    const version2 = hash.digest("hex");
+    remember(streamed, file, { stat: stat2, hash: version2 });
+    viewed(context3, file, version2);
+  } finally {
+    await handle.close();
+  }
+}
+var import_promises13, import_node_crypto15, readers, streamed;
+var init_file_versions = __esm({
+  "../packages/host/main/mcp/tools/file-versions.ts"() {
+    "use strict";
+    import_promises13 = __toESM(require("node:fs/promises"), 1);
+    init_bounded_file();
+    import_node_crypto15 = require("node:crypto");
+    readers = /* @__PURE__ */ new Map();
+    streamed = /* @__PURE__ */ new Map();
+  }
+});
+
+// ../packages/contracts/file-tool-contract.ts
+function rangeError(input, fields4) {
+  for (const key2 in fields4) {
+    const value2 = input[key2];
+    if (value2 === void 0) continue;
+    const { minimum, maximum } = fields4[key2];
+    if (typeof value2 !== "number" || !Number.isSafeInteger(value2) || value2 < minimum || maximum !== void 0 && value2 > maximum) {
+      if (maximum !== void 0) return key2 + " must be an integer from " + minimum + " to " + maximum;
+      return key2 + (minimum ? " must be a positive integer" : " must be a non-negative integer");
+    }
+  }
+}
+var READ_TEXT_BYTES, READ_MEDIA_BYTES, READ_LINE_LIMIT, READ_LINE_LENGTH, GLOB_LIST_LIMIT, GLOB_DISPLAY_LIMIT, nonnegative, READ_LINES, GREP_RANGES;
+var init_file_tool_contract = __esm({
+  "../packages/contracts/file-tool-contract.ts"() {
+    "use strict";
+    READ_TEXT_BYTES = 256 * 1024;
+    READ_MEDIA_BYTES = 256 * 1024;
+    READ_LINE_LIMIT = 2e3;
+    READ_LINE_LENGTH = 2e3;
+    GLOB_LIST_LIMIT = 5e4;
+    GLOB_DISPLAY_LIMIT = 100;
+    nonnegative = { type: "integer", minimum: 0 };
+    READ_LINES = {
+      offset: nonnegative,
+      limit: { type: "integer", minimum: 1 }
+    };
+    GREP_RANGES = {
+      "-A": nonnegative,
+      "-B": nonnegative,
+      "-C": nonnegative,
+      context: nonnegative,
+      head_limit: nonnegative,
+      offset: nonnegative
+    };
+  }
+});
+
+// ../packages/host/main/mcp/tools/fs-shared.ts
+function isBlockedDevicePath(filePath) {
+  if (BLOCKED_DEVICE_PATHS.has(filePath)) return true;
+  if (filePath.startsWith("/proc/") && (filePath.endsWith("/fd/0") || filePath.endsWith("/fd/1") || filePath.endsWith("/fd/2"))) return true;
+  return false;
+}
+var MAX_READ_BYTES, MAX_GREP_BYTES, STAT_CONCURRENCY, VCS_DIRECTORIES, MAX_GREP_COLUMNS, IMAGE_EXTENSIONS, BLOCKED_DEVICE_PATHS;
+var init_fs_shared = __esm({
+  "../packages/host/main/mcp/tools/fs-shared.ts"() {
+    "use strict";
+    init_tool_result();
+    init_file_tool_contract();
+    MAX_READ_BYTES = 50 * 1024 * 1024;
+    MAX_GREP_BYTES = 10 * 1024 * 1024;
+    STAT_CONCURRENCY = 32;
+    VCS_DIRECTORIES = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"];
+    MAX_GREP_COLUMNS = 500;
+    IMAGE_EXTENSIONS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
+    BLOCKED_DEVICE_PATHS = /* @__PURE__ */ new Set([
+      "/dev/zero",
+      "/dev/random",
+      "/dev/urandom",
+      "/dev/full",
+      "/dev/stdin",
+      "/dev/tty",
+      "/dev/console",
+      "/dev/stdout",
+      "/dev/stderr",
+      "/dev/fd/0",
+      "/dev/fd/1",
+      "/dev/fd/2"
+    ]);
+  }
+});
+
 // ../packages/host/main/mcp/tools/text-codec.ts
 function detectEncoding(bytes) {
   if (bytes.length >= 3 && bytes[0] === 239 && bytes[1] === 187 && bytes[2] === 191) return "utf8bom";
@@ -6430,7 +6462,7 @@ function evictOldest() {
   dropCached(oldest);
 }
 async function readTextCached(filePath, stat2, readBytes) {
-  stat2 ??= await import_promises13.default.stat(filePath);
+  stat2 ??= await import_promises14.default.stat(filePath);
   if (!stat2.isFile()) throw new Error(`Not a file: ${filePath}`);
   if (!readBytes && process.platform === "linux" && /^\/(proc|sys)\//.test(filePath)) {
     return loadText(filePath, stat2, { readBytes: (file) => readVirtualFile(file, MAX_READ_BYTES) });
@@ -6516,7 +6548,7 @@ function dropCached(filePath) {
   if (e) cacheBytes -= e.bytes;
   cache.delete(filePath);
 }
-var import_promises13, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending3, cache, cacheBytes;
+var import_promises14, CACHE_CAP, CACHE_BYTES_BUDGET, MAX_CACHEABLE_FILE_BYTES, MAX_DECODED_BYTES, streamPages, tail, pending3, cache, cacheBytes;
 var init_file_read_cache = __esm({
   "../packages/host/main/utils/file-read-cache.ts"() {
     "use strict";
@@ -6524,7 +6556,7 @@ var init_file_read_cache = __esm({
     init_fs_shared();
     init_bounded_file();
     init_bounded_file();
-    import_promises13 = __toESM(require("node:fs/promises"), 1);
+    import_promises14 = __toESM(require("node:fs/promises"), 1);
     init_text_codec();
     CACHE_CAP = 1024;
     CACHE_BYTES_BUDGET = 16 * 1024 * 1024;
@@ -6778,8 +6810,8 @@ function hashPluginHook(event, matcher, handler2) {
 }
 function approvedHashes(owner2) {
   try {
-    const store3 = JSON.parse(import_fs11.default.readFileSync(bridgeStatePath("plugin-hook-approvals.json"), "utf-8"));
-    const hashes = Object.prototype.hasOwnProperty.call(store3, owner2) ? store3[owner2] : void 0;
+    const store4 = JSON.parse(import_fs11.default.readFileSync(bridgeStatePath("plugin-hook-approvals.json"), "utf-8"));
+    const hashes = Object.prototype.hasOwnProperty.call(store4, owner2) ? store4[owner2] : void 0;
     return Array.isArray(hashes) ? hashes : void 0;
   } catch {
     return void 0;
@@ -6788,9 +6820,9 @@ function approvedHashes(owner2) {
 async function forgetApprovals(owners) {
   try {
     const file = bridgeStatePath("plugin-hook-approvals.json");
-    await changeJsonAtomic(file, (store3) => {
-      const known2 = owners.filter((owner2) => Object.hasOwn(store3, owner2));
-      for (const owner2 of known2) delete store3[owner2];
+    await changeJsonAtomic(file, (store4) => {
+      const known2 = owners.filter((owner2) => Object.hasOwn(store4, owner2));
+      for (const owner2 of known2) delete store4[owner2];
       return known2.length > 0;
     });
   } catch (error) {
@@ -6888,7 +6920,7 @@ async function settings(projectPath, file) {
   const dir = projectClaudeDir(projectPath);
   if (!dir) return {};
   try {
-    const text8 = await import_promises14.default.readFile(import_node_path27.default.join(dir, file), "utf-8");
+    const text8 = await import_promises15.default.readFile(import_node_path27.default.join(dir, file), "utf-8");
     const parsed2 = JSON.parse(text8.replace(/^\uFEFF/, ""));
     return parsed2 && typeof parsed2 === "object" ? parsed2 : {};
   } catch {
@@ -6938,11 +6970,11 @@ function withoutHooks(text8) {
     return text8;
   }
 }
-var import_promises14, import_node_path27, OWNER, FILES, openedProjects, opened;
+var import_promises15, import_node_path27, OWNER, FILES, openedProjects, opened;
 var init_project_hooks = __esm({
   "../packages/host/main/sync/project-hooks.ts"() {
     "use strict";
-    import_promises14 = __toESM(require("node:fs/promises"), 1);
+    import_promises15 = __toESM(require("node:fs/promises"), 1);
     import_node_path27 = __toESM(require("node:path"), 1);
     init_bridge_home();
     init_plugin_hooks();
@@ -10139,19 +10171,19 @@ async function install(proxy, mirror) {
     throw new Error("The GitHub MCP preset requires Windows x64, ARM64 or x86");
   const image = githubExecutable(await downloadGithubArchive(arch, proxy, mirror));
   const directory = bridgeStatePath("connectors", "github", githubVersion, arch);
-  await import_promises15.default.mkdir(directory, { recursive: true });
+  await import_promises16.default.mkdir(directory, { recursive: true });
   const target = import_node_path35.default.join(directory, executable);
   const temp = import_node_path35.default.join(directory, (0, import_node_crypto20.randomUUID)() + ".tmp");
-  await import_promises15.default.writeFile(temp, image, { flag: "wx" });
+  await import_promises16.default.writeFile(temp, image, { flag: "wx" });
   try {
     try {
-      await import_promises15.default.link(temp, target);
+      await import_promises16.default.link(temp, target);
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      if (!(await import_promises15.default.readFile(target)).equals(image)) throw new Error("Existing GitHub MCP binary differs from release");
+      if (!(await import_promises16.default.readFile(target)).equals(image)) throw new Error("Existing GitHub MCP binary differs from release");
     }
   } finally {
-    await import_promises15.default.unlink(temp);
+    await import_promises16.default.unlink(temp);
   }
   return target;
 }
@@ -10168,12 +10200,12 @@ function installGitHubMcp(env4, mirror = null) {
   pending5 = { proxy, mirror, result };
   return result;
 }
-var import_node_crypto20, import_promises15, import_node_path35, import_node_zlib, executable, pending5;
+var import_node_crypto20, import_promises16, import_node_path35, import_node_zlib, executable, pending5;
 var init_github_preset = __esm({
   "../packages/host/main/mcp/github-preset.ts"() {
     "use strict";
     import_node_crypto20 = require("node:crypto");
-    import_promises15 = __toESM(require("node:fs/promises"), 1);
+    import_promises16 = __toESM(require("node:fs/promises"), 1);
     import_node_path35 = __toESM(require("node:path"), 1);
     import_node_zlib = require("node:zlib");
     init_bridge_state();
@@ -10533,9 +10565,9 @@ function findKeyByServerUrl(map, serverUrl) {
 }
 async function saveTokens(ctx, tokens) {
   if (migrating) await migrating;
-  return changeOwn("credentials", (creds) => store2(creds, ctx, tokens));
+  return changeOwn("credentials", (creds) => store3(creds, ctx, tokens));
 }
-function store2(creds, ctx, tokens) {
+function store3(creds, ctx, tokens) {
   if (!creds.mcpOAuth) creds.mcpOAuth = {};
   const mcpOAuth = creds.mcpOAuth;
   const existingKey = findKeyByServerUrl(mcpOAuth, ctx.serverUrl);
@@ -10634,7 +10666,7 @@ async function migrate(resolver) {
     matched.push([ctx, tokens]);
   }
   if (matched.length) await changeOwn("credentials", (creds) => {
-    for (const [ctx, tokens] of matched) store2(creds, ctx, tokens);
+    for (const [ctx, tokens] of matched) store3(creds, ctx, tokens);
   });
   try {
     await retryHeld(() => import_fs24.default.promises.rename(legacyPath, legacyPath + ".migrated"));
@@ -17536,14 +17568,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs115 = this.flowScalar(this.type);
+              const fs116 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs115, sep: [] });
+                map.items.push({ start, key: fs116, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs115);
+                this.stack.push(fs116);
               } else {
-                Object.assign(it, { key: fs115, sep: [] });
+                Object.assign(it, { key: fs116, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -17671,13 +17703,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs115 = this.flowScalar(this.type);
+              const fs116 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs115, sep: [] });
+                fc.items.push({ start: [], key: fs116, sep: [] });
               else if (it.sep)
-                this.stack.push(fs115);
+                this.stack.push(fs116);
               else
-                Object.assign(it, { key: fs115, sep: [] });
+                Object.assign(it, { key: fs116, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -19654,11 +19686,11 @@ var init_plugin_monitors = __esm({
 });
 
 // ../packages/host/main/plugin-lsp-documents.ts
-var import_promises17, import_node_crypto25, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
+var import_promises18, import_node_crypto25, LARGE_DOCUMENT, LSP_MAX_OPEN_DOCUMENTS, LSP_DIAGNOSTICS_WAIT_MS, LspDocuments;
 var init_plugin_lsp_documents = __esm({
   "../packages/host/main/plugin-lsp-documents.ts"() {
     "use strict";
-    import_promises17 = __toESM(require("node:fs/promises"), 1);
+    import_promises18 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto25 = require("node:crypto");
     init_bounded_file();
     LARGE_DOCUMENT = 32 * 1024;
@@ -19713,7 +19745,7 @@ var init_plugin_lsp_documents = __esm({
       }
       async readFile(file, uri, signal, reuse = true) {
         signal?.throwIfAborted();
-        const handle = await import_promises17.default.open(file, READ_FLAGS);
+        const handle = await import_promises18.default.open(file, READ_FLAGS);
         let stamp;
         try {
           const stat2 = await handle.stat({ bigint: true });
@@ -22353,12 +22385,13 @@ async function replaceBytes(handle, old, change) {
 }
 function invalidText(raw, file) {
   const encoding = detectEncoding(raw);
-  if (looksBinary(raw, encoding)) return "Cannot edit a binary file: " + file;
+  const remedy = " File unchanged. Convert the encoding with a command, or delete the file first if replacing it entirely.";
+  if (looksBinary(raw, encoding)) return "Cannot edit a binary file: " + file + remedy;
   if (encoding === "utf8" || encoding === "utf8bom" ? !(0, import_node_buffer.isUtf8)(raw) : raw.length % 2 !== 0)
-    return "Invalid " + encoding + " content. File unchanged. Check its encoding before editing.";
+    return "Invalid " + encoding + " content." + remedy;
 }
 async function commitFileChange(file, handle, stat2, raw, change, signal) {
-  if (!sameRevision(stat2, await import_promises23.default.stat(file))) throw changed();
+  if (!sameRevision(stat2, await import_promises24.default.stat(file))) throw changed();
   signal?.throwIfAborted();
   try {
     await replaceBytes(handle, raw, change);
@@ -22368,19 +22401,19 @@ async function commitFileChange(file, handle, stat2, raw, change, signal) {
 }
 async function createFile2(file, text8, context3) {
   const signal = context3?.signal;
-  await import_promises23.default.mkdir(import_node_path70.default.dirname(file), { recursive: true });
+  await import_promises24.default.mkdir(import_node_path70.default.dirname(file), { recursive: true });
   signal?.throwIfAborted();
-  const handle = await import_promises23.default.open(file, "wx");
+  const handle = await import_promises24.default.open(file, "wx");
   try {
     const original = await handle.stat();
     try {
       await handle.writeFile(text8);
     } catch (cause) {
       try {
-        const current3 = await import_promises23.default.lstat(file);
+        const current3 = await import_promises24.default.lstat(file);
         if (!original.ino || original.dev !== current3.dev || original.ino !== current3.ino)
           throw new Error("path changed");
-        await import_promises23.default.unlink(file);
+        await import_promises24.default.unlink(file);
       } catch (cleanup) {
         throw new Error(`Creation failed (${String(cause)}). Check for a partial file (${String(cleanup)}).`);
       }
@@ -22396,7 +22429,7 @@ async function writeContents(file, text8, context3) {
   const signal = context3?.signal;
   let handle;
   try {
-    handle = await import_promises23.default.open(file, "r+");
+    handle = await import_promises24.default.open(file, "r+");
   } catch (err) {
     if (err?.code !== "ENOENT") throw err;
     await createFile2(file, text8, context3);
@@ -22423,7 +22456,7 @@ async function editExistingFile(file, stat2, before, after, all2, context3) {
   const signal = context3?.signal;
   if (!stat2.isFile()) return errorResult("Not a file: " + file);
   signal?.throwIfAborted();
-  const handle = await import_promises23.default.open(file, "r+");
+  const handle = await import_promises24.default.open(file, "r+");
   try {
     if (!sameRevision(stat2, await handle.stat())) throw changed();
     const raw = await readVersion(handle, stat2.size, signal);
@@ -22453,7 +22486,7 @@ async function editExistingFile(file, stat2, before, after, all2, context3) {
     await handle.close();
   }
 }
-var import_node_path70, import_node_buffer, import_promises23, changed;
+var import_node_path70, import_node_buffer, import_promises24, changed;
 var init_file_mutation = __esm({
   "../packages/host/main/mcp/tools/file-mutation.ts"() {
     "use strict";
@@ -22461,7 +22494,7 @@ var init_file_mutation = __esm({
     init_bounded_file();
     import_node_path70 = __toESM(require("node:path"), 1);
     import_node_buffer = require("node:buffer");
-    import_promises23 = __toESM(require("node:fs/promises"), 1);
+    import_promises24 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_edit_text();
@@ -22577,7 +22610,7 @@ function skipLines(bytes, pos, wanted, width) {
 }
 async function readLineWindow(filePath, offset, limit, countAll, signal, expected) {
   signal?.throwIfAborted();
-  const file = await import_promises24.default.open(filePath, READ_FLAGS);
+  const file = await import_promises25.default.open(filePath, READ_FLAGS);
   try {
     const stat2 = await file.stat();
     if (!stat2.isFile()) throw new Error("Not a file: " + filePath);
@@ -22670,13 +22703,13 @@ async function readLineWindow(filePath, offset, limit, countAll, signal, expecte
     await file.close();
   }
 }
-var import_promises24, ReadLines, CHUNK, PREFIX_BYTES;
+var import_promises25, ReadLines, CHUNK, PREFIX_BYTES;
 var init_read_range = __esm({
   "../packages/host/main/mcp/tools/read-range.ts"() {
     "use strict";
     init_bounded_file();
     init_read_seek();
-    import_promises24 = __toESM(require("node:fs/promises"), 1);
+    import_promises25 = __toESM(require("node:fs/promises"), 1);
     init_file_read_cache();
     init_fs_shared();
     init_text_codec();
@@ -22811,7 +22844,7 @@ var init_notebook_render = __esm({
 
 // ../packages/host/main/mcp/tools/notebook.ts
 async function notebookStat(file) {
-  const stat2 = await import_promises25.default.stat(file);
+  const stat2 = await import_promises26.default.stat(file);
   if (!stat2.isFile()) throw new Error("Not a file: " + file);
   if (stat2.size > MAX_READ_BYTES) throw new Error("Notebook too large (50 MB cap)");
   return stat2;
@@ -22830,7 +22863,7 @@ async function mutateNotebook(file, context3, visit) {
   const signal = context3?.signal;
   const stat2 = await notebookStat(file);
   signal?.throwIfAborted();
-  const handle = await import_promises25.default.open(file, "r+");
+  const handle = await import_promises26.default.open(file, "r+");
   try {
     const { notebook, raw, encoding } = await parseNotebook(handle, stat2, signal);
     requireViewed(context3, file, raw);
@@ -22863,7 +22896,7 @@ async function notebookRead(input, context3) {
     const stat2 = await notebookStat(notebookPath);
     signal?.throwIfAborted();
     const rendered = await readNotebookCached(notebookPath, stat2, async () => {
-      const handle = await import_promises25.default.open(notebookPath, "r");
+      const handle = await import_promises26.default.open(notebookPath, "r");
       try {
         const { notebook, raw } = await parseNotebook(handle, stat2);
         return { text: JSON.stringify(renderNotebook(notebookPath, notebook)), version: fileVersion(raw) };
@@ -22873,8 +22906,7 @@ async function notebookRead(input, context3) {
     });
     signal?.throwIfAborted();
     const content = withinLimit(JSON.parse(rendered.content), context3?.resultByteLimit);
-    if (rendered.version && content.reduce((n, b) => n + (b.text?.length ?? 0), 0) <= 497952)
-      viewed(context3, notebookPath, rendered.version);
+    if (rendered.version) viewed(context3, notebookPath, rendered.version);
     return { content };
   } catch (err) {
     return failure2(err, notebookPath);
@@ -22936,12 +22968,12 @@ async function notebookEdit(input, context3) {
     return textResult(message);
   })).catch((err) => failure2(err, file));
 }
-var import_promises25, import_node_buffer2, import_node_crypto31;
+var import_promises26, import_node_buffer2, import_node_crypto31;
 var init_notebook = __esm({
   "../packages/host/main/mcp/tools/notebook.ts"() {
     "use strict";
     init_file_versions();
-    import_promises25 = __toESM(require("node:fs/promises"), 1);
+    import_promises26 = __toESM(require("node:fs/promises"), 1);
     init_working_directory();
     import_node_buffer2 = require("node:buffer");
     import_node_crypto31 = require("node:crypto");
@@ -23052,7 +23084,7 @@ function rankBatch(batch, newest) {
 async function visiblePaths(files3, denied, signal) {
   const visible = [];
   for (let i = 0; i < files3.length; i += STAT_CONCURRENCY) {
-    if (i && i % 256 === 0) await (0, import_promises26.setImmediate)();
+    if (i && i % 256 === 0) await (0, import_promises27.setImmediate)();
     signal?.throwIfAborted();
     const group = files3.slice(i, i + STAT_CONCURRENCY);
     const hidden = await Promise.all(group.map((file) => denied(file)));
@@ -23082,7 +23114,7 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
     signal?.throwIfAborted();
     const allowed = denied ? await visiblePaths(batch, denied, signal) : batch;
     if (allowed.length) await rankBatch(allowed, newest);
-    else await (0, import_promises26.setImmediate)();
+    else await (0, import_promises27.setImmediate)();
     onProgress?.();
     signal?.throwIfAborted();
     batch.length = 0;
@@ -23106,7 +23138,7 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
     const elapsed = performance.now() - start;
     if (elapsed < 2) continue;
     onProgress?.();
-    await (0, import_promises26.setImmediate)();
+    await (0, import_promises27.setImmediate)();
     signal?.throwIfAborted();
     if (elapsed >= 8) asyncIO = true;
     start = performance.now();
@@ -23115,12 +23147,12 @@ async function newestPaths(files3, limit, signal, onProgress, denied) {
   signal?.throwIfAborted();
   return newest.paths();
 }
-var import_node_fs57, import_promises26, NewestFiles;
+var import_node_fs57, import_promises27, NewestFiles;
 var init_file_order = __esm({
   "../packages/host/main/mcp/tools/file-order.ts"() {
     "use strict";
     import_node_fs57 = __toESM(require("node:fs"), 1);
-    import_promises26 = require("node:timers/promises");
+    import_promises27 = require("node:timers/promises");
     init_fs_shared();
     NewestFiles = class {
       constructor(limit) {
@@ -23168,7 +23200,7 @@ var init_file_order = __esm({
 // ../packages/host/main/mcp/tools/search-read-counter.ts
 async function searchBytesRead(pid, signal) {
   if (process.platform === "linux") {
-    const data = await (0, import_promises27.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
+    const data = await (0, import_promises28.readFile)("/proc/" + pid + "/io", { encoding: "utf8", signal });
     return Number(/^rchar:\s*(\d+)/m.exec(data)?.[1]);
   }
   const root = process.env.SystemRoot;
@@ -23184,12 +23216,12 @@ async function searchBytesRead(pid, signal) {
     );
   });
 }
-var import_node_child_process8, import_promises27, import_node_path72;
+var import_node_child_process8, import_promises28, import_node_path72;
 var init_search_read_counter = __esm({
   "../packages/host/main/mcp/tools/search-read-counter.ts"() {
     "use strict";
     import_node_child_process8 = require("node:child_process");
-    import_promises27 = require("node:fs/promises");
+    import_promises28 = require("node:fs/promises");
     import_node_path72 = __toESM(require("node:path"), 1);
   }
 });
@@ -27539,8 +27571,8 @@ var require_utils3 = __commonJS({
     exports2.array = array;
     var errno = require_errno();
     exports2.errno = errno;
-    var fs115 = require_fs();
-    exports2.fs = fs115;
+    var fs116 = require_fs();
+    exports2.fs = fs116;
     var path131 = require_path();
     exports2.path = path131;
     var pattern = require_pattern();
@@ -27724,12 +27756,12 @@ var require_fs2 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs116 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      stat: fs115.stat,
-      lstatSync: fs115.lstatSync,
-      statSync: fs115.statSync
+      lstat: fs116.lstat,
+      stat: fs116.stat,
+      lstatSync: fs116.lstatSync,
+      statSync: fs116.statSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -27746,12 +27778,12 @@ var require_settings = __commonJS({
   "node_modules/@nodelib/fs.stat/out/settings.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    var fs115 = require_fs2();
+    var fs116 = require_fs2();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLink = this._getValue(this._options.followSymbolicLink, true);
-        this.fs = fs115.createFileSystemAdapter(this._options.fs);
+        this.fs = fs116.createFileSystemAdapter(this._options.fs);
         this.markSymbolicLink = this._getValue(this._options.markSymbolicLink, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
       }
@@ -27906,8 +27938,8 @@ var require_utils4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.fs = void 0;
-    var fs115 = require_fs3();
-    exports2.fs = fs115;
+    var fs116 = require_fs3();
+    exports2.fs = fs116;
   }
 });
 
@@ -28102,14 +28134,14 @@ var require_fs4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createFileSystemAdapter = exports2.FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs116 = require("fs");
     exports2.FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      stat: fs115.stat,
-      lstatSync: fs115.lstatSync,
-      statSync: fs115.statSync,
-      readdir: fs115.readdir,
-      readdirSync: fs115.readdirSync
+      lstat: fs116.lstat,
+      stat: fs116.stat,
+      lstatSync: fs116.lstatSync,
+      statSync: fs116.statSync,
+      readdir: fs116.readdir,
+      readdirSync: fs116.readdirSync
     };
     function createFileSystemAdapter(fsMethods) {
       if (fsMethods === void 0) {
@@ -28128,12 +28160,12 @@ var require_settings2 = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var path131 = require("path");
     var fsStat = require_out();
-    var fs115 = require_fs4();
+    var fs116 = require_fs4();
     var Settings = class {
       constructor(_options = {}) {
         this._options = _options;
         this.followSymbolicLinks = this._getValue(this._options.followSymbolicLinks, false);
-        this.fs = fs115.createFileSystemAdapter(this._options.fs);
+        this.fs = fs116.createFileSystemAdapter(this._options.fs);
         this.pathSegmentSeparator = this._getValue(this._options.pathSegmentSeparator, path131.sep);
         this.stats = this._getValue(this._options.stats, false);
         this.throwErrorOnBrokenSymbolicLink = this._getValue(this._options.throwErrorOnBrokenSymbolicLink, true);
@@ -29514,16 +29546,16 @@ var require_settings4 = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = void 0;
-    var fs115 = require("fs");
+    var fs116 = require("fs");
     var os15 = require("os");
     var CPU_COUNT = Math.max(os15.cpus().length, 1);
     exports2.DEFAULT_FILE_SYSTEM_ADAPTER = {
-      lstat: fs115.lstat,
-      lstatSync: fs115.lstatSync,
-      stat: fs115.stat,
-      statSync: fs115.statSync,
-      readdir: fs115.readdir,
-      readdirSync: fs115.readdirSync
+      lstat: fs116.lstat,
+      lstatSync: fs116.lstatSync,
+      stat: fs116.stat,
+      statSync: fs116.statSync,
+      readdir: fs116.readdir,
+      readdirSync: fs116.readdirSync
     };
     var Settings = class {
       constructor(_options = {}) {
@@ -29821,10 +29853,10 @@ async function brokenSearchLinks(root, stderr, signal) {
     const file = /^(?:rg: )?(.+): .+ \(os error (?:2|3)\)$/.exec(line)?.[1];
     if (!file || !import_node_path78.default.isAbsolute(file) || !inside3(root, file)) return 0;
     try {
-      const target = import_node_path78.default.resolve(import_node_path78.default.dirname(file), await import_promises28.default.readlink(file));
+      const target = import_node_path78.default.resolve(import_node_path78.default.dirname(file), await import_promises29.default.readlink(file));
       if (!inside3(root, target)) return 0;
       try {
-        await import_promises28.default.lstat(target);
+        await import_promises29.default.lstat(target);
         return 0;
       } catch (err) {
         if (err.code !== "ENOENT") return 0;
@@ -29836,11 +29868,11 @@ async function brokenSearchLinks(root, stderr, signal) {
   signal?.throwIfAborted();
   return lines2.length;
 }
-var import_promises28, import_node_path78;
+var import_promises29, import_node_path78;
 var init_grep_links = __esm({
   "../packages/host/main/mcp/tools/grep-links.ts"() {
     "use strict";
-    import_promises28 = __toESM(require("node:fs/promises"), 1);
+    import_promises29 = __toESM(require("node:fs/promises"), 1);
     import_node_path78 = __toESM(require("node:path"), 1);
   }
 });
@@ -30005,7 +30037,7 @@ async function grepPage(stdout, partial, options, signal) {
   };
   for (const line of lines2) {
     if (++inspected % (deniedLine ? 256 : 8192) === 0) {
-      await (0, import_promises30.setImmediate)();
+      await (0, import_promises31.setImmediate)();
       signal?.throwIfAborted();
     }
     if (deniedLine) {
@@ -30026,7 +30058,7 @@ function deniedLineFilter(o, denied) {
   const isFile2 = (p) => {
     let known2 = files3.get(p);
     if (!known2) {
-      known2 = import_promises29.default.stat(p).then((stat2) => stat2.isFile(), () => false);
+      known2 = import_promises30.default.stat(p).then((stat2) => stat2.isFile(), () => false);
       if (files3.size >= 4096) files3.clear();
       files3.set(p, known2);
     }
@@ -30069,13 +30101,13 @@ function paginationNotice(available2, offset, headLimit) {
 
 [Showing results with pagination = limit: ${headLimit}${offset > 0 ? `, offset: ${offset}` : ""}]`;
 }
-var import_promises29, import_promises30;
+var import_promises30, import_promises31;
 var init_grep_records = __esm({
   "../packages/host/main/mcp/tools/grep-records.ts"() {
     "use strict";
-    import_promises29 = __toESM(require("node:fs/promises"), 1);
+    import_promises30 = __toESM(require("node:fs/promises"), 1);
     init_search_paths();
-    import_promises30 = require("node:timers/promises");
+    import_promises31 = require("node:timers/promises");
     init_fs_shared();
     init_file_order();
   }
@@ -30557,7 +30589,7 @@ function literalSlices(regex, newest, expired, probeMs) {
     if (slow) return false;
     let start = performance.now();
     if (start >= nextYield) {
-      await (0, import_promises31.setImmediate)();
+      await (0, import_promises32.setImmediate)();
       start = performance.now();
       nextYield = start + 1;
     }
@@ -30572,11 +30604,11 @@ function literalSlices(regex, newest, expired, probeMs) {
     }
   };
 }
-var import_promises31, import_node_path81, SLICE_BYTES;
+var import_promises32, import_node_path81, SLICE_BYTES;
 var init_grep_fallback_small = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-small.ts"() {
     "use strict";
-    import_promises31 = require("node:timers/promises");
+    import_promises32 = require("node:timers/promises");
     import_node_path81 = __toESM(require("node:path"), 1);
     init_fs_shared();
     init_grep_globs();
@@ -30699,7 +30731,7 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
   let handle;
   try {
     signal?.throwIfAborted();
-    handle = await import_promises32.default.open(file, READ_FLAGS);
+    handle = await import_promises33.default.open(file, READ_FLAGS);
     const stat2 = await handle.stat();
     if (!stat2.isFile() || stat2.size > MAX_READ_BYTES) return null;
     const lines2 = [];
@@ -30736,12 +30768,12 @@ async function matchFile(regex, file, outputMode, lineNumbers, withPath, limit, 
     await handle?.close();
   }
 }
-var import_promises32, import_node_string_decoder2;
+var import_promises33, import_node_string_decoder2;
 var init_grep_fallback_file = __esm({
   "../packages/host/main/mcp/tools/grep-fallback-file.ts"() {
     "use strict";
     init_bounded_file();
-    import_promises32 = __toESM(require("node:fs/promises"), 1);
+    import_promises33 = __toESM(require("node:fs/promises"), 1);
     import_node_string_decoder2 = require("node:string_decoder");
     init_fs_shared();
     init_rg_regex();
@@ -31034,7 +31066,7 @@ async function grepFallback(o, denied, signal) {
   }
   let isFile2 = false;
   try {
-    isFile2 = (await import_promises33.default.stat(o.searchPath)).isFile();
+    isFile2 = (await import_promises34.default.stat(o.searchPath)).isFile();
   } catch {
     return errorResult(`Path does not exist: ${o.searchPath}`);
   }
@@ -31055,14 +31087,14 @@ function fallbackResult(results, offset, headLimit, timedOut, timeoutMs, notice 
 [Search timed out after ${seconds}s \u2014 partial results above; try a narrower path or pattern]` : "");
   return textResult((output || "No matches found.") + suffix + notice);
 }
-var import_promises33, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
+var import_promises34, RIPGREP_TIMEOUT_MS, FALLBACK_TIMEOUT_MS, fallbackNotice;
 var init_grep_tool = __esm({
   "../packages/host/main/mcp/tools/grep-tool.ts"() {
     "use strict";
     init_file_tool_contract();
     init_file_input();
     init_grep_links();
-    import_promises33 = __toESM(require("node:fs/promises"), 1);
+    import_promises34 = __toESM(require("node:fs/promises"), 1);
     init_grep_ripgrep();
     init_grep_records();
     init_working_directory();
@@ -31088,7 +31120,7 @@ function readStat(file) {
   if (existing) return existing;
   const stat2 = Promise.resolve().then(() => {
     queuedStats.delete(file);
-    return import_promises34.default.stat(file);
+    return import_promises35.default.stat(file);
   });
   queuedStats.set(file, stat2);
   return stat2;
@@ -31135,33 +31167,37 @@ async function readFile3(input, context3) {
     const showTotal = input.limit === void 0;
     if (ranged && stat2.size > MAX_CACHEABLE_FILE_BYTES) {
       context3?.signal?.throwIfAborted();
+      const pageResult = async (result2) => {
+        if (context3?.fileOwner && !result2.isError && stat2.size <= MAX_READ_BYTES)
+          await viewedRange(context3, filePath, stat2);
+        return result2;
+      };
       const tail3 = !showTotal && streamTail(filePath, stat2);
       if (tail3 && offset >= tail3.line) {
         const cached3 = lineWindow(tail3.text, offset - tail3.line, limit);
-        if (cached3.more) return formatRead(cached3, offset, false);
+        if (cached3.more) return pageResult(formatRead(cached3, offset, false));
       }
       const view = await readLineWindow(filePath, offset, limit, showTotal, context3?.signal, stat2);
-      return view ? formatRead(view, offset, showTotal) : binaryReadError(filePath);
+      return view ? pageResult(formatRead(view, offset, showTotal)) : binaryReadError(filePath);
     }
     const file = await readTextCached(filePath, stat2);
     context3?.signal?.throwIfAborted();
     const hit = file.range;
     if (hit && hit.offset === offset && hit.limit === limit && hit.showTotal === showTotal) {
-      if (hit.complete && file.version) viewed(context3, filePath, file.version);
+      if (file.version) viewed(context3, filePath, file.version);
       return textResult(hit.text);
     }
     if (file.binary) return binaryReadError(filePath);
     const raw = file.content;
     if (raw.length === 0 || raw.trim().length === 0) {
-      if (!offset && file.version) viewed(context3, filePath, file.version);
+      if (file.version) viewed(context3, filePath, file.version);
       return textResult("<system-reminder>Warning: File exists but has empty contents.</system-reminder>");
     }
     const page = lineWindow(file, offset, limit);
     const result = formatRead(page, offset, showTotal);
-    const complete = !offset && !page.more && page.lines.every((line) => line.length <= READ_LINE_LENGTH);
-    if (!result.isError && complete && file.version) viewed(context3, filePath, file.version);
+    if (!result.isError && file.version) viewed(context3, filePath, file.version);
     const text8 = result.content[0]?.text;
-    if (!result.isError && text8) rememberRange(filePath, file, { offset, limit, showTotal, text: text8, complete });
+    if (!result.isError && text8) rememberRange(filePath, file, { offset, limit, showTotal, text: text8 });
     return result;
   }).catch((err) => fsError(err, filePath));
 }
@@ -31206,7 +31242,7 @@ async function editFile(input, context3) {
   return withFileAccess(filePath, "write", context3?.signal, async () => {
     let stat2;
     try {
-      stat2 = await import_promises34.default.stat(filePath);
+      stat2 = await import_promises35.default.stat(filePath);
     } catch (err) {
       if (err?.code === "ENOENT" && oldString === "") {
         if (Buffer.byteLength(newString) > MAX_READ_BYTES) return errorResult(EDIT_SIZE_ERROR);
@@ -31237,7 +31273,7 @@ async function globSearch(input, context3) {
     return errorResult("Refusing an unbounded glob from a filesystem root \u2014 scope `path` to a project or narrow the pattern.");
   }
   try {
-    if (!(await import_promises34.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
+    if (!(await import_promises35.default.stat(query.base)).isDirectory()) return errorResult(`Path is not a directory: ${query.base}`);
   } catch (err) {
     return fsError(err, query.base);
   }
@@ -31255,12 +31291,12 @@ async function globSearch(input, context3) {
     return errorResult(err instanceof Error ? err.message : String(err));
   }
 }
-var import_promises34, import_node_path84, queuedStats, GLOB_SHOWN;
+var import_promises35, import_node_path84, queuedStats, GLOB_SHOWN;
 var init_file_system = __esm({
   "../packages/host/main/mcp/tools/file-system.ts"() {
     "use strict";
     init_file_tool_contract();
-    import_promises34 = __toESM(require("node:fs/promises"), 1);
+    import_promises35 = __toESM(require("node:fs/promises"), 1);
     import_node_path84 = __toESM(require("node:path"), 1);
     init_notebook();
     init_file_read_cache();
@@ -31291,8 +31327,8 @@ function outputDirectory() {
 async function sweepOutputDirectory(directory = outputDirectory(), now = Date.now(), capBytes = DIRECTORY_CAP_BYTES) {
   let names2;
   try {
-    assertPrivateDirectoryStat(await import_promises35.default.lstat(directory));
-    names2 = await import_promises35.default.readdir(directory);
+    assertPrivateDirectoryStat(await import_promises36.default.lstat(directory));
+    names2 = await import_promises36.default.readdir(directory);
   } catch {
     return 0;
   }
@@ -31302,10 +31338,10 @@ async function sweepOutputDirectory(directory = outputDirectory(), now = Date.no
     const file = import_node_path85.default.join(directory, name);
     if (activeFiles.has(file)) return;
     try {
-      const stat2 = await import_promises35.default.stat(file);
+      const stat2 = await import_promises36.default.stat(file);
       if (!stat2.isFile()) return;
       if (now - stat2.mtimeMs <= STALE_MS3) return { file, size: stat2.size, mtime: stat2.mtimeMs };
-      await import_promises35.default.unlink(file);
+      await import_promises36.default.unlink(file);
       removed++;
     } catch {
     }
@@ -31319,7 +31355,7 @@ async function sweepOutputDirectory(directory = outputDirectory(), now = Date.no
   for (const entry of kept2) {
     if (total2 <= capBytes) break;
     try {
-      await import_promises35.default.unlink(entry.file);
+      await import_promises36.default.unlink(entry.file);
       total2 -= entry.size;
       removed++;
     } catch {
@@ -31338,12 +31374,12 @@ function decodeTail(tail3) {
   while (start < tail3.length && start < 4 && (tail3[start] & 192) === 128) start++;
   return tail3.subarray(start).toString("utf8");
 }
-var import_node_crypto32, import_promises35, import_node_path85, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS3, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
+var import_node_crypto32, import_promises36, import_node_path85, import_node_string_decoder3, INLINE_BYTES, HEAD_BYTES, TAIL_BYTES, FILE_CAP_BYTES, STALE_MS3, DIRECTORY_CAP_BYTES, activeFiles, StreamCapture;
 var init_shell_output = __esm({
   "../packages/host/main/mcp/tools/shell-output.ts"() {
     "use strict";
     import_node_crypto32 = require("node:crypto");
-    import_promises35 = __toESM(require("node:fs/promises"), 1);
+    import_promises36 = __toESM(require("node:fs/promises"), 1);
     init_shell_storage();
     import_node_path85 = __toESM(require("node:path"), 1);
     init_fs_shared();
@@ -31417,12 +31453,12 @@ var init_shell_output = __esm({
         this.head = Buffer.concat([prefix, last], HEAD_BYTES);
         this.tail = Buffer.alloc(TAIL_BYTES);
         try {
-          await import_promises35.default.mkdir(this.directory, { recursive: true, mode: 448 });
+          await import_promises36.default.mkdir(this.directory, { recursive: true, mode: 448 });
           await sweepOutputDirectory(this.directory);
-          assertPrivateDirectoryStat(await import_promises35.default.lstat(this.directory));
+          assertPrivateDirectoryStat(await import_promises36.default.lstat(this.directory));
           this.file = import_node_path85.default.join(this.directory, `${this.label}-${process.pid}-${(0, import_node_crypto32.randomBytes)(6).toString("hex")}.txt`);
           activeFiles.add(this.file);
-          this.fd = await import_promises35.default.open(this.file, "wx", 384);
+          this.fd = await import_promises36.default.open(this.file, "wx", 384);
         } catch (err) {
           if (this.file) activeFiles.delete(this.file);
           this.saveError = err instanceof Error ? err.message : String(err);
@@ -49191,7 +49227,7 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   let bytes = 0;
   let first = true;
   for (const { value: value2, dense } of blocks(article(source))) {
-    if (!first) await (0, import_promises36.setImmediate)();
+    if (!first) await (0, import_promises37.setImmediate)();
     first = false;
     signal?.throwIfAborted();
     let text8;
@@ -49221,11 +49257,11 @@ async function convertHtml(source, signal, maxBytes = Infinity) {
   }
   return result;
 }
-var import_promises36, entities, grouped, breaks, empty2;
+var import_promises37, entities, grouped, breaks, empty2;
 var init_web_html = __esm({
   "../packages/host/main/mcp/tools/web-html.ts"() {
     "use strict";
-    import_promises36 = require("node:timers/promises");
+    import_promises37 = require("node:timers/promises");
     entities = {
       amp: "&",
       lt: "<",
@@ -49347,7 +49383,7 @@ async function resolvesToPrivate(hostname, signal) {
     signal.addEventListener("abort", stop, { once: true });
   });
   try {
-    const addrs = await Promise.race([(0, import_promises37.lookup)(host, { all: true }), aborted]);
+    const addrs = await Promise.race([(0, import_promises38.lookup)(host, { all: true }), aborted]);
     return !addrs.length || addrs.some((a) => a.family === 4 ? ipv4IsPrivate(a.address) : ipv6IsPrivate(a.address));
   } finally {
     signal.removeEventListener("abort", stop);
@@ -49364,11 +49400,11 @@ function isLikelyIntranetHost(hostname) {
   if (!hostname.includes(".")) return true;
   return /\.(local|internal|lan|corp|home|intranet)$/.test(hostname);
 }
-var import_promises37, import_node_net;
+var import_promises38, import_node_net;
 var init_web_address = __esm({
   "../packages/host/main/mcp/tools/web-address.ts"() {
     "use strict";
-    import_promises37 = require("node:dns/promises");
+    import_promises38 = require("node:dns/promises");
     import_node_net = __toESM(require("node:net"), 1);
   }
 });
@@ -49561,12 +49597,12 @@ async function getGitRoot(cwd) {
 async function checkDirectory(dir, create = false) {
   if (create) {
     try {
-      await import_promises38.default.mkdir(dir);
+      await import_promises39.default.mkdir(dir);
     } catch (err) {
       if (err.code !== "EEXIST") throw err;
     }
   }
-  const stat2 = await import_promises38.default.lstat(dir);
+  const stat2 = await import_promises39.default.lstat(dir);
   if (stat2.isSymbolicLink() || !stat2.isDirectory()) throw new Error("Expected an ordinary worktree directory");
 }
 async function worktreesDirectory(root, create) {
@@ -49628,7 +49664,7 @@ async function enterWorktree(input, context3) {
     const worktreesDir = await worktreesDirectory(gitRoot, true);
     const worktreePath = import_node_path87.default.join(worktreesDir, name);
     try {
-      await import_promises38.default.lstat(worktreePath);
+      await import_promises39.default.lstat(worktreePath);
       return errorResult("Worktree already exists at " + worktreePath);
     } catch (err) {
       if (err.code !== "ENOENT") throw err;
@@ -49647,14 +49683,14 @@ Based on: HEAD`
     return errorResult(`Failed to create worktree: ${msg}`);
   }
 }
-var import_node_util7, import_node_child_process12, import_node_path87, import_promises38, import_node_crypto33, git, validName2;
+var import_node_util7, import_node_child_process12, import_node_path87, import_promises39, import_node_crypto33, git, validName2;
 var init_git = __esm({
   "../packages/host/main/mcp/tools/git.ts"() {
     "use strict";
     import_node_util7 = require("node:util");
     import_node_child_process12 = require("node:child_process");
     import_node_path87 = __toESM(require("node:path"), 1);
-    import_promises38 = __toESM(require("node:fs/promises"), 1);
+    import_promises39 = __toESM(require("node:fs/promises"), 1);
     import_node_crypto33 = __toESM(require("node:crypto"), 1);
     init_tool_result();
     git = (0, import_node_util7.promisify)(import_node_child_process12.execFile);
@@ -49762,30 +49798,30 @@ var init_preview = __esm({
 });
 
 // ../packages/host/local-metadata.ts
-var import_node_fs65, import_promises39, import_promises40, localTypes, LocalMetadata;
+var import_node_fs65, import_promises40, import_promises41, localTypes, LocalMetadata;
 var init_local_metadata = __esm({
   "../packages/host/local-metadata.ts"() {
     "use strict";
     import_node_fs65 = require("node:fs");
-    import_promises39 = __toESM(require("node:fs/promises"), 1);
-    import_promises40 = require("node:timers/promises");
+    import_promises40 = __toESM(require("node:fs/promises"), 1);
+    import_promises41 = require("node:timers/promises");
     localTypes = /* @__PURE__ */ new Set([61267, 1481003842, 2435016766, 16914836, 2035054128]);
     LocalMetadata = class {
       local = false;
       until = 0;
       async enableLocal(root) {
         if (process.platform !== "linux") return;
-        const info = await import_promises39.default.statfs(root, { bigint: true }).catch(() => null);
+        const info = await import_promises40.default.statfs(root, { bigint: true }).catch(() => null);
         this.local = !!info && localTypes.has(Number(info.type));
       }
       async beginBatch() {
         if (!this.local) return;
-        await (0, import_promises40.setImmediate)();
+        await (0, import_promises41.setImmediate)();
         this.until = performance.now() + 1;
       }
       async stat(file, bigint) {
         const start = performance.now();
-        if (!this.local || start >= this.until) return import_promises39.default.lstat(file, { bigint });
+        if (!this.local || start >= this.until) return import_promises40.default.lstat(file, { bigint });
         try {
           return (0, import_node_fs65.lstatSync)(file, { bigint });
         } finally {
@@ -49866,7 +49902,7 @@ function contained2(root, target) {
 }
 async function skillFiles(root, refs, recursive, metadata, budget, context3) {
   context3?.signal?.throwIfAborted();
-  const realRoot2 = await import_promises41.default.realpath(root).catch(() => null);
+  const realRoot2 = await import_promises42.default.realpath(root).catch(() => null);
   if (!realRoot2) return [];
   const files3 = /* @__PURE__ */ new Set();
   const visited = /* @__PURE__ */ new Set();
@@ -49900,7 +49936,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
         return;
       }
     }
-    const dir = await import_promises41.default.opendir(disk).catch(() => null);
+    const dir = await import_promises42.default.opendir(disk).catch(() => null);
     if (!dir) return;
     const leaves = [];
     async function flush() {
@@ -49916,7 +49952,7 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
       canonical = entry.isFile() && entry.name === "SKILL.md";
       const child = import_node_path88.default.join(location, entry.name);
       if (entry.isFile() && entry.name.toLowerCase() === "skill.md") files3.add(child);
-      const target = entry.isDirectory() ? child : !recursive && depth === 0 && entry.isSymbolicLink() ? await import_promises41.default.realpath(child).catch(() => null) : null;
+      const target = entry.isDirectory() ? child : !recursive && depth === 0 && entry.isSymbolicLink() ? await import_promises42.default.realpath(child).catch(() => null) : null;
       if (target && (recursive || depth === 0) && !skipComponentDirectory(entry.name)) {
         if (recursive) await visit(child, depth + 1);
         else {
@@ -49936,9 +49972,9 @@ async function skillFiles(root, refs, recursive, metadata, budget, context3) {
     }
     const location = import_node_path88.default.resolve(root, ref2);
     if (!contained2(root, location)) continue;
-    const real = await import_promises41.default.realpath(location).catch(() => null);
+    const real = await import_promises42.default.realpath(location).catch(() => null);
     if (!real || !contained2(realRoot2, real)) continue;
-    const stat2 = await import_promises41.default.lstat(location).catch(() => null);
+    const stat2 = await import_promises42.default.lstat(location).catch(() => null);
     if (stat2?.isFile() && import_node_path88.default.basename(location).toLowerCase() === "skill.md") files3.add(location);
     if (stat2?.isDirectory()) {
       if (!recursive) await metadata.enableLocal(location);
@@ -50024,11 +50060,11 @@ async function listWorkspaceSkills(input, context3) {
   signal?.throwIfAborted();
   return textResult(JSON.stringify({ skills: [...skills2.values()], incomplete: budget.incomplete }));
 }
-var import_promises41, import_node_path88, import_yaml4, MAX_DEPTH4, MAX_ENTRIES, summaries;
+var import_promises42, import_node_path88, import_yaml4, MAX_DEPTH4, MAX_ENTRIES, summaries;
 var init_workspace_skills = __esm({
   "../packages/host/main/mcp/tools/workspace-skills.ts"() {
     "use strict";
-    import_promises41 = __toESM(require("node:fs/promises"), 1);
+    import_promises42 = __toESM(require("node:fs/promises"), 1);
     import_node_path88 = __toESM(require("node:path"), 1);
     import_yaml4 = __toESM(require_dist(), 1);
     init_bridge_home();
@@ -50143,16 +50179,16 @@ async function searchMarketplaces(query) {
         named: words.some((word) => name.toLowerCase().includes(word))
       });
     }
-    await (0, import_promises42.setImmediate)();
+    await (0, import_promises43.setImmediate)();
   }
   found.sort((a, b) => Number(b.named) - Number(a.named) || a.name.localeCompare(b.name));
   return { found: found.map(({ named: _named, ...plugin }) => plugin), marketplaces: Object.keys(known2), unreadable };
 }
-var import_promises42, text6;
+var import_promises43, text6;
 var init_search = __esm({
   "../packages/host/main/marketplace/search.ts"() {
     "use strict";
-    import_promises42 = require("node:timers/promises");
+    import_promises43 = require("node:timers/promises");
     init_installed();
     init_marketplace_file();
     init_known_store();
@@ -50642,7 +50678,7 @@ async function executeTool(toolName, input, context3) {
     if (handler2) {
       const unavailable2 = unavailableClientTool(toolName, context3?.availableTools);
       if (unavailable2) return errorResult(unavailable2);
-      return await handler2(input, context3?.fileOwner !== void 0 ? context3 : { ...context3, fileOwner: "" });
+      return await handler2(input, context3?.fileOwner ? context3 : { ...context3, fileOwner: JSON.stringify([context3?.tabId, context3?.shellOwner]) });
     }
     const serverId = externalManager?.externalServerOf(toolName, folder);
     if (externalManager && serverId) {
@@ -56668,8 +56704,8 @@ function leftQuestion(channel, card) {
 }
 var present = (value2) => value2 !== void 0;
 var LeftQuestions = class {
-  constructor(store3) {
-    this.store = store3;
+  constructor(store4) {
+    this.store = store4;
   }
   store;
   stored;
@@ -57871,6 +57907,7 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   let toolStartedAt = performance.now();
   tools.diagnostic("execution-started", correlation);
   let result;
+  const fileChat = JSON.stringify([ctx.tabId, ctx.conversationId ?? ctx.commandOwner?.()]);
   let commitRead;
   try {
     if (publishSkills && msg.toolName === "ListWorkspaceSkills" && !Object.keys(msg.input).length) await publishSkills();
@@ -57899,7 +57936,8 @@ async function handleMcpCall(ctx, msg, publishSkills) {
       // The server moves the deadline by the time the card was open; so does this copy of it.
       taskDeadlineMs: msg.taskOwner && msg.taskDeadlineMs !== void 0 ? msg.taskDeadlineMs + Math.round(waitedMs) : void 0,
       shellOwner: ctx.commandOwner?.(),
-      fileOwner: msg.fileOwner ?? "",
+      fileOwner: msg.fileOwner || fileChat,
+      fileChat,
       afterRead: msg.toolName === "Read" ? (commit) => {
         commitRead = commit;
       } : void 0,
@@ -57925,14 +57963,13 @@ async function handleMcpCall(ctx, msg, publishSkills) {
   tools.diagnostic("execution-finished", { ...correlation, durationMs: Date.now() - start });
   if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
   let ran;
-  const original = result;
   if (postHooks) {
     const cwd = ctx.workingDirectory?.();
     ({ result, ran } = await runPostToolHooks(ctx.runHook, postHooks, { ...correlation, input: msg.input, cwd }, result));
     if (ctx.pendingMcpCalls.get(msg.requestId) !== call) return;
   }
   try {
-    if (result === original && !controller.signal.aborted) commitRead?.();
+    if (!controller.signal.aborted && !result?.isError) commitRead?.();
     const delivery = ctx.deliverResult({
       type: "mcp:response",
       requestId: msg.requestId,
@@ -57961,18 +57998,18 @@ async function handleMcpCall(ctx, msg, publishSkills) {
 function reservationBytes() {
   return EXECUTOR_LIMITS.resultBytes + 4096;
 }
-function receiptKey(store3, owner2, id) {
-  return store3.hash(JSON.stringify([owner2, id]));
+function receiptKey(store4, owner2, id) {
+  return store4.hash(JSON.stringify([owner2, id]));
 }
-async function readReceipt(store3, key2, identity2) {
+async function readReceipt(store4, key2, identity2) {
   const name = key2 + ".json";
   try {
-    const size = await store3.size(name);
+    const size = await store4.size(name);
     if (size === void 0) throw new Error("MCP executor receipt is missing");
     if (size > reservationBytes()) throw new Error("MCP executor receipt exceeds capacity");
-    const json = (await store3.read(name) ?? "").trim();
+    const json = (await store4.read(name) ?? "").trim();
     const entry = JSON.parse(json);
-    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store3, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
+    if (!entry || typeof entry.owner !== "string" || typeof entry.requestId !== "string" || receiptKey(store4, entry.owner, entry.requestId) !== key2 || !["running", "completed", "acknowledged"].includes(entry.state) || entry.state === "completed" && (entry.outcome?.requestId !== entry.requestId || entry.outcome.taskOwner !== entry.owner || entry.outcome.executorId !== identity2)) {
       throw new Error("Invalid MCP executor receipt");
     }
     return { entry, json };
@@ -58018,10 +58055,10 @@ var ReceiptIndex = class {
 
 // ../packages/client/host/mcp-journal.ts
 var McpExecutorJournal = class {
-  constructor(store3, now = Date.now) {
-    this.store = store3;
+  constructor(store4, now = Date.now) {
+    this.store = store4;
     this.now = now;
-    this.byteLength = store3.byteLength ? (text8) => store3.byteLength(text8) : utf8Length;
+    this.byteLength = store4.byteLength ? (text8) => store4.byteLength(text8) : utf8Length;
     this.entries = new ReceiptIndex(this.byteLength);
   }
   store;
@@ -61447,10 +61484,10 @@ async function toolUsageHistory(toolName, max = 60) {
 // ../packages/client/host/chat-history-replay.ts
 init_page_events();
 var REPLAY_FRAME_ENTRIES = 150;
-function unreadHistory(store3, streams) {
-  const { status } = store3.state;
-  if (!store3.conversationId)
-    return status !== "authenticated" || store3.emptyBeforeFirstTurn(streams) ? { status: "watching", replayComplete: true } : void 0;
+function unreadHistory(store4, streams) {
+  const { status } = store4.state;
+  if (!store4.conversationId)
+    return status !== "authenticated" || store4.emptyBeforeFirstTurn(streams) ? { status: "watching", replayComplete: true } : void 0;
   return status === "disconnected" ? { status: "offline", historyOffline: true } : void 0;
 }
 function getViewSnapshot(maxRecords = 200) {
@@ -62255,6 +62292,7 @@ var TabTools = class {
     return {
       tools: tab.ports.tools,
       workingDirectory: () => this.folder(),
+      conversationId: tab.identity.conversationId,
       commandOwner: () => mcp.owner,
       commandsChanged: () => this.reporter.changed(),
       todos: tab.todos,
@@ -64632,17 +64670,17 @@ function fileHomeSyncStore(storageDir) {
 }
 var KEY = "homeSync";
 var IDS = new Set(HOME_SYNC_CATEGORIES.map((category) => category.id));
-var store = null;
+var store2 = null;
 function bindHomeSyncStore(next) {
-  store = next;
+  store2 = next;
 }
 function homeSyncSettings() {
-  const raw = store?.section(KEY) ?? {};
+  const raw = store2?.section(KEY) ?? {};
   const off = Array.isArray(raw.off) ? raw.off.filter((id) => IDS.has(id)) : [];
   return { enabled: raw.enabled !== false, off: [...new Set(off)], noticeShown: raw.noticeShown === true };
 }
 function saveHomeSyncSettings(next) {
-  return store?.setSection(KEY, next);
+  return store2?.setSection(KEY, next);
 }
 function withoutDisabled(data, off) {
   if (!off.length) return data;
@@ -68531,7 +68569,7 @@ init_ledger();
 var import_node_fs38 = __toESM(require("node:fs"), 1);
 var import_node_path46 = __toESM(require("node:path"), 1);
 var import_node_crypto24 = require("node:crypto");
-var import_promises16 = require("node:timers/promises");
+var import_promises17 = require("node:timers/promises");
 init_bridge_home();
 var BEAT_MS = 2e3;
 var DEAD_MS = 2e4;
@@ -68575,7 +68613,7 @@ async function withSourcesLock(run2) {
       if (!["EEXIST", "EPERM", "EBUSY"].includes(errorCode(error) ?? "")) throw error;
       if (removeDead(file)) continue;
       if (!import_node_fs38.default.existsSync(file) && Date.now() - since > DEAD_MS) throw error;
-      await (0, import_promises16.setTimeout)(200);
+      await (0, import_promises17.setTimeout)(200);
     }
   }
   const beat = setInterval(() => {
@@ -69718,12 +69756,12 @@ var removeConnector = (name) => changeConnectors((servers) => {
   delete servers[name];
 });
 function migrateLegacyConnectors() {
-  const store3 = getMcpStore();
-  const legacy = (store3.get("mcpServers") ?? []).filter((config) => !config.autoDiscovered);
+  const store4 = getMcpStore();
+  const legacy = (store4.get("mcpServers") ?? []).filter((config) => !config.autoDiscovered);
   if (!legacy.length) return;
   return changeConnectors((servers) => {
     for (const config of legacy) if (!Object.hasOwn(servers, config.name)) put2(servers, config.name, entryOf2(config));
-  }).then(() => store3.set("mcpServers", [])).catch((error) => {
+  }).then(() => store4.set("mcpServers", [])).catch((error) => {
     console.error("[MCP] The connectors of an older version stay in their store:", error);
   });
 }
@@ -70044,7 +70082,7 @@ var ExtensionOperations = class {
 // ../packages/host/main/extensions/list.ts
 var import_node_crypto29 = require("node:crypto");
 var import_node_path62 = __toESM(require("node:path"), 1);
-var import_promises19 = require("node:timers/promises");
+var import_promises20 = require("node:timers/promises");
 init_bridge_home();
 
 // ../packages/host/main/components/agents.ts
@@ -70299,7 +70337,7 @@ init_installed();
 // ../packages/host/main/plugins/installed-list.ts
 var import_fs30 = __toESM(require("fs"), 1);
 var import_path32 = __toESM(require("path"), 1);
-var import_promises18 = require("timers/promises");
+var import_promises19 = require("timers/promises");
 init_known_store();
 init_url_auth();
 init_installed();
@@ -70329,7 +70367,7 @@ async function installedPlugins() {
   });
   const rows2 = [];
   for (const [id, entries3] of Object.entries(plugins)) {
-    await (0, import_promises18.setImmediate)();
+    await (0, import_promises19.setImmediate)();
     const [name = "", marketplace = ""] = id.split("@");
     const declared4 = marketplace ? declaredEntry(marketplace, name) : null;
     const entry = entries3[0];
@@ -70430,7 +70468,7 @@ async function readExtensionFiles(cwd) {
     }
   };
   const running2 = await read(["plugin"], requirePluginList().then(() => listEnabledInstalledPlugins({ cwd: cwd ?? void 0 })));
-  await (0, import_promises19.setImmediate)();
+  await (0, import_promises20.setImmediate)();
   const [[own], skills2, agents2] = await Promise.all([
     read(["plugin"], Promise.all([listPendingHookApprovals(), readPluginFiles()]).then(([waiting4, plugins]) => [{ waiting: waiting4, plugins }])),
     read(["skill", "command"], scanSkillRows(cwd, { projectClaudeDir: cwd ? projectClaudeDir(cwd) : null, userDir: bridgeHome().root })),
@@ -71011,7 +71049,7 @@ function registerOptionsHandlers(reloadRuntime) {
 init_host_compat();
 var import_path33 = __toESM(require("path"), 1);
 var import_fs31 = __toESM(require("fs"), 1);
-var import_promises20 = require("timers/promises");
+var import_promises21 = require("timers/promises");
 init_known_store();
 init_source();
 init_page_events();
@@ -71083,7 +71121,7 @@ function registerBrowseHandlers() {
             const progress = (done, current3) => emitPageEvent(event.sender, "plugins:browse-progress", { marketplace: marketplaceName, done, total: total2, current: current3 });
             for (const [index, p] of plugins.entries()) {
               if (index % 16 === 0) progress(index, p.name);
-              await (0, import_promises20.setImmediate)();
+              await (0, import_promises21.setImmediate)();
               results.push(await declaredPluginRow(p, marketplaceName, baseDir, named(mktData.owner), installedPluginsMap));
             }
             progress(total2, null);
@@ -71138,7 +71176,7 @@ function registerBrowseHandlers() {
       }
       const entries3 = import_fs31.default.readdirSync(scanDir, { withFileTypes: true }).filter((e) => e.isDirectory());
       for (const entry of entries3) {
-        await (0, import_promises20.setImmediate)();
+        await (0, import_promises21.setImmediate)();
         const entryPath = import_path33.default.join(scanDir, entry.name);
         const hasManifest = hasPluginManifest(entryPath);
         const hasCommands = import_fs31.default.existsSync(import_path33.default.join(entryPath, "commands"));
@@ -71171,7 +71209,7 @@ function registerBrowseHandlers() {
       const installedKeys = new Set(Object.keys(installed3));
       const results = [];
       for (const p of mktData.plugins) {
-        await (0, import_promises20.setImmediate)();
+        await (0, import_promises21.setImmediate)();
         const name = p.name;
         const source = p.source === void 0 ? void 0 : pluginSource(p, pluginPath);
         let childDir = source?.kind === "local" ? source.dir : null;
@@ -71357,7 +71395,7 @@ function clearDisplayedTab() {
 }
 
 // ../packages/host/main/tabs-state-store.ts
-var import_promises21 = __toESM(require("node:fs/promises"), 1);
+var import_promises22 = __toESM(require("node:fs/promises"), 1);
 init_state_writer();
 var import_crypto7 = __toESM(require("crypto"), 1);
 init_bridge_state();
@@ -71374,7 +71412,7 @@ async function saveTabsState(tabs2, token) {
   await enqueueState(file, async () => {
     let others = [];
     try {
-      const saved = JSON.parse((await import_promises21.default.readFile(file, "utf8")).replace(/^\uFEFF/, ""));
+      const saved = JSON.parse((await import_promises22.default.readFile(file, "utf8")).replace(/^\uFEFF/, ""));
       if (saved?.version === 1 && Array.isArray(saved.tabs))
         others = [saved, ...Array.isArray(saved.others) ? saved.others : []].filter((list2) => list2.tokenHash !== own).slice(0, OTHER_TOKENS).map(({ tokenHash: tokenHash2, tabs: tabs3 }) => ({ tokenHash: tokenHash2, tabs: tabs3 }));
     } catch {
@@ -71398,7 +71436,7 @@ function loadTabsState(token) {
     parsed2 = check2(readJsonFile(file));
   } catch (error) {
     void enqueueState(file, async () => {
-      const raw = await import_promises21.default.readFile(file, "utf8");
+      const raw = await import_promises22.default.readFile(file, "utf8");
       try {
         check2(parseState(file, raw));
       } catch {
@@ -71489,14 +71527,14 @@ init_host_compat();
 
 // ../packages/host/main/export-transcripts.ts
 var import_node_path65 = __toESM(require("node:path"), 1);
-var import_promises22 = require("node:stream/promises");
+var import_promises23 = require("node:stream/promises");
 async function exportTranscripts2(serverUrl, token, dir, report2) {
   const base = serverUrl.replace(/^ws(s?):\/\//i, "http$1://").replace(/\/+$/, "");
   const http2 = new BridgeHttp(base, token, { pinned: true, maxBytes: 8 * 1024 * 1024 });
   const result = await exportTranscripts(http2, token, async (state, ranges) => {
     const file = new TranscriptFile(import_node_path65.default.join(dir, state.conversationId + ".jsonl"));
     try {
-      await (0, import_promises22.pipeline)(ranges, file.stream);
+      await (0, import_promises23.pipeline)(ranges, file.stream);
       return file.finish(state.size);
     } catch (error) {
       return file.finish(state.size, error instanceof Error ? error.message : String(error));
@@ -73681,21 +73719,21 @@ function registerDraftsIPC(ctx) {
   let chats3 = { key: (id) => id, live: () => ctx.tabIds() };
   const busy = (tab) => refusals.busy(tab) ?? current3?.drafts.busy(chats3.key(tab));
   ipcMain.handle("workspace:draft:get", (_event, id) => {
-    const tab = String(id), store3 = drafts(), key2 = chats3.key(tab);
-    const read = () => store3.get(key2);
+    const tab = String(id), store4 = drafts(), key2 = chats3.key(tab);
+    const read = () => store4.get(key2);
     const wait2 = busy(tab);
     return wait2 ? wait2.then(read, read) : read();
   });
   const inFlight2 = /* @__PURE__ */ new Map();
   ipcMain.handle("workspace:draft:update", async (_event, id, revision3, value2) => {
     const tabId = String(id);
-    const store3 = drafts(), key2 = chats3.key(tabId);
-    let result = await store3.update(key2, revision3, value2);
+    const store4 = drafts(), key2 = chats3.key(tabId);
+    let result = await store4.update(key2, revision3, value2);
     if (result.accepted) ctx.published(tabId, result.state);
     const sent = inFlight2.get(tabId);
     if (result.accepted || sent && sent.until <= Date.now()) inFlight2.delete(tabId);
-    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store3.get(key2).value) === sent.digest) {
-      const cleared = await store3.update(key2, result.state.revision, { text: "", attachments: [] });
+    if (result.accepted && sent && sent.until > Date.now() && revision3 === sent.revision && draftDigest(store4.get(key2).value) === sent.digest) {
+      const cleared = await store4.update(key2, result.state.revision, { text: "", attachments: [] });
       if (cleared.accepted) {
         ctx.published(tabId, cleared.state);
         result = cleared;
@@ -77944,7 +77982,7 @@ async function fetchDispatcher(deadline2) {
 }
 
 // ../packages/host/main/mcp/transports/http-session.ts
-var import_promises43 = require("node:timers/promises");
+var import_promises44 = require("node:timers/promises");
 
 // ../packages/host/main/mcp/transports/stateless-input.ts
 var MAX_INPUT_ROUNDS = 8;
@@ -78254,7 +78292,7 @@ function renewHttpSession(ctx, id, state, sent, connect) {
 }
 async function resumeHttpStream(url, headers, cursor, signal, dispatcher) {
   try {
-    await (0, import_promises43.setTimeout)(cursor.retryMs ?? 1e3, void 0, { signal });
+    await (0, import_promises44.setTimeout)(cursor.retryMs ?? 1e3, void 0, { signal });
   } catch (error) {
     signal.throwIfAborted();
     throw error;
@@ -78931,7 +78969,7 @@ var LazyTools = class {
 };
 
 // ../packages/host/main/mcp/plugin-bootstrap.ts
-var import_promises44 = __toESM(require("node:fs/promises"), 1);
+var import_promises45 = __toESM(require("node:fs/promises"), 1);
 var import_node_path96 = __toESM(require("node:path"), 1);
 var import_node_crypto42 = require("node:crypto");
 async function incompleteInstall(state) {
@@ -78945,17 +78983,17 @@ async function incompleteInstall(state) {
   if (!missing3 || !import_node_path96.default.isAbsolute(missing3)) return;
   const relative = import_node_path96.default.relative(modules, missing3);
   if (!relative || relative === ".." || relative.startsWith(".." + import_node_path96.default.sep) || import_node_path96.default.isAbsolute(relative)) return;
-  const regular = async (file) => (await import_promises44.default.lstat(import_node_path96.default.join(root, file)).catch(() => null))?.isFile();
+  const regular = async (file) => (await import_promises45.default.lstat(import_node_path96.default.join(root, file)).catch(() => null))?.isFile();
   if (!await regular("boot.cjs") || !await regular("package-lock.json") || !await regular("package.json") || !await regular("boot-logic.cjs")) return;
-  if (!(await import_promises44.default.lstat(modules).catch(() => null))?.isDirectory()) return;
+  if (!(await import_promises45.default.lstat(modules).catch(() => null))?.isDirectory()) return;
   try {
-    await import_promises44.default.lstat(missing3);
+    await import_promises45.default.lstat(missing3);
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
   }
   try {
-    await import_promises44.default.lstat(import_node_path96.default.join(modules, ".package-lock.json"));
+    await import_promises45.default.lstat(import_node_path96.default.join(modules, ".package-lock.json"));
     return;
   } catch (error) {
     if (error.code !== "ENOENT") return;
@@ -78971,7 +79009,7 @@ async function connectPluginStdio(ctx, id, signal) {
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto42.randomUUID)();
-    await import_promises44.default.rename(modules, backup);
+    await import_promises45.default.rename(modules, backup);
     ctx.appendLog(id, "warn", "[stdio] incomplete dependencies preserved as " + import_node_path96.default.basename(backup));
     if (signal.aborted || ctx.servers.get(id) !== state) throw error;
     teardownServer(state);
@@ -80540,8 +80578,8 @@ var BridgeHost2 = class extends BridgeHost {
       // One-shot: bring an upgrading user's Electron Bridge sessions/projects into
       // KaminIDE's sidebar (same store shape + token-key; transcripts resolve
       // server-side by conversationId). No-op after the first run.
-      prepareConfig: (store3) => {
-        if (defaultProfile) store3.migrateFromElectron();
+      prepareConfig: (store4) => {
+        if (defaultProfile) store4.migrateFromElectron();
       }
     });
     this.onRegenerateTitle = onRegenerateTitle;
