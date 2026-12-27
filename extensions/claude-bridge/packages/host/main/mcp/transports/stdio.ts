@@ -120,7 +120,7 @@ export async function connectStdio(ctx: TransportContext, id: string): Promise<v
     // exit can precede the last JSON-RPC frame. Use the same bounded
     // pipe drain as shell commands with descendants that inherit stdout.
     proc.once('exit', (code, signal) => afterBackgroundDrain(proc, () => {
-      const failure = new Error(`Process exited early (code=${code ?? 'null'})`)
+      const failure = Object.assign(new Error(`Process exited early (code=${code ?? 'null'})`), { exitCode: code })
       finish(false, failure)
       if (state.process !== proc) return
       state.process = undefined

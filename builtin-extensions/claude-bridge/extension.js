@@ -78363,7 +78363,7 @@ async function connectStdio(ctx, id) {
       finish(false, err);
     });
     proc.once("exit", (code, signal) => afterBackgroundDrain(proc, () => {
-      const failure3 = new Error(`Process exited early (code=${code ?? "null"})`);
+      const failure3 = Object.assign(new Error(`Process exited early (code=${code ?? "null"})`), { exitCode: code });
       finish(false, failure3);
       if (state.process !== proc) return;
       state.process = void 0;
@@ -78627,7 +78627,7 @@ async function connectPluginStdio(ctx, id, signal) {
   try {
     await connectStdio(ctx, id);
   } catch (error) {
-    if (!state.permanentFailure || signal.aborted || state.process?.exitCode !== 1) throw error;
+    if (!state.permanentFailure || signal.aborted || error?.exitCode !== 1) throw error;
     const modules = await incompleteInstall(state);
     if (!modules || signal.aborted || ctx.servers.get(id) !== state) throw error;
     const backup = modules + ".incomplete-" + (0, import_node_crypto41.randomUUID)();
