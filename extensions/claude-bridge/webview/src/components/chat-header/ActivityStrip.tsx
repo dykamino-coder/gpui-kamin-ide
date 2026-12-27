@@ -7,6 +7,7 @@ import { tabWorking, tabWaiting, pinnedTitleColors } from '../../signals/ui'
 import type { ToolResultMap, TurnStepsEntry as Fold } from '@kamin/bridge-client/chat-view'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { TurnStepsEntry } from '../jsonl-viewer/TurnStepsEntry'
+import { ErrorDetails } from '../jsonl-viewer/TurnErrorNotice'
 import { currentActivity } from '../jsonl-viewer/live-turn'
 import { RowResults } from '../jsonl-viewer/row-results'
 import { compactingTabs } from '../../signals/compaction'
@@ -45,7 +46,7 @@ export function ActivityStrip({ rows, results, fold, history }: {
   const status = (
     <ActivityIndicator
       visible
-      text={waiting ? 'Waiting for your response' : retry ?? label ?? (last ? `Working · last ${last}` : 'Working')}
+      text={waiting ? 'Waiting for your response' : retry?.text ?? label ?? (last ? `Working · last ${last}` : 'Working')}
       thinking={waiting || retry ? undefined : preview}
       color={title ? (resolvePinnedColor(pinnedTitleColors.value[title]) ?? getAgentColor(title) ?? undefined) : undefined}
     />
@@ -55,6 +56,14 @@ export function ActivityStrip({ rows, results, fold, history }: {
       <RowResults entry={fold ?? pending} results={results}>
         {own => <TurnStepsEntry entry={fold ?? pending} toolResults={own} activity={status} />}
       </RowResults>
+      {!waiting && retry?.cause && (
+        <div class="jsonl-entry jsonl-entry-system">
+          <span class="turn-error-body">
+            {retry.cause.text}
+            <ErrorDetails key={tabId} text={retry.cause.details} />
+          </span>
+        </div>
+      )}
     </div>
   )
 }
