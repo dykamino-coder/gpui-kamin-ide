@@ -24,6 +24,7 @@ Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dy
 - New: [INC-2026-0242](runtime-issues/INC-2026-0242.md), a reopened branch can turn into the chat it was made of.
 - New: [INC-2026-0241](runtime-issues/INC-2026-0241.md), saving Bridge state can stall unrelated chats.
 - New: [INC-2026-0250](runtime-issues/INC-2026-0250.md), an interrupted turn can still show Working after a Bridge server restart.
+- New: [INC-2026-0253](runtime-issues/INC-2026-0253.md), losing the workspace connection at Enter can strand or lose a message before host acceptance.
 - Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
 - Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
 

@@ -102,7 +102,7 @@ function unlock(): void {
 
 function start(): void {
   const url = hostAddresses().ws('/bridge')
-  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
+  const socket = createBrowserSocket({ url: url.href, submissionStorage: () => window.localStorage, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
     online = state === 'connected'
     returning?.state(state)
     connection(state)
