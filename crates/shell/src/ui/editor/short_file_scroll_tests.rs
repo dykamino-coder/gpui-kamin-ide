@@ -211,5 +211,11 @@ fn extension_hover_stays_in_a_narrow_editor_near_the_pointer(cx: &mut TestAppCon
             popup.left() <= pos.x + px(8.) && popup.right() >= pos.x - px(8.),
             "popup {popup:?} away from {pos:?}"
         );
+        cx.simulate_mouse_move(popup.center(), None, Modifiers::none());
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        assert_eq!(cx.debug_bounds("editor-hover-size"), Some(popup));
+        cx.simulate_mouse_move(pos, None, Modifiers::none());
+        cx.run_until_parked();
     }
 }

@@ -24,7 +24,9 @@ impl Batch {
         // their file, even if it was opened under another spelling.
         let mut paths = HashMap::new();
         for path in &self.skipped {
-            if let Ok(key) = std::fs::canonicalize(path) {
+            if std::path::Path::new(path).is_absolute()
+                && let Ok(key) = std::fs::canonicalize(path)
+            {
                 paths.insert(key, None);
             }
         }

@@ -17,6 +17,7 @@ pub struct HoverPopover {
     /// The symbol range byte of the hover trigger.
     pub(crate) symbol_range: Range<usize>,
     pub(crate) hover: Rc<lsp_types::Hover>,
+    anchor: Option<gpui::Point<Pixels>>,
 }
 
 impl HoverPopover {
@@ -30,12 +31,13 @@ impl HoverPopover {
             editor,
             symbol_range,
             hover: Rc::new(hover.clone()),
+            anchor: None,
         })
     }
 }
 
 impl Render for HoverPopover {
-    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
         let contents = match self.hover.contents.clone() {
             lsp_types::HoverContents::Scalar(scalar) => match scalar {
                 lsp_types::MarkedString::String(s) => s,
@@ -52,13 +54,15 @@ impl Render for HoverPopover {
             lsp_types::HoverContents::Markup(markup) => markup.value,
         };
 
-        Popover::new(
+        let mut popup = Popover::new(
             "hover-popover",
             self.editor.clone(),
             self.symbol_range.clone(),
             move |window, cx| render_markdown("message", contents.clone(), window, cx),
-        )
-        .into_any_element()
+        );
+        // Keep the opening pointer stable when the user moves into the popup.
+        popup.anchor = Some(*self.anchor.get_or_insert_with(|| window.mouse_position()));
+        popup.into_any_element()
     }
 }
 
@@ -67,6 +71,7 @@ pub(crate) struct Popover {
     style: StyleRefinement,
     editor: Entity<EditorState>,
     range: Range<usize>,
+    anchor: Option<gpui::Point<Pixels>>,
     content_builder: Box<dyn Fn(&mut Window, &mut App) -> AnyElement>,
 }
 
@@ -92,6 +97,7 @@ impl Popover {
             editor,
             range,
             style: StyleRefinement::default(),
+            anchor: None,
             content_builder: Box::new(move |window, cx| (f)(window, cx).into_any_element()),
         }
     }
@@ -135,30 +141,23 @@ impl Element for Popover {
         window: &mut Window,
         cx: &mut App,
     ) -> (gpui::LayoutId, Self::RequestLayoutState) {
-        let trigger_bounds = match self.trigger_bounds(cx) {
-            Some(bounds) => bounds,
-            None => {
-                return (
-                    div().into_any_element().request_layout(window, cx),
-                    PopoverLayoutState {
-                        bounds: Bounds::default(),
-                        element: None,
-                    },
-                );
-            }
-        };
-
-        // KaminIDE patch: keep the popup in the editor, even when the
-        // trigger extends across the gutter or beyond a horizontal scroll.
+        // KaminIDE patch: measure only inside the visible editor, including
+        // for a symbol wider than a split or a zero-width diagnostic range.
         let viewport = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
         let editor = self.editor.read(cx).input_bounds().intersect(&viewport);
-        let visible = trigger_bounds.intersect(&editor);
-        if visible.size.width <= px(0.) || visible.size.height <= px(0.) {
+        let Some(visible) = self.trigger_bounds(cx)
+            .filter(|trigger| trigger.right() >= editor.left() && trigger.left() <= editor.right())
+            .map(|trigger| trigger.intersect(&editor))
+            .filter(|b| b.size.height > px(0.) && editor.size.width > px(0.))
+        else {
             return (
                 div().into_any_element().request_layout(window, cx),
-                PopoverLayoutState { bounds: Bounds::default(), element: None },
+                PopoverLayoutState {
+                    bounds: Bounds::default(),
+                    element: None,
+                },
             );
-        }
+        };
         let inset = px(8.).min(editor.size.width / 4.).min(editor.size.height / 4.);
         let max_width = px(500.).min(editor.size.width - inset * 2);
         let above = visible.top() - editor.top() - inset;
@@ -186,8 +185,9 @@ impl Element for Popover {
         // KaminIDE patch: measure natural width up to the editor or 500px cap.
         let space = gpui::size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
         let popover_size = popover.layout_as_root(space, window, cx);
-        let pointer = window.mouse_position();
-        let anchor = if visible.contains(&pointer) { pointer.x } else { visible.left() };
+        let anchor = self.anchor
+            .filter(|point| visible.contains(point))
+            .map_or(visible.left(), |point| point.x);
         let left = editor.left() + inset;
         let right = editor.right() - inset - popover_size.width;
         let y = if popover_size.height <= above || above > below {

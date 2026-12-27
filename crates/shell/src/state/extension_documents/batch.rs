@@ -55,7 +55,13 @@ fn unopened(view: &RootView) -> impl Iterator<Item = &str> {
         .journal
         .books
         .iter()
-        .filter(|(id, _)| !owners.loaded.contains(*id))
+        // Checkpoints mirror live tabs too. Those owners are already included
+        // by all_documents and must not be counted as competing drafts.
+        .filter(|(id, _)| {
+            !owners.loaded.contains(*id)
+                && view.ed.editor_tabs_session.as_ref() != Some(*id)
+                && !view.ed.editor_tabs_stash.contains_key(*id)
+        })
         .flat_map(|(_, sheet)| &sheet.tabs);
     waiting
         .chain(restored)

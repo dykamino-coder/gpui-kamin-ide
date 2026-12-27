@@ -4,7 +4,7 @@ use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use crate::ui::{file_list::same_path, fmenu::prompts, focus_ring};
-use gpui::{Context, Window};
+use gpui::Window;
 
 impl RootView {
     fn selected_row(&self, window: &Window, cx: &gpui::App) -> Option<String> {

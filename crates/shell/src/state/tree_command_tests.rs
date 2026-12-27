@@ -179,3 +179,53 @@ fn tree_ctrl_w_asks_before_discarding_the_active_file(cx: &mut TestAppContext) {
     assert!(matches!(action, Some(ModalAction::DiscardEditorTabs(_))));
     root.read_with(cx, |view, _| assert!(view.ed.editor_tabs[0].dirty));
 }
+
+#[gpui::test]
+fn tree_multi_delete_excludes_the_workspace_and_rename_uses_focus(cx: &mut TestAppContext) {
+    let _scope = focus_ring::test_scope::isolate(cx);
+    let (root, rx, cx) = fixture(cx);
+    root.update(cx, |r, cx| {
+        r.workspace = Some("C:/project".into());
+        r.tree_mut(cx, |tree| {
+            tree.selected.insert("C:/project/b.rs".into());
+            tree.selected.insert("C:/project".into());
+        });
+    });
+    assert!(matches!(press("f2",cx,&rx),Some(ModalAction::RenameFs { path }) if path == PATH));
+    let Some(ModalAction::DeleteFsMany { mut paths }) = press("delete", cx, &rx) else {
+        panic!("expected one confirmation for the selection")
+    };
+    paths.sort();
+    assert_eq!(paths, [PATH, "C:/project/b.rs"]);
+}
+
+#[gpui::test]
+fn tree_keys_do_not_reach_a_selected_row_from_a_focused_input(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let _scope = focus_ring::test_scope::isolate(cx);
+    let (root, rx, cx) = fixture(cx);
+    open_file(&root, cx);
+    let input = root.update_in(cx, |r, window, cx| {
+        let input = r.ed.editor_tabs[0].input.clone();
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        input
+    });
+    assert!(press("delete", cx, &rx).is_none());
+    assert!(press("f2", cx, &rx).is_none());
+    cx.update(|window, cx| assert!(input.read(cx).focus_handle(cx).is_focused(window)));
+}
+
+#[gpui::test]
+fn tree_tooltip_does_not_cover_a_keyboard_dialog(cx: &mut TestAppContext) {
+    let _scope = focus_ring::test_scope::isolate(cx);
+    let (root, _, cx) = fixture(cx);
+    cx.simulate_mouse_move(point(px(20.), px(10.)), None, Default::default());
+    assert!(show(&root, cx, 20.));
+    root.update(cx, |r, cx| {
+        let dialog = crate::ui::fmenu::prompts::rename(PATH.into());
+        r.apply(ShellEvent::OpenModal(dialog), cx);
+        r.keep_one_popover();
+        assert!(r.tooltip_live.is_none());
+    });
+    assert!(!show(&root, cx, 20.));
+}
