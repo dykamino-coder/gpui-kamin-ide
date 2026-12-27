@@ -1,5 +1,5 @@
 // Same polyfill the entry point loads (the archive module pulls in the proxy).
-import { deleteConversationFiles } from './delete-conversation'
+import { deleteFromLayout } from './delete-conversation.test-support'
 import 'reflect-metadata'
 
 import fs from 'node:fs'
@@ -376,7 +376,7 @@ describe('engine switch: plan and commit', () => {
     expect(() => loadManifest(plan.ref.dir)).toThrow('Unknown agent engine "future-engine"')
     expect(fs.readFileSync(file, 'utf8')).toBe(before)
     // Deleting needs no engine: the conversation's files still go.
-    deleteConversationFiles(plan.ref.dir, () => true)
+    await deleteFromLayout(plan.ref.dir, () => true)
     expect(fs.existsSync(unifiedLogPath(plan.ref))).toBe(false)
   })
 
@@ -925,7 +925,7 @@ describe('engine switch: segment files', () => {
     await archiveConversation(plan.ref)
 
     const owned = (dir: string) => dir.startsWith(chat.sessionsDir)
-    deleteConversationFiles(plan.ref.dir, owned)
+    await deleteFromLayout(plan.ref.dir, owned)
     expect(fs.existsSync(chat.native)).toBe(false)
     expect(fs.existsSync(unifiedLogPath(plan.ref))).toBe(false)
     expect(fs.existsSync(nativeB)).toBe(false)
@@ -943,7 +943,7 @@ describe('engine switch: segment files', () => {
     const { plan } = await planFirst()
     commitSwitch(plan)
     fs.mkdirSync(plan.segment.settingsDir, { recursive: true })
-    deleteConversationFiles(plan.ref.dir, () => false)
+    await deleteFromLayout(plan.ref.dir, () => false)
     expect(fs.existsSync(plan.segment.settingsDir)).toBe(true)
   })
 })
