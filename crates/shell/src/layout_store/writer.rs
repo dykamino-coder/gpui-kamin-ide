@@ -65,12 +65,25 @@ fn work(rx: Receiver<Command>, path: &Path) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    // Isolate one pending flush without delaying unrelated tests or changing SAVER.
+    static NEXT_WRITER: std::cell::RefCell<Option<Sender<Command>>> = const { std::cell::RefCell::new(None) };
+}
+
 fn request_flush() -> Option<Receiver<bool>> {
+    #[cfg(test)]
+    if let Some(writer) = NEXT_WRITER.take() {
+        return Some(ask_writer(&writer));
+    }
     let guard = SAVER.lock().unwrap_or_else(|e| e.into_inner());
-    let writer = guard.as_ref()?;
+    Some(ask_writer(guard.as_ref()?))
+}
+
+fn ask_writer(writer: &Sender<Command>) -> Receiver<bool> {
     let (tx, rx) = mpsc::channel();
     let _ = writer.send(Command::Flush(tx));
-    Some(rx)
+    rx
 }
 
 /// `pause` is the caller's timer: a task of the window may be woken only by its own executor.
@@ -122,6 +135,41 @@ fn write_merged(path: &Path, patch: &Value) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn executor_timer_quit_can_outlive_a_busy_layout_writer(cx: &mut gpui::TestAppContext) {
+        use crate::state::model::RootView;
+        use gpui::AppContext as _;
+
+        let _serial = crate::host::view_resolution::serial_test();
+        cx.update(gpui_component::init);
+        let clock = cx.background_executor.clone();
+        let (tx, _rx) = smol::channel::unbounded();
+        let view = cx.new(|cx| RootView::initial_state(tx, cx));
+        let path = crate::test_temp::dir("pending-layout").join("layout.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let (write, commands) = mpsc::channel();
+        let (resume, paused) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            if paused.recv().is_ok() {
+                work(commands, &path);
+            }
+        });
+        write.send(Command::Patch(json!({"width":11}))).unwrap();
+        NEXT_WRITER.set(Some(write));
+        view.update(cx, |root, cx| root.save_and_quit(false, cx));
+        clock.run_until_parked();
+        assert!(
+            NEXT_WRITER.take().is_none(),
+            "quit must request a layout flush"
+        );
+        resume.send(()).unwrap();
+        worker.join().unwrap();
+        // The reply is ready. Leave the poll pending at teardown. Only virtual
+        // time may wake it, even if a real clock tick arrives on another thread.
+        clock.run_until_parked();
+        view.update(cx, |root, _| assert!(root.saving_for_quit.is_some()));
+    }
 
     fn flush(tx: &Sender<Command>) -> bool {
         let (reply, rx) = mpsc::channel();

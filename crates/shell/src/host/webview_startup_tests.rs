@@ -11,6 +11,10 @@ use tungstenite::Message;
 #[path = "webview_startup_socket.rs"]
 mod socket;
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Real socket timeout on smol::block_on outside GPUI"
+)]
 #[test]
 fn host_audit_startup_restores_without_blocking_hydration_and_retries_state() {
     let _serial = super::view_resolution::serial_test();

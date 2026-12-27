@@ -31,6 +31,10 @@ fn host_audit_r10_delayed_request_cannot_reclaim_retired_workspace() {
     super::webview_owner::revoke("r10.owner", "r10-provider", id);
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Real socket timeout on smol::block_on outside GPUI"
+)]
 #[test]
 fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
     let _serial = super::view_resolution::serial_test();
@@ -231,7 +235,7 @@ fn host_audit_r6_a1_workspace_event_automatically_resolves_a_b_a() {
         "claudeBridgeChat",
     );
     super::webview_owner::inventory(Default::default());
-    if std::env::var_os("KAMIN_WORKSPACE_TEST_TRACE").is_some() {
+    if crate::environment::var_os("KAMIN_WORKSPACE_TEST_TRACE").is_some() {
         eprintln!("workspace trace:\n{}", recording.snapshot());
     }
     assert_eq!(

@@ -216,7 +216,9 @@ impl RootView {
                     // Grace остаётся страховкой для редких пропущенных
                     // mouse-move, но зазор теперь покрыт реальным hitbox.
                     cx.spawn(async move |this, cx| {
-                        smol::Timer::after(std::time::Duration::from_millis(160)).await;
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(160))
+                            .await;
                         let _ = this.update(cx, |this, cx| {
                             let still_hovered = this.hover_pill_anchor.as_deref()
                                 == Some(id.as_str())
