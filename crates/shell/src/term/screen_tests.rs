@@ -104,3 +104,25 @@ fn the_pointer_picks_the_nearer_half_of_a_cell() {
     assert_eq!(cell_at(2.7, -4.0, 20, 3), (2, 0, Side::Right));
     assert_eq!(cell_at(99.0, 99.0, 20, 3), (19, 2, Side::Right));
 }
+
+#[test]
+fn empty_grid_allocates_no_span_buffers() {
+    let grid = std::sync::Mutex::new(Term::new(
+        Config::default(),
+        &Dims {
+            cols: 160,
+            rows: 50,
+        },
+        VoidListener,
+    ));
+    let mut hold = std::time::Duration::ZERO;
+    for _ in 0..100 {
+        let guard = grid.lock().unwrap();
+        let start = std::time::Instant::now();
+        let frame = capture(&guard, &INK);
+        hold += start.elapsed();
+        drop(guard);
+        assert!(frame.rows.iter().all(|r| r.spans.is_empty()));
+    }
+    eprintln!("empty hold={hold:?}");
+}
