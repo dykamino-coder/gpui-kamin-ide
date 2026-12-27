@@ -48,7 +48,7 @@ npm ci --no-audit --no-fund
 # Runtime bundles only: declarations need the root dependencies, absent here.
 node build.mjs --no-types
 cpu=$(awk '/Cpus_allowed_list/{split($2,x,/[-,]/);print x[1]}' /proc/self/status)
-taskset -pc $
+taskset -pc $$
 for n in $(seq 0 17); do
   export COLD_DELAY=$n
   filter=''
