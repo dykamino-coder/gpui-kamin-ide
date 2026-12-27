@@ -55,8 +55,10 @@ describe.each(Object.entries(ENGINES))('%s', (engine, mark) => {
     expect(offer.postHooks?.[0]).toMatchObject({
       event: 'PostToolUse',
       required: mark !== undefined,
-      payload: { hook_event_name: 'PostToolUse', tool_name: 'mcp__user-tools__Bash', cwd: '/project' },
+      payload: { hook_event_name: 'PostToolUse', tool_name: 'Bash', cwd: '/project' },
     })
+    // As before the call: the native name for a hook written for it, the MCP name for one that asks for that.
+    expect(offer.postHooks?.[1]?.payload).toMatchObject({ tool_name: 'mcp__user-tools__Bash' })
     expect(hookOffer(own, 'call', 'Read', {}).postHooks).toBeUndefined()
 
     noteClientRan(own.id, 'Bash', { command: 'ls', flags: { a: 1, b: 2 } }, { ran: [{ hookId: id('mask') }] })
