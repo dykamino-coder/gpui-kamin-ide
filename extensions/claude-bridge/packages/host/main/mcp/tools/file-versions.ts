@@ -28,10 +28,10 @@ export function viewed(context: ToolCallContext | undefined, file: string, versi
   }
   // Keep an aggregate for ambiguous calls. An identified caller consults
   // only its own reads and reads for which no identity was available.
-  if (chat) store('any:' + chat,file,version)
-  store(owner,file,version)
+  if (chat) store('any:' + chat, file, version)
+  store(owner, file, version)
 }
-function store(owner:string,file:string,version:string) {
+function store(owner: string, file: string, version: string) {
   const files = readers.get(owner) ?? new Map<string, string>()
   remember(readers, owner, files)
   remember(files, file, version)
@@ -54,7 +54,7 @@ export function requireViewed(context: ToolCallContext | undefined, file: string
 
 // The streaming reader may have stopped before EOF. Hash the whole revision
 // once, in bounded memory, so an edit outside that window is detected too.
-const streamed = new Map<string, {stat: Stats; hash: string}>()
+const streamed = new Map<string, { stat: Stats; hash: string }>()
 export async function viewedRange(context: ToolCallContext, file: string, stat: Stats) {
   const hit = streamed.get(file)
   if (hit && sameRevision(hit.stat, stat)) return viewed(context, file, hit.hash)
