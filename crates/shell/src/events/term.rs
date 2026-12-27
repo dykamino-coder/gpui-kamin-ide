@@ -16,14 +16,23 @@ pub enum TermEvent {
     /// веб-панелей. `true` — кнопка Restart, `false` — профиль освободился.
     RestartForWeb(bool),
     /// Терминал: новые данные в grid (перерисовать).
-    TermWakeup,
+    TermWakeup {
+        id: u64,
+        title: bool,
+    },
+    TermError {
+        id: u64,
+        op: &'static str,
+        message: String,
+    },
     /// Шелл завершился (`id` — `TermSession::id`).
     TermExited {
         id: u64,
         code: u32,
+        elapsed: std::time::Duration,
     },
     /// Запустить завершившийся шелл заново на том же месте.
-    TermRestart,
+    TermRestart(u64),
     /// Программа в терминале положила текст в буфер обмена (OSC 52).
     TermClipboard(String),
     /// Background profile snapshots changed; request a frame even without PTY output.
@@ -42,8 +51,8 @@ pub enum TermEvent {
     TermTabScroll(i32),
     /// Star в пикере профилей: сделать шелл дефолтным (persist).
     TermSetDefaultShell(String),
-    TermSelect(usize),
-    TermClose(usize),
+    TermSelect(u64),
+    TermClose(u64),
     ToggleTermMenu,
     /// Выполнить JS в composition-вью (probe wvjs → UI-поток: COM STA).
     WvJs(String, String),

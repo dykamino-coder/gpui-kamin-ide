@@ -536,7 +536,11 @@ impl WindowsWindow {
             retrieve_window_placement(hwnd, display, params.bounds, &this.state.border_offset)?;
         if params.show {
             let mut placement = placement;
-            if !params.focus {
+            // KaminIDE patch: a later `ShowWindowAsync` waits behind every
+            // posted message, so the first frames had the restored size.
+            if params.maximized {
+                placement.showCmd = SW_SHOWMAXIMIZED.0 as u32;
+            } else if !params.focus {
                 placement.showCmd = SW_SHOWNOACTIVATE.0 as u32;
             }
             unsafe { SetWindowPlacement(hwnd, &placement)? };

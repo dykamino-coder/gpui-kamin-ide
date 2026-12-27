@@ -82,7 +82,7 @@ impl RootView {
         let Some(term) = self.active_terminal() else {
             return;
         };
-        if term.exit.is_some() {
+        if term.exit.is_some() || term.failed {
             if ks.key == "enter" {
                 self.restart_terminal();
                 cx.stop_propagation();
@@ -91,7 +91,9 @@ impl RootView {
             return;
         }
         let mode = term.mode();
-        let selected = term.selection_text();
+        let selected = matches!(shortcut(ks, true, mode), Some(Shortcut::Copy))
+            .then(|| term.selection_text())
+            .flatten();
         match shortcut(ks, selected.is_some(), mode) {
             Some(Shortcut::Copy) => {
                 if let Some(text) = selected {
