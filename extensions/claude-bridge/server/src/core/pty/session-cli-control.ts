@@ -189,11 +189,11 @@ export class SessionCliControl {
         this.snapshot()
         this.link!.lost(since)
       }
-      mod.onUncertain = (submissionId) => {
+      mod.onUncertain = (submissionId, rejected) => {
         if (!ownsTerminal()) return
         // The message's own row says so in the chat.
-        this.submissions?.uncertain(submissionId)
-        lifecycleLog('cli_mod_unconfirmed', { sessionId: session.id })
+        this.submissions?.uncertain(submissionId, rejected)
+        lifecycleLog(rejected ? 'cli_mod_turned_away' : 'cli_mod_unconfirmed', { sessionId: session.id })
       }
     }
   }

@@ -49,7 +49,7 @@ export function KeptRefusalNotice({ bridge, tabId, input }: {
     <>
       {kept.map((item) => (
         <div role="alert" class={styles.card} key={item.id}>
-          <WidgetHeader icon="fas fa-triangle-exclamation" title="Refused message kept" />
+          <WidgetHeader icon="fas fa-triangle-exclamation" title="Message not sent" />
           <WidgetBody>
             <div class="widget-message">{item.warning}</div>
           </WidgetBody>

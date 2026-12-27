@@ -7,7 +7,7 @@ import { INTERRUPTED, INTERRUPTING, actionNotTaken, notWaiting } from './submiss
 import { interruptible } from './submission-actions'
 import { untrackTerminalCommand } from './terminal-command-receipts'
 
-export const RETURNED_BY_ESCAPE = 'Returned to your input: Escape stopped the turn before this message was sent.'
+export const RETURNED_BY_ESCAPE = 'Not sent: Escape stopped the turn before this message went.'
 
 /** The running turn, as the user's request to interrupt it meets it. */
 export interface TurnControl {

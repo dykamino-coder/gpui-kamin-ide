@@ -152,7 +152,7 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     const { commands } = await f.poll({ turnId: null })
     expect(commands).toEqual([{ id: 1, kind: 'submit', text: 'history @file\ncontinue', submissionId: 'first' }])
     await f.poll({ turnId: null, acks: [{ id: 1, rejected: true }] })
-    expect(uncertain).toHaveBeenCalledExactlyOnceWith('first')
+    expect(uncertain).toHaveBeenCalledExactlyOnceWith('first', true)
     expect(send).not.toHaveBeenCalled()
   })
 

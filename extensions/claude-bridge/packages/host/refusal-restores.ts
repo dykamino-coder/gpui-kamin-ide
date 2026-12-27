@@ -4,7 +4,7 @@
 // message meets the draft and that it does so once per draft owner is the
 // library rule (submission-lifecycle): this class reads and writes the store.
 import { NEWER_INPUT, ReturnOnce, returnInto, withoutBridgeContext, type ReturnedBlock } from '@kamin/bridge-submissions'
-import { draftOf, formatBytes, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
+import { draftOf, formatBytes, MAX_DRAFT_BYTES, unrestoredNotice, type CheckedDraft, type WorkspaceDraft, type WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import type { WorkspaceDrafts } from './draft-state.js'
 import type { DraftReturn } from './draft-recovery.js'
 import type { HostFrame } from '@kamin/bridge-contracts/workspace-protocol'
@@ -21,7 +21,7 @@ export class WorkspaceRefusalRestores {
   constructor(
     /** A tab's draft (the KaminIDE host files it under the tab's chat).
      *  `owner` names whose draft that is: tabs of one chat share one. */
-    private readonly drafts: Pick<WorkspaceDrafts, 'get' | 'update'> & { owner?: (tabId: string) => string },
+    private readonly drafts: Pick<WorkspaceDrafts, 'get' | 'update'> & Partial<Pick<WorkspaceDrafts, 'busy'>> & { owner?: (tabId: string) => string },
     private readonly claim: (tabId: string, id: string) => CheckedDraft | undefined,
     /** Tells every page the tab's new draft state. */
     private readonly announce: (tabId: string, state: WorkspaceDraftWireState) => void,
@@ -31,6 +31,8 @@ export class WorkspaceRefusalRestores {
      *  (claimed back through submission:claim-restores) and told to every view. */
     private readonly kept?: {
       saved?: (tabId: string, id: string) => WorkspaceDraft | null | undefined
+      /** The kept messages of a tab that still wait for the user. */
+      waiting?: ((tabId: string) => string[]) | undefined
       keep: (tabId: string, id: string, draft: WorkspaceDraft) => void
       notice: (tabId: string, update: Record<string, unknown>) => void
     },
@@ -55,8 +57,10 @@ export class WorkspaceRefusalRestores {
 
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  private put(tabId: string, value: WorkspaceDraft, batch: DraftReturn, asked: boolean, sentAt?: number): 'put' | 'keep' | 'conflict' {
+  private async put(tabId: string, value: WorkspaceDraft, batch: DraftReturn, asked: boolean, sentAt?: number): Promise<'put' | 'keep' | 'conflict'> {
     const owner = this.owner(tabId)
+    // A restart can settle a send while its old draft is still being cleared.
+    await this.drafts.busy?.(tabId)?.catch(() => {})
     const state = this.drafts.get(tabId)
     const next = returnInto(state.value, value, this.blocks.get(owner), asked, state.revision === sentAt)
     if (next.verdict === 'held') return 'put'
@@ -66,7 +70,7 @@ export class WorkspaceRefusalRestores {
     // An explicit empty list also lets a freshly attached view initialize without a read.
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments
     const update = reuse ? { text: next.draft.text } : next.draft
-    const result = this.drafts.update(tabId, state.revision, update, batch)
+    const result = await this.drafts.update(tabId, state.revision, update, batch)
     if (!result.accepted) return 'conflict'
     this.blocks.set(owner, next.block)
     // A page may hold newer text the store has not seen yet: the message it
@@ -80,11 +84,11 @@ export class WorkspaceRefusalRestores {
   }
 
   /** One draft write for the entire fallback queue, before dismissing any row. */
-  returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): boolean {
+  async returnQueue(tabId: string, items: WorkspaceDraft[], ids: string[]): Promise<boolean> {
     try {
       const text = items.map(item => item.text).filter(Boolean).join('\n')
       const attachments = items.flatMap(item => item.attachments)
-      if (this.put(tabId, { text, attachments }, { kind: 'queue', ids }, true) === 'put') return true
+      if (await this.put(tabId, { text, attachments }, { kind: 'queue', ids }, true) === 'put') return true
     } catch (error) {
       console.warn('[bridge] Could not restore queued messages', error)
     }
@@ -92,9 +96,18 @@ export class WorkspaceRefusalRestores {
     return false
   }
 
-  /** Claim, save and resolve in one synchronous host operation. A view can
+  /** Claim before awaiting the write. Resolve only once it commits. A view can
    * disconnect before the reply without losing the draft or applying it twice. */
-  resolve(tabId: string, id: string, action: unknown): 'done' | 'missing' {
+  resolve(tabId: string, id: string, action: unknown) {
+    const owner = this.owner(tabId)
+    const run = () => this.resolveOnce(tabId, id, action)
+    const prior = this.restoring.get(owner)
+    const job = prior ? prior.then(run, run) : run()
+    this.track(owner, job.then(() => {}, () => {}))
+    return job
+  }
+
+  private async resolveOnce(tabId: string, id: string, action: unknown): Promise<'done' | 'missing'> {
     if (action !== 'restore' && action !== 'discard') throw new Error('Unknown refusal action')
     if (!this.kept) throw new Error('Refusal storage unavailable')
     const saved = this.kept.saved?.(tabId, id)
@@ -104,7 +117,7 @@ export class WorkspaceRefusalRestores {
     if (action === 'restore') {
       try {
         const { text, attachments } = checked
-        if (this.put(tabId, { text: withoutBridgeContext(text), attachments }, { kind: 'refusal', ids: [id] }, true) !== 'put')
+        if (await this.put(tabId, { text: withoutBridgeContext(text), attachments }, { kind: 'refusal', ids: [id] }, true) !== 'put')
           throw new Error('The draft changed while restoring the message')
       } catch (error) {
         this.kept.keep(tabId, id, checked)
@@ -115,7 +128,19 @@ export class WorkspaceRefusalRestores {
     return 'done'
   }
 
-  observe(frame: HostFrame): void {
+  private readonly restoring = new Map<string, Promise<void>>()
+  busy(tabId: string) { return this.restoring.get(this.owner(tabId)) }
+
+  /** Earlier cards of the same message. It was refused again and is in one
+   *  place, the input or one card with the latest reason: these are over. */
+  private earlier(tabId: string, id: string, value: WorkspaceDraft): string[] {
+    return (this.kept?.waiting?.(tabId) ?? []).filter(other => {
+      const draft = other === id ? undefined : this.kept!.saved?.(tabId, other)
+      return !!draft && sameDraft({ ...draft, text: withoutBridgeContext(draft.text) }, value)
+    })
+  }
+
+  observe(frame: HostFrame): Promise<void> | void {
     if (frame.kind !== 'event' || !Array.isArray(frame.args)) return
     if (frame.channel === 'tab:closed') {
       const tabId = frame.args[0]
@@ -135,7 +160,21 @@ export class WorkspaceRefusalRestores {
     if (typeof tabId !== 'string' || !update || typeof update.id !== 'string' || !update.id) return
     if (!update.rejected || update.snapshot || update.actionRejected || update.kept !== undefined) return
     const owner = this.owner(tabId)
-    if (this.kept?.saved?.(tabId, update.id) !== undefined || !this.once.take(owner, update.id)) return
+    const prior = this.restoring.get(owner)
+    if (this.kept?.saved?.(tabId, update.id) !== undefined || !this.once.take(owner, update.id)) return prior
+    const restore = () => this.restore(tabId, owner, update as Record<string, unknown> & { id: string })
+    const current = prior ? prior.then(restore, restore) : restore()
+    return this.track(owner, current)
+  }
+
+  private track(owner: string, current: Promise<void>) {
+    this.restoring.set(owner, current)
+    const clear = () => { if (this.restoring.get(owner) === current) this.restoring.delete(owner) }
+    void current.then(clear, clear)
+    return current
+  }
+
+  private async restore(tabId: string, owner: string, update: Record<string, unknown> & { id: string }) {
     const sentKey = JSON.stringify([owner, update.id])
     const sentAt = this.sentAt.get(sentKey)
     this.sentAt.delete(sentKey)
@@ -149,28 +188,46 @@ export class WorkspaceRefusalRestores {
     if (checked.unrestored.length) this.notice(tabId, told)
     const value = { text: withoutBridgeContext(checked.draft.text), attachments: checked.draft.attachments }
     if (!value.text && !value.attachments.length) return
-    const batch: DraftReturn = { kind: 'refusal', ids: [update.id] }
+    const earlier = this.earlier(tabId, update.id, value)
+    // Marked with the text they are the same as: a restart does not offer them either.
+    const batch: DraftReturn = { kind: 'refusal', ids: [update.id, ...earlier] }
     let reason: string
+    let size = ''
     try {
-      const put = this.put(tabId, value, batch, false, sentAt)
+      const put = await this.put(tabId, value, batch, false, sentAt)
       // No store to keep it in: it joins the draft rather than being dropped.
-      if (put === 'put' || (put === 'keep' && !this.kept && this.put(tabId, value, batch, true) === 'put')) {
+      if (put === 'put' || (put === 'keep' && !this.kept && await this.put(tabId, value, batch, true) === 'put')) {
         if (told && !checked.unrestored.length) this.notice(tabId, told)
+        for (const id of earlier) await this.resolveOnce(tabId, id, 'discard')
         return
       }
       reason = put === 'keep' ? NEWER_INPUT : 'the input changed meanwhile'
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error)
+      const bytes = Buffer.byteLength(value.text)
+      if (bytes + Buffer.byteLength(this.drafts.get(tabId).value.text) > MAX_DRAFT_BYTES) size = ` The message is ${formatBytes(bytes)}.`
     }
     // The input keeps what it holds (the user wrote on after sending, or
     // together they exceed what a draft holds). The refused message is not
     // dropped: the host keeps it whole and the views offer it back.
     this.kept?.keep(tabId, update.id, checked.draft)
-    const refused = typeof update.warning === 'string' && update.warning ? update.warning.replace(/[^.!?]$/, '$&.') + ' ' : ''
-    const why = reason === NEWER_INPUT ? `: ${reason}. It is kept: press Put back to add it in front, or Discard.`
-      : `, which already holds text (${reason}). It is kept: clear or shorten the input, then press Put back.`
+    for (const id of earlier) await this.resolveOnce(tabId, id, 'discard')
     this.kept?.notice(tabId, { id: update.id, state: 'cancelled', rejected: true, cancelable: false,
-      kept: { bytes: Buffer.byteLength(value.text) },
-      warning: `${refused}The refused message (${formatBytes(Buffer.byteLength(value.text))}) was not put back into the input${why}` })
+      kept: { bytes: Buffer.byteLength(value.text) }, warning: `${whyRefused(update.warning)}${waits(reason)}${size}` })
   }
+}
+
+const sameDraft = (a: WorkspaceDraft, b: WorkspaceDraft): boolean => a.text === b.text &&
+  JSON.stringify(a.attachments.map(({ path }) => path)) === JSON.stringify(b.attachments.map(({ path }) => path))
+
+/** The server names the reason; only this host knows where the message is now.
+ *  An older server says "Returned to your input" of every Escape. */
+function whyRefused(warning: unknown): string {
+  if (typeof warning !== 'string' || !warning) return ''
+  return `${warning.replace(/^Returned to your input: /, 'Not sent: ').replace(/[^.!?…]$/, '$&.')} `
+}
+
+function waits(reason: string): string {
+  if (reason === NEWER_INPUT) return `It waits here, because ${reason}. Put back adds it in front of that text.`
+  return `It waits here, because the input could not take it: ${reason.replace(/[^.!?…]$/, '$&.')} Clear or shorten the input, then press Put back.`
 }
