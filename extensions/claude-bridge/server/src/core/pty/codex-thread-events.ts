@@ -11,6 +11,7 @@ import { codexSubagentHooks } from '../hooks/codex-subagent-hooks'
 import { providerErrorType, recordApiError } from '../stats/api-errors'
 import type { CodexSessionBinding } from './codex-session-binding'
 import { beginCompaction, endCompaction } from './compaction-progress'
+import { CodexSubmissionRows } from './codex-submission-rows'
 import { ImageProgress } from './image-progress'
 import { publishSessionTitle, sendToClient } from './session-io'
 
@@ -27,6 +28,8 @@ function counter(message: string) {
 }
 
 export class CodexThreadEvents {
+  // Pair RPC and item for echo suppression independently of asynchronous journal commits.
+  private readonly echoes = new CodexSubmissionRows()
   private readonly images = new ImageProgress()
   private reconnect: Reconnect = null
 
@@ -119,7 +122,8 @@ export class CodexThreadEvents {
       if (raw.reason === 'codex app-server exited') chat.thread.recover(raw.code)
       return
     }
-    const event = explainCodexEvent(chat.messages.uploads.project(raw), agent.hostRetired)
+    const echo = this.echoes.observe(raw, true)
+    const event = explainCodexEvent(chat.messages.uploads.project(raw, echo?.id), agent.hostRetired)
     switch (event.kind) {
       case 'turn.started':
         chat.activity(true)

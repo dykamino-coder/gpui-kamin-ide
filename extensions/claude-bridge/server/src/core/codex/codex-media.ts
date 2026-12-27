@@ -32,6 +32,14 @@ function serverFile(url: string): string | undefined {
   return path.isAbsolute(url) ? url : undefined
 }
 
+export function userContent(event: Extract<AgentEvent, { kind: 'message.user' }>): string | ContentBlock[] {
+  if (!event.media?.length) return event.text
+  return [
+    ...(event.text ? [{ type: 'text' as const, text: event.text }] : []),
+    ...event.media.map((m) => codexImageBlock(m.url)),
+  ]
+}
+
 /** The journal block of one Codex image. */
 export function codexImageBlock(url: string): ContentBlock {
   if (/^data:/i.test(url)) {

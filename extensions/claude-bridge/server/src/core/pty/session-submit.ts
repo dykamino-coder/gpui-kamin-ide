@@ -1,5 +1,6 @@
 import {
   beginSubmissionDelivery,
+  submissionUploads,
   publishSubmission,
   registerSubmission,
   replaySubmissionReceipt,
@@ -187,8 +188,10 @@ function submitExpanded(
       : context
         ? withContextBlock(deliveryText, context)
         : deliveryText
+    const manifest = !command && submissionId && submissionUploads(session, submissionId)?.context()
+    const wrap = invocation ? withLeadingContextBlock : withContextBlock
     return {
-      text: input,
+      text: manifest ? wrap(input, manifest) : input,
       accepted: () => {
         if (!command) noteTextTaken(session, text)
         // Only accepted user input supplies a blank chat's fallback title.
