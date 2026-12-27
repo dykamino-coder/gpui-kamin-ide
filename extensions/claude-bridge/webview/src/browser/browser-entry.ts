@@ -102,14 +102,23 @@ function unlock(): void {
 
 function start(): void {
   const url = hostAddresses().ws('/bridge')
-  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
-    online = state === 'connected'
-    returning?.state(state)
-    connection(state)
-  }, onWireRefused(refusal) {
-    // This page and the workspace host do not speak one wire: say which to update.
-    locked(refusal.message)
-  } })
+  const socket = createBrowserSocket({
+    url: url.href, submissionStorage: () => window.localStorage, fileViewIdentity: sessionStorageIdentity(url),
+    async returnSubmission(args, orphan) {
+      if (!renderer || !mounted) throw new Error('Workspace is still opening')
+      const { returnSubmission } = await import('./drafts')
+      await returnSubmission(args, orphan)
+    },
+    onState(state) {
+      online = state === 'connected'
+      returning?.state(state)
+      connection(state)
+    },
+    onWireRefused(refusal) {
+      // This page and the workspace host do not speak one wire: say which to update.
+      locked(refusal.message)
+    },
+  })
   transport = socket
   returning = watchReturn({ answers, connect: socket.connect })
   installBrowserApi(socket)
@@ -136,7 +145,9 @@ form.addEventListener('submit', event => {
 })
 
 function signOut(): void {
+  const page = transport
   void workspace.logout().then(() => {
+    page?.clearSubmissions()
     transport?.dispose()
     location.reload()
   }).catch(() => locked('Sign-out failed. Reload to try again.'))
