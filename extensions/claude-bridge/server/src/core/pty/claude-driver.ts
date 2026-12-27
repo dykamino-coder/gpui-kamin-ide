@@ -1,7 +1,7 @@
 // What Claude can do and how Bridge runs it (engine-driver.ts).
 import { noteSyncedInstructionsUpdated } from './instruction-note'
 import { applySyncData } from './session-settings'
-import { claudeCallContext } from './claude-call-context'
+import { claudeCallContext, claudeFileCaller } from './claude-call-context'
 import { claudeContinuation } from './claude-journal'
 import { claudeInputGrammar } from './claude-input-grammar'
 import { launchClaude } from './claude-launch'
@@ -82,6 +82,7 @@ export const claudeDriver: EngineDriver = {
     },
   },
   liveSource: 'proxy',
+  fileCaller: claudeFileCaller,
   callContext: claudeCallContext,
   listModels: listClaudeModels,
   nativeCapacity: async (model) => claudeNativeCapacity(model),

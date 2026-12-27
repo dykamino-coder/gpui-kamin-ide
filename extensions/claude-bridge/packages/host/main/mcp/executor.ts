@@ -54,7 +54,7 @@ export async function executeTool(
     if (handler) {
       const unavailable = unavailableClientTool(toolName, context?.availableTools)
       if (unavailable) return errorResult(unavailable)
-      return await handler(input, context)
+      return await handler(input, context?.fileOwner ? context : { ...context, fileOwner: JSON.stringify([context?.tabId, context?.shellOwner]) })
     }
 
     // 2. Check external MCP servers
