@@ -12,13 +12,14 @@ export class ConversationStatisticsFold {
   private answers = 0
   private compactions = 0
   private calls = 0
-  private readonly tools = new Set<string>()
   private readonly compactIds = new Set<string>()
   private readonly engines = new Set<string>()
   private readonly usage = new Map<string, number>()
   private tokens: number | null = null
 
-  accept(entry: CostEntry): void {
+  accept(entry: CostEntry, toolCalls = this.calls): void {
+    // The journal index owns call identity, including split assistant messages.
+    this.calls = toolCalls
     const row = entry as JsonlEntry
     if (row.isSidechain) return
     if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
@@ -35,19 +36,7 @@ export class ConversationStatisticsFold {
     const engine = lineEngine(entry)
     if (isAssistantNotice(row)) return
     this.engines.add(engine)
-    if (row.type === 'assistant') {
-      this.answers += this.messages.add(row)
-      const content = row.message?.content
-      if (Array.isArray(content))
-        for (const [index, block] of content.entries()) {
-          if (block?.type !== 'tool_use') continue
-          const call = block.id || (entry.uuid && entry.uuid + ':' + index)
-          const id = call && engine + ':' + call
-          if (id && this.tools.has(id)) continue
-          if (id) this.tools.add(id)
-          this.calls++
-        }
-    }
+    if (row.type === 'assistant') this.answers += this.messages.add(row)
     // Codex and Antigravity have one usage record per response. Claude may
     // repeat or refine a single message's cumulative usage over several rows.
     const u = engineUsage ? entry.usage : isUsagelessItemLine(entry) ? undefined : entry.message?.usage
@@ -67,7 +56,6 @@ export class ConversationStatisticsFold {
     return {
       totals: this.snapshot(),
       messages: this.messages.checkpoint(),
-      tools: [...this.tools],
       compactIds: [...this.compactIds],
       usage: [...this.usage],
     }
@@ -81,7 +69,6 @@ export class ConversationStatisticsFold {
     fold.calls = saved.totals.toolCalls
     fold.compactions = saved.totals.compactions
     fold.tokens = saved.totals.tokens
-    for (const id of saved.tools) fold.tools.add(id)
     for (const id of saved.compactIds) fold.compactIds.add(id)
     for (const engine of saved.totals.engines) fold.engines.add(engine)
     for (const [key, value] of saved.usage) fold.usage.set(key, value)
