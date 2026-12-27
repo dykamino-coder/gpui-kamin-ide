@@ -185,6 +185,12 @@ mod batches;
 #[path = "editor_recovery_tests.rs"]
 mod recovery;
 
+#[path = "editor_move_tests.rs"]
+mod moved;
+
+#[path = "editor_move_race.rs"]
+mod race;
+
 #[gpui::test]
 fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
     use crate::{

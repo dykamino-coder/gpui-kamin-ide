@@ -107,6 +107,18 @@ impl RootView {
         let mut prior = std::mem::take(&mut self.ed.owners.mirrors);
         let mut next = Mirrors::new();
         let tabs = self.published_tabs();
+        // Retire vanished URIs before announcing their replacements. In-flight
+        // replies already precede this close in the same delivery queue.
+        prior.retain(|uri, old| {
+            if tabs.contains_key(uri.as_str()) {
+                return true;
+            }
+            self.ed
+                .owners
+                .sender
+                .send(client, uri, &old.owner, Work::Close);
+            false
+        });
         for (uri, tab) in tabs {
             let retiring = match prior.remove(uri) {
                 Some(old) if old.owner != tab.document_owner => Some(old.owner),
@@ -131,12 +143,6 @@ impl RootView {
                 self.ed.owners.sender.send(client, uri, &owner, Work::Close);
             }
             next.insert(uri.into(), stamp);
-        }
-        for (uri, old) in prior {
-            self.ed
-                .owners
-                .sender
-                .send(client, &uri, &old.owner, Work::Close);
         }
         self.ed.owners.mirrors = next;
     }
