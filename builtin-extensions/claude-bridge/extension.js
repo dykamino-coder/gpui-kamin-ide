@@ -43,8 +43,8 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
 // ../packages/host/move-folder.ts
-async function retryHeld(operation, vacant) {
-  const deadline2 = performance.now() + 2e3;
+async function retryHeld(operation, timeout = 2e3, vacant) {
+  const deadline2 = performance.now() + timeout;
   for (let wait2 = 10; ; wait2 = Math.min(wait2 * 2, 256)) {
     try {
       return await operation();
@@ -59,7 +59,7 @@ async function retryHeld(operation, vacant) {
   }
 }
 function moveFolder(from, to) {
-  return retryHeld(() => import_promises.default.rename(from, to), to);
+  return retryHeld(() => import_promises.default.rename(from, to), 5e3, to);
 }
 var import_promises, import_promises2;
 var init_move_folder = __esm({

@@ -3,8 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 /** Windows may deny replacement or deletion while another program has
  * the file open. Retry in the same queue position and preserve the OS error. */
-export async function retryHeld<T>(operation: () => Promise<T>, vacant?: string): Promise<T> {
-  const deadline = performance.now() + 2000
+export async function retryHeld<T>(operation: () => Promise<T>, timeout = 2000, vacant?: string): Promise<T> {
+  const deadline = performance.now() + timeout
   for (let wait = 10; ; wait = Math.min(wait * 2, 256)) {
     try { return await operation() }
     catch (error) {
@@ -20,5 +20,5 @@ export async function retryHeld<T>(operation: () => Promise<T>, vacant?: string)
 }
 
 export function moveFolder(from: string, to: string): Promise<void> {
-  return retryHeld(() => fs.rename(from, to), to)
+  return retryHeld(() => fs.rename(from, to), 5000, to)
 }
