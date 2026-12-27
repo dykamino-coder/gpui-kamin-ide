@@ -5,6 +5,7 @@
 // draft still holding exactly that revision is cleared then. A newer revision
 // is the user's next text and stays.
 import { sentSource, type NativeDrafts } from './ipc/drafts'
+import type { Address } from '../submission-window'
 import type { NativeSubmissions } from './native-submissions'
 
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
@@ -13,13 +14,15 @@ export function acceptSent(
   drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'busy' | 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
   channel: string,
   args: unknown[],
+  address?: Address,
 ): boolean | Promise<boolean> {
   const accept = (args: unknown[], draft?: ReturnType<NativeDrafts['sentFrom']>) =>
     submissions.accept({ kind: 'send', channel, args }, draft)
   const tabId = args[0]
   if (typeof tabId === 'string' && (channel === 'pty-submit-text' || channel === 'session:escape')) {
+    if (channel === 'pty-submit-text') address ??= submissions.delivery?.capture(tabId, args[4])
     const pending = drafts?.busy?.(tabId)
-    const resume = () => acceptSent(submissions, drafts, channel, args)
+    const resume = () => acceptSent(submissions, drafts, channel, args, address)
     if (pending) return pending.then(resume, resume)
   }
   if (channel === 'session:escape' && typeof tabId === 'string') {
@@ -47,9 +50,10 @@ export function acceptSent(
     channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string'
       ? sentSource(args[1], args[3])
       : undefined
-  const draft = source && drafts?.sentFrom(tabId as string, source)
+  const current = () => !address || submissions.delivery?.current(tabId as string, address)
+  const draft = source && current() ? drafts?.sentFrom(tabId as string, source) : undefined
   const finish = (accepted: boolean) => {
-    if (!accepted || !source) return accepted
+    if (!accepted || !source || !current()) return accepted
     if (typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
     // Reserve the clear before dispatch. Later reads and edits queue behind
     // it, while delivery only needs the durable submission and draft ref.
@@ -60,7 +64,7 @@ export function acceptSent(
   if (channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string' &&
       typeof args[2] === 'string' && submissions.delivery && submissions.submitMessage)
     return submissions.submitMessage(tabId, args[1], args[2],
-      { source: args[3], draft, accepted: () => finish(true) }).then(() => false)
+      { source: args[3], draft, address, accepted: () => finish(true) }).then(() => false)
   const accepted = accept(args, draft)
   return typeof accepted === 'boolean' ? finish(accepted) : accepted.then(finish)
 }

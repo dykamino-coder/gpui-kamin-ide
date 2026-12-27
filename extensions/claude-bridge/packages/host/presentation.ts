@@ -131,30 +131,29 @@ export class WorkspacePresentation {
       this.dismissQueue(args[0], args[1].filter((id: unknown) => typeof id === 'string'))
       if (args[1].length) { this.journal.returns.track(args[0]); this.journal.flush() }
     }
-    if (channel === 'pty-submit-text' && typeof args[0] === 'string' && typeof args[1] === 'string' && typeof args[2] === 'string') {
-      if (!args[2] || args[2].length > 1024) throw new Error('Expected a submission identity')
-      const digest = createHash('sha256').update(args[1]).digest('hex')
-      const prior = this.submissions.identity(args[0], args[2])
-      if (prior !== undefined) {
-        if (prior !== digest) throw new Error('Submission identity already used for different text')
-        return false
-      }
-      // Only messages still on their way hold a place.
-      const bytes = Buffer.byteLength(args[1])
-      const refuse = (warning: string) => { this.journal.refuse(args, warning) }
-      const source = sentDraft(args[3])
-      if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) {
-        refuse(WINDOW_FULL_WARNING)
-        return false
-      }
-      const now = Date.now()
-      const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
-        fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now } }
-      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, source)
-      // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-      return this.journal.accept(held, () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
+    return channel === 'pty-submit-text' ? this.acceptSubmission(args, draft) : this.questions.answer(channel, args)
+  }
+
+  acceptSubmission(args: unknown[], draft?: DraftRef): boolean | Promise<boolean> {
+    const [tab, text, id] = args
+    if (typeof tab !== 'string' || typeof text !== 'string' || typeof id !== 'string') return true
+    if (!id || id.length > 1024) throw new Error('Expected a submission identity')
+    const digest = createHash('sha256').update(text).digest('hex')
+    const prior = this.journal.prior(tab, id, args[4], digest)
+    if (prior !== undefined) {
+      if (prior !== digest) throw new Error('Submission identity already used for different text')
+      return false
     }
-    return this.questions.answer(channel, args)
+    const bytes = Buffer.byteLength(text)
+    const refuse = (warning: string) => { this.journal.refuse(args, warning); return false }
+    const source = sentDraft(args[3])
+    if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) return refuse(WINDOW_FULL_WARNING)
+    const now = Date.now()
+    const receipt: SubmissionUpdate = { id, text, state: 'queued', cancelable: true, createdAt: now,
+      fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(tab)), enqueuedAt: now } }
+    const held = this.submissions.add(tab, id, receipt, digest, bytes, draft, source)
+    // Persist the duplicate barrier before dispatch. A failed save returns the draft.
+    return this.journal.accept(held, args[4], () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
   }
 
   acceptInvoke(frame: { kind: 'invoke'; channel: string; args: readonly unknown[] }): boolean {
@@ -207,7 +206,7 @@ export class WorkspacePresentation {
     this.engines.clear()
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.journal.returns.clear()
-    this.submissions.clear()
+    this.journal.disconnect()
     this.restored.clear()
     this.journal.rows.clear()
     this.journal.persist()

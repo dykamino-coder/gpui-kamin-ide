@@ -12,6 +12,18 @@ export interface Pending extends Destination {
   memory?: boolean
 }
 
+
+/** Address as seen by the composer, including on the first retry after a reload. */
+export function addressed({ args, conversationId, engine, cwd }: Pending): Args {
+  if (!engine) return args
+  return [args[0], args[1], args[2], args[3], { conversationId: conversationId ?? '', engine, cwd: cwd ?? '' }]
+}
+
+export function engineChanged(item: Pending, current?: Destination): boolean {
+  return !item.attempted && !!item.conversationId && item.conversationId === current?.conversationId &&
+    item.cwd === current.cwd && item.engine !== current.engine
+}
+
 export const identified = (args: unknown): args is Args => Array.isArray(args)
   && typeof args[0] === 'string' && !!args[0] && typeof args[1] === 'string' && typeof args[2] === 'string' && !!args[2]
 

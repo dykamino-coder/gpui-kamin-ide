@@ -12,6 +12,7 @@ export interface PathRuleContext {
   /** Directory a `/path` pattern anchors at: the settings file's source. */
   anchorDir?: string
   ignoreCase: boolean
+  searchRoots?: ReadonlyMap<string, string | null>
 }
 
 const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
@@ -74,21 +75,39 @@ function nativePath(posixPath: string): string {
 
 /** What the OS resolves a path to: symlinks, junctions and 8.3 short names of
  *  its longest existing prefix, followed by the part that does not exist yet. */
-export function realTarget(posixPath: string): string | null {
+function* prefixes(posixPath: string): Generator<string, string | null, string | undefined> {
   const tail: string[] = []
   let current = nativePath(posixPath)
   for (let guard = 0; guard < 256; guard++) {
-    try {
-      const real = normalizePath(fs.realpathSync.native(current))
+    const resolved = yield current
+    if (resolved) {
+      const real = normalizePath(resolved)
       return tail.length > 0 ? path.posix.join(real, ...tail) : real
-    } catch {
-      const parent = path.dirname(current)
-      if (parent === current) return null
-      tail.unshift(path.basename(current))
-      current = parent
     }
+    const parent = path.dirname(current)
+    if (parent === current) break
+    tail.unshift(path.basename(current))
+    current = parent
   }
   return null
+}
+
+export function realTarget(posixPath: string): string | null {
+  const lookup = prefixes(posixPath)
+  let step = lookup.next()
+  while (!step.done) {
+    let name: string | undefined
+    try { name = fs.realpathSync.native(step.value) } catch { /* try the parent */ }
+    step = lookup.next(name)
+  }
+  return step.value
+}
+
+export async function searchTarget(posixPath: string): Promise<string | null> {
+  const lookup = prefixes(posixPath)
+  let step = lookup.next()
+  while (!step.done) step = lookup.next(await fs.promises.realpath(step.value).catch(() => undefined))
+  return step.value
 }
 
 /** Every spelling a rule must be tested against: the lexical path and the one the OS opens. */
@@ -149,6 +168,19 @@ function matchesPathOrAncestor(re: RegExp, rel: string, wholeDirectory: boolean)
   return null
 }
 
+export function ruleParts(specifier: string, ctx: Pick<PathRuleContext, 'cwd' | 'anchorDir' | 'homeDir'>) {
+  const rule = specifier.trim().replaceAll('\\', '/')
+  const parts = (base: string | undefined, start: number) => ({
+    root: base ? normalizePath(base) : undefined,
+    pattern: rule.slice(start).replace(/\/+$/, ''),
+    anchored: start > 0,
+  })
+  if (rule.startsWith('//')) return parts('/', 2)
+  if (rule === '~' || rule.startsWith('~/')) return parts(ctx.homeDir, 2)
+  if (rule.startsWith('/')) return parts(ctx.anchorDir ?? ctx.cwd, 1)
+  return parts(ctx.cwd, rule.startsWith('./') ? 2 : 0)
+}
+
 /** How a Read/Edit path specifier covers `target`, or null. */
 export function pathSpecifierCovers(specifier: string, target: string, ctx: PathRuleContext): PathCover | null {
   const rule = specifier.trim().replaceAll('\\', '/')
@@ -157,34 +189,13 @@ export function pathSpecifierCovers(specifier: string, target: string, ctx: Path
     const native = normalizePath(localWindowsPath(specifier.trim())).slice(1)
     return matchesPathOrAncestor(pathGlobRegex(native, ctx.ignoreCase), target.slice(1), native.endsWith('/**'))
   }
-  let root: string | undefined = ctx.cwd ? normalizePath(ctx.cwd) : undefined
-  let pattern = rule
-  let anchored = false
-  if (rule.startsWith('//')) {
-    root = '/'
-    pattern = rule.slice(2)
-    anchored = true
-  } else if (rule === '~' || rule.startsWith('~/')) {
-    root = normalizePath(ctx.homeDir)
-    pattern = rule.slice(2)
-    anchored = true
-  } else if (rule.startsWith('/')) {
-    const anchor = ctx.anchorDir ?? ctx.cwd
-    root = anchor ? normalizePath(anchor) : undefined
-    pattern = rule.slice(1)
-    anchored = true
-  } else if (rule.startsWith('./')) {
-    // Claude Code: `Read(./.env)` "Matches reading the `.env` file in the current directory".
-    pattern = rule.slice(2)
-    anchored = true
-  }
+  const { root, pattern, anchored } = ruleParts(rule, ctx)
   if (root === undefined) return null
-  pattern = pattern.replace(/\/+$/, '')
   // Bare names match at any depth (gitignore); deny rules also read a bare `dir/**` at any depth.
   const anyDepth = !anchored && (!pattern.includes('/') || /^[^/]+\/\*\*$/.test(pattern))
   const re = pattern === '' ? null : pathGlobRegex(anyDepth ? `**/${pattern}` : pattern, ctx.ignoreCase)
   // The root may itself be reached through a link or a short name.
-  const rootReal = realRoot(root)
+  const rootReal = ctx.searchRoots ? ctx.searchRoots.get(root) : realRoot(root)
   for (const base of rootReal && rootReal !== root ? [root, rootReal] : [root]) {
     const rel = relativeTo(base, target, ctx.ignoreCase)
     if (rel === null) continue

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { conversationId, fixture, original, tab } from './fixtures/delivery.js'
+import { browser, conversationId, fixture, native, original, replay, switchedDraft, tab } from './fixtures/delivery.js'
 
 test('kill after the first journal write, then restart twice offline and deliver in order', async t => {
   const f = await fixture(t)
@@ -172,4 +172,73 @@ for (const mode of ['same chat reopened', 'foreign chat', 'live close']) test('o
   const saved = f.ledger().map((h:any)=>h.receipt.id)
   const kept = await b.invoke('submission:draft',where,'one')
   assert.deepEqual({saved,kept}, {saved:['one','barrier'],kept:original},'unconfirmed message must remain recoverable')
+})
+
+test('restart after a change of engine returns both offline messages to the same chat', async t => {
+  const draft = await switchedDraft(t)
+  assert.match(draft.text, /original\s+second/)
+  assert.deepEqual(draft.attachments.map((file: any) => file.name), ['a.txt', 'b.txt'])
+})
+
+for (const switched of [false, true]) test('lost page receipt after commit, engine switch = ' + switched, async t => {
+  assert.deepEqual(await replay(t, switched), ['one', 'two'])
+})
+
+for (const mode of ['queued', 'unknown', 'parked']) test('disconnect all retains ' + mode + ' message for its chat', async t => {
+  const f = await fixture(t)
+  const a = await f.start()
+  a.message('one')
+  await a.receipt('one', 'queued')
+  if (mode !== 'queued') { await a.connect(); await f.wire('one') }
+  if (mode === 'parked') {
+    a.send('tab:close', tab)
+    await a.wait(frame => frame.channel === 'tab:closed' && frame.args[0] === tab, 'closed')
+  }
+  a.send('disconnect')
+  assert.deepEqual(await a.invoke('tab:list'), [])
+  const next = await a.invoke('session:resume', { conversationId, cwd: f.root })
+  a.send('pty-submit-text', next, 'barrier', 'barrier')
+  await a.receipt('barrier', 'queued')
+  const ids = f.ledger().map((x: any) => x.receipt.id)
+  const draft = await a.invoke('submission:draft', next, 'one')
+  const composer = await a.invoke('workspace:draft:get', next)
+  assert.ok(ids.includes('one') || draft?.text === original.text || composer.value?.text === original.text)
+})
+
+test('page retry cannot follow a new conversation while the draft is writing', async t => {
+  const { ledger, change, deliveries, target, returns, fileSend } = await native(t)
+  let release!: () => void
+  let busy: Promise<void> | undefined = new Promise<void>(resolve => { release = resolve })
+  const drafts = { busy: () => busy, sentFrom: () => undefined, clearSent() {} } as any
+  let pending: Promise<boolean> | boolean | undefined
+  const box = browser(t, args => { pending = fileSend(ledger, drafts, () => true, 'pty-submit-text', args) })
+  const open = () => {
+    box.open('owner', () => {})
+    box.heard('tab:list-changed', [[{ id: tab, conversationId: target.conversation, cwd: target.cwd, engine: target.engine }]])
+    box.heard('workspace:snapshot-end')
+  }
+  open()
+  box.stop()
+  box.remember('pty-submit-text', [tab, 'secret', 'one', original])
+  open()
+  assert.ok(pending instanceof Promise)
+  change()
+  busy = undefined
+  release()
+  await pending
+  await ledger.flush()
+  assert.deepEqual(deliveries, [])
+  assert.deepEqual(returns, [{ tab: 'new', items: [original], ids: ['one'] }])
+})
+
+test('Cancel cannot put a draft into a different conversation during restart', async t => {
+  const { ledger, target, change, returns } = await native(t)
+  target.session = undefined
+  await ledger.submitMessage(tab, 'secret', 'one', { source: original, draft: undefined, accepted() {} })
+  const cancelling = ledger.delivery!.control('submission-action', [tab, 'one', 'cancel'])
+  assert.ok(cancelling)
+  change()
+  await cancelling
+  await ledger.flush()
+  assert.deepEqual(returns, [{ tab: 'new', items: [original], ids: ['one'] }])
 })

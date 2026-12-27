@@ -94,6 +94,7 @@ pub fn session_actions_pill(s: &Session, tx: &Sender<ShellEvent>, p: &Palette) -
 /// Иконки и подписи — те же, что в меню «+» титлбара (решение владельца,
 /// 2026-10-13): codicon folder-opened и circle-large-outline.
 pub(crate) fn action_row(
+    sidebar_w: f32,
     label: &'static str,
     glyph: &'static str,
     p: &Palette,
@@ -128,11 +129,21 @@ pub(crate) fn action_row(
         .child(
             // `.action:hover > i { color: var(--text-primary) }`
             codicon(glyph, 16.0)
+                .flex_shrink_0()
                 .w(px(20.0))
                 .text_color(rgba(p.text_muted))
                 .group_hover(group, move |s| s.text_color(hf)),
         )
-        .child(label)
+        .child(
+            div().flex_1().min_w(px(0.)).overflow_hidden().child(
+                div()
+                    .w_full()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(action_caption(label, sidebar_w)),
+            ),
+        )
         .into_any_element()
 }
 /// Ширина пилюли проекта для клампа: кнопки по 24, gap 2, p 3×2, border 1×2.
@@ -209,4 +220,22 @@ pub fn project_actions_pill(
             }
         }))
         .into_any_element()
+}
+
+fn action_caption(label: &'static str, sidebar_w: f32) -> SharedString {
+    // Two container insets, row padding, the fixed icon and its gap.
+    let available = sidebar_w - 3.0 * m::SPACE_2 - 2.0 * m::SIDEBAR_ROW_PAD_X - 20.0;
+    if available < m::SIDEBAR_FONT_SIZE {
+        return "…".into();
+    }
+    crate::ui::text_fit::fit_approx(label, available, m::SIDEBAR_FONT_SIZE)
+}
+
+#[cfg(test)]
+#[test]
+fn both_session_actions_have_ellipsis_in_a_narrow_column() {
+    for label in ["New session (folder…)", "No folder session"] {
+        assert!(action_caption(label, 130.).ends_with('…'));
+        assert_eq!(action_caption(label, 400.).as_ref(), label);
+    }
 }

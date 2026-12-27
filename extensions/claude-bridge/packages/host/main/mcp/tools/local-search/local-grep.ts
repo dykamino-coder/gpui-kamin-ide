@@ -13,7 +13,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
-import { NewestFiles } from '../file-order'
+import { checkFiles } from './checked-files'
+import { NewestFiles, type DenyPath } from '../file-order'
 import { excludedSubtrees } from '../grep-globs'
 import { cwdRel, ignoreContext, ignoreVerdict, Overrides, dirRules, type DirRules } from './rg-ignore'
 import { readWithinBudget } from './bounded-read'
@@ -40,7 +41,6 @@ export interface LocalGrepOptions {
   contentLimit?: number
   /** Rank during the walk. Undefined keeps raw ripgrep output for differential checks. */
   fileWindow?: number
-  denied?: (file: string) => boolean
 }
 
 export interface LocalGrepOutput {
@@ -81,7 +81,6 @@ interface Search {
  * can allocate millions of array entries before testing the first line. */
 function searchFile(o: LocalGrepOptions, re: RegExp, file: string, withName: boolean, search: Search): void {
   if (performance.now() > search.deadline) throw new WalkBudgetExceeded('time')
-  if (o.denied?.(file)) return
   const { bytes, mtime } = readWithinBudget(file, search.bytes, search.scratch)
   search.bytes -= bytes.length
   const buf = searchableBytes(bytes)
@@ -121,7 +120,11 @@ function searchFile(o: LocalGrepOptions, re: RegExp, file: string, withName: boo
 }
 
 /** What `rg <ripgrepArgs(o)>` prints, or null when ripgrep must run. */
-export function localGrep(o: LocalGrepOptions, budget: WalkBudget = defaultBudget()): LocalGrepOutput | null {
+export function localGrep(o: LocalGrepOptions, budget?: WalkBudget): LocalGrepOutput | null
+export function localGrep(
+  o: LocalGrepOptions, budget: WalkBudget | undefined, denied: DenyPath | undefined, signal?: AbortSignal,
+): LocalGrepOutput | null | Promise<LocalGrepOutput | null>
+export function localGrep(o: LocalGrepOptions, budget = defaultBudget(), denied?: DenyPath, signal?: AbortSignal) {
   if (!supported(o) || !path.isAbsolute(o.searchPath)) return null
   if (needsLinearRegex(o.pattern)) return null
   const re = lineMatcher(o.pattern, o.caseInsensitive)
@@ -165,14 +168,18 @@ export function localGrep(o: LocalGrepOptions, budget: WalkBudget = defaultBudge
       stdout += record
     },
   }
+  const pending: string[] = []
+  const read = (file: string) => searchFile(o, re, file, !stat.isFile(), search)
+  const visit = (file: string) => denied ? pending.push(file) : read(file)
+  const finish = () => denied ? checkFiles(pending, denied, signal, budget.deadline, read, result) : result()
   try {
     if (stat.isFile()) {
       // An explicit file is searched whatever the ignore files say; globs and
       // a VCS path segment are left to ripgrep.
       const segs = o.searchPath.split(/[\\/]/)
       if (o.globs.length || segs.some((s) => o.vcsDirectories.includes(s))) return null
-      searchFile(o, re, o.searchPath, false, search)
-      return result()
+      visit(o.searchPath)
+      return finish()
     }
     if (!stat.isDirectory()) return null
     const ctx = ignoreContext(o.searchPath)
@@ -199,12 +206,12 @@ export function localGrep(o: LocalGrepOptions, budget: WalkBudget = defaultBudge
       file: (abs) => {
         const ov = overrides.verdict(cwdRel(abs), false)
         if (ov === 'ignore' || (ov === null && ignoreVerdict(chain, ctx, abs, false) === 'ignore')) return
-        searchFile(o, re, abs, true, search)
+        visit(abs)
         if (search.recordsLeft === 0) return 'stop'
         if (performance.now() > budget.deadline) throw new WalkBudgetExceeded('time')
       },
     })
-    return done ? result() : null
+    return done ? finish() : null
   } catch (err) {
     if (err instanceof WalkAbort) return null
     throw err

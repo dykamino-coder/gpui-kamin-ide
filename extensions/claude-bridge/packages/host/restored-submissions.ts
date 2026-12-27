@@ -34,7 +34,7 @@ export class RestoredSubmissions {
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows))
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id)
     const sent = this.attach(tabIds, state?.submissions ?? [], !!options?.awaitDisk)
-    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId)))
+    this.journal.submissions.restoreDropped((state?.settled ?? []).filter(([tabId]) => tabIds.has(tabId) || tabId.startsWith('conversation-')))
     return sent
   }
 
@@ -56,11 +56,11 @@ export class RestoredSubmissions {
       if (delivery && item.delivery?.conversation) {
         const key = deliveryKey(item.delivery)
         const owner = tabIds.has(item.tabId) && delivery.key(item.tabId) === key ? item.tabId : owners.get(key)
-        if (owner && (item.delivery.attempt || item.tabId === owner)) item.tabId = owner
-        else if (item.delivery.attempt) {
+        if (owner && (item.delivery.attempt || item.tabId === key || item.tabId === owner)) item.tabId = owner
+        else if (item.delivery.attempt || item.tabId === key) {
           this.journal.park(item)
           continue
-        } else if (tabIds.has(item.tabId)) {
+        } else if (tabIds.has(item.tabId) && !delivery.belongs(item.tabId, item.delivery)) {
           // An unsent prompt can only return to a separate draft, never the replacement conversation.
           item.tabId = key
         }
@@ -169,11 +169,13 @@ export class RestoredSubmissions {
     const key = this.journal.delivery?.key(tab)
     if (!key || this.bindings.get(tab) === key && !this.journal.parked.size) return false
     this.bindings.set(tab, key)
+    let moved = false
     for (const held of this.journal.submissions.of(tab)) {
       if (!held.delivery?.conversation || deliveryKey(held.delivery) === key) continue
       if (held.delivery.attempt || held.receipt.state !== 'queued') this.journal.detach(held)
+      else moved = true
     }
-    if (![...this.journal.parked].some(item => item.tabId === key)) return false
+    if (![...this.journal.parked].some(item => item.tabId === key)) return moved
     this.forgetTab(tab)
     this.bindings.set(tab, key)
     this.attach(new Set([tab]), [], awaitDisk)
@@ -230,7 +232,6 @@ export class RestoredSubmissions {
   }
 
   clear(): void {
-    this.journal.parked.clear()
     for (const tabs of this.all()) tabs.clear()
   }
 
