@@ -1,5 +1,6 @@
 //! The same space in the timeline for a page in flight and its retry action.
 import { useEffect, useRef } from 'preact/hooks'
+import { workspaceOnline } from '../../signals/connection'
 import { tabs } from '../../signals/tabs'
 import { LoadingCue } from '../common/LoadingCue'
 import { Button } from '../ui/Button'
@@ -13,8 +14,8 @@ interface Props {
 }
 
 export function HistoryPageStatus({ tab, failed, retry, older }: Props) {
-  // A server reconnect need not send another workspace snapshot.
-  const online = tabs.value.some(t => t.id === tab && t.status === 'connected')
+  // Both links must be back before an older page can reach this view.
+  const online = workspaceOnline.value && tabs.value.some(t => t.id === tab && t.status === 'connected')
   const previous = useRef(online)
   useEffect(() => {
     const reconnected = !previous.current && online

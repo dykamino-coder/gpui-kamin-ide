@@ -1,3 +1,4 @@
+import { workspaceOnline } from '../signals/connection'
 import { installBrowserApi } from '../lib/webview-api'
 import { createBrowserSocket, type ConnectionState } from './browser-socket'
 import { sessionStorageIdentity } from '@kamin/bridge-browser-client/file-view'
@@ -34,7 +35,7 @@ let renderer: typeof import('./browser-renderer') | undefined
 let disposePreview: (() => void) | undefined
 
 function mountWhenReady(): void {
-  if (!online || !renderer) return
+  if (!workspaceOnline.peek() || !renderer) return
   if (!mounted) {
     renderer.mount(root, signOut)
     mounted = true
@@ -83,7 +84,7 @@ function connection(state: ConnectionState): void {
  *  credentials do not leave a perpetual reconnect screen. */
 async function answers(): Promise<boolean> {
   const valid = await session()
-  if (!valid && !online) {
+  if (!valid && !workspaceOnline.peek()) {
     returning?.dispose()
     transport?.dispose()
     transport = undefined
@@ -92,9 +93,9 @@ async function answers(): Promise<boolean> {
   return valid
 }
 
-let online = false
+workspaceOnline.value = false
 function unlock(): void {
-  if (!online) return
+  if (!workspaceOnline.peek()) return
   root.removeAttribute('inert')
   root.removeAttribute('aria-hidden')
   gate.hidden = true
@@ -103,7 +104,7 @@ function unlock(): void {
 function start(): void {
   const url = hostAddresses().ws('/bridge')
   const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
-    online = state === 'connected'
+    workspaceOnline.value = state === 'connected'
     returning?.state(state)
     connection(state)
   }, onWireRefused(refusal) {

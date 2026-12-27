@@ -158,7 +158,11 @@ export function ArchivePages({ tab, before, range }: Props) {
       for (const entry of entries) trimHeavyToolResults(entry)
       const records = joinAnswers(entries)
       const older = saved ?? start
-      const above = isAbove(el.querySelector(`[data-cursor="${read.before}"]`), host)
+      // The unread head only reserves a status row. Even at scrollTop zero
+      // it must meet the resident rows with the end of this page. Padding
+      // can put that head inside the viewport. Only a measured spacer can
+      // be entered from either direction.
+      const above = saved === undefined || isAbove(el.querySelector(`[data-cursor="${read.before}"]`), host)
       setPages((old) =>
         old.map((page) => (page.before !== read.before ? page : { ...page, entries: records, notice: undefined, older, above })),
       )
