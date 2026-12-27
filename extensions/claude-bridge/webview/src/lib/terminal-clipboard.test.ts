@@ -33,14 +33,15 @@ function fixture(readText = vi.fn(async () => 'clipboard'), available = true) {
     attachCustomKeyEventHandler: (handler: typeof key) => { key = handler },
   }
   const writeText = vi.fn()
-  const dispose = configureTerminalClipboard(term as unknown as Terminal, container as unknown as HTMLElement, { writeText, readText: available ? readText : undefined })
+  const onClipboardError = vi.fn()
+  const dispose = configureTerminalClipboard(term as unknown as Terminal, container as unknown as HTMLElement, { writeText, onClipboardError, readText: available ? readText : undefined })
   const emit = (node: Node, type: string, fields = {}) => {
     const event = { type, preventDefault: vi.fn(), stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn(), ...fields }
     node.listeners.get(type)!(event as unknown as Event)
     return event
   }
   const context = () => emit(container, 'contextmenu', { clientX: 790, clientY: 590 })
-  return { document, container, term, writeText, readText, dispose, emit, context,
+  return { document, container, term, writeText, readText, onClipboardError, dispose, emit, context,
     key: (fields = {}) => {
       const e = { type: 'keydown', code: 'KeyC', key: 'с', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...fields }
       return { allowed: key(e as unknown as KeyboardEvent), event: e }
@@ -97,14 +98,26 @@ describe('console clipboard and context menu', () => {
   })
 
   it('does not request a refused read until click and never pastes a failure', async () => {
-    const f = fixture(vi.fn().mockRejectedValue(new Error('unavailable')))
+    const denied = new Error('permission denied')
+    const f = fixture(vi.fn().mockRejectedValue(denied))
     f.context()
     const paste = f.document.body.children[0].children[1]
     expect(f.readText).not.toHaveBeenCalled()
     paste.onclick!()
     await Promise.resolve(); await Promise.resolve()
     expect(f.readText).toHaveBeenCalledOnce()
+    expect(f.onClipboardError).toHaveBeenCalledExactlyOnceWith('paste', denied)
     expect(f.term.paste).not.toHaveBeenCalled()
+    f.dispose()
+  })
+
+  it('reports a refused keyboard copy to the console owner once', async () => {
+    const f = fixture()
+    const denied = new Error('copy refused')
+    f.writeText.mockRejectedValue(denied)
+    f.select('selection')
+    f.key()
+    await vi.waitFor(() => expect(f.onClipboardError).toHaveBeenCalledExactlyOnceWith('copy', denied))
     f.dispose()
   })
 

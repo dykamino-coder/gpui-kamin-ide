@@ -11,12 +11,9 @@ interface ClipboardBridge {
 
 export const keyboardPasteHint = 'This page cannot read the clipboard. Press Ctrl+V to paste.'
 
-export async function readClipboardText(bridge: { readClipboard(): Promise<string> }): Promise<string> {
+async function readClipboardText(bridge: { readClipboard(): Promise<string> }): Promise<string> {
   if (!isBrowserHost()) return bridge.readClipboard()
-  if (!navigator.clipboard?.readText) {
-    showToast({ type: 'info', title: 'Paste', message: keyboardPasteHint })
-    return ''
-  }
+  if (!navigator.clipboard?.readText) throw new Error(keyboardPasteHint)
   try {
     return await navigator.clipboard.readText()
   } catch {
@@ -24,7 +21,26 @@ export async function readClipboardText(bridge: { readClipboard(): Promise<strin
   }
 }
 
-export async function copyToClipboard(bridge: ClipboardBridge, text: string): Promise<void> {
+/** Own both the request and the toast so the transport does not report a refusal twice. */
+export function consoleClipboard(bridge: ClipboardBridge & { readClipboard(): Promise<string> }) {
+  const host = ownErrors(bridge)
+  return {
+    readText: () => readClipboardText(host),
+    writeText: (text: string) => copyToClipboard(host, text),
+    onClipboardError(action: 'paste' | 'copy', error: unknown) {
+      const reason = errorText(error)
+      if (isBrowserHost() && reason === 'Browser action cancelled') return
+      const paste = action === 'paste'
+      showToast({
+        type: 'error',
+        title: paste ? 'Paste failed' : 'Copy failed',
+        message: paste && isBrowserHost() ? keyboardPasteHint : reason,
+      })
+    },
+  }
+}
+
+async function copyToClipboard(bridge: ClipboardBridge, text: string): Promise<void> {
   if (isBrowserHost()) {
     try {
       if (navigator.clipboard?.writeText) return await navigator.clipboard.writeText(text)

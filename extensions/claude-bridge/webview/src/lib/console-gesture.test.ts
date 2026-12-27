@@ -1,6 +1,6 @@
 // Exercise browser gesture timing without a real system clipboard.
 import { afterEach, expect, it, vi } from 'vitest'
-import { copyToClipboard, readClipboardText } from './clipboard'
+import { consoleClipboard } from './clipboard'
 import { showToast } from '../signals/toasts'
 
 const host = vi.hoisted(() => ({ browser: true }))
@@ -22,9 +22,9 @@ afterEach(() => {
 
 it('starts the direct write and read synchronously in the gesture', async () => {
   const { clipboard, bridge } = fixture()
-  const copy = copyToClipboard(bridge, 'selection')
+  const copy = consoleClipboard(bridge).writeText('selection')
   expect(clipboard.writeText).toHaveBeenCalledExactlyOnceWith('selection')
-  const paste = readClipboardText(bridge)
+  const paste = consoleClipboard(bridge).readText()
   expect(clipboard.readText).toHaveBeenCalledOnce()
   await copy
   expect(await paste).toBe('local')
@@ -36,9 +36,9 @@ it('asks the host for one dialog only after a direct refusal', async () => {
   const { clipboard, bridge } = fixture()
   clipboard.readText.mockRejectedValue(new Error('denied'))
   clipboard.writeText.mockRejectedValue(new Error('denied'))
-  const copy = copyToClipboard(bridge, 'selection')
+  const copy = consoleClipboard(bridge).writeText('selection')
   expect(bridge.writeClipboard).not.toHaveBeenCalled()
-  const paste = readClipboardText(bridge)
+  const paste = consoleClipboard(bridge).readText()
   expect(bridge.readClipboard).not.toHaveBeenCalled()
   await copy
   expect(await paste).toBe('fallback')
@@ -49,19 +49,33 @@ it('asks the host for one dialog only after a direct refusal', async () => {
 it('explains keyboard paste on HTTP without requesting a host dialog', async () => {
   const { bridge } = fixture()
   vi.stubGlobal('navigator', {})
-  expect(await readClipboardText(bridge)).toBe('')
-  expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-    message: 'This page cannot read the clipboard. Press Ctrl+V to paste.',
-  }))
+  await expect(consoleClipboard(bridge).readText()).rejects.toThrow('Press Ctrl+V')
+  expect(showToast).not.toHaveBeenCalled()
   expect(bridge.readClipboard).not.toHaveBeenCalled()
 })
 
 it('keeps native reads and writes on the bridge', async () => {
   host.browser = false
   const { clipboard, bridge } = fixture()
-  await copyToClipboard(bridge, 'native')
-  expect(await readClipboardText(bridge)).toBe('fallback')
+  await consoleClipboard(bridge).writeText('native')
+  expect(await consoleClipboard(bridge).readText()).toBe('fallback')
   expect(bridge.writeClipboard).toHaveBeenCalledExactlyOnceWith('native')
   expect(clipboard.writeText).not.toHaveBeenCalled()
   expect(clipboard.readText).not.toHaveBeenCalled()
+})
+
+it.each(['paste', 'copy'] as const)('reports the native %s error once through the owner', async action => {
+  host.browser = false
+  const { bridge } = fixture()
+  const owned = { readClipboard: vi.fn(), writeClipboard: vi.fn() }
+  const hostBridge = { ...bridge, ownErrors: owned }
+  const owner = consoleClipboard(hostBridge)
+  const error = new Error('Clipboard in use')
+  owned.readClipboard.mockRejectedValue(error)
+  owned.writeClipboard.mockRejectedValue(error)
+  const result = action === 'paste' ? owner.readText() : owner.writeText('selection')
+  await result.catch(e => owner.onClipboardError(action, e))
+  expect(bridge.readClipboard).not.toHaveBeenCalled()
+  expect(bridge.writeClipboard).not.toHaveBeenCalled()
+  expect(showToast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: error.message }))
 })

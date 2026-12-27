@@ -5,14 +5,15 @@ import { escapePriority, registerEscapeLayer, retainEscapeRouter } from '../esca
 export interface ClipboardOptions {
   writeText?: (text: string) => unknown
   readText?: () => Promise<string>
+  onClipboardError?: (action: 'paste' | 'copy', error: unknown) => void
   handleKey?: (event: KeyboardEvent) => boolean
 }
 
 const openMenus = new WeakMap<Document, () => void>()
 
-function writeClipboard(document: Document, options: ClipboardOptions, text: string): Promise<void> {
-  if (options.writeText) return Promise.resolve(options.writeText(text)).then(() => {})
-  return copyText(document, text)
+async function writeClipboard(document: Document, options: ClipboardOptions, text: string): Promise<void> {
+  if (options.writeText) await options.writeText(text)
+  else await copyText(document, text)
 }
 
 /** OSC 52 writes through the same clipboard as the menu. The PTY may not read it. */
@@ -35,8 +36,13 @@ export function configureTerminalClipboard(
   const document = container.ownerDocument
   const releaseRouter = retainEscapeRouter(document)
   const clipboard = document.defaultView?.navigator.clipboard
+  const report = (action: 'paste' | 'copy', error: unknown): void => {
+    if (disposed) return
+    if (options.onClipboardError) options.onClipboardError(action, error)
+    else console.warn('[console] Clipboard action failed:', action, error)
+  }
   const copy = (text: string): void => {
-    writeClipboard(document, options, text).catch((error: unknown) => console.warn('[console] The text was not copied:', error))
+    void writeClipboard(document, options, text).catch(error => report('copy', error))
   }
   const copySelection = (): boolean => {
     const text = terminal.getSelection()
@@ -52,7 +58,8 @@ export function configureTerminalClipboard(
     let text: string
     try {
       text = await read()
-    } catch {
+    } catch (error) {
+      report('paste', error)
       return
     }
     if (text && !disposed) terminal.paste(text)
