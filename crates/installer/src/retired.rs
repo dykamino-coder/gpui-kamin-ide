@@ -24,9 +24,6 @@ pub struct Receipt {
     #[serde(skip)]
     pub binding: Option<String>,
     pub files: BTreeMap<PathBuf, String>,
-    /// Recorded when the package publishes a program image. Never inferred on removal.
-    #[serde(default)]
-    pub programs: BTreeSet<PathBuf>,
     pub dirs: BTreeSet<PathBuf>,
 }
 
@@ -113,20 +110,17 @@ impl Receipt {
                 .all(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit())),
             "Invalid file digest"
         );
-        ensure!(
-            list.programs.iter().all(|p| list.files.contains_key(p)),
-            "Missing program record"
-        );
         for p in list.files.keys().chain(&list.dirs).chain(&list.planned) {
             valid_name(p)?;
+            ensure!(
+                !crate::preserve::reserved(p),
+                "Reserved preservation folder"
+            );
         }
         Ok(list)
     }
-    // Пропавшие файлы и изменённые документы больше не принадлежат установщику.
-    pub fn retire(&self, keep: &mut Self) {
-        if validate_root(&self.root).is_err() {
-            return;
-        }
+    pub fn retire(&self, keep: &mut Self) -> Result<()> {
+        validate_root(&self.root)?;
         let kept = keep
             .files
             .keys()
@@ -139,11 +133,15 @@ impl Receipt {
                 continue;
             }
             if let Ok(Some(file)) = existing(&self.root, rel)
-                && !hash.is_empty()
-                && (self.programs.contains(rel) || fingerprint(&file).as_ref().ok() == Some(hash))
-                && fs::remove_file(file).is_err()
+                && file.is_file()
             {
-                keep.files.insert(rel.clone(), hash.clone());
+                if let Some(checked) = crate::preserve::verified(&file, Some(hash)) {
+                    if crate::preserve::remove(checked, &file).is_err() {
+                        keep.files.insert(rel.clone(), hash.clone());
+                    }
+                } else {
+                    crate::preserve::archive(&self.root, &file)?;
+                }
             }
         }
         for rel in self.dirs.iter().rev() {
@@ -153,6 +151,7 @@ impl Receipt {
                 keep.dirs.insert(rel.clone());
             }
         }
+        Ok(())
     }
 }
 #[cfg(test)]

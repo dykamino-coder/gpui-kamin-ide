@@ -70,7 +70,7 @@ pub fn run(silent: bool) -> Result<()> {
 pub fn retire_after_wait(old: &Receipt, wait: impl FnOnce()) -> Result<()> {
     wait();
     let mut left = Receipt::default();
-    old.retire(&mut left);
+    old.retire(&mut left)?;
     ensure!(
         left.files.is_empty(),
         "Some files are busy. Retry uninstall."

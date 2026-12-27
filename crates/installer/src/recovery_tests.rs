@@ -50,20 +50,20 @@ fn legacy_repair_interruption_retry_and_uninstall() {
         let intent = recovery::inventory(dir, Some(&binding), true).unwrap();
         assert!(intent.installing);
         let done = install(&intent, &["runtime/kaminhost.exe"], false);
-        let backup = if damaged {
-            "kaminide-gpui.exe.before-KaminIDE-2"
-        } else {
-            "kaminide-gpui.exe.before-KaminIDE-1"
-        };
-        assert_eq!(fs::read(dir.join(backup)).unwrap(), b"partial");
+        let backup = dir
+            .join("replaced-files")
+            .join(format!("{}-2", env!("CARGO_PKG_VERSION")))
+            .join(APP);
+        assert_eq!(fs::read(saved(dir, APP)).unwrap(), b"old");
+        assert_eq!(fs::read(backup).unwrap(), b"partial");
         assert_eq!(
             fs::read(dir.join("KaminIDE_1.1.7_x64-setup.exe")).unwrap(),
             b"old"
         );
         assert_eq!(fs::read(dir.join(".kamin-old-123-4")).unwrap(), b"old");
-        done.retire(&mut Receipt::default());
+        done.retire(&mut Receipt::default()).unwrap();
         assert_eq!(
-            fs::read(dir.join("runtime/kaminhost.exe.before-KaminIDE-1")).unwrap(),
+            fs::read(saved(dir, "runtime/kaminhost.exe")).unwrap(),
             b"host"
         );
         for rel in ["stranger.dll", "notes.txt", "KaminIDE_mine_x64-setup.exe"] {
@@ -80,7 +80,8 @@ fn lost_receipt_does_not_adopt_known_images() {
     }
     recovery::inventory(dir, Some("bad"), false)
         .unwrap()
-        .retire(&mut Receipt::default());
+        .retire(&mut Receipt::default())
+        .unwrap();
     for name in [APP, SETUP, "libcef.dll", "own.dll", LIST] {
         assert!(dir.join(name).exists());
     }
@@ -138,7 +139,10 @@ fn backup_needs_a_record_and_the_original_bytes() {
     }
     let changed = t.path().join(".kamin-old-ABC124");
     fs::write(&changed, "mine").unwrap();
-    receipt.retire(&mut Receipt::default());
+    receipt.retire(&mut Receipt::default()).unwrap();
     assert!(!t.path().join(".kamin-old-ABC123").exists());
-    assert_eq!(fs::read(changed).unwrap(), b"mine");
+    assert_eq!(
+        fs::read(saved(t.path(), ".kamin-old-ABC124")).unwrap(),
+        b"mine"
+    );
 }

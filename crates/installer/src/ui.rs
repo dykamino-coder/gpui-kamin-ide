@@ -48,7 +48,10 @@ impl Render for Setup {
         let accent_b: Hsla = hsla(210.0 / 360.0, 0.85, 0.60, 1.0);
 
         let status = if failed {
-            "Установка не завершена".to_string()
+            NOTICE
+                .get()
+                .cloned()
+                .unwrap_or_else(|| "Установка не завершена".to_string())
         } else if done {
             NOTICE
                 .get()
@@ -212,15 +215,13 @@ pub fn show_remaining(
     me: &std::path::Path,
     silent: bool,
 ) -> std::io::Result<()> {
-    use std::fs;
     #[cfg(windows)]
-    if !silent {
-        let names = fs::read_dir(dir)?
-            .filter_map(|e| e.ok())
-            .filter(|e| e.path() != me)
-            .take(12)
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect::<Vec<_>>();
+    {
+        let names = crate::preserve::remaining(dir, me)?;
+        if silent {
+            crate::steps::klog(&format!("Kept after uninstall: {}", names.join(", ")));
+            return Ok(());
+        }
         if !names.is_empty() {
             use windows::{
                 Win32::UI::WindowsAndMessaging::{MB_OK, MessageBoxW},

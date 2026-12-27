@@ -4,6 +4,7 @@ use crate::{
     location::{choose, same_copy},
     publish::Install,
 };
+use preservation_tests::saved;
 
 fn fresh(dir: &Path) -> Receipt {
     Receipt {
@@ -64,17 +65,14 @@ fn an_update_removes_what_the_new_version_no_longer_ships() {
     assert_eq!(fs::read(dir.join(APP)).unwrap(), b"installed");
     fs::write(dir.join(APP), "modified").unwrap();
     fs::write(dir.join("runtime/old.dll"), "installed").unwrap();
-    list.retire(&mut Receipt::default());
+    list.retire(&mut Receipt::default()).unwrap();
     assert!(dir.join("runtime/old.dll").exists());
     assert!(!dir.join(APP).exists());
     assert!(!dir.join("runtime/new.dll").exists());
-    for rel in [
-        "notes.txt",
-        "runtime/notes.txt",
-        "notes.kamin-old-mine",
-        "other/user.txt",
-        "runtime/new.dll.before-KaminIDE-1",
-    ] {
+    for rel in ["other/user.txt", "runtime/new.dll", "runtime/old.dll", APP] {
+        assert_eq!(fs::read(saved(dir, rel)).unwrap(), b"mine");
+    }
+    for rel in ["notes.txt", "runtime/notes.txt", "notes.kamin-old-mine"] {
         assert_eq!(fs::read(dir.join(rel)).unwrap(), b"mine");
     }
 }
@@ -93,10 +91,7 @@ fn interrupted_update_preserves_unconfirmed_files() {
     assert!(intent.installing);
     let done = install(&intent, &[], false);
     assert!(!done.installing);
-    assert_eq!(
-        fs::read(t.path().join("kaminide-gpui.exe.before-KaminIDE-1")).unwrap(),
-        b"partial"
-    );
+    assert_eq!(fs::read(saved(t.path(), APP)).unwrap(), b"partial");
 }
 
 #[test]
@@ -128,10 +123,7 @@ fn powershell_digest_recognizes_previous_payload() {
     assert!(!current.legacy);
     fs::write(dir.join("version.txt"), "mine").unwrap();
     install(&current, &["version.txt"], current.legacy);
-    assert_eq!(
-        fs::read(dir.join("version.txt.before-KaminIDE-1")).unwrap(),
-        b"mine"
-    );
+    assert_eq!(fs::read(saved(dir, "version.txt")).unwrap(), b"mine");
 }
 
 #[test]
@@ -168,13 +160,13 @@ fn junction_never_grants_ownership() {
         "runtime/x.kamin-old-mine".into(),
         fingerprint(&foreign).unwrap(),
     );
-    old.retire(&mut Receipt::default());
+    old.retire(&mut Receipt::default()).unwrap();
     assert!(foreign.exists());
     install(&old, &["runtime/foo"], false);
     assert!(foreign.exists());
     assert!(link.join("foo").exists());
     assert!(!b.path().join("foo").exists());
-    fs::remove_dir(a.path().join("runtime.before-KaminIDE-1")).unwrap();
+    fs::remove_dir(saved(a.path(), "runtime")).unwrap();
 }
 
 #[path = "preservation_tests.rs"]
@@ -204,7 +196,7 @@ fn intent_does_not_adopt_an_unpublished_name() {
     fs::write(&path, "mine").unwrap();
     let intent = Receipt::load(t.path(), &binding).unwrap();
     let done = install(&intent, &[], false);
-    done.retire(&mut Receipt::default());
+    done.retire(&mut Receipt::default()).unwrap();
     assert_eq!(fs::read(path).unwrap(), b"mine");
 }
 
@@ -215,7 +207,7 @@ fn no_sweeping_of_unrecorded_backups() {
     let path = t.path().join(".kamin-old-ABC123");
     fs::write(&path, "mine").unwrap();
     let list = crate::recovery::inventory(t.path(), old.binding.as_deref(), false).unwrap();
-    list.retire(&mut Receipt::default());
+    list.retire(&mut Receipt::default()).unwrap();
     assert_eq!(fs::read(path).unwrap(), b"mine");
 }
 
@@ -226,8 +218,5 @@ fn damaged_inventory_gives_no_authority_over_existing_names() {
     fs::write(t.path().join("version.txt"), "mine").unwrap();
     let old = crate::recovery::inventory(t.path(), Some("bad"), true).unwrap();
     install(&old, &["version.txt"], old.legacy);
-    assert_eq!(
-        fs::read(t.path().join("version.txt.before-KaminIDE-1")).unwrap(),
-        b"mine"
-    );
+    assert_eq!(fs::read(saved(t.path(), "version.txt")).unwrap(), b"mine");
 }

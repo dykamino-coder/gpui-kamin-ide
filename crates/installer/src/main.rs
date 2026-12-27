@@ -24,6 +24,8 @@
 mod bounded;
 mod location;
 mod payload;
+mod preserve;
+mod previous;
 mod procs;
 mod publish;
 mod recovery;
@@ -98,6 +100,7 @@ fn main() {
             }
             Err(e) => {
                 steps::klog(&format!("install FAILED: {e:#}"));
+                let _ = ui::NOTICE.set(format!("Installation failed. {e}"));
                 ui::FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         }

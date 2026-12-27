@@ -97,8 +97,12 @@ function Read-Inventory {
 
 function Next-Preserved([string]$Name) {
     $n = 1
-    while (Test-Path -LiteralPath (Join-Path $root "$Name.before-KaminIDE-$n")) { $n++ }
-    return "$Name.before-KaminIDE-$n"
+    $rel = "replaced-files\$version\$Name"
+    while (Test-Path -LiteralPath (Join-Path $root $rel)) {
+        $n++
+        $rel = "replaced-files\$version-$n\$Name"
+    }
+    return $rel
 }
 
 function Test-ForeignFiles {
@@ -129,10 +133,10 @@ Invoke-Setup $old @('/S')
 Test-Installed '1.1.7'
 # The inventory itself is a new managed name absent in 1.1.7.
 if (Test-Path -LiteralPath $list) { throw 'Baseline already contains inventory' }
-$foreign = @{ 'my notes.txt' = 'document'; 'other\keep.txt' = 'unrelated'; '.kamin-installed.json.before-KaminIDE-1' = 'prior occupant' }
+$foreign = @{ 'my notes.txt' = 'document'; 'other\keep.txt' = 'unrelated'; (Next-Preserved '.kamin-installed.json') = 'prior occupant'  }
 New-Item -ItemType Directory -Path (Join-Path $root 'other') | Out-Null
 foreach ($rel in $foreign.Keys) {
-    $to = if ($rel.StartsWith('.kamin-')) { $list } else { Join-Path $root $rel }
+    $to = if ($rel.StartsWith('replaced-files')) { $list } else { Join-Path $root $rel }
     [IO.File]::WriteAllText($to, $foreign[$rel])
 }
 $download = Join-Path $root $package.Name
@@ -164,6 +168,16 @@ if (Test-Path -LiteralPath $download) { throw 'Legacy download survived the seco
 # Recreate both an old interrupted inventory (empty digest) and the new plan.
 # The user creates these names between intent and publication. Neither ships now.
 $intent = Read-Inventory
+# Simulate a dropped optional DLL and a repair of a still-shipped marker.
+$dll = 'libEGL.dll'
+if ($intent.files.Contains($dll)) { $dll = 'previous-optional.dll' }
+$dllPath = Join-Path $root $dll
+[IO.File]::WriteAllText($dllPath, 'previous package')
+$intent.files[$dll] = (Get-FileHash $dllPath).Hash
+[IO.File]::WriteAllText($dllPath, 'private build')
+$foreign[(Next-Preserved $dll)] = 'private build'
+[IO.File]::WriteAllText((Join-Path $root $resource), 'personal version')
+$foreign[(Next-Preserved $resource)] = 'personal version'
 $intent.installing = $true
 $absent = 'snapshot_blob.bin'
 if ($intent.files.Contains($absent)) { $absent = 'optional-snapshot.bin' }
@@ -179,6 +193,8 @@ Invoke-Setup $package.FullName @('/S')
 Test-Installed $version
 Test-ForeignFiles
 $recovered = Read-Inventory
+if (Test-Path -LiteralPath $dllPath) { throw 'Changed retired DLL still on load path' }
+Write-Output 'Private DLL and changed version marker archived'
 foreach ($name in $foreign.Keys) {
     if ($recovered.files.Contains($name)) { throw "Inventory adopted a foreign file: $name" }
 }
@@ -192,8 +208,13 @@ $foreign[(Next-Preserved $resource)] = 'mine after damage'
 Invoke-Setup $package.FullName @('/S')
 Test-Installed $version
 Test-ForeignFiles
+[IO.File]::WriteAllText((Join-Path $root $resource), 'keep on uninstall')
+$foreign[(Next-Preserved $resource)] = 'keep on uninstall'
 Remove-TestInstall
 Test-ForeignFiles
+if (!(Select-String -LiteralPath $log -SimpleMatch 'Kept after uninstall: replaced-files' -Quiet)) {
+    throw 'Uninstaller omitted recovery directory'
+}
 # Keep the entire mixed tree for diagnostics instead of deleting its contents.
 Move-Item -LiteralPath $root -Destination (Join-Path $run 'retained')
 Invoke-Setup $package.FullName @('/S')

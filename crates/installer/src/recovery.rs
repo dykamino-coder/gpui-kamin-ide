@@ -11,7 +11,7 @@ pub fn inventory(dir: &Path, hash: Option<&str>, installing: bool) -> Result<Rec
     let root = dir.canonicalize()?;
     let path = root.join(LIST);
     if installing && metadata(&path)?.is_some() {
-        crate::publish::preserve(&path)?;
+        crate::preserve::archive(&root, &path)?;
     }
     // An unreadable, stale or missing record grants no file ownership.
     Ok(Receipt {
@@ -29,7 +29,7 @@ pub fn clear_links(root: &Path, name: &Path) -> Result<()> {
         path.push(c);
         let Some(meta) = metadata(&path)? else { break };
         if !ordinary(&meta) || (path != root.join(name) && !meta.is_dir()) {
-            crate::publish::preserve(&path)?;
+            crate::preserve::archive(&root, &path)?;
             break;
         }
     }
