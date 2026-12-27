@@ -76,7 +76,6 @@ pub fn install_with_progress(
     dir: &Path,
     version: &str,
     old: &crate::retired::Receipt,
-    legacy: bool,
     progress: impl Fn(u8),
 ) -> Result<()> {
     klog("install section start");
@@ -118,7 +117,7 @@ pub fn install_with_progress(
 
     crate::registration::bind("InstallDir", &dir.display().to_string())?;
     let start = std::time::Instant::now();
-    crate::payload::unpack_to(old, legacy, version, |hash| {
+    crate::payload::unpack_to(old, version, |hash| {
         crate::registration::bind("Inventory", hash)
     })?;
     klog(&format!("unpack and inventory {:?}", start.elapsed()));

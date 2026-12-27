@@ -16,11 +16,17 @@ pub struct Receipt {
     #[serde(skip)]
     pub legacy: bool,
     pub installing: bool,
+    /// Intent only. Only files from a completed installation carry a digest in files.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub planned: BTreeSet<PathBuf>,
     pub root: PathBuf,
     pub created_root: bool,
     #[serde(skip)]
     pub binding: Option<String>,
     pub files: BTreeMap<PathBuf, String>,
+    /// Recorded when the package publishes a program image. Never inferred on removal.
+    #[serde(default)]
+    pub programs: BTreeSet<PathBuf>,
     pub dirs: BTreeSet<PathBuf>,
 }
 
@@ -99,7 +105,19 @@ impl Receipt {
             list.root == dir.canonicalize()?,
             "Installation directory changed"
         );
-        for p in list.files.keys().chain(&list.dirs) {
+        // Older interrupted runs mixed empty placeholders into the confirmed map.
+        list.files.retain(|_, digest| !digest.is_empty());
+        ensure!(
+            list.files
+                .values()
+                .all(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit())),
+            "Invalid file digest"
+        );
+        ensure!(
+            list.programs.iter().all(|p| list.files.contains_key(p)),
+            "Missing program record"
+        );
+        for p in list.files.keys().chain(&list.dirs).chain(&list.planned) {
             valid_name(p)?;
         }
         Ok(list)
@@ -121,15 +139,8 @@ impl Receipt {
                 continue;
             }
             if let Ok(Some(file)) = existing(&self.root, rel)
-                && ((hash.is_empty() && rel.to_string_lossy().contains(".kamin-old-"))
-                    || (!rel.to_string_lossy().starts_with("kamin-update-")
-                        && rel.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-                            matches!(
-                                s.to_ascii_lowercase().as_str(),
-                                "exe" | "dll" | "pak" | "bin" | "node" | "wasm"
-                            )
-                        }))
-                    || fingerprint(&file).as_ref().ok() == Some(hash))
+                && !hash.is_empty()
+                && (self.programs.contains(rel) || fingerprint(&file).as_ref().ok() == Some(hash))
                 && fs::remove_file(file).is_err()
             {
                 keep.files.insert(rel.clone(), hash.clone());

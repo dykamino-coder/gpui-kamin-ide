@@ -35,7 +35,7 @@ fn measure(bytes: &[u8], track: bool) -> Duration {
     let start = Instant::now();
     let mut tar = tar::Archive::new(zstd::stream::read::Decoder::new(bytes).unwrap());
     if track {
-        let mut i = Install::begin(&old, names, false, |_| Ok(())).unwrap();
+        let mut i = Install::begin(&old, names, |_| Ok(())).unwrap();
         for (n, entry) in tar.entries().unwrap().enumerate() {
             if n % 100 == 0 {
                 eprintln!("file {n} at {:?}", start.elapsed());

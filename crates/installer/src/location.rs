@@ -58,16 +58,23 @@ pub fn same_copy(dir: &Path, exe: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn choose(mut dir: PathBuf, registered: bool, inventory: bool) -> Result<PathBuf> {
-    retired::validate_root(&dir)?;
-    if inventory && registered {
-        return Ok(dir);
-    }
-    if retired::existing(&dir, APP.as_ref())
+fn has_app(dir: &Path) -> bool {
+    retired::existing(dir, APP.as_ref())
         .ok()
         .flatten()
         .is_some_and(|p| p.is_file())
-    {
+}
+
+pub(crate) fn migrate(dir: &Path, saved: Option<&Path>, hash: Option<&str>) -> bool {
+    saved == Some(dir)
+        && hash.is_none()
+        && matches!(retired::metadata(&dir.join(retired::LIST)), Ok(None))
+        && has_app(dir)
+}
+
+pub fn choose(mut dir: PathBuf, registered: bool) -> Result<PathBuf> {
+    retired::validate_root(&dir)?;
+    if registered {
         return Ok(dir);
     }
     while dir.try_exists()? && fs::read_dir(&dir)?.next().transpose()?.is_some() {
@@ -86,36 +93,26 @@ pub fn install(updating: bool, downloaded: bool, version: &str) -> Result<PathBu
     let hash = registered("Inventory")?;
     if updating {
         same_copy(&original, &std::env::current_exe()?)?;
-        ensure!(
-            hash.is_some()
-                || retired::existing(&original, APP.as_ref())?.is_some_and(|p| p.is_file()),
-            "Missing application"
-        );
     }
-    let dir = choose(original, saved.is_some(), hash.is_some())?;
+    let dir = choose(original, saved.is_some())?;
     let _ = crate::ui::DESTINATION.set(dir.display().to_string());
     fs::create_dir_all(&dir)?;
+    let legacy = migrate(&dir, saved.as_deref().map(Path::new), hash.as_deref());
     let mut old = crate::recovery::inventory(&dir, hash.as_deref(), true)?;
-    let legacy = old.binding.is_none()
-        && ((saved.is_some() && hash.is_some())
-            || retired::existing(&dir, APP.as_ref())
-                .ok()
-                .flatten()
-                .is_some_and(|p| p.is_file()));
     old.legacy = legacy;
-    if legacy {
-        old.files.insert(APP.into(), String::new());
-    }
-    if updating && downloaded {
+    // Only this running download, never every similarly named file in the directory.
+    if updating && saved.is_some() {
         let me = std::env::current_exe()?;
         let name = me.file_name().context("Missing download name")?;
-        ensure!(
-            name.to_string_lossy().starts_with("kamin-update-"),
-            "Unexpected download name"
-        );
-        retired::existing(&dir, name.as_ref())?.context("Missing download")?;
-        old.files.insert(name.into(), retired::fingerprint(&me)?);
+        let text = name.to_string_lossy();
+        let old_download =
+            hash.is_none() && text.starts_with("KaminIDE_") && text.ends_with("_x64-setup.exe");
+        if old_download || (downloaded && text.starts_with("kamin-update-")) {
+            same_copy(&dir, &me)?;
+            retired::existing(&dir, name.as_ref())?.context("Missing download")?;
+            old.files.insert(name.into(), retired::fingerprint(&me)?);
+        }
     }
-    steps::install_with_progress(&dir, version, &old, legacy, crate::ui::set_progress)?;
+    steps::install_with_progress(&dir, version, &old, crate::ui::set_progress)?;
     Ok(dir)
 }

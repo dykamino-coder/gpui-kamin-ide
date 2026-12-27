@@ -18,7 +18,7 @@ pub fn run(silent: bool) -> Result<()> {
     let hash = registered("Inventory")?;
     let mut old = crate::recovery::inventory(&dir, hash.as_deref(), false)?;
     let own = crate::retired::fingerprint(&me)?;
-    old.files.remove(std::path::Path::new(SETUP));
+    let recorded_stub = old.files.remove(std::path::Path::new(SETUP));
     crate::procs::kill_in(&dir, &crate::unlock::IMAGES, &old);
     retire_after_wait(&old, || {
         crate::unlock::wait_processes_gone(&dir, 30);
@@ -55,6 +55,9 @@ pub fn run(silent: bool) -> Result<()> {
     }
     let _ = crate::ui::show_remaining(&dir, &me, silent);
     // Путь передаётся как данные. Сверяем отпечаток после освобождения образа.
+    if recorded_stub.as_ref() != Some(&own) {
+        return Ok(());
+    }
     let tmp = std::env::temp_dir();
     let mut cleanup = stub_command(&dir.join(SETUP), &own, &tmp);
     cleanup

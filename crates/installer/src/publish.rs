@@ -12,7 +12,6 @@ use std::{
 pub struct Install {
     plan: Receipt,
     next: Receipt,
-    pending: BTreeSet<PathBuf>,
     replace: BTreeSet<PathBuf>,
 }
 
@@ -41,13 +40,17 @@ impl Install {
     pub fn begin(
         old: &Receipt,
         names: Vec<PathBuf>,
-        legacy: bool,
         mut register: impl FnMut(&str) -> Result<()>,
     ) -> Result<Self> {
         let root = &old.root;
         let mut plan = old.clone();
         plan.installing = true;
-        let mut pending = BTreeSet::new();
+        plan.planned.clear();
+        let mut next = Receipt {
+            root: root.clone(),
+            created_root: old.created_root,
+            ..Default::default()
+        };
         let mut replace = BTreeSet::new();
         for required in [APP, SETUP] {
             ensure!(
@@ -63,19 +66,18 @@ impl Install {
         for name in names {
             valid_name(&name)?;
             ensure!(
-                name != Path::new(LIST) && pending.insert(name.clone()),
+                name != Path::new(LIST) && plan.planned.insert(name.clone()),
                 "Invalid payload name"
             );
-            crate::recovery::clear_links(root, &name)?;
             for parent in name
                 .ancestors()
                 .skip(1)
                 .filter(|p| !p.as_os_str().is_empty())
             {
-                plan.dirs.insert(parent.to_owned());
+                next.dirs.insert(parent.to_owned());
             }
-            if let Some(dest) = existing(root, &name)? {
-                if legacy
+            if let Ok(Some(dest)) = existing(root, &name)
+                && (old.legacy
                     || old.files.contains_key(&name)
                     || aliases
                         .get(&crate::procs::path_key(&name))
@@ -84,39 +86,26 @@ impl Install {
                                 .canonicalize()
                                 .ok()
                                 .is_some_and(|path| Some(path) == dest.canonicalize().ok())
-                        })
-                {
-                    if dest.is_file() {
-                        replace.insert(name.clone());
-                    } else {
-                        preserve(&dest)?;
-                    }
-                } else {
-                    preserve(&dest)?;
-                }
+                        }))
+            {
+                replace.insert(name);
             }
-            plan.files.entry(name).or_default();
         }
         save(&mut plan, &mut register)?;
-        let next = Receipt {
-            root: root.clone(),
-            created_root: old.created_root,
-            binding: plan.binding.clone(),
-            ..Default::default()
-        };
+        next.binding = plan.binding.clone();
         Ok(Self {
             plan,
             next,
-            pending,
             replace,
         })
     }
 
     pub fn put(&mut self, name: &Path, mut input: impl Read) -> Result<()> {
-        ensure!(self.pending.remove(name), "Unexpected payload entry");
+        ensure!(self.plan.planned.remove(name), "Unexpected payload entry");
         let root = &self.plan.root;
         let dest = root.join(name);
         let parent = dest.parent().context("No parent")?;
+        crate::recovery::clear_links(root, name)?;
         existing(root, name)?;
         fs::create_dir_all(parent)?;
         let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
@@ -131,8 +120,14 @@ impl Install {
             hash.update(&buf[..n]);
         }
         tmp.flush()?;
-        existing(root, name)?;
-        let replace = self.replace.contains(name);
+        let mut replace = false;
+        if let Some(current) = existing(root, name)? {
+            if current.is_file() && self.replace.contains(name) {
+                replace = true;
+            } else {
+                preserve(&current)?;
+            }
+        }
         let mut pending = Some(tmp);
         let result = crate::recovery::retry(
             || {
@@ -175,13 +170,21 @@ impl Install {
                 );
             }
         }
+        // A packaged executable can be modified by DLP. Only completed packages
+        // carry this policy. Backups and downloads always need their original bytes.
+        if name
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("dll"))
+        {
+            self.next.programs.insert(name.into());
+        }
         self.next
             .files
             .insert(name.into(), format!("{:x}", hash.finalize()));
         Ok(())
     }
     pub fn finish(mut self, mut register: impl FnMut(&str) -> Result<()>) -> Result<()> {
-        ensure!(self.pending.is_empty(), "Truncated setup");
+        ensure!(self.plan.planned.is_empty(), "Truncated setup");
         self.plan.retire(&mut self.next);
         save(&mut self.next, &mut register)?;
         register(self.next.binding.as_deref().context("Missing digest")?)

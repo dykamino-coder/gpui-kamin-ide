@@ -22,14 +22,23 @@ fn legacy_repair_interruption_retry_and_uninstall() {
         if damaged {
             fs::write(dir.join(LIST), "corrupt").unwrap();
         }
-        let old = recovery::inventory(dir, Some("invalid"), true).unwrap();
+        let hash = damaged.then_some("invalid");
+        let migrate = crate::location::migrate;
+        assert!(!migrate(dir, None, None));
+        assert!(!migrate(dir, Some(dir), Some("invalid")));
+        let legacy = migrate(dir, Some(dir), hash);
+        assert_eq!(legacy, !damaged);
+        let mut old = recovery::inventory(dir, hash, true).unwrap();
+        old.legacy = legacy;
         assert!(old.binding.is_none());
-        assert!(procs::owns_image(&old, &dir.join("runtime/kaminhost.exe")));
+        assert_eq!(
+            procs::owns_image(&old, &dir.join("runtime/kaminhost.exe")),
+            legacy
+        );
         let mut binding = String::new();
         let mut i = Install::begin(
             &old,
             vec![APP.into(), SETUP.into(), "runtime/kaminhost.exe".into()],
-            true,
             |s| {
                 binding = s.into();
                 Ok(())
@@ -41,18 +50,29 @@ fn legacy_repair_interruption_retry_and_uninstall() {
         let intent = recovery::inventory(dir, Some(&binding), true).unwrap();
         assert!(intent.installing);
         let done = install(&intent, &["runtime/kaminhost.exe"], false);
-        assert!(!dir.join("kaminide-gpui.exe.before-KaminIDE-1").exists());
-        assert!(!dir.join("KaminIDE_1.1.7_x64-setup.exe").exists());
-        assert!(!dir.join(".kamin-old-123-4").exists());
+        let backup = if damaged {
+            "kaminide-gpui.exe.before-KaminIDE-2"
+        } else {
+            "kaminide-gpui.exe.before-KaminIDE-1"
+        };
+        assert_eq!(fs::read(dir.join(backup)).unwrap(), b"partial");
+        assert_eq!(
+            fs::read(dir.join("KaminIDE_1.1.7_x64-setup.exe")).unwrap(),
+            b"old"
+        );
+        assert_eq!(fs::read(dir.join(".kamin-old-123-4")).unwrap(), b"old");
         done.retire(&mut Receipt::default());
-        assert!(!dir.join("runtime").exists());
+        assert_eq!(
+            fs::read(dir.join("runtime/kaminhost.exe.before-KaminIDE-1")).unwrap(),
+            b"host"
+        );
         for rel in ["stranger.dll", "notes.txt", "KaminIDE_mine_x64-setup.exe"] {
             assert_eq!(fs::read(dir.join(rel)).unwrap(), b"old");
         }
     }
 }
 #[test]
-fn lost_receipt_uninstalls_only_known_images() {
+fn lost_receipt_does_not_adopt_known_images() {
     let t = tempfile::tempdir().unwrap();
     let dir = t.path();
     for name in [APP, SETUP, "libcef.dll", "own.dll", LIST] {
@@ -61,10 +81,7 @@ fn lost_receipt_uninstalls_only_known_images() {
     recovery::inventory(dir, Some("bad"), false)
         .unwrap()
         .retire(&mut Receipt::default());
-    for name in [APP, SETUP, "libcef.dll"] {
-        assert!(!dir.join(name).exists());
-    }
-    for name in ["own.dll", LIST] {
+    for name in [APP, SETUP, "libcef.dll", "own.dll", LIST] {
         assert!(dir.join(name).exists());
     }
 }
@@ -106,4 +123,22 @@ fn retry_budget_and_wait_order() {
     })
     .unwrap();
     assert!(!file.exists());
+}
+
+#[test]
+fn backup_needs_a_record_and_the_original_bytes() {
+    let t = tempfile::tempdir().unwrap();
+    let mut receipt = fresh(t.path());
+    for name in [".kamin-old-ABC123", ".kamin-old-ABC124"] {
+        let path = t.path().join(name);
+        fs::write(&path, "owned").unwrap();
+        receipt
+            .files
+            .insert(name.into(), fingerprint(&path).unwrap());
+    }
+    let changed = t.path().join(".kamin-old-ABC124");
+    fs::write(&changed, "mine").unwrap();
+    receipt.retire(&mut Receipt::default());
+    assert!(!t.path().join(".kamin-old-ABC123").exists());
+    assert_eq!(fs::read(changed).unwrap(), b"mine");
 }

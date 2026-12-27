@@ -95,6 +95,12 @@ function Read-Inventory {
     return $data
 }
 
+function Next-Preserved([string]$Name) {
+    $n = 1
+    while (Test-Path -LiteralPath (Join-Path $root "$Name.before-KaminIDE-$n")) { $n++ }
+    return "$Name.before-KaminIDE-$n"
+}
+
 function Test-ForeignFiles {
     foreach ($rel in $foreign.Keys) {
         if (!(Test-Path -LiteralPath (Join-Path $root $rel))) { throw "Missing foreign file: $rel" }
@@ -149,7 +155,7 @@ $first.files.Remove($resource)
 Set-ItemProperty -Path $reg -Name Inventory -Value (Get-FileHash $list).Hash
 $null = Read-Inventory
 [IO.File]::WriteAllText((Join-Path $root $resource), 'mine')
-$foreign['version.txt.before-KaminIDE-1'] = 'mine'
+$foreign[(Next-Preserved $resource)] = 'mine'
 Invoke-Setup $package.FullName @('/S')
 Test-Installed $version
 Test-ForeignFiles
@@ -181,7 +187,7 @@ Write-Output 'Unpublished names and unrecorded backups survived recovery'
 # A stale registration and a damaged receipt must not authorize replacement.
 [IO.File]::Move($exe, (Join-Path $run 'prior-app.exe'))
 [IO.File]::WriteAllText((Join-Path $root $resource), 'mine after damage')
-$foreign['version.txt.before-KaminIDE-2'] = 'mine after damage'
+$foreign[(Next-Preserved $resource)] = 'mine after damage'
 [IO.File]::WriteAllText($list, 'damaged')
 Invoke-Setup $package.FullName @('/S')
 Test-Installed $version

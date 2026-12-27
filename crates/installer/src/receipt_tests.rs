@@ -22,7 +22,15 @@ fn install(old: &Receipt, extra: &[&str], legacy: bool) -> Receipt {
         binding = s.to_owned();
         Ok(())
     };
-    let mut installing = Install::begin(old, names.clone(), legacy, &mut register).unwrap();
+    let mut installing = Install::begin(
+        &Receipt {
+            legacy,
+            ..old.clone()
+        },
+        names.clone(),
+        &mut register,
+    )
+    .unwrap();
     for name in names {
         installing.put(&name, &b"installed"[..]).unwrap();
     }
@@ -72,28 +80,22 @@ fn an_update_removes_what_the_new_version_no_longer_ships() {
 }
 
 #[test]
-fn interrupted_update_recognises_partial_files() {
+fn interrupted_update_preserves_unconfirmed_files() {
     let t = tempfile::tempdir().unwrap();
     let mut binding = String::new();
-    let mut i = Install::begin(
-        &fresh(t.path()),
-        vec![APP.into(), SETUP.into()],
-        false,
-        |s| {
-            binding = s.to_owned();
-            Ok(())
-        },
-    )
+    let mut i = Install::begin(&fresh(t.path()), vec![APP.into(), SETUP.into()], |s| {
+        binding = s.to_owned();
+        Ok(())
+    })
     .unwrap();
     i.put(APP.as_ref(), &b"partial"[..]).unwrap();
     let intent = Receipt::load(t.path(), &binding).unwrap();
     assert!(intent.installing);
     let done = install(&intent, &[], false);
     assert!(!done.installing);
-    assert!(
-        !t.path()
-            .join("kaminide-gpui.exe.before-KaminIDE-1")
-            .exists()
+    assert_eq!(
+        fs::read(t.path().join("kaminide-gpui.exe.before-KaminIDE-1")).unwrap(),
+        b"partial"
     );
 }
 
@@ -106,18 +108,12 @@ fn location_distinguishes_first_install_and_registered_legacy() {
     assert!(same_copy(dir, &b.path().join(SETUP)).is_err());
     assert!(valid_name(Path::new("../outside")).is_err());
     fs::write(dir.join("notes.txt"), "old").unwrap();
-    assert_eq!(
-        choose(dir.into(), false, false).unwrap(),
-        dir.join("KaminIDE")
-    );
+    assert_eq!(choose(dir.into(), false).unwrap(), dir.join("KaminIDE"));
     for rel in [APP, "notes.txt"] {
         fs::write(dir.join(rel), "old").unwrap();
     }
-    assert_eq!(
-        choose(dir.into(), false, false).unwrap(),
-        dir.join("KaminIDE")
-    );
-    assert_eq!(choose(dir.into(), true, false).unwrap(), dir);
+    assert_eq!(choose(dir.into(), false).unwrap(), dir.join("KaminIDE"));
+    assert_eq!(choose(dir.into(), true).unwrap(), dir);
     install(&fresh(dir), &[], true);
     assert_eq!(fs::read(dir.join(APP)).unwrap(), b"installed");
     assert_eq!(fs::read(dir.join("notes.txt")).unwrap(), b"old");
@@ -195,7 +191,6 @@ fn intent_does_not_adopt_an_unpublished_name() {
     let plan = Install::begin(
         &fresh(t.path()),
         vec![APP.into(), SETUP.into(), "snapshot_blob.bin".into()],
-        false,
         |digest| {
             binding = digest.to_owned();
             Ok(())
