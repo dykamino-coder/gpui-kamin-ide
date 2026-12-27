@@ -160,3 +160,26 @@ it('drops a kept plan when the tab shows another chat or the agent proposes a ne
   questions.withdrawAll()
   expect(port.resolved).toHaveBeenLastCalledWith('plan2', CONNECTION_LOST)
 })
+
+it.each(['accept', 'deny'] as const)('keeps a restored %s until the host records the answer', async action => {
+  const { port } = planFixture()
+  let resolve!: (ok: boolean) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<boolean>((yes, no) => { resolve = yes; reject = no })
+  const write = { promise, resolve, reject }
+  const saveDecision = vi.fn(() => write.promise)
+  const questions = new TabElicitations({ ...port, plans: { ...port.plans, saveDecision } })
+  questions.reopen({ requestId: 'old', toolName: 'ExitPlanMode', message: 'first', askedAt: 1 })
+  questions.respond('old', action)
+  questions.respond('old', action)
+  expect(saveDecision).toHaveBeenCalledTimes(1)
+  expect(port.resolved).not.toHaveBeenCalled()
+  write.resolve(false)
+  await write.promise
+  expect(questions.has('old')).toBe(true)
+  expect(port.plans.undelivered).toHaveBeenCalledWith('old')
+  saveDecision.mockResolvedValueOnce(true)
+  questions.respond('old', action)
+  await Promise.resolve()
+  expect(port.resolved).toHaveBeenCalledExactlyOnceWith('old')
+})

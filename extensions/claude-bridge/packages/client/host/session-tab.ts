@@ -58,7 +58,6 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   /** The CLI conversation id — also the JSONL's basename on the server, so a
    *  download can name its file WITHOUT first fetching the transcript. */
   getConversationId(): string | null { return this.session.identity.conversationId }
-
   /** True while the server runs a fresh conversation the tab has not adopted. */
   isIdentityHeld(): boolean { return this.session.identity.hold !== null }
 
@@ -176,6 +175,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   hasPendingElicitation(requestId: string): boolean { return this.session.elicitations.has(requestId) }
 
+  settleSavedPlan(id: string): void { this.session.elicitations.settle(id) }
   /** Shows again the card of a plan that was open when the chat's last tab closed. */
   reopenPlan(card: ElicitationRequest): void { this.session.elicitations.reopen(card) }
   get leftCards(): LeftCards { return this.session.left }

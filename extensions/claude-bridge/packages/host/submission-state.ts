@@ -10,6 +10,7 @@ export interface Delivery {
   conversation: string
   engine: string
   cwd: string
+  card?: { key: string; mode?: string; before?: string }
   steer?: boolean
   returning?: boolean
   /** Absent until the write-ahead barrier for the first socket attempt. */
@@ -22,7 +23,10 @@ function deliverySnapshot(value: Delivery): Delivery {
       !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
         (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
     throw new Error('Invalid submission delivery')
-  return { conversation, engine, cwd, ...(steer ? { steer } : {}),
+  const card = value.card
+  if (card && (!text(card.key, 2048) || (card.mode !== undefined && !text(card.mode, 128)) ||
+      (card.before !== undefined && !text(card.before, 512)))) throw new Error('Invalid card decision')
+  return { conversation, engine, cwd, ...(card ? { card: { ...card } } : {}), ...(steer ? { steer } : {}),
     ...(value.returning ? { returning: true } : {}),
     ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),
       ...(attempt.sent ? { sent: true } : {}), ...(attempt.answered ? { answered: true } : {}) } } : {}) }

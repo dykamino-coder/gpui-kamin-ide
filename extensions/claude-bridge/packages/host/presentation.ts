@@ -123,7 +123,7 @@ export class WorkspacePresentation {
     this.journal.refuse(args, CHAT_MISSING_WARNING)
   }
 
-  accept(frame: ClientFrame, draft?: DraftRef): boolean | Promise<boolean> {
+  accept(frame: ClientFrame, draft?: DraftRef, card?: import('./submission-state.js').Delivery['card']): boolean | Promise<boolean> {
     if (frame.kind === 'invoke') return this.acceptInvoke(frame)
     if (frame.kind !== 'send') return true
     const { channel, args } = frame
@@ -152,7 +152,7 @@ export class WorkspacePresentation {
         fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now } }
       const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, source)
       // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-      return this.journal.accept(held, () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
+      return this.journal.accept(held, () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING), card)
     }
     return this.questions.answer(channel, args)
   }

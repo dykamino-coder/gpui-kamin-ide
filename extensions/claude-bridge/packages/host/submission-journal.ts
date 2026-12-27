@@ -132,8 +132,9 @@ export class SubmissionJournal {
   private pending?: Promise<boolean>
   readonly writing = new Set<SubmissionUpdate>()
 
-  accept(held: Held, publish: () => void, refused: () => void): boolean | Promise<boolean> {
+  accept(held: Held, publish: () => void, refused: () => void, card?: import('./submission-state.js').Delivery['card']): boolean | Promise<boolean> {
     this.delivery?.address(held)
+    if (card && held.delivery) held.delivery.card = card
     const { tabId, receipt } = held
     this.writing.add(receipt)
     const finish = (ok: boolean) => {

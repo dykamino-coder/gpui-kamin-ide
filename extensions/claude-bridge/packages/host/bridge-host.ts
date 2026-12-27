@@ -2,11 +2,12 @@
 // its adapter (extension/src/bridge-host.ts), the browser workspace directly.
 // The pages and their frames are PageHost's; here the services behind them are
 // started and connected: chats, drafts, delivery state, connectors, plugins, sync.
+import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { ipcMain, registerShimWindow, unregisterShimWindow, type BrowserWindow } from '@kaminide/host-compat'
 import type { LeftQuestions } from '@kamin/bridge-client/host'
 import { chatNotices } from './chat-notices'
-import { keepChatQuestions, questionChats } from './chat-questions'
+import { keepChatQuestions, questionChats, submitCard } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
 import { installIncidentDiagnostics } from './incident-diagnostics'
 import { initBridgeState } from './main/bridge-state'
@@ -88,16 +89,17 @@ export class BridgeHost extends PageHost {
     setHookEmitConfigStore(config)
     const connectors = this.connectors = new SessionConnectors(window, tabs)
     this.mcpManager = connectors.manager
-    this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
-
     const { drafts, submissions } = messageLedgers({
       config: () => config.get(), tabs, broadcast: (channel, ...args) => this.broadcast(channel, ...args), ...opts.ledgers,
     })
     this.drafts = drafts
     this.submissions = submissions
+    tabs.hooks.submitMessage = (tab, text, id, accepted, mode) => accepted
+      ? submitCard(tabs, submissions, tab, text, id, accepted, mode) : submissions.submitMessage(tab, text, id)
+    this.plugins = new PluginRuntime(window, tabs, config, connectors.manager)
     this.registerPages(window, context, opts)
     this.followTabs(drafts)
-    this.leftQuestions = keepChatQuestions(tabs, (tabId) => submissions.unsettledQuestions(tabId))
+    this.leftQuestions = keepChatQuestions(tabs, submissions, drafts)
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
     this.releases.push(config.history.onDidChange(() => this.broadcast('saved-sessions:changed')))
@@ -109,7 +111,7 @@ export class BridgeHost extends PageHost {
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
     setupUiTools(window, () => tabs.getActiveTabId(),
       tabId => planApprovalFor(() => tabs.getConnection(tabId)),
-      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, questionChats(tabs))
+      tabId => tabs.getConnection(tabId)?.selectPermissionMode('readOnly') ?? false, questionChats(tabs, submissions))
     this.releases.push(() => disposeUiTools(window))
   }
 
@@ -225,15 +227,13 @@ export class BridgeHost extends PageHost {
     this.submissions?.forgetSessions()
   }
 
-  /** Ask the chat for a new title; false when it cannot take a message now. */
-  regenerateTitle(tabId: string): boolean {
+  regenerateTitle(tabId: string): boolean | Promise<boolean> {
     if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false
-    return this.tabManager.acts.submitText(tabId, '/rename')
+    return this.submissions?.submitMessage(tabId, '/rename', randomUUID()).catch(() => false) ?? false
   }
 
-  /** A page asked for a new title of a chat (an embedder may route it). */
   protected titleRequested(tabId: string): void {
-    this.regenerateTitle(tabId)
+    void this.regenerateTitle(tabId)
   }
 
   readonly openToolUsage = (name: unknown): void => {

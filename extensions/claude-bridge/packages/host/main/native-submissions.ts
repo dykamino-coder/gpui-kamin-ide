@@ -154,7 +154,7 @@ export class NativeSubmissions {
     if (ctx.delivery) this.delivery = journal.delivery = new HostDelivery(journal, ctx.delivery)
   }
 
-  /** The embedder's tabs are back (its own storage): their state comes back. */
+  onRestored?: (tabId: string) => void
   restore(tabIds: Set<string>): Array<{ tabId: string; draft: DraftRef }> {
     const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
     for (const tabId of tabIds) this.settleFromDisk(tabId)
@@ -162,6 +162,7 @@ export class NativeSubmissions {
   }
 
   private settleFromDisk(tabId: string): void {
+    this.onRestored?.(tabId)
     this.delivery?.resume(tabId)
     const read = this.ctx.transcriptOnDisk
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return
@@ -183,7 +184,6 @@ export class NativeSubmissions {
   /** Every session ended at once (disconnect): nothing of them stays. */
   forgetSessions(): void { this.presentation.forgetSessions() }
 
-  /** Every frame the host sends its views. */
   observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): void }): false | void {
     if (frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args))
       this.presentation.restored.observe(frame.channel, frame.args, id => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk)
@@ -196,22 +196,25 @@ export class NativeSubmissions {
     return this.presentation.accept(frame as ClientFrame, draft)
   }
 
-  /** A message for a chat this host does not have: its text goes back. */
+  decision(tab: string, id: string) {
+    const journal = this.presentation.journal
+    const held = journal.submissions.get(tab, id)
+    return held && !journal.writing.has(held.receipt) ? held.delivery?.card : undefined
+  }
   refuseForMissingChat(args: unknown[]): void {
     this.presentation.refuseForMissingChat(args)
   }
 
-  /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId: string, ids: unknown): void {
     this.presentation.acceptInvoke({ kind: 'invoke', channel: 'workspace:queue-dismiss', args: [tabId, ids] })
   }
 
   /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
   async submitMessage(tab: string, text: string, id: string,
-    composer?: { source: unknown; draft: DraftRef | undefined; accepted(): void }): Promise<boolean> {
+    composer?: { source: unknown; draft: DraftRef | undefined; accepted(): void; card?: import('../submission-state').Delivery['card'] }): Promise<boolean> {
     if (!this.delivery || !this.ctx.delivery?.target(tab)) return false
     const args = [tab, text, id, composer?.source]
-    if (!await this.accept({ kind: 'send', channel: 'pty-submit-text', args }, composer?.draft)) return false
+    if (!await this.presentation.accept({ kind: 'send', channel: 'pty-submit-text', args }, composer?.draft, composer?.card)) return false
     composer?.accepted()
     await this.delivery.dispatch(tab, id)
     return true
