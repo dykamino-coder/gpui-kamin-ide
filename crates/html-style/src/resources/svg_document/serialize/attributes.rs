@@ -4,7 +4,7 @@ use super::escape_attr;
 use crate::dom::Element;
 
 #[allow(clippy::too_many_arguments)]
-pub fn write_attributes(
+pub(super) fn write_attributes(
     e: &Element,
     out: &mut String,
     combined: &Option<String>,

@@ -6,7 +6,7 @@ mod viewport;
 pub(super) use transform::element_transform;
 
 mod attributes;
-pub(super) use attributes::write_attributes;
+use attributes::write_attributes;
 
 mod instances;
 mod limits;
