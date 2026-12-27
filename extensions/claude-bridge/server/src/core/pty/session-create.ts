@@ -21,6 +21,7 @@ import { isDisposableUnattached } from './session-disposable'
 import { makeRoomForOneMore } from './session-hibernation'
 import type { SessionOpening } from './session-opening'
 import { placeConversation, sessionPlacement } from './session-placement'
+import { refreshMissedPlugins } from '../sync/refresh-configurations'
 import { launchWithPlugins } from './session-plugin-change'
 import { registerStartingSession } from './session-registration'
 import { countUserSessions, sessions } from './session-registry'
@@ -229,7 +230,7 @@ async function createAdmittedSession(
             followCompactLinks,
             cleanupSessionDir,
           },
-        }),
+        }).then(refreshMissedPlugins),
       )
     },
   )

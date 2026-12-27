@@ -16,7 +16,7 @@ import { hasInflightMcpCall } from './session-mcp-call'
 import { sessionWork, type SessionWork } from './session-work'
 import { sessions } from './session-core'
 import type { PtySession } from '../types/pty'
-import { pluginsPending } from './session-plugin-change'
+import { pluginReloadPending, pluginsPending } from './session-plugin-change'
 import { boundSessionDeadline } from './session-policy'
 import { sessionPolicyChanged } from './session-use'
 import { eventBus } from '../events/bus'
@@ -162,7 +162,7 @@ export function registerHibernationHandle(handle: HibernationHandle) {
     const pressure = config.maxAwake > 0 && !runsNoCli(session) && awakeClaudeCount() > config.maxAwake
     const idleMs = pressure ? Math.min(config.idleMs, config.evictIdleMs) : config.idleMs
     const blocker = hibernationBlocker(session, now, pending ? 0 : idleMs)
-    const blocked = pending && !!blocker
+    const blocked = (pending && !!blocker) || pluginReloadPending(session)
     if (blocked !== (waiting === session.id)) {
       waiting = blocked ? session.id : undefined
       handle.pluginWait?.(session.id, blocked)

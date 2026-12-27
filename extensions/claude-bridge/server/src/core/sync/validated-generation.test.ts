@@ -4,6 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { tokenHash } from '@kamin/bridge-host/sync-namespace'
+import { refreshMissedPlugins } from './refresh-configurations'
+import type { EngineDriver, EngineLaunch } from '../pty/engine-driver'
+import type { PtySession } from '../types/pty'
+import { launchWithPlugins, pluginReloadPending } from '../pty/session-plugin-change'
 import { withSyncSnapshotLock } from './lock'
 import { createSyncRoutes } from './routes'
 import { mergeClaudeClientHooks } from '../hooks/source-merger'
@@ -99,4 +103,24 @@ it('adds the allowed hooks of a project until they are withdrawn', async () => {
   expect(commands()).toEqual(['mine'])
   await sync('two', { settings: '{}' })
   expect(commands()).toBeUndefined()
+})
+
+it('catches up only the process that missed publication while starting', async () => {
+  const chat = { ...(state.sessions[0] as PtySession), id: 'starting' } as PtySession
+  const launch = { sessionId: chat.id, config: { bearerHash: token, cwd: chat.cwd } } as EngineLaunch
+  const driver = {
+    userConfiguration: { applyAtIdle: true },
+    async launch(request: EngineLaunch) {
+      request.pluginsLinked!('initial')
+      await sync('one', { plugins: { demo: { name: 'demo', id: 'demo', sourceRoot: '/local' } } })
+      expect(state.queue).toHaveBeenCalledTimes(1)
+      state.sessions.push(chat)
+      return chat
+    },
+  } as EngineDriver
+  await launchWithPlugins(driver, launch).then(refreshMissedPlugins)
+  expect(state.queue).toHaveBeenCalledTimes(2)
+  expect(pluginReloadPending(chat)).toBe(true)
+  state.queue.mock.calls[1]![7]()
+  expect(pluginReloadPending(chat)).toBe(false)
 })

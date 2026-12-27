@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { warnLog } from '../logging'
-import { treeFingerprint } from '../sync/content-identity'
+import { pluginFingerprints } from '../sync/content-identity'
 import { resolveSyncBase } from '../sync/storage'
 import { getAllSessions } from './session-core'
 import { SESSION_PLUGINS } from './session-paths'
@@ -26,14 +26,14 @@ export async function linkSessionPlugins(settingsDir: string, tokenHash: string,
     if (error.code === 'ENOENT') return []
     throw error
   })
-  const fingerprint = await treeFingerprint(pluginRoot)
-  const generation = plugins.length ? await generationOf(pluginRoot, fingerprint) : undefined
+  const { tree, inputs } = await pluginFingerprints(pluginRoot)
+  const generation = plugins.length ? await generationOf(pluginRoot, tree) : undefined
   // Also a copy left by an earlier version.
   await fsp.rm(link, { recursive: true, force: true })
-  if (!generation) return fingerprint
+  if (!generation) return inputs
   await fsp.mkdir(settingsDir, { recursive: true })
   await fsp.symlink(generation, link, process.platform === 'win32' ? 'junction' : 'dir')
-  return fingerprint
+  return inputs
 }
 
 async function generationOf(pluginRoot: string, fingerprint: string): Promise<string> {

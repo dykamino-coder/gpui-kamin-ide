@@ -1,4 +1,4 @@
-import { chat, knows, port, teach } from './session-three-engines.test-support'
+import { chat, knows, port, say, teach } from './session-three-engines.test-support'
 import fs from 'node:fs'
 import path from 'node:path'
 import { listComponentSkills } from './user-components'
@@ -91,7 +91,25 @@ it.each(['codex', 'antigravity'] as const)(
     }
     await teach(client, engine, 'pear')
     expect(hasSkill()).toBe(false)
+    const start = await say(client, engine === 'codex' ? '/fake-slow' : 'slow', 'keep-busy')
+    if (engine === 'codex') {
+      await client.next((f) => f.type === 'streaming:entry', 20_000, start)
+    } else {
+      await expect
+        .poll(() => fs.existsSync(path.join(original.settingsDir, 'fake-slow.running')), { timeout: 20_000 })
+        .toBe(true)
+    }
+    const from = client.frames.length
     await publish(['demo'])
+    if (engine === 'codex') {
+      expect(hasSkill()).toBe(true)
+      expect(client.frames.slice(from).some((f) => f.pluginsPending)).toBe(false)
+    } else {
+      await client.next((f) => f.pluginsPending === true, 3000, from)
+      expect(hasSkill()).toBe(false)
+    }
+    client.send({ type: 'session:interrupt' })
+    if (engine === 'antigravity') await client.next((f) => f.pluginsPending === false, 20_000, from)
     await vi.waitFor(() => expect(hasSkill()).toBe(true), { timeout: 5000 })
     await knows(client, engine, id, 'pear')
     await publish([])

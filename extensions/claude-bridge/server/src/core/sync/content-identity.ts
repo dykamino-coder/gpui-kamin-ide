@@ -5,8 +5,9 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { pluginInput, pluginRoots } from './plugin-inputs'
 
-type FileDigest = { identity: string; digest: string }
+type FileDigest = { identity: string; digest: string; input?: { root?: string; digest: string } }
 const trees = new Map<string, Map<string, FileDigest>>()
 const maxFiles = 100_000
 let count = 0
@@ -19,12 +20,20 @@ function remember(root: string, files: Map<string, FileDigest>) {
   while (count > maxFiles || trees.size > 512) forget(trees.keys().next().value!)
 }
 
-/** One digest of the tree's relative paths and file contents. */
-export async function treeFingerprint(root: string, plugins?: crypto.Hash): Promise<string> {
+export async function pluginFingerprints(root: string) {
+  const inputs = crypto.createHash('sha256')
+  const tree = await treeFingerprint(root, inputs, '')
+  return { tree, inputs: inputs.digest('hex') }
+}
+
+/** Hash the exact bytes once. At publication the plugins are a subtree,
+ *  at launch the caller walks just that subtree. */
+export async function treeFingerprint(root: string, plugins?: crypto.Hash, prefix = '/plugins'): Promise<string> {
+  const roots = plugins && (await pluginRoots(prefix ? root : path.dirname(root)))
   const hash = crypto.createHash('sha256')
   const previous = trees.get(root)
   const files = new Map<string, FileDigest>()
-  async function walk(dir: string, prefix: string): Promise<void> {
+  async function walk(dir: string, parent: string): Promise<void> {
     let entries
     try {
       entries = await fsp.readdir(dir, { withFileTypes: true })
@@ -32,29 +41,31 @@ export async function treeFingerprint(root: string, plugins?: crypto.Hash): Prom
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
       throw error
     }
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const relative = `${prefix}/${entry.name}`
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      const relative = `${parent}/${entry.name}`
       const file = path.join(dir, entry.name)
       if (entry.isDirectory()) await walk(file, relative)
       else if (entry.isFile()) {
         const stat = await fsp.stat(file, { bigint: true })
         const identity = `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.dev}:${stat.ino}`
         let known = previous?.get(relative)
+        let bytes: Buffer | undefined
         if (known?.identity !== identity) {
-          known = {
-            identity,
-            digest: crypto
-              .createHash('sha256')
-              .update(await fsp.readFile(file))
-              .digest('hex'),
+          bytes = await fsp.readFile(file)
+          known = { identity, digest: crypto.createHash('sha256').update(bytes).digest('hex') }
+        }
+        hash.update(JSON.stringify([relative, known.digest]))
+        if (plugins && roots && relative.startsWith(prefix + '/')) {
+          const name = relative.slice(prefix.length)
+          const split = name.indexOf('/', 1)
+          const source = roots.get(name.slice(1, split))
+          if (!known.input || known.input.root !== source) {
+            const digest = pluginInput(name.slice(split + 1), source, bytes ?? (await fsp.readFile(file)), known.digest)
+            known = { ...known, input: { root: source, digest } }
           }
+          plugins.update(JSON.stringify([name, known.input!.digest]))
         }
         files.set(relative, known)
-        hash.update(JSON.stringify([relative, known.digest]))
-        // Same identity as fingerprinting the plugin directory at launch,
-        // without a second traversal or a second read of the plugin files.
-        if (plugins && relative.startsWith('/plugins/'))
-          plugins.update(JSON.stringify([relative.slice('/plugins'.length), known.digest]))
       }
     }
   }
