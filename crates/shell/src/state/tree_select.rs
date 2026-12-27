@@ -116,14 +116,11 @@ impl RootView {
                     }));
                     return;
                 }
+                let project = self.undo_project();
                 std::thread::spawn(move || {
                     let path = std::path::Path::new(&dir).join(&name);
                     match create_new(&path, folder) {
-                        Ok(()) => {
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
-                                crate::host_link::FsUndo::Create(path.display().to_string()),
-                            )));
-                        }
+                        Ok(file) => crate::file_undo::created(&tx, project.as_deref(), &path, file),
                         Err(e) => report_failure(&tx, "create", &name, &e.to_string()),
                     }
                     let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
@@ -148,6 +145,7 @@ impl RootView {
                     }));
                     return;
                 }
+                let project = self.undo_project();
                 std::thread::spawn(move || {
                     let src = std::path::PathBuf::from(&path);
                     let dst = src
@@ -160,12 +158,14 @@ impl RootView {
                                 path,
                                 dst.display().to_string(),
                             )));
-                            let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
+                            crate::file_undo::record(
+                                &tx,
+                                project.as_deref(),
                                 crate::host_link::FsUndo::Rename {
                                     from: src.display().to_string(),
                                     to: dst.display().to_string(),
                                 },
-                            )));
+                            );
                         }
                         Err(e) => report_failure(&tx, "rename", &path, &e.to_string()),
                     }

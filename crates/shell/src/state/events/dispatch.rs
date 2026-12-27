@@ -1,4 +1,3 @@
-//! Route each shell event to a single domain handler.
 use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
 use crate::{host_link::ShellEvent, root::RootView};
 
@@ -81,7 +80,8 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::FsDeletePermanent { .. }) => {
                 self.apply_tree_interaction(event)
             }
-            ShellEvent::Ed(EdEvent::FsDelete { .. })
+            ShellEvent::Ed(EdEvent::Document { .. })
+            | ShellEvent::Ed(EdEvent::FsDelete { .. })
             | ShellEvent::Ed(EdEvent::PathMoved { .. })
             | ShellEvent::Ed(EdEvent::FilesChanged { .. }) => self.apply_editor(event, cx),
             ShellEvent::ToggleFindInFiles
@@ -242,9 +242,7 @@ impl RootView {
             | ShellEvent::ToolPress { .. }
             | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
         }
-        if self.ed.owners.changed {
-            self.checkpoint(cx);
-        }
+        self.checkpoint_if_changed(cx);
         needs_frame
     }
 }

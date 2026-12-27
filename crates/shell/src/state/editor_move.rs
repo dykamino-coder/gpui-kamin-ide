@@ -80,30 +80,23 @@ impl RootView {
             return;
         }
         let mut changed = false;
-        let mut closed = Vec::new();
         let others = ed.editor_tabs_stash.values_mut().flat_map(|(tabs, _)| tabs);
         for tab in ed.editor_tabs.iter_mut().chain(others) {
             let Some(new) = change.destination(&tab.path) else {
                 continue;
             };
-            closed.push(std::mem::replace(&mut tab.path, new));
+            tab.path = new;
             tab.edit_revision += 1;
             changed = true;
             let lang = editor_lang(&tab.path);
-            let lsp = Rc::new(HostLsp::new(&tab.path, lang));
+            let lsp = Rc::new(HostLsp::new(&tab.path, &tab.document_owner,owners.sender.clone()));
             tab.input.update(cx, |input, cx| {
                 input.set_highlighter(lang, cx);
                 input.lsp_mut().hover_provider = Some(lsp.clone());
                 input.lsp_mut().definition_provider = Some(lsp.clone());
-                if host_link::client().is_some() {
-                    lsp.open(&input.text().to_string());
-                }
             });
             tab.minimap
                 .update(cx, |input, cx| input.set_highlighter(lang, cx));
-        }
-        if !closed.is_empty() && host_link::client().is_some() {
-            HostLsp::close(closed);
         }
         for request in &mut owners.pending {
             if change.update(&mut request.entry.path) {

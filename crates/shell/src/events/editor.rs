@@ -1,9 +1,14 @@
 //! События редактора и файловых операций.
 
-use super::FsUndo;
+use crate::file_undo::Record;
 
 #[derive(Clone)]
 pub enum EdEvent {
+    Document {
+        generation: u64,
+        id: u64,
+        action: Box<crate::state::extension_documents::Action>,
+    },
     /// Каскад «Open In ▸» файлового меню (true = открыт).
     FileMenuOpenIn(bool),
     /// Locate: раскрыть предков выбранного файла в дереве и выделить его.
@@ -41,7 +46,7 @@ pub enum EdEvent {
     /// «N ▾» скрытых файл-табов.
     ToggleFileTabsOverflow,
     /// Успешная файл-операция → запись в undo-стек (пуш только по факту).
-    PushFsUndo(FsUndo),
+    PushFsUndo(Record),
     /// Ctrl+Z — откат последней файл-операции.
     UndoFsOp,
     /// Удаление в корзину (подтверждённое модалкой или probe-эмитом).

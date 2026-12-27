@@ -26,6 +26,7 @@ impl RootView {
     /// Копия или перенос файлов в папку: в фоне, с undo на каждый путь.
     fn put_files(&self, sources: Vec<String>, target_dir: String, is_cut: bool) {
         let tx = self.tx.clone();
+        let project = self.undo_project();
         std::thread::spawn(move || {
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
@@ -36,12 +37,14 @@ impl RootView {
                                 dst.display().to_string(),
                             )));
                         }
-                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(
+                        crate::file_undo::record(
+                            &tx,
+                            project.as_deref(),
                             crate::host_link::FsUndo::Paste {
                                 dst: dst.display().to_string(),
                                 cut_src: is_cut.then_some(src),
                             },
-                        )));
+                        );
                     }
                     Err(e) => {
                         let what = if is_cut { "move" } else { "copy" };

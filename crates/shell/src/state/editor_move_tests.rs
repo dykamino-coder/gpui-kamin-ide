@@ -68,7 +68,10 @@ fn exercise_move(cx: &mut TestAppContext, rename: bool) {
     let b = dirty(&path, "B draft", cx);
     cx.update(|_, cx| {
         root.update(cx, |root, cx| {
-            root.ed.editor_tabs_session = Some("A".into());
+            root.apply(ShellEvent::Sessions(serde_json::json!({
+                "projects":[],"sessions":[{"id":"A","name":"A","projectId":"project","open":true,"createdAt":1,"lastOpened":1}],
+                "activeSessionId":"A"
+            })),cx);
             root.ed.editor_tabs = vec![a];
             root.ed.editor_tabs_stash.insert("B".into(), (vec![b], 0));
             root.checkpoint(cx);
