@@ -2990,6 +2990,14 @@ function normalizePrompt(text8) {
   const visible = withoutPasteWrapper(withoutBridgeContext(text8)).trim();
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
 }
+function picturedPrompt(text8) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text8));
+  const tags = PICTURE_TAGS.exec(visible)?.[0] ?? "";
+  const lines2 = visible.slice(tags.length).split(/\r?\n/);
+  const words = lines2.filter((line) => !PICTURE_LINE.test(line.trim()));
+  const pictures = (tags.match(/#/g)?.length ?? 0) + lines2.length - words.length;
+  return pictures ? `${pictures} ${normalizePrompt(words.join("\n"))}` : void 0;
+}
 function isMainTranscriptRow(row) {
   return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
 }
@@ -3013,12 +3021,14 @@ function messageFilePrompt(entry) {
   const text8 = mainPromptText(row);
   return text8?.includes("<!-- bridge-message-file:") ? text8 : void 0;
 }
-var WRAPPED, LONG_MESSAGE_FILE_BYTES;
+var WRAPPED, PICTURE_LINE, PICTURE_TAGS, LONG_MESSAGE_FILE_BYTES;
 var init_prompt_text = __esm({
   "../packages/submission-contract/prompt-text.ts"() {
     "use strict";
     init_bridge_context();
     WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+    PICTURE_LINE = /^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)$/i;
+    PICTURE_TAGS = /^\s*(?:\[Image #\d+\]\s*)+/;
     LONG_MESSAGE_FILE_BYTES = 20 * 1024;
   }
 });
@@ -3049,6 +3059,7 @@ function quotedPrompt(content, notice) {
   return Number.isSafeInteger(at2) && at2 > 0 && at2 <= content.length ? content.slice(at2) : void 0;
 }
 function because({ kind, noVerdict, reason: reason2 }) {
+  if (kind === "dropped_by_hook" && reason2 === STOPPED_BEFORE_RUN) return "you stopped it before it ran.";
   const why = noVerdict ? NO_VERDICT[noVerdict] : kind ? KINDS[kind] : "it ended before the model was called.";
   if (!reason2) return why;
   return `${why} ${reason2.length > REASON_LIMIT ? `${reason2.slice(0, REASON_LIMIT)}\u2026` : reason2}`;
@@ -3056,7 +3067,7 @@ function because({ kind, noVerdict, reason: reason2 }) {
 function promptRefusal(ending) {
   return `Not sent: ${because(ending)}`;
 }
-var KINDS, NO_VERDICT, REASON_LIMIT, record2;
+var KINDS, NO_VERDICT, STOPPED_BEFORE_RUN, REASON_LIMIT, record2;
 var init_prompt_ending = __esm({
   "../packages/submission-contract/prompt-ending.ts"() {
     "use strict";
@@ -3076,6 +3087,7 @@ var init_prompt_ending = __esm({
       remote_run_timed_out: "its hook did not answer in time.",
       hooks_never_ran: "its hooks could not run."
     };
+    STOPPED_BEFORE_RUN = "Stopped before it ran.";
     REASON_LIMIT = 2e3;
     record2 = (value2) => value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
   }
@@ -3127,12 +3139,15 @@ function matchSubmissionQueue(items2, entries3, consumed) {
   const rows2 = /* @__PURE__ */ new Map();
   const commands8 = /* @__PURE__ */ new Map();
   const attachments = [];
+  const pictured = /* @__PURE__ */ new Map();
   const pending6 = items2.map((item2) => {
     const text8 = item2.uuid ? "" : normalizePrompt(item2.content);
     const command = item2.uuid ? void 0 : typedCommand(item2.content);
     rows2.set(text8, []);
+    const pictures = item2.uuid ? void 0 : picturedPrompt(item2.content);
     if (command !== void 0) commands8.set(command, []);
-    return { item: item2, text: text8, command };
+    if (pictures !== void 0) pictured.set(pictures, []);
+    return { item: item2, text: text8, command, pictures };
   });
   const textLengths = new Set([...rows2.keys()].map((text8) => text8.length));
   const identities = /* @__PURE__ */ new Map();
@@ -3153,16 +3168,17 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     }
     if (entry.submissionId || !textFallback) continue;
     let text8;
+    let sent;
     let command;
     let repeated;
     const ended = promptEnding(entry);
     if (ended) {
       if (ended.kept || ended.prompt === void 0) continue;
-      text8 = normalizePrompt(ended.prompt);
+      text8 = normalizePrompt(sent = ended.prompt);
     } else if (entry.type === "attachment") {
       const prompt2 = mainPromptText(entry);
       if (prompt2 === void 0) continue;
-      text8 = normalizePrompt(prompt2);
+      text8 = normalizePrompt(sent = prompt2);
     } else if (entry.type === "system" && isMainTranscriptRow(entry) && typeof entry.content === "string" && /<command-name>/i.test(entry.content)) {
       text8 = normalizePrompt(entry.content);
       command = recordedCommand(entry.content);
@@ -3173,7 +3189,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
       const visible = withoutBridgeContext(raw);
       if (COMMAND_OUTPUT.test(visible)) continue;
       command = recordedCommand(visible);
-      text8 = normalizePrompt(visible);
+      text8 = normalizePrompt(sent = visible);
       if (!command && Array.isArray(content) && content.length > 1 && typeof content[0]?.text === "string" && content.every((block) => block?.type === "text" && block.text === content[0].text)) {
         repeated = normalizePrompt(content[0].text);
       }
@@ -3182,12 +3198,15 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     const echo = command && commands8.get(command);
     const duplicate = repeated && textLengths.has(repeated.length) && rows2.get(repeated);
     const image = !command && IMAGE_PLACEHOLDER.test(text8);
-    if (!exact && !echo && !duplicate && !image) continue;
+    const pictures = pictured.size && !command && sent !== void 0 ? picturedPrompt(sent) : void 0;
+    const shown2 = pictures === void 0 ? void 0 : pictured.get(pictures);
+    if (!exact && !echo && !duplicate && !image && !shown2) continue;
     const row = { entry, ended, position: position3, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
     exact?.push(row);
     if (echo) echo.push(row);
     if (duplicate && duplicate !== exact) duplicate.push(row);
     if (image) attachments.push(row);
+    shown2?.push(row);
   }
   const matches2 = [];
   let cursor = 0;
@@ -3201,13 +3220,14 @@ function matchSubmissionQueue(items2, entries3, consumed) {
       used.add(match.position);
     }
   }
-  for (const { item: item2, text: text8, command } of pending6) {
+  for (const { item: item2, text: text8, command, pictures } of pending6) {
     let match = directMatches.get(item2);
     if (!match && !item2.uuid) match = firstEligible(rows2.get(text8), cursor, item2, used);
     if (!match && !item2.uuid && command !== void 0) {
       const echo = firstEligible(commands8.get(command), cursor, item2, used);
       if (echo) match = echo;
     }
+    if (!match && pictures !== void 0) match = firstEligible(pictured.get(pictures), cursor, item2, used);
     if (!match && !item2.uuid && attachments.length && attachmentOnly(item2.content))
       match = firstEligible(attachments, cursor, item2, used);
     if (match) {
