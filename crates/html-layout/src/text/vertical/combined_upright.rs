@@ -46,6 +46,10 @@ impl CombinedUpright {
 }
 
 impl Wrap for CombinedUpright {
+    fn paint_boundary(&self) -> bool {
+        false
+    }
+
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
     }

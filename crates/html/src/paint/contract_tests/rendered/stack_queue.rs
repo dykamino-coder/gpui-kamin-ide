@@ -132,3 +132,32 @@ fn a_nested_document_is_a_context() {
     );
     assert_eq!(found, [TWO, ONE]);
 }
+
+/// A line taller than its column is painted whole in the column it begins in;
+/// an atom that leaves the line for the queue goes with it.
+#[test]
+fn a_queued_atom_stays_in_the_column_of_its_line() {
+    let atom = |style: &str| -> Vec<_> {
+        let html = format!(
+            "<style>body{{margin:0;line-height:0}}</style>\
+             <div style='position:relative;z-index:0;width:200px;height:40px;columns:2;\
+             column-gap:20px;column-fill:auto'><div><div style='height:10px'></div>\
+             <span style='display:inline-block;width:30px;height:60px;background:#f00;\
+             {style}'></span></div></div>"
+        );
+        super::quads(&html, 300., 300.)
+            .into_iter()
+            .filter(|(_, color)| color.alpha(1.).to_rgb() == gpui::rgb(TWO))
+            .map(|(bounds, _)| bounds)
+            .collect()
+    };
+    let plain = atom("");
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    for style in [
+        "position:relative",
+        "position:relative;z-index:1",
+        "opacity:.99",
+    ] {
+        assert_eq!(atom(style), plain, "{style}");
+    }
+}

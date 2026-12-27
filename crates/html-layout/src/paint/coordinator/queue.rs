@@ -2,6 +2,7 @@
 
 use super::capture::{JobCapture, LineCapture};
 use super::*;
+use crate::layout::fragment::line_admission;
 use gpui::{AnyElement, App, PaintCtx, PaintScopeId, RasterPaintCtx, RetainedPaint};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -158,7 +159,10 @@ impl CssPaintPass {
             } = job;
             window
                 .with_paint_ctx(context, |window| {
-                    super::capture::paint_job(paint, &captures, record, window, cx)
+                    let slice = line_admission::held(window, None).map(|s| Rc::from([s]));
+                    line_admission::within(window, slice, |window| {
+                        super::capture::paint_job(paint, &captures, record, window, cx)
+                    });
                 })
                 .expect("CSS positioned job stays in its live GPUI scope");
         }
@@ -184,11 +188,9 @@ impl CssPaintPass {
             window
                 .with_paint_ctx(context, |window| match paint {
                     PositionedPaint::Element(mut child) => {
-                        let moved =
-                            window.with_paint_segment_slices(late.clone(), |w| child.paint(w, cx));
-                        if moved.is_err() {
-                            child.paint(window, cx);
-                        }
+                        let slices = line_admission::held(window, Some(late))
+                            .map_or_else(|| late.clone(), |s| Rc::from([s]));
+                        line_admission::within(window, Some(slices), |w| child.paint(w, cx));
                     }
                     // A replayed job keeps the place its record was painted at.
                     paint => super::capture::paint_job(paint, &[], None, window, cx),

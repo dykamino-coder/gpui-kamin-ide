@@ -42,6 +42,10 @@ fn flat_baseline(width: Pixels, baseline: Option<Pixels>, ccw: bool, central: bo
 }
 
 impl Wrap for PhysicalAtomic {
+    fn paint_boundary(&self) -> bool {
+        false
+    }
+
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
     }
