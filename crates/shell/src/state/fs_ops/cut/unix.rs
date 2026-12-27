@@ -29,6 +29,9 @@ impl Guard {
     pub(super) fn open(path: &Path, _: bool) -> io::Result<Self> {
         Ok(Self(path.into()))
     }
+    pub(super) fn shared(path: &Path) -> io::Result<Self> {
+        Self::open(path, false)
+    }
     pub(super) fn stamp(&self) -> io::Result<Stamp> {
         let meta = fs::symlink_metadata(&self.0)?;
         if !meta.is_symlink() && !meta.is_dir() && !meta.is_file() {

@@ -45,6 +45,13 @@ impl Guard {
             .open(path)
             .map(|file| Self(file, path.into()))
     }
+    pub(super) fn shared(path: &Path) -> io::Result<Self> {
+        options()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0)
+            .open(path)
+            .map(|f| Self(f, path.into()))
+    }
     fn handle(&self) -> HANDLE {
         HANDLE(self.0.as_raw_handle())
     }
@@ -61,17 +68,53 @@ impl Guard {
             )
         }
         .map_err(io::Error::other)?;
+        let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
+        if info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            // SAFETY: FileAttributeTagInfo writes exactly FILE_ATTRIBUTE_TAG_INFO.
+            unsafe {
+                GetFileInformationByHandleEx(
+                    self.handle(),
+                    FileAttributeTagInfo,
+                    (&raw mut tag).cast(),
+                    size_of_val(&tag) as u32,
+                )
+            }
+            .map_err(io::Error::other)?;
+        }
         Ok(Stamp {
             id: crate::disk_entry::info(&self.0)?,
             size: self.0.metadata()?.len(),
             written: info.LastWriteTime,
             change: info.ChangeTime,
-            link: info.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0,
+            link: link_type(info.FileAttributes, tag.ReparseTag),
             directory: info.FileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0,
         })
     }
 
     pub(super) fn remove(self, _: &Stamp) -> io::Result<()> {
+        let extended = FILE_DISPOSITION_INFO_EX {
+            Flags: FILE_DISPOSITION_INFO_EX_FLAGS(
+                FILE_DISPOSITION_FLAG_DELETE.0
+                    | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS.0
+                    | FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE.0,
+            ),
+        };
+        // SAFETY: the borrowed handle was opened for deletion and the buffer matches the class.
+        let result = unsafe {
+            SetFileInformationByHandle(
+                self.handle(),
+                FileDispositionInfoEx,
+                (&raw const extended).cast(),
+                size_of_val(&extended) as u32,
+            )
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            // Invalid function, not supported, or invalid parameter on older filesystems.
+            Err(e) if matches!(e.code().0 & 0xffff, 1 | 50 | 87) => {}
+            Err(e) => return Err(io::Error::other(e)),
+        }
+        // Never strip READONLY to make legacy deletion succeed.
         let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
         // SAFETY: FileDispositionInfo takes a borrowed FILE_DISPOSITION_INFO.
         unsafe {
@@ -150,5 +193,21 @@ impl Guard {
             )
         }
         .map_err(io::Error::other)
+    }
+}
+
+fn link_type(attributes: u32, tag: u32) -> bool {
+    attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 && tag & 0x20000000 != 0
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cut_review_name_surrogates_only() {
+        let attr = FILE_ATTRIBUTE_REPARSE_POINT.0;
+        assert!(link_type(attr, 0xa0000003));
+        assert!(link_type(attr, 0xa000000c));
+        assert!(!link_type(attr, 0x80000013)); // IO_REPARSE_TAG_DEDUP
+        assert!(!link_type(attr, 0x9000001a)); // IO_REPARSE_TAG_CLOUD
     }
 }

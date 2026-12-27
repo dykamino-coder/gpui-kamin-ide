@@ -96,3 +96,41 @@ fn cross_volume_new_child_blocks_empty_directory_removal() {
     assert_eq!(fs::read(src.join("new")).unwrap(), b"new");
     assert!(dst.is_dir());
 }
+
+#[cfg(windows)]
+#[test]
+fn cut_review_readonly_entries() {
+    let (src, dst) = fixture("readonly-cut");
+    fs::create_dir(src.join("sub")).unwrap();
+    for name in ["root", "sub/child"] {
+        let path = src.join(name);
+        fs::write(&path, "data").unwrap();
+        let mut permissions = path.metadata().unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions).unwrap();
+    }
+    cross_volume(&src, &dst, || {}).unwrap();
+    assert!(!src.exists());
+    for name in ["root", "sub/child"] {
+        let path = dst.join(name);
+        assert_eq!(fs::read(&path).unwrap(), b"data");
+        assert!(path.metadata().unwrap().permissions().readonly());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn cut_review_copy_with_writer() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (src, dst) = fixture("shared-copy");
+    fs::create_dir(&dst).unwrap();
+    let log = src.join("active.log");
+    fs::write(&log, "line").unwrap();
+    let _writer = fs::File::options()
+        .write(true)
+        .share_mode(7)
+        .open(&log)
+        .unwrap();
+    let pasted = super::fs_paste(log.to_str().unwrap(), dst.to_str().unwrap(), false).unwrap();
+    assert_eq!(fs::read(&pasted).unwrap(), b"line");
+}

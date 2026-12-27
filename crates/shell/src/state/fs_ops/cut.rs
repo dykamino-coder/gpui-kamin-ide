@@ -40,7 +40,11 @@ fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<Entry> {
     if depth > 256 {
         return Err(io::Error::other("Too many nested folders"));
     }
-    let original = Guard::open(src, false)?;
+    let original = if cut {
+        Guard::open(src, false)?
+    } else {
+        Guard::shared(src)?
+    };
     let source = original.stamp()?;
     let mut children = Vec::new();
     if source.link {
@@ -65,10 +69,15 @@ fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<Entry> {
     } else {
         super::copy_new(src, dst)?;
     }
-    let copy = Guard::open(dst, false)?.stamp()?;
+    let copy = if cut {
+        Guard::open(dst, false)?
+    } else {
+        Guard::shared(dst)?
+    }
+    .stamp()?;
     if source.link != copy.link
         || source.directory != copy.directory
-        || (!source.link && !source.directory && source.size != copy.size)
+        || (cut && !source.link && !source.directory && source.size != copy.size)
     {
         return Err(changed(dst));
     }
