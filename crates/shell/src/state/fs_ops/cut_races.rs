@@ -4,20 +4,6 @@ use std::{
     io::{Read, Write},
     os::windows::fs::OpenOptionsExt,
 };
-thread_local! {static SWAP:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
-pub(in super::super) fn exchange(path: &Path) {
-    if SWAP.replace(false) {
-        let parked = path.with_file_name("parked");
-        if fs::rename(path, &parked).is_ok() {
-            if parked.is_dir() {
-                fs::create_dir(path).unwrap();
-            } else {
-                fs::write(path, "unrelated").unwrap();
-            }
-        }
-    }
-}
-
 fn junction(link: &Path, target: &Path) {
     assert!(
         std::process::Command::new("cmd.exe")
@@ -28,29 +14,6 @@ fn junction(link: &Path, target: &Path) {
             .unwrap()
             .success()
     );
-}
-
-#[test]
-fn exchanged_stage_never_publishes_a_stranger() {
-    try_exchange(false);
-}
-#[test]
-fn exchanged_directory_never_becomes_a_junction() {
-    try_exchange(true);
-}
-fn try_exchange(folder: bool) {
-    let (root, dst) = fixture(if folder { "dir-swap" } else { "stage-swap" });
-    let src = root.join("child");
-    if folder {
-        junction(&src, &dst.with_file_name("outside"));
-    } else {
-        fs::write(&src, "original").unwrap();
-    }
-    SWAP.set(true);
-    super::cross_volume(&src, &dst, || {}).unwrap();
-    assert!(!SWAP.get());
-    assert!(!dst.with_file_name("parked").exists());
-    assert!(src.with_file_name("bin").symlink_metadata().is_ok());
 }
 
 #[test]
@@ -126,4 +89,27 @@ fn read_failure_or_occupied_target_never_recycles() {
     assert!(super::cross_volume(&file, &dst, || {}).is_err());
     assert_eq!(fs::read(&file).unwrap(), b"original");
     assert_eq!(fs::read(&dst).unwrap(), b"unrelated");
+}
+
+#[test]
+fn cross_volume_cut_carries_named_stream_and_hidden_attribute() {
+    use std::os::windows::fs::MetadataExt;
+    use windows::{
+        Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW},
+        core::HSTRING,
+    };
+    let (src, dst) = fixture("hidden-stream");
+    let file = src.join("download");
+    fs::write(&file, "content").unwrap();
+    let mark = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+    fs::write(src.join("download:Zone.Identifier"), mark).unwrap();
+    // SAFETY: the temporary path is valid throughout the synchronous call.
+    unsafe { SetFileAttributesW(&HSTRING::from(file.as_path()), FILE_ATTRIBUTE_HIDDEN) }.unwrap();
+    super::cross_volume(&src, &dst, || {}).unwrap();
+    let attr = dst.join("download").metadata().unwrap().file_attributes();
+    let ads = fs::read(dst.join("download:Zone.Identifier")).ok();
+    assert_eq!(
+        (attr & FILE_ATTRIBUTE_HIDDEN.0, ads),
+        (FILE_ATTRIBUTE_HIDDEN.0, Some(mark.to_vec()))
+    );
 }

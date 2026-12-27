@@ -10,8 +10,6 @@ fn cross_volume(src: &Path, dst: &Path, copied: impl FnOnce()) -> io::Result<()>
 #[cfg(windows)]
 #[path = "cut_races.rs"]
 mod races;
-#[cfg(windows)]
-pub(super) use races::exchange;
 use std::{fs, path::PathBuf};
 
 fn fixture(name: &str) -> (PathBuf, PathBuf) {

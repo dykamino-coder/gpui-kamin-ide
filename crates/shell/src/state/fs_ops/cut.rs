@@ -23,7 +23,7 @@ pub(super) fn cross_volume(
     copied: impl FnOnce(),
     bin: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    copy(src, dst, true, 0)?;
+    copy_recursive(src, dst)?;
     copied();
     verify(src, dst, 0).map_err(|e| {
         io::Error::other(format!(
@@ -39,10 +39,10 @@ pub(super) fn cross_volume(
 }
 
 pub(super) fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    copy(src, dst, false, 0)
+    copy(src, dst, 0)
 }
 
-fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<()> {
+fn copy(src: &Path, dst: &Path, depth: usize) -> io::Result<()> {
     let meta = inspect(src, depth)?;
     if meta.is_symlink() {
         #[cfg(windows)]
@@ -51,19 +51,12 @@ fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<()> {
         return std::os::unix::fs::symlink(fs::read_link(src)?, dst);
     }
     if meta.is_dir() {
-        #[cfg(windows)]
-        let _dir = windows::directory(dst)?;
-        #[cfg(unix)]
         fs::create_dir(dst)?;
         for child in fs::read_dir(src)? {
             let child = child?;
-            copy(&child.path(), &dst.join(child.file_name()), cut, depth + 1)?;
+            copy(&child.path(), &dst.join(child.file_name()), depth + 1)?;
         }
         return Ok(());
-    }
-    #[cfg(windows)]
-    if cut {
-        return windows::publish(src, dst);
     }
     super::copy_new(src, dst)
 }
