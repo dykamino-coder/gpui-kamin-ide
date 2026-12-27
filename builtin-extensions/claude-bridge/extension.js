@@ -77970,12 +77970,11 @@ function httpProbeFailure(error) {
 }
 async function connectHttp(ctx, id) {
   const state = ctx.servers.get(id);
-  const url = state.config.url;
-  if (!url) throw new Error("HTTP server URL is required");
+  if (!state.config.url) throw new Error("HTTP server URL is required");
   state.httpSessionId = void 0;
   state.protocolVersion = void 0;
   if (!await discoverStateless(ctx, id, "http", (body2) => httpJsonRpcAuth(ctx, id, body2), httpProbeFailure)) {
-    ctx.appendLog(id, "info", `[http] POST ${url} \u2192 initialize`);
+    ctx.appendLog(id, "info", `[http] POST ${state.config.url} \u2192 initialize`);
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++));
     if (initResult.error) {
       ctx.appendLog(id, "error", `[http] initialize error: ${initResult.error.message}`);
@@ -78062,6 +78061,7 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
   let prompts;
   function frame(parsed2) {
     let matched;
+    let failure3;
     for (const message of mcpFrames(parsed2)) {
       if (message.method) {
         if (method === "tools/call" && body2.id !== void 0 && message.method === "notifications/progress" && message.params?.progressToken === body2.id) ctx.onProgress?.();
@@ -78078,13 +78078,17 @@ async function httpJsonRpcOnce(ctx, id, request2, renewed) {
         }, prompts?.signal);
       } else if (body2.id !== void 0 && message.id === body2.id && ("result" in message || "error" in message)) {
         matched ??= message;
+      } else if (body2.id !== void 0 && message.id === null && message.error) {
+        failure3 ??= { error: message.error };
       }
     }
-    return matched;
+    return matched ?? failure3;
   }
   try {
     if (!res.headers.get("content-type")?.includes("text/event-stream")) {
-      const reply = frame(await res.json());
+      const text8 = await res.text();
+      if (body2.id === void 0 && !text8.trim()) return {};
+      const reply = frame(JSON.parse(text8));
       if (reply || body2.id === void 0) return reply ?? {};
       throw new Error("MCP JSON response contained no matching reply");
     }

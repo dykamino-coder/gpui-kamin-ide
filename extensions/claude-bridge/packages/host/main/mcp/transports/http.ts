@@ -39,14 +39,12 @@ export function httpProbeFailure(error: unknown): 'answer' | 'unsure' | false {
 
 export async function connectHttp(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
-  const url = state.config.url
-  if (!url) throw new Error('HTTP server URL is required')
+  if (!state.config.url) throw new Error('HTTP server URL is required')
 
-  // A new connection has no session and no revision agreed yet.
   state.httpSessionId = undefined
   state.protocolVersion = undefined
   if (!await discoverStateless(ctx, id, 'http', body => httpJsonRpcAuth(ctx, id, body), httpProbeFailure)) {
-    ctx.appendLog(id, 'info', `[http] POST ${url} → initialize`)
+    ctx.appendLog(id, 'info', `[http] POST ${state.config.url} → initialize`)
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++))
     if (initResult.error) {
       ctx.appendLog(id, 'error', `[http] initialize error: ${initResult.error.message}`)
@@ -109,8 +107,7 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
   const method = String(body.method)
   const deadline = fetchDeadline(method)
   const dispatcher = await fetchDispatcher(deadline)
-  // The header deadline already equals the total cap for a JSON reply; an SSE
-  // reply that keeps streaming progress is bounded by the same total here.
+  // Bound even an SSE stream with continuous progress.
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs)
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total
   let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) }
@@ -154,12 +151,11 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
   }
   if (!res.ok) return httpFailure(state, res)
 
-  // A reply can precede notifications in the same frame. Consume the
-  // entire batch before returning the result of this particular call.
+  // Read the entire batch. Only an error may lack the id of this single POST.
   let prompts: AbortController | undefined
   function frame(parsed: unknown): McpReply | undefined {
     let matched: McpReply | undefined
-    // A 2025-03-26 server may send a batch: each member on its own.
+    let failure: McpReply | undefined
     for (const message of mcpFrames(parsed)) {
       if (message.method) {
         if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
@@ -178,14 +174,18 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
         }, prompts?.signal)
       } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
         matched ??= message
+      } else if (body.id !== undefined && message.id === null && message.error) {
+        failure ??= { error: message.error }
       }
     }
-    return matched
+    return matched ?? failure
   }
 
   try {
     if (!res.headers.get('content-type')?.includes('text/event-stream')) {
-      const reply = frame(await res.json())
+      const text = await res.text()
+      if (body.id === undefined && !text.trim()) return {}
+      const reply = frame(JSON.parse(text))
       if (reply || body.id === undefined) return reply ?? {}
       throw new Error('MCP JSON response contained no matching reply')
     }
