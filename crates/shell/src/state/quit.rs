@@ -32,7 +32,7 @@ async fn reply(
 }
 
 /// The answer of the editor journal, or `false` at the deadline.
-async fn written(
+pub(super) async fn written(
     journal: smol::channel::Receiver<bool>,
     deadline: Instant,
     pause: &impl AsyncFn(Duration),
@@ -133,6 +133,9 @@ impl RootView {
     }
 
     pub(crate) fn request_quit(&mut self, handoff: bool, cx: &mut Context<Self>) {
+        if self.ed.writes.delay_quit(handoff, cx) {
+            return;
+        }
         if self.pending_quit {
             return;
         }
@@ -149,6 +152,9 @@ impl RootView {
     }
 
     pub(crate) fn save_and_quit(&mut self, handoff: bool, cx: &mut Context<Self>) {
+        if self.ed.writes.delay_quit(handoff, cx) {
+            return;
+        }
         self.checkpoint(cx);
         let journal = self.ed.owners.journal.flush();
         let checkpoint = self.ed.owners.generation;
@@ -214,6 +220,9 @@ impl RootView {
     /// Remove even a minimized window on the next executor turn.
     /// Recheck consent before removing it, just as a regular frame does.
     pub(crate) fn finish_quit(&mut self, cx: &mut Context<Self>) {
+        if self.ed.writes.delay_quit(false, cx) {
+            return;
+        }
         crate::web::startup_log("[exit] requested window removal".into());
         self.pending_quit = true;
         cx.spawn(async move |this, cx| {

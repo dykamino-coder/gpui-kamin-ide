@@ -22,7 +22,7 @@ import { ChatReplayWindow, REPLAY_TAIL_MAX } from '../session/chat-replay-window
 import { EntryKeyIndex } from '../session/entry-key-index.js'
 import { JsonlBatcher } from './jsonl-batcher.js'
 import { LiveStreamCache } from './live-stream-cache.js'
-import { mergeSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
+import { mergeSegmentIndex, noSegmentIndex, type CachedSegmentIndex } from '../session/segment-index-cache.js'
 import { SubagentCache } from './subagent-cache.js'
 import type { SentRecord } from '../session/sent-record.js'
 import type { JsonlStatus } from '../session/transcript-model.js'
@@ -163,7 +163,7 @@ export class ChatHistoryStore {
   }
 
   loadBoundaries(): void {
-    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] }
+    const index = this.lastSegmentIndex ?? noSegmentIndex(this.emptyBeforeFirstTurn(this.streams.snapshot().length))
     emitPageEvent(this.window.webContents, 'jsonl:boundaries-result', this.tabId, index)
   }
 
