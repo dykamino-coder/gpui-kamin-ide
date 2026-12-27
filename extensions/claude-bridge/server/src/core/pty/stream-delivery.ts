@@ -7,7 +7,13 @@ interface LiveEntry {
   message: { id: string; content: unknown[] }
   __streaming: boolean
 }
-type Cursor = { entry: LiveEntry; last: number; socket?: PtySession['ws']; stop?: () => void }
+type Cursor = {
+  entry: LiveEntry
+  last: number
+  socket?: PtySession['ws']
+  blocked?: PtySession['ws']
+  stop?: () => void
+}
 const live = new WeakMap<PtySession, Map<string, Cursor>>()
 
 // Resume even when the dropped fragment was the last before a pause.
@@ -17,6 +23,7 @@ function sent(session: PtySession, cursor: Cursor, outcome: ReturnType<typeof tr
   cursor.socket = outcome === 'sent' ? ws : undefined
   cursor.last = Date.now()
   if (outcome === 'backpressured' && ws && cursor.entry.__streaming) {
+    cursor.blocked = ws
     cursor.stop = onSocketWritable(ws, () => {
       if (session.ws === ws && !session.isRestarting && (!session.state || session.state === 'running'))
         snapshot(session, cursor)
@@ -28,6 +35,7 @@ function sent(session: PtySession, cursor: Cursor, outcome: ReturnType<typeof tr
 function snapshot(session: PtySession, cursor: Cursor) {
   cursor.stop?.()
   cursor.stop = undefined
+  cursor.blocked = undefined
   sent(
     session,
     cursor,
@@ -39,9 +47,13 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
   const { id } = entry.message
   let entries = live.get(session)
   if (!entries) live.set(session, (entries = new Map()))
-  forgetStream(session, id)
-  const cursor: Cursor = { entry, last: 0 }
-  if (!defer) snapshot(session, cursor)
+  // A blocked stream already has one listener. A newer full preview
+  // replaces its contents without encoding or resubscribing.
+  const pending = entries.get(id)
+  const reuse = entry.__streaming && pending?.stop && pending.blocked === session.ws
+  if (!reuse) forgetStream(session, id)
+  const cursor: Cursor = reuse ? pending! : { entry, last: 0 }
+  if (!defer && !reuse) snapshot(session, cursor)
   if (!entry.__streaming) return
   // The synthesizer mutates its next block before notifying us of a delta.
   cursor.entry = {
@@ -51,13 +63,14 @@ export function streamEntry<T extends LiveEntry>(session: PtySession, entry: T, 
       content: entry.message.content.map((block) => (typeof block === 'object' && block ? { ...block } : block)),
     },
   }
-  if (entries.size >= 32) forgetStream(session, entries.keys().next().value!)
+  // Every active block needs a base for its deltas until the driver ends it.
   entries.set(id, cursor)
 }
 
 export function streamDelta(session: PtySession, delta: StreamingTextDelta) {
   const cursor = live.get(session)?.get(delta.msgId)
   if (!cursor || !appendStreamingText(cursor.entry, delta)) return
+  if (cursor.stop && cursor.blocked === session.ws) return
   const block = cursor.entry.message.content[delta.blockIdx] as Record<string, string>
   const offset = block[delta.kind]!.length - delta.appendText.length
   if (!cursor.socket || cursor.socket !== session.ws || Date.now() - cursor.last >= STREAM_STUB_TTL_MS)

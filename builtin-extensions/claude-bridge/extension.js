@@ -58286,7 +58286,7 @@ function writableStream(entry) {
   const blocks2 = content.map((b) => b?.type === "text" || b?.type === "thinking" ? { ...b } : b);
   return { ...entry, message: { ...entry.message, content: blocks2 } };
 }
-var MAX_PENDING = 16;
+var MAX_COMPACTIONS = 16;
 var LiveStreamCache = class {
   pending = /* @__PURE__ */ new Map();
   imageProgress = null;
@@ -58322,16 +58322,9 @@ var LiveStreamCache = class {
       return;
     }
     const now = Date.now();
-    if (!this.pending.has(id) && this.pending.size >= MAX_PENDING) {
-      let oldest;
-      let time = Infinity;
-      for (const [key2, slot] of this.pending) {
-        if (slot.updated < time) {
-          oldest = key2;
-          time = slot.updated;
-        }
-      }
-      if (oldest !== void 0) this.pending.delete(oldest);
+    if (entry.__compaction && !this.pending.has(id) && this.pending.size >= MAX_COMPACTIONS) {
+      const markers = [...this.pending].filter(([, slot]) => slot.entry.__compaction);
+      if (markers.length >= MAX_COMPACTIONS) this.pending.delete(markers[0][0]);
     }
     this.pending.set(id, { entry, updated: now, withheld: muted, shared: !muted });
     if (!entry.__compaction && !this.timer) this.scheduleSweep(STREAM_STUB_TTL_MS + 1);

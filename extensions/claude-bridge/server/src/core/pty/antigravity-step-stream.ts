@@ -25,7 +25,6 @@ export class AntigravityStepStream {
     const digest = createHash('sha256').update(JSON.stringify(row)).digest('hex')
     if (this.latest.get(ctx.index) === digest) return
     this.latest.set(ctx.index, digest)
-    if (this.latest.size > 32) this.finish(this.latest.keys().next().value!)
     projectStep(row, {
       ...ctx,
       calls: [...ctx.calls],

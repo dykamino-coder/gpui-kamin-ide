@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { SynthAssistantEntry } from '../proxy/entry-synthesizer'
 import { DEFAULT_STREAMING_SETTINGS } from '../proxy/streaming-settings'
+import { WS_SEND_MAX_BUFFER } from './session-io'
 import { socketWriteCompleted } from '../utils/socket-writes'
 import { replayStreams } from './stream-delivery'
 import { CodexLiveStream } from './codex-live-stream'
@@ -86,7 +87,7 @@ it('starts a fresh snapshot after the client stub expires', () => {
   write(page, 'b')
   expect(page.frames).toEqual(['streaming:entry a', 'streaming:entry ab'])
 })
-it.each(['proxy', 'thread'])('replaces missed %s text and starts a new socket with the full answer', (source) => {
+it.each(['proxy', 'thread'])('replaces missed %s text and starts a new socket with the full answer', async (source) => {
   const page = chat(1)
   const thread = new CodexLiveStream(page.session)
   const writeText = (delta: string) =>
@@ -100,6 +101,8 @@ it.each(['proxy', 'thread'])('replaces missed %s text and starts a new socket wi
   writeText('b')
   ws.bufferedAmount = 0
   writeText('c')
+  socketWriteCompleted(page.session.ws)()
+  await Promise.resolve()
   expect(page.frames).toEqual(['streaming:entry a', 'streaming:entry abc'])
   const next = chat(1)
   page.session.ws = next.session.ws
@@ -134,4 +137,44 @@ it('replays throttled text even if the new protocol has not seen a delta and nev
   page.handlers.onSnapshot!(answer('abcd', { __streaming: false }))
   replayStreams(page.session)
   expect(next.frames).toHaveLength(3)
+})
+
+it.each([-1, 0, 32])('coalesces full snapshots within %i bytes of the socket limit', async (remaining) => {
+  const chats = Array.from({ length: 4 }, () => chat(1))
+  const streams = chats.map((page) => new CodexLiveStream(page.session))
+  const token = (delta: string) => {
+    for (const stream of streams)
+      stream.delta({ kind: 'message.assistant.delta', id: 'm', threadId: 't', turnId: 'one', at: 1, delta })
+  }
+  const start = 'a'.repeat(200 * 1024)
+  token(start)
+  const fill = (bytes: number) => {
+    for (const page of chats) (page.session.ws as unknown as { bufferedAmount: number }).bufferedAmount = bytes
+  }
+  fill(WS_SEND_MAX_BUFFER - remaining)
+  token('b')
+  const serialize = vi.spyOn(JSON, 'stringify')
+  try {
+    for (let i = 0; i < 100; i++) token('c')
+    const snapshots = () =>
+      serialize.mock.calls.filter(([frame]) => (frame as { type?: string } | undefined)?.type === 'streaming:entry')
+        .length
+    expect(snapshots()).toBe(0)
+    fill(0)
+    for (const page of chats) socketWriteCompleted(page.session.ws)()
+    await Promise.resolve()
+    expect(snapshots()).toBe(4)
+  } finally {
+    serialize.mockRestore()
+  }
+  for (const page of chats) expect(page.frames.at(-1) === 'streaming:entry ' + start + 'b' + 'c'.repeat(100)).toBe(true)
+})
+it('continues the first live answer while 32 other previews are active', () => {
+  const page = chat(1)
+  for (let i = 0; i < 33; i++) {
+    const entry = answer('a', { message: { id: i ? 'side' + i : 'm', content: [{ type: 'text', text: 'a' }] } })
+    page.handlers.onSnapshot!(entry)
+  }
+  write(page, 'b')
+  expect(page.frames.at(-1)).toBe('streaming:delta b')
 })
