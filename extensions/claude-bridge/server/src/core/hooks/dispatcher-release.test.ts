@@ -136,7 +136,10 @@ it.each([50, 250])('charges reattachment to the local hook budget of %i ms', asy
     await vi.advanceTimersByTimeAsync(175)
     expect(sent).toEqual(timeoutMs === 50 ? [] : [150])
     expect(runtimeCounterValues().hookPendingLocalExecs).toBe(0)
-    expect((await result).outcome).toBe('timeout')
+    expect(await result).toMatchObject({
+      outcome: 'timeout',
+      stderr: `Hook timeout after ${timeoutMs}ms`,
+    })
   } finally {
     cancelSessionLocalExecs(id)
     clearSession(id)

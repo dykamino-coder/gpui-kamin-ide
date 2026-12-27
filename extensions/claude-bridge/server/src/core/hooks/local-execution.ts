@@ -26,6 +26,7 @@ export async function dispatchLocal(
   ws: WS,
   timeoutMs: number,
   detached?: boolean,
+  totalMs = timeoutMs,
 ): Promise<HookExecutionResult> {
   if (reg.handler.type !== 'command') {
     return errorResult(`Only command hooks dispatch to local; got type ${reg.handler.type}`)
@@ -55,7 +56,7 @@ export async function dispatchLocal(
       finish({ ...errorResult('Client-host WS disconnected during local hook', start, reg), receipt: 'unacknowledged' })
     }
     const timer = setTimeout(() => {
-      finish(timeoutResult(start, timeoutMs))
+      finish(timeoutResult(start, totalMs))
     }, timeoutMs)
     const stopWatching = onClientLoss(ws, disconnected)
     pendingLocalExecs.set(requestId, { ws, sessionId: reg.sessionId, resolve: finish, startedAt: start, detached })

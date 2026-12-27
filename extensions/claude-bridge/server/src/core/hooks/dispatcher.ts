@@ -73,7 +73,7 @@ export async function dispatchHook(
       } else if (ws) {
         absentClientReported.delete(sessionId)
         reattachGivenUp.delete(sessionId)
-        result = await dispatchLocal(reg, payload, ws, remaining, budget.detached)
+        result = await dispatchLocal(reg, payload, ws, remaining, budget.detached, timeoutMs)
       } else if (absentClientReported.has(sessionId)) {
         auditNote = 'Skipped: client host is still disconnected'
         result = { stdout: '', stderr: '', exitCode: 0, outcome: 'cancelled', durationMs: Date.now() - start }
