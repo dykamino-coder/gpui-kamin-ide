@@ -39,7 +39,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     super(input, output, nativeId)
     // Offsets and step digests belong to one representation of native history:
     // never carry those of one file into another on resume.
-    if (this.damagedCursor || (!replay && this.cursor.output && this.sourceChanged())) {
+    if (this.damagedCursor || (!replay && this.sourceChanged())) {
       const project = this.projected.bind(this)
       const result = this.damagedCursor
         ? repairProjection(input, output, project)
