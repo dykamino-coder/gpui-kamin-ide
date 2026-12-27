@@ -75,7 +75,7 @@ pub(super) fn report(instrumentation: &gpui::Instrumentation) {
 }
 
 fn flag(name: &str) -> Option<bool> {
-    match std::env::var(name).ok().as_deref() {
+    match crate::environment::var(name).ok().as_deref() {
         Some("1") => Some(true),
         Some("0") => Some(false),
         _ => None,
@@ -101,7 +101,7 @@ fn policy() -> String {
         "[motion] reduce={reduce} source={} rdp={remote:?} client_area_animation={animation:?} force_reduce={forced:?} force_sw_render={:?} cef_force_sw_present={} prepaint_prof={:?}",
         if forced.is_some() { "env" } else { "rdp" },
         flag("KAMIN_FORCE_SW_RENDER"),
-        std::env::var_os("KAMIN_CEF_FORCE_SW").is_some(),
+        crate::environment::var_os("KAMIN_CEF_FORCE_SW").is_some(),
         flag("KAMIN_PREPAINT_PROF")
     )
 }

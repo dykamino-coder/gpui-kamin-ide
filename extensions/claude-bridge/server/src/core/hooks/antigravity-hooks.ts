@@ -11,10 +11,11 @@ import type { PtySession } from '../types/pty'
 import type { HookEvent, HookInputPayload, HookExecutionResult } from './types'
 import { hookBlockedReason, hookCapability, runsInBackground, selectEngineHooks } from './hook-capabilities'
 import { queueHookNotices, flushHookNotices } from './hook-notices'
+import { stopped } from './antigravity-stopped-event'
 import { peekInstructionUpdate } from '../pty/instruction-note'
 import { antigravityTurnEnd, stopFailureInput, type TurnEndHook } from './turn-end'
 import { basePayload } from './bridge-hook-run'
-import { noticeStoppedCall } from './stopped-call-notice'
+import { noticeEndedPrompt, noticeStoppedCall } from './stopped-call-notice'
 import { typedPrompt } from './hook-context'
 import { parseHookDecision } from '@kamin/bridge-contracts/hook-decision'
 import { ranForCall, withClientGaps } from './client-post-hooks'
@@ -143,13 +144,6 @@ function output(result: HookExecutionResult): Record<string, unknown> {
   } catch {
     return {}
   }
-}
-
-/** The event does not go on without its hooks. */
-function stopped(event: HookEvent, reason: string): Record<string, unknown> {
-  if (event === 'PreToolUse') return { decision: 'deny', reason }
-  if (event === 'PostToolUse' || event === 'PostToolUseFailure') return { overwriteResult: reason }
-  return { terminationBehavior: 'terminate' }
 }
 
 /** Aggregate all declarations once behind the fixed, session-authenticated relay.
@@ -300,7 +294,11 @@ export async function antigravityUserHooks(
     } else if (event === 'Stop' && blocked) {
       answer.decision = 'continue'
       answer.reason = reason
-    } else if (event === 'UserPromptSubmit' && blocked) answer.terminationBehavior = 'terminate'
+    } else if (event === 'UserPromptSubmit' && blocked) {
+      if (answer.terminationBehavior !== 'terminate') noticeEndedPrompt(session, hook, reason)
+      Object.assign(answer, stopped(event, reason))
+      prompts.delete(conversation) // the same text sent again is a new message: its hooks run again
+    }
     if (decision.additionalContext) contexts.push(decision.additionalContext)
     else if (
       (event === 'SessionStart' || event === 'UserPromptSubmit') &&

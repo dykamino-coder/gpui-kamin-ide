@@ -38,11 +38,13 @@ test('host serializes concurrent view operations, broadcasts commits and restore
   const a: HostFrame[] = [], b: HostFrame[] = []
   const first = backend.attach({ async postMessage(frame) { a.push(frame); return true } })
   const second = backend.attach({ async postMessage(frame) { b.push(frame); return true } })
+  const writes = t.mock.method(fs.promises, 'rename')
   const request = (id: number, operation: unknown): ClientFrame => ({ kind: 'invoke', id, generation: 'test', channel: 'workspace:shell:update', args: [operation] })
   await Promise.all([
     first.receive(request(1, { type: 'sidebar', visible: false })),
     second.receive(request(2, { type: 'move', panel: 'agents', slot: 'bottom' })),
   ])
+  assert.equal(writes.mock.callCount(), 1)
   for (const frames of [a, b]) assert.deepEqual(frames.filter(f => f.kind === 'event').map(f => (f.args as any)[0].revision), [1, 2])
   assert.equal((a.find(frame => frame.kind === 'invoke-reply')?.result as any).revision, 1)
   assert.equal((b.find(frame => frame.kind === 'invoke-reply')?.result as any).revision, 2)

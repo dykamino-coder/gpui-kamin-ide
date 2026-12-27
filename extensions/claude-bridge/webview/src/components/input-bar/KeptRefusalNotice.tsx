@@ -1,13 +1,9 @@
 import type { JSX } from 'preact'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import { MAX_DRAFT_BYTES, formatBytes, utf8Bytes } from '@kamin/bridge-contracts/workspace-draft'
-import { WidgetHeader } from '../widgets/WidgetHeader'
-import { WidgetBody } from '../widgets/WidgetBody'
-import { WidgetActions } from '../widgets/WidgetActions'
-import { WidgetButton } from '../widgets/WidgetButton'
+import { ReturnedMessage } from './ReturnedMessage'
 import { dropKept, keptRefusals, type KeptRefusal } from '../../signals/kept-refusals'
 import { showToast } from '../../signals/toasts'
-import styles from './ResumeNotFoundNotice.module.css'
 import { errorText, ownErrors } from '../../lib/own-errors'
 
 /** Takes a kept refusal back from the host: into the input when both fit in a
@@ -48,20 +44,13 @@ export function KeptRefusalNotice({ bridge, tabId, input }: {
   return (
     <>
       {kept.map((item) => (
-        <div role="alert" class={styles.card} key={item.id}>
-          <WidgetHeader icon="fas fa-triangle-exclamation" title="Refused message kept" />
-          <WidgetBody>
-            <div class="widget-message">{item.warning}</div>
-          </WidgetBody>
-          <WidgetActions>
-            <WidgetButton variant="accept" onClick={() => void putBack(bridge, tabId, item, input())} label="Put back" />
-            <WidgetButton
-              variant="dismiss"
-              onClick={() => void resolveKept(bridge, tabId, item.id, 'discard')}
-              label="Discard"
-            />
-          </WidgetActions>
-        </div>
+        <ReturnedMessage
+          key={item.id}
+          message={item.preview ?? ''}
+          files={item.files ?? 0}
+          reason={item.warning}
+          onSettle={(back) => void (back ? putBack(bridge, tabId, item, input()) : resolveKept(bridge, tabId, item.id, 'discard'))}
+        />
       ))}
     </>
   )

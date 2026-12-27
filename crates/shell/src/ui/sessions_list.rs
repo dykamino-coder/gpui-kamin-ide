@@ -38,10 +38,12 @@ use crate::host_link::ShellEvent;
 /// окна подходит всегда; точный размер списка до раскладки кадра неизвестен.
 #[derive(Clone, Copy)]
 pub struct ListView<'a> {
+    pub message: Option<&'static str>,
     pub scroll: &'a gpui::ScrollHandle,
     pub height: f32,
 }
 
+pub(crate) const UNAVAILABLE: &str = "The session list file may be in use by another program or damaged. Your data is unchanged. The list will appear automatically when the file is available.";
 pub fn sessions_sidebar(
     snap: Option<&SessionsSnapshot>,
     expanded: &HashSet<String>,
@@ -65,6 +67,19 @@ pub fn sessions_sidebar(
         .pt(px(m::SPACE_2))
         .text_size(px(m::SIDEBAR_FONT_SIZE));
 
+    let Some(snap) = snap else {
+        if view.message.is_none() {
+            return root.into_any_element();
+        }
+        return root
+            .child(
+                div()
+                    .p(px(m::SPACE_3))
+                    .text_color(rgba(p.text_muted))
+                    .child(UNAVAILABLE),
+            )
+            .into_any_element();
+    };
     // actions
     root = root.child(
         div()
@@ -103,28 +118,10 @@ pub fn sessions_sidebar(
             .letter_spacing(px(m::FS_XS * 0.08))
             .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
             .text_color(rgba(p.text_muted))
-            .child("PROJECTS"),
+            .child(view.message.unwrap_or("PROJECTS"))
+            .whitespace_nowrap(),
     );
 
-    let Some(snap) = snap else {
-        // Пока снапшот не пришёл, рисуем ТО ЖЕ пустое состояние, что и при
-        // нулевом списке: отдельного «Loading sessions…» у оригинала нет
-        // (`SessionsMode.tsx:23-25`)
-        return root
-            .child(
-                // `.empty` — ребёнок `.list` (`SessionsMode.tsx:22-24`):
-                // его левый инсет 4 (`.list`) + 12 = 16
-                div().pl(px(m::SPACE_1)).pr(px(m::SPACE_1)).child(
-                    div()
-                        .px(px(m::SPACE_3))
-                        .py(px(m::SPACE_3))
-                        .text_size(px(m::SIDEBAR_FONT_SIZE))
-                        .text_color(rgba(p.text_muted))
-                        .child("No projects yet. Open a folder or start a session."),
-                ),
-            )
-            .into_any_element();
-    };
     let active = snap.active_session_id.clone().unwrap_or_default();
     crate::ui::sessions::status_dot::retain_known(snap.sessions.iter().map(|s| s.id.as_str()));
 
@@ -194,5 +191,9 @@ pub fn sessions_sidebar(
                 .child(element),
         );
     }
-    root.child(list.child(content)).into_any_element()
+    root.child(list.child(content))
+        .when(view.message.is_some(), |el| {
+            el.opacity(0.55).child(div().absolute().inset_0().occlude())
+        })
+        .into_any_element()
 }

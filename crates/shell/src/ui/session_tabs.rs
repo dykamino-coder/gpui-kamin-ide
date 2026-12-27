@@ -58,6 +58,7 @@ pub fn session_tabs(
     switching: Option<&str>,
     available_w: f32,
     overflow_open: bool,
+    disabled: bool,
     on_toggle_overflow: impl Fn(f32, f32) + 'static,
     tx: &Tx,
     p: &Palette,
@@ -169,5 +170,8 @@ pub fn session_tabs(
             p,
         ));
     }
-    row.into_any_element()
+    row.when(disabled, |el| {
+        el.opacity(0.55).child(div().absolute().inset_0().occlude())
+    })
+    .into_any_element()
 }

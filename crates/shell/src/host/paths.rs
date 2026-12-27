@@ -7,7 +7,7 @@ use std::path::PathBuf;
 /// Фолбэк — текущий каталог (dev-запуск идёт из корня репо); захардкоженный
 /// путь машины разработчика утекал в строки release-бинаря.
 pub(crate) fn dev_repo() -> PathBuf {
-    std::env::var("KAMIN_DEV_REPO")
+    crate::environment::var("KAMIN_DEV_REPO")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
 }
@@ -19,7 +19,7 @@ pub fn data_dirs() -> (PathBuf, PathBuf) {
 }
 
 pub(crate) fn dirs_local() -> PathBuf {
-    std::env::var("LOCALAPPDATA")
+    crate::environment::var("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
 }
