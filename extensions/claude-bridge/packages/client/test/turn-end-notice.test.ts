@@ -47,6 +47,22 @@ describe('a turn an engine ended on an error', () => {
     })
   })
 
+  it.each(['ENETUNREACH', 'EHOSTUNREACH', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND'])(
+    'recognizes %s inside a provider failure without depending on an HTTP status', code => {
+      const raw = 'Request failed: ' + code + ' proxy.example:3128'
+      expect(turnEndNotice(note(raw))).toMatchObject({
+        text: expect.stringMatching(/check.*proxy/i), details: raw, action: 'retry',
+      })
+      expect(turnEndNotice(note(raw, 'authentication_failed'))?.action).toBe('sign-in')
+      expect(turnEndNotice(note(raw, 'rate_limit'))?.action).toBe('switch-model')
+    },
+  )
+
+  it('leaves unrelated gateway responses alone', () => {
+    const text = '502 Bad Gateway'
+    expect(turnEndNotice(note(text, 'server_error'))).toEqual({ text, kind: 'server_error', action: 'retry' })
+  })
+
   it('a failure the agent recovered from is not a turn end', () => {
     // Claude's retried API error, a warning, a failed tool result.
     expect(turnEndNotice({ type: 'system', subtype: 'api_error', level: 'error', content: 'overloaded' })).toBeNull()
