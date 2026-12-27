@@ -4,6 +4,7 @@ import path from 'node:path'
 import { getProjectSyncDir, getUserSyncDir, retiredSnapshot } from './storage'
 import { warnLog } from '../logging'
 import type { SyncUserData } from '@kamin/bridge-contracts/sync-types'
+import type { preparePluginChange } from './plugin-change'
 import { forget, renamedTree, treeFingerprint as fingerprint } from './content-identity'
 
 // The upload each published tree was last built from, and that tree's content.
@@ -96,11 +97,11 @@ function transactionOn(on: {
     previousSkills: path.join(destination, 'skills'),
     unchanged,
     /** `open`: the folders of the open chats, whose content they compare by. */
-    async commit(open: Iterable<string>) {
-      const candidateContent = tree ?? (await fingerprint(candidate))
+    async commit(open: Iterable<string>, plugins?: ReturnType<typeof preparePluginChange>) {
+      const candidateContent = tree ?? (await fingerprint(candidate, plugins?.fromUser ? undefined : plugins?.digest))
       const changed = !unchanged && (await fingerprint(destination)) !== candidateContent
       const fixedRoot = cwd ? getUserSyncDir(tokenHash) : undefined
-      const fixedContent = fixedRoot ? await fingerprint(fixedRoot) : ''
+      const fixedContent = fixedRoot ? await fingerprint(fixedRoot, plugins?.fromUser ? plugins.digest : undefined) : ''
       // Both routes identify the same overlay by its user and project contents.
       for (const project of new Set(cwd ? [cwd] : open)) {
         const projectRoot = project ? getProjectSyncDir(tokenHash, project) : undefined
@@ -127,6 +128,7 @@ function transactionOn(on: {
         if (existed) fs.renameSync(backup, destination)
         throw error
       }
+      plugins?.apply()
       renamedTree(candidate, destination)
       if (upload !== undefined) cache(published, destination, { upload, tree: candidateContent })
       else published.delete(destination)

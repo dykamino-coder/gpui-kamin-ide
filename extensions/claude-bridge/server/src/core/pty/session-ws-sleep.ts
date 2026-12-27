@@ -39,6 +39,8 @@ export class SocketSleep {
     this.handle = registerHibernationHandle({
       awakeSessionId: () => (this.settled && socket.bound ? socket.authenticatedSessionId : null),
       hibernate: () => this.hibernate(),
+      pluginWait: (sessionId, pluginsPending) =>
+        sendToClient(socket.ws, { type: 'session:activity', sessionId, hookDriven: true, pluginsPending }),
     })
     socket.ws.once('close', this.handle)
   }
