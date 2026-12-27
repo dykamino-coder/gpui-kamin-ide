@@ -77,7 +77,16 @@ export abstract class CliModCommands {
         text,
         true,
       )
-    return this.enqueuePrompt('steer', text, dropped, accepted, submissionId, undefined, dropped)
+    // The turn it was meant for was stopped meanwhile: it is the next message then.
+    const typed = () =>
+      this.arm(
+        submissionId!,
+        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), true),
+        dropped,
+        text,
+      ) || dropped()
+    const stopped = submissionId && this.terminalDelivery ? () => void typed() : undefined
+    return this.enqueuePrompt('steer', text, dropped, accepted, submissionId, stopped, dropped)
   }
 
   private enqueuePrompt(
@@ -119,11 +128,11 @@ export abstract class CliModCommands {
   /** The person stopped this message. True: the module drops it and answers. False: the terminal's
    *  key must stop it; a prompt the CLI then refuses is not typed instead. */
   stop(submissionId: string, dropped: () => void, tooLate: () => void): boolean {
-    for (const pending of this.pending.values())
-      if (pending.command.kind === 'submit' && pending.command.submissionId === submissionId) {
-        pending.stopped = pending.dropped
-        return false
-      }
+    for (const { command, dropped } of this.pending.values()) {
+      if ((command.kind !== 'submit' && command.kind !== 'steer') || command.submissionId !== submissionId) continue
+      this.pending.get(command.id)!.stopped = dropped
+      if (command.kind === 'submit') return false
+    }
     if (!this.healthy() || this.pending.size >= 64) return false
     const command: Command = { id: ++this.sequence, kind: 'stop', submissionId }
     return this.enqueue({ command, claimed: false, accepted: dropped, fallback: tooLate })

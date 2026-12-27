@@ -1,7 +1,7 @@
 // The mod keeps the CLI's composer free of texts Bridge delivered. The composer here
 // does what Claude Code 2.1.354 did when it was driven in a terminal: a refused prompt
 // comes back under the draft, a stopped one only into an empty composer, queued ones
-// joined, a long paste as its placeholder and an image path as its tag. Each such write is
+// joined and before the composer can be read, a long paste as its placeholder and an image path as its tag. Each such write is
 // a `prompt.change` of the origin `engine`; a placeholder keeps its number when its prompt
 // comes back unread and gets a new one after a stopped turn.
 import { expect, vi } from 'vitest'
@@ -103,18 +103,21 @@ export async function cli() {
     answered,
     composer: () => composer,
     key: (text: string) => (composer += text),
+    /** Ctrl+U: the CLI reports no key. */
     clear: () => (composer = ''),
     put,
     dialog: (open: boolean) => (dialog = open),
     /** The server gave the armed text up before Enter. */
     giveUp: (never = false) => ((unsent = `m${ids}`), (untyped = never || undefined)),
     async paste(text: string) {
-      const image = /\n(\S+\.png)/.exec(text)
+      const images = [...text.matchAll(/\n(\S+\.png)/g)]
       if (text.split('\n').length > 4) {
         pasted.set(++pastes, text)
         await put(`${composer}[Pasted text #${pastes} +${text.split('\n').length - 1} lines]`)
-      } else if (image) await put(`${composer}[Image #1] ${text.replace(image[0], '')}`)
-      else composer += text.replaceAll('\t', '    ')
+      } else if (images.length) {
+        const words = images.reduce((left, [path]) => left.replace(path, ''), text)
+        await put(`${composer}${images.map(() => `[Image #${++pastes}] `).join('')}${words}`)
+      } else composer += text.replaceAll('\t', '    ')
     },
     async take(): Promise<Prompt> {
       const shown = composer.trim()
@@ -159,13 +162,14 @@ export async function cli() {
     queue: (...prompts: Prompt[]) => (queued = prompts),
     /** Esc before the answer. */
     async stop(turnId: string, prompt: Prompt) {
-      await run('turn.complete', { turnId, isAborted: true })
+      const ended = run('turn.complete', { turnId, isAborted: true })
       const again = (shown: string) =>
         shown.replace(PLACEHOLDER, (all, number) => {
           pasted.set(++pastes, pasted.get(+number)!)
           return all.replace(`#${number}`, `#${pastes}`)
         })
       if (!composer) await put([prompt, ...queued].map(({ shown }) => again(shown)).join('\n'))
+      await ended
       queued = []
       await pass()
     },

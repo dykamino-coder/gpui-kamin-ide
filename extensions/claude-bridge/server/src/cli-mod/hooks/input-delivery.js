@@ -1,6 +1,6 @@
 // A transport lease is not evidence that the CLI composer accepts input.
 // Every dialog remains user-owned. Informational chat commands never reach here.
-import { afterChange, standsUntaken, without } from './composer.js'
+import { afterChange, standsUntaken, watched, without } from './composer.js'
 import {
   answeredAt,
   armed,
@@ -75,6 +75,7 @@ async function reportSubmitted($, delivery, state) {
 async function ownDraft($, { returned }, arm) {
   // The answer of `prompt.fill` leaves the draft out for a module that never reads it.
   const { text } = await $.prompt.read()
+  watched(returned, text)
   if (arm) standsUntaken(returned, text, arm)
   returned.places = afterChange(returned.places, returned.box, text)
   returned.box = text
@@ -105,7 +106,8 @@ export async function advanceInput($, delivery, state) {
     const input = await $.prompt.fill({ text: '', mode: 'insert' })
     const now = await $.clock.now()
     delivery.returned.now = now
-    if (input.isFilled && delivery.returned.places.length) await ownDraft($, delivery)
+    const { places, armed: own } = delivery.returned
+    if (input.isFilled && (places.length || (own && !own.gone))) await ownDraft($, delivery)
     for (const returned of delivery.returned.back.splice(0)) state.acks.push({ returned })
     // A local command (/compact) works without a turn while its composer still fills.
     const ready = input.isFilled && state.turnId === null && !state.commands

@@ -99,3 +99,107 @@ it('gives back a message whose Enter was lost', async () => {
     returned: ['m1'],
   })
 })
+
+// ─── Not proven to be Bridge's: a text of the person's stays, whatever it looks like ───
+
+const mine = async (f: Awaited<ReturnType<typeof cli>>, draft: string) => {
+  await f.armed('second')
+  await f.pass(6000)
+  expect({ ready: await f.answered(), draft: f.composer() }).toEqual({ ready: false, draft })
+}
+
+it('leaves a paste of the same size made after a lost Enter', async () => {
+  const f = await cli()
+  await f.armed(LONG)
+  await f.paste(LONG)
+  await f.put('', 'clear')
+  await f.paste(LONG.toUpperCase())
+  await mine(f, '[Pasted text #2 +5 lines]')
+})
+
+it.each([
+  ['show diff', 'showdiff'],
+  ['show diff', 'show  diff'],
+  ['show\ndiff', 'show diff'],
+  ['show diff', 'Show diff'],
+  ['show diff', 'show diff'], // also the same words, once the first ones were cleared
+])('leaves what the person typed after a lost Enter of %j: %j', async (text, typed) => {
+  const f = await cli()
+  await f.armed(text)
+  await f.paste(text)
+  await f.pass()
+  f.clear()
+  await f.pass()
+  f.key(typed)
+  await mine(f, typed)
+})
+
+it('leaves a paste made after a stop that found the composer occupied', async () => {
+  const f = await cli()
+  const prompt = await f.deliver(LONG)
+  await f.start('a')
+  await f.paste(LONG.toUpperCase())
+  await f.stop('a', prompt!)
+  f.clear()
+  await f.paste('1\n2\n3\n4\n5\n6')
+  await f.pass()
+  expect(f.composer()).toBe('[Pasted text #3 +5 lines]')
+})
+
+it('leaves a paste made right after a stop that gave nothing back', async () => {
+  const f = await cli()
+  await f.deliver(LONG)
+  await f.start('a')
+  await f.complete('a', true)
+  await f.paste(LONG.toUpperCase())
+  await f.pass()
+  expect(f.composer()).toBe('[Pasted text #2 +5 lines]')
+})
+
+it('leaves a line of the draft equal to a message whose hooks run, when a picture is pasted to it', async () => {
+  const f = await cli()
+  let draft = ''
+  await f.armed('status')
+  await f.paste('status')
+  const { text } = await f.take()
+  await f.submit(text, undefined, async () => {
+    await f.put('[Image #9] look\nstatus')
+    await f.pass()
+    draft = f.composer()
+    return { text }
+  })
+  expect({ draft, returned: f.returned }).toEqual({ draft: '[Image #9] look\nstatus', returned: [] })
+})
+
+it.each([
+  ['another picture', '[Image #7] look'],
+  ['other blanks', 'look  at\nthis'],
+])("runs the person's own prompt with %s while Bridge's stands in the composer", async (_name, text) => {
+  const f = await cli()
+  const sent = text.startsWith('[') ? 'look\n/work/a.png' : 'look at\nthis'
+  await f.armed(sent)
+  await f.paste(sent)
+  await f.submit(text)
+  await f.start('a', text)
+  await f.pass()
+  expect(f.turns).toEqual(['a undefined'])
+})
+
+it('knows a text that quotes the tags of the CLI', async () => {
+  const f = await cli()
+  const text = '[Image #1] is what the log says\nabout it'
+  await f.deliver(text, true)
+  expect(f.composer()).toBe(text)
+  await f.pass()
+  expect(f.composer()).toBe('')
+})
+
+it('takes out two pictures and a folded paste of a stopped turn', async () => {
+  for (const text of ['look\n/work/a.png\n/work/b.png', LONG]) {
+    const f = await cli()
+    const prompt = await f.deliver(text)
+    await f.start('a')
+    await f.stop('a', prompt!)
+    expect(f.composer()).toBe('')
+  }
+})
