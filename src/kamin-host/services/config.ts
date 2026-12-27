@@ -56,37 +56,61 @@ function replaceLayer(next: Record<string, unknown>): void {
   if (changed.length) fire(changed)
 }
 
+let refreshCurrent: (() => void) | undefined
+
 function followFolder(folder: string | null): void {
   stopWatching?.()
   stopWatching = undefined
+  refreshCurrent = undefined
   wsCacheFolder = folder
   if (!folder) {
     replaceLayer({})
     return
   }
   const path = settingsPath(folder)
+  let initial = true
+  let warned: string | undefined
+  let retry: NodeJS.Timeout | undefined
   const refresh = () => {
-    if (getWorkspaceFolder().path !== folder) return
-    const values = readSettings(path)
-    if (values) replaceLayer(values)
-  }
-  watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, refresh)
-  stopWatching = () => { unwatchFile(path, refresh) }
-  replaceLayer(readSettings(path) ?? {})
-}
-
-// Keep the last good layer during a partial write or a transient read error.
-// A deleted file, in contrast, removes the overrides.
-function readSettings(path: string): Record<string, unknown> | null {
-  try {
+    if (refreshCurrent !== refresh || getWorkspaceFolder().path !== folder) return
+    clearTimeout(retry)
+    let text: string
+    try {
+      text = readFileSync(path, "utf8")
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        // watchFile only reports stat changes. Unlocking a file need not change its stat.
+        retry = setTimeout(refresh, SETTINGS_POLL_MS).unref()
+        // A locked new folder must not inherit the previous folder's overrides.
+        if (initial) replaceLayer({})
+        return
+      }
+      text = "{}"
+    }
+    const first = initial
+    initial = false
     const errors: ParseError[] = []
-    const value: unknown = parseJsonc(readFileSync(path, "utf8"), errors, { allowTrailingComma: true, allowEmptyContent: true })
-    if (!errors.length && value === undefined) return {}
-    if (errors.length || !value || typeof value !== "object" || Array.isArray(value)) return null
-    return value as Record<string, unknown>
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? {} : null
+    const value: unknown = parseJsonc(text, errors, { allowTrailingComma: true, allowEmptyContent: true })
+    const object = value !== null && typeof value === "object" && !Array.isArray(value)
+    if (errors.length || (value !== undefined && !object)) {
+      if (warned !== text) {
+        warned = text
+        const action = first ? "using recoverable settings" : "keeping previous settings"
+        console.warn(`config: Invalid .vscode/settings.json, ${action}`)
+      }
+      if (!first) return
+    } else {
+      warned = undefined
+    }
+    replaceLayer(object ? value as Record<string, unknown> : {})
   }
+  refreshCurrent = refresh
+  watchFile(path, { persistent: false, interval: SETTINGS_POLL_MS }, refresh)
+  stopWatching = () => {
+    clearTimeout(retry)
+    unwatchFile(path, refresh)
+  }
+  refresh()
 }
 
 function readWorkspace(): Record<string, unknown> {
@@ -142,7 +166,7 @@ function writeGlobalLayer(layer: Record<string, unknown>, key: string, value: un
 let wsWriteQueue: Promise<unknown> = Promise.resolve()
 let wsTmpSeq = 0
 
-async function doWriteWorkspaceSetting(folder: string, key: string, value: unknown): Promise<Record<string, unknown>> {
+async function doWriteWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
   const p = settingsPath(folder)
   // Settings use flat dotted keys (`"editor.fontSize"`), not nested objects,
   // so the json-path is a single segment — the literal dotted key.
@@ -153,14 +177,12 @@ async function doWriteWorkspaceSetting(folder: string, key: string, value: unkno
   const tmp = `${p}.${String(process.pid)}.${String(++wsTmpSeq)}.tmp` // unique — no interleave
   await writeFile(tmp, updated)
   await renameWithRetry(tmp, p)
-  const reparsed: unknown = parseJsonc(updated, [], { allowTrailingComma: true })
-  return reparsed && typeof reparsed === "object" ? (reparsed as Record<string, unknown>) : {}
 }
 
 /** Point-write one setting into `.vscode/settings.json` via jsonc-parser's edit
  *  API (PRESERVES comments/formatting). `undefined` removes the key. Serialized
- *  + atomic. Returns the re-parsed object for cache refresh. */
-function writeWorkspaceSetting(folder: string, key: string, value: unknown): Promise<Record<string, unknown>> {
+ *  + atomic. The same reader handles external changes and our writes. */
+function writeWorkspaceSetting(folder: string, key: string, value: unknown): Promise<void> {
   const run = wsWriteQueue.then(() => doWriteWorkspaceSetting(folder, key, value))
   wsWriteQueue = run.catch(() => { /* keep the chain alive past a failed write */ })
   return run
@@ -173,8 +195,8 @@ export async function updateConfig(key: string, value: unknown, target: number):
   if (target >= WORKSPACE_TARGET_FLOOR) {
     const folder = getWorkspaceFolder().path
     if (!folder) throw new Error("No workspace open: cannot write workspace configuration")
-    const next = await writeWorkspaceSetting(folder, key, value)
-    if (folder === getWorkspaceFolder().path) replaceLayer(next)
+    await writeWorkspaceSetting(folder, key, value)
+    if (folder === getWorkspaceFolder().path) refreshCurrent?.()
     return
   } else {
     globalStore?.set({ values: writeGlobalLayer(globalValues(), key, value) })
