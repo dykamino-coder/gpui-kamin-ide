@@ -38,7 +38,7 @@ function mountWhenReady(): void {
   if (!mounted) {
     renderer.mount(root, signOut)
     mounted = true
-  }
+  } else renderer.connectedAgain()
   unlock()
 }
 

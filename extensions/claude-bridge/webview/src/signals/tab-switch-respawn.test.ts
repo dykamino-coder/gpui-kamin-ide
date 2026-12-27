@@ -14,4 +14,13 @@ describe('BR-04 switches across child generations in a retained frame', () => {
     expect(applyTabSwitch('next', 2, 5)).toBe(true)
     expect(applyTabSwitch('late', 1, 5)).toBe(false)
   })
+
+  it('follows a restarted workspace host, which counts from the start, after the page connected again', async () => {
+    const { activeTabId, applyTabSwitch, restartSwitchOrder } = await import('./tabs')
+    expect(applyTabSwitch('a', 12, 0)).toBe(true)
+    restartSwitchOrder()
+    expect(applyTabSwitch('b', 1, 0)).toBe(true)
+    expect(applyTabSwitch('late', 1, 0)).toBe(false)
+    expect(activeTabId.value).toBe('b')
+  })
 })
