@@ -65,8 +65,22 @@ const pictureCases: ReceiptCase[] = [
   ],
 }))
 
+// Rows of Claude Code 2.1.354: a command from a file is recorded by its name, whatever letters it has.
+const commandCases: ReceiptCase[] = ['my.check', 'проверка', 'one[two]', 'a+b'].map((name) => ({
+  name: `command from the file ${name}`,
+  items: [item('one', `/${name} src`)],
+  batches: [
+    { entries: [row('other', 1, `<command-message>${name}2</command-message>\n<command-name>/${name}2</command-name>`)], confirmed: [] },
+    {
+      entries: [row('stored', 2, `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>src</command-args>`)],
+      confirmed: ['one'],
+    },
+  ],
+}))
+
 // The same raw records exercise each application's real receipt path.
 export const receiptCases: ReceiptCase[] = [
+  ...commandCases,
   {
     name: 'one picture twice is not the two that were sent',
     items: [item('one', `look\n${upload}p.png\n${upload}q.png`)],

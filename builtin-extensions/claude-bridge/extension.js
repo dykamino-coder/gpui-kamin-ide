@@ -3137,7 +3137,7 @@ function queueRowIdentity(row) {
   if (typeof row._ord === "number") return `ord:${row._ord}`;
 }
 function typedCommand(text8) {
-  const match = /^\s*\/([A-Za-z][\w:-]*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text8);
+  const match = /^\s*\/([^\s/]\S*)(?:[ \t]+([^\n]*))?(?:\n|$)/.exec(text8);
   return match ? `${match[1].toLowerCase()} ${normalizePrompt(match[2] ?? "")}` : void 0;
 }
 function recordedCommand(text8) {

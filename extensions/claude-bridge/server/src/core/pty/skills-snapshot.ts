@@ -12,6 +12,7 @@ function copyOverlay(
   destination: string,
   reject?: ConfigurationRejection,
   render?: SkillRenderer,
+  markdown = false,
   nested = false,
 ): void {
   let entries: fs.Dirent[]
@@ -23,12 +24,16 @@ function copyOverlay(
     return
   }
   if (nested) fs.mkdirSync(destination, { recursive: true })
+  const names = new Set(entries.map((entry) => entry.name))
   for (const entry of entries) {
     const sourcePath = path.join(source, entry.name)
     // Normalize before overlaying. On case-insensitive filesystems overwriting
     // SKILL.md with skill.md can otherwise preserve the old directory entry.
     const declaration = render && nested && entry.isFile() && entry.name.toLowerCase() === 'skill.md'
-    const destinationPath = path.join(destination, declaration ? 'SKILL.md' : entry.name)
+    // The menu offers `x.MD` as /x; Claude Code reads commands and agents from `.md` only.
+    const lower = markdown && !entry.isDirectory() ? entry.name.replace(/\.md$/i, '.md') : entry.name
+    if (lower !== entry.name && names.has(lower)) continue
+    const destinationPath = path.join(destination, declaration ? 'SKILL.md' : lower)
     if (entry.isDirectory()) {
       try {
         if (fs.existsSync(destinationPath) && !fs.statSync(destinationPath).isDirectory()) {
@@ -37,7 +42,7 @@ function copyOverlay(
       } catch {
         fs.rmSync(destinationPath, { recursive: true, force: true })
       }
-      copyOverlay(sourcePath, destinationPath, reject, render, true)
+      copyOverlay(sourcePath, destinationPath, reject, render, markdown, true)
     } else {
       // Read failures belong to this source component. Destination failures
       // remain infrastructure failures and must not publish a partial snapshot.
@@ -85,17 +90,18 @@ export function replaceSkillsOverlay(
   projectSource?: string | null,
   reject?: ConfigurationRejection,
   render?: SkillRenderer,
+  markdown = false,
 ): void {
   fs.mkdirSync(path.dirname(destination), { recursive: true })
   const staging = fs.mkdtempSync(path.toNamespacedPath(`${path.resolve(destination)}.staging-`))
   let installed = false
   try {
     if (fs.existsSync(userSource)) {
-      copyOverlay(userSource, staging, reject, render)
+      copyOverlay(userSource, staging, reject, render, markdown)
       installed = true
     }
     if (projectSource && fs.existsSync(projectSource)) {
-      copyOverlay(projectSource, staging, reject, render)
+      copyOverlay(projectSource, staging, reject, render, markdown)
       installed = true
     }
 
