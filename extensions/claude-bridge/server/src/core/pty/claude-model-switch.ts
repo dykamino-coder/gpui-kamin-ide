@@ -2,6 +2,7 @@
 // own file, so a single-engine chat keeps the marker in a sidecar next to it,
 // and a delivery into it is undone by truncating it back.
 
+import { rollbackRestart } from './restart-rollback'
 import { present, readIfPresent, sizeIfPresent } from '../utils/file-state'
 import fs from 'node:fs'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -16,7 +17,7 @@ import { trySendToClient } from './session-io'
 interface FileSnapshot {
   size: number
   /** Bridge's own files next to the transcript; null: there was none. */
-  sidecars: Array<{ file: string; raw: Buffer | null }>
+  sidecars: Array<{ file: string; raw: Buffer | null; previous?: fs.Stats }>
 }
 
 function snapshotFile(nativeFile: string | null): FileSnapshot | null {
@@ -25,6 +26,7 @@ function snapshotFile(nativeFile: string | null): FileSnapshot | null {
   if (size === undefined) return null
   const sidecars = [`${nativeFile}.bridge-sync.json`, heldNoticesPath(nativeFile)].map((file) => ({
     file,
+    previous: readIfPresent(() => fs.statSync(file)),
     raw: readIfPresent(() => fs.readFileSync(file)) ?? null,
   }))
   return { size, sidecars }
@@ -32,15 +34,31 @@ function snapshotFile(nativeFile: string | null): FileSnapshot | null {
 
 function restoreFile(nativeFile: string | null, snap: FileSnapshot | null): void {
   if (!nativeFile || !snap) return
-  try {
-    if (present(nativeFile)) fs.truncateSync(nativeFile, snap.size)
-    for (const { file, raw } of snap.sidecars) {
-      if (raw !== null) fs.writeFileSync(file, raw, { mode: 0o600 })
-      else fs.rmSync(file, { force: true })
-    }
-  } catch {
-    /* best effort */
-  }
+  rollbackRestart({
+    transcript: () => {
+      if (fileSize(nativeFile) > snap.size) fs.truncateSync(nativeFile, snap.size)
+    },
+    ...Object.fromEntries(
+      snap.sidecars.map(({ file, raw, previous }, i) => [
+        'sidecar' + i,
+        () => {
+          // Sidecars are replaced by rename. Leave an untouched generation alone,
+          // including the file whose failed read triggered rollback.
+          const current = readIfPresent(() => fs.statSync(file))
+          if (
+            current &&
+            previous &&
+            current.ino === previous.ino &&
+            current.mtimeMs === previous.mtimeMs &&
+            current.size === previous.size
+          )
+            return
+          if (raw !== null) fs.writeFileSync(file, raw, { mode: 0o600 })
+          else if (current) fs.rmSync(file, { force: true })
+        },
+      ]),
+    ),
+  })
 }
 
 export const claudeModelSwitch: ModelSwitchRecording = {
@@ -73,24 +91,30 @@ export const claudeModelSwitch: ModelSwitchRecording = {
     const afterByte = wholeLinesEnd(nativeFile)
     const marker = makeSwitch(switched, nativeId, lastUuidIn(nativeFile))
     const sidecarPath = singleEngineSwitchesPath(nativeFile)
-    const sidecarBefore = fileSize(sidecarPath)
+    const sidecarBefore = sizeIfPresent(sidecarPath)
     const snap = snapshotFile(nativeFile)
     if (!snap) throw new Error('Claude transcript disappeared before the model switch')
-    appendSingleEngineSwitch(nativeFile, afterByte, marker)
-    const delivered = await deliverSwitchNative(
-      switched.continuation,
-      { engine: switched.engine, nativeId, settingsDir: session.settingsDir, model: switched.toModel },
-      { entry: marker, offset: afterByte, end: afterByte },
-      { conversationId: nativeId, log: nativeFile },
-      'sync',
-    )
-    return () => {
-      try {
-        if (present(sidecarPath)) fs.truncateSync(sidecarPath, sidecarBefore)
-      } catch {
-        /* best effort */
-      }
-      if (delivered) restoreFile(nativeFile, snap)
+    const undo = () =>
+      rollbackRestart({
+        marker: () => {
+          if (sidecarBefore === undefined) fs.rmSync(sidecarPath, { force: true })
+          else fs.truncateSync(sidecarPath, sidecarBefore)
+        },
+        native: () => restoreFile(nativeFile, snap),
+      })
+    try {
+      appendSingleEngineSwitch(nativeFile, afterByte, marker)
+      await deliverSwitchNative(
+        switched.continuation,
+        { engine: switched.engine, nativeId, settingsDir: session.settingsDir, model: switched.toModel },
+        { entry: marker, offset: afterByte, end: afterByte },
+        { conversationId: nativeId, log: nativeFile },
+        'sync',
+      )
+      return undo
+    } catch (error) {
+      undo()
+      throw error
     }
   },
 }

@@ -1,4 +1,4 @@
-// Записи одного прохода. Сбрасываем до сохранения позиции чтения.
+// Buffer one projection pass. Flush the rows before saving the cursor.
 import fs from 'node:fs'
 
 export function projectionOutput(fd: number) {

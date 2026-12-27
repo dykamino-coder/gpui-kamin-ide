@@ -35,9 +35,9 @@ export class UnifiedLog {
   private readonly index: LogIndex
 
   constructor(readonly file: string) {
-    cutTornTail(file)
-    this.last = lastUuidIn(file)
-    this.segmentStart = this.size()
+    const { last, size } = cutTornTail(file)
+    this.last = last
+    this.segmentStart = size
     this.index = new LogIndex(file)
     collected.register(this, this.index)
   }
@@ -135,8 +135,9 @@ export class UnifiedLog {
   /** Undo an unpublished switch marker if persisting its manifest failed.
    * Keep this shared writer alive: a source pump may still hold it. */
   rollback(size: number): void {
+    const parent = lastUuidIn(this.file, size)
     fs.truncateSync(this.file, size)
-    this.last = lastUuidIn(this.file)
+    this.last = parent
     this.segmentStart = size
     this.index.cut(size)
   }

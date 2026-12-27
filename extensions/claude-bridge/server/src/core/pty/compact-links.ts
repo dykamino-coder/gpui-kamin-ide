@@ -1,3 +1,4 @@
+import { absent } from '../utils/file-state'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -66,8 +67,7 @@ export function createCompactLinkStore(file: string) {
         for (const [oldId, newId] of recent) insert(oldId, newId)
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          warnLog('Compact map read failed', { err: String(error) })
-          return
+          throw error
         }
       } finally {
         await handle?.close().catch((error) => warnLog('Compact map close failed', { err: String(error) }))
@@ -131,7 +131,7 @@ export function createCompactLinkStore(file: string) {
       const [previous, following] = [fileOf(id), fileOf(next)]
       const separate = async () =>
         (await startedByClear(previous, following)) || (await branchedOff(previous, following))
-      if (!(await separate().catch(() => false))) continue
+      if (!(await separate().catch(absent))) continue
       links.delete(id)
       dirty = true
       void flush()

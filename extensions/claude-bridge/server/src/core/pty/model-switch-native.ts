@@ -51,7 +51,9 @@ export async function deliverSwitchNative(
   op: 'sync' | 'syncOpen',
 ): Promise<boolean> {
   if (!continuation?.[op]) return false
-  const outcome = await nativeSerialized(target, () => syncNative(continuation, target, [item], context, op))
+  const outcome = await nativeSerialized(target, () =>
+    syncNative(continuation, target, [item], context, op, op === 'sync'),
+  )
   return outcome.kind === 'delivered'
 }
 

@@ -4,6 +4,7 @@ import fs from 'fs'
 import type { WebSocket as WS } from 'ws'
 import type { PtySession, SessionConfig } from '../types/pty'
 import { warnLog } from '../logging'
+import { present } from '../utils/file-state'
 import { nativeSerialized } from '../conversation/write-queue'
 import { healOverfilled } from '../conversation/segment-heal'
 import { restartSegmentFresh } from '../conversation/segment-restore'
@@ -205,7 +206,7 @@ async function createAdmittedSession(
           settingsDirSource,
           // Every branch above that adopts an existing folder (found, reused, a
           // segment's) has it on disk by now; a new session's folder does not exist yet.
-          ownsSettingsDir: !fs.existsSync(settingsDir),
+          ownsSettingsDir: !present(settingsDir),
           requestedResumeId,
           resumeNotFound,
           manifest,
