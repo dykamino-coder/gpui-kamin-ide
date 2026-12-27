@@ -74,6 +74,10 @@ impl RootView {
     }
 
     pub(in crate::state) fn sync_documents(&mut self, cx: &gpui::App) {
+        #[cfg(test)]
+        if let Some(client) = self.ed.owners.test_client.clone() {
+            return self.sync_documents_on(&client, cx);
+        }
         let Some(client) = host_link::client() else {
             return;
         };

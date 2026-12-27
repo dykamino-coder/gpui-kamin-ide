@@ -10,6 +10,21 @@ use crate::host_link::ShellEvent;
 ///`true` — канал обработан здесь.
 pub(crate) fn handle(on_event_tx: &Sender<ShellEvent>, channel: &str, payload: &Value) -> bool {
     match channel {
+        "kamin:fs:moved" => {
+            if let (Some(from), Some(to)) = (payload["from"].as_str(), payload["to"].as_str())
+                && from != to
+                && std::path::Path::new(from).is_absolute()
+                && std::path::Path::new(to).is_absolute()
+            {
+                use crate::events::{EdEvent, TreeEvent};
+                let _ = on_event_tx
+                    .try_send(ShellEvent::Ed(EdEvent::PathMoved(from.into(), to.into())));
+                if let Some(record) = crate::file_undo::Record::host_move(from, to, payload) {
+                    let _ = on_event_tx.try_send(ShellEvent::Ed(EdEvent::PushFsUndo(record)));
+                }
+                let _ = on_event_tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
+            }
+        }
         "kamin:editor:openLocation" => {
             let coordinate = |key: &str| {
                 u32::try_from(payload.get(key)?.as_u64()?)
