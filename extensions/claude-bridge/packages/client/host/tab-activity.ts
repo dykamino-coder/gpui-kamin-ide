@@ -8,6 +8,16 @@ export class TabActivity extends SessionActivity {
   private process?: string
   private link?: SessionActivityUpdate['cliLink']
 
+  /** A replacement owns no turn from the lost process. A live attachment
+   *  replays its own activity, and a transcript can replay old interruptions. */
+  replace(sessionId: string): SessionActivityUpdate | undefined {
+    if (!this.process || this.process === sessionId) return
+    return this.read({
+      type: 'session:activity', sessionId, hookDriven: true, rawTitle: '',
+      isWorking: false, promptReady: true, waiting: false,
+    })
+  }
+
   override read(frame: SessionActivityFrame): SessionActivityUpdate {
     // Another process has its own connection.
     if (this.link && this.process !== frame.sessionId) this.link = null

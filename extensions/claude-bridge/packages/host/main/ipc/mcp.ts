@@ -97,7 +97,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         const registered = registrationFor(server.url)
         if (registered) {
           ({ clientId, clientSecret } = registered)
-          mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret)
+          await mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret)
         }
       }
 
@@ -121,7 +121,7 @@ export function registerMcpIPC(ctx: McpIpcContext): void {
         if (!registered) throw lastErr ?? new Error('DCR failed for all allowlisted client_name values')
         clientId = registered.client_id
         clientSecret = registered.client_secret
-        mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret)
+        await mcpServerManager.setOAuthClientCredentials(id, clientId, clientSecret)
       }
       if (!clientId || clientId.trim() === '') {
         return { ok: false, error: 'This service accepts only programs it knows, and there is no client ID for it. Edit the connector and enter its client ID and secret.' }

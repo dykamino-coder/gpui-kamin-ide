@@ -29,12 +29,12 @@ const connectors = {
     Object.assign(server, server.command === 'missing' ? { status: 'error', error: 'spawn missing ENOENT' } : { status: 'connected' })
     return { ok: true, tools: [] }
   }),
-  addServer: (config: Omit<ExternalMcpServerConfig, 'id'>) => {
+  addServer: async (config: Omit<ExternalMcpServerConfig, 'id'>) => {
     const server: ExternalMcpServerInfo = { ...config, id: `id-${config.name}`, sourceType: 'user', status: 'disconnected', tools: [] }
     servers.push(server)
     return server
   },
-  updateServer: (id: string, patch: object) => Object.assign(servers.find((one) => one.id === id)!, patch),
+  updateServer: async (id: string, patch: object) => Object.assign(servers.find((one) => one.id === id)!, patch),
   removeServer: async (id: string) => { servers = servers.filter((one) => one.id !== id) },
   toggleServer: async (id: string, enabled: boolean) => { servers.find((one) => one.id === id)!.enabled = enabled },
 }

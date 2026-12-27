@@ -1,4 +1,9 @@
 # Runtime backlog: что осталось и как продолжать
+## ChatGPT verification — 2026-12-27
+
+- [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.
+- The stand owner checks recall after compaction for [INC-0127](runtime-issues/INC-2026-0127.md) (#1067), application of a discovered skill for [INC-0146](runtime-issues/INC-2026-0146.md) (#1245), a native folder drop for [INC-0176](runtime-issues/INC-2026-0176.md) (#1793) and recall across engines for [INC-0222](runtime-issues/INC-2026-0222.md) (#2233). The source checks passed.
+- [INC-0131](runtime-issues/INC-2026-0131.md) needs a trace on recurrence. #1244 addressed the stale warning only.
 
 ## KaminIDE 1.1.7 / Bridge 6.3.284 delivery — 2026-12-26
 
@@ -18,6 +23,7 @@ Release commit `e61eba8b9`, published in [kaminide-v1.1.7](https://github.com/dy
 - New: [INC-2026-0240](runtime-issues/INC-2026-0240.md), the shell shows an unavailable list of sessions as an empty one.
 - New: [INC-2026-0242](runtime-issues/INC-2026-0242.md), a reopened branch can turn into the chat it was made of.
 - New: [INC-2026-0241](runtime-issues/INC-2026-0241.md), saving Bridge state can stall unrelated chats.
+- New: [INC-2026-0250](runtime-issues/INC-2026-0250.md), an interrupted turn can still show Working after a Bridge server restart.
 - Still in verify: [INC-2026-0213](runtime-issues/INC-2026-0213.md), [INC-2026-0214](runtime-issues/INC-2026-0214.md) and [INC-2026-0222](runtime-issues/INC-2026-0222.md). Each card names what is missing.
 - Not checked live: ChatGPT, whose limit is used up until 27 December, Antigravity, which has no sign-in on the test server, and a second client on the same chats.
 
