@@ -18,6 +18,8 @@ pub struct EditorTab {
     pub(crate) base: Option<crate::editor_file::Revision>,
     /// Подтверждение закрытия относится только к показанной версии буфера.
     pub(crate) edit_revision: u64,
+    /// An extension edit is published before the queued input notification.
+    pub(crate) reported_edit: Option<gpui_component::input::Rope>,
     /// EOL файла на момент открытия ("LF"|"CRLF") — статус-бар.
     pub eol: &'static str,
     /// Последняя активность таба — LRU-вытеснение при лимите 12.

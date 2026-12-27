@@ -186,3 +186,6 @@ mod burst;
 
 #[path = "editor_write_tests.rs"]
 mod writes;
+
+#[path = "document_notifications.rs"]
+mod notifications;

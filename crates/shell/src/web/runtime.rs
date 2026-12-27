@@ -39,8 +39,9 @@ pub(super) struct Entry<T> {
     pub frame: bool,
     pub external: bool,
     pub started: Instant,
+    paused: bool,
     ready_at: Option<Instant>,
-    retry_at: Instant,
+    pub(super) retry_at: Instant,
     attempts: u8,
     #[cfg(debug_assertions)]
     keyed_mutex: Option<bool>,
@@ -98,6 +99,7 @@ impl<T> Runtime<T> {
             }
         }
         self.serial += 1;
+        super::respawn::VIEWS.changed();
         let token = self.serial;
         let e = self.entries.entry(id.into()).or_insert_with(|| Entry {
             owner: owner.into(),
@@ -111,6 +113,7 @@ impl<T> Runtime<T> {
             frame: false,
             external: false,
             started: now,
+            paused: false,
             ready_at: None,
             retry_at: now,
             attempts: 0,
@@ -119,6 +122,7 @@ impl<T> Runtime<T> {
         });
         e.incarnation = token;
         e.phase = Phase::Requested;
+        e.paused = false;
         e.started = now;
         e.revision = revision;
         e.js = false;
@@ -135,6 +139,7 @@ impl<T> Runtime<T> {
             return Err(browser);
         }
         let e = self.entries.get_mut(id).unwrap();
+        super::respawn::VIEWS.changed();
         e.browser = Some(browser);
         e.phase = if e.js && e.frame {
             e.ready_at = Some(now);
@@ -175,6 +180,7 @@ impl<T> Runtime<T> {
             Phase::Failed
         };
         e.retry_at = now + Duration::from_secs(u64::from(e.attempts));
+        super::respawn::RECOVERY.at(e.retry_at);
         e.accelerated = false;
         e.js = false;
         e.frame = false;
@@ -206,16 +212,6 @@ impl<T> Runtime<T> {
     pub fn changed(&self, id: &str, revision: Option<u64>, _now: Instant) -> bool {
         self.entries.get(id).is_some_and(|e| e.revision != revision)
     }
-    // Chromium не обязан давать первый кадр, пока вью спит. Создание
-    // браузера по-прежнему ограничено сроком даже у скрытой панели.
-    pub fn defer_sleeping(&mut self, sleeping: &std::collections::HashSet<String>, now: Instant) {
-        for (id, e) in &mut self.entries {
-            if e.phase == Phase::Loading && sleeping.contains(id) {
-                e.started = now;
-            }
-        }
-    }
-
     pub fn overdue(&self, now: Instant) -> Vec<(String, u64)> {
         self.entries
             .iter()

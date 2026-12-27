@@ -31,6 +31,7 @@ class Exports:
         self.public_globs = set()
         self.exported = set()
         self.modules = set()
+        self.defined = set()
         for filename, source in sources.items():
             self.read(source, file_module(filename))
         self.explicit = set(self.aliases)
@@ -47,8 +48,8 @@ class Exports:
                         for name in names:
                             if len(name) == len(resolved) + 1 and name[:-1] == resolved:
                                 alias = module + name[-1:]
-                                if alias in self.explicit:
-                                    continue  # An explicit import shadows glob imports.
+                                if alias in self.explicit or alias in self.defined:
+                                    continue  # An import by name or an item here shadows globs.
                                 if alias != name and name not in self.aliases[alias]:
                                     self.aliases[alias].add(name)
                                     if (module, target) in self.public_globs:
@@ -77,6 +78,7 @@ class Exports:
             if module_scope and word in ('mod', 'fn', 'struct', 'enum', 'trait',
                                          'type', 'const', 'static', 'union'):
                 if index + 1 < len(words) and IDENT.fullmatch(words[index + 1][0]):
+                    self.defined.add(module + (words[index + 1][0],))
                     if word == 'mod':
                         self.modules.add(module + (words[index + 1][0],))
                     if visible:
@@ -90,8 +92,12 @@ class Exports:
                 module, module_scope = scopes.pop()
             index += 1
 
-    def resolve(self, path, seen=frozenset()):
-        """Follow aliases (including module prefixes), glob chains and cycles."""
+    def resolve(self, path):
+        """Follow aliases (including module prefixes) and glob chains. A name that
+        only leads back to itself stays as written: the guard must still see it."""
+        return self.follow(path, frozenset()) or {path}
+
+    def follow(self, path, seen):
         for size in range(len(path), 0, -1):
             prefix, suffix = path[:size], path[size:]
             # Rust has separate module/type and value namespaces: a module may
@@ -105,7 +111,7 @@ class Exports:
                 if not targets:
                     return {path}
                 return set().union(*(
-                    self.resolve(target + suffix, seen | {prefix})
+                    self.follow(target + suffix, seen | {prefix})
                     for target in targets))
         return {path}
 

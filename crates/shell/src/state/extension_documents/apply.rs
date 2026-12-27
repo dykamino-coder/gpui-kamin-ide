@@ -42,15 +42,6 @@ pub(super) fn replace(
     {
         return false;
     }
-    // replace_all records one undo step but emits no InputEvent::Change.
-    let Some(tab) = view.document_mut(owner) else {
-        return false;
-    };
-    tab.dirty = true;
-    tab.minimap_stale = true;
-    tab.edit_revision += 1;
-    view.sync_documents(cx);
-    view.schedule_checkpoint(cx);
-    cx.notify();
+    view.record_editor_change(input.entity_id(), false, true, cx);
     true
 }

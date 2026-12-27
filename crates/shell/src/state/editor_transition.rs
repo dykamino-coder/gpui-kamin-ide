@@ -76,6 +76,7 @@ impl RootView {
             if let Some((tabs, index)) = self.ed.editor_tabs_stash.remove(&id) {
                 self.ed.editor_tabs = tabs;
                 self.ed.editor_active = index;
+                self.ed.tabs_reveal_active = true;
                 self.ed.pending_reload.extend(
                     self.ed
                         .editor_tabs

@@ -21,20 +21,11 @@ const META = 'io.modelcontextprotocol/'
 const STATELESS_ERRORS = new Set([-32020, -32021, -32022])
 /** How long a stdio server may stay silent on the probe before it is read as handshake-only. */
 export const DISCOVER_PROBE_MS = 5000
-/** Rounds of input one request may ask for before the client gives up. */
-export const MAX_INPUT_ROUNDS = 8
+import { record, rounds } from './stateless-input'
+export { McpStreamLostError, MAX_INPUT_ROUNDS } from './stateless-input'
 
 export type McpReply = { result?: any; error?: { code: number; message: string; data?: any } }
 export type McpBody = Record<string, unknown> & { method?: unknown; params?: unknown; id?: unknown }
-
-/** The event stream of a stateless request closed before its reply: the request is lost. */
-export class McpStreamLostError extends Error {
-  override readonly name = 'McpStreamLostError'
-}
-
-function record(value: unknown): Record<string, any> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, any>) : undefined
-}
 
 export function isStateless(state: McpServerState | undefined): boolean {
   return isMcpStatelessRevision(state?.protocolVersion)
@@ -216,42 +207,6 @@ export async function openStdio(ctx: TransportContext, id: string, send: (messag
   send({ jsonrpc: '2.0', method: 'notifications/initialized' })
 }
 
-/** Whether a lost request may be sent again: anything but a tool call, and a
- *  tool call only when the tool says it is read-only or idempotent. */
-function reissuable(state: McpServerState, body: McpBody): boolean {
-  if (body.method !== 'tools/call') return true
-  const annotations = record(record(state.toolSchemas.get(record(body.params)?.name))?.annotations)
-  return annotations?.readOnlyHint === true || annotations?.idempotentHint === true
-}
-
-/** The same request under a new id (its progress token follows the id). */
-function retryBody(state: McpServerState, body: McpBody, params: Record<string, unknown>): McpBody {
-  const id = state.nextRequestId++
-  const meta = record(params._meta)
-  return { ...body, id, params: meta && 'progressToken' in meta ? { ...params, _meta: { ...meta, progressToken: id } } : params }
-}
-
-/** Answers a server's input requests through the handlers of server requests
- *  (elicitation is asked the same way); a request it cannot answer fails the call. */
-async function answerInputs(ctx: TransportContext, id: string, requests: unknown): Promise<Record<string, unknown>> {
-  const answers: Record<string, unknown> = {}
-  for (const [key, request] of Object.entries(record(requests) ?? {})) {
-    answers[key] = await new Promise((resolve, reject) => {
-      const signal = ctx.shutdownSignal
-      const cancelled = () => reject(new Error('MCP request cancelled'))
-      if (signal?.aborted) return cancelled()
-      signal?.addEventListener('abort', cancelled, { once: true })
-      const message = { jsonrpc: '2.0', id: `input:${key}`, method: record(request)?.method, params: record(request)?.params }
-      ctx.handleServerMessage(id, message, (reply: any) => {
-        signal?.removeEventListener('abort', cancelled)
-        if (reply?.error) reject(new Error(`MCP input request "${key}" (${String(message.method)}) failed: ${reply.error.message}`))
-        else resolve(reply?.result)
-      }, signal)
-    })
-  }
-  return answers
-}
-
 /** Runs one request to its final answer. Stateless only: `input_required` is
  *  answered and retried under a new id with the exact `requestState`; a stream
  *  lost before the reply is re-sent once when the request may be repeated. */
@@ -263,34 +218,4 @@ export function statelessRounds(
 ): Promise<McpReply> {
   // A handshake-era request or a notification is sent as it is, with no extra turn.
   return isStateless(state) && body.id !== undefined ? rounds(ctx, state, body, send) : send(body)
-}
-
-async function rounds(
-  ctx: TransportContext,
-  state: McpServerState,
-  body: McpBody,
-  send: (body: McpBody) => Promise<McpReply>,
-): Promise<McpReply> {
-  const base = { ...record(body.params) }
-  let reply: McpReply
-  try {
-    reply = await send(body)
-  } catch (error) {
-    if (!(error instanceof McpStreamLostError) || !reissuable(state, body)) throw error
-    reply = await send(retryBody(state, body, base))
-  }
-  for (let round = 0; reply.result?.resultType === 'input_required'; round++) {
-    if (round >= MAX_INPUT_ROUNDS) throw new Error(`MCP server "${state.config.name}" asked for input more than ${MAX_INPUT_ROUNDS} times`)
-    const { inputRequests, requestState } = reply.result
-    const serverId = [...ctx.servers].find(([, candidate]) => candidate === state)?.[0]
-    const params: Record<string, unknown> = { ...base }
-    if (inputRequests !== undefined && serverId) params.inputResponses = await answerInputs(ctx, serverId, inputRequests)
-    if (requestState !== undefined) params.requestState = requestState
-    reply = await send(retryBody(state, body, params))
-  }
-  const type = reply.result?.resultType
-  if (type !== undefined && type !== 'complete') {
-    throw new Error(`MCP server "${state.config.name}" answered result type "${String(type)}", which this client does not handle`)
-  }
-  return reply
 }

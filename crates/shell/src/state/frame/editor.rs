@@ -93,23 +93,7 @@ impl RootView {
             let sub = cx.subscribe(&input, move |this, input, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let reload = this.ed.reload_suppress.remove(&input.entity_id());
-                    let ed = &mut this.ed;
-                    let others = ed.editor_tabs_stash.values_mut().flat_map(|(tabs, _)| tabs);
-                    if let Some(tab) = ed
-                        .editor_tabs
-                        .iter_mut()
-                        .chain(others)
-                        .find(|t| t.input == input)
-                    {
-                        tab.minimap_stale = true;
-                        tab.edit_revision += 1;
-                        if !reload {
-                            tab.dirty = true;
-                            this.schedule_checkpoint(cx);
-                        }
-                        this.sync_documents(cx);
-                        cx.notify();
-                    }
+                    this.record_editor_change(input.entity_id(), reload, false, cx);
                 }
             });
             if !request.restore && request.select {
@@ -153,6 +137,7 @@ impl RootView {
                     dirty,
                     base,
                     edit_revision: 0,
+                    reported_edit: None,
                     document_owner,
                     eol,
                     last_used: std::time::Instant::now(),

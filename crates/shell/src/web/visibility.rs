@@ -58,8 +58,12 @@ pub fn mark_visible(ids: Vec<String>, retained: Vec<String>) {
         return;
     };
     let appeared: Vec<String> = next.difference(&views.visible).cloned().collect();
+    let retained = retained.into_iter().collect();
+    if views.visible != next || views.retained != retained {
+        super::respawn::VIEWS.changed();
+    }
     views.visible = next;
-    views.retained = retained.into_iter().collect();
+    views.retained = retained;
     wake(&mut views, appeared);
 }
 
@@ -129,6 +133,7 @@ pub(crate) fn set_window_shown(shown: bool) {
         return;
     }
     views.window_hidden = !shown;
+    super::respawn::VIEWS.changed();
     // Невидимые по раскладке усыпляет `sleep_hidden` (с сообщением exthost);
     // здесь — только показанные раскладкой.
     let laid_out: Vec<String> = ids

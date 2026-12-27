@@ -156,4 +156,56 @@ impl RootView {
         })
         .detach();
     }
+    pub(super) fn record_editor_change(
+        &mut self,
+        id: gpui::EntityId,
+        reload: bool,
+        extension: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let ed = &mut self.ed;
+        let others = ed.editor_tabs_stash.values_mut().flat_map(|(tabs, _)| tabs);
+        let Some(tab) = ed
+            .editor_tabs
+            .iter_mut()
+            .chain(others)
+            .find(|tab| tab.input.entity_id() == id)
+        else {
+            return;
+        };
+        // Multiple replace_all calls can queue Change events in one update.
+        // Each callback sees the latest text, so all matching echoes must be
+        // ignored until a different edit or a reload retires the snapshot.
+        if extension {
+            tab.reported_edit = Some(tab.input.read(cx).text().clone());
+        } else if !reload
+            && tab
+                .reported_edit
+                .as_ref()
+                .is_some_and(|reported| reported == tab.input.read(cx).text())
+        {
+            return;
+        } else {
+            tab.reported_edit = None;
+        }
+        tab.minimap_stale = true;
+        tab.edit_revision += 1;
+        if !reload {
+            tab.dirty = true;
+            self.schedule_checkpoint(cx);
+        }
+        self.sync_documents(cx);
+        cx.notify();
+    }
+
+    // Exercise the same-turn case before GPUI can deliver either change echo.
+    #[cfg(test)]
+    pub(super) fn apply_before_notifications(
+        &mut self,
+        action: Action,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut batch = Batch::capture(self, action, cx).unwrap().check().unwrap();
+        batch.current(self, cx) && batch.apply(self, cx)
+    }
 }
