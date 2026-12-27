@@ -110,7 +110,7 @@ fn write_text(station: &str) {
 fn isolated_cut() {
     const CHILD: &str = "KAMIN_TEST_CUT_CHILD";
     const PASS: &str = "verified private station clipboard";
-    if std::env::var_os(CHILD).is_none() {
+    if crate::environment::var_os(CHILD).is_none() {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
