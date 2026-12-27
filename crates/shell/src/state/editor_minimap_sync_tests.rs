@@ -175,11 +175,11 @@ fn session_batch_opens_stashed_drafts_block_removal_and_update(cx: &mut TestAppC
     });
 }
 
+#[path = "extension_document_tests.rs"]
+mod extension_document_tests;
+
 #[path = "editor_batch_tests.rs"]
 mod batches;
 
 #[path = "editor_recovery_tests.rs"]
 mod recovery;
-
-#[path = "extension_document_tests.rs"]
-mod extension_document_tests;
