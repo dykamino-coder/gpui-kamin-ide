@@ -19550,7 +19550,9 @@ var init_plugin_monitors = __esm({
         const ends = [...this.running.values()].map(async (monitor) => {
           if (!monitor.ending && await monitor.stop()) this.running.delete(monitor.id);
         });
-        return this.stopping = Promise.all([this.stopping, ...ends]);
+        this.stopping = Promise.all([this.stopping, ...ends]).then(() => {
+        });
+        return this.stopping;
       }
       launch(plugin, declared4, context3) {
         const id = `${this.tabId}/${plugin.key}/${declared4.name}`;
