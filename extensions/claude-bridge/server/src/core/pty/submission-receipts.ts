@@ -9,12 +9,7 @@ import { parseSubmissionContext, type SubmissionContext } from '../types/submiss
 import { rememberAttachments } from '../conversation/submission-attachments'
 import { inputBudget, releasesInput } from './session-input-budget'
 import { publishSessionTitle } from './session-title-publication'
-import {
-  attachmentDisplay,
-  recordAttachmentRow,
-  recordTerminalAttachments,
-  type AttachmentSend,
-} from './attachment-rows'
+import { attachmentDisplay, recordAttachmentRow, recordTerminalAttachments, type AttachmentSend } from './attachment-rows'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { titleSnippet } from './session-title'
 
