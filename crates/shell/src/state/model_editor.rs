@@ -44,6 +44,20 @@ pub struct EditorState {
     pub tabs_reveal_active: bool,
 }
 
+impl EditorState {
+    /// The open tabs of every session. Extensions see an inactive one as well.
+    pub(crate) fn all_tabs(&self) -> impl Iterator<Item = &EditorTab> {
+        let others = self.editor_tabs_stash.values().flat_map(|(tabs, _)| tabs);
+        self.editor_tabs.iter().chain(others)
+    }
+
+    pub(crate) fn queue_reload(&mut self, path: String) {
+        if !self.pending_reload.contains(&path) {
+            self.pending_reload.push(path);
+        }
+    }
+}
+
 impl super::model::RootView {
     pub(crate) fn present_modal(&mut self, modal: Modal) {
         if self.modal.is_some() || !self.ed.pending_modals.is_empty() {

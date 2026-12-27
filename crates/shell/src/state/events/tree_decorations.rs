@@ -109,12 +109,7 @@ impl RootView {
                     {
                         return;
                     }
-                    let paths = self
-                        .ed
-                        .editor_tabs
-                        .iter()
-                        .map(|tab| tab.path.clone())
-                        .collect();
+                    let paths = self.ed.all_tabs().map(|tab| tab.path.clone()).collect();
                     self.apply_editor(ShellEvent::Ed(EdEvent::FilesChanged(paths)), cx);
                 }
                 if let Some(id) = walked {
