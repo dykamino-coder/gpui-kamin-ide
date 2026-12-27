@@ -135,6 +135,11 @@ Invoke-Setup $download @('/update')
 Test-Installed $version
 Test-ForeignFiles
 $first = Read-Inventory
+# A matching backup name or old installer name is not proof that setup produced it.
+foreach ($name in @('.kamin-old-ABC123','.kamin-old-123-4','KaminIDE_0.0.1_x64-setup.exe')) {
+    $foreign[$name] = 'private copy'
+    [IO.File]::WriteAllText((Join-Path $root $name), $foreign[$name])
+}
 # A new resource that first appears after an existing receipt must also be preserved.
 $resource = 'version.txt'
 if (!$first.files.Contains($resource)) { throw 'No version marker' }
@@ -150,6 +155,33 @@ Test-Installed $version
 Test-ForeignFiles
 $null = Read-Inventory
 if (Test-Path -LiteralPath $download) { throw 'Legacy download survived the second install' }
+# Recreate both an old interrupted inventory (empty digest) and the new plan.
+# The user creates these names between intent and publication. Neither ships now.
+$intent = Read-Inventory
+$intent.installing = $true
+$absent = 'snapshot_blob.bin'
+if ($intent.files.Contains($absent)) { $absent = 'optional-snapshot.bin' }
+$intent.files[$absent] = ''
+$intent['planned'] = @('not-yet-published.bin')
+[IO.File]::WriteAllText($list, ($intent | ConvertTo-Json -Depth 8 -Compress))
+Set-ItemProperty -Path $reg -Name Inventory -Value (Get-FileHash $list).Hash
+foreach ($name in @($absent,'not-yet-published.bin')) {
+    $foreign[$name] = 'not shipped'
+    [IO.File]::WriteAllText((Join-Path $root $name), $foreign[$name])
+}
+Invoke-Setup $package.FullName @('/S')
+Test-Installed $version
+Test-ForeignFiles
+$recovered = Read-Inventory
+foreach ($name in $foreign.Keys) {
+    if ($recovered.files.Contains($name)) { throw "Inventory adopted a foreign file: $name" }
+}
+Write-Output 'Unpublished names and unrecorded backups survived recovery'
+
+# A stale registration and a damaged receipt must not authorize replacement.
+[IO.File]::Move($exe, (Join-Path $run 'prior-app.exe'))
+[IO.File]::WriteAllText((Join-Path $root $resource), 'mine after damage')
+$foreign['version.txt.before-KaminIDE-2'] = 'mine after damage'
 [IO.File]::WriteAllText($list, 'damaged')
 Invoke-Setup $package.FullName @('/S')
 Test-Installed $version
@@ -162,4 +194,23 @@ Invoke-Setup $package.FullName @('/S')
 Test-Installed $version
 Remove-TestInstall
 Wait-ForCondition { !(Test-Path -LiteralPath $root) } 'clean installation root'
+# An occupied default with a namesake EXE but no InstallDir is not an upgrade.
+$outer = $root
+[IO.Directory]::CreateDirectory($outer) | Out-Null
+$namesake = $exe
+[IO.File]::WriteAllText($namesake, 'unregistered application')
+[IO.File]::WriteAllText((Join-Path $outer 'version.txt'), 'own version')
+$root = Join-Path $outer 'KaminIDE'
+$exe = Join-Path $root 'kaminide-gpui.exe'
+$stub = Join-Path $root 'kaminide-setup.exe'
+$list = Join-Path $root '.kamin-installed.json'
+Invoke-Setup $package.FullName @('/S')
+Test-Installed $version
+Remove-TestInstall
+Wait-ForCondition { !(Test-Path -LiteralPath $root) } 'nested installation root'
+if ([IO.File]::ReadAllText($namesake) -cne 'unregistered application' -or
+    [IO.File]::ReadAllText((Join-Path $outer 'version.txt')) -cne 'own version') {
+    throw 'Unregistered namesake or document changed'
+}
+Write-Output 'Unregistered namesake preserved outside nested installation'
 Write-Output 'Installer lifecycle passed'

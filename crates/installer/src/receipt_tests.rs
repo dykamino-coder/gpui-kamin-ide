@@ -113,7 +113,10 @@ fn location_distinguishes_first_install_and_registered_legacy() {
     for rel in [APP, "notes.txt"] {
         fs::write(dir.join(rel), "old").unwrap();
     }
-    assert_eq!(choose(dir.into(), false, false).unwrap(), dir);
+    assert_eq!(
+        choose(dir.into(), false, false).unwrap(),
+        dir.join("KaminIDE")
+    );
     assert_eq!(choose(dir.into(), true, false).unwrap(), dir);
     install(&fresh(dir), &[], true);
     assert_eq!(fs::read(dir.join(APP)).unwrap(), b"installed");
@@ -183,3 +186,50 @@ mod recovery_tests;
 
 #[path = "timing_tests.rs"]
 mod timing_tests;
+
+#[test]
+fn intent_does_not_adopt_an_unpublished_name() {
+    let t = tempfile::tempdir().unwrap();
+    let path = t.path().join("snapshot_blob.bin");
+    let mut binding = String::new();
+    let plan = Install::begin(
+        &fresh(t.path()),
+        vec![APP.into(), SETUP.into(), "snapshot_blob.bin".into()],
+        false,
+        |digest| {
+            binding = digest.to_owned();
+            Ok(())
+        },
+    )
+    .unwrap();
+    drop(plan);
+    fs::write(&path, "mine").unwrap();
+    let intent = Receipt::load(t.path(), &binding).unwrap();
+    let done = install(&intent, &[], false);
+    done.retire(&mut Receipt::default());
+    assert_eq!(fs::read(path).unwrap(), b"mine");
+}
+
+#[test]
+fn no_sweeping_of_unrecorded_backups() {
+    let t = tempfile::tempdir().unwrap();
+    let old = install(&fresh(t.path()), &[], false);
+    let path = t.path().join(".kamin-old-ABC123");
+    fs::write(&path, "mine").unwrap();
+    let list = crate::recovery::inventory(t.path(), old.binding.as_deref(), false).unwrap();
+    list.retire(&mut Receipt::default());
+    assert_eq!(fs::read(path).unwrap(), b"mine");
+}
+
+#[test]
+fn damaged_inventory_gives_no_authority_over_existing_names() {
+    let t = tempfile::tempdir().unwrap();
+    fs::write(t.path().join(LIST), "invalid").unwrap();
+    fs::write(t.path().join("version.txt"), "mine").unwrap();
+    let old = crate::recovery::inventory(t.path(), Some("bad"), true).unwrap();
+    install(&old, &["version.txt"], old.legacy);
+    assert_eq!(
+        fs::read(t.path().join("version.txt.before-KaminIDE-1")).unwrap(),
+        b"mine"
+    );
+}
