@@ -31,7 +31,7 @@ curl --fail --silent --show-error --location --retry 3 \
   https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb -o /tmp/microsoft.deb
 dpkg -i /tmp/microsoft.deb
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends powershell
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends powershell util-linux
 pwsh -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
 sh workspace/install-ripgrep.sh
 cp -a /ms-playwright /tmp/bridgeweb-playwright
@@ -47,10 +47,20 @@ cd ../workspace
 npm ci --no-audit --no-fund
 # Runtime bundles only: declarations need the root dependencies, absent here.
 node build.mjs --no-types
-result=0
-npm run test:browser > /tmp/browser-output/tests.log 2>&1 || result=$?
-cat /tmp/browser-output/tests.log
-exit $result
+cpu=$(awk '/Cpus_allowed_list/{split($2,x,/[-,]/);print x[1]}' /proc/self/status)
+taskset -pc "$cpu" $$
+for n in $(seq 1 35); do
+  if [ "$n" = 1 ]; then export REST_PROBE=yes; else export REST_PROBE=no; fi
+  filter=''
+  if [ "$n" -gt 15 ]; then filter='--test-name-pattern=virtual.scroll.beyond'; fi
+  log=/tmp/browser-output/round-$n.log
+  status=0
+  node ../packages/test-support/run-node-tests.mjs --import ./test/linux-browser-only.mjs --test --test-concurrency=1 $filter test/history-pages.smoke.mjs > "$log" 2>&1 || status=$?
+  echo "ROUND $n result=$status"
+  grep -E 'virtual scroll beyond|COLD_TRACE|AbortError|Error:|^✖' "$log" || true
+  if [ "$status" != 0 ]; then tail -45 "$log"; exit 1; fi
+  if ! grep -q 'virtual scroll beyond' "$log"; then head -20 "$log"; exit 1; fi
+done
 `
 try {
   const created = run(['create', '--name', name, '--mount', `type=bind,source=${repo},target=/source,readonly`,
