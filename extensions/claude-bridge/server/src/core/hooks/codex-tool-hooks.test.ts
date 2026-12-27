@@ -253,6 +253,23 @@ describe('a hook decision on Codex', () => {
     expect(call.mustFinishInline).toBe(true)
   })
 
+  it('runs a user settings post hook with once on every matching call', async () => {
+    const a = sessions[0]!
+    write(['owner'], {
+      hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ ...local, once: true, if: 'Bash(echo *)' }] }] },
+    })
+    registerCodexToolHooks(a)
+    for (const command of ['pwd', 'echo first', 'echo second']) {
+      const call = codexToolCall(a, 'Bash', { command })!
+      expect(await call.before(unasked)).toBeUndefined()
+      await call.after({ content: [] })
+    }
+    expect(vi.mocked(dispatchHook).mock.calls.map((call) => call[2].tool_input)).toEqual([
+      { command: 'echo first' },
+      { command: 'echo second' },
+    ])
+  })
+
   it('masks the published catalog once, after authorization', async () => {
     const a = sessions[0]!
     a.host = { tools: [], platform: 'linux', place: 'the client host', hookOperations: ['pre-tool', 'post-tool'] }
