@@ -20,7 +20,7 @@ use crate::hooks::IntoHooked;
 use crate::style::computed::{BoxStyle, Computed};
 use crate::style::values::value::Len;
 use crate::text::text_box::normal_fraction;
-use gpui::{AnyElement, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 
 pub(crate) mod atom_piece;
 pub(crate) mod route;
@@ -46,10 +46,24 @@ fn paragraph_routed(
         base.reset_text_box.first_line = None;
         let nodes_owned = nodes.to_vec();
         let opts_owned = opts.clone();
-        let text = first_line_text::measure(nodes, inherited, &opts.cx);
-        let mut lines = text.split('\n');
-        let plain = lines.next().unwrap_or_default();
-        if !crate::dom::whitespace::blank_text(plain) {
+        let flow_text = edges::has_flow_text(nodes);
+        let input = first_line_text::measure(nodes, inherited, &opts.cx, &mut |e, context| {
+            if crate::layout::box_kind::out_of_flow(&e.style.used()) {
+                return Some(crate::text::inline::Piece::Overlay(
+                    gpui::Empty.into_any_element(),
+                    Default::default(),
+                ));
+            }
+            atom_piece::atom_piece(
+                e,
+                inherited,
+                opts,
+                flow_text,
+                context,
+                &atom_piece::AtomRuby::for_atom(e),
+            )
+        });
+        if !crate::dom::whitespace::blank_text(input.first()) {
             let size = own_size(&base, opts);
             let line = base.numeric_line_px(opts.base_size()).unwrap_or_else(|| {
                 crate::text::metrics::normal_px(
@@ -102,16 +116,12 @@ fn paragraph_routed(
                     .unwrap_or(line),
                 _ => line * measure_size / size.max(1.0),
             };
-            let following = lines
-                .map(|line| SharedString::from(line.to_owned()))
-                .collect();
             return crate::layout::float::split_flow::FirstLine::new(
                 build,
-                SharedString::from(plain.to_owned()),
+                input,
                 font,
                 measure_size,
                 line,
-                following,
                 (normal_font, size),
             )
             .first_height(first_lh)

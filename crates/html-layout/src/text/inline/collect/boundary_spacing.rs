@@ -57,7 +57,9 @@ pub(super) fn boundary_gap_after_box(
 /// не межбуквенный интервал, и перебивать его нельзя.
 fn last_text(pieces: &mut [Piece]) -> Option<&mut BoxStyle> {
     pieces.iter_mut().rev().find_map(|p| match p {
-        Piece::Text { text, style } if text != SPACER && text.chars().any(|c| !bidi_format(c)) => {
+        Piece::Text { text, style }
+            if !style.is_spacer && text.chars().any(|c| !bidi_format(c)) =>
+        {
             Some(style)
         }
         _ => None,
@@ -139,10 +141,12 @@ impl Edges {
             // A surviving space carries the inline metrics itself. Keep the
             // placeholder only for an inline that really lost all its text.
             if let Some(at) = edge.metric
-                && last_text(group).is_some()
-                && let Piece::Text { text, .. } = &mut group[at]
+                && let Some(style) = last_text(group)
             {
-                text.clear();
+                style.metrics_if_trimmed = true;
+                if let Piece::Text { text, .. } = &mut group[at] {
+                    text.clear();
+                }
             }
             set_parent_boundary_spacing(group, edge.spacing);
         }

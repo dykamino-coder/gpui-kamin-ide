@@ -1,10 +1,9 @@
 //! FirstLine: первая строка, отделённая от остального потока (::first-line).
 
-use super::{Cut, Split};
+use super::{Cut, LineInput, Split};
 use crate::hooks::Hooks;
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, Font, LayoutId, LineFragment, Pixels, SharedString,
-    Style, Window, px, size,
+    AnyElement, App, AvailableSpace, Bounds, Font, LayoutId, Pixels, Style, Window, px, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -17,8 +16,7 @@ use std::rc::Rc;
 /// собирает по ней прогоны.
 pub struct FirstLine {
     pub(super) build: Split,
-    pub(super) text: SharedString,
-    following: Vec<SharedString>,
+    input: Rc<LineInput>,
     normal: (Font, f32),
     pub(super) font: Font,
     pub(super) font_size: f32,
@@ -32,17 +30,15 @@ pub struct FirstLine {
 impl FirstLine {
     pub fn new(
         build: Split,
-        text: SharedString,
+        input: LineInput,
         font: Font,
         font_size: f32,
         line_height: f32,
-        following: Vec<SharedString>,
         normal: (Font, f32),
     ) -> Self {
         FirstLine {
             build,
-            text,
-            following,
+            input: Rc::new(input),
             normal,
             font,
             font_size,
@@ -61,7 +57,8 @@ impl FirstLine {
 
 /// Длина первой строки и высота абзаца при заданной ширине.
 pub(super) fn measure_first_line(
-    text: &str,
+    input: &LineInput,
+    range: std::ops::Range<usize>,
     font: &Font,
     font_size: f32,
     line_height: f32,
@@ -71,10 +68,9 @@ pub(super) fn measure_first_line(
     let mut wrapper = window
         .text_system()
         .line_wrapper(font.clone(), px(font_size));
-    let boundaries: Vec<_> = wrapper
-        .wrap_line_css(&[LineFragment::text(text)], width)
-        .collect();
-    let at = boundaries.first().map(|b| b.ix).unwrap_or(text.len());
+    let fragments = input.fragments(range.start, range.len());
+    let boundaries: Vec<_> = wrapper.wrap_line_css(&fragments, width).collect();
+    let at = boundaries.first().map(|b| b.ix).unwrap_or(range.len());
     (at, px((boundaries.len() + 1) as f32 * line_height))
 }
 
@@ -82,9 +78,11 @@ impl Hooks for FirstLine {
     type Layout = ();
     type Prepaint = AnyElement;
 
-    fn request_layout(&mut self, window: &mut Window, _cx: &mut App) -> (LayoutId, ()) {
-        let text = self.text.clone();
-        let following = self.following.clone();
+    fn request_layout(&mut self, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+        Rc::get_mut(&mut self.input)
+            .unwrap()
+            .measure_atoms(window, cx);
+        let input = self.input.clone();
         let font = self.font.clone();
         let font_size = self.font_size;
         let line_height = self.line_height;
@@ -98,16 +96,25 @@ impl Hooks for FirstLine {
                     AvailableSpace::Definite(w) => w,
                     _ => window.viewport_size().width,
                 });
-                let (at, _) =
-                    measure_first_line(&text, &font, font_size, line_height, width, window);
+                let (at, _) = measure_first_line(
+                    &input,
+                    0..input.first().len(),
+                    &font,
+                    font_size,
+                    line_height,
+                    width,
+                    window,
+                );
                 let mut height = px(first_height.unwrap_or(line_height));
                 // Only the first formatted line uses the pseudo's font.
                 // Reshape its remainder with the ordinary font (CSS Pseudo 4
                 // §first-line-inheritance), including its different wraps.
-                let remainder = text[at..].trim_start();
+                let first = input.first();
+                let remainder = first[at..].trim_start();
                 if !remainder.is_empty() {
                     height += measure_first_line(
-                        remainder,
+                        &input,
+                        first.len() - remainder.len()..first.len(),
                         &normal.0,
                         normal.1,
                         line_height,
@@ -118,9 +125,19 @@ impl Hooks for FirstLine {
                 }
                 // The styled first line does not remove subsequent hard lines
                 // from normal flow (CSS 2 section 10.8).
-                for line in &following {
-                    height +=
-                        measure_first_line(line, &normal.0, normal.1, line_height, width, window).1;
+                let mut start = first.len() + 1;
+                for line in input.text().split('\n').skip(1) {
+                    height += measure_first_line(
+                        &input,
+                        start..start + line.len(),
+                        &normal.0,
+                        normal.1,
+                        line_height,
+                        width,
+                        window,
+                    )
+                    .1;
+                    start += line.len() + 1;
                 }
                 cut.set(Cut { at, width });
                 size(width, height)
@@ -138,7 +155,8 @@ impl Hooks for FirstLine {
     ) -> AnyElement {
         let at = if bounds.size.width != self.cut.get().width && bounds.size.width > px(0.) {
             measure_first_line(
-                &self.text,
+                &self.input,
+                0..self.input.first().len(),
                 &self.font,
                 self.font_size,
                 self.line_height,
@@ -149,7 +167,7 @@ impl Hooks for FirstLine {
         } else {
             self.cut.get().at
         };
-        let mut child = (self.build)(at, bounds.size.width);
+        let mut child = (self.build)(self.input.text_offset(at), bounds.size.width);
         child.layout_as_root(
             size(
                 AvailableSpace::Definite(bounds.size.width),

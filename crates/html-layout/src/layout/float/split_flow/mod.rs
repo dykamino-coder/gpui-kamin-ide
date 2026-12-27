@@ -7,7 +7,9 @@
 use gpui::{AnyElement, Pixels};
 use std::rc::Rc;
 mod first_line;
+mod line_input;
 pub use first_line::FirstLine;
+pub use line_input::LineInput;
 
 /// Строит поддерево по месту разреза текста (в байтах).
 pub type Split = Rc<dyn Fn(usize, Pixels) -> AnyElement>;

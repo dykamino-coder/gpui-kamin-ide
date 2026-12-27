@@ -11,6 +11,7 @@ pub(super) fn atom_spacer(inherited: &BoxStyle, opts: &RenderOpts) -> BoxStyle {
     let role = crate::document::boxes::used::UsedRole::AtomSpacer;
     let base = inherited.style_rc().clone();
     let mut mark = inherited.clone();
+    mark.is_spacer = true;
     let found = opts.cx.doc().boxes.borrow().used.find(&base, role);
     if let Some(spacer) = found {
         mark.set_style_rc(spacer);

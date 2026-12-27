@@ -5,7 +5,6 @@
 
 use super::Piece;
 use crate::style::values::value::Len;
-use crate::text::inline::spacers::*;
 use crate::text::inline::whitespace::*;
 
 /// Схлопывание пробелов ЧЕРЕЗ границу кусков (CSS 2.1 §16.6.1,
@@ -34,7 +33,7 @@ pub fn collapse_across_pieces(pieces: &mut [Piece]) {
             Piece::Text { text, style } => {
                 // A zero-advance empty-box metric marker is not document
                 // content and must not interrupt adjoining collapsible spaces.
-                if text == SPACER && style.inh.text_flow.letter_spacing == Some(Len::Px(0.0)) {
+                if style.is_spacer && style.inh.text_flow.letter_spacing == Some(Len::Px(0.0)) {
                     continue;
                 }
                 // `white-space: pre*` пробелы бережёт — там схлопывать нечего.

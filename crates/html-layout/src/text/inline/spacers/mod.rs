@@ -26,6 +26,7 @@ use gpui::AnyElement;
 ///
 pub(super) fn spacer_style(merged: &BoxStyle, advance: f32) -> BoxStyle {
     let mut style = merged.clone();
+    style.is_spacer = true;
     style.inh.text_flow.letter_spacing = Some(Len::Px(advance));
     style.inh.text_flow.word_spacing = None;
     style.inh.text_flow.word_space_char = None;
@@ -79,7 +80,7 @@ pub fn spacer_edges(pieces: &[Piece]) -> Vec<(usize, u32, bool, bool)> {
         let Piece::Text { text, style } = p else {
             continue;
         };
-        if text == SPACER
+        if style.is_spacer
             && let Some((id, left, own_rtl)) = style.reset_context.spacer_edge
         {
             out.push((at, id, left, own_rtl));
@@ -122,10 +123,10 @@ pub fn spacers(pieces: &[Piece]) -> Vec<usize> {
     let mut at = 0usize;
     let mut out = Vec::new();
     for p in pieces {
-        let Piece::Text { text, .. } = p else {
+        let Piece::Text { text, style } = p else {
             continue;
         };
-        if text == SPACER {
+        if style.is_spacer {
             out.push(at);
         }
         at += text.len();

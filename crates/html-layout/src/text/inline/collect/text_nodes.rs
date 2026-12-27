@@ -3,7 +3,7 @@
 
 use crate::style::computed::BoxStyle;
 use crate::text::inline::{
-    Piece, SPACER,
+    Piece,
     normalization::{self, Normalizer, Transform},
 };
 
@@ -36,7 +36,7 @@ pub(super) fn normalize(pieces: &mut Vec<Piece>, edges: &super::boundary_spacing
     for piece in &mut *pieces {
         match piece {
             Piece::Atom(_) => flow.atom(),
-            Piece::Text { text, style } if !text.is_empty() && text != SPACER => {
+            Piece::Text { text, style } if !text.is_empty() && !style.is_spacer => {
                 flow.text(text, style.inh.text_flow.keep_spaces == Some(true));
             }
             _ => {}
@@ -49,7 +49,7 @@ pub(super) fn normalize(pieces: &mut Vec<Piece>, edges: &super::boundary_spacing
             Piece::Atom(_) => transform.boundary(),
             Piece::Text { text, .. } if text == "\n" => transform.boundary(),
             Piece::Text { text, style }
-                if !text.is_empty() && text != SPACER && !style.reset_context.inline_control =>
+                if !text.is_empty() && !style.is_spacer && !style.reset_context.inline_control =>
             {
                 *text = transform.text(text, style);
             }

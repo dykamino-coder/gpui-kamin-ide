@@ -91,7 +91,13 @@ fn first_line_and_pieces_agree() {
     ] {
         let (doc, style) = paragraph(body);
         let nodes = &div(doc.nodes()).unwrap().children;
-        let measured = crate::render::first_line_text::measure(nodes, &style, &LayoutCx::default());
+        let input = crate::render::first_line_text::measure(
+            nodes,
+            &style,
+            &LayoutCx::default(),
+            &mut |_, _| None,
+        );
+        let measured = input.text();
         assert_eq!(measured, want, "{body}");
         assert_eq!(measured, display(body));
         let mut layer = Computed::default();
@@ -156,4 +162,16 @@ fn copied_range_uses_rendered_bytes() {
     let text = display("é<span>A </span>\n\t<span>B</span>語");
     assert_eq!(&text["é".len()..text.len() - "語".len()], "A B");
     assert_eq!(display("日\n<span>本</span>"), "日本");
+}
+
+#[test]
+fn authored_feff_is_not_a_layout_spacer() {
+    for end in ["<br>x", ""] {
+        let reference = display(&format!("日\n&#xfeff;本{end}"));
+        assert!(reference.starts_with("日 \u{feff}本"), "{reference:?}");
+        assert_eq!(
+            display(&format!("日\n<span>&#xfeff;</span>本{end}")),
+            reference
+        );
+    }
 }

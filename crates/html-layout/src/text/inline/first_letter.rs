@@ -4,7 +4,7 @@
 //! отображается обратно на куски и одевается в стиль псевдоэлемента; плавающая первая буква —
 //! блочная коробка, её подложка во всю высоту строки.
 
-use super::{Piece, SPACER, ZWSP, bidi_format};
+use super::{Piece, ZWSP, bidi_format};
 use crate::style::computed::{BoxStyle, Computed};
 
 /// CSS 2.1 §5.12.2 and CSS Pseudo §first-letter-tree permit a first letter
@@ -30,7 +30,7 @@ pub fn split_first_letter(
                 style: own,
             } if !own.reset_text_box.first_letter_excluded
                 && !blocked
-                && part != SPACER
+                && !own.is_spacer
                 && part != ZWSP
                 && !part.chars().all(bidi_format) =>
             {

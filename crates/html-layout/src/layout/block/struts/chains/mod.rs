@@ -175,6 +175,7 @@ pub(crate) fn trailing_chain(
     let mut cache = ThroughCache::default();
     let mut parent = 0;
     let mut children = children;
+    let mut vcx = vcx;
     let mut s = strut_of(0.0);
     'level: loop {
         for (i, c) in children.iter().enumerate().rev() {
@@ -213,9 +214,13 @@ pub(crate) fn trailing_chain(
             let next = eat.add(parent, i, false);
             // Заданная высота или нижняя рамка/отступ отрезают цепочку: поле
             // внука к краю контейнера уже не примыкает.
-            if ch.style.used().reset_box_layout.height.is_none()
-                && top_edge_open_at(ch, vcx.collapse.width)
-            {
+            if crate::layout::block::margin_edges::bottom_edge_open(ch, vcx) {
+                vcx = with_inner_dimensions(
+                    &ch.style.used(),
+                    &BoxDimensions::for_element(ch, &ch.style.used()),
+                    vcx,
+                    |inner| inner,
+                );
                 children = &ch.children;
                 parent = next;
                 continue 'level;

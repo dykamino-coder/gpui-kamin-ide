@@ -27,6 +27,8 @@ impl BoxStyle {
     fn same_box_context(&self, other: &Self) -> bool {
         let Self {
             paint: _,
+            is_spacer: _,
+            metrics_if_trimmed: _,
             context,
             canvas_background,
             background_paint,
