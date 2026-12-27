@@ -8,7 +8,7 @@ import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
 import { receiveSubmission } from '../signals/submissions'
 import { withoutBridgeContext } from '../utils/bridge-context'
 import { activateSession } from './shell/session-actions'
-import { returnInto, withReturned } from '@kamin/bridge-submissions'
+import { returnInto, withReturned, type ReturnedBlock } from '@kamin/bridge-submissions'
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
 import { activeTabId } from '../signals/tabs'
@@ -58,6 +58,7 @@ function ask(channel: string, ...args: unknown[]): Promise<unknown> {
   return answer
 }
 function retainDrafts(keep: ReadonlySet<string>): void {
+  for (const id of returnedBlocks.keys()) if (!keep.has(id)) returnedBlocks.delete(id)
   for (const id of migrated) if (!keep.has(id)) migrated.delete(id)
   for (const id of unanswered.keys()) if (!keep.has(id)) unanswered.delete(id)
   for (const id of back.peek().keys()) if (!keep.has(id)) setBack(id, undefined)
@@ -92,24 +93,35 @@ export function connectDrafts(): void {
     ready(id) { revision.value; return ['saved', 'saving'].includes(client.status(id)) } })
 }
 
-// A local cancellation is never sent. Keep its recovery record until the
-// draft client has saved the edit, including when the page was offline.
+// Keep the cancellation record until the draft client has saved the edit,
+// including when the page was offline. Successive returns keep queue order.
 const cancelled = new Set<string>()
-export async function returnSubmission([tab, text, id, original]: [string, string, string, ...unknown[]], orphan: boolean) {
+const returnedBlocks = new Map<string, ReturnedBlock & { order: number }>()
+export async function returnSubmission([tab, text, id, original]: [string, string, string, ...unknown[]],
+  orphan: boolean, cwd?: string, order = 0) {
   const draft = draftOf(original)?.draft ?? { text: withoutBridgeContext(text), attachments: [] }
   if (orphan) {
     // Never send a missing chat's text to the currently selected conversation.
     const bridge = window.kaminBridge
-    const target = await bridge.createTab({ ...await bridge.getConfig(), cwd: '' })
+    const folder = cwd && await bridge.pathExists(cwd) ? cwd : ''
+    const target = await bridge.createTab({ ...await bridge.getConfig(), cwd: folder })
     if (!target || !await client.restore(target, draft)) throw new Error('Could not restore the pending message')
-    setNotice(target, 'The original chat closed before delivery was confirmed. Check the conversation before sending this draft.')
+    setNotice(target, (cwd && !folder ? 'The original folder is unavailable. This draft is at the workspace root. ' : '') +
+      'The original chat closed before delivery was confirmed. Check the conversation before sending this draft.')
     activateSession(target)
     return
   }
   if (!cancelled.has(id)) {
     receiveSubmission(tab, { id, state: 'cancelled', rejected: true, kept: null })
-    await client.edit(tab, current => returnInto(current, draft, undefined, false).verdict === 'held'
-      ? current : withReturned(current, draft).draft)
+    await client.edit(tab, current => {
+      if (returnInto(current, draft, undefined, false).verdict === 'held') return current
+      // Only the first message can be awaiting the host. Its cancellation
+      // may finish after all the unsent ones have already come back.
+      const prior = returnedBlocks.get(tab)
+      const next = withReturned(current, draft, prior && prior.order <= order ? prior : undefined)
+      returnedBlocks.set(tab, { ...next.block, order })
+      return next.draft
+    })
     cancelled.add(id)
   }
   if (client.status(tab) === 'saving') {

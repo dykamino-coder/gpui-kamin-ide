@@ -104,10 +104,16 @@ function start(): void {
   const url = hostAddresses().ws('/bridge')
   const socket = createBrowserSocket({
     url: url.href, submissionStorage: () => window.localStorage, fileViewIdentity: sessionStorageIdentity(url),
-    async returnSubmission(args, orphan) {
+    async hasSubmission(tab, id) {
+      return (await window.kaminBridge.submissionDraft(tab, id)) !== null
+    },
+    cancelNotice(tab, message) {
+      void import('../signals/draft-notices').then(({ setDraftNotice }) => setDraftNotice(tab, message))
+    },
+    async returnSubmission(args, orphan, cwd, order) {
       if (!renderer || !mounted) throw new Error('Workspace is still opening')
       const { returnSubmission } = await import('./drafts')
-      await returnSubmission(args, orphan)
+      await returnSubmission(args, orphan, cwd, order)
     },
     onState(state) {
       online = state === 'connected'

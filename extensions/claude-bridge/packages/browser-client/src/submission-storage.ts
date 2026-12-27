@@ -4,6 +4,7 @@ export type SubmissionStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'se
 export type Args = [string, string, string, ...unknown[]]
 export interface Pending {
   args: Args
+  cwd?: string
   order: number
   attempted: boolean
   actions: ('steer' | 'cancel')[]
@@ -29,11 +30,11 @@ export class SubmissionRecords {
 
   key(tab: string, id: string) { return this.prefix + JSON.stringify([tab, id]) }
 
-  add(args: Args) {
+  add(args: Args, cwd?: string) {
     const key = this.key(args[0], args[2])
     if (this.pending.has(key)) return
     this.order = Math.max(Date.now(), this.order + 1)
-    const item = { args: structuredClone(args), order: this.order, attempted: false, actions: [] }
+    const item = { args: structuredClone(args), cwd, order: this.order, attempted: false, actions: [] }
     this.pending.set(key, item)
     this.save(key, item)
   }
@@ -45,6 +46,10 @@ export class SubmissionRecords {
     } catch {
       // Quota and privacy settings must not turn a legal send into a refusal.
       item.memory = true
+      // Never leave a replayable copy behind if a cancellation no longer fits.
+      if (item.returning || item.actions.includes('cancel')) {
+        try { this.store().removeItem(key) } catch { /* storage is unavailable */ }
+      }
     }
   }
 
@@ -58,6 +63,7 @@ export class SubmissionRecords {
     const value = storage.getItem(key)
     try { item = JSON.parse(value ?? 'null') } catch { return }
     if (identified(item?.args) && key === this.key(item.args[0], item.args[2])
+      && (item.cwd === undefined || typeof item.cwd === 'string')
       && Number.isSafeInteger(item.order) && typeof item.attempted === 'boolean'
       && Array.isArray(item.actions) && item.actions.every((a: unknown) => a === 'steer' || a === 'cancel')) return item
   }

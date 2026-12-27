@@ -1,6 +1,6 @@
 {
  "workspace-host": {
-  "packed": 490496,
+  "packed": 491520,
   "jsGzip": 485376,
   "modules": {
    "packages/client/composer/attachment-formats.ts": 1019,
@@ -617,8 +617,8 @@
   }
  },
  "browser-client": {
-  "packed": 54272,
-  "jsGzip": 22528,
+  "packed": 55296,
+  "jsGzip": 23552,
   "modules": {
    "index.js: client/transport/http-client.ts": 3666,
    "index.js: client/transport/http-wire.ts": 1915,
@@ -647,8 +647,8 @@
    "index.js: src/socket-frame.ts": 1865,
    "index.js: src/socket.ts": 4686,
    "index.js: src/sources.ts": 270,
-   "index.js: src/submission-outbox.ts": 3934,
-   "index.js: src/submission-storage.ts": 2552,
+   "index.js: src/submission-outbox.ts": 6426,
+   "index.js: src/submission-storage.ts": 2742,
    "index.js: src/tab-open.ts": 509,
    "index.js: src/transport.ts": 5524,
    "index.js: src/waiting-receipts.ts": 993,

@@ -134,6 +134,7 @@ describe('sendMessageToTab', () => {
     vscodeApi.onHostMessage = () => () => {}
     const bridge = fakeBridge()
     sendMessageToTab(bridge, 'tab-1', 'survives browser close')
+    expect(submissions.value.get('tab-1')?.at(-1)?.actions).toContain('cancel')
     expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'survives browser close', expect.any(String), undefined)
     expect(mocked.enqueueLocal).not.toHaveBeenCalled()
     delete vscodeApi.onHostMessage

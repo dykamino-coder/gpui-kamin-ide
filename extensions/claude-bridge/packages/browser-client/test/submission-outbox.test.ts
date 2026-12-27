@@ -4,7 +4,7 @@ import { WIRE } from '@kamin/bridge-client/protocol'
 import { createBrowserSocket, type BridgeSocketLike } from '../src/socket'
 
 function page(t: TestContext, disk = new Map<string, string>(), denied = false) {
-  const sent: any[] = [], returned: any[] = [], states: string[] = []
+  const sent: any[] = [], returned: any[] = [], states: string[] = [], notices: string[] = []
   const sockets: BridgeSocketLike[] = []
   const storage = {
     get length() { return disk.size },
@@ -20,7 +20,8 @@ function page(t: TestContext, disk = new Map<string, string>(), denied = false) 
       if (denied) throw new Error('Storage disabled')
       return storage
     },
-    async returnSubmission(args, orphan) { returned.push([args, orphan]) },
+    async returnSubmission(args, orphan, cwd) { returned.push(cwd ? [args, orphan, cwd] : [args, orphan]) },
+    cancelNotice(_tab: string, message: string) { notices.push(message) },
     onState: state => states.push(state),
     createSocket() {
       const socket = {
@@ -48,7 +49,8 @@ function page(t: TestContext, disk = new Map<string, string>(), denied = false) 
     frame('tab:list-changed', [tabs.map(id => ({ id }))])
     frame('workspace:snapshot-end', [])
   }
-  return { open, api, sent, returned, disk, states, sockets, frame,
+  return { open, api, sent, returned, disk, states, sockets, frame, notices,
+    escape() { api.postMessage({ kind: 'send', channel: 'session:escape', args: ['tab', []] }) },
     buffer(n: number) { buffered = n },
     send(id: string) { api.postMessage({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'text', id] }) },
     act(id: string, action: string) { api.postMessage({ kind: 'send', channel: 'submission-action', args: ['tab', id, action] }) },
@@ -86,8 +88,8 @@ test('a denied store still retries in order and actions wait for their own recei
   p.act('one', 'cancel')
   p.api.resume()
   p.open()
-  assert.deepEqual(p.sent.map(args => args[2]), ['one', 'one'])
-  p.ack('one')
+  assert.deepEqual(p.sent.map(args => args[2]), ['one', 'cancel'])
+  p.frame('session:submission', ['tab', { id: 'one', state: 'cancelled' }])
   assert.deepEqual(p.sent.slice(-2), [['tab', 'one', 'cancel'], ['tab', 'text', 'two']])
   p.ack('two')
   assert.deepEqual(p.sent.at(-1), ['tab', 'two', 'steer'])
@@ -162,4 +164,62 @@ test('a connection lost midway through reconciliation cannot strand a new send',
   assert.equal(p.sockets.length, 2)
   p.open()
   assert.deepEqual(p.sent, [['tab', 'text', 'waiting']])
+})
+
+test('Escape takes back every unsent message in this chat and never interrupts a later turn', async t => {
+  const p = page(t)
+  p.open()
+  p.api.suspend()
+  const original = { text: 'first', attachments: [{ path: '/project/a.txt', name: 'a.txt', ext: 'txt' }] }
+  p.api.postMessage({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'wire', 'a', original] })
+  p.send('b')
+  p.escape()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(p.returned.map(([args]) => args[2]), ['a', 'b'])
+  assert.deepEqual(p.returned[0][0][3], original)
+  p.send('new')
+  p.api.resume()
+  p.open()
+  assert.deepEqual(p.sent, [['tab', 'text', 'new']])
+})
+
+test('Escape on a silent socket replays only an ID cancellation, never text or Escape', async t => {
+  const p = page(t)
+  p.open()
+  p.send('lost')
+  p.send('behind')
+  p.escape()
+  p.api.dispose()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(p.returned[0][0][2], 'behind')
+  const again = page(t, p.disk)
+  again.open()
+  assert.deepEqual(again.sent, [['tab', 'lost', 'cancel']])
+  again.frame('session:submission', ['tab', { id: 'lost', state: 'cancelled' }])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(again.returned, [[['tab', 'text', 'lost'], false]])
+  assert.equal(p.disk.size, 0)
+})
+
+test('a CLI read wins the race with Cancel and tells the person it was delivered', t => {
+  const p = page(t)
+  p.open()
+  p.send('read')
+  p.act('read', 'cancel')
+  p.frame('session:submission', ['tab', { id: 'read', state: 'read' }])
+  assert.match(p.notices.at(-1)!, /already.*(sent|received)/i)
+  assert.deepEqual(p.returned, [])
+  assert.equal(p.disk.size, 0)
+})
+
+test('an orphan carries its original project through a disconnect and a reload', async t => {
+  const p = page(t)
+  p.open()
+  p.frame('tab:list-changed', [[{ id: 'tab', cwd: '/project/sub' }]])
+  p.api.suspend()
+  p.send('orphan')
+  const next = page(t, p.disk)
+  next.open('alice', ['other'])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(next.returned, [[['tab', 'text', 'orphan'], true, '/project/sub']])
 })

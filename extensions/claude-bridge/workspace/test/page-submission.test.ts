@@ -25,9 +25,10 @@ async function fixture(t: TestContext) {
   const upstream = new WebSocketServer({ server: http })
   await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
   const upstreamUrl = 'ws://127.0.0.1:' + (http.address() as { port: number }).port
-  const sent: any[] = [], events = new EventEmitter()
+  const sent: any[] = [], events = new EventEmitter(), controls: any[] = [], returned: any[] = []
   upstream.on('connection', socket => socket.on('message', raw => {
     const frame = JSON.parse(raw.toString())
+    if (['session:interrupt', 'session:submission-action'].includes(frame.type)) { controls.push(frame); events.emit('frame') }
     if (frame.type === 'session:create' || frame.type === 'session:resume')
       socket.send(JSON.stringify({ type: 'session:created', sessionId: 'fixture-session' }))
     if (frame.type === 'session:submitText') { sent.push(frame); events.emit('frame') }
@@ -65,6 +66,13 @@ async function fixture(t: TestContext) {
     const options = {
       url: endpoint,
       submissionStorage: () => storage, receiptTimeoutMs: 1500,
+      async returnSubmission(args: unknown[]) { returned.push(args); events.emit('frame') },
+      async hasSubmission(tab: string, id: string) {
+        page.postMessage({ kind: 'invoke', id: 8, generation: 'page', channel: 'submission:draft', args: [tab, id] })
+        const reply = await waitFrame(frames, received, f => f.kind === 'invoke-reply' && f.id === 8, 'ordered draft lookup')
+        assert.ok(reply.ok)
+        return reply.result !== null
+      },
       onState(state: string) { if (state === 'connected') readyPage() },
       createSocket() {
         // Stable public address, fresh loopback port behind it on each boot.
@@ -104,8 +112,26 @@ async function fixture(t: TestContext) {
   const send = (target: typeof view, id: string) => target.page.postMessage({ kind: 'send', channel: 'pty-submit-text',
     args: id === 'first' ? [tab, id + '\n' + original.attachments[0].path, id, original] : [tab, id, id] })
   const delivered = (id: string) => waitFrame(sent, events, f => f.submissionId === id, id)
-  return { view, tab, send, delivered, disk, storage, posts, sent, open, restart, upstream }
+  return { view, tab, send, delivered, disk, storage, posts, sent, open, restart, upstream, controls, returned, events }
 }
+
+test('Escape after a lost frame sends only its cancellation to a reconnected workspace', async t => {
+  const f = await fixture(t)
+  f.view.lose()
+  f.send(f.view, 'first')
+  f.view.page.suspend()
+  f.view.page.postMessage({ kind: 'send', channel: 'session:escape', args: [f.tab, []] })
+  f.view.page.dispose()
+  const next = await f.open()
+  await waitFrame(f.controls, f.events, frame => frame.id === 'first' && frame.action === 'cancel', 'targeted cancellation')
+  const original = await waitFrame(f.returned, f.events, args => args[2] === 'first', 'local draft')
+  assert.equal(original[3].attachments[0].name, 'file.txt')
+  f.send(next, 'later')
+  await f.delivered('later')
+  assert.deepEqual(f.posts, ['first', 'later'])
+  assert.deepEqual(f.sent.map(frame => frame.submissionId), ['later'])
+  assert.ok(!f.controls.some(frame => frame.type === 'session:interrupt'))
+})
 
 test('a page recovers unconfirmed sends across socket loss and reload, once in order', async t => {
   const f = await fixture(t)
