@@ -53,8 +53,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   getTabId(): string { return this.session.tabId }
   getSessionId(): string | undefined { return this.session.connection.state.sessionId }
+  canSubmit(): boolean { return this.session.connection.authenticated && this.session.core.link.open }
   getSettingsDir(): string | null { return this.session.settingsDir }
-
   /** The CLI conversation id — also the JSONL's basename on the server, so a
    *  download can name its file WITHOUT first fetching the transcript. */
   getConversationId(): string | null { return this.session.identity.conversationId }

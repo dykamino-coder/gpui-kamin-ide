@@ -82,7 +82,12 @@ export function fileSend(
     return false
   }
   try {
+    const delivery = submissions.delivery
+    const owned = delivery?.control(channel, args)
+    if (owned !== undefined) return owned.then(forward => forward && acceptSent(submissions, drafts, channel, args)).catch(failed)
     const result = acceptSent(submissions, drafts, channel, args)
+    if (channel === 'pty-submit-text' && delivery)
+      return Promise.resolve(result).then(ok => ok && delivery.dispatch(args[0] as string, args[2] as string)).catch(failed)
     return typeof result === 'boolean' ? result : result.catch(failed)
   } catch (error) { return failed(error) }
 }
@@ -136,7 +141,7 @@ export class SubmissionOrder {
     if (typeof tab !== 'string') return dispatch()
     const previous = this.pending.get(tab)
     const result = previous ? previous.then(dispatch) : dispatch()
-    if (!result || (channel !== 'pty-submit-text' && channel !== 'session:escape')) return result
+    if (!result || (channel !== 'pty-submit-text' && channel !== 'session:escape' && channel !== 'submission-action')) return result
     const release = () => { if (this.pending.get(tab) === barrier) this.pending.delete(tab) }
     const barrier = result.then(release, release)
     this.pending.set(tab, barrier)

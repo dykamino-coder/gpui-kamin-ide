@@ -20,6 +20,7 @@ export class RestoredSubmissions {
   private unsettled = new Map<string, Set<string>>()
   /** The ids the server listed at its last attach, per tab. */
   private serverKnown = new Map<string, ReadonlySet<string>>()
+  private proof = new Map<string, { sessionId?: string; receiptWindow?: string }>()
   /** Earliest entry on disk. Older messages cannot be ruled out. */
   private diskFrom = new Map<string, number>()
 
@@ -31,16 +32,31 @@ export class RestoredSubmissions {
     for (const [tabId, rows] of state?.consumedRows ?? []) if (tabIds.has(tabId)) this.journal.rows.set(tabId, new Set(rows))
     if (state?.submissions.length) for (const id of tabIds) this.journal.returns.track(id)
     const sent: Array<{ tabId: string; draft: DraftRef }> = []
+    const rescued = new Set<string>()
     for (const item of state?.submissions ?? []) {
-      if (!tabIds.has(item.tabId)) continue
+      // Membership can reach disk before the closing tab's journal. Never
+      // attach its prompts to whichever conversation happens to be active.
+      if (!tabIds.has(item.tabId)) {
+        const route = item.delivery
+        if (!route || route.attempt || !this.journal.delivery || item.receipt.state !== 'queued' || item.receipt.committed) continue
+        rescued.add(item.tabId)
+        delete item.draft
+        route.returning = true
+      }
+      if (item.delivery?.conversation === '') item.delivery.returning = true
       if (item.draft) sent.push({ tabId: item.tabId, draft: item.draft })
       const receipt = { ...item.receipt, cancelable: false }
-      reconcileReturn(receipt, this.journal.returns.get(item.tabId)?.lookup(receipt.id))
+      const returned = this.journal.returns.get(item.tabId)?.lookup(receipt.id)
+      reconcileReturn(receipt, returned)
+      if (item.delivery && returned === 'queue') Object.assign(receipt, endSubmission(receipt, { end: 'withdrawn' }))
       receipt.createdAt ??= receipt.fallbackQueue?.enqueuedAt
-      const uncertain = !receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed
+      const local = item.delivery && !item.delivery.attempt && receipt.state === 'queued' && !receipt.committed
+      if (local) Object.assign(receipt, { cancelable: true, actions: ['cancel'] })
+      const uncertain = !local && !receipt.committed && receipt.state !== 'cancelled' && !receipt.fallbackQueue?.consumed
       if (uncertain) Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed',
         warning: 'Workspace host restarted; delivery is uncertain. This message will not be sent again automatically.' }))
-      this.journal.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source)
+      const held = this.journal.submissions.add(item.tabId, receipt.id, receipt, item.digest, item.bytes, item.draft, item.source)
+      if (item.delivery) held.delivery = item.delivery
       if (uncertain && !receipt.fallbackQueue?.dismissed) track(this.unsettled, item.tabId, receipt.id)
       if (uncertain && options?.awaitDisk) track(this.awaitingDisk, item.tabId, receipt.id)
     }
@@ -49,15 +65,12 @@ export class RestoredSubmissions {
     // After the caller has cleared the returned drafts (a draft still holding a
     // message must be emptied before an unsent one is given back into it).
     if (!options?.awaitDisk) queueMicrotask(() => { for (const tabId of tabIds) this.settleUnconfirmed(tabId) })
+    // The workspace starts saving membership once all restored tabs are open.
+    for (const tab of rescued) queueMicrotask(() => this.journal.delivery?.closed(tab))
     return sent
   }
 
-  /** A restored message without a confirmation is settled by what is known
-   *  of it, never by sending it again. Once the transcript on disk is read and
-   *  the server has listed what it tracks: the transcript or the server has it
-   *  -> it was delivered (its row settles from them); neither has it -> it
-   *  never left, so it is refused like any unsent message: the text goes back
-   *  into the input, once, and the row goes. Until then it stays unconfirmed. */
+  /** The local mirror and the live inventory must both have had their say. */
   private settleUnconfirmed(tabId: string): void {
     const known = this.serverKnown.get(tabId)
     const ids = this.unsettled.get(tabId)
@@ -68,6 +81,11 @@ export class RestoredSubmissions {
     for (const id of ids) {
       const held = this.journal.submissions.get(tabId, id)
       if (!held || held.receipt.committed || held.receipt.state !== 'uncertain' || known.has(held.id)) continue
+      if (held.delivery) {
+        const proof = this.proof.get(tabId)
+        if (this.diskFrom.get(tabId) !== Infinity) this.journal.delivery?.retry(held, proof?.sessionId, proof?.receiptWindow)
+        continue
+      }
       // Sent before the part of the transcript that was read: it stays unconfirmed.
       if ((held.receipt.createdAt ?? 0) < (this.diskFrom.get(tabId) ?? -Infinity)) continue
       this.journal.giveBack(held, NEVER_SENT_WARNING)
@@ -75,6 +93,7 @@ export class RestoredSubmissions {
     }
     // Written at once: a second restart must not give the text back again.
     if (refused) this.journal.commit()
+    this.journal.delivery?.settled(tabId)
   }
 
   /** Restored messages of this tab wait for the server's list (its chat has
@@ -88,7 +107,7 @@ export class RestoredSubmissions {
   }
 
   /** Only receipts absent from the local transcript remain uncertain. */
-  settle(tabId: string, entries: readonly QueueEntry[]): void {
+  settle(tabId: string, entries: readonly QueueEntry[], readable = true): void {
     const ids = this.awaitingDisk.get(tabId)
     if (!ids) return
     this.awaitingDisk.delete(tabId)
@@ -97,7 +116,7 @@ export class RestoredSubmissions {
       const time = Date.parse(String(entry.timestamp ?? ''))
       if (time < earliest) earliest = time
     }
-    if (Number.isFinite(earliest)) this.diskFrom.set(tabId, earliest)
+    if (Number.isFinite(earliest) || !readable) this.diskFrom.set(tabId, earliest)
     this.receipts.settle(tabId, entries)
     for (const id of ids) {
       const held = this.journal.submissions.get(tabId, id)
@@ -109,8 +128,12 @@ export class RestoredSubmissions {
 
   /** Reattach snapshot: pending receipts the server process does not track
    *  will never be updated again; stop offering Cancel for them. */
-  serverTracks(tabId: string, known: ReadonlySet<string>): void {
-    const lost = this.journal.receipts(tabId).filter(receipt => lostAfterSnapshot(receipt, known))
+  serverTracks(tabId: string, known: ReadonlySet<string>, proof: { sessionId?: string; receiptWindow?: string } = {}): void {
+    this.proof.set(tabId, proof)
+    const lost = this.journal.receipts(tabId).filter(receipt => {
+      const route = this.journal.submissions.get(tabId, receipt.id)?.delivery
+      return (!route || route.attempt?.sent) && lostAfterSnapshot(receipt, known)
+    })
     for (const receipt of lost) {
       Object.assign(receipt, endSubmission(receipt, { end: 'unconfirmed', warning: LOST_RECEIPT_WARNING }))
       this.journal.changed(this.journal.submissions.get(tabId, receipt.id)!)
@@ -128,7 +151,11 @@ export class RestoredSubmissions {
   /** A receipt of this message arrived: it no longer waits for the disk. */
   answered(tabId: string, id: string): void {
     const waiting = this.awaitingDisk.get(tabId)
-    if (waiting?.delete(id) && waiting.size === 0) this.awaitingDisk.delete(tabId)
+    if (waiting?.delete(id) && waiting.size === 0) {
+      this.awaitingDisk.delete(tabId)
+      // Let presentation apply the receipt before releasing later sends.
+      queueMicrotask(() => this.settleUnconfirmed(tabId))
+    }
   }
 
   forgetTab(tabId: string): void {
@@ -140,6 +167,6 @@ export class RestoredSubmissions {
   }
 
   private all(): Array<Map<string, unknown>> {
-    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom]
+    return [this.awaitingDisk, this.unsettled, this.serverKnown, this.diskFrom, this.proof]
   }
 }

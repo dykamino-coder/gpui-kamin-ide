@@ -2,7 +2,8 @@ import { flushStateWrites } from '../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { DeliveryPort } from '../host-delivery'
 import { NativeSubmissions } from './native-submissions'
 import { WorkspaceDrafts } from '../draft-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
@@ -21,10 +22,12 @@ afterEach(async () => { await flushStateWrites(); fs.rmSync(dir, { recursive: tr
 
 const config = { serverUrl: 'ws://synthetic.invalid', token: 'synthetic-not-a-credential' }
 
-function host(chat: Map<string, string>, disk?: (tabId: string) => Promise<readonly QueueEntry[]>, drafts?: WorkspaceDrafts) {
+function host(chat: Map<string, string>, disk?: (tabId: string) => Promise<readonly QueueEntry[]>, drafts?: WorkspaceDrafts,
+  delivery?: DeliveryPort) {
   const published: Array<[string, ...unknown[]]> = []
   const ledger = new NativeSubmissions({
     storageDir: () => dir,
+    ...(delivery ? { delivery } : {}),
     config: () => config,
     publish: (channel, ...args) => {
       published.push([channel, ...args])
@@ -41,6 +44,69 @@ const receipts = (frames: Array<{ channel?: string; args?: unknown[] }>, tabId: 
   frames.filter((f) => f.channel === 'session:submission' && f.args?.[0] === tabId).map((f) => f.args?.[1] as any)
 const shown = (published: Array<[string, ...unknown[]]>, tabId: string) =>
   receipts(published.map(([channel, ...args]) => ({ channel, args })), tabId)
+
+it.each(['same', 'switch', 'close', 'cancel', 'escape'])('maps an offline send to a new native tab on restart: %s', async mode => {
+  const target = { engine: 'original', cwd: '/project', conversation: 'chat', session: undefined as string | undefined }
+  const send = vi.fn(() => true), restore = vi.fn(() => true), rescue = vi.fn(() => 'rescued')
+  const port = { target: () => target, send, restore, rescue, wake: vi.fn(), steer: vi.fn() }
+  const first = host(new Map([['old', 'session-a']]), undefined, undefined, port).ledger
+  const original = { text: 'original', attachments: [{ name: 'a.txt', ext: 'txt', path: '/project/a.txt' }] }
+  await first.accept({ kind: 'send', channel: 'pty-submit-text', args: ['old', 'expanded', 'one', original] })
+  await first.delivery!.control('submission-action', ['old', 'one', 'steer'])
+  await first.accept({ kind: 'send', channel: 'pty-submit-text', args: ['old', 'later', 'two'] })
+  const second = host(new Map([['new', 'session-a']]), undefined, undefined, port).ledger
+  second.bound('new')
+  expect(receipts(second.snapshot(), 'new').map(r => r.state)).toEqual(['queued', 'queued'])
+  if (mode === 'switch') target.engine = 'replacement'
+  if (mode === 'close') second.observe({ kind: 'event', channel: 'tab:closed', args: ['new'] })
+  if (mode === 'cancel') await second.delivery!.control('submission-action', ['new', 'one', 'cancel'])
+  if (mode === 'escape') await second.delivery!.control('session:escape', ['new'])
+  target.session = 'live'
+  second.observe({ kind: 'event', channel: 'connection-state-changed', args: ['new', { status: 'connected' }] })
+  await vi.waitFor(() => expect(send.mock.calls.length + restore.mock.calls.length).toBe(
+    mode === 'same' || mode === 'cancel' ? 2 : 1))
+  await second.flush()
+  if (mode === 'same') {
+    expect(send).toHaveBeenNthCalledWith(1, 'new', 'expanded', 'one', original)
+    expect(port.steer).toHaveBeenCalledWith('new', 'one')
+  } else {
+    expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'rescued' : 'new', expect.arrayContaining([original]),
+      mode === 'cancel' ? ['one'] : ['one', 'two'])
+    if (mode === 'close') expect(rescue).toHaveBeenCalledWith('/project')
+  }
+  expect(send).toHaveBeenCalledTimes(mode === 'same' ? 2 : mode === 'cancel' ? 1 : 0)
+})
+
+it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk', 'unreadable'])(
+  'requires positive proof before replaying an attempt after rebinding: %s', async mode => {
+    const target = { conversation: 'same', engine: 'original', cwd: '/project', session: 'session' }
+    const send = vi.fn(() => true)
+    const port = { target: () => target, send, restore: () => true, rescue: () => 'new', wake: vi.fn(), steer: vi.fn() }
+    const before = host(new Map([['old', 'chat-a']]), undefined, undefined, port).ledger
+    const inventory = (ledger: NativeSubmissions, tab: string, known: string[], receiptWindow?: string) =>
+      ledger.observe({ kind: 'event', channel: 'session:submission', args: [tab,
+        { id: '', known, sessionId: target.session, receiptWindow }] })
+    inventory(before, 'old', [], 'window')
+    const time = Date.now()
+    await before.accept({ kind: 'send', channel: 'pty-submit-text', args: ['old', 'test', 'one'] })
+    await before.delivery!.dispatch('old', 'one')
+    if (mode === 'answered') before.observe({ kind: 'event', channel: 'session:submission', args: ['old',
+      { id: 'one', sessionId: target.session, state: 'queued' }] })
+    await before.flush()
+    expect(send).toHaveBeenCalledOnce()
+    send.mockClear()
+    if (mode === 'another session') target.session = 'other'
+    const after = host(new Map([['new', 'chat-a']]), async () => {
+      if (mode === 'unreadable') throw new Error('unreadable mirror')
+      return mode === 'on disk' ? [prompt('test', time)] : []
+    }, undefined, port).ledger
+    after.bound('new')
+    inventory(after, 'new', mode === 'known' ? ['one'] : [], mode === 'no window' ? undefined : 'window')
+    await after.accept({ kind: 'send', channel: 'pty-submit-text', args: ['new', 'next', 'two'] })
+    await after.delivery!.dispatch('new', 'two')
+    await after.flush()
+    expect(send.mock.calls.map(call => (call as unknown[])[2])).toEqual(mode === 'safe' ? ['one', 'two'] : ['two'])
+  })
 
 /** A KaminIDE run that sent `text` and stopped before the receipt was settled. */
 async function sentBeforeRestart(text: string): Promise<number> {

@@ -6,7 +6,30 @@ import { KEPT_PREVIEW_CHARS, type SubmissionUpdate } from '@kamin/bridge-submiss
 import { MAX_CLAIM_ROWS, MAX_CLAIM_TABS } from '@kamin/bridge-client/transcript'
 import { workspaceScope } from './workspace-credentials.js'
 
+export interface Delivery {
+  conversation: string
+  engine: string
+  cwd: string
+  steer?: boolean
+  returning?: boolean
+  /** Absent until the write-ahead barrier for the first socket attempt. */
+  attempt?: { session: string; window?: string; sent?: boolean; answered?: boolean }
+}
+
+function deliverySnapshot(value: Delivery): Delivery {
+  const { conversation, engine, cwd, steer, attempt } = value
+  if (typeof conversation !== 'string' || conversation.length > 1024 || !text(engine, 128) || typeof cwd !== 'string' || cwd.length > 32768 ||
+      !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
+        (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
+    throw new Error('Invalid submission delivery')
+  return { conversation, engine, cwd, ...(steer ? { steer } : {}),
+    ...(value.returning ? { returning: true } : {}),
+    ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),
+      ...(attempt.sent ? { sent: true } : {}), ...(attempt.answered ? { answered: true } : {}) } } : {}) }
+}
+
 export interface DurableSubmission {
+  delivery?: Delivery
   tabId: string
   digest: string
   bytes: number
@@ -140,6 +163,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
           !Number.isSafeInteger(queue.enqueuedAt) || queue.enqueuedAt < 0 ||
           !boolean(queue.consumed) || !boolean(queue.dismissed))) throw new Error('Invalid queue receipt')
       return { tabId: item.tabId, digest: item.digest, bytes: item.bytes,
+        ...(item.delivery !== undefined ? { delivery: deliverySnapshot(item.delivery) } : {}),
         ...(draft ? { draft: { revision: draft.revision, digest: draft.digest } } : {}),
         ...(source ? { source: { text: source.text,
           attachments: source.attachments.map(a => ({ path: a.path, name: a.name, ext: a.ext })) } } : {}),

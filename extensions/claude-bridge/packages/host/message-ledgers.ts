@@ -22,6 +22,11 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
   submissions?: SubmissionStorage
 }): { drafts: NativeDrafts; submissions: NativeSubmissions } {
   const storageDir = () => bridgeStatePath()
+  const wake = (id: string) => {
+    const tab = tabs.getTab(id)
+    if (tab && !tab.waits && tab.connection.getState().status === 'disconnected') tab.connection.connect()
+    else tabs.attachDormant(id)
+  }
   const drafts = registerDraftsIPC({
     storageDir, config, root,
     published: (id, state) => broadcast('workspace:draft:state', id, state),
@@ -40,7 +45,28 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
     chat: (tabId) => drafts.chat(tabId), returned: drafts.returned,
     transcriptOnDisk: async (tabId) =>
       ((await tabs.getConnection(tabId)?.readMirrorTail(RESTORE_SETTLE_RECORDS)) ?? []) as QueueEntry[],
-    attach: (tabId) => tabs.attachDormant(tabId),
+    attach: wake,
+    delivery: {
+      owner: () => {
+        const { serverUrl, token } = config()
+        return () => config().serverUrl === serverUrl && config().token === token
+      },
+      target: id => {
+        const tab = tabs.getTab(id)
+        if (!tab) return
+        const c = tab.connection
+        return { conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
+          session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
+      },
+      wake,
+      send: (tab, text, id, source) => tabs.acts.submitText(tab, text, id, source),
+      steer: (tab, id) => tabs.acts.submissionAction(tab, id, 'steer'),
+      restore: (tab, items, ids) => {
+        drafts.forgetSent(tab)
+        return drafts.returnQueue(tab, items, ids)
+      },
+      rescue: cwd => tabs.createTab({ ...config(), cwd }, { dormant: true }),
+    },
   })
   bindSentDrafts(submissions, drafts)
   ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {

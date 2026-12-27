@@ -24,6 +24,7 @@ export type Receipt = SubmissionUpdate & { text?: string }
  *  acceptance: its revision and a digest of its text and attachments. */
 export interface DraftRef { revision: number; digest: string }
 export interface Held {
+  delivery?: import('./submission-state.js').Delivery
   readonly tabId: string
   readonly id: string
   receipt: Receipt

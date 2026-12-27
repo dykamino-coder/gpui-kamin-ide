@@ -1,10 +1,4 @@
-// The delivery state of every message, kept by the KaminIDE extension host as
-// the browser workspace host keeps it, with the same code (workspace
-// presentation.ts): receipts every view sees, the barrier against delivering
-// one message twice (its id and text digest reach disk before the send goes
-// on), the window of messages on their way, the terminal queue, and an
-// "uncertain" receipt for what was on its way when the host stopped. The page
-// only draws it; a reloaded panel or another view gets it back from here.
+// Both hosts keep the delivery journal. Pages only draw its receipts.
 //
 // The browser files receipts by tab; a KaminIDE tab gets a new id at every
 // start while its chat (the session in the strip) stays. So on disk they are
@@ -14,6 +8,7 @@ import path from 'node:path'
 import type { DeliveryScope, HostFrame, ClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { boundClaims } from '@kamin/bridge-client/transcript'
 import { WorkspacePresentation } from '../presentation'
+import { HostDelivery, type DeliveryPort } from '../host-delivery'
 import {
   WorkspaceSubmissionState,
   type SubmissionState,
@@ -28,6 +23,7 @@ const NATIVE_ROOT = 'kaminide-native'
 const STATE_FILE = 'workspace-submissions.json'
 
 export interface NativeSubmissionsContext {
+  delivery?: DeliveryPort
   storageDir: () => string
   config: () => { serverUrl?: string; token?: string }
   /** Every view hears a receipt (session:submission) and a resolved question. */
@@ -146,10 +142,13 @@ export class NativeSubmissions {
   private readonly storage: ChatFiledStorage | undefined
   private readonly presentation: WorkspacePresentation
   private readonly restored = new Set<string>()
+  readonly delivery?: HostDelivery
 
   constructor(private readonly ctx: NativeSubmissionsContext) {
     this.storage = ctx.storage ? undefined : new ChatFiledStorage(ctx)
     this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, ctx.storage ?? this.storage, undefined, ctx.returned)
+    const journal = this.presentation.journal
+    if (ctx.delivery) this.delivery = journal.delivery = new HostDelivery(journal, ctx.delivery)
   }
 
   /** The embedder's tabs are back (its own storage): their state comes back. */
@@ -160,22 +159,22 @@ export class NativeSubmissions {
   }
 
   private settleFromDisk(tabId: string): void {
+    this.delivery?.resume(tabId)
     const read = this.ctx.transcriptOnDisk
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return
-    const settle = (entries: readonly QueueEntry[]) => {
-      this.presentation.restored.settle(tabId, entries)
-      // What the transcript does not show is settled by the server's list:
-      // a chat left dormant by the restart attaches for it (no resend).
+    const settle = (entries?: readonly QueueEntry[]) => {
+      this.presentation.restored.settle(tabId, entries ?? [], entries !== undefined)
+      // Attach a dormant chat for the server's receipt inventory.
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId)
     }
     let pending: Promise<readonly QueueEntry[]>
     try {
       pending = read(tabId)
     } catch {
-      pending = Promise.resolve([])
+      return settle()
     }
     // An unreadable copy settles nothing: the receipts are shown as uncertain.
-    void pending.then(settle, () => settle([]))
+    void pending.then(settle, () => settle())
   }
 
   keptDraft(tabId: string, id: string) { return this.presentation.keptDraft(tabId, id) }

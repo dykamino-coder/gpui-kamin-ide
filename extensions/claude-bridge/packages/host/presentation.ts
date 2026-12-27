@@ -33,7 +33,7 @@ export class WorkspacePresentation {
   private latest = new Map<string, HostFrame>()
   readonly questions: QuestionLedger
   private engines = new Map<string, string>()
-  private journal: SubmissionJournal
+  readonly journal: SubmissionJournal
   private submissions: SubmissionWindow
   private receipts: TranscriptReceipts
   /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
@@ -102,7 +102,7 @@ export class WorkspacePresentation {
       this.engines.set(tabId, args[1].engine)
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId)
     }
-    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known))
+    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known), args[1])
     if (channel === 'jsonl-entries' && Array.isArray(args[1]) && this.submissions.needsTranscript(args[0])) {
       this.receipts.settle(args[0], args[1])
     }
@@ -112,6 +112,7 @@ export class WorkspacePresentation {
       if (args[1].status === 'pending') this.latest.set(key, frame)
       else this.latest.delete(key)
     }
+    this.journal.delivery?.observe(channel, args)
     if (channel === 'tab:closed') this.forgetTab(args[0])
   }
 

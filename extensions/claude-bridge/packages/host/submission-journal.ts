@@ -20,6 +20,7 @@ export function consumeCommitted(receipt: Receipt): void {
 /** The submissions a host holds, the transcript rows they own and the drafts
  *  waiting to go back, with their one durable copy. */
 export class SubmissionJournal {
+  delivery?: import('./host-delivery.js').HostDelivery
   /** By tab and id; its accept budget counts unfinished ones only. */
   readonly submissions: SubmissionWindow
   readonly rows = new TranscriptClaims()
@@ -111,6 +112,7 @@ export class SubmissionJournal {
   readonly writing = new Set<SubmissionUpdate>()
 
   accept(held: Held, publish: () => void, refused: () => void): boolean | Promise<boolean> {
+    this.delivery?.address(held)
     const { tabId, receipt } = held
     this.writing.add(receipt)
     const finish = (ok: boolean) => {
@@ -171,6 +173,7 @@ export class SubmissionJournal {
     try {
       const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
         ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string },
+          ...(held.delivery ? { delivery: held.delivery } : {}),
           ...(held.draft ? { draft: held.draft } : {}), ...(held.source ? { source: held.source } : {}) }))
       const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() })
       if (!commit) return saved()
