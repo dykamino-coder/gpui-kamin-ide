@@ -204,10 +204,11 @@ export class HostDelivery {
       h.delivery.attempt = { session, ...(proof?.session === session ? { window: proof.generation } : {}) }
     }
     const saved = await this.journal.save()
+    let disconnected = false
     for (const h of rows) {
       this.preparing.delete(h)
       const current = this.port.target(tab)
-      if (!saved || !current || h.delivery.returning || current.session !== session || !matches(h.delivery, current) ||
+      if (!saved || disconnected || !current || h.delivery.returning || current.session !== session || !matches(h.delivery, current) ||
           this.returning.has(h) || h.receipt.state !== 'queued' || this.journal.submissions.get(tab, h.id) !== h) {
         delete h.delivery.attempt
         if (!saved) this.journal.giveBack(h, 'Not sent. Could not save the delivery attempt.')
@@ -216,8 +217,13 @@ export class HostDelivery {
       if (this.port.send(tab, h.receipt.text!, h.id, h.source)) {
         h.delivery.attempt!.sent = true
         if (h.delivery.steer) this.port.steer(tab, h.id)
+      } else if (!h.delivery.attempt?.answered) {
+        // The socket took nothing. An explicit refusal already owns the
+        // draft, even while its asynchronous return is still in progress.
+        delete h.delivery.attempt
+        disconnected = true
       }
     }
-    this.journal.persist()
+    if (!disconnected || !await this.journal.save()) this.journal.persist()
   }
 }

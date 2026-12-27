@@ -77,6 +77,42 @@ it.each(['same', 'switch', 'close', 'cancel', 'escape'])('maps an offline send t
   expect(send).toHaveBeenCalledTimes(mode === 'same' ? 2 : mode === 'cancel' ? 1 : 0)
 })
 
+it.each([false, true])('loses the socket at send after writing the attempt, explicit draft refusal: %s', async refused => {
+  const target = { conversation: 'chat', engine: 'original', cwd: '/project', session: 'old' as string | undefined }
+  const attempt = () => JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions.json'), 'utf8')).submissions[0].delivery.attempt
+  let finish!: () => void
+  const draft = new Promise<void>(resolve => { finish = resolve })
+  const delivered: string[] = []
+  const port: DeliveryPort = {
+    target: () => target, restore: () => true, rescue: () => 'new', wake: vi.fn(), steer: vi.fn(),
+    send(tab, _, id) {
+      expect(attempt().session).toBe(target.session)
+      if (target.session === 'old') {
+        target.session = undefined
+        if (refused) ledger.observe({ kind: 'event', channel: 'session:submission',
+          args: [tab, { id, state: 'cancelled', rejected: true }] }, { observe: () => draft })
+        return false
+      }
+      delivered.push(id)
+      return true
+    },
+  }
+  const { ledger } = host(new Map([['tab', 'chat-a']]), undefined, undefined, port)
+  await ledger.accept({ kind: 'send', channel: 'pty-submit-text', args: ['tab', 'expanded', 'one'] })
+  await ledger.delivery!.dispatch('tab', 'one')
+  if (!refused) expect(attempt()).toBeUndefined()
+  target.session = 'back'
+  const connect = () => ledger.observe({ kind: 'event', channel: 'connection-state-changed', args: ['tab', {}] })
+  connect()
+  connect()
+  await ledger.flush()
+  finish()
+  await draft
+  await ledger.flush()
+  expect(delivered).toEqual(refused ? [] : ['one'])
+  if (refused) expect(receipts(ledger.snapshot(), 'tab')[0].state).toBe('cancelled')
+})
+
 it.each(['safe', 'another session', 'no window', 'known', 'answered', 'on disk', 'unreadable'])(
   'requires positive proof before replaying an attempt after rebinding: %s', async mode => {
     const target = { conversation: 'same', engine: 'original', cwd: '/project', session: 'session' }

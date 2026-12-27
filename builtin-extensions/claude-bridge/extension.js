@@ -74150,6 +74150,7 @@ var WorkspacePresentation = class {
       if (held2?.receipt === args[1]) return;
       if (!held2 && this.submissions.identity(args[0], args[1].id) !== void 0) return false;
       if (obsoleteSubmission(held2?.receipt, args[1])) return false;
+      if (args[1].rejected && held2?.delivery?.attempt) held2.delivery.attempt.answered = true;
       const returning = args[1].rejected && drafts?.observe(frame);
       if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => this.publish("session:submission", ...args)));
       held2 = this.submissions.get(args[0], args[1].id);
@@ -74503,10 +74504,11 @@ var HostDelivery = class {
       h.delivery.attempt = { session, ...proof?.session === session ? { window: proof.generation } : {} };
     }
     const saved = await this.journal.save();
+    let disconnected = false;
     for (const h of rows2) {
       this.preparing.delete(h);
       const current3 = this.port.target(tab);
-      if (!saved || !current3 || h.delivery.returning || current3.session !== session || !matches2(h.delivery, current3) || this.returning.has(h) || h.receipt.state !== "queued" || this.journal.submissions.get(tab, h.id) !== h) {
+      if (!saved || disconnected || !current3 || h.delivery.returning || current3.session !== session || !matches2(h.delivery, current3) || this.returning.has(h) || h.receipt.state !== "queued" || this.journal.submissions.get(tab, h.id) !== h) {
         delete h.delivery.attempt;
         if (!saved) this.journal.giveBack(h, "Not sent. Could not save the delivery attempt.");
         continue;
@@ -74514,9 +74516,12 @@ var HostDelivery = class {
       if (this.port.send(tab, h.receipt.text, h.id, h.source)) {
         h.delivery.attempt.sent = true;
         if (h.delivery.steer) this.port.steer(tab, h.id);
+      } else if (!h.delivery.attempt?.answered) {
+        delete h.delivery.attempt;
+        disconnected = true;
       }
     }
-    this.journal.persist();
+    if (!disconnected || !await this.journal.save()) this.journal.persist();
   }
 };
 

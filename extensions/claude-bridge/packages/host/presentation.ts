@@ -63,6 +63,7 @@ export class WorkspacePresentation {
       if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return false
       if (obsoleteSubmission(held?.receipt, args[1])) return false
       // Re-enter once the draft and its marker commit, before settling the receipt.
+      if (args[1].rejected && held?.delivery?.attempt) held.delivery.attempt.answered = true
       const returning = args[1].rejected && drafts?.observe(frame)
       if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => this.publish('session:submission', ...args)))
       held = this.submissions.get(args[0], args[1].id)
