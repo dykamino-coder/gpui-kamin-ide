@@ -50,7 +50,7 @@ function chat() {
   const control = new SessionCliControl(session, transport)
   cleanups.push(() => (control.close(), transport.dispose()))
   const request = (route: string, extra: object = {}) =>
-    new Promise<{ commands: Array<{ kind: string }> }>((resolve) => {
+    new Promise<{ commands: Array<{ id: number; kind: string }> }>((resolve) => {
       const body = { protocol: 1, session: 'session-a', instance: 'one', version: CLI_MOD_VERSION, turnId: null }
       const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ ...body, ...extra }))]), {
         method: 'POST',
@@ -161,7 +161,9 @@ it('delivers a message sent during a short pause once, without a word about it',
   expect(c.row('m1')?.warning).toBeUndefined()
   await c.request('/hello')
   const taken = [(await c.request('/poll')).commands, (await c.request('/poll')).commands].flat()
-  expect(taken.filter((command) => command.kind === 'submit')).toMatchObject([{ text: 'are you there' }])
+  // The module takes one command once, however often it is told of it.
+  const told = new Map(taken.map((command) => [command.id, command]))
+  expect([...told.values()]).toMatchObject([{ kind: 'arm', exact: 'are you there' }])
 })
 
 it('returns a message to its sender when the pause outlasts the 30 s wait', async () => {

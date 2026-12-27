@@ -34,8 +34,12 @@ async function typed(id = 'one') {
 const enter = (f: Fixture, next: () => unknown = () => ({})) =>
   f.run('prompt.submit', { text: 'look at\n/work/a.txt', origin: { kind: 'composer' } }, next)
 
+/** The person's own text stands in the composer: the plugin submits a plain message past it. */
+const draft = (f: Fixture) => f.run('prompt.change', { text: 'mine', origin: { kind: 'keys' } })
+
 it.each([CHECKED, REMOVED])('returns a prompt the CLI says it did not take: %s', async (drop) => {
   const f = await fixture(true)
+  await draft(f)
   let answer!: (result: object) => void
   f.submit.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
   f.control!.submit('hello', 'one')
@@ -54,12 +58,14 @@ it('does not type a stopped prompt that the CLI then refuses, and types one nobo
     const f = await fixture(true)
     const send = vi.fn((_text: string, done: (sent: boolean) => void) => done(true))
     f.transport.terminalDelivery = { needs: () => false, send }
+    await draft(f)
     let answer!: (result: object) => void
     f.submit.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
     f.control!.submit('hello', 'one')
     await queued()
     await settle(f)
     if (stop) f.control!.interrupt()
+    f.run('prompt.change', { text: '', origin: { kind: 'keys' } })
     answer({ drop: NO_INPUT })
     await settle(f, 6)
     expect(send).toHaveBeenCalledTimes(stop ? 0 : 1)

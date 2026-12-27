@@ -41,7 +41,7 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
           id: 'session-a',
           state: 'running',
           ws: { send: (frame: (typeof frames)[number]) => frames.push(frame) },
-          pty: { write: vi.fn() },
+          pty: { write: vi.fn((data: string) => void (data === '\r' && enter())) },
           ...extra,
         } as unknown as PtySession,
         transport,
@@ -81,8 +81,25 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
   let tick: () => Promise<void>
   let dialog = false
   let box = ''
-  const submit = vi.fn(async () => ({}))
-  type Hook = (engine: unknown, event: unknown, next: () => void) => unknown
+  /** What the CLI is given as a prompt, by the plugin or with Enter, and its answer. */
+  const submit = vi.fn<(prompt: { text: string; asUser?: boolean }) => Promise<object>>(async () => ({}))
+  /** How each text stood in the composer when Enter came. */
+  const entered: string[] = []
+  type Hook = (engine: unknown, event: unknown, next: (event: { text: string }) => unknown) => unknown
+  /** Enter: the CLI empties its composer, says so, and takes the text without the blanks behind it.
+   *  A prompt it does not take it puts back there. */
+  const enter = async () => {
+    const text = box.trimEnd()
+    if (!text) return
+    entered.push(box)
+    box = ''
+    hooks.get('prompt.change')!(engine, { text: '', origin: { kind: 'clear' } }, () => {})
+    const change = hooks.get('prompt.submit')!
+    const answer = await change(engine, { text, origin: { kind: 'composer' } }, ({ text }) => submit({ text }))
+    if (!(answer as { drop?: string }).drop) return
+    box = text
+    hooks.get('prompt.change')!(engine, { text, origin: { kind: 'engine' } }, () => {})
+  }
   const hooks = new Map<string, Hook>()
   const state = createState()
   registerTransport((name: string, hook: Hook) => hooks.set(name, hook), state)
@@ -110,6 +127,7 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
   return {
     transport,
     submit,
+    entered,
     requests,
     state,
     control,
