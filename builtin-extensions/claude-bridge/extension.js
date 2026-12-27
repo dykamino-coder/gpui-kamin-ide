@@ -2990,10 +2990,39 @@ function normalizePrompt(text8) {
   const visible = withoutPasteWrapper(withoutBridgeContext(text8)).trim();
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
 }
+function takenRows(sent, seen) {
+  const taken2 = [];
+  let at2 = 0;
+  for (const row of sent) {
+    if (at2 < seen.length && row === seen[at2]) at2++;
+    else if (PICTURE.test(row.trim())) taken2.push(row);
+    else return void 0;
+  }
+  return at2 === seen.length ? taken2 : void 0;
+}
+function picturedRows(text8) {
+  const visible = withoutPasteWrapper(withoutBridgeContext(text8));
+  const rows2 = visible.replace(PICTURE_TAG, "").split("\n").map(normalizePrompt);
+  return { tags: visible.match(PICTURE_TAG)?.length ?? 0, rows: rows2.filter(Boolean) };
+}
 function picturedPrompt(text8) {
-  const seen = [];
-  const words = withoutBridgeContext(text8).replace(PICTURE, (at2) => (seen.push(at2.trim()), ""));
-  return seen.length ? [`${seen.length} ${normalizePrompt(words)}`, ...seen] : seen;
+  const { tags, rows: rows2 } = picturedRows(text8);
+  const words = rows2.filter((row) => !PICTURE.test(row));
+  const pictures = tags + rows2.length - words.length;
+  return pictures ? `${pictures} ${words.join(" ")}` : void 0;
+}
+function samePictured(sent, seen, sources) {
+  const own = picturedRows(sent);
+  const row = picturedRows(seen);
+  const taken2 = takenRows(own.rows, row.rows);
+  if (taken2?.length !== row.tags - own.tags) return false;
+  return !sources || taken2.join("\n") === sources.map(normalizePrompt).join("\n");
+}
+function pictureSources(row, uuid) {
+  const content = row?.isMeta && uuid && row.parentUuid === uuid ? row.message?.content : void 0;
+  if (!Array.isArray(content) || !content.length) return;
+  const sources = content.map((block) => SOURCE.exec(String(block?.text))?.[1]);
+  return sources.every((source) => source !== void 0) ? sources : void 0;
 }
 function isMainTranscriptRow(row) {
   return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
@@ -3018,13 +3047,15 @@ function messageFilePrompt(entry) {
   const text8 = mainPromptText(row);
   return text8?.includes("<!-- bridge-message-file:") ? text8 : void 0;
 }
-var WRAPPED, PICTURE, LONG_MESSAGE_FILE_BYTES;
+var WRAPPED, PICTURE, PICTURE_TAG, SOURCE, LONG_MESSAGE_FILE_BYTES;
 var init_prompt_text = __esm({
   "../packages/submission-contract/prompt-text.ts"() {
     "use strict";
     init_bridge_context();
     WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-    PICTURE = /\[Image #\d+\]|^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)\s*$/gim;
+    PICTURE = /^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)$/i;
+    PICTURE_TAG = /\[Image #\d+\]/g;
+    SOURCE = /^\[Image: source: (.*)\]$/;
     LONG_MESSAGE_FILE_BYTES = 20 * 1024;
   }
 });
@@ -3106,7 +3137,7 @@ function recordedCommand(text8) {
   if (!name) return void 0;
   return `${name.toLowerCase()} ${normalizePrompt(/<command-args>([\s\S]*?)<\/command-args>/i.exec(text8)?.[1] ?? "")}`;
 }
-function firstEligible(rows2, cursor, item2, used) {
+function firstEligible(rows2, cursor, item2, used, pictured) {
   let lo = 0, hi = rows2.length;
   while (lo < hi) {
     const mid = lo + hi >>> 1;
@@ -3115,11 +3146,7 @@ function firstEligible(rows2, cursor, item2, used) {
   }
   for (; lo < rows2.length; lo++) {
     const row = rows2[lo];
-    if (used.has(row.position) || row.pictures?.some((at2) => at2[0] !== "[" && !`
-${item2.content}
-`.includes(`
-${at2}
-`))) continue;
+    if (used.has(row.position) || pictured && !samePictured(item2.content, row.pictured.text, row.pictured.sources)) continue;
     if (!(row.ord > item2.afterOrd) || item2.requireOrdinal && typeof row.entry._ord !== "number") continue;
     if (item2.requireUuid && !row.entry.uuid) continue;
     if (item2.uuid && row.entry.uuid !== item2.uuid) continue;
@@ -3139,7 +3166,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     const text8 = item2.uuid ? "" : normalizePrompt(item2.content);
     const command = item2.uuid ? void 0 : typedCommand(item2.content);
     rows2.set(text8, []);
-    const pictures = item2.uuid ? void 0 : picturedPrompt(item2.content)[0];
+    const pictures = item2.uuid ? void 0 : picturedPrompt(item2.content);
     if (command !== void 0) commands8.set(command, []);
     if (pictures !== void 0) pictured.set(pictures, []);
     return { item: item2, text: text8, command, pictures };
@@ -3192,10 +3219,11 @@ function matchSubmissionQueue(items2, entries3, consumed) {
     const exact = textLengths.has(text8.length) ? rows2.get(text8) : void 0;
     const echo = command && commands8.get(command);
     const duplicate = repeated && textLengths.has(repeated.length) && rows2.get(repeated);
-    const pictures = pictured.size && !command && sent !== void 0 ? picturedPrompt(sent) : [];
-    const shown2 = pictured.get(pictures[0]);
+    const pictures = pictured.size && !command && sent !== void 0 ? picturedPrompt(sent) : void 0;
+    const shown2 = pictures === void 0 ? void 0 : pictured.get(pictures);
     if (!exact && !echo && !duplicate && !shown2) continue;
-    const row = { entry, ended, position: position3, ord, pictures: pictures.slice(1), ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
+    const told2 = shown2 && { pictured: { text: sent, sources: pictureSources(entries3[position3 + 1], entry.uuid) } };
+    const row = { entry, ended, position: position3, ord, ...told2, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN };
     exact?.push(row);
     if (echo) echo.push(row);
     if (duplicate && duplicate !== exact) duplicate.push(row);
@@ -3220,7 +3248,7 @@ function matchSubmissionQueue(items2, entries3, consumed) {
       const echo = firstEligible(commands8.get(command), cursor, item2, used);
       if (echo) match = echo;
     }
-    if (!match && pictures !== void 0) match = firstEligible(pictured.get(pictures), cursor, item2, used);
+    if (!match && pictures !== void 0) match = firstEligible(pictured.get(pictures), cursor, item2, used, true);
     if (match) {
       matches2.push({ item: item2, entry: match.entry, ...match.ended ? { ended: match.ended } : {} });
       used.add(match.position);
