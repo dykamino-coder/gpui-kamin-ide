@@ -2,6 +2,7 @@
 
 use super::PageStack;
 use crate::hooks::Hooks;
+use crate::paint::coordinator::below::Below;
 use gpui::{App, Bounds, LayoutId, Pixels, Window, point, px, size};
 
 impl Hooks for PageStack {
@@ -136,7 +137,9 @@ impl Hooks for PageStack {
         plan.check_copies(|kid| self.kids[kid].frags.len() + 1);
         // Pieces replayed from a main copy place it through the final sheet geometry.
         *self.geoms.borrow_mut() = geoms.clone();
+        self.below.enter(window);
         self.prepaint_pages(bounds, window, cx, g, aw, ah, kids, &geoms, &plan, pages);
+        Below::leave(window);
         self.prepaint_canvas(bounds, window, cx, &geoms);
         *self.geoms.borrow_mut() = geoms.clone();
         if self.prepaint_native(bounds, &plan, window, cx).is_err() {
@@ -197,6 +200,12 @@ impl Hooks for PageStack {
         };
         // Main copies record before the sheet matrix, in unscaled stack points.
         let replayed = self.record_replays(bounds, &plan, window, cx);
+        window.with_transformation(matrix, |window| {
+            self.paint_boxes(bounds, cx, s, pages, rect, window)
+        });
+        self.paint_turned_boxes(bounds, window, pages, k, rect);
+        let below = self.below.clone();
+        below.drain(window, cx);
         window.with_transformation(matrix, |window| {
             let masks = (masks, &replayed);
             self.paint_sheets(bounds, cx, s, pages, &plan, masks, rect, window);

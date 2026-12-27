@@ -18,4 +18,3 @@ mod rectangular_clip;
 pub mod transform;
 mod transform_geometry;
 pub mod transformed_element;
-pub mod underlay;

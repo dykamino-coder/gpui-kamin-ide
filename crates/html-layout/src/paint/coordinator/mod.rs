@@ -1,6 +1,7 @@
 //! Один CSS paint pass: Appendix E, atomic export и непрозрачные границы.
 //! GPUI хранит только окружение и вызывает обход внутри прежних scopes.
 
+pub(crate) mod below;
 test_pub_mod! { mod capture; }
 mod children;
 mod collector;
@@ -11,6 +12,7 @@ mod root;
 pub mod segments;
 mod state;
 
+pub use below::canvas;
 #[test_pub]
 pub(crate) use capture::LineCapture;
 pub use capture::capture;

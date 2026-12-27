@@ -40,11 +40,11 @@ fn head_band_only_on_continuations_and_foot_band_below_content() {
         foot_els: vec![el(), el(), el()],
     };
     let mut placed = Vec::new();
-    r.place_bands(&frag(0, 20.0, 15.0), |_, at| placed.push(at));
+    r.place_bands(&frag(0, 20.0, 15.0), |_, at, _| placed.push(at));
     // First fragment: no repeated head, foot copy lifted onto `h + foot − bh`.
     assert_eq!(placed, vec![100.0 + 15.0 - 15.0 - 200.0]);
     placed.clear();
-    r.place_bands(&frag(1, 20.0, 0.0), |_, at| placed.push(at));
+    r.place_bands(&frag(1, 20.0, 0.0), |_, at, _| placed.push(at));
     assert_eq!(placed, vec![-20.0 - 5.0]);
     let mut painted = Vec::new();
     r.paint_bands(&frag(1, 20.0, 15.0), |_, top, h| painted.push((top, h)));

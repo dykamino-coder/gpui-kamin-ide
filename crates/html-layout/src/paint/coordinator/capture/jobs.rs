@@ -27,8 +27,20 @@ pub(crate) struct JobCapture {
 }
 
 impl JobCapture {
+    pub(in crate::paint::coordinator) fn new(key: PaintKey) -> Self {
+        Self {
+            key,
+            paint: RefCell::default(),
+            deferred: RefCell::default(),
+        }
+    }
+
+    pub(in crate::paint::coordinator) fn key(&self) -> PaintKey {
+        self.key
+    }
+
     /// Задание нарисовано, и всё отложенное им тоже.
-    pub(super) fn complete(&self) -> bool {
+    pub(in crate::paint::coordinator) fn complete(&self) -> bool {
         self.paint.borrow().is_some()
             && self
                 .deferred
@@ -38,7 +50,7 @@ impl JobCapture {
     }
 
     /// Вывод записи и возврат отложенного ею в очереди кадра.
-    fn replay(&self, window: &mut Window) {
+    pub(in crate::paint::coordinator) fn replay(&self, window: &mut Window) {
         if let Some(paint) = self.paint.borrow().as_ref() {
             window.replay_retained_paint(paint);
         }
@@ -65,11 +77,7 @@ pub(in crate::paint::coordinator) fn claim(
         }
         return (Box::default(), None);
     }
-    let record = Rc::new(JobCapture {
-        key,
-        paint: RefCell::default(),
-        deferred: RefCell::default(),
-    });
+    let record = Rc::new(JobCapture::new(key));
     for owner in owners.iter() {
         owner.add_job(record.clone());
     }
@@ -103,6 +111,27 @@ pub(in crate::paint::coordinator) fn paint(
     }
     for owner in owners.iter() {
         owner.job_painted(replayable);
+    }
+}
+
+/// Paint of a box below the flow (`below`): its output goes to `record`, which
+/// the records of the blocks it left hold. Output that cannot be replayed
+/// leaves it incomplete.
+pub(in crate::paint::coordinator) fn paint_below(
+    record: Option<Rc<JobCapture>>,
+    window: &mut Window,
+    f: impl FnOnce(&mut Window),
+) {
+    let Some(record) = record else {
+        return f(window);
+    };
+    let ((_, range), deferred) =
+        capture_in(window, None, 1, |window| window.record_retained_paint(f));
+    if range.replayable() {
+        record.paint.replace(Some(range));
+    }
+    if !deferred.nothing() {
+        record.deferred.replace(Some(deferred));
     }
 }
 

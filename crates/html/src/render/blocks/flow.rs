@@ -26,9 +26,6 @@ pub(super) async fn blocks_flow(
     ordered_context: bool,
     under_tf: bool,
     frame: std::rc::Rc<std::cell::Cell<crate::interactive::sticky::element::StickyFrame>>,
-    below_run_end: usize,
-    below_run_start: usize,
-    below_zs: Vec<i32>,
 ) -> Vec<AnyElement> {
     let vcx = opts.cx.vcx();
     // "Is there such a sibling later" answered for the whole list at once.
@@ -69,11 +66,6 @@ pub(super) async fn blocks_flow(
     let mut late_layer =
         crate::layout::positioned::layer_scope::LayerScope::late(&opts.cx.position.state);
     let mut first_para = true;
-    let mut below = BelowRun {
-        start: below_run_start,
-        end: below_run_end,
-        zs: below_zs,
-    };
     // The open inline run is always `nodes[start..idx]`: its nodes are not
     // cloned into a separate list, the paragraph gets a slice of the children.
     let mut start = 0;
@@ -126,8 +118,8 @@ pub(super) async fn blocks_flow(
         // липкий и `relative`-брата). Перед таким соседом слой выпускается:
         // пустые заместители нулевой высоты раскладку не трогают, а щупы
         // накопленных абсолютов стоят раньше по списку — дырки к подготовке
-        // их заместителей уже известны. Отрицательный `z-index` не трогаем:
-        // у него своя сортировка прогона (`below_run_*`).
+        // их заместителей уже известны. Отрицательный `z-index` красит
+        // контекст до потока: слой ему не мешает.
         if let Node::Element(e) = n
             && opts.cx.position.state.late_pending()
             && e.style
@@ -191,7 +183,6 @@ pub(super) async fn blocks_flow(
                 under_tf,
                 &frame,
                 &mut out,
-                &mut below,
             )
             .await;
             if let (Some(flow), Some(mark)) = (&reuse, mark) {
@@ -223,10 +214,4 @@ pub(super) async fn blocks_flow(
     // и возвращается на своё место замеренным сдвигом.
     out.extend(late_layer.finish());
     out
-}
-
-pub(super) struct BelowRun {
-    start: usize,
-    end: usize,
-    zs: Vec<i32>,
 }

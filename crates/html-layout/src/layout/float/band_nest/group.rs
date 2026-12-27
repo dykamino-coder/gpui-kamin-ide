@@ -3,7 +3,7 @@
 //! stay in the exclusions of the host.
 
 use crate::dom::{Element, Node};
-use crate::layout::float::band_flow::{Group, Level};
+use crate::layout::float::band_flow::Group;
 use crate::paint::coordinator::PaintKey;
 use crate::style::computed::{BoxStyle, Computed, LenCx, Position};
 use crate::style::values::value::Len;
@@ -117,10 +117,6 @@ pub(crate) fn group_of(
         level,
         order: cx.paint_order(c),
     };
-    let level = match level {
-        ..0 => Level::Under(key),
-        _ => Level::Last(key),
-    };
     let (c, inherited, values, build) = (
         c.clone(),
         inherited.clone(),
@@ -149,7 +145,7 @@ pub(crate) fn group_of(
             definite_insets(c.style.used_mut(), cb, frame.values);
             build.paint_group(container, &c, &inherited, frame)
         }),
-        level,
+        key,
     })
 }
 

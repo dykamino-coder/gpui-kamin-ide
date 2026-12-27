@@ -119,7 +119,9 @@ impl Wrap for Slot {
             rotation_scale: [[0., 0.], [0., 0.]],
             translation: [0., 0.],
         };
-        window.with_hitbox_transform(hidden, |window| self.child.prepaint(window, cx));
+        window.with_hitbox_transform(hidden, |window| {
+            crate::paint::coordinator::below::outside(window, |w| self.child.prepaint(w, cx))
+        });
     }
 
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {

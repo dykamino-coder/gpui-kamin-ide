@@ -14,7 +14,6 @@ pub(crate) use placement::place_element;
 mod position;
 pub(crate) use position::position_element;
 
-use super::BelowRun;
 use crate::interactive::scroll_box::{resizable, scrollable};
 use crate::layout::atom::pct_resolved_for_wrapper;
 use crate::layout::cx::scope::Context;
@@ -38,7 +37,6 @@ pub(crate) async fn paint_element(
     under_tf: bool,
     frame: &crate::interactive::sticky::element::StickyCell,
     out: &mut Vec<AnyElement>,
-    below: &mut BelowRun,
 ) {
     let vcx = opts.cx.vcx();
     if let Some(reuse) = &opts.cx.contracts.reuse {
@@ -217,7 +215,6 @@ pub(crate) async fn paint_element(
         idx,
         key,
         out,
-        below,
         hoist_margins,
         placement,
         record_root,

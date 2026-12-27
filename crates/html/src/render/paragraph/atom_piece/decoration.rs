@@ -103,26 +103,9 @@ pub(crate) fn decorate_atom(
         }
         None => el,
     };
-    // Отрицательный `z-index` строчного замещаемого: краска уходит
-    // ПОД содержимое до него (CSS 2.1 §9.9 шаг 3) — как у блочного
-    // (background-size-document-root-vrl-*: красный маркер обязан
-    // лечь под зелёный фон iframe).
-    let el = if e
-        .style
-        .used()
-        .reset_positioned
-        .z_index
-        .is_some_and(|z| z < 0)
-        && e.style.used().reset_positioned.position
-            == Some(crate::style::computed::Position::Relative)
-    {
-        crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(el))
-    } else {
-        el
-    };
     // An atom with a stack level is painted in the queue of its stacking
-    // context, over the lines (CSS 2.1 Appendix E steps 8 and 9). A box out of
-    // the flow is there already (`inline_abs_paint_last`).
+    // context, over the lines or under the flow (CSS 2.1 Appendix E steps 3, 8
+    // and 9). A box out of the flow is there already (`inline_abs_paint_last`).
     let out_of_flow = matches!(
         e.style.used().reset_positioned.position,
         Some(crate::style::computed::Position::Absolute)

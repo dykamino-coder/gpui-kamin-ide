@@ -12,6 +12,7 @@ use super::PageStack;
 use crate::layout::fragment::axis_slice::snapped;
 use crate::layout::fragment::replay::{PieceGeometry, Replayed, Routes, Source};
 use crate::layout::fragment::types::Frag;
+use crate::paint::coordinator::below::copy::Content;
 use gpui::{App, Bounds, Pixels, Point, Window, point, px, size};
 use std::collections::HashMap;
 mod play;
@@ -21,7 +22,7 @@ pub(super) type Played = HashMap<usize, Option<Replayed>>;
 
 /// Коробка `b` в несдвинутых координатах стопки — в координатах окна (масштаб `s` вокруг
 /// левого верха стопки, как `PageStack::area_mask`).
-fn present(bounds: Bounds<Pixels>, s: f32, b: Bounds<Pixels>) -> Bounds<Pixels> {
+pub(super) fn present(bounds: Bounds<Pixels>, s: f32, b: Bounds<Pixels>) -> Bounds<Pixels> {
     let o = bounds.origin;
     Bounds::new(
         point(o.x + (b.origin.x - o.x) * s, o.y + (b.origin.y - o.y) * s),
@@ -148,8 +149,10 @@ impl PageStack {
                 continue;
             };
             let records = self.copy_records();
-            let el = (&mut self.kids[kid].el, None, records);
-            out.insert(kid, routes.record(el, window, cx).ok());
+            let el = &mut self.kids[kid].el;
+            let mut content = |window: &mut Window, cx: &mut App| el.paint(window, cx);
+            let content = (&mut content as Content, None, records);
+            out.insert(kid, routes.record(content, window, cx).ok());
         }
         out
     }

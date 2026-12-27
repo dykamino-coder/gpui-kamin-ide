@@ -1,7 +1,7 @@
 //! Держатели потомков хоста на их запланированных местах в порядке CSS 2.1
 //! Appendix E. Группа paint держит свой бокс и потомков.
 
-use super::kid::{Kid, Kind, Level};
+use super::kid::{Kid, Kind};
 use super::{Layer, Slot, flatten, frame};
 use crate::layout::build_contracts::ChildBuild;
 use crate::layout::cx::deferred::Deferred;
@@ -24,10 +24,10 @@ pub(super) struct Placing<'a> {
     pub(super) cull: Option<&'a super::cull::Cull>,
 }
 
-/// Holders for `kids` in paint order: negative stack levels (step 3),
-/// block-level boxes (step 4), floats (step 5), inline content (step 7), then
-/// the other paint groups (steps 8 and 9), each at its physical place relative
-/// to `origin`.
+/// Holders for `kids` in paint order: block-level boxes (step 4), floats (step
+/// 5), inline content (step 7), then the paint groups, which their stacking
+/// context paints (steps 3, 8 and 9), each at its physical place relative to
+/// `origin`.
 #[test_pub]
 pub(crate) fn holders(kids: &[Kid], slots: &[Slot], at: &Placing, origin: (f32, f32)) -> Vec<AnyElement> {
     inside(kids, slots, at.cb, at, origin)
@@ -42,11 +42,6 @@ fn inside(
     origin: (f32, f32),
 ) -> Vec<AnyElement> {
     let mut flat: Vec<(&Kid, &Slot, f32)> = Vec::new();
-    flatten(kids, slots, cb, Layer::Under, &mut flat);
-    flat.sort_by_key(|(kid, ..)| match kid.group.as_ref().map(|g| g.level) {
-        Some(Level::Under(key)) => key,
-        _ => Default::default(),
-    });
     for which in [Layer::Block, Layer::Float, Layer::Inline, Layer::Group] {
         flatten(kids, slots, cb, which, &mut flat);
     }
@@ -124,13 +119,11 @@ fn holder(
         .top(offset.y)
         .child(el)
         .into_any_element();
-    // A paint group is painted on the level of positioned boxes, after the
-    // inline foreground of its stacking context (CSS Color 4 §opacity,
-    // CSS Transforms 1 §transform-rendering), or before its blocks with a
-    // negative `z-index` (CSS 2.1 Appendix E step 3).
-    Some(match group.map(|g| g.level) {
-        Some(Level::Last(key)) => crate::hooks::paint_last(held, key),
-        Some(Level::Under(_)) | None => held,
+    // A paint group is painted by the queue of its stacking context (CSS
+    // Color 4 §opacity, CSS Transforms 1 §transform-rendering).
+    Some(match group {
+        Some(group) => crate::hooks::paint_last(held, group.key),
+        None => held,
     })
 }
 

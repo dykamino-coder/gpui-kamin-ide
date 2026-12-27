@@ -8,6 +8,7 @@ use gpui::{Bounds, Pixels};
 
 pub(crate) mod avoid;
 mod axis;
+mod axis_copy;
 pub(crate) mod balance;
 pub mod element;
 mod gap_geometry;

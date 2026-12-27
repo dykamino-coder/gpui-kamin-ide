@@ -18,11 +18,8 @@ pub(crate) fn static_position_layer(
     under_tf: bool,
     key: Option<PaintKey>,
     out: &mut Vec<gpui::AnyElement>,
-    below_zs: &mut Vec<i32>,
-    mut below_run_start: usize,
-    mut below_run_end: usize,
     cx: &crate::layout::cx::LayoutCx,
-) -> (usize, usize) {
+) {
     // Позиционированный элемент рисуется ПОВЕРХ обычного
     // содержимого (CSS 2.1 §9.9, шаг 8) и без заданного `z-index`:
     // без верхнего слоя следующий за ним сосед закрашивал его
@@ -144,6 +141,7 @@ pub(crate) fn static_position_layer(
     // continues would start at different places. Laid out in place, the box
     // is at its static position in layout itself (CSS 2.1 §10.3.7, §10.6.4).
     let taken = match key {
+        Some(key) if below => Some(paint_last(built, key)),
         _ if in_place => Some(built),
         Some(key) => cx.position.state.late_push(spot, paint_last(built, key)),
         None => cx.position.state.late_push(spot, built),
@@ -151,37 +149,6 @@ pub(crate) fn static_position_layer(
     match taken {
         None => out.push(probe),
         Some(kept) => {
-            // Проверено: заворачивать `kept` в `Underlay` без гейта по
-            // родителю, чтобы коробка с отрицательным `z-index` легла
-            // ПОД поток (§9.9 шаг 3), для семей *shape* ничего не
-            // меняет — подложка порядок не меняет: нижним слоям сцена
-            // даёт общий номер, а сортировка устойчива. Тройку
-            // `spec-examples/shape-outside-004…006` держит гейт
-            // `x_set && y_set` в `movable`, и возвращать её надо
-            // порядком краски, а не слоем.
-            // Отрицательный `z-index` принадлежит БЛИЖАЙШЕМУ контексту
-            // наложения (CSS 2.1 прил. E, шаг 3), а позиционированный
-            // родитель с `z-index: auto` его не образует: ребёнок
-            // обязан лечь ПОД его фон (шаг 8 родителя выше шага 3
-            // корня). Держатель на месте красил ребёнка после фона
-            // родителя — красный поверх зелёного
-            // (`z-index-abspos-001`). Подложка — тот же приём, что у
-            // относительного с `z<0` ниже по функции. Обёртка без
-            // гейта по родителю ничего не даёт (см. выше);
-            // `!cb_ancestor` держит правку там,
-            // где контекст наверняка корневой (у `fixed-pos-stacking-001`
-            // выше стоит `fixed` — он контекст, туда не заходим).
-            // Ближайший контекст — корневой (`nested_context`), значит
-            // шаг 3 корня: под потоком и под фоном любых предков, в том
-            // числе позиционированных без `z-index` выше родителя.
-            let kept = if below && !crate::paint::stacking::nested_context(inherited) {
-                crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(
-                    kept,
-                ))
-            } else {
-                kept
-            };
-            let contiguous = below && out.len() == below_run_end;
             let holder = div().relative().w_full().h_0().flex_shrink_0();
             // Recorded in place, the static position of an `rtl` parent is
             // its inline-end edge (CSS 2.1 §10.3.7), as `spot_place` anchors
@@ -192,21 +159,6 @@ pub(crate) fn static_position_layer(
                 holder
             };
             out.push(holder.child(kept).into_any_element());
-            if below {
-                if !contiguous {
-                    below_run_start = out.len() - 1;
-                    below_zs.clear();
-                }
-                below_zs.push(e.style.used().reset_positioned.z_index.unwrap_or(0));
-                let mut at = below_zs.len() - 1;
-                while at > 0 && below_zs[at - 1] > below_zs[at] {
-                    below_zs.swap(at - 1, at);
-                    out.swap(below_run_start + at - 1, below_run_start + at);
-                    at -= 1;
-                }
-                below_run_end = out.len();
-            }
         }
     }
-    (below_run_start, below_run_end)
 }

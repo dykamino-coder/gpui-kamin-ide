@@ -129,11 +129,6 @@ pub(super) fn replaced_abs_atom(
         && (e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0 || below_icb)
         && !(positioned_cb && below_icb)
     {
-        let holder: AnyElement = if below_icb {
-            opts.cx.contracts.build.effects(holder, Effect::Underlay)
-        } else {
-            holder
-        };
         let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
         spot.set(crate::layout::positioned::containing_block::Spot {
             fixed_axes: (true, true),

@@ -7,7 +7,9 @@ use crate::layout::fragment::fragment_mask;
 use crate::layout::fragment::replay::{self, PieceGeometry, Replayed, Routes, Source};
 use crate::layout::fragment::types::Frag;
 use crate::layout::multicol::column_stack::ColumnStack;
+use crate::paint::coordinator::below::copy::{Content, InCopy};
 use gpui::{App, Bounds, Pixels, Point, Window};
+use std::rc::Rc;
 mod clone;
 
 /// Геометрия кусков колонок одного кадра стопки.
@@ -107,6 +109,19 @@ impl ColumnStack {
         Routes::new(kid, plan, &geometry, source, spill)
     }
 
+    /// For a box that leaves the recorded copy of `kid` before the stack paints.
+    pub(super) fn record_in_copy(&self, kid: usize, routes: Rc<Routes>) -> InCopy {
+        debug_assert!(self.children[kid].replay, "a recorded child");
+        let (paint, records) = (self.paint.clone(), self.oof.records.clone());
+        Rc::new(move |content, window, cx| {
+            // A stack whose continued roots have no records paints nothing.
+            if records.paint(window, cx).is_ok() {
+                let content = (content, Some(&*paint), records.bare());
+                routes.paint_in_place(content, window, cx);
+            }
+        })
+    }
+
     /// Кусок `f` ребёнка, рисуемого записью главной копии: запись — при первом его
     /// куске, затем каждый кусок воспроизводит свой сегмент под своей маской. Ложь —
     /// размещений нет, кусок рисует своя копия (тот же выбор, что в prepaint).
@@ -123,9 +138,11 @@ impl ColumnStack {
         let scale = window.scale_factor();
         if let std::collections::hash_map::Entry::Vacant(slot) = replayed.entry(f.kid) {
             let routes = self.replay_routes(f.kid, plan_all, bounds, (col_w, step, spill), scale);
-            let records = self.copy_records();
-            let el = (&mut self.children[f.kid].el, Some(&*self.paint), records);
-            slot.insert(routes.map(|r| r.record(el, window, cx).ok()));
+            let records = self.oof.records.bare();
+            let el = &mut self.children[f.kid].el;
+            let mut content = |window: &mut Window, cx: &mut App| el.paint(window, cx);
+            let content = (&mut content as Content, Some(&*self.paint), records);
+            slot.insert(routes.map(|r| r.record(content, window, cx).ok()));
         }
         // Без размещений ребёнок рисуется копиями; неудавшаяся запись — ничем.
         let (records, masks) = match replayed.get(&f.kid) {

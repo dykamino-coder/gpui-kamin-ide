@@ -1,7 +1,7 @@
 //! Контексты наложения и порядок покраски (CSS 2 Приложение E): какие стили образуют контекст,
 //! вложен ли ребёнок в некорневой контекст, действует ли `z-index` на коробку (CSS 2.1 §9.9.1,
 //! элементы flex/grid по css-flexbox-1 §5.4) и какие коробки служат содержащим блоком для
-//! `fixed`. Уровни от нуля красит очередь контекста (`paint_last`), отрицательный — подложка.
+//! `fixed`. Все уровни красит очередь контекста (`paint_last`).
 mod ordering;
 pub(crate) use ordering::by_layer;
 
@@ -9,9 +9,9 @@ use crate::dom::Node;
 use crate::style::computed::Computed;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 
-/// CSS 2.1 Appendix E step 8: `el` goes to the collector of its stacking
-/// context (`crate::paint::coordinator::PaintCollect`) under the paint key `key`, and is painted
-/// after the inline content of step 7 in the order of the keys.
+/// CSS 2.1 Appendix E steps 3, 8 and 9: `el` goes to the queue of its stacking
+/// context (`crate::paint::coordinator`) under the paint key `key`: over its background at a
+/// negative level, else after the inline content of step 7, in the order of the keys.
 pub(crate) fn paint_last(
     el: AnyElement,
     key: impl Into<crate::paint::coordinator::PaintKey>,
@@ -21,9 +21,7 @@ pub(crate) fn paint_last(
         .into_any_element()
 }
 
-pub(crate) use crate::style::computed::stacking::{
-    fixed_cb_layer_box, nested_context, stacking_context,
-};
+pub(crate) use crate::style::computed::stacking::{fixed_cb_layer_box, stacking_context};
 
 /// Есть ли в поддереве смешивание (`mix-blend-mode` ≠ normal).
 ///

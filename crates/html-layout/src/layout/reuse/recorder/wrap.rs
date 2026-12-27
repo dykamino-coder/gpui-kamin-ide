@@ -7,6 +7,7 @@ use super::{Output, Pending, far};
 use crate::hooks::Wrap;
 use crate::layout::reuse::width::reusable_range;
 use crate::layout::reuse::{FlowReuse, lines::with_record, scaled};
+use crate::paint::coordinator::below;
 use gpui::{
     AnyElement, App, Bounds, InkSinkList, LayoutId, Pixels, ScaledPixels, Window, point, px, size,
 };
@@ -103,11 +104,17 @@ impl Skip<'_> {
         let callbacks = window.next_frame_callback_count();
         let root = window.retained_root_environment()
             && window.element_offset() == point(px(0.0), px(0.0));
+        let mark = below::mark(window);
         let (_, range) = window.record_retained_prepaint(|window| {
             with_record(self.reuse, self.at, window, |window| {
                 child.prepaint(window, cx)
             });
         });
+        // A skipped block would take the boxes it leaves below the flow of its
+        // context with it: it is replayed instead (`replay`).
+        if below::any_left(window, &mark) {
+            return;
+        }
         let hits = range
             .quiet(window)
             .filter(|_| root && callbacks == window.next_frame_callback_count());

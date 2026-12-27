@@ -4,7 +4,6 @@ use super::place_element;
 use crate::layout::cx::scope::Context;
 use crate::layout::options::RenderOpts;
 use crate::paint::coordinator::PaintKey;
-use crate::render::blocks::flow::BelowRun;
 use crate::style::computed::BoxStyle;
 
 use gpui::AnyElement;
@@ -25,7 +24,6 @@ pub(crate) async fn position_element(
     idx: usize,
     key: Option<PaintKey>,
     out: &mut Vec<AnyElement>,
-    below: &mut BelowRun,
     hoist_margins: bool,
     placement: (Option<gpui::GridLocation>, Option<gpui::GridLineNames>),
     record_root: bool,
@@ -108,7 +106,6 @@ pub(crate) async fn position_element(
         outer,
         key,
         out,
-        below,
         hoist_margins,
         placement,
         record_root,

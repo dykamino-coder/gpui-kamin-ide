@@ -5,7 +5,6 @@ use crate::layout::positioned::static_position::at_static_position;
 use crate::paint::box_tree::content_wrapper;
 use crate::paint::coordinator::PaintKey;
 use crate::paint::stacking::{paint_last, stacking_context, window_box};
-use crate::render::blocks::flow::BelowRun;
 use crate::render::blocks::positioned::static_position_layer;
 use crate::style::computed::BoxStyle;
 use crate::style::values::value::{Len, px_lossy_zero};
@@ -18,7 +17,6 @@ pub(crate) fn finish_element(
     x_set: bool,
     inherited: &BoxStyle,
     ordered_context: bool,
-    below: &mut BelowRun,
     built: AnyElement,
     under_tf: bool,
     key: Option<PaintKey>,
@@ -67,18 +65,7 @@ pub(crate) fn finish_element(
     // `vertical-align-0NN`, `floats-wrap-bfc-outside-001`). Вернуться
     // можно только с настоящей статической позицией внутри строки.
     if !ordered_context && (at_static_position(&e.style.used()) || below_free_axis) {
-        (below.start, below.end) = static_position_layer(
-            e,
-            inherited,
-            built,
-            under_tf,
-            key,
-            out,
-            &mut below.zs,
-            below.start,
-            below.end,
-            &opts.cx,
-        );
+        static_position_layer(e, inherited, built, under_tf, key, out, &opts.cx);
         return;
     }
     let _ = hoist_margins;
@@ -130,43 +117,6 @@ pub(crate) fn finish_element(
                 done = div().ml(px(shift)).child(done).into_any_element();
             }
         }
-    }
-    // Релятивный элемент с отрицательным `z-index`: место в потоке —
-    // своё, краска — под содержимым до него (CSS 2.1 §9.9, шаг 3).
-    // На элементы сетки без `position` не расширять (`display-inline-grid`,
-    // `inline-z-axis-002/004`): подложка в строчной сетке рвёт свою же
-    // краску.
-    // `<body>` исключён: его родитель — корневой элемент, а тот
-    // всегда образует КОРНЕВОЙ контекст наложения. Шаги 1-2
-    // приложения E — собственные фон и рамка корня, шаг 3 —
-    // отрицательный `z-index` ПОВЕРХ них, а не под всем окном; братьев
-    // у `<body>` нет, уходить не подо что
-    // (`root-element-creates-stacking-context`).
-    // Родитель — СВОЙ контекст наложения (transform, opacity < 1,
-    // позиционированный с z-index, isolation, filter; CSS 2.1 прил. E,
-    // css-transforms-1 §transform-rendering): отрицательный z-index
-    // ребёнка ложится под его содержимое, но ПОВЕРХ его фона — не под
-    // весь документ (`individual-transform/stacking-context-00*`,
-    // `transform-stacking-001`).
-    if e.style
-        .used()
-        .reset_positioned
-        .z_index
-        .is_some_and(|z| z < 0)
-        && e.style.used().reset_positioned.position
-            == Some(crate::style::computed::Position::Relative)
-        && e.tag != "body"
-        && !crate::paint::stacking::nested_context(inherited)
-    {
-        done =
-            crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(done));
-    }
-    // Абсолют с `z-index < 0`, оставленный на месте (`below_cb_axis`):
-    // краска — шаг 3 корневого контекста, под потоком родителя, как и
-    // у держателя на распорке выше.
-    if below_cb_axis {
-        done =
-            crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(done));
     }
     if let Some(key) = key {
         // A root-flow child the flow records for replay takes its step-8

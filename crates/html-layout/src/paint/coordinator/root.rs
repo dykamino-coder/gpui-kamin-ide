@@ -1,5 +1,6 @@
 //! Владение проходом в прозрачных корнях без дополнительных layout-узлов.
 
+use super::below::Contexts;
 use super::*;
 use crate::hooks::{IntoHooked, Wrap};
 use gpui::{AnyElement, App, Bounds, PaintTraversal, Pixels};
@@ -43,6 +44,17 @@ impl Wrap for Root {
     }
     fn child(&mut self) -> &mut AnyElement {
         &mut self.child
+    }
+
+    fn prepaint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        // The marks of a document and the roots between them share the list
+        // of its stacking contexts; that of a document around them goes on.
+        if (window.render_context::<Contexts>()).is_some_and(|outer| outer.is_open()) {
+            self.child.prepaint(window, cx);
+            return;
+        }
+        let contexts = self.owner.contexts();
+        window.with_render_context(Some(contexts), |window| self.child.prepaint(window, cx));
     }
 
     fn paint(&mut self, _: Bounds<Pixels>, window: &mut Window, cx: &mut App) {

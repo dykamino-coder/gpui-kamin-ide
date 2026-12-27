@@ -15,7 +15,7 @@ pub(crate) fn layer_route(
     nodes: &crate::layout::positioned::predicates::Siblings<'_>,
     idx: usize,
     cx: &crate::layout::cx::LayoutCx,
-) -> (bool, bool, bool, bool, bool, bool, bool) {
+) -> (bool, bool, bool, bool, bool, bool) {
     let x_set = edge_set(e.style.used().reset_positioned.inset.left)
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
@@ -102,8 +102,7 @@ pub(crate) fn layer_route(
         && !crate::layout::positioned::static_position::at_static_position(&e.style.used());
     let far_abs = far_abs || far_fixed || host_abs;
     // A negative `z-index` box whose containing block is the ICB goes
-    // to the ICB layer too, painted in the bottom layer (`Underlay`,
-    // CSS 2.1 §9.9 step 3): in place it was positioned from its
+    // to the ICB layer too: in place it was positioned from its
     // parent's box, e.g. a `body` lowered by a collapsed margin
     // (spec-examples `shape-outside-001`: `#failure-container`).
     let below_icb = (orphan_abs || fixed)
@@ -136,5 +135,5 @@ pub(crate) fn layer_route(
         && far_abs
         && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0
         && (!nodes.after(idx).stays_positioned() || cx.position.state.cb_active(far_fixed));
-    (x_set, y_set, fixed, below_icb, to_icb, to_cb, far_fixed)
+    (x_set, y_set, fixed, to_icb, to_cb, far_fixed)
 }

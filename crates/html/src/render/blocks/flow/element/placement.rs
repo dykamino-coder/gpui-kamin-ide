@@ -13,7 +13,6 @@ use crate::hooks::IntoHooked;
 use crate::layout::block::struts::margin_px;
 use crate::paint::coordinator::PaintKey;
 use crate::paint::stacking::{paint_last, window_box};
-use crate::render::blocks::flow::BelowRun;
 use gpui::AnyElement;
 
 #[allow(clippy::too_many_arguments)]
@@ -28,13 +27,12 @@ pub(crate) fn place_element(
     outer: Context,
     key: Option<PaintKey>,
     out: &mut Vec<AnyElement>,
-    below: &mut BelowRun,
     hoist_margins: bool,
     placement: (Option<gpui::GridLocation>, Option<gpui::GridLineNames>),
     record_root: bool,
     opts: &RenderOpts,
 ) {
-    let (x_set, y_set, fixed, below_icb, to_icb, to_cb, far_fixed) = layer_route(
+    let (x_set, y_set, fixed, to_icb, to_cb, far_fixed) = layer_route(
         opts.paged_build().is_some(),
         e,
         inherited,
@@ -132,16 +130,9 @@ pub(crate) fn place_element(
             } else {
                 built
             };
-            let built = match key {
-                Some(key) => paint_last(built, key),
-                None => built,
-            };
-            let built = if to_icb && below_icb {
-                crate::hooks::IntoHooked::hooked(crate::paint::effects::underlay::Underlay::new(
-                    built,
-                ))
-            } else {
-                built
+            let queued = |el| match key {
+                Some(key) => paint_last(el, key),
+                None => el,
             };
             // Laid out in its containing block, painted in its context.
             let container = match (to_icb, far_fixed) {
@@ -156,10 +147,10 @@ pub(crate) fn place_element(
                 let node = state.layer_node(to_icb, far_fixed, inherited);
                 let (layout, paint) =
                     crate::paint::positioned::split_source_paint(spot.clone(), built, node);
-                source_paint = Some(paint);
+                source_paint = Some(queued(paint));
                 layout
             } else {
-                built
+                queued(built)
             };
             if to_icb {
                 opts.cx.position.state.icb_push(spot.clone(), built)
@@ -231,7 +222,6 @@ pub(crate) fn place_element(
         x_set,
         inherited,
         ordered_context,
-        below,
         built,
         under_tf,
         key,

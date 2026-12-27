@@ -88,17 +88,8 @@ pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div, f32) -> gpui::AnyEleme
 #[derive(Clone)]
 pub struct Group {
     pub(crate) wrap: GroupWrap,
-    pub(crate) level: Level,
-}
-
-/// Where a paint group is painted in its stacking context (CSS 2.1 Appendix E).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Level {
-    /// Step 3: a negative `z-index`, before the blocks of the host and over
-    /// the background of its context.
-    Under(PaintKey),
-    /// Steps 8 and 9: among the positioned boxes, in the order of the keys.
-    Last(PaintKey),
+    /// Where it is painted in its stacking context (CSS 2.1 Appendix E).
+    pub(crate) key: PaintKey,
 }
 
 #[test_pub(item, fields(start_open, margin_offset, lead_base, lead, pagination_offset, nest, intrinsic, flow, watched, flow_key, float_floor, cull))]

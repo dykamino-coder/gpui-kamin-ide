@@ -131,8 +131,12 @@ impl PendingReplay {
         let (scale, serial) = captured.env?;
         let ink = bounds.unwrap_or(Bounds { origin, size }.scale(scale));
         // A far block of the root flow skips the replay record: its
-        // stand-in is cheaper (`screen`); a content is recorded everywhere.
+        // stand-in is cheaper (`screen`); a content is recorded everywhere. A
+        // block that left boxes below the flow has no stand-in: they may show
+        // where it does not.
+        let below = captured.lines.as_ref().is_some_and(|l| l.has_below());
         if screen
+            .filter(|_| !below)
             .is_some_and(|screen| super::super::recorder::far(Some(ink), Point::default(), screen))
         {
             return None;

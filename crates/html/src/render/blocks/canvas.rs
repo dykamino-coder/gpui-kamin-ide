@@ -238,10 +238,12 @@ pub(crate) fn canvas_layer(
             frame,
         );
     }
-    out.push(crate::interactive::scroll_target::canvas(
-        opts.cx.scroll.frame.as_ref(),
-        opts.cx.scroll.target.as_deref(),
-        layer,
+    out.push(crate::paint::coordinator::canvas(
+        crate::interactive::scroll_target::canvas(
+            opts.cx.scroll.frame.as_ref(),
+            opts.cx.scroll.target.as_deref(),
+            layer,
+        ),
     ));
     measurement
 }

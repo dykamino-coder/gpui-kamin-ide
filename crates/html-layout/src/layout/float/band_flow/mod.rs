@@ -24,7 +24,7 @@ mod piece;
 mod prepaint;
 use crate::layout::float::shapes::FloatShape;
 use gpui::{AnyElement, App, IntoElement, LayoutId, Window, div, prelude::*, px};
-pub(crate) use kid::{Group, Level, ShapeOf};
+pub(crate) use kid::{Group, ShapeOf};
 pub use kid::Kind;
 #[test_pub]
 pub(crate) use kid::{Kid, Nest};
@@ -197,12 +197,10 @@ fn plan(kids: &[Kid], cb: f32, contain_floats: bool, p: &mut Probe) -> Plan {
 /// boxes paint their backgrounds (step 4) below floats (step 5), and inline
 /// content (step 7) above them. An anonymous inline run has no box of its
 /// own, so it is painted entirely in the inline layer. A paint group
-/// (`Kid::group`) is painted atomically with all its descendants on the
-/// level of positioned boxes (step 8; CSS Color 4 §opacity), or before the
-/// blocks with a negative `z-index` (step 3).
+/// (`Kid::group`) is painted atomically with all its descendants by the queue
+/// of its stacking context (steps 3, 8 and 9; CSS Color 4 §opacity).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Layer {
-    Under,
     Block,
     Float,
     Inline,
@@ -213,11 +211,8 @@ fn layer(kid: &Kid) -> Layer {
     match kid.kind {
         Kind::Float { .. } => Layer::Float,
         _ if kid.anon => Layer::Inline,
-        _ => match kid.group.as_ref().map(|g| g.level) {
-            Some(Level::Under(_)) => Layer::Under,
-            Some(Level::Last(_)) => Layer::Group,
-            None => Layer::Block,
-        },
+        _ if kid.group.is_some() => Layer::Group,
+        _ => Layer::Block,
     }
 }
 

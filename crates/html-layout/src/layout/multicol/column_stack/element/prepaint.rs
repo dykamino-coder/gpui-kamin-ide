@@ -3,6 +3,7 @@
 use super::copies::prepaint_frag;
 use crate::layout::fragment::types::Frag;
 use crate::layout::multicol::column_stack::ColumnStack;
+use crate::paint::coordinator::below::copy as below;
 use gpui::{App, Bounds, Pixels, Window, point, px, size};
 
 impl ColumnStack {
@@ -170,6 +171,7 @@ impl ColumnStack {
             let segment = gpui::PaintSegmentId(f.col as u64);
             let (paint, scopes) = (&self.paint, &self.oof.slot_scopes);
             let prepaint = |window: &mut Window, cx: &mut App| {
+                below::begin(prepared.copy.as_ref(), window);
                 prepaint_frag(el, paint, scopes, prepared.mapping, segment, window, cx)
             };
             match prepared.replay.as_ref() {
@@ -178,6 +180,7 @@ impl ColumnStack {
                 }
                 None => prepaint(window, cx),
             }
+            below::leave(prepared.copy, window);
             // Сохраняем реальную ширину корня для украшений фрагмента.
             kid.laid_w.set(kid.laid_w.get().max(prepared.width));
         }

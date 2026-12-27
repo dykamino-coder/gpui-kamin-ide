@@ -50,12 +50,9 @@ pub enum Effect<'a> {
         ref_box: Option<RefBox>,
         frame: FrameCx<'a>,
     },
-    /// A negative `z-index` (CSS 2.1 §9.9, step 3): the box stays in its
-    /// slot, its paint goes under the content painted before it.
-    Underlay,
-    /// CSS 2.1 Appendix E steps 8 and 9: the box is painted in the stacking
-    /// context's collector under this key, after the inline content of
-    /// step 7.
+    /// CSS 2.1 Appendix E: the box is painted by its stacking context under
+    /// this key, after the inline content of step 7 or, at a negative level,
+    /// right over the background of the context (step 3).
     PaintLast(crate::paint::coordinator::PaintKey),
 }
 

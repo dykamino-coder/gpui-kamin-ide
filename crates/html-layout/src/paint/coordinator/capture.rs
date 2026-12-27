@@ -8,8 +8,9 @@
 mod jobs;
 
 pub(crate) use jobs::JobCapture;
-pub(super) use jobs::{claim as claim_job, lost as job_lost, paint as paint_job};
+pub(super) use jobs::{claim as claim_job, lost as job_lost, paint as paint_job, paint_below};
 
+use super::below::Left;
 use super::*;
 use gpui::RetainedPaint;
 use std::{
@@ -34,6 +35,8 @@ pub struct LineCapture {
     /// Paint that the line jobs of the block put off themselves: atoms of the
     /// line with a stack level of their own.
     nested: RefCell<Vec<Rc<LineCapture>>>,
+    /// The boxes the block left below the flow of its context in prepaint.
+    below: RefCell<Option<Rc<Left>>>,
     /// Вложенность: 0 — запись блока, выше — запись отложенного заданием.
     level: u8,
 }
@@ -50,6 +53,7 @@ impl LineCapture {
             lines: RefCell::default(),
             jobs: RefCell::default(),
             nested: RefCell::default(),
+            below: RefCell::default(),
             level,
         }
     }
@@ -62,6 +66,21 @@ impl LineCapture {
             && self.pending.get() == 0
             && self.jobs.borrow().iter().all(|job| job.complete())
             && self.nested.borrow().iter().all(|nested| nested.complete())
+            && self.below.borrow().as_ref().is_none_or(|b| b.complete())
+    }
+
+    /// The boxes the block left below the flow while it prepainted.
+    pub(crate) fn set_below(&self, left: Option<Rc<Left>>) {
+        self.below.replace(left);
+    }
+
+    pub(super) fn below(&self) -> Option<Rc<Left>> {
+        self.below.borrow().clone()
+    }
+
+    /// The block left a box below the flow of its context.
+    pub(crate) fn has_below(&self) -> bool {
+        self.below.borrow().is_some()
     }
 
     /// Блок ничего не отложил за свой вывод, и запись полна.
@@ -71,7 +90,7 @@ impl LineCapture {
 
     /// The block put off nothing but its lines.
     fn lines_only(&self) -> bool {
-        self.jobs.borrow().is_empty() && self.nested.borrow().is_empty()
+        self.jobs.borrow().is_empty() && self.nested.borrow().is_empty() && !self.has_below()
     }
 
     /// Позиционированное задание ушло из вывода блока: его запись.

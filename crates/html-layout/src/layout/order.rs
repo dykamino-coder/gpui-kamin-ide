@@ -39,7 +39,5 @@ pub fn queue_key(e: &Element, parent: &Computed, order: u64) -> Option<PaintKey>
     if matches!(e.tag.as_str(), "html" | "body") {
         return None;
     }
-    stack_level(&e.style.used(), parent)
-        .filter(|&level| level >= 0)
-        .map(|level| PaintKey { level, order })
+    stack_level(&e.style.used(), parent).map(|level| PaintKey { level, order })
 }

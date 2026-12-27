@@ -7,19 +7,23 @@
 //! (`gpui::PrepaintPlace`), and the context paints its list in the order of
 //! the keys. An empty list costs one check.
 //!
-//! A block whose record takes such a box out of its output keeps the box's
-//! paint with it (`Capture`) and leaves it to the context again when the
-//! record is replayed.
+//! The record of a block takes the boxes that left the block with it
+//! (`Left`): what the lists around it grew by while it prepainted. A replayed
+//! block leaves their paint to the context again.
 
 use super::capture::{JobCapture, LineCapture, paint_below};
 use super::*;
 use gpui::{AnyElement, App, PlaceBase, PrepaintPlace};
 use std::cell::RefCell;
+pub(crate) mod copy;
+use copy::Place;
 
 /// The boxes below the flow of one stacking context in this frame.
 #[derive(Default)]
-pub(super) struct Below {
+pub(crate) struct Below {
     base: Cell<PlaceBase>,
+    /// The canvas of the document, painted before the boxes (`Canvas`).
+    canvas: Cell<bool>,
     jobs: RefCell<Vec<Job>>,
 }
 
@@ -36,47 +40,70 @@ enum Source {
 struct Job {
     key: PaintKey,
     source: Source,
-    place: PrepaintPlace,
-    /// Its paint for the records of the blocks around it.
+    place: Place,
+    /// Its paint for the records of the blocks it left.
     record: Option<Rc<JobCapture>>,
 }
 
-/// The stacking contexts whose children prepaint now, innermost last.
+/// The stacking contexts whose children prepaint now.
 #[derive(Default)]
-pub(super) struct Contexts(RefCell<Vec<Rc<Below>>>);
+pub(super) struct Contexts {
+    /// Innermost last.
+    open: RefCell<Vec<Rc<Below>>>,
+    /// Every box left so far: how many contexts were open, and its place in
+    /// the list of the innermost.
+    left: RefCell<Vec<(usize, usize)>>,
+    /// The copies of fragmentation stacks prepainting now, innermost last.
+    copies: RefCell<Vec<Rc<copy::Copy>>>,
+}
 
-/// The boxes a block leaves to the context around it, for its record.
-pub struct Capture {
-    /// The record around: a box that leaves it too is in both.
-    parent: Option<Rc<Capture>>,
-    /// The contexts open around the block.
-    depth: usize,
-    jobs: RefCell<Vec<Rc<JobCapture>>>,
-    /// A box whose paint a replay cannot place again.
-    lost: Cell<bool>,
+/// The boxes left and the contexts open before a block prepaints.
+pub(crate) struct Mark(usize, usize);
+
+/// The boxes a block left to the contexts around it, for its record.
+pub(crate) struct Left {
+    jobs: Vec<Rc<JobCapture>>,
+    /// The paint of a box cannot be placed again: the commands of a scroller's
+    /// content are ranges of its node, which a copy outside it does not give.
+    lost: bool,
 }
 
 impl Below {
     /// The children of the context begin to prepaint.
-    pub(super) fn enter(self: &Rc<Self>, window: &Window) {
+    #[inline(never)]
+    pub(crate) fn enter(self: &Rc<Self>, window: &Window) {
         let Some(contexts) = window.render_context::<Contexts>() else {
             return;
         };
         // What a discarded prepaint left goes.
         drop(self.jobs.take());
+        self.canvas.set(false);
         self.base.set(window.place_base());
-        contexts.0.borrow_mut().push(self.clone());
+        let mut open = contexts.open.borrow_mut();
+        if open.is_empty() {
+            contexts.left.borrow_mut().clear();
+        }
+        open.push(self.clone());
     }
 
     /// The children of the innermost context have prepainted.
-    pub(super) fn leave(window: &Window) {
+    #[inline(never)]
+    pub(crate) fn leave(window: &Window) {
         if let Some(contexts) = window.render_context::<Contexts>() {
-            contexts.0.borrow_mut().pop();
+            contexts.open.borrow_mut().pop();
         }
     }
 
+    /// The boxes wait for the canvas under them.
+    pub(super) fn under_canvas(&self) -> bool {
+        self.canvas.get()
+    }
+
     /// Paint the boxes, in the order of their keys.
-    pub(super) fn drain(&self, window: &mut Window, cx: &mut App) {
+    pub(crate) fn drain(&self, window: &mut Window, cx: &mut App) {
+        if self.jobs.borrow().is_empty() {
+            return;
+        }
         let mut jobs = self.jobs.take();
         jobs.sort_by_key(|job| job.key);
         for job in jobs {
@@ -90,13 +117,26 @@ impl Below {
                 Source::Element(child) => {
                     let child = child.take();
                     if let Some(mut child) = child {
-                        window.with_prepaint_place(&place, |window| child.paint(window, cx));
+                        place.paint(&mut |window, cx| child.paint(window, cx), window, cx);
                     }
                 }
                 Source::Replay(record) => record.replay(window),
             });
         }
     }
+}
+
+impl Contexts {
+    /// A stacking context is prepainting its children.
+    pub(super) fn is_open(&self) -> bool {
+        !self.open.borrow().is_empty()
+    }
+}
+
+/// Prepaint content whose boxes keep to their places in the tree: a source of
+/// continued roots, which no context around it paints.
+pub(crate) fn outside<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
+    window.with_render_context::<Contexts, R>(None, f)
 }
 
 /// Leave `child`, just prepainted, to the context around it; false outside any.
@@ -108,66 +148,127 @@ fn push(source: Source, key: PaintKey, window: &Window) -> bool {
     let Some(contexts) = window.render_context::<Contexts>() else {
         return false;
     };
-    let contexts = contexts.0.borrow();
-    let Some(below) = contexts.last() else {
+    let open = contexts.open.borrow();
+    let Some(below) = open.last() else {
         return false;
     };
-    let place = window.prepaint_place(below.base.get());
-    let owners = std::iter::successors(window.render_context::<Capture>(), |c| c.parent.clone())
-        .take_while(|capture| contexts.len() <= capture.depth);
-    let mut record = None;
-    for owner in owners {
-        // The commands of a scroller's content are ranges of its node, which
-        // a copy outside the scroller's own does not give it.
-        if place.scrolled() {
-            owner.lost.set(true);
-        }
-        let record = record.get_or_insert_with(|| Rc::new(JobCapture::new(key)));
-        owner.jobs.borrow_mut().push(record.clone());
-    }
-    below.jobs.borrow_mut().push(Job {
+    let place = contexts.place(below, open.len(), window);
+    let mut jobs = below.jobs.borrow_mut();
+    contexts.left.borrow_mut().push((open.len(), jobs.len()));
+    jobs.push(Job {
         key,
         source,
         place,
-        record,
+        record: None,
     });
     true
 }
 
-impl Capture {
-    pub(super) fn complete(&self) -> bool {
-        !self.lost.get() && self.jobs.borrow().iter().all(|job| job.complete())
-    }
+fn innermost(window: &Window) -> Option<Rc<Below>> {
+    let contexts = window.render_context::<Contexts>()?;
+    let innermost = contexts.open.borrow().last().cloned();
+    innermost
+}
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.jobs.borrow().is_empty()
+/// Before a block that is recorded prepaints.
+pub(crate) fn mark(window: &Window) -> Mark {
+    let contexts = window.render_context::<Contexts>();
+    contexts.map_or(Mark(0, 0), |contexts| {
+        Mark(contexts.left.borrow().len(), contexts.open.borrow().len())
+    })
+}
+
+/// The boxes that left the block since `mark`: those of the contexts open
+/// around it.
+fn since(window: &Window, mark: &Mark, mut f: impl FnMut(&mut Job)) {
+    let Some(contexts) = window.render_context::<Contexts>() else {
+        return;
+    };
+    let open = contexts.open.borrow();
+    let left = contexts.left.borrow();
+    for &(depth, at) in left.get(mark.0..).unwrap_or_default() {
+        if depth <= mark.1
+            && let Some(below) = open.get(depth - 1)
+            && let Some(job) = below.jobs.borrow_mut().get_mut(at)
+        {
+            f(job);
+        }
     }
 }
 
-/// Prepaint a block and capture the boxes it leaves to the context around it.
-pub fn capture<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> (R, Rc<Capture>) {
-    let depth = window
-        .render_context::<Contexts>()
-        .map_or(0, |contexts| contexts.0.borrow().len());
-    let capture = Rc::new(Capture {
-        parent: window.render_context::<Capture>(),
-        depth,
-        jobs: RefCell::default(),
-        lost: Cell::new(false),
+/// A box left the block prepainted since `mark`.
+pub(crate) fn any_left(window: &Window, mark: &Mark) -> bool {
+    let mut any = false;
+    since(window, mark, |_| any = true);
+    any
+}
+
+/// The boxes that left the block prepainted since `mark`; `None`: none did.
+pub(crate) fn left(window: &Window, mark: &Mark) -> Option<Rc<Left>> {
+    let mut left = Left {
+        jobs: Vec::new(),
+        lost: false,
+    };
+    since(window, mark, |job| {
+        left.lost |= job.place.scrolled();
+        let record = (job.record).get_or_insert_with(|| Rc::new(JobCapture::new(job.key)));
+        left.jobs.push(record.clone());
     });
-    let result = window.with_render_context(Some(capture.clone()), f);
-    (result, capture)
+    (!left.jobs.is_empty()).then(|| Rc::new(left))
+}
+
+impl Left {
+    pub(super) fn complete(&self) -> bool {
+        !self.lost && self.jobs.iter().all(|job| job.complete())
+    }
 }
 
 /// Leave the boxes of `record`, a block replayed where it painted, to the
-/// context around it: the same capture of this frame.
-pub(crate) fn replay(window: &mut Window, record: &LineCapture) -> Rc<Capture> {
-    capture(window, |window| {
-        let Some(below) = record.below() else { return };
-        for job in below.jobs.borrow().iter() {
-            let left = push(Source::Replay(job.clone()), job.key(), window);
-            debug_assert!(left, "a replayed box has the context it painted in");
+/// context around it: the same boxes for the record of this frame.
+pub(crate) fn replay(window: &Window, record: &LineCapture) -> Option<Rc<Left>> {
+    let old = record.below()?;
+    let mark = mark(window);
+    for job in &old.jobs {
+        let left = push(Source::Replay(job.clone()), job.key(), window);
+        debug_assert!(left, "a replayed box has the context it painted in");
+    }
+    left(window, &mark)
+}
+
+/// The canvas of a document: under the boxes with a negative level of the
+/// root stacking context (CSS 2.1 Appendix E steps 1 to 3, §14.2).
+pub(super) struct Canvas {
+    pub(super) child: AnyElement,
+    pub(super) below: Option<Rc<Below>>,
+}
+
+impl crate::hooks::Wrap for Canvas {
+    fn paint_boundary(&self) -> bool {
+        false
+    }
+
+    fn child(&mut self) -> &mut AnyElement {
+        &mut self.child
+    }
+
+    fn prepaint(&mut self, _: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut App) {
+        self.child.prepaint(window, cx);
+        self.below = innermost(window);
+        if let Some(below) = &self.below {
+            below.canvas.set(true);
         }
-    })
-    .1
+    }
+
+    fn paint(&mut self, _: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut App) {
+        self.child.paint(window, cx);
+        if let Some(below) = self.below.take() {
+            below.drain(window, cx);
+        }
+    }
+}
+
+/// `child` paints the canvas of the document around it.
+pub fn canvas(child: AnyElement) -> AnyElement {
+    use crate::hooks::IntoHooked;
+    Canvas { child, below: None }.hooked()
 }
