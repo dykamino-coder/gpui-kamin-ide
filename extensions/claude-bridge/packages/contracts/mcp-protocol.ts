@@ -1,7 +1,7 @@
 import type { CommandSnapshot } from './commands'
 import type { PostHookCall } from './hook-decision'
 import type { ConversationCostTotals } from './conversation-cost'
-import type { JsonlStatus } from './jsonl-types'
+import type { JsonlStatus, StreamingStatus } from './jsonl-types'
 import type { WireRefusal } from './wire-versions'
 import type {
   AgentEngine,
@@ -327,9 +327,4 @@ export type ServerMessage =
       appendText: string
       kind: 'text' | 'thinking'
     }
-  | {
-      type: 'streaming:status'
-      sessionId: string
-      code: number
-      retryAfterMs?: number
-    }
+  | ({ type: 'streaming:status'; sessionId: string } & StreamingStatus)

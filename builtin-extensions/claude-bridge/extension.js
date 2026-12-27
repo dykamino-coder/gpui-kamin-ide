@@ -57320,6 +57320,9 @@ function mergeSegmentIndex(prev, index) {
     ...index
   };
 }
+function noSegmentIndex(beforeFirstTurn) {
+  return { boundaries: [], counts: [], ...beforeFirstTurn ? { toolUsage: [] } : {} };
+}
 
 // ../packages/client/host/reconnect-resync.ts
 var RECONNECT_RELOAD_GRACE_MS = 3e4;
@@ -59321,10 +59324,7 @@ function transcriptFrame(msg, ctx) {
       break;
     }
     case "streaming:status": {
-      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, {
-        code: msg.code,
-        retryAfterMs: msg.retryAfterMs
-      });
+      emitPageEvent(ctx.window.webContents, "streaming-status", ctx.tabId, "reconnect" in msg ? { reconnect: msg.reconnect } : { code: msg.code, retryAfterMs: msg.retryAfterMs });
       break;
     }
     case "jsonl:display": {
@@ -61891,7 +61891,7 @@ var ChatHistoryStore = class {
     }
   }
   loadBoundaries() {
-    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] };
+    const index = this.lastSegmentIndex ?? noSegmentIndex(this.emptyBeforeFirstTurn(this.streams.snapshot().length));
     emitPageEvent(this.window.webContents, "jsonl:boundaries-result", this.tabId, index);
   }
   loadSegment(fromTs, toTs) {

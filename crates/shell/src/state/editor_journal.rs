@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, mpsc},
 };
 
-mod private_file;
+pub(crate) mod private_file;
 mod startup;
 mod storage;
 mod writer;
@@ -153,6 +153,27 @@ impl Journal {
         }
     }
 
+    pub fn draft_receipt(
+        &self,
+        session: &str,
+        path: &str,
+        text: &str,
+    ) -> Option<smol::channel::Receiver<bool>> {
+        if self.writer.is_none() || !self.legacy.is_empty() {
+            return None;
+        }
+        let entry = self
+            .books
+            .get(session)?
+            .tabs
+            .iter()
+            .find(|entry| entry.path == path)?;
+        let (_, draft) = entry.draft.as_ref()?;
+        if draft.0 != text {
+            return None;
+        }
+        Some(self.flush())
+    }
     pub fn flush(&self) -> smol::channel::Receiver<bool> {
         let (tx, rx) = smol::channel::bounded(1);
         if let Some(writer) = &self.writer {
