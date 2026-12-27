@@ -7,6 +7,7 @@ import { sendToClient } from '../pty/session-io'
 import type { SyncProjectData, SyncUserData } from '@kamin/bridge-contracts/sync-types'
 import { configurationTransaction, repeatedTransaction } from './configuration-transaction'
 import { withSyncSnapshotLock } from './lock'
+import { preparePluginChange } from './plugin-change'
 import { refreshUserConfigurations } from './refresh-configurations'
 import type { Upload } from './request-body'
 import { recordSkillsSnapshot, repeatSkillsSnapshot } from './skills-reload-telemetry'
@@ -45,7 +46,10 @@ export function publish<T extends SyncUserData | SyncProjectData>(
         transaction.unchanged || !body
           ? undefined
           : await write(transaction.directory, body, transaction.previousSkills)
-      await transaction.commit(openFolders(owner))
+      const updatePlugins = transaction.unchanged
+        ? undefined
+        : preparePluginChange(owner, projectPath, transaction.directory)
+      await transaction.commit(openFolders(owner), updatePlugins)
       debugLog('[sync] Published', { tokenId: owner, scope, project: projectPath, unchanged: transaction.unchanged })
       const telemetry = skills?.present
         ? recordSkillsSnapshot(owner, scope, projectPath, body!.skills!, skills.changed)

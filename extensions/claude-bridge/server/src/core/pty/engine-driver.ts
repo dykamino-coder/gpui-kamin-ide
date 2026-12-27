@@ -25,6 +25,7 @@ export interface EngineSessionHost {
 }
 
 export interface EngineLaunch {
+  pluginsLinked?(fingerprint: string): void
   ws: WS
   userName: string
   tokenId: string
@@ -110,6 +111,7 @@ export interface EngineDriver {
         }
     /** Validate the attached host's snapshot before allowing the next turn. */
     verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
+    readonly pluginsAtLaunch?: boolean
     readonly applyAtIdle?: boolean
     readonly reloadSkillsCommand?: string
     /** A failed overlay can still be reloaded from its last intact snapshot. */

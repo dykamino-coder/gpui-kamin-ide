@@ -10,7 +10,7 @@ import { clearLocalQueue } from './queue'
 import { endEngineSwitch } from './engine-switch'
 import { cliLinks } from './cli-link'
 import { setTabCost, setTabUsage } from './session-usage'
-import { pickedEffortByTab, tabActivity, tabHibernation, tabWaiting } from './ui'
+import { pendingPlugins, pickedEffortByTab, tabActivity, tabHibernation, tabWaiting } from './ui'
 
 /** Only a closed tab loses this state. Reconnects and history eviction keep it. */
 export function forgetTabSignals(id: string): void {
@@ -31,6 +31,7 @@ export function forgetTabSignals(id: string): void {
     removeTabValue(tabActivity, id)
     removeTabValue(tabWaiting, id)
     removeTabValue(tabHibernation, id)
+    removeTabValue(pendingPlugins, id)
     removeTabValue(cliLinks, id)
   })
 }
