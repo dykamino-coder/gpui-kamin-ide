@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { SubmissionState } from '@kamin/bridge-submissions'
+import { receiptWindow } from './receipt-window'
 import {
   beginSubmissionDelivery,
   dismissSubmissionReceipt,
   forgetQueueReceipt,
   publishSubmission,
-  receiptWindow,
   registerSubmission,
   replaySubmissionReceipt,
   replaySubmissionReceipts,

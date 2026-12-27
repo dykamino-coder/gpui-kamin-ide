@@ -1,4 +1,5 @@
-import { publishReceiptWindow } from './submission-receipts'
+import { publishReceiptWindow } from './receipt-window'
+import { submissionReceiptIds } from './submission-receipts'
 import type { PtySession } from '../types/pty'
 import type { SessionCliControl } from './session-cli-control'
 
@@ -25,5 +26,5 @@ export function returnSessionQueue(session: PtySession | undefined, fromConsole:
 export function replayReceiptWindow(session: PtySession): void {
   const control = sessionCliControl(session)
   if (control) control.replay()
-  else publishReceiptWindow(session, [])
+  else publishReceiptWindow(session, submissionReceiptIds(session))
 }

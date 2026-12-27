@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto'
 import type { PublishedSubmissionReceipt } from '@kamin/bridge-submissions'
 import type { TurnRetry } from '@kamin/bridge-contracts/turn-retry'
 // All delivery paths share addressed receipts, including native agentInput.
 import type { PtySession } from '../types/pty'
+import { renewReceiptWindow } from './receipt-window'
 import { sendDismissed } from './submission-dismissed'
 import { sendToClient } from './session-io'
 import { parseNavigationDraft, type NavigationDraft } from '@kamin/bridge-submissions/navigation'
@@ -46,15 +46,6 @@ const queueOwners = new WeakMap<PtySession, (id: string) => boolean>()
 // Terminal tombstones contain IDs only: no draft text, context or attachments.
 const dismissed = new WeakMap<PtySession, Set<string>>()
 const MAX_RECEIPTS = 256
-const windows = new WeakMap<PtySession, string>()
-
-/** Equal generations prove that no accepted id has been forgotten since
- * the first snapshot. A new session object always starts a new generation. */
-export function receiptWindow(session: PtySession): string {
-  let generation = windows.get(session)
-  if (!generation) windows.set(session, (generation = randomUUID()))
-  return generation
-}
 const turns = new AcceptedTurns<PtySession, Entry>(MAX_RECEIPTS)
 
 /** A queue and its outcomes have one retention boundary. Other command
@@ -64,9 +55,7 @@ export function retainQueueReceipts(session: PtySession, owns: (id: string) => b
 }
 
 export function forgetQueueReceipt(session: PtySession, id: string): void {
-  if (!receipts.get(session)?.delete(id)) return
-  windows.delete(session)
-  publishReceiptWindow(session)
+  if (receipts.get(session)?.delete(id)) renewReceiptWindow(session)
 }
 
 function entries(session: PtySession): Map<string, Entry> {
@@ -199,18 +188,6 @@ export function replaySubmissionReceipt(session: PtySession, id: string): boolea
 
 export function replaySubmissionReceipts(session: PtySession): void {
   for (const id of submissionReceiptIds(session)) replaySubmissionReceipt(session, id)
-}
-
-/** The generation of this session's receipts and, given `known`, every message
- *  it accepted. A client that lost its connection resends only on this proof. */
-export function publishReceiptWindow(session: PtySession, known?: readonly string[]): void {
-  sendToClient(session.ws, {
-    type: 'session:submission',
-    sessionId: session.id,
-    id: '',
-    ...(known ? { known: [...new Set([...known, ...submissionReceiptIds(session)])] } : {}),
-    receiptWindow: receiptWindow(session),
-  })
 }
 
 export function submissionReceiptIds(session: PtySession): string[] {

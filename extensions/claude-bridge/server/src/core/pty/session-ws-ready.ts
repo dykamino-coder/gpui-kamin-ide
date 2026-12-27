@@ -4,7 +4,7 @@ import type { PtySession, SessionConfig } from '../types/pty'
 import { engineDriver } from './engine-drivers'
 import { sessionCliControl } from './session-cli-control'
 import { resendSessionTitle } from './session-io'
-import { publishReceiptWindow } from './submission-receipts'
+import { publishReceiptWindow } from './receipt-window'
 import { untilInputReady } from './until-input-ready'
 
 // Twenty CLIs booting at once on a small server can take well over ten seconds;
