@@ -77657,10 +77657,7 @@ async function fetchDispatcher(deadline2) {
   return dispatcher;
 }
 
-// ../packages/host/main/mcp/transports/stateless.ts
-var META2 = "io.modelcontextprotocol/";
-var STATELESS_ERRORS = /* @__PURE__ */ new Set([-32020, -32021, -32022]);
-var DISCOVER_PROBE_MS = 5e3;
+// ../packages/host/main/mcp/transports/stateless-input.ts
 var MAX_INPUT_ROUNDS = 8;
 var McpStreamLostError = class extends Error {
   name = "McpStreamLostError";
@@ -77668,6 +77665,69 @@ var McpStreamLostError = class extends Error {
 function record6(value2) {
   return value2 && typeof value2 === "object" && !Array.isArray(value2) ? value2 : void 0;
 }
+function reissuable(state, body2) {
+  if (body2.method !== "tools/call") return true;
+  const annotations = record6(record6(state.toolSchemas.get(record6(body2.params)?.name))?.annotations);
+  return annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
+}
+function retryBody(state, body2, params) {
+  const id = state.nextRequestId++;
+  const meta = record6(params._meta);
+  return { ...body2, id, params: meta && "progressToken" in meta ? { ...params, _meta: { ...meta, progressToken: id } } : params };
+}
+async function answerInputs(ctx, id, state, requests) {
+  const answers = /* @__PURE__ */ Object.create(null);
+  for (const [key2, request2] of Object.entries(record6(requests) ?? {})) {
+    const input = record6(request2);
+    if (typeof input?.method !== "string") throw new Error("Invalid MCP input request");
+    const local = state.nextRequestId++;
+    const message = { jsonrpc: "2.0", id: "input:" + local, method: input.method, params: input.params };
+    const signal = ctx.shutdownSignal;
+    const answer2 = awaitMcpReply(state, local, { method: "tools/call", signal });
+    const pending6 = state.pendingRequests.get(local);
+    if (pending6) {
+      try {
+        ctx.handleServerMessage(id, message, pending6.resolve, signal);
+      } catch (error) {
+        pending6.reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+    const reply = await answer2;
+    if (reply.error) throw new Error('MCP input request "' + key2 + '" (' + input.method + ") failed: " + reply.error.message);
+    answers[key2] = reply.result;
+  }
+  return answers;
+}
+async function rounds(ctx, state, body2, send) {
+  const base = { ...record6(body2.params) };
+  let reply;
+  try {
+    reply = await send(body2);
+  } catch (error) {
+    if (!(error instanceof McpStreamLostError) || !reissuable(state, body2)) throw error;
+    reply = await send(retryBody(state, body2, base));
+  }
+  for (let round = 0; reply.result?.resultType === "input_required"; round++) {
+    if (round >= MAX_INPUT_ROUNDS) throw new Error(`MCP server "${state.config.name}" asked for input more than ${MAX_INPUT_ROUNDS} times`);
+    const { inputRequests, requestState } = reply.result;
+    const serverId = [...ctx.servers].find(([, candidate]) => candidate === state)?.[0];
+    const params = { ...base };
+    if (!serverId) throw new Error("Server disconnected");
+    if (inputRequests !== void 0) params.inputResponses = await answerInputs(ctx, serverId, state, inputRequests);
+    if (requestState !== void 0) params.requestState = requestState;
+    reply = await send(retryBody(state, body2, params));
+  }
+  const type = reply.result?.resultType;
+  if (type !== void 0 && type !== "complete") {
+    throw new Error(`MCP server "${state.config.name}" answered result type "${String(type)}", which this client does not handle`);
+  }
+  return reply;
+}
+
+// ../packages/host/main/mcp/transports/stateless.ts
+var META2 = "io.modelcontextprotocol/";
+var STATELESS_ERRORS = /* @__PURE__ */ new Set([-32020, -32021, -32022]);
+var DISCOVER_PROBE_MS = 5e3;
 function isStateless(state) {
   return isMcpStatelessRevision(state?.protocolVersion);
 }
@@ -77822,60 +77882,8 @@ async function openStdio(ctx, id, send) {
   acceptInitialize(ctx, id, "stdio", init?.result);
   send({ jsonrpc: "2.0", method: "notifications/initialized" });
 }
-function reissuable(state, body2) {
-  if (body2.method !== "tools/call") return true;
-  const annotations = record6(record6(state.toolSchemas.get(record6(body2.params)?.name))?.annotations);
-  return annotations?.readOnlyHint === true || annotations?.idempotentHint === true;
-}
-function retryBody(state, body2, params) {
-  const id = state.nextRequestId++;
-  const meta = record6(params._meta);
-  return { ...body2, id, params: meta && "progressToken" in meta ? { ...params, _meta: { ...meta, progressToken: id } } : params };
-}
-async function answerInputs(ctx, id, requests) {
-  const answers = {};
-  for (const [key2, request2] of Object.entries(record6(requests) ?? {})) {
-    answers[key2] = await new Promise((resolve2, reject) => {
-      const signal = ctx.shutdownSignal;
-      const cancelled = () => reject(new Error("MCP request cancelled"));
-      if (signal?.aborted) return cancelled();
-      signal?.addEventListener("abort", cancelled, { once: true });
-      const message = { jsonrpc: "2.0", id: `input:${key2}`, method: record6(request2)?.method, params: record6(request2)?.params };
-      ctx.handleServerMessage(id, message, (reply) => {
-        signal?.removeEventListener("abort", cancelled);
-        if (reply?.error) reject(new Error(`MCP input request "${key2}" (${String(message.method)}) failed: ${reply.error.message}`));
-        else resolve2(reply?.result);
-      }, signal);
-    });
-  }
-  return answers;
-}
 function statelessRounds(ctx, state, body2, send) {
   return isStateless(state) && body2.id !== void 0 ? rounds(ctx, state, body2, send) : send(body2);
-}
-async function rounds(ctx, state, body2, send) {
-  const base = { ...record6(body2.params) };
-  let reply;
-  try {
-    reply = await send(body2);
-  } catch (error) {
-    if (!(error instanceof McpStreamLostError) || !reissuable(state, body2)) throw error;
-    reply = await send(retryBody(state, body2, base));
-  }
-  for (let round = 0; reply.result?.resultType === "input_required"; round++) {
-    if (round >= MAX_INPUT_ROUNDS) throw new Error(`MCP server "${state.config.name}" asked for input more than ${MAX_INPUT_ROUNDS} times`);
-    const { inputRequests, requestState } = reply.result;
-    const serverId = [...ctx.servers].find(([, candidate]) => candidate === state)?.[0];
-    const params = { ...base };
-    if (inputRequests !== void 0 && serverId) params.inputResponses = await answerInputs(ctx, serverId, inputRequests);
-    if (requestState !== void 0) params.requestState = requestState;
-    reply = await send(retryBody(state, body2, params));
-  }
-  const type = reply.result?.resultType;
-  if (type !== void 0 && type !== "complete") {
-    throw new Error(`MCP server "${state.config.name}" answered result type "${String(type)}", which this client does not handle`);
-  }
-  return reply;
 }
 
 // ../packages/host/main/mcp/transports/http-session.ts
