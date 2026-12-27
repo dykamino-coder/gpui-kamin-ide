@@ -63,6 +63,7 @@ export class TurnSettings {
     const policy = permission && codexWorkspacePermissions(permission)
     return {
       effort,
+      model,
       params: {
         ...(policy ? { approvalPolicy: policy.approvalPolicy, sandboxPolicy: policy.sandboxPolicy } : {}),
         ...(pickedModel ? { model: pickedModel } : {}),

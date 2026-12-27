@@ -85,7 +85,7 @@ export class CodexJournal {
   }
 
   setModel(model: string): void {
-    this.projector.setModel(model)
+    this.run(() => this.projector.setModel(model))
   }
 
   /** The file was cut at another row (/rewind). */
