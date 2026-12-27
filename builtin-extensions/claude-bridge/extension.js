@@ -2991,12 +2991,9 @@ function normalizePrompt(text8) {
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, " ") : visible;
 }
 function picturedPrompt(text8) {
-  const visible = withoutPasteWrapper(withoutBridgeContext(text8));
-  const tags = PICTURE_TAGS.exec(visible)?.[0] ?? "";
-  const lines2 = visible.slice(tags.length).split(/\r?\n/);
-  const words = lines2.filter((line) => !PICTURE_LINE.test(line.trim()));
-  const pictures = (tags.match(/#/g)?.length ?? 0) + lines2.length - words.length;
-  return pictures ? `${pictures} ${normalizePrompt(words.join("\n"))}` : void 0;
+  let pictures = 0;
+  const words = withoutBridgeContext(text8).replace(PICTURE, () => (pictures++, ""));
+  return pictures ? `${pictures} ${normalizePrompt(words)}` : void 0;
 }
 function isMainTranscriptRow(row) {
   return !row.isMeta && !row.isSidechain && !row.agentId && !row.subagentId;
@@ -3021,14 +3018,13 @@ function messageFilePrompt(entry) {
   const text8 = mainPromptText(row);
   return text8?.includes("<!-- bridge-message-file:") ? text8 : void 0;
 }
-var WRAPPED, PICTURE_LINE, PICTURE_TAGS, LONG_MESSAGE_FILE_BYTES;
+var WRAPPED, PICTURE, LONG_MESSAGE_FILE_BYTES;
 var init_prompt_text = __esm({
   "../packages/submission-contract/prompt-text.ts"() {
     "use strict";
     init_bridge_context();
     WRAPPED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
-    PICTURE_LINE = /^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)$/i;
-    PICTURE_TAGS = /^\s*(?:\[Image #\d+\]\s*)+/;
+    PICTURE = /\[Image #\d+\]|^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)\s*$/gim;
     LONG_MESSAGE_FILE_BYTES = 20 * 1024;
   }
 });
