@@ -110,10 +110,10 @@ function start(): void {
     cancelNotice(tab, message) {
       void import('../signals/draft-notices').then(({ setDraftNotice }) => setDraftNotice(tab, message))
     },
-    async returnSubmission(args, orphan, cwd, order) {
+    async returnSubmission(args, orphan, cwd, order, selection) {
       if (!renderer || !mounted) throw new Error('Workspace is still opening')
       const { returnSubmission } = await import('./drafts')
-      await returnSubmission(args, orphan, cwd, order)
+      await returnSubmission(args, orphan, cwd, order, selection)
     },
     onState(state) {
       online = state === 'connected'

@@ -37,7 +37,7 @@ export async function fixture(t: TestContext) {
   const url = 'ws://127.0.0.1:' + (http.address() as { port: number }).port
   const token = 'synthetic-workspace-token'
   const state = new WorkspaceSessionState(storage, root, url, token)
-  const record = { id: tab, cwd: root, label: '#1', conversationId, engine: 'claude', createdAt: new Date().toISOString() }
+  const record = { id: tab, cwd: root, label: '#1', conversationId, engine: 'claude', model: 'claude-haiku-5-5', effort: 'low', createdAt: new Date().toISOString() }
   await state.save([record], tab)
   const events = new EventEmitter()
   const wires: any[] = []

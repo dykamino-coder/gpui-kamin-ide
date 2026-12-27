@@ -9,6 +9,8 @@ import { workspaceScope } from './workspace-credentials.js'
 export interface Delivery {
   conversation: string
   engine: string
+  model?: string
+  effort?: string
   cwd: string
   steer?: boolean
   returning?: boolean
@@ -17,12 +19,13 @@ export interface Delivery {
 }
 
 function deliverySnapshot(value: Delivery): Delivery {
-  const { conversation, engine, cwd, steer, attempt } = value
+  const { conversation, engine, model, effort, cwd, steer, attempt } = value
   if (typeof conversation !== 'string' || conversation.length > 1024 || !text(engine, 128) || typeof cwd !== 'string' || cwd.length > 32768 ||
+      (model !== undefined && !text(model, 1024)) || (effort !== undefined && !text(effort, 128)) ||
       !boolean(steer) || !boolean(value.returning) || (attempt !== undefined && (!attempt || !text(attempt.session, 1024) ||
         (attempt.window !== undefined && !text(attempt.window, 128)) || !boolean(attempt.sent) || !boolean(attempt.answered))))
     throw new Error('Invalid submission delivery')
-  return { conversation, engine, cwd, ...(steer ? { steer } : {}),
+  return { conversation, engine, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(steer ? { steer } : {}),
     ...(value.returning ? { returning: true } : {}),
     ...(attempt ? { attempt: { session: attempt.session, ...(attempt.window ? { window: attempt.window } : {}),
       ...(attempt.sent ? { sent: true } : {}), ...(attempt.answered ? { answered: true } : {}) } } : {}) }

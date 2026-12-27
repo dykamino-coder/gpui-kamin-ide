@@ -22,14 +22,19 @@ function list(ids: string[]) {
 it.each([true, false])('recovers into the original folder if it still exists (%s)', async exists => {
   const createTab = vi.fn(async () => 'rescue')
   const prior = window.kaminBridge
-  window.kaminBridge = { createTab, getConfig: async () => ({}), pathExists: async () => exists } as unknown as typeof prior
+  window.kaminBridge = { createTab, getConfig: async () => ({ engine: 'codex', model: 'default', effort: 'high' }), pathExists: async () => exists } as unknown as typeof prior
   f.invoke.mockImplementation(async (channel, _id, _base, value) => channel === 'workspace:draft:update'
     ? { accepted: true, state: { revision: 1, value } }
     : { revision: 0, value: { text: '', attachments: [] } })
   try {
     connectDrafts()
-    await returnSubmission(['closed', 'pending', 'id'], true, '/work/sub')
-    expect(createTab).toHaveBeenCalledWith({ cwd: exists ? '/work/sub' : '' })
+    const selection = { engine: 'claude', model: exists ? 'claude-haiku-5-5' : 'removed-model', effort: 'low' }
+    await returnSubmission(['closed', 'pending', 'id'], true, '/work/sub', 1, selection)
+    expect(createTab).toHaveBeenCalledWith({ cwd: exists ? '/work/sub' : '', ...selection })
+    act(() => { activeTabId.value = 'rescue'; render(<DraftNotice />, root) })
+    const notice = root.textContent
+    if (!exists) expect(notice).toMatch(/removed-model.*unavailable/i)
+    else expect(notice).not.toMatch(/unavailable/i)
   } finally { window.kaminBridge = prior }
 })
 

@@ -3,6 +3,7 @@
 // message is a draft that was sent, and one refused becomes a draft again.
 import { ipcMain } from '@kaminide/host-compat'
 import type { QueueEntry } from '@kamin/bridge-submissions'
+import { isAgentEngine } from './shared/types'
 import { bridgeStatePath } from './main/bridge-state'
 import type { ConfigStore } from './main/config/store'
 import { registerDraftsIPC, type NativeDrafts } from './main/ipc/drafts'
@@ -55,7 +56,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
         const tab = tabs.getTab(id)
         if (!tab) return
         const c = tab.connection
-        return { conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
+        return { model: tab.model, effort: tab.effort, conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
           session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
       wake,
@@ -65,7 +66,9 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
         drafts.forgetSent(tab)
         return drafts.returnQueue(tab, items, ids)
       },
-      rescue: cwd => tabs.createTab({ ...config(), cwd }, { dormant: true }),
+      rescue: ({ cwd, engine, model, effort }) => tabs.createTab({
+        ...config(), cwd, ...(isAgentEngine(engine) ? { engine, model, effort } : {}),
+      }, { dormant: true }),
     },
   })
   bindSentDrafts(submissions, drafts)

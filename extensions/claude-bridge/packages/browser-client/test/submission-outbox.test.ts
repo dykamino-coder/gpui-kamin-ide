@@ -20,7 +20,9 @@ function page(t: TestContext, disk = new Map<string, string>(), denied = false) 
       if (denied) throw new Error('Storage disabled')
       return storage
     },
-    async returnSubmission(args, orphan, cwd) { returned.push(cwd ? [args, orphan, cwd] : [args, orphan]) },
+    async returnSubmission(args, orphan, cwd, _order, selection) {
+      returned.push(cwd ? [args, orphan, cwd, selection] : [args, orphan])
+    },
     cancelNotice(_tab: string, message: string) { notices.push(message) },
     onState: state => states.push(state),
     createSocket() {
@@ -215,11 +217,12 @@ test('a CLI read wins the race with Cancel and tells the person it was delivered
 test('an orphan carries its original project through a disconnect and a reload', async t => {
   const p = page(t)
   p.open()
-  p.frame('tab:list-changed', [[{ id: 'tab', cwd: '/project/sub' }]])
+  const selection = { engine: 'claude', model: 'claude-haiku-5-5', effort: 'low' }
+  p.frame('tab:list-changed', [[{ id: 'tab', cwd: '/project/sub', ...selection }]])
   p.api.suspend()
   p.send('orphan')
   const next = page(t, p.disk)
   next.open('alice', ['other'])
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(next.returned, [[['tab', 'text', 'orphan'], true, '/project/sub']])
+  assert.deepEqual(next.returned, [[['tab', 'text', 'orphan'], true, '/project/sub', selection]])
 })

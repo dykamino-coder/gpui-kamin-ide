@@ -2,7 +2,12 @@
 // overwriting a concurrent append. The host journal arbitrates duplicate sends.
 export type SubmissionStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
 export type Args = [string, string, string, ...unknown[]]
-export interface Destination { conversationId?: string; cwd?: string; engine?: string }
+export interface Selection { engine?: string; model?: string; effort?: string }
+export interface Destination extends Selection { conversationId?: string; cwd?: string }
+export function destination({ conversationId, cwd, engine, model, effort }: Destination): Destination {
+  return { conversationId, cwd, engine, model, effort }
+}
+
 export interface Pending extends Destination {
   args: Args
   order: number
@@ -65,6 +70,8 @@ export class SubmissionRecords {
     if (identified(item?.args) && key === this.key(item.args[0], item.args[2])
       && (item.conversationId === undefined || typeof item.conversationId === 'string')
       && (item.engine === undefined || typeof item.engine === 'string')
+      && (item.model === undefined || typeof item.model === 'string')
+      && (item.effort === undefined || typeof item.effort === 'string')
       && (item.cwd === undefined || typeof item.cwd === 'string')
       && Number.isSafeInteger(item.order) && typeof item.attempted === 'boolean'
       && Array.isArray(item.actions) && item.actions.every((a: unknown) => a === 'steer' || a === 'cancel')) return item

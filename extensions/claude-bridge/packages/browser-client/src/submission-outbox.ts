@@ -1,4 +1,4 @@
-import { identified, SubmissionRecords, type Args, type Destination, type Pending, type SubmissionStorage } from './submission-storage.js'
+import { destination, identified, SubmissionRecords, type Args, type Selection, type Destination, type Pending, type SubmissionStorage } from './submission-storage.js'
 
 export interface ReplayOptions {
   /** Opt into replay on hosts that partition storage by the signed-in identity. */
@@ -6,7 +6,7 @@ export interface ReplayOptions {
   /** Reconnect a silent socket with outstanding receipts. */
   receiptTimeoutMs?: number
   /** Return a cancelled send or rescue an orphan into a new chat's draft. */
-  returnSubmission?: (args: Args, orphan: boolean, cwd?: string, order?: number) => Promise<void>
+  returnSubmission?: (args: Args, orphan: boolean, cwd?: string, order?: number, selection?: Selection) => Promise<void>
   /** An ordered read behind any acceptance still writing its receipt. */
   hasSubmission?: (tab: string, id: string) => Promise<boolean>
   cancelNotice?: (tab: string, message: string) => void
@@ -137,11 +137,11 @@ export class SubmissionOutbox {
     if (channel === 'workspace:snapshot-start') this.snapshot = true
     if (channel === 'tab:created') {
       const tab = args?.[0] as Destination & { id: string }
-      if (tab?.id) this.routes.set(tab.id, { conversationId: tab.conversationId, cwd: tab.cwd, engine: tab.engine })
+      if (tab?.id) this.routes.set(tab.id, destination(tab))
     }
     if (channel === 'tab:list-changed' && Array.isArray(args?.[0])) {
       this.routes.clear()
-      for (const { id, conversationId, cwd, engine } of args[0]) this.routes.set(id, { conversationId, cwd, engine })
+      for (const tab of args[0]) this.routes.set(tab.id, destination(tab))
       this.tabs = new Set(args[0].map(tab => tab.id))
       this.pump()
     }
@@ -193,7 +193,8 @@ export class SubmissionOutbox {
     this.restoring.add(key)
     const run = async () => {
       if (!records.current(key) || (orphan && !this.connected)) return
-      await this.options.returnSubmission!(item.args, orphan, item.cwd, item.order)
+      const { engine, model, effort } = item
+      await this.options.returnSubmission!(item.args, orphan, item.cwd, item.order, { engine, model, effort })
       records.remove(key)
     }
     const work = globalThis.navigator?.locks ? navigator.locks.request(key, run) : run()

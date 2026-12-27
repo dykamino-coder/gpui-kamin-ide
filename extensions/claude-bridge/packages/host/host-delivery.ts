@@ -1,24 +1,13 @@
 import { canReplay } from '@kamin/bridge-client/session/handoff'
 import { endSubmission, withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { SubmissionJournal } from './submission-journal.js'
-import type { Held, SentDraft } from './submission-window.js'
+import type { Held } from './submission-window.js'
 import { deliveryKey, type Delivery } from './submission-state.js'
 
-type Target = Pick<Delivery, 'conversation' | 'engine' | 'cwd'> & { session: string | undefined }
-export interface DeliveryPort {
-  owner?(): () => boolean
-  target(tab: string): Target | undefined
-  wake(tab: string): void
-  send(tab: string, text: string, id: string, source?: SentDraft): boolean
-  steer(tab: string, id: string): void
-  restore(tab: string, items: SentDraft[], ids: string[]): boolean | Promise<boolean>
-  rescue(cwd: string): string
-}
+import { bySelection, matches, type DeliveryPort, type Target } from './delivery-port.js'
+export type { DeliveryPort } from './delivery-port.js'
 
 type Local = Held & { delivery: Delivery }
-function matches(route: Delivery, target: Target) {
-  return route.conversation === target.conversation && route.engine === target.engine && route.cwd === target.cwd
-}
 
 /** The journal itself is the offline queue. Only the authenticated socket
  * takes ownership, after the attempted session is on disk. */
@@ -41,8 +30,8 @@ export class HostDelivery {
     const target = this.port.target(held.tabId)
     if (!target) return
     if (this.port.owner) this.owners.set(held.tabId, this.port.owner())
-    const { conversation, engine, cwd } = target
-    held.delivery = { conversation, engine, cwd }
+    const { conversation, engine, cwd, model, effort } = target
+    held.delivery = { conversation, engine, cwd, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }
     held.receipt.requireSubmissionId = true
     held.receipt.actions = ['cancel']
   }
@@ -105,7 +94,13 @@ export class HostDelivery {
   private rescue(tab: string, rows: Local[]) {
     const owner = this.owners.get(tab)
     if (!rows.length || owner?.() === false) return
-    const next = this.port.rescue(rows[0]!.delivery.cwd)
+    for (const group of bySelection(rows)) this.rescueDraft(group)
+  }
+
+  private rescueDraft(rows: Local[]) {
+    const { cwd, engine, model, effort } = rows[0]!.delivery
+    const pick = { cwd, engine, model, effort }
+    const next = this.port.rescue(pick)
     if (this.port.owner) this.owners.set(next, this.port.owner())
     const moved = rows.map(h => {
       const copy = this.journal.submissions.add(next, h.id, { ...h.receipt }, h.digest, h.bytes, undefined, h.source)
@@ -114,7 +109,10 @@ export class HostDelivery {
       this.journal.submissions.remove(h)
       return copy as Local
     })
-    void this.restore(next, moved)
+    void this.restore(next, moved).then(() => {
+      if (moved.every(h => h.receipt.state === 'cancelled'))
+        this.journal.publish('workspace:draft:notice', next, 'The original chat closed. Check this draft before sending.', pick)
+    })
   }
 
   observe(channel: string, args: any[]): void {
