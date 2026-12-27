@@ -145,7 +145,6 @@ fn main() {
 
         cx.spawn(async move |cx| {
             let (window_bounds, display_id) = cx.update(|cx| window_place::restore(cx));
-            let expanded = !matches!(window_bounds, gpui::WindowBounds::Windowed(_));
             let options = WindowOptions {
                 window_bounds: Some(window_bounds),
                 display_id,
@@ -174,12 +173,11 @@ fn main() {
                 overlay::set_main_hwnd(toast::raw_hwnd(window));
                 let view = cx.new(|cx| RootView::new(view_tx, cx));
                 RootView::guard_window_close(&view, window, cx);
-                view.update(cx, |root, cx| {
-                    root.expect_placement(expanded);
+                view.update(cx, |_, cx| {
                     cx.observe_window_visibility(window, |_, _, _, cx| cx.notify())
                         .detach();
-                    cx.observe_window_bounds(window, |root, window, cx| {
-                        if root.can_remember_window(window) {
+                    cx.observe_window_bounds(window, |_, window, cx| {
+                        if window.is_visible() {
                             window_place::remember(window, cx);
                         }
                     })
