@@ -94,7 +94,11 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
         tick = callback
       },
     },
-    prompt: { fill: async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true }), submit },
+    prompt: {
+      fill: async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true }),
+      read: async () => ({ text: '', cursor: 0 }),
+      submit,
+    },
   }
   await hooks.get('session.start')!(engine, { isInteractive: true, surface: 'terminal' }, () => {})
   return {

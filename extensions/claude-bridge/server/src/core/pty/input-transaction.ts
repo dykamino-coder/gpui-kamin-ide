@@ -117,7 +117,22 @@ export class InputTransaction implements SessionInputContext {
     // composer, which must not revoke it.
     this.ownsComposer = true
     if (!this.write('\x15')) return this.finish(false)
-    this.timer = setTimeout(() => this.whenAllowed(() => this.paste()), INPUT_SETTLE_MS)
+    this.timer = setTimeout(() => this.whenAllowed(() => this.emptied(Date.now() + INPUT_HARD_MAX_MS)), INPUT_SETTLE_MS)
+  }
+
+  /** Ctrl+U takes one row of the screen, and a composer can hold several: a text
+   *  the CLI put back there. The next text goes in once none is shown. */
+  private emptied(deadline: number): void {
+    const surface = this.host.surface()
+    const left = surface?.complete ? surface.draft : surface?.shown
+    if (!left) return this.paste()
+    if (Date.now() < deadline) {
+      // Backspace joins the emptied row to the one above.
+      if (!this.write('\x15\x7f')) return this.finish(false)
+      this.timer = setTimeout(() => this.whenAllowed(() => this.emptied(deadline)), INPUT_SETTLE_MS)
+    } else if (left === this.boundary?.draft)
+      this.paste() // Nothing removes it: the CLI's own words in an empty composer.
+    else this.finish(false)
   }
 
   /** Takes the text back before Enter: its sender knows, nobody is told. */

@@ -27,11 +27,13 @@ export function interruptClaudeTurn(
   // it takes Escape, as from the console, for every engine with a CLI screen.
   if (control?.closeIdleDialog()) return
   // Between turns Stop gives back the queue that was not sent yet and leaves the PTY alone.
+  // Not when a message is on its way to the CLI: that one is what is stopped.
   if (
     control &&
     !control.busy() &&
     control.returnQueue(false, 'Not sent: stopped before the CLI prompt became ready. Retry or cancel this message.')
-      .length
+      .length &&
+    !control.delivering()
   )
     return
   if (!control?.interrupt()) {

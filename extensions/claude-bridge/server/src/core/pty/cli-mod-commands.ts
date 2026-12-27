@@ -1,0 +1,142 @@
+// What the server asks of the module in the CLI, from its request to the module's
+// answer: prompts, the arm before a text is typed, the end of a turn.
+import { TERMINAL_COMMAND } from '../../shared/terminal-command'
+import { promptCommand, typing, type Command, type Pending } from './cli-mod-command'
+
+export abstract class CliModCommands {
+  readonly storesPrompts = true
+  readonly steersQueue = true
+  get holdsWhileBusy(): boolean {
+    return !!this.terminalDelivery
+  }
+  protected readonly pending = new Map<number, Pending>()
+  private sequence = 0
+  private unsent?: string
+  terminalDelivery?: {
+    needs(text: string): boolean
+    /** `stopped`: the interrupted line is back in the composer. */
+    send(text: string, done: (sent: boolean | 'waiting') => void, stopped?: boolean): void
+  }
+  promptWait?: (since: number) => string | undefined
+  steerWait?: () => string | undefined
+  abstract healthy(): boolean
+  /** Something waits for the module. */
+  protected abstract wake(): void
+
+  protected takeCommands(): Command[] {
+    const commands: Command[] = []
+    for (const pending of this.pending.values()) {
+      // Same-instance recovery repeats IDs, not deliveries: the module keeps
+      // pending jobs and completed receipts. Arms can also repair a lost poll.
+      if (!pending.claimed || pending.replay || pending.command.kind === 'arm') {
+        pending.progressAt ??= Date.now()
+        pending.claimed = true
+        pending.replay = false
+        commands.push(pending.command)
+      }
+    }
+    return commands
+  }
+
+  progressAt(submissionId: string): number | undefined {
+    for (const pending of this.pending.values())
+      if (pending.command.kind !== 'abort' && pending.command.submissionId === submissionId) return pending.progressAt
+    return undefined
+  }
+
+  submit(
+    text: string,
+    fallback: () => void,
+    submissionId?: string,
+    accepted?: () => void,
+    dropped?: () => void,
+    userText = text,
+    deferred?: () => void,
+  ): boolean {
+    if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
+    const ends = { accepted, dropped, deferred }
+    const typed = (stopped = false) =>
+      this.arm(
+        submissionId!,
+        typing(this.terminalDelivery!, text, ends, this.entered(submissionId!), stopped),
+        fallback,
+        text,
+      )
+    if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
+    const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
+    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped, dropped)
+  }
+
+  steer(text: string, accepted: () => void, dropped: () => void, submissionId?: string, deferred?: () => void) {
+    const ends = { accepted, dropped, deferred }
+    if (submissionId && this.terminalDelivery && TERMINAL_COMMAND.test(text))
+      return this.arm(
+        submissionId,
+        typing(this.terminalDelivery, text, ends, this.entered(submissionId)),
+        dropped,
+        text,
+        true,
+      )
+    return this.enqueuePrompt('steer', text, dropped, accepted, submissionId, undefined, dropped)
+  }
+
+  private enqueuePrompt(
+    kind: 'submit' | 'steer',
+    text: string,
+    fallback: () => void,
+    accepted?: () => void,
+    submissionId?: string,
+    stopped?: () => void,
+    dropped?: () => void,
+  ): boolean {
+    if (!this.healthy() || this.pending.size >= 64 || Buffer.byteLength(text) > 131_072) return false
+    const command = promptCommand(++this.sequence, kind, text, fallback, accepted, submissionId)
+    return this.enqueue({ ...command, stopped, dropped })
+  }
+
+  private entered = (submissionId: string) => (sent: boolean) => void (this.unsent = sent ? undefined : submissionId)
+
+  private enqueue(pending: Pending): true {
+    this.pending.set(pending.command.id, pending)
+    this.wake()
+    return true
+  }
+
+  arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string, duringTurn?: true): boolean {
+    if (!this.healthy() || this.pending.size >= 64) return false
+    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text, unsent: this.unsent }
+    return this.enqueue({ command, claimed: false, fallback, accepted })
+  }
+
+  abort(turnId: string, fallback: () => void): boolean {
+    if (!this.healthy() || this.pending.size >= 64) return false
+    const command: Command = { id: ++this.sequence, kind: 'abort', turnId }
+    return this.enqueue({ command, claimed: false, fallback })
+  }
+
+  /** The person stopped this message. True: the module drops it and answers. False: the terminal's
+   *  key must stop it; a prompt the CLI then refuses is not typed instead. */
+  stop(submissionId: string, dropped: () => void, tooLate: () => void): boolean {
+    for (const pending of this.pending.values())
+      if (pending.command.kind === 'submit' && pending.command.submissionId === submissionId) {
+        pending.stopped = pending.dropped
+        return false
+      }
+    if (!this.healthy() || this.pending.size >= 64) return false
+    const command: Command = { id: ++this.sequence, kind: 'stop', submissionId }
+    return this.enqueue({ command, claimed: false, accepted: dropped, fallback: tooLate })
+  }
+
+  /** Takes back a command that has delivered no text: an unclaimed one, or an arm without its ack. */
+  withdrawSubmission(submissionId: string): boolean {
+    for (const [id, pending] of this.pending) {
+      const command = pending.command
+      if (command.kind === 'abort' || command.kind === 'stop' || command.submissionId !== submissionId) continue
+      if (command.kind !== 'arm' && pending.claimed) return false
+      this.pending.delete(id)
+      this.unsent = submissionId
+      return true
+    }
+    return false
+  }
+}

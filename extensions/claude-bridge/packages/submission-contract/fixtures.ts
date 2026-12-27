@@ -24,6 +24,39 @@ interface ReceiptCase {
   batches: { entries: QueueEntry[]; confirmed: string[]; reconnect?: boolean }[]
 }
 
+// Rows of Claude Code 2.1.354: a line that is a picture's path becomes a tag in front of the words.
+const upload = '/work/.bridge-uploads/bridge-upload-' + 'ab'.repeat(32) + '/payload/'
+const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }
+const pictureCases: ReceiptCase[] = [
+  ['words and a picture', `look\n${upload}p.png`, '[Image #7] look', 1],
+  ['words and two pictures', `look\n${upload}p.png\n${upload}q.JPG`, '[Image #1] [Image #2] look', 2],
+  ['words on two lines and a name with spaces', `look\nat it\n${upload}my photo 1.png`, '[Image #1] look\nat it', 1],
+  ['a file and a picture', `look\n${upload}n.txt\n${upload}p.png`, `[Image #1] look\n${upload}n.txt`, 1],
+  ['a picture the CLI could not read', `look\n${upload}p.png\n${upload}q.png`, `[Image #1] look\n${upload}q.png`, 1],
+].map(([name, sent, stored, count]) => ({
+  name: `${name}`,
+  items: [item('one', `${sent}`)],
+  batches: [
+    {
+      entries: [
+        row('other', 1, '', { message: { content: [{ type: 'text', text: '[Image #1] look there' }, picture] } }),
+        row('more', 2, '', {
+          message: { content: [{ type: 'text', text: '[Image #1] [Image #2] [Image #3] look' }, picture, picture, picture] },
+        }),
+      ],
+      confirmed: [],
+    },
+    {
+      entries: [
+        row('stored', 3, '', {
+          message: { content: [{ type: 'text', text: `${stored}` }, ...Array.from({ length: Number(count) }, () => picture)] },
+        }),
+      ],
+      confirmed: ['one'],
+    },
+  ],
+}))
+
 // The same raw records exercise each application's real receipt path.
 export const receiptCases: ReceiptCase[] = [
   {
@@ -115,6 +148,7 @@ export const receiptCases: ReceiptCase[] = [
       },
     ],
   },
+  ...pictureCases,
   ...(['agentId', 'subagentId', 'isMeta', 'isSidechain'] as const).map((flag) => ({
     name: `${flag} does not acknowledge a main send`,
     items: [item('one')],

@@ -115,6 +115,7 @@ export class SessionCliControl {
       options.programStatusApp,
     )
     this.holdQueue = !mod && !!options.holdQueue
+    const turns = [() => this.busy(), () => this.stop.request(), () => this.dialog.epoch(), this.stop] as const
     if (this.holdQueue)
       this.submissions = new CliSubmissions(
         session,
@@ -122,10 +123,7 @@ export class SessionCliControl {
           blocked: () => this.osc === 'blocked',
           waiting: (why) => this.submissions?.waiting(why),
         }),
-        () => this.busy(),
-        () => this.interrupt(),
-        () => this.dialog.epoch(),
-        this.stop,
+        ...turns,
       )
     if (mod) {
       // A replaced PTY can exit after its successor has taken over the same socket.
@@ -153,14 +151,7 @@ export class SessionCliControl {
         this.snapshot()
       }
       this.link = new CliModLink(session, ownsTerminal)
-      this.submissions = new CliSubmissions(
-        session,
-        mod,
-        () => this.busy(),
-        () => this.interrupt(),
-        () => this.dialog.epoch(),
-        this.stop,
-      )
+      this.submissions = new CliSubmissions(session, mod, ...turns)
       mod.onTurn = (turnId) => {
         if (!ownsTerminal()) return
         this.link!.contact()
@@ -179,6 +170,7 @@ export class SessionCliControl {
           }
           this.snapshot()
         }
+        if (changed && turnId !== null) this.submissions!.halt.turnStarted()
       }
       mod.onUnavailable = (since) => {
         if (!ownsTerminal()) return
@@ -422,10 +414,14 @@ export class SessionCliControl {
     return this.submissions?.replayId(id) ?? false
   }
 
-  /** Ends what the CLI does (turn-interrupt.ts). False: nothing to interrupt. */
+  /** Ends what the CLI does (turn-interrupt.ts) or stops the message on its way (submission-stop.ts).
+   *  False: nothing to interrupt. */
   interrupt(): boolean {
-    return this.stop.request()
+    return (this.turnId === null && !!this.submissions?.halt.request()) || this.stop.request()
   }
+
+  /** A message is between Bridge's queue and its turn. */
+  readonly delivering = () => !!this.submissions?.halt.going
 
   /** Another press for work that has just ended: the key would reach the idle
    *  prompt, and an abort the turn of the message that was next. */

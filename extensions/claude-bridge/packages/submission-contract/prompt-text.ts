@@ -65,6 +65,17 @@ export function normalizePrompt(text: string): string {
   return /[^\S ]| {2}/.test(visible) ? visible.replace(/\s+/g, ' ') : visible
 }
 
+const PICTURE = /\[Image #\d+\]|^(?:\/|[a-z]:[\\/]).*\.(?:png|jpe?g|gif|webp)\s*$/gim
+
+/** A prompt with pictures, the same for the text that was sent and for the row the CLI
+ * stored: Claude Code takes every line that is a picture's path out of the text and puts
+ * `[Image #n]` in front instead. Undefined when there is no picture. */
+export function picturedPrompt(text: string): string | undefined {
+  let pictures = 0
+  const words = withoutBridgeContext(text).replace(PICTURE, () => (pictures++, ''))
+  return pictures ? `${pictures} ${normalizePrompt(words)}` : undefined
+}
+
 export interface TranscriptScope {
   isMeta?: boolean
   isSidechain?: boolean

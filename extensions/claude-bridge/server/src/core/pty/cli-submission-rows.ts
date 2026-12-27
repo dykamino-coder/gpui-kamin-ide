@@ -5,6 +5,7 @@ import { matchSubmissionQueue, promptEnding, promptRefusal, type PromptEnding } 
 import type { SubmissionQueue } from './cli-submission-queue'
 import { consumeAccepted, final, releasePrepared, type Awaiting, type Submission } from './cli-submission-state'
 import { UNSETTLED } from './submission-overdue'
+import { STOPPED_BEFORE_RUN } from '../../cli-mod/hooks/protocol.js'
 
 /** The text is now the CLI's: its next stored prompt row with that text is its receipt. */
 export function handedOff(queue: SubmissionQueue, item: Submission): void {
@@ -41,6 +42,8 @@ export function matchStoredRows(queue: SubmissionQueue, entries: readonly JsonlE
 function noteUnquoted(queue: SubmissionQueue, entry: JsonlEntry): void {
   const ended = promptEnding(entry)
   if (!ended || ended.kept || ended.prompt !== undefined || !entry.uuid) return
+  // Stopped by the person: the module answers for that message itself.
+  if (ended.reason === STOPPED_BEFORE_RUN) return
   const row = `uuid:${entry.uuid}`
   if (queue.matchedRows.has(row)) return
   queue.matchedRows.add(row)

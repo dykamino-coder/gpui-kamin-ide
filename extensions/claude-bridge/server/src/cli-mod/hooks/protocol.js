@@ -18,6 +18,9 @@ export const CLI_MOD_ROUTES = [
   '/hooks/wait',
 ]
 
+/** Why this module drops a prompt the person stopped; the CLI stores it with the prompt's end. */
+export const STOPPED_BEFORE_RUN = 'Stopped before it ran.'
+
 /** @typedef {{session: string, instance: string, version: string}} ModuleIdentity */
 
 /** A request's body: this module's identity, then the route's own fields.
