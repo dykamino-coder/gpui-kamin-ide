@@ -67,11 +67,19 @@ impl SearchOverlays {
         self.fif_busy = false;
     }
 
+    pub(crate) fn index_walked(&mut self, id: u64, recovered: bool) {
+        self.walked = Some(id);
+        // A recovery also invalidates already complete or in-flight results.
+        if recovered && self.fif_open && self.fif_query_len >= 2 {
+            self.pending_walk = Some(id);
+        }
+    }
+
     // Either the partial response or the walk notification can arrive first.
     // A changed query, closed panel or consumed retry has no pending walk.
     pub(crate) fn retry_after_walk(&mut self) -> Option<(String, u64)> {
         let id = self.pending_walk?;
-        if self.walked != Some(id) || !self.fif_open || self.fif_busy {
+        if self.walked != Some(id) || !self.fif_open {
             return None;
         }
         let query = self.query.clone();
@@ -81,14 +89,46 @@ impl SearchOverlays {
 
     pub(crate) fn begin_find(&mut self, query: &str) {
         let length = query.chars().count();
-        query.clone_into(&mut self.query);
+        if self.query != query {
+            query.clone_into(&mut self.query);
+            self.fif_active = 0;
+            self.fif_results.clear();
+        }
         self.pending_walk = None;
         self.fif_gen = self.fif_gen.wrapping_add(1);
         self.fif_query_len = length;
-        self.fif_active = 0;
-        self.fif_results.clear();
         self.fif_summary.clear();
         self.fif_busy = length >= 2;
+    }
+
+    pub(crate) fn install_hits(&mut self, hits: Vec<crate::ui::find_in_files::TextHit>) {
+        if self.fif_results != hits {
+            // Events queued from the old list while refreshing must never
+            // resolve their row number against a different set of files.
+            self.fif_gen = self.fif_gen.wrapping_add(1);
+            self.fif_active = 0;
+            self.fif_results = hits;
+            self.reveal.request();
+        }
+        self.fif_busy = false;
+    }
+
+    pub(crate) fn close_quick_open(&mut self) {
+        self.qo_gen = self.qo_gen.wrapping_add(1);
+        self.quickopen_open = false;
+        self.quickopen_input = None;
+        self.quickopen_sub = None;
+        self.quickopen_results.clear();
+        self.qo_active = 0;
+    }
+
+    pub(crate) fn install_files(&mut self, hits: Vec<crate::ui::quick_open::FileHit>) {
+        if self.quickopen_results != hits {
+            self.qo_gen = self.qo_gen.wrapping_add(1);
+            self.qo_active = 0;
+            self.quickopen_results = hits;
+            self.reveal.request();
+        }
     }
 
     pub(crate) fn can_activate_find(&self, generation: u64) -> bool {
@@ -99,6 +139,10 @@ impl SearchOverlays {
         self.fif_open && self.fif_gen == generation && self.fif_busy
     }
 }
+
+#[cfg(test)]
+#[path = "search_retry_tests.rs"]
+mod retry_tests;
 
 #[cfg(test)]
 mod tests {

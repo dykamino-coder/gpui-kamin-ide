@@ -24,6 +24,8 @@ pub(super) struct Open {
 }
 #[derive(Default)]
 pub(super) struct Owners {
+    #[cfg(test)]
+    pub test_client: Option<Arc<kamin_ws::WsClient>>,
     pub journal: Journal,
     pub mirrors: super::extension_documents::Mirrors,
     pub sender: super::extension_documents::Outbox,

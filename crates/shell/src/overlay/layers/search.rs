@@ -39,6 +39,7 @@ pub(crate) fn add_search(
         layer = layer.child(crate::ui::quick_open::quick_open(
             &r.sov.quickopen_results,
             r.qo_active_idx(),
+            r.sov.qo_gen,
             r.theme == kamin_theme::ThemeKind::Light,
             input.read(cx).value().as_ref(),
             &r.sov.reveal,

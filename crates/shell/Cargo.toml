@@ -34,6 +34,7 @@ kamin-alloc.workspace = true
 smol = "2"
 log = "0.4"
 sha2 = "0.10"
+tempfile = "3"
 kamin-model.workspace = true
 kamin-sidecar.workspace = true
 kamin-crash.workspace = true
@@ -71,8 +72,11 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 gpui-windows = { package = "gpui-pre-windows", version = "=0.3.8", default-features = false }
 # Visual hosting: CompositionController поверх dcomp-underlay
+windows-core = "0.62"
 windows = { version = "0.62", features = [
+  "Win32_System_Com",
   "Win32_Foundation",
+  "Win32_System_IO",
   "Win32_System_JobObjects",         # общий Job: дети CEF умирают с главным
   "Win32_System_Threading",          # GetCurrentProcess для Job
   "Win32_Graphics_Gdi",

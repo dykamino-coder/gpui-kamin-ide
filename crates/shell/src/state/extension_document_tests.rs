@@ -91,7 +91,14 @@ fn extension_documents_all_commits_stashed_buffers_after_preflight(cx: &mut Test
     });
     std::fs::write(&b, "outside").unwrap();
     assert!(!perform(&root, cx, Action::SaveAll));
-    assert_eq!(std::fs::read(&a).unwrap(), b"original");
+    assert_eq!(std::fs::read(&a).unwrap(), b"active");
+    assert_eq!(std::fs::read(&b).unwrap(), b"outside");
+    root.read_with(cx, |view, cx| {
+        let inactive = &view.ed.editor_tabs_stash["inactive"].0[0];
+        assert!(!view.ed.editor_tabs[0].dirty);
+        assert!(inactive.dirty);
+        assert_eq!(inactive.input.read(cx).text().to_string(), "stashed");
+    });
     std::fs::write(&b, "original").unwrap();
     assert!(perform(&root, cx, Action::SaveAll));
     assert_eq!(std::fs::read(&a).unwrap(), b"active");
@@ -189,3 +196,6 @@ mod writes;
 
 #[path = "document_notifications.rs"]
 mod notifications;
+
+#[path = "save_all_tests.rs"]
+mod save_all;
