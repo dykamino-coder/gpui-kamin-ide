@@ -28,7 +28,10 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
     if (msg.type === 'session:handoff' || msg.type === 'session:closed' || msg.type === 'session:closing') return undefined
     // A live refusal keeps its draft here before anything else forgets it:
     // the view that sent it may no longer exist.
-    if (msg.type === 'session:submission') frame = this.desk.receipt(msg as unknown as ReceiptFrame) as unknown as M
+    if (msg.type === 'session:submission') {
+      if (msg.sessionId && this.host.sessionId() && msg.sessionId !== this.host.sessionId()) return
+      frame = this.desk.receipt(msg as unknown as ReceiptFrame) as unknown as M
+    }
     if (msg.type === 'session:resume-not-found' || (msg.type === 'session:created' && msg.resumeNotFound)) {
       // Old servers ignored the opt-in and already spawned: end the temporary
       // CLI before exposing any authenticated state, output, or identity.
@@ -92,22 +95,6 @@ export class SessionProtocol<S extends SessionSocket, M extends { type: string }
     const deferred = this.deferred.filter(ours)
     this.deferred = this.deferred.filter((frame) => !ours(frame))
     for (const frame of deferred) dispatch(frame)
-  }
-
-  /** The confirmed session is the one the last confirmed socket had (a reattach). */
-  sameSession(): boolean {
-    const sessionId = this.host.sessionId()
-    return sessionId !== undefined && sessionId === this.authenticatedSessionId
-  }
-
-  /** The session is confirmed: re-send what an earlier socket of the same
-   *  session may have lost, then (after `before`) what waited. */
-  reattached(before?: () => void): void {
-    this.desk.reattach(this.sameSession())
-    this.authenticatedSessionId = this.host.sessionId()
-    before?.()
-    // The chat is back: what waited goes out, in order, into the same conversation only.
-    this.desk.flush(this.identity.hold ? null : this.identity.conversationId)
   }
 
   /** What a frame says about the chat's engine. Only an engine that runs, or a

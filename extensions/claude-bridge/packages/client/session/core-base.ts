@@ -42,6 +42,7 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     this.identity = new ConversationIdentity(conversationId, log)
     this.link = new SessionLink(socket, this.linkHost(), heartbeat)
     this.desk = new SubmissionDesk({
+      destination: () => ({ session: host.sessionId() ?? '', conversation: this.identity.conversationId ?? '' }),
       emit: (update) => host.desk.emit(update),
       keep: (id, text, drafts) => host.desk.keep(id, text, drafts),
       resubmit: (text, id, original) => host.desk.resubmit(text, id, original),
@@ -52,6 +53,21 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
       refusing: () => !!this.identity.hold || !!this.handoffWait,
       holdFor: () => this.identity.holdFor(this.link.intentional),
     }, handoff)
+  }
+
+  /** The confirmed session is the one the last confirmed socket had (a reattach). */
+  sameSession(): boolean {
+    const sessionId = this.host.sessionId()
+    return sessionId !== undefined && sessionId === this.authenticatedSessionId
+  }
+
+  /** Start the inventory check before releasing messages waiting for this conversation. */
+  reattached(before?: () => void): void {
+    this.desk.reattach(this.sameSession())
+    this.authenticatedSessionId = this.host.sessionId()
+    before?.()
+    // The chat is back: what waited goes out, in order, into the same conversation only.
+    this.desk.flush(this.identity.hold ? null : this.identity.conversationId)
   }
 
   /** A frame for the server; refused while the identity is on hold (except a resume). */

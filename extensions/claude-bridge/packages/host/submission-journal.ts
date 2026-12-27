@@ -3,12 +3,24 @@ import { flushStateWrites } from './state-writer.js'
 import { TranscriptClaims } from '@kamin/bridge-client/transcript'
 import { endSubmission, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { PendingReturns, type Returned } from './draft-recovery.js'
-import type { SubmissionStorage } from './submission-state.js'
-import { SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
+import { deliveryKey, type DurableSubmission, type SubmissionStorage } from './submission-state.js'
+import { SubmissionWindow, type Address, type Held, type SentDraft, type Receipt, type WindowLimits } from './submission-window.js'
 
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 const RETRY_DELAY_MS = 1_000
+
+export type Target = Address & { session: string | undefined }
+export interface DeliveryPort {
+  owner?(): () => boolean
+  target(tab: string): Target | undefined
+  wake(tab: string): void
+  notice?(tab: string, text: string): void
+  send(tab: string, text: string, id: string, source?: SentDraft): boolean
+  steer(tab: string, id: string): void
+  restore(tab: string, items: SentDraft[], ids: string[]): boolean | Promise<boolean>
+  rescue(cwd: string): string
+}
 
 export type Publish = (channel: string, ...args: unknown[]) => void
 
@@ -20,8 +32,58 @@ export function consumeCommitted(receipt: Receipt): void {
 /** The submissions a host holds, the transcript rows they own and the drafts
  *  waiting to go back, with their one durable copy. */
 export class SubmissionJournal {
+  delivery?: import('./host-delivery.js').HostDelivery
   /** By tab and id; its accept budget counts unfinished ones only. */
   readonly submissions: SubmissionWindow
+  /** Unsettled submissions without an open tab. Never part of a view snapshot. */
+  readonly parked = new Set<DurableSubmission>()
+
+  park(item: DurableSubmission): void {
+    if (!item.delivery?.conversation) return
+    const receipt = item.receipt
+    if (!receipt.kept && (receipt.committed || receipt.state === 'cancelled' || receipt.fallbackQueue?.dismissed))
+      return this.submissions.remember(item)
+    this.parked.add({ ...item, tabId: deliveryKey(item.delivery) })
+  }
+
+  private durable(held: Held): DurableSubmission {
+    return { tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as DurableSubmission['receipt'],
+      ...(held.delivery ? { delivery: held.delivery } : {}), ...(held.draft ? { draft: held.draft } : {}),
+      ...(held.source ? { source: held.source } : {}) }
+  }
+
+  detach(held: Held): void {
+    if (held.digest) this.park(this.durable(held))
+    this.submissions.remove(held)
+    this.persist()
+  }
+
+  prior(tab: string, id: string, address: unknown, digest: string): string | undefined {
+    const held = this.submissions.get(tab, id)
+    const key = this.delivery?.key(tab, address as Address | undefined)
+    if (held?.digest === digest && !this.writing.has(held.receipt) &&
+        (!held.delivery || (this.delivery?.current(tab, held.delivery) && key === this.delivery.key(tab)))) {
+      this.announce(tab, held.receipt)
+      return digest
+    }
+    const settled = this.submissions.settled(key ?? tab, id)
+    if (settled && settled[2] === digest && key === this.delivery?.key(tab)) {
+      // Only committed messages had address-keyed barriers in the older format.
+      const outcome = settled[3] ?? (key ? 'committed' : 'uncertain')
+      this.announce(tab, outcome === 'committed' ? { id, state: 'read', committed: true } : { id, state: outcome })
+    }
+    if (key && !settled)
+      for (const item of this.parked) if (item.tabId === key && item.receipt.id === id) return item.digest
+    return settled?.[2] ?? this.submissions.identity(tab, id)
+  }
+
+  disconnect(): void {
+    if (this.delivery) for (const held of this.submissions.all()) this.detach(held)
+    const retained = this.submissions.droppedIdentities().filter(([id]) => id.startsWith('conversation-'))
+    this.submissions.clear()
+    this.submissions.restoreDropped(retained)
+  }
+
   readonly rows = new TranscriptClaims()
   readonly returns: PendingReturns
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -45,12 +107,16 @@ export class SubmissionJournal {
     return this.submissions.of(tabId).map(held => held.receipt)
   }
 
+  private announce(tab: string, receipt: SubmissionUpdate) {
+    this.publish('session:submission', tab, receipt)
+  }
+
   /** A receipt changed in place: recount its window place, then tell every view. */
   changed(held: Held): void {
     consumeCommitted(held.receipt)
     this.submissions.update(held, held.receipt)
     this.persist()
-    if (!this.writing.has(held.receipt)) this.publish('session:submission', held.tabId, held.receipt)
+    if (!this.writing.has(held.receipt)) this.announce(held.tabId, held.receipt)
   }
 
   // The broadcast re-enters the ledger synchronously. If it needs to write a
@@ -110,7 +176,8 @@ export class SubmissionJournal {
   private pending?: Promise<boolean>
   readonly writing = new Set<SubmissionUpdate>()
 
-  accept(held: Held, publish: () => void, refused: () => void): boolean | Promise<boolean> {
+  accept(held: Held, address: unknown, publish: () => void, refused: () => void): boolean | Promise<boolean> {
+    this.delivery?.address(held, address as Address | undefined)
     const { tabId, receipt } = held
     this.writing.add(receipt)
     const finish = (ok: boolean) => {
@@ -121,7 +188,7 @@ export class SubmissionJournal {
         refused()
         return false
       }
-      publish()
+      if (!held.delivery || this.delivery?.belongs(tabId, held.delivery)) publish()
       return true
     }
     const saved = this.save()
@@ -169,9 +236,8 @@ export class SubmissionJournal {
       return true
     }
     try {
-      const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
-        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string },
-          ...(held.draft ? { draft: held.draft } : {}), ...(held.source ? { source: held.source } : {}) }))
+      const submissions = [...this.submissions.all()].filter(h => h.digest !== undefined).map(h => this.durable(h))
+      submissions.push(...this.parked)
       const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() })
       if (!commit) return saved()
       return this.pending = commit.then(saved, failed)

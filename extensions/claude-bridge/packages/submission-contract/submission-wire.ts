@@ -43,6 +43,8 @@ export interface SubmissionReceiptFields {
   capable?: boolean
   createdAt?: number
   known?: string[]
+  /** Changes whenever the server loses any id from this session's inventory. */
+  receiptWindow?: string
   navigation?: NavigationPanel
   actionRejected?: boolean
   localResponse?: string
@@ -70,6 +72,8 @@ export interface SubmissionReceipt extends SubmissionReceiptFields, SubmissionVe
 }
 
 export interface SubmissionClientState {
+  /** A different sender can write an identical prompt to this transcript. */
+  requireSubmissionId?: boolean
   engine?: string
   kept?: KeptMessage | null
   fallbackQueue?:

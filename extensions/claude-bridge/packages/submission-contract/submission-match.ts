@@ -15,6 +15,7 @@ export interface LocalQueueItem {
   /** Server time (ms): a row with an older CLI timestamp cannot confirm it. */
   notBefore?: number
   requireUuid?: boolean
+  requireSubmissionId?: boolean
   requireOrdinal?: boolean
 }
 
@@ -128,7 +129,7 @@ export function matchSubmissionQueue(
   const textLengths = new Set([...rows.keys()].map((text) => text.length))
   const identities = new Map<string, QueueRow[]>()
   for (const { item } of pending) identities.set(item.uuid ? `uuid:${item.uuid}` : `id:${item.id}`, [])
-  const textFallback = items.some((item) => !item.uuid)
+  const textFallback = items.some((item) => !item.uuid && !item.requireSubmissionId)
   const seen = new Set<string>()
   for (const [position, entry] of entries.entries()) {
     const identity = queueRowIdentity(entry)
@@ -208,6 +209,7 @@ export function matchSubmissionQueue(
   }
   for (const { item, text, command } of pending) {
     let match = directMatches.get(item)
+    if (!match && item.requireSubmissionId) continue
     if (!match && !item.uuid) match = firstEligible(rows.get(text)!, cursor, item, used)
     if (!match && !item.uuid && command !== undefined) {
       const echo = firstEligible(commands.get(command)!, cursor, item, used)

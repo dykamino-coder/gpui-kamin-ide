@@ -1,10 +1,4 @@
-// The delivery state of every message, kept by the KaminIDE extension host as
-// the browser workspace host keeps it, with the same code (workspace
-// presentation.ts): receipts every view sees, the barrier against delivering
-// one message twice (its id and text digest reach disk before the send goes
-// on), the window of messages on their way, the terminal queue, and an
-// "uncertain" receipt for what was on its way when the host stopped. The page
-// only draws it; a reloaded panel or another view gets it back from here.
+// Both hosts keep the delivery journal. Pages only draw its receipts.
 //
 // The browser files receipts by tab; a KaminIDE tab gets a new id at every
 // start while its chat (the session in the strip) stays. So on disk they are
@@ -14,13 +8,14 @@ import path from 'node:path'
 import type { DeliveryScope, HostFrame, ClientFrame } from '@kamin/bridge-contracts/workspace-protocol'
 import { boundClaims } from '@kamin/bridge-client/transcript'
 import { WorkspacePresentation } from '../presentation'
+import { HostDelivery, type DeliveryPort } from '../host-delivery'
 import {
-  WorkspaceSubmissionState,
-  type SubmissionState,
+  deliveryKey, WorkspaceSubmissionState,
+  type Settled, type SubmissionState,
   type SubmissionStorage,
 } from '../submission-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
-import type { DraftRef } from '../submission-window'
+import type { Address, DraftRef } from '../submission-window'
 
 /** Same scope as the drafts: the profile's server and token. */
 const NATIVE_ROOT = 'kaminide-native'
@@ -28,6 +23,7 @@ const NATIVE_ROOT = 'kaminide-native'
 const STATE_FILE = 'workspace-submissions.json'
 
 export interface NativeSubmissionsContext {
+  delivery?: DeliveryPort
   storageDir: () => string
   config: () => { serverUrl?: string; token?: string }
   /** Every view hears a receipt (session:submission) and a resolved question. */
@@ -78,6 +74,9 @@ class ChatFiledStorage implements SubmissionStorage {
     if (!this.dormant) {
       try {
         this.dormant = file.load()
+        // Older attempts were filed by the tab's chat key. Index their actual owner once.
+        for (const item of this.dormant.submissions) if (item.delivery?.conversation && (item.delivery.attempt || item.receipt.committed || item.receipt.state === 'cancelled'))
+          item.tabId = deliveryKey(item.delivery)
       } catch (error) {
         // An unreadable file is kept aside, not overwritten: the chat stays
         // usable and what it held can still be looked at.
@@ -108,7 +107,7 @@ class ChatFiledStorage implements SubmissionStorage {
       consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows]) => [tabOf.get(chat)!, rows]),
       settled: (dormant.settled ?? [])
         .filter(([chat]) => mine(chat))
-        .map(([chat, id, digest]) => [tabOf.get(chat)!, id, digest]),
+        .map(([chat, ...entry]): Settled => [chat.startsWith('conversation-') ? chat : tabOf.get(chat)!, ...entry]),
     }
     this.dormant = {
       submissions: dormant.submissions.filter((item) => !mine(item.tabId)),
@@ -123,12 +122,13 @@ class ChatFiledStorage implements SubmissionStorage {
     // Session keys are hashed. Resolve once per tab, only for this write.
     const keys = new Map<string, string>()
     const chat = (tabId: string) => {
+      if (tabId.startsWith('conversation-')) return tabId
       if (!keys.has(tabId)) keys.set(tabId, this.ctx.chat(tabId))
       return keys.get(tabId)!
     }
-    const submissions = state.submissions.map(item => ({ ...item, tabId: chat(item.tabId) }))
+    const submissions = state.submissions.map(item => ({ ...item, tabId: item.delivery?.attempt && item.delivery.conversation ? item.tabId : chat(item.tabId) }))
     const consumedRows = state.consumedRows.map(([tabId, rows]): [string, string[]] => [chat(tabId), rows])
-    const settled = (state.settled ?? []).map(([tabId, id, digest]): [string, string, string] => [chat(tabId), id, digest])
+    const settled = (state.settled ?? []).map(([tabId, ...entry]): Settled => [chat(tabId), ...entry])
     const held = new Set(keys.values())
     const other = (key: string) => !held.has(key)
     return this.file().save({
@@ -146,10 +146,13 @@ export class NativeSubmissions {
   private readonly storage: ChatFiledStorage | undefined
   private readonly presentation: WorkspacePresentation
   private readonly restored = new Set<string>()
+  readonly delivery?: HostDelivery
 
   constructor(private readonly ctx: NativeSubmissionsContext) {
     this.storage = ctx.storage ? undefined : new ChatFiledStorage(ctx)
     this.presentation = new WorkspacePresentation(ctx.publish, ctx.entries, ctx.storage ?? this.storage, undefined, ctx.returned)
+    const journal = this.presentation.journal
+    if (ctx.delivery) this.delivery = journal.delivery = new HostDelivery(journal, ctx.delivery)
   }
 
   /** The embedder's tabs are back (its own storage): their state comes back. */
@@ -160,22 +163,17 @@ export class NativeSubmissions {
   }
 
   private settleFromDisk(tabId: string): void {
+    this.delivery?.resume(tabId)
     const read = this.ctx.transcriptOnDisk
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return
-    const settle = (entries: readonly QueueEntry[]) => {
-      this.presentation.restored.settle(tabId, entries)
-      // What the transcript does not show is settled by the server's list:
-      // a chat left dormant by the restart attaches for it (no resend).
+    const owner = this.delivery?.key(tabId)
+    const settle = (entries?: readonly QueueEntry[]) => {
+      if (owner !== this.delivery?.key(tabId)) return
+      this.presentation.restored.settle(tabId, entries ?? [], entries !== undefined)
+      // Attach a dormant chat for the server's receipt inventory.
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId)
     }
-    let pending: Promise<readonly QueueEntry[]>
-    try {
-      pending = read(tabId)
-    } catch {
-      pending = Promise.resolve([])
-    }
-    // An unreadable copy settles nothing: the receipts are shown as uncertain.
-    void pending.then(settle, () => settle([]))
+    try { void read(tabId).then(settle, () => settle()) } catch { settle() }
   }
 
   keptDraft(tabId: string, id: string) { return this.presentation.keptDraft(tabId, id) }
@@ -185,13 +183,13 @@ export class NativeSubmissions {
   onQuestions(changed: () => void): void { this.presentation.questions.onChange = changed }
   unsettledQuestions(tabId: string) { return this.presentation.unsettledQuestions(tabId) }
 
-  /** Every session ended at once (disconnect): nothing of them stays. */
-  forgetSessions(): void {
-    this.presentation.forgetSessions()
-  }
+  /** A disconnect ends the sessions, but cannot settle deliveries. */
+  forgetSessions(): void { this.presentation.forgetSessions() }
 
   /** Every frame the host sends its views. */
   observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): void }): false | void {
+    if (frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args))
+      this.presentation.restored.observe(frame.channel, frame.args, id => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk)
     return this.presentation.observe(frame, drafts)
   }
 
@@ -211,23 +209,32 @@ export class NativeSubmissions {
     this.presentation.acceptInvoke({ kind: 'invoke', channel: 'workspace:queue-dismiss', args: [tabId, ids] })
   }
 
-  /** A tab now shows its chat: what that chat had on its way comes back,
-   *  with the drafts its accepted messages were sent from (presentation.ts). */
+  /** One durable entry for pages and host-created messages. No composer is touched for a host send. */
+  async submitMessage(tab: string, text: string, id: string,
+    composer?: { source: unknown; address?: Address; draft: DraftRef | undefined; accepted(): void }): Promise<boolean> {
+    if (!this.delivery || !this.ctx.delivery?.target(tab)) return false
+    const args = [tab, text, id, composer?.source, composer?.address]
+    if (!await this.presentation.acceptSubmission(args, composer?.draft)) return false
+    composer?.accepted()
+    await this.delivery.dispatch(tab, id)
+    return true
+  }
+
+  /** The chat owns its accepted drafts even when the tab changes. */
   bound(tabId: string): DraftRef[] {
+    if (this.presentation.restored.rebind(tabId, !!this.ctx.transcriptOnDisk)) this.settleFromDisk(tabId)
+    if (!this.storage) return []
     const chat = this.ctx.chat(tabId)
-    if (!this.storage || this.restored.has(chat)) return []
-    this.restored.add(chat)
+    const key = this.delivery?.key(tabId)
+    if (this.restored.has(key ?? chat)) return []
+    this.restored.add(key ?? chat)
     this.storage.restoring = new Map([[chat, tabId]])
-    let drafts: DraftRef[]
+    if (key) this.storage.restoring.set(key, tabId)
     try {
-      drafts = this.presentation.restored
-        .load(new Set([tabId]), { awaitDisk: !!this.ctx.transcriptOnDisk })
-        .map((item) => item.draft)
+      return this.restore(new Set([tabId])).map(item => item.draft)
     } finally {
       this.storage.restoring = undefined
     }
-    this.settleFromDisk(tabId)
-    return drafts
   }
 
   submissionDraft(tabId: string, id: string, queuedOnly = false): ReturnType<WorkspacePresentation['submissionDraft']> {
@@ -239,7 +246,5 @@ export class NativeSubmissions {
   }
 
   /** Writes what is pending now (shutdown). */
-  flush() {
-    return this.presentation.flush()
-  }
+  flush() { return this.presentation.flush() }
 }

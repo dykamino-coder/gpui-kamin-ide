@@ -2,7 +2,7 @@ import { bindModReadiness } from './cli-mod-readiness'
 import { ChatReadiness } from './chat-readiness'
 import { bindSessionInputReadiness } from './session-input-guard'
 import type { CliControlOptions } from './cli-control-options'
-import { submissionReceiptIds } from './submission-receipts'
+import { receiptWindow, submissionReceiptIds } from './submission-receipts'
 import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
 import { needsTerminalDelivery } from './terminal-delivery-policy'
@@ -287,6 +287,7 @@ export class SessionCliControl {
       sessionId: this.session.id,
       id: '',
       capable: (this.mod ? hasMod : !!this.submissions) && (this.submissions?.capable ?? true),
+      receiptWindow: receiptWindow(this.session),
     })
     if (!hasMod && this.osc === undefined) return
     const [screen, turnOpen, startRefused] = [this.inputScreen?.current.kind, this.modTurnWorking(), this.startRefused]
@@ -312,13 +313,12 @@ export class SessionCliControl {
     // Reattach publishes the shared receipt registry once, after control state.
     // Queue and terminal lifecycles already write their live outcomes there.
     const localIds = replayLocalCommands(this.session)
-    // After a server or CLI restart the client may still show receipts this
-    // process never saw; list what is tracked so it can stop waiting for them.
     sendToClient(this.session.ws, {
       type: 'session:submission',
       sessionId: this.session.id,
       id: '',
       known: [...new Set([...(this.submissions?.ids() ?? []), ...localIds, ...submissionReceiptIds(this.session)])],
+      receiptWindow: receiptWindow(this.session),
     })
   }
 

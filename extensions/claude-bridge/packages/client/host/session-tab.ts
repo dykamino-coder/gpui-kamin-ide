@@ -53,8 +53,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   getTabId(): string { return this.session.tabId }
   getSessionId(): string | undefined { return this.session.connection.state.sessionId }
+  canSubmit(): boolean { return this.session.connection.authenticated && this.session.core.link.open }
   getSettingsDir(): string | null { return this.session.settingsDir }
-
   /** The CLI conversation id — also the JSONL's basename on the server, so a
    *  download can name its file WITHOUT first fetching the transcript. */
   getConversationId(): string | null { return this.session.identity.conversationId }
@@ -130,8 +130,8 @@ export class SessionTab<S extends TabSocket = TabSocket> {
 
   /** Submit a full user message — server wraps it in bracketed paste and
    *  times the Enter via a quiet-window gate. */
-  submitText(text: string, submissionId?: string, original?: unknown): boolean {
-    return this.session.submitText(text, submissionId, original)
+  submitText(text: string, submissionId?: string, original?: unknown, journaled = false): boolean {
+    return this.session.submitText(text, submissionId, original, journaled)
   }
 
   submissionAction(id: string, action: SubmissionAction, dialogEpoch?: string): void {

@@ -33,7 +33,7 @@ export class WorkspacePresentation {
   private latest = new Map<string, HostFrame>()
   readonly questions: QuestionLedger
   private engines = new Map<string, string>()
-  private journal: SubmissionJournal
+  readonly journal: SubmissionJournal
   private submissions: SubmissionWindow
   private receipts: TranscriptReceipts
   /** What a restart left unanswered: read from the state, then settled by the disk and the server. */
@@ -63,8 +63,11 @@ export class WorkspacePresentation {
       if (!held && this.submissions.identity(args[0], args[1].id) !== undefined) return false
       if (obsoleteSubmission(held?.receipt, args[1])) return false
       // Re-enter once the draft and its marker commit, before settling the receipt.
+      if (args[1].rejected && held?.delivery?.attempt) held.delivery.attempt.answered = true
       const returning = args[1].rejected && drafts?.observe(frame)
-      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => this.publish('session:submission', ...args)))
+      if (returning instanceof Promise) return this.journal.defer(args[1], returning.then(() => {
+        if (held === this.submissions.get(args[0], args[1].id)) this.publish('session:submission', ...args)
+      }))
       held = this.submissions.get(args[0], args[1].id)
       this.restored.answered(args[0], args[1].id)
       const previous = held?.receipt
@@ -102,7 +105,7 @@ export class WorkspacePresentation {
       this.engines.set(tabId, args[1].engine)
       if (before && before !== args[1].engine) this.endQueueOnEngineSwitch(tabId)
     }
-    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known))
+    if (channel === 'session:submission' && Array.isArray(args[1]?.known)) this.restored.serverTracks(args[0], new Set(args[1].known), args[1])
     if (channel === 'jsonl-entries' && Array.isArray(args[1]) && this.submissions.needsTranscript(args[0])) {
       this.receipts.settle(args[0], args[1])
     }
@@ -112,6 +115,7 @@ export class WorkspacePresentation {
       if (args[1].status === 'pending') this.latest.set(key, frame)
       else this.latest.delete(key)
     }
+    this.journal.delivery?.observe(channel, args)
     if (channel === 'tab:closed') this.forgetTab(args[0])
   }
 
@@ -129,30 +133,29 @@ export class WorkspacePresentation {
       this.dismissQueue(args[0], args[1].filter((id: unknown) => typeof id === 'string'))
       if (args[1].length) { this.journal.returns.track(args[0]); this.journal.flush() }
     }
-    if (channel === 'pty-submit-text' && typeof args[0] === 'string' && typeof args[1] === 'string' && typeof args[2] === 'string') {
-      if (!args[2] || args[2].length > 1024) throw new Error('Expected a submission identity')
-      const digest = createHash('sha256').update(args[1]).digest('hex')
-      const prior = this.submissions.identity(args[0], args[2])
-      if (prior !== undefined) {
-        if (prior !== digest) throw new Error('Submission identity already used for different text')
-        return false
-      }
-      // Only messages still on their way hold a place.
-      const bytes = Buffer.byteLength(args[1])
-      const refuse = (warning: string) => { this.journal.refuse(args, warning) }
-      const source = sentDraft(args[3])
-      if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) {
-        refuse(WINDOW_FULL_WARNING)
-        return false
-      }
-      const now = Date.now()
-      const receipt: SubmissionUpdate = { id: args[2], text: args[1], state: 'queued', cancelable: true, createdAt: now,
-        fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(args[0])), enqueuedAt: now } }
-      const held = this.submissions.add(args[0], args[2], receipt, digest, bytes, draft, source)
-      // Persist the duplicate barrier before dispatch. A failed save returns the draft.
-      return this.journal.accept(held, () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
+    return channel === 'pty-submit-text' ? this.acceptSubmission(args, draft) : this.questions.answer(channel, args)
+  }
+
+  acceptSubmission(args: unknown[], draft?: DraftRef): boolean | Promise<boolean> {
+    const [tab, text, id] = args
+    if (typeof tab !== 'string' || typeof text !== 'string' || typeof id !== 'string') return true
+    if (!id || id.length > 1024) throw new Error('Expected a submission identity')
+    const digest = createHash('sha256').update(text).digest('hex')
+    const prior = this.journal.prior(tab, id, args[4], digest)
+    if (prior !== undefined) {
+      if (prior !== digest) throw new Error('Submission identity already used for different text')
+      return false
     }
-    return this.questions.answer(channel, args)
+    const bytes = Buffer.byteLength(text)
+    const refuse = (warning: string) => { this.journal.refuse(args, warning); return false }
+    const source = sentDraft(args[3])
+    if (!this.submissions.hasRoom(bytes + (source ? Buffer.byteLength(source.text) : 0))) return refuse(WINDOW_FULL_WARNING)
+    const now = Date.now()
+    const receipt: SubmissionUpdate = { id, text, state: 'queued', cancelable: true, createdAt: now,
+      fallbackQueue: { afterOrd: queueWatermark(this.receipts.entries(tab)), enqueuedAt: now } }
+    const held = this.submissions.add(tab, id, receipt, digest, bytes, draft, source)
+    // Persist the duplicate barrier before dispatch. A failed save returns the draft.
+    return this.journal.accept(held, args[4], () => this.publish('session:submission', held.tabId, receipt), () => refuse(STORAGE_REFUSED_WARNING))
   }
 
   acceptInvoke(frame: { kind: 'invoke'; channel: string; args: readonly unknown[] }): boolean {
@@ -205,13 +208,12 @@ export class WorkspacePresentation {
     this.engines.clear()
     for (const [key, frame] of this.latest) if (!GLOBAL_EVENTS.has(String(frame.channel))) this.latest.delete(key)
     this.journal.returns.clear()
-    this.submissions.clear()
+    this.journal.disconnect()
     this.restored.clear()
     this.journal.rows.clear()
     this.journal.persist()
   }
 
-  /** undefined for an ordinary receipt, null once the user resolved it. */
   keptDraft(tabId: string, id: string): WorkspaceDraft | null | undefined {
     const kept = this.submissions.get(tabId, id)?.receipt.kept
     return kept ? this.submissionDraft(tabId, id) : kept

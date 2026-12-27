@@ -16,7 +16,7 @@ it.each(['queued', 'sending', 'native', 'uncertain'] as const)(
   'a message last seen as %s waits for the user, who may send it again',
   (state) => {
     const { ledger, shown, send } = sent({ state, actions: state === 'uncertain' ? ['dismiss'] : [] })
-    ledger.reattached(false, send)
+    ledger.reattached(false)
     ledger.resume(send)
     expect(send).not.toHaveBeenCalled()
     expect(shown.at(-1)).toMatchObject({ id: 'm', state: 'uncertain', retryable: true, actions: ['push', 'cancel'] })
@@ -27,11 +27,11 @@ it.each(['queued', 'sending', 'native', 'uncertain'] as const)(
 
 it('the same session keeps its own word, and a message in the transcript is not offered again', () => {
   const same = sent({ state: 'native' })
-  same.ledger.reattached(true, same.send)
+  same.ledger.reattached(true)
   const stored = sent({ state: 'uncertain', uuid: 'row' })
-  stored.ledger.reattached(false, stored.send)
+  stored.ledger.reattached(false)
   const read = sent({ state: 'native' }, { state: 'read' })
-  read.ledger.reattached(false, read.send)
+  read.ledger.reattached(false)
   for (const { shown, send } of [same, stored, read]) {
     expect(shown).toEqual([])
     expect(send).not.toHaveBeenCalled()
