@@ -79,7 +79,7 @@ export async function uninstallPlugin(id: string, check?: PluginCheck): Promise<
     if (data.plugins[id]) await check?.({ data, key: id, dependencies: [] })
     await data.uninstall(name, marketplace)
   })
-  forgetApprovals([id])
+  await forgetApprovals([id])
 }
 export const toldUninstalled = (id: string) => tellHooks('PluginUninstalled', { pluginId: id })
 

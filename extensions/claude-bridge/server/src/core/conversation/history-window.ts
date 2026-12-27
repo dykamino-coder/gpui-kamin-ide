@@ -106,13 +106,13 @@ export class HistoryWindow {
   /** `compactions`: what is known of them; '' when a later summary is among the rows that are loaded. */
   private boundary(compactions: string): string {
     const { source } = this
-    const prefix = engineDescriptor(source.target ?? source.engine).mcpToolPrefix
+    const tool = engineDescriptor(source.target ?? source.engine).mcpTool.name
     const switchesNote = this.omittedSwitches.length ? ` Earlier switches: ${this.omittedSwitches.join('; ')}.` : ''
     return (
       `[Bridge history boundary: ${this.turns - this.omitted} messages loaded verbatim; ${this.omitted} earlier messages ` +
       `(${this.first ?? 'date unavailable'} — ${this.last ?? 'date unavailable'}) are not loaded. They remain in conversation ${source.conversationId}. ` +
-      `Read them with ${prefix}project_session_read (session_id: "${source.conversationId}", from_index: 0); ` +
-      `use ${prefix}project_session_outline to locate other ranges.${switchesNote} This is a history boundary, not a user request.]` +
+      `Read them with ${tool('project_session_read')} (session_id: "${source.conversationId}", from_index: 0); ` +
+      `use ${tool('project_session_outline')} to locate other ranges.${switchesNote} This is a history boundary, not a user request.]` +
       (compactions ? `\n\n${compactions}` : '')
     )
   }

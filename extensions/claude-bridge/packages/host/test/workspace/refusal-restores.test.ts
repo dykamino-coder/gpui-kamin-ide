@@ -27,37 +27,37 @@ function fixture(t: TestContext, held: Record<string, WorkspaceDraft> = {}) {
     args: ['tab', { id, text: 'wire text', state: 'cancelled', rejected: true, ...extra }] })
   return { drafts, restores, broadcasts, claimed, refusal }
 }
-test('a reused tab ID starts a fresh return block and can reuse submission IDs', t => {
+test('a reused tab ID starts a fresh return block and can reuse submission IDs', async t => {
   const f = fixture(t)
-  f.restores.observe(f.refusal('one', { text: 'prior' }))
-  f.restores.observe({ kind: 'event', channel: 'tab:closed', args: ['tab'] })
-  f.drafts.update('tab', f.drafts.get('tab').revision, { text: '', attachments: [] })
-  f.restores.observe(f.refusal('one', { text: 'fresh' }))
-  f.restores.observe(f.refusal('one', { text: 'duplicate' }))
+  await f.restores.observe(f.refusal('one', { text: 'prior' }))
+  await f.restores.observe({ kind: 'event', channel: 'tab:closed', args: ['tab'] })
+  await f.drafts.update('tab', f.drafts.get('tab').revision, { text: '', attachments: [] })
+  await f.restores.observe(f.refusal('one', { text: 'fresh' }))
+  await f.restores.observe(f.refusal('one', { text: 'duplicate' }))
   assert.equal(f.drafts.get('tab').value.text, 'fresh')
   assert.deepEqual(f.claimed, ['one', 'one'])
 })
 
 // F9: a refused message put back into a tab that is not in view only left the
 // chat; nothing said where it went. Its reason now stays in that tab's input.
-test('a refusal put back into the draft tells the tab why', t => {
+test('a refusal put back into the draft tells the tab why', async t => {
   const f = fixture(t)
   const warning = 'Message not sent: the chat closed while reconnecting. Your text was returned to the composer.'
-  f.restores.observe(f.refusal('one', { text: 'queued text', warning }))
+  await f.restores.observe(f.refusal('one', { text: 'queued text', warning }))
   assert.equal(f.drafts.get('tab').value.text, 'queued text')
   assert.deepEqual(f.broadcasts.filter(args => args[0] === 'workspace:draft:notice'), [['workspace:draft:notice', 'tab', warning]])
   // A duplicate receipt returns nothing and says nothing again.
-  f.restores.observe(f.refusal('one', { text: 'queued text', warning }))
+  await f.restores.observe(f.refusal('one', { text: 'queued text', warning }))
   assert.equal(f.broadcasts.filter(args => args[0] === 'workspace:draft:notice').length, 1)
 })
 const file = (name: string) => ({ path: `/workspace/${name}`, name, ext: 'png' })
 
-test('returning text or a duplicate file does not broadcast the current preview again', t => {
+test('returning text or a duplicate file does not broadcast the current preview again', async t => {
   const f = fixture(t)
   const image = { ...file('mine.png'), dataUri: 'data:image/png;base64,' + 'A'.repeat(1024 * 1024) }
-  const first = f.drafts.update('tab', 0, { text: 'later', attachments: [image] })
-  f.restores.observe(f.refusal('one', { text: 'first' }))
-  assert.ok(f.restores.returnQueue('tab', [{ text: 'second', attachments: [file('mine.png')] }], ['two']))
+  const first = await f.drafts.update('tab', 0, { text: 'later', attachments: [image] })
+  await f.restores.observe(f.refusal('one', { text: 'first' }))
+  assert.ok(await f.restores.returnQueue('tab', [{ text: 'second', attachments: [file('mine.png')] }], ['two']))
   assert.deepEqual(f.broadcasts, ['first\nlater', 'first\nsecond\nlater'].map((text, i) =>
     ['workspace:draft:state', 'tab', { revision: i + 2, manifest: first.state.manifest, value: { text } }]))
   assert.deepEqual(f.drafts.get('tab').value.attachments, [image])
@@ -66,12 +66,12 @@ test('returning text or a duplicate file does not broadcast the current preview 
 // This fixture's host has nowhere to keep a refusal (no kept store), so one
 // that meets newer typing joins it rather than being dropped. With a store it
 // is kept whole instead: refusal-newer-input.test.ts.
-test('a refusal goes back into the stored draft with its attachments, once, before newer typing', t => {
+test('a refusal goes back into the stored draft with its attachments, once, before newer typing', async t => {
   const f = fixture(t, { one: { text: 'first', attachments: [file('a.png')] }, two: { text: 'second', attachments: [file('b.png')] } })
-  f.drafts.update('tab', 0, { text: 'typed meanwhile', attachments: [file('mine.png')] })
-  f.restores.observe(f.refusal('one'))
-  f.restores.observe(f.refusal('one'))
-  f.restores.observe(f.refusal('two'))
+  await f.drafts.update('tab', 0, { text: 'typed meanwhile', attachments: [file('mine.png')] })
+  await f.restores.observe(f.refusal('one'))
+  await f.restores.observe(f.refusal('one'))
+  await f.restores.observe(f.refusal('two'))
   assert.deepEqual(f.drafts.get('tab').value, {
     text: 'first\nsecond\ntyped meanwhile',
     attachments: [file('a.png'), file('b.png'), file('mine.png')],
@@ -82,27 +82,27 @@ test('a refusal goes back into the stored draft with its attachments, once, befo
     [['workspace:draft:state', 'tab', 2], ['workspace:draft:state', 'tab', 3]])
 })
 
-test('a draft the host did not keep comes from the refusal itself, else its text', t => {
+test('a draft the host did not keep comes from the refusal itself, else its text', async t => {
   const f = fixture(t)
-  f.restores.observe(f.refusal('carried', { restore: { text: 'carried', attachments: [file('c.png')] } }))
-  f.restores.observe(f.refusal('bare', { text: 'bare text\n<bridge-context>history</bridge-context>' }))
+  await f.restores.observe(f.refusal('carried', { restore: { text: 'carried', attachments: [file('c.png')] } }))
+  await f.restores.observe(f.refusal('bare', { text: 'bare text\n<bridge-context>history</bridge-context>' }))
   assert.deepEqual(f.drafts.get('tab').value, { text: 'carried\nbare text', attachments: [file('c.png')] })
 })
 
-test('an attachment that fails the draft contract is named in the draft notice; the text and the rest come back', t => {
+test('an attachment that fails the draft contract is named in the draft notice; the text and the rest come back', async t => {
   const f = fixture(t)
-  f.restores.observe(f.refusal('soft', { restore: { text: 'keep every word',
+  await f.restores.observe(f.refusal('soft', { restore: { text: 'keep every word',
     attachments: [file('ok.png'), { path: '/workspace/no-name.pdf' }, { path: '/workspace/x.txt', name: 'x.txt', ext: 'txt', dataUri: 'data:text/plain,x' }] } }))
   assert.deepEqual(f.drafts.get('tab').value, { text: 'keep every word', attachments: [file('ok.png')] })
   assert.deepEqual(f.broadcasts.filter(args => args[0] === 'workspace:draft:notice'), [['workspace:draft:notice', 'tab',
     'Not returned to the draft: no-name.pdf, x.txt (incomplete file reference; attach it again).']])
 })
 
-test('history and outcomes that are not refusals change nothing', t => {
+test('history and outcomes that are not refusals change nothing', async t => {
   const f = fixture(t, { old: { text: 'old', attachments: [] } })
-  f.restores.observe(f.refusal('old', { snapshot: true }))
-  f.restores.observe(f.refusal('old', { actionRejected: true }))
-  f.restores.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id: 'old', state: 'read' }] })
+  await f.restores.observe(f.refusal('old', { snapshot: true }))
+  await f.restores.observe(f.refusal('old', { actionRejected: true }))
+  await f.restores.observe({ kind: 'event', channel: 'session:submission', args: ['tab', { id: 'old', state: 'read' }] })
   assert.deepEqual(f.drafts.get('tab').value, { text: '', attachments: [] })
   assert.deepEqual(f.claimed, [])
 })

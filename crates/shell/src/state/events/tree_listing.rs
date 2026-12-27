@@ -97,7 +97,8 @@ impl RootView {
                     }
                 } else {
                     cx.spawn(async move |this, cx| {
-                        smol::Timer::after(std::time::Duration::from_millis(SUB_CLOSE_DELAY_MS))
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(SUB_CLOSE_DELAY_MS))
                             .await;
                         let _ = this.update(cx, |this, cx| {
                             if this.file_sub_gen == sub_gen
@@ -204,15 +205,8 @@ impl RootView {
                 });
             }
             ShellEvent::Ed(EdEvent::CloseFileMenu) => self.file_menu = None,
-            ShellEvent::Ed(EdEvent::FileOpenFailed(path, err)) => {
-                self.ed.editor_errors.insert(path.clone(), err);
-                // Вкладка всё равно открывается — как в оригинале, где
-                // `MonacoEditor` монтируется и сам показывает карточку
-                let _ = self.tx.try_send(ShellEvent::Ed(EdEvent::FileOpened(
-                    path,
-                    Default::default(),
-                    None,
-                )));
+            ShellEvent::Ed(EdEvent::FileOpenFailed(id, err)) => {
+                self.ed.owners.complete(id, Err(err))
             }
             // Сюда диспетчер чужого не пришлёт
             _ => {}

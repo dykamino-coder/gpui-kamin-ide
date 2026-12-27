@@ -29,11 +29,11 @@ impl ProbeHandler for ShellProbe {
 /// Запуск probe-сервера. Порт: `KAMIN_PROBE_PORT` (default 9333, 0 = эфемерный).
 /// Токен: `KAMIN_PROBE_TOKEN` (опционален — loopback-only dev-инструмент).
 pub fn start() {
-    let port: u16 = std::env::var("KAMIN_PROBE_PORT")
+    let port: u16 = crate::environment::var("KAMIN_PROBE_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(9333);
-    let token = std::env::var("KAMIN_PROBE_TOKEN").ok();
+    let token = crate::environment::var("KAMIN_PROBE_TOKEN").ok();
     // Ретраи: при перезапуске порт пару секунд держит умирающий прошлый
     // процесс — одна неудачная попытка оставляла живой инстанс БЕЗ probe
     // (стенды падали «connection refused» при работающем приложении).

@@ -42,7 +42,7 @@ pub struct BridgeFootprint {
 
 /// `%APPDATA%\open-claude-bridge-electron` — unambiguously the Bridge's config.
 fn config_dir() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA")
+    crate::environment::var("APPDATA")
         .ok()
         .map(|a| std::path::Path::new(&a).join("open-claude-bridge-electron"))
 }
@@ -114,7 +114,7 @@ fn reg_delete(hk_key: &str) -> bool {
 /// True if the app was installed via Squirrel.
 #[cfg(windows)]
 fn squirrel_present() -> bool {
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+    if let Ok(local) = crate::environment::var("LOCALAPPDATA") {
         let update = std::path::Path::new(&local)
             .join("OpenClaudeBridge")
             .join("Update.exe");
@@ -135,7 +135,7 @@ fn squirrel_uninstall_cmd() -> Option<String> {
             return Some(v);
         }
     }
-    let local = std::env::var("LOCALAPPDATA").ok()?;
+    let local = crate::environment::var("LOCALAPPDATA").ok()?;
     let update = std::path::Path::new(&local)
         .join("OpenClaudeBridge")
         .join("Update.exe");
@@ -222,7 +222,7 @@ pub fn uninstall_electron_bridge() -> Result<String, String> {
         }
         // The generic `%APPDATA%\Electron` dir is shared by any nameless dev
         // Electron app — only remove it when it holds the Bridge's own config.
-        if let Ok(appdata) = std::env::var("APPDATA") {
+        if let Ok(appdata) = crate::environment::var("APPDATA") {
             let generic = std::path::Path::new(&appdata).join("Electron");
             if generic.join("open-claude-bridge-config.json").exists()
                 && std::fs::remove_dir_all(&generic).is_ok()

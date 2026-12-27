@@ -37,6 +37,10 @@ pub mod view;
 
 pub mod contributed;
 pub mod contributed_webview;
+mod editor_consent;
+mod editor_journal;
+mod editor_owners;
+mod editor_transition;
 pub mod events;
 pub mod file_tree_body;
 pub mod frame;
@@ -55,6 +59,7 @@ pub(crate) mod rename_transition;
 mod reveal_slot;
 pub(crate) mod session_select;
 pub(crate) mod session_stash;
+mod session_store;
 pub mod splitters;
 pub mod term_find;
 pub mod term_grid;

@@ -38,3 +38,14 @@ export function writeOwn(name: OwnFile, value: Record<string, any>): void {
     throw new Error(`${path.basename(target.file)} was not saved: ${error instanceof Error ? error.message : error}`, { cause: error })
   }
 }
+
+/** Read at the front of the same queue that replaces the connector file.
+ * An unchanged entry skips the write, including any unreadable-file move. */
+export async function changeConnectorsFile(change: (data: Record<string, any>) => boolean) {
+  const target = ownFile('connectors')
+  await target.commit(() => {
+    const stored = target.read()
+    const data = stored === undefined || stored === 'unreadable' ? {} : stored
+    return change(data) ? data : undefined
+  })
+}

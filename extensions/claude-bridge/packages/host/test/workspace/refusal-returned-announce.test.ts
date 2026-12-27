@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { WorkspaceDrafts } from '../../draft-state.js'
 import { WorkspaceRefusalRestores } from '../../refusal-restores.js'
 
-test('a refusal put back unasked is announced with the message; one the user took back is not', t => {
+test('a refusal put back unasked is announced with the message; one the user took back is not', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgeweb-returned-'))
   t.after(() => fs.rmSync(root, { recursive: true }))
   const drafts = new WorkspaceDrafts(root, '/workspace', 'ws://fixture', 'synthetic-returned-secret')
@@ -18,11 +18,11 @@ test('a refusal put back unasked is announced with the message; one the user too
   const restores = new WorkspaceRefusalRestores(drafts, (_tab, id) => ({ draft: { text: `message ${id}`, attachments: [] }, unrestored: [] }),
     (_tab, state) => { announced.push(state) })
   restores.sent('tab', 'one')
-  restores.observe({ kind: 'event', channel: 'session:submission',
+  await restores.observe({ kind: 'event', channel: 'session:submission',
     args: ['tab', { id: 'one', text: 'message one', state: 'cancelled', rejected: true }] })
   assert.equal(drafts.get('tab').value.text, 'message one')
   assert.deepEqual(announced.at(-1), { revision: 1, manifest: drafts.get('tab').manifest,
     value: { text: 'message one', attachments: [] }, returned: { text: 'message one', attachments: [] } })
-  assert.ok(restores.returnQueue('tab', [{ text: 'queued', attachments: [] }], ['two']))
+  assert.ok(await restores.returnQueue('tab', [{ text: 'queued', attachments: [] }], ['two']))
   assert.equal((announced.at(-1) as { returned?: unknown }).returned, undefined)
 })

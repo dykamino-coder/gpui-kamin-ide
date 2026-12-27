@@ -27,10 +27,10 @@ describe('saved tabs', () => {
   it('a save that did not reach disk is reported, and the last saved list stays readable', async () => {
     expect(await handlers.get('tabs:save-state')!({}, [tab('first')])).toEqual({ ok: true })
     const before = fs.readFileSync(file(), 'utf8')
-    vi.spyOn(fs.promises, 'rename').mockImplementationOnce(() => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }) })
+    vi.spyOn(fs.promises, 'rename').mockImplementationOnce(() => { throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }) })
     const reply = await handlers.get('tabs:save-state')!({}, [tab('second')])
     expect(reply.ok).toBe(false)
-    expect(reply.error).toMatch(/EPERM/)
+    expect(reply.error).toMatch(/ENOSPC/)
     expect(fs.readFileSync(file(), 'utf8')).toBe(before)
     expect(fs.readdirSync(root).filter(name => name.includes('.tmp'))).toEqual([])
     expect(loadTabsState('synthetic-token')!.map(item => item.id)).toEqual(['first'])

@@ -34,7 +34,7 @@ impl RootView {
         // Breadcrumb Zed-стиля ВНУТРИ рамки редактора +
         // единственный (встроенный) скроллбар; самопальный
         // минимап-полосы удалён (юзер: «изобрёл своё гавно»)
-        let home = std::env::var("USERPROFILE").unwrap_or_default();
+        let home = crate::environment::var("USERPROFILE").unwrap_or_default();
         let disp = {
             let norm = apath.replace('/', "\\");
             if !home.is_empty() && norm.to_lowercase().starts_with(&home.to_lowercase()) {
@@ -171,7 +171,9 @@ impl RootView {
                                 // семейство и прежнюю строку `Input`
                                 // (1.25rem) задаём ему самому.
                                 gpui_component::input::Editor::new(input)
-                                    .readonly(readonly)
+                                    .readonly(
+                                        readonly || self.ed.owners.launching || self.pending_quit,
+                                    )
                                     .h_full()
                                     .appearance(false)
                                     .font_family("JetBrains Mono")

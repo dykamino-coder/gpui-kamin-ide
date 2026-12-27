@@ -6,6 +6,7 @@ import { UNMATCHED_MS } from './submission-deadline'
 import type { SubmissionTransport } from './submission-transport'
 
 export const UNSETTLED = 'Waiting for the CLI to show whether it took this message.'
+const UNEXPLAINED = 'Delivery could not be confirmed. Check the transcript before resending.'
 
 export type Overdue =
   /** It stood in the composer and was taken out: its sender gets it back. */
@@ -24,6 +25,11 @@ export function overdueDelivery(
 ): Overdue | undefined {
   if (!sent || final(sent)) return undefined
   const now = Date.now()
+  // Turned away by the CLI: its record of the message says why. Without one, read this far, nobody can.
+  if (sent.turnedAwayAt !== undefined && sent.acceptedAt === undefined) {
+    const read = session.jsonlWatcher?.readSince?.(sent.turnedAwayAt) !== false
+    return read && now - sent.turnedAwayAt > UNMATCHED_MS ? { unconfirmed: UNEXPLAINED } : undefined
+  }
   // A CLI with a queue of its own reports nothing of a text steered into it until a turn takes it.
   const silent = sent.acceptedAt === undefined && !(sent.cutIn && mod.steersQueue)
   if (silent) {
@@ -44,7 +50,5 @@ export function overdueDelivery(
     sent.idleSince = now
     return { waiting: UNSETTLED }
   }
-  return taken
-    ? { notSent: 'Not sent: the turn ended before this message joined it.' }
-    : { unconfirmed: 'Delivery could not be confirmed. Check the transcript before resending.' }
+  return taken ? { notSent: 'Not sent: the turn ended before this message joined it.' } : { unconfirmed: UNEXPLAINED }
 }

@@ -66,7 +66,7 @@ impl RootView {
                 }
             }
             ShellEvent::Ed(EdEvent::GotoLine(path, line)) => {
-                self.ed.pending_goto = Some((path, line, 1));
+                self.ed.pending_goto.push((path, line, 1));
             }
             ShellEvent::MoveToolTo(src, id, dst) => {
                 self.tool_tab_menu = None;

@@ -8,6 +8,10 @@ use tungstenite::Message;
 /// For a host that answers: a busy machine must not decide the result.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Real socket fixture uses smol::block_on without a GPUI context"
+)]
 fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Duration) -> bool {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -54,6 +58,9 @@ fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Dur
         active,
         json!({"width":42}),
         Instant::now() + timeout,
+        &async |time| {
+            smol::Timer::after(time).await;
+        },
     ));
     client.disconnect();
     server.join().unwrap();

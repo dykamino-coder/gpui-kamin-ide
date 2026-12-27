@@ -55,7 +55,7 @@ test('Escape restores fallback text once and host dismissal reaches other and re
     restore: { ids: ['api:escapeSession', 'send:session:escape'],
       assertion: 'Escape restores once across two pages, a repeated request, duplicate receipt and reopen.' },
     resolve: { ids: ['api:resolveKeptRefusal', 'invoke:submission:resolve-kept'],
-      assertion: 'Put back stays retryable at the attachment limit. A successful retry or discard resolves both views once.' },
+      assertion: 'Putting it back stays retryable at the attachment limit. A successful retry or discard resolves both views once.' },
     claim: { ids: ['api:claimRefusalRestores', 'invoke:submission:claim-restores'],
       assertion: 'A rejected message that exceeds the combined attachment limit remains recoverable once without changing the saved draft.' },
     reuse: { ids: ['route:tab:closed'],
@@ -129,11 +129,11 @@ test('Escape restores fallback text once and host dismissal reaches other and re
   }
   const stored = () => page.evaluate(id => window.kaminBridge.invoke('workspace:draft:get', id), tab.id)
   await evidence.prove('resolve', async () => {
-    const button = view => view.getByRole('button', { name: 'Put back', exact: true })
+    const button = view => view.getByRole('button', { name: 'Put it back in front', exact: true })
     const hidden = () => Promise.all([page, other].map(view => button(view).waitFor({ state: 'hidden' })))
     await reject('discard')
     await button(other).waitFor()
-    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+    await page.getByRole('button', { name: 'Discard it', exact: true }).click()
     await hidden()
     assert.deepEqual((await stored()).value, original)
     await reject('retry')

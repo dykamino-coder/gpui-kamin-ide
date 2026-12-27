@@ -28,9 +28,11 @@ export class ProjectConsent {
     return { ...config, consent: { ...config.consent, given: this.allowed.has(config.consent.key) } }
   }
 
-  allow(config: ExternalMcpServerConfig): void {
+  async allow(config: ExternalMcpServerConfig): Promise<void> {
     if (!config.consent || config.consent.given) return
-    this.allowed.set(config.consent.key, true)
+    const key = config.consent.key
+    await this.allowed.set([key, true])
+    if (config.consent.key !== key) throw new Error('The connector changed while saving consent')
     config.consent = { ...config.consent, given: true }
   }
 

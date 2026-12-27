@@ -191,7 +191,10 @@ fn reduce_motion_env() -> Option<bool> {
     if crate::native_acceptance::config::Config::from_env().reduced_animations {
         return Some(true);
     }
-    match std::env::var("KAMIN_REDUCE_MOTION").ok().as_deref() {
+    match crate::environment::var("KAMIN_REDUCE_MOTION")
+        .ok()
+        .as_deref()
+    {
         Some("1") => Some(true),
         Some("0") => Some(false),
         _ => None,
@@ -218,7 +221,7 @@ pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
     // Нас запустил уходящий инстанс ради веб-содержимого (`web/relaunch.rs`):
     // ему форвардить нельзя — он закрывается.
     crate::web::wait_for_predecessor();
-    let port: u16 = std::env::var("KAMIN_PROBE_PORT")
+    let port: u16 = crate::environment::var("KAMIN_PROBE_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(9333);
