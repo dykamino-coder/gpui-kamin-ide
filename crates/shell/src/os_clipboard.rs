@@ -1,15 +1,17 @@
 //! CF_HDROP: файлы в OS-клипборде (обмен с Проводником).
-//! Copy/Cut дерева дублирует путь сюда; Paste при пустом внутреннем
-//! буфере читает отсюда (скопированное в Проводнике вставляется в дерево).
+//! Источник путей при Paste — только текущий снимок буфера ОС.
 
 #![cfg(windows)]
 
+mod cut;
 mod memory;
+pub(crate) use cut::consume_cut;
 
 use memory::Memory;
 use windows::Win32::Foundation::{ERROR_SUCCESS, GetLastError, HANDLE, HWND, SetLastError};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
+    SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::CF_HDROP;
@@ -43,10 +45,15 @@ impl Drop for Clipboard {
 
 /// Пути из клипборда (пусто — нет CF_HDROP).
 pub fn read_files() -> Vec<String> {
+    snapshot().1
+}
+
+/// Снимок и номер изменения читаются под одним OpenClipboard.
+pub(crate) fn snapshot() -> (u32, Vec<String>) {
     let mut out = Vec::new();
     unsafe {
         let Ok(_clipboard) = Clipboard::open() else {
-            return out;
+            return (0, out);
         };
         if let Ok(handle) = GetClipboardData(CF_HDROP.0 as u32) {
             let hdrop = HDROP(handle.0);
@@ -60,12 +67,12 @@ pub fn read_files() -> Vec<String> {
                 }
             }
         }
+        (GetClipboardSequenceNumber(), out)
     }
-    out
 }
 
 /// Положить пути как CF_HDROP (double-null-terminated UTF-16 список).
-pub fn write_files(paths: &[String]) -> Result<(), String> {
+pub fn write_files(paths: &[String]) -> Result<u32, String> {
     let mut wide: Vec<u16> = Vec::new();
     for p in paths {
         wide.extend(p.replace('/', "\\").encode_utf16());
@@ -101,6 +108,6 @@ pub fn write_files(paths: &[String]) -> Result<(), String> {
         EmptyClipboard().map_err(|e| e.to_string())?;
         SetClipboardData(CF_HDROP.0 as u32, Some(HANDLE(hmem.0))).map_err(|e| e.to_string())?;
         memory.transfer();
-        Ok(())
+        Ok(GetClipboardSequenceNumber())
     }
 }

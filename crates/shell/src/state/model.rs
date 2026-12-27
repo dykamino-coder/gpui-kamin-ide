@@ -22,21 +22,17 @@ pub struct RootView {
     pub ws_connected: bool,
     pub host_port: Option<u16>,
     pub workspace: Option<String>,
-    /// Стор дерева файлов: отдельная сущность, чтобы панель дерева
-    /// перерисовывалась ТОЛЬКО на его `notify`, а не с каждым кадром окна
-    /// (шаг 1).
+    /// Стор дерева файлов: отдельная сущность, чтобы панель дерева перерисовывалась ТОЛЬКО на его `notify`, а не с каждым кадром окна (шаг 1).
     pub tree_store: gpui::Entity<TreeState>,
-    /// Компонент панели дерева на каждый слот, где стоит тул: у слотов свои
-    /// probe-регионы и размеры, а сущность обязана быть стабильной — иначе
-    /// gpui не сможет переиграть её прошлый кадр.
+    /// Компонент панели дерева на каждый слот, где стоит тул: у слотов свои probe-регионы и размеры, а сущность обязана быть стабильной — иначе gpui не
+    /// сможет переиграть её прошлый кадр.
     pub file_tree_panels: std::collections::HashMap<
         &'static str,
         gpui::Entity<crate::ui::panels::file_tree_panel::FileTreePanel>,
     >,
     /// Активная активность слота sidebar (DEFAULT: "projects")
     pub sidebar_activity: &'static str,
-    /// Оверфлоу-дропдаун табов сессий: Some((x,y)) = открыт (рисуется в
-    /// OVERLAY-окне — поверх вебвью; в main уходил под wv2-чайлд чата).
+    /// Оверфлоу-дропдаун табов сессий: Some((x,y)) = открыт (рисуется в OVERLAY-окне — поверх вебвью; в main уходил под wv2-чайлд чата).
     pub tabs_overflow_open: Option<(f32, f32)>,
     /// Загруженный layout.json (persist — layout_store)
     pub layout: LayoutSnapshot,
@@ -44,25 +40,20 @@ pub struct RootView {
     pub right_split: f32,
     pub drag: Option<DragState>,
     pub hovered_handle: Option<&'static str>,
-    /// Раскрытые группы проектов (projectId). Свёрнутая (по умолчанию)
-    /// группа показывает только активные сессии, раскрытая — все.
+    /// Раскрытые группы проектов (projectId). Свёрнутая (по умолчанию) группа показывает только активные сессии, раскрытая — все.
     pub expanded_projects: std::collections::HashSet<String>,
     /// Скролл списка сессий: клавиатурный фокус прокручивает его к строке.
     pub sessions_scroll: gpui::ScrollHandle,
-    /// Contributed-вебвью по viewId (main/plan/console).
-    /// Скрим-затемнение продублировано ВНУТРЬ вебвью: текущее состояние.
+    /// Contributed-вебвью по viewId (main/plan/console). Скрим-затемнение продублировано ВНУТРЬ вебвью: текущее состояние.
     pub webview_scrim: bool,
     /// Live-тултип main-окна (текст, позиция снапшотом) — рисует overlay.
     pub tooltip_live: Option<(gpui::SharedString, (f32, f32))>,
     pub cz: crate::state::model_customize::CustomizeState,
-    /// Одноразовая авто-диагностика composition-чата отправлена.
-    /// Bounds видимых вебвью (логические px main) — угловые маски в overlay.
-    /// Последняя позиция мыши в main (для позиционирования тултипа).
+    /// Одноразовая авто-диагностика composition-чата отправлена. Bounds видимых вебвью (логические px main) — угловые маски в overlay. Последняя позиция
+    /// мыши в main (для позиционирования тултипа).
     pub last_mouse: (f32, f32),
-    /// Вьюпорт прошлого кадра: смена размера заказывает ЕЩЁ кадр, чтобы
-    /// сошлись каскады по probe-замерам прошлого кадра (ширины колонок).
-    /// Без этого после разворота окна интерфейс замирал полусобранным до
-    /// первого события (точные заказы убрали «случайные» кадры).
+    /// Вьюпорт прошлого кадра: смена размера заказывает ЕЩЁ кадр, чтобы сошлись каскады по probe-замерам прошлого кадра (ширины колонок). Без этого
+    /// после разворота окна интерфейс замирал полусобранным до первого события (точные заказы убрали «случайные» кадры).
     pub(crate) last_frame_viewport: (f32, f32),
     /// HTML, пришедший до создания вебвью (гонка): viewId → html.
     pub pending_html: std::collections::HashMap<String, String>,
@@ -71,12 +62,9 @@ pub struct RootView {
     /// Инпут prompt-модалки.
     pub modal_input: Option<gpui::Entity<gpui_component::input::InputState>>,
     pub(crate) modal_input_sub: Option<gpui::Subscription>,
-    /// Момент открытия модалки — `fadeIn 0.12s ease-out`
-    /// (`ConfirmModal.module.css:9,12-15`); прозрачность анимируется в этом же
-    /// коде.
+    /// Момент открытия модалки — `fadeIn 0.12s ease-out` (`ConfirmModal.module.css:9,12-15`); прозрачность анимируется в этом же коде.
     pub modal_at: Option<std::time::Instant>,
-    /// Кому вернуть фокус после закрытия модалки (`ConfirmModal.tsx:46-56`
-    /// запоминает `document.activeElement` и восстанавливает его на unmount).
+    /// Кому вернуть фокус после закрытия модалки (`ConfirmModal.tsx:46-56` запоминает `document.activeElement` и восстанавливает его на unmount).
     pub(crate) modal_focus_return: Option<String>,
     /// Автофокус кнопки Confirm ещё не отработал для ТЕКУЩЕЙ модалки.
     pub(crate) modal_autofocus_pending: bool,
@@ -86,8 +74,8 @@ pub struct RootView {
     pub tool_menu_sub: bool,
     /// Открытое контекст-меню узла дерева.
     pub file_menu: Option<crate::ui::file_menu::FileMenu>,
-    /// Файловый буфер Cut/Copy: (paths, is_cut) — мультиселект поддержан.
-    pub fs_clipboard: Option<(Vec<String>, bool)>,
+    /// Одноразовый Cut: номер изменения буфера ОС и исходные пути.
+    pub fs_clipboard: Option<(u32, Vec<String>)>,
     /// Панельная модель: pinned/active per слот.
     pub activity: crate::activity::ActivityModel,
     /// Открытый пикер тулзов: (слот, x, y, вверх).
@@ -101,15 +89,12 @@ pub struct RootView {
     pub term: crate::state::model_term::TerminalState,
     /// Фокус ввода терминала (FocusHandle не имеет Default — живёт в корне).
     pub terminal_focus: FocusHandle,
-    /// Активный drag плитки тула (activity-dnd 1:1: порог 4px, hit-test по
-    /// probe-bounds слотов, отпускание = move_activity / клик = активация).
+    /// Активный drag плитки тула (activity-dnd 1:1: порог 4px, hit-test по probe-bounds слотов, отпускание = move_activity / клик = активация).
     pub tool_drag: Option<ToolDrag>,
-    /// Drag-reorder чипа сессии + пользовательский порядок чипов
-    /// (persist в layout.json ключ sessionOrder).
+    /// Drag-reorder чипа сессии + пользовательский порядок чипов (persist в layout.json ключ sessionOrder).
     pub chip_drag: Option<ChipDrag>,
     pub chip_order: Vec<String>,
-    /// Дропдаун «+» титлбара (folder/no-folder).
-    /// «+»-меню (folder/empty): Some((x,y)) = открыт (рисуется в overlay).
+    /// Дропдаун «+» титлбара (folder/no-folder). «+»-меню (folder/empty): Some((x,y)) = открыт (рисуется в overlay).
     pub new_session_menu: Option<(f32, f32)>,
     /// RMB-меню таба тула: (слот, id, x, y).
     pub tool_tab_menu: Option<(crate::activity::PanelSlot, String, f32, f32)>,
@@ -134,8 +119,7 @@ pub struct RootView {
     /// Contributed темы (id, label, path, dark_ui) + активная.
     pub contrib_themes: Vec<(String, String, String, bool)>,
     pub contrib_theme_id: Option<String>,
-    /// Тема, которую последней попросили у хоста: ответ на прежний выбор
-    /// не перебивает новый.
+    /// Тема, которую последней попросили у хоста: ответ на прежний выбор не перебивает новый.
     pub contrib_theme_asked: Option<String>,
     /// Contributed keybindings: нормализованный key → command.
     pub contrib_keys: crate::contrib_keys::Bindings,
@@ -149,8 +133,7 @@ pub struct RootView {
     pub pending_keyboard_view: Option<String>,
     /// Some(true) — во время сохранения уже запущен преемник или инсталлер.
     pub saving_for_quit: Option<bool>,
-    /// Закрыть окно штатно на ближайшем кадре
-    /// (см. CzEvent::QuitForUpdate — exit(0) ронял CEF-кэш).
+    /// Закрыть окно штатно на ближайшем кадре (см. CzEvent::QuitForUpdate — exit(0) ронял CEF-кэш).
     pub pending_quit: bool,
     /// Лейаут активной сессии уже применён на буте (один раз за запуск).
     pub layout_booted: bool,
@@ -158,22 +141,18 @@ pub struct RootView {
     pub update_progress: Option<(u64, Option<u64>)>,
     pub qp_input: Option<Entity<InputState>>,
     pub qp_sub: Option<gpui::Subscription>,
-    /// Вьюпорт main-окна (лог. px) — система координат overlay-оверлеев
-    /// (overlay-окно накрывает main 1:1, но свой viewport у gpui может
-    /// отставать после win32-ресайза).
+    /// Вьюпорт main-окна (лог. px) — система координат overlay-оверлеев (overlay-окно накрывает main 1:1, но свой viewport у gpui может отставать после
+    /// win32-ресайза).
     pub main_viewport: (f32, f32),
-    /// После активации сессии ждём снапшот хоста и один раз перепросим
-    /// resolve вебвью (Bridge мог зарегистрировать провайдеры позже).
+    /// После активации сессии ждём снапшот хоста и один раз перепросим resolve вебвью (Bridge мог зарегистрировать провайдеры позже).
     pub pending_view_resolve: bool,
-    /// Шторка ждёт СВЕЖИЙ bridgeShowing:true (протокол false→true):
-    /// залежавшийся true с прошлого показа сессии снимать шторку не должен.
+    /// Шторка ждёт СВЕЖИЙ bridgeShowing:true (протокол false→true): залежавшийся true с прошлого показа сессии снимать шторку не должен.
     pub cover_expect_fresh: bool,
     /// Шторка поднята повтором из ошибки: без грейса (`chat_switch_retry.rs`).
     pub cover_skip_grace: bool,
     pub cover_retries: u8,
     pub cover_target: Option<String>,
-    /// Выбор чата по поколениям: поздний снапшот прежнего клика не
-    /// возвращает к нему (`state/session_select.rs`).
+    /// Выбор чата по поколениям: поздний снапшот прежнего клика не возвращает к нему (`state/session_select.rs`).
     pub(crate) session_select: super::session_select::SessionSelection,
     /// Output-каналы (VS Code Output) + system-лог.
     pub output: crate::output_log::OutputChannels,
@@ -198,9 +177,8 @@ pub struct RootView {
     pub status_counts: crate::ui::status_bar::StatusCounts,
     /// Стек тостов (снизу-справа).
     pub toasts: Vec<crate::ui::toasts::Toast>,
-    /// Живые таймеры тостов (каунтдаун/ховер-пауза/closing) по id.
-    /// Тосты `shellreq-N`, чей ожидающий запрос уже получил ответ кликом по
-    /// кнопке: второй ответ подменил бы выбор пользователя пустотой.
+    /// Живые таймеры тостов (каунтдаун/ховер-пауза/closing) по id. Тосты `shellreq-N`, чей ожидающий запрос уже получил ответ кликом по кнопке: второй
+    /// ответ подменил бы выбор пользователя пустотой.
     pub answered_toasts: std::collections::HashSet<String>,
     /// Владельцы тостов хоста: закрытие владельца снимает его тосты.
     pub toast_owners: crate::state::toast_owners::ToastOwners,
@@ -208,8 +186,7 @@ pub struct RootView {
         std::collections::HashMap<String, std::sync::Arc<crate::ui::toasts::ToastTimer>>,
     /// Открытое контекст-меню веб-страницы (в теме, слой оверлеев).
     pub web_menu: Option<crate::ui::web_menu::WebMenuState>,
-    /// Id строки/группы, для которой открыт hover-поповер действий. Anchor и
-    /// panel хранятся отдельно: на прямом прыжке мыши panel-enter в GPUI может
+    /// Id строки/группы, для которой открыт hover-поповер действий. Anchor и panel хранятся отдельно: на прямом прыжке мыши panel-enter в GPUI может
     /// прийти раньше anchor-leave, и общий bool тогда закрывал поповер.
     pub hover_pill: Option<String>,
     pub hover_pill_anchor: Option<String>,
@@ -219,16 +196,13 @@ pub struct RootView {
     pub(crate) welcome_glow: std::sync::Arc<gpui::Image>,
     /// Веб-страница Web-режима пер-сессии: id → последний URL.
     pub(crate) browser_url_stash: std::collections::HashMap<String, String>,
-    /// ЖИВАЯ ширина file-панели в px (оригинал: `filePanelWidth`-сигнал).
-    /// ratio — только для персиста/масштабирования при ресайзе окна, поэтому
-    /// кламп FILE_RATIO_MAX=0.6 НЕ душит драг (юзер: «не могу сильнее
-    /// уменьшить чат»). None → derive из ratio (после ресайза окна).
+    /// ЖИВАЯ ширина file-панели в px (оригинал: `filePanelWidth`-сигнал). ratio — только для персиста/масштабирования при ресайзе окна, поэтому кламп
+    /// FILE_RATIO_MAX=0.6 НЕ душит драг (юзер: «не могу сильнее уменьшить чат»). None → derive из ratio (после ресайза окна).
     pub(crate) file_w_live: Option<f32>,
     /// Reference size for legacy layouts and the last settled window width.
     pub(crate) panel_scale: super::metrics::PanelScale,
-    /// Дебаунс адаптера (`RESIZE_SETTLE_MS`): свёртывание/восстановление
-    /// сыплют очередью промежуточных размеров, реагировать надо на
-    /// УСТОЯВШИЙСЯ — иначе накопительный фактор уезжает.
+    /// Дебаунс адаптера (`RESIZE_SETTLE_MS`): свёртывание/восстановление сыплют очередью промежуточных размеров, реагировать надо на УСТОЯВШИЙСЯ — иначе
+    /// накопительный фактор уезжает.
     pub(crate) viewport_settle: Option<(f32, std::time::Instant)>,
     /// Problems: severity-фильтр (0 err / 1 warn / None все).
     pub problems_filter: Option<u8>,
@@ -238,8 +212,7 @@ pub struct RootView {
     pub problems_file_cap: usize,
     /// Браузер Web-режима: вебвью + адресный инпут (лениво в render).
     pub browser_input: Option<Entity<InputState>>,
-    /// `onFocus → select()` адресной строки уже отработал для ТЕКУЩЕГО фокуса
-    /// (`BrowserPane.tsx:96`); сбрасывается, когда фокус ушёл.
+    /// `onFocus → select()` адресной строки уже отработал для ТЕКУЩЕГО фокуса (`BrowserPane.tsx:96`); сбрасывается, когда фокус ушёл.
     pub browser_addr_selected: bool,
     pub(crate) page_address: crate::state::browser_address::PageAddress,
     /// Оверлеи поиска: Quick Open, Find in Files, Go to Symbol.
@@ -250,8 +223,7 @@ pub struct RootView {
     pub(crate) tree_all_collapsed: bool,
     /// Contributed tree-вью (TreeDataProvider): состояние по viewId.
     pub(crate) trees: std::collections::HashMap<String, crate::ui::contributed_tree::TreeViewState>,
-    /// Отложенный запрос парити-гейта в инпут оверлея (`SetOverlayQuery`):
-    /// `set_value` требует `&mut Window`, а он есть только в `render`.
+    /// Отложенный запрос парити-гейта в инпут оверлея (`SetOverlayQuery`): `set_value` требует `&mut Window`, а он есть только в `render`.
     pub(crate) probe_query: Option<(&'static str, String)>,
     /// Отложенный Ctrl+F в активный таб редактора (`EditorFind`).
     pub(crate) probe_editor_find: bool,
@@ -259,25 +231,19 @@ pub struct RootView {
     pub(crate) file_sub_gen: u32,
     /// Сколько повторов Locate уже сделано для текущей цели.
     ///
-    /// Повтор нужен, пока листинги предков едут с хоста, но он обязан быть
-    /// конечным: цель за пределом отрисованного среза каталога не появится
-    /// НИКОГДА, сколько ни ждать, и прежний безусловный повтор крутился
-    /// вечно, каждые 120 мс создавая поток и заново дёргая выделение и
-    /// вспышку строки.
+    /// Повтор нужен, пока листинги предков едут с хоста, но он обязан быть конечным: цель за пределом отрисованного среза каталога не появится НИКОГДА,
+    /// сколько ни ждать, и прежний безусловный повтор крутился вечно, каждые 120 мс создавая поток и заново дёргая выделение и вспышку строки.
     pub(crate) locate_tries: u32,
     /// Подписка на события инпута переименования (коммит по blur).
     pub(crate) rename_sub: Option<gpui::Subscription>,
-    /// Путь, под который уже синхронизировано выделение дерева: синк должен
-    /// срабатывать на СМЕНУ активного файла, а не каждый кадр.
+    /// Путь, под который уже синхронизировано выделение дерева: синк должен срабатывать на СМЕНУ активного файла, а не каждый кадр.
     pub(crate) tree_synced_path: Option<String>,
-    /// Ретрай resolve вью-вебвью contributed-тулов: провайдер регистрируется
-    /// позже коннекта, host no-op без повтора — шлём при видимой панели не
-    /// чаще раза в 5с на вью, пока html не пришёл.
+    /// Ретрай resolve вью-вебвью contributed-тулов: провайдер регистрируется позже коннекта, host no-op без повтора — шлём при видимой панели не чаще
+    /// раза в 5с на вью, пока html не пришёл.
     pub(crate) view_resolve_at: std::collections::HashMap<String, std::time::Instant>,
     /// Сколько раз уже перезапрашивали вью (для backoff, как в оригинале).
     pub(crate) view_resolve_tries: std::collections::HashMap<String, u32>,
-    /// Когда началось ожидание вью — секундомер подписи скелета
-    /// (`setInterval 1000` оригинала; у нас перерисовка идёт кадрами).
+    /// Когда началось ожидание вью — секундомер подписи скелета (`setInterval 1000` оригинала; у нас перерисовка идёт кадрами).
     pub(crate) view_resolve_start: std::collections::HashMap<String, std::time::Instant>,
     pub(crate) radial_bg: RadialBg,
     pub(crate) tx: smol::channel::Sender<ShellEvent>,
