@@ -333,11 +333,11 @@ export class SessionCliControl {
     this.submissions?.rawInput(data)
   }
 
-  /** Escape addressed to this session, from the chat or from its console. A
-   *  dialog or picker open in the console owns a console Escape. */
+  /** A console dialog or picker owns a console Escape. Otherwise return this session's queue. */
   returnQueue(fromConsole: boolean, warning?: string): string[] {
     if (fromConsole && (this.osc === 'blocked' || sessionInputPanelOpen(this.session))) return []
-    return [...(this.submissions?.returnQueued(warning) ?? []), ...returnPreparing(this.session, warning)]
+    const returned = this.submissions?.returnQueued(warning) ?? []
+    return [...returned, ...returnPreparing(this.session, warning, this.startRefused ? 'all' : 'identified')]
   }
 
   output(): void {

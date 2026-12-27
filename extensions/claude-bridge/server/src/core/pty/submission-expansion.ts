@@ -94,7 +94,7 @@ export function prepareInOrder(
 ) {
   let items = queues.get(session)
   if (!items) queues.set(session, (items = new Map()))
-  const key = id ?? Symbol()
+  const key = id || Symbol()
   if (items.has(key)) return
   const entry = new Preparation(session, text, id, key, items, start)
   items.set(key, entry)
@@ -104,11 +104,20 @@ export function prepareInOrder(
 export function returnPreparing(
   session: PtySession,
   error: unknown = 'Not sent: returned to the composer by Escape.',
+  scope: 'identified' | 'all' = 'all',
 ): string[] {
   const items = queues.get(session)
   if (!items?.size) return []
-  const rows = [...items.values()]
-  items.clear()
+  const head = items.values().next().value
+  const rows: Preparation[] = []
+  for (const [key, row] of items) {
+    // Escape cannot return an anonymous send to its composer, so it keeps its place and runs once.
+    if (scope === 'identified' && !row.id) continue
+    items.delete(key)
+    rows.push(row)
+  }
+  const next = items.values().next().value
   for (const row of rows) row.reject(error)
+  if (next !== head) next?.run()
   return rows.flatMap(({ id }) => (id ? [id] : []))
 }
