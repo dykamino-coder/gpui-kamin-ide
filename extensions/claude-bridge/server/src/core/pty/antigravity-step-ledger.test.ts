@@ -109,6 +109,35 @@ describe('Antigravity step ledger of a long history', () => {
   })
 })
 
+it('retains orphan steps when the projection and cursor are both absent, but stops on EIO', () => {
+  fs.writeFileSync(input, history(2))
+  project()
+  const steps = output + '.steps'
+  const saved = fs.readFileSync(steps)
+  fs.unlinkSync(output)
+  fs.unlinkSync(output + '.cursor')
+  const stat = fs.statSync
+  const spy = vi.spyOn(fs, 'statSync').mockImplementation(
+    new Proxy(stat, {
+      apply(target, self, args) {
+        if (args[0] === steps) throw Object.assign(new Error('EIO'), { code: 'EIO' })
+        return Reflect.apply(target, self, args)
+      },
+    }),
+  )
+  try {
+    expect(project).toThrow('EIO')
+    expect(fs.readFileSync(steps)).toEqual(saved)
+    expect(fs.existsSync(output)).toBe(false)
+  } finally {
+    spy.mockRestore()
+  }
+  project()
+  const dir = fs.readdirSync(root).find((entry) => entry.includes('.orphan-'))!
+  expect(fs.readFileSync(path.join(root, dir, 'steps'))).toEqual(saved)
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
 it('keeps the offset and pending records after EIO in ledger flush', async () => {
   const { StepLedger } = await import('./antigravity-step-ledger')
   const file = output + '.steps'

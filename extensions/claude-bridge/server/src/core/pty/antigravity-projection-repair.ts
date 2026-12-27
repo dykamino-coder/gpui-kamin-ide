@@ -2,7 +2,7 @@
 // and never authorize resetting a projection.
 import fs from 'node:fs'
 import { warnLog } from '../logging'
-import { present } from '../utils/file-state'
+import { fileSize, present, sizeIfPresent } from '../utils/file-state'
 import { StepLedger } from './antigravity-step-ledger'
 import { migrateSource } from './antigravity-source-migration'
 
@@ -47,5 +47,20 @@ export function repairProjection(
     return result
   } finally {
     if (!publishing) fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+export function requireEmptyProjection(output: string, steps: string, error: unknown): void {
+  // Older empty projections have no cursor until their first committed step.
+  // Only that empty state is recoverable; never reset uncommitted history.
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  if (present(`${output}.cursor`)) throw error
+  const length = sizeIfPresent(output)
+  if (length) throw error
+  if (fileSize(steps)) {
+    if (length !== undefined) throw error
+    // Both the cursor and its projection are gone. Retain the orphan
+    // ledger separately so that it cannot suppress native replay.
+    fs.renameSync(steps, fs.mkdtempSync(output + '.orphan-') + '/steps')
   }
 }

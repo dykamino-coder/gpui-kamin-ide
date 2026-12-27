@@ -19,7 +19,7 @@ import { forgetModelSelection } from './model-selection'
 import { forgetModelSwitchNotes } from './model-switch-note'
 import { sessions } from './session-registry'
 import { SESSIONS_BASE, sanitizeDirName } from './session-settings'
-import { dropArchivedTranscript, readArchiveMeta } from './transcript-archive'
+import { archiveIdentity, dropArchivedTranscript } from './transcript-archive'
 
 const { setTimeout } = registeredTimers('core.pty.conversation-delete')
 
@@ -64,7 +64,7 @@ export async function deleteSessionByConversationId(
     const tokenPath = path.join(basePath, entry.name)
     return isPlainDirectory(tokenPath) ? [tokenPath] : []
   })
-  const meta = readArchiveMeta(conversationId)
+  const archive = archiveIdentity(conversationId)
   let target: { settingsDir: string; jsonlPath: string } | undefined
   // A resumed ID can have several locations. Prefer the manifest over a
   // standalone transcript, even when the archive still names an earlier folder.
@@ -75,7 +75,7 @@ export async function deleteSessionByConversationId(
       if (!(await plainFolder(settingsDir, false))) continue
       const projectDir = slugDirOf(settingsDir)
       const jsonlPath = path.join(projectDir, conversationId + '.jsonl')
-      const archivedHere = meta?.slug === path.basename(projectDir)
+      const archivedHere = archive?.meta?.slug === path.basename(projectDir)
       if (
         !archivedHere &&
         !fs.existsSync(path.join(settingsDir, deletionMark(conversationId))) &&
@@ -86,7 +86,7 @@ export async function deleteSessionByConversationId(
         target = { settingsDir, jsonlPath }
         break search
       }
-      if (!meta || archivedHere) target ??= { settingsDir, jsonlPath }
+      if (!archive?.meta || archivedHere) target ??= { settingsDir, jsonlPath }
     }
   }
   if (!target) refuse()
@@ -124,7 +124,7 @@ export async function deleteSessionByConversationId(
   for (const part of all) {
     const { dir, id } = part
     const main = dir === target.settingsDir && id === conversationId
-    const archived = verified.has(part) && readArchiveMeta(id)
+    const archived = verified.has(part) && (id === conversationId ? archive : archiveIdentity(id))
     if (!verified.has(part) || (archived && !slugs.get(id)?.has(archived.slug))) {
       if (main) refuse()
       skippedDirs.add(dir)

@@ -55,7 +55,7 @@ it('distinguishes an empty file, absence and a failed size probe', () => {
   expect(() => fileSize(file)).toThrow('EIO')
 })
 
-it.each(['', '.bridge-sync.json', '.bridge-notices.json'])('refuses a partial Claude snapshot %s', (suffix) => {
+it.each(['', '.bridge-notices.json'])('refuses a partial Claude snapshot %s', (suffix) => {
   const file = path.join(root, 'native.jsonl')
   seed(file)
   seed(file + suffix)
@@ -63,6 +63,19 @@ it.each(['', '.bridge-sync.json', '.bridge-notices.json'])('refuses a partial Cl
   expect(() => claudeModelSwitch.conversation!({ pump: { file } } as never, 'sync', {} as never)).toThrow('EIO')
   vi.restoreAllMocks()
   expect(fs.readFileSync(file + suffix, 'utf8')).toBe('{"keep":true}')
+})
+
+it('leaves the repaired sync cursor to the journal on undo', () => {
+  const file = path.join(root, 'native.jsonl')
+  const cursor = file + '.bridge-sync.json'
+  seed(file)
+  seed(cursor)
+  fault(cursor, 'readFileSync')
+  const change = claudeModelSwitch.conversation!({ pump: { file } } as never, 'sync', {} as never)
+  seed(cursor, '{"repaired":true}')
+  change.undo!()
+  vi.restoreAllMocks()
+  expect(fs.readFileSync(cursor, 'utf8')).toBe('{"repaired":true}')
 })
 
 it('keeps held notices on EIO', () => {
