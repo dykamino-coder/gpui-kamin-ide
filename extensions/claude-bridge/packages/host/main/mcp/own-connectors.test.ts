@@ -226,7 +226,7 @@ it('says that the sign-in of a removed connector stayed on disk', async () => {
   const made = manager()
   await made.initAll()
   const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
-  vi.mocked(deleteTokens).mockImplementationOnce(() => { throw new Error('locked') })
+  vi.mocked(deleteTokens).mockRejectedValueOnce(new Error('locked'))
   await made.removeServer(byName(made, 'linear').id)
   expect(reported).toHaveBeenCalledWith(expect.stringContaining('"linear"'), expect.any(Error))
   expect(made.getServers()).toEqual([])

@@ -73,7 +73,7 @@ export async function cloneMarketplace({ name: wanted, rawInput, auth }: CloneIn
   const name = cloneUrl ? await checkOut(authedUrl!, wanted, hasToken) : wanted || ownMarketplaceName(localPath!, localPath!)
   const installLocation = localPath ?? path.join(bridgeHome().marketplaces, name)
   const lastUpdated = new Date().toISOString()
-  updateOwnMarketplaces(known => {
+  await updateOwnMarketplaces(known => {
     refuseMarketplaceName(name)
     known[name] = { source: sourceBlock, installLocation, lastUpdated }
   })
