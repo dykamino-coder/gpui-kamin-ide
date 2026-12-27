@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import { CodexTranscriptProjector } from './transcript'
-import { noteLiveWrite, watchLiveWrites } from './subagent-writes'
+import { liveWriteNotice, watchLiveWrites } from './subagent-writes'
 import { JournalFile } from './journal-file'
 import { warnLog } from '../logging'
 
@@ -156,13 +156,13 @@ export class CodexSubagentTranscripts {
   write(agentId: string, event: AgentEvent, agentType?: string | null): void {
     const file = this.file(agentId)
     if (!file) return
-    noteLiveWrite(this.transcript(), agentId)
     restoring.delete(file)
     let agent = this.agents.get(agentId)
     if (!agent) {
       const projector = new CodexTranscriptProjector(this.cwd)
       const rows = new JournalFile(file, {
         over: this.over,
+        written: liveWriteNotice(this.transcript(), agentId),
         refused: (error) => warnLog('codex subagent transcript append failed', { agentId, error: String(error) }),
         lost: (count) => warnLog('codex subagent transcript rows lost', { agentId, rows: count }),
       })
