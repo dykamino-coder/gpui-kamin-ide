@@ -92,7 +92,9 @@ export abstract class CliModCommands {
     const typed = (stopped = false) => this.type(submissionId!, text, ends, fallback, stopped)
     if (submissionId && this.terminalDelivery?.needs(userText)) return typed()
     const stopped = submissionId && this.terminalDelivery ? () => void (typed(true) || dropped?.()) : fallback
-    return this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped, dropped)
+    const plugin = () => this.enqueuePrompt('submit', text, fallback, accepted, submissionId, stopped, dropped)
+    if (!submissionId || !this.terminalDelivery) return plugin()
+    return this.fill(submissionId, text, ends, fallback, () => void (plugin() || dropped?.()))
   }
 
   steer(
@@ -116,6 +118,26 @@ export abstract class CliModCommands {
     this.onTyped(id, text)
     const enter = typing(this.terminalDelivery!, text, ends, this.entered(id), this.shows(id), stopped)
     return this.arm(id, enter, fallback, text, duringTurn)
+  }
+
+  /** The CLI tells the model what a session has (its environment, skills, agents, tools) only with a prompt
+   *  the person entered. So the module puts the text into the composer, the terminal presses Enter, and
+   *  the module gives the CLI the exact text on its way out. `draft`: the person's own text is there. */
+  private fill(id: string, sent: string, ends: TypedEnds, fallback: () => void, draft: () => void): boolean {
+    const exact = sent.toWellFormed() // as the CLI stores it
+    if (exact !== sent) this.onTyped(id, exact)
+    const shown = (seen: () => void) => {
+      const forget = this.shows(id)(seen)
+      const command: Command = { id: ++this.sequence, kind: 'fill', submissionId: id }
+      this.enqueue({ command, claimed: false, fallback: () => {} })
+      return () => {
+        forget()
+        if (!this.pending.get(command.id)?.claimed) this.pending.delete(command.id)
+      }
+    }
+    const text = typedText(exact)
+    const enter = typing(this.terminalDelivery!, text, ends, this.entered(id), shown, false, true)
+    return this.arm(id, enter, fallback, text, undefined, { exact, draft })
   }
 
   private enqueuePrompt(
@@ -153,10 +175,17 @@ export abstract class CliModCommands {
     return true
   }
 
-  arm(submissionId: string, accepted: () => void, fallback: () => void, text?: string, duringTurn?: true): boolean {
+  arm(
+    submissionId: string,
+    accepted: () => void,
+    fallback: () => void,
+    text?: string,
+    duringTurn?: true,
+    { exact, draft }: { exact?: string; draft?: () => void } = {},
+  ): boolean {
     if (!this.healthy() || this.pending.size >= 64) return false
-    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text, ...this.unsent }
-    return this.enqueue({ command, claimed: false, fallback, accepted })
+    const command: Command = { id: ++this.sequence, kind: 'arm', submissionId, duringTurn, text, exact, ...this.unsent }
+    return this.enqueue({ command, claimed: false, fallback, accepted, draft })
   }
 
   abort(turnId: string, fallback: () => void): boolean {
@@ -182,7 +211,8 @@ export abstract class CliModCommands {
   withdrawSubmission(submissionId: string): boolean {
     for (const [id, pending] of this.pending) {
       const command = pending.command
-      if (command.kind === 'abort' || command.kind === 'stop' || command.submissionId !== submissionId) continue
+      if (command.kind === 'abort' || command.kind === 'stop' || command.kind === 'fill') continue
+      if (command.submissionId !== submissionId) continue
       if (command.kind !== 'arm' && pending.claimed) return false
       this.pending.delete(id)
       if (command.kind === 'arm') this.unsent = { unsent: submissionId, untyped: true }

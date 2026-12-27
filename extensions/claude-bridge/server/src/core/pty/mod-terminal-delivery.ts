@@ -12,12 +12,12 @@ export function modTerminalDelivery(
 ): NonNullable<CliModTransport['terminalDelivery']> {
   return {
     needs: needsTerminalDelivery,
-    send(text, done, whenShown, stopped) {
+    send(text, done, whenShown, stopped, filled) {
       // The arm response carries a newer input snapshot than dispatch did.
       // Nothing reached the PTY yet: this is waiting, not a failed delivery.
       if (blocked()) return done('waiting')
       const input = getSessionInputSnapshot(session)
-      if (input.rawInputDirty || input.activeKind || input.queuedSubmissions) return done(false)
+      if (input.rawInputDirty || input.activeKind || input.queuedSubmissions) return done(filled ? 'waiting' : false)
       // The interrupted line is back in the composer, a shell line with its mode:
       // the message must not run as a part of either.
       if (stopped) session.pty.write('\x15\x7f')
@@ -29,7 +29,7 @@ export function modTerminalDelivery(
         undefined,
         () => !blocked(),
         undefined,
-        { whenShown, notShown: () => (why = NOT_SHOWN) },
+        { whenShown, filled, notShown: () => (why = NOT_SHOWN) },
       )
     },
   }

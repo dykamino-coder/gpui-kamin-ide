@@ -1,6 +1,6 @@
 // Bridge's texts in the CLI's composer: where the CLI put them back, by its own events, and
 // what the composer holds without them.
-import { lastRows, mayShow, numbers, pictured, standsLast } from './own-text.js'
+import { cutShort, lastRows, mayShow, numbers, pictured, standsLast } from './own-text.js'
 import { leftComposer, RETURN_MS } from './returned-text.js'
 
 /** @typedef {import('./returned-text.js').Returned} Returned */
@@ -19,8 +19,12 @@ export function afterChange(places, before, after) {
   let same = 0
   while (same < shorter - start && before[before.length - 1 - same] === after[after.length - 1 - same]) same++
   const end = before.length - same
+  const longer = after.length - before.length
+  const cut = cutShort(before, after)
   return places.flatMap((place) => {
-    if (end <= place.start) return [{ ...place, start: place.start + after.length - before.length }]
+    if (end <= place.start) return [{ ...place, start: place.start + longer }]
+    if (cut && place.start <= start && end <= place.start + place.text.length)
+      return [{ ...place, text: after.slice(place.start, place.start + place.text.length + longer) }]
     return start >= place.start + place.text.length ? [place] : []
   })
 }
@@ -46,6 +50,29 @@ const unnumbered = (/** @type {string} */ shown) => shown.replace(/#\d+/g, '#')
 export function noteSent(returned, { text, shown }) {
   if (shown && text.includes(NOTE)) returned.noted = [{ text, shown: unnumbered(shown) }, ...returned.noted].slice(0, 8)
 }
+
+/** The CLI ends at an Enter on one of these words. */
+const ENDS_CLI = /^\s*(?:exit|quit|:q!?|:wq!?)\s*$/i
+
+/** The server presses Enter for this text, and the module itself puts it where Enter sends it from. It
+ * stands there so that the CLI reads nothing into it: a blank in front keeps a mark (`!`) from counting,
+ * one behind keeps a menu from opening. Enter cuts the last one off; where the text still differs from
+ * the message, the CLI is given the message itself (transport.js).
+ * @param {import('claude-code').EngineInterface} $ @param {Returned} returned @param {string} submission */
+export async function fillArmed($, returned, submission) {
+  const own = returned.armed
+  if (own?.submission !== submission || own.shown !== undefined) return
+  if (ENDS_CLI.test(own.text)) own.text += '.'
+  own.filled = `${/^[\p{L}\p{N}]/u.test(own.text) ? '' : ' '}${own.text} `
+  const { isFilled } = await $.prompt.fill({ text: own.filled, mode: 'replace' })
+  const { text } = await $.prompt.read()
+  if (!isFilled || returned.armed !== own || !showsFilled(own, text)) return
+  returned.box = text
+  stands(returned, text)
+}
+
+/** The box has what the module put there. @param {{filled?: string}} own @param {string} box */
+const showsFilled = ({ filled }, box) => filled !== undefined && (box === filled || cutShort(filled, box))
 
 /** The composer after a change, when a prompt with Bridge's hidden note stands there: the server knows
  * the note by its signature. `again`: its message has left the conversation (/rewind), a prompt
@@ -112,8 +139,13 @@ export function watched(returned, box, change) {
     if (change === 'clear' && !pictured(own)) neverSent(returned)
     return
   }
+  if (change === 'plugin' && showsFilled(own, box)) {
+    if (own.shown !== undefined) own.shown = box // cut short a moment later
+    return
+  }
   // Only its event shows a folded paste or a picture; anything else stands there word for word.
   if (own.shown === undefined) {
+    if (own.filled) return
     if (standsLast(own.text.replace(/^!/, ''), box) === 0) stands(returned, box)
   } else if (standsLast(own.shown, box) < 0) {
     if (change === 'clear') own.gone = returned.now

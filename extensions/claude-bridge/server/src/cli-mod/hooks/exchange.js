@@ -1,9 +1,9 @@
 // The module's talk with the server: what it knows of the session, its reports, and the poll that
 // brings the commands. All effects go through the engine (`$`).
 import { createInputDelivery, enqueueInput, advanceInput, stopInput } from './input-delivery.js'
-import { takeParts } from './composer.js'
+import { fillArmed, takeParts } from './composer.js'
 import { moduleRequest, readModuleAnswer } from './protocol.js'
-/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, returned?: string} | {returned: string} | {stood: string}} Ack */
+/** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, draft?: boolean, returned?: string} | {returned: string} | {refused?: string} | {stood: string}} Ack */
 /** `submissionId`: the message the turn belongs to, when Bridge sent it.
  * @typedef {{turnId: string | null, submissionId?: string}} Turn */
 /** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], notes: {text: string, again: boolean}[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
@@ -111,10 +111,15 @@ function report($, state) {
   }
   state.polling = true
   state.waiting = !news && state.emptyPolls >= IDLE_POLLS
-  return poll($, state, state.waiting).finally(() => {
-    state.polling = false
-    state.waiting = false
-  })
+  return poll($, state, state.waiting)
+    .finally(() => {
+      state.polling = false
+      state.waiting = false
+    })
+    .then((answers) => {
+      // The server goes on with a message only at the answer to a command.
+      if (answers && state.acks.length) return report($, state)
+    })
 }
 
 /** @param {import('claude-code').EngineInterface} $ @param {State} state @param {boolean} wait */
@@ -129,6 +134,9 @@ async function poll($, state, wait) {
         enqueueInput(state.inputDelivery, command, state)
       } else if (command.kind === 'stop') {
         stopInput(state.inputDelivery, command, state)
+      } else if (command.kind === 'fill') {
+        await fillArmed($, state.inputDelivery.returned, command.submissionId)
+        state.acks.push({ id: command.id })
       } else if (command.kind === 'take') {
         takeParts(state.inputDelivery.returned, command)
       } else if (command.kind === 'abort' && typeof command.turnId === 'string') {
@@ -139,6 +147,7 @@ async function poll($, state, wait) {
       }
     }
     await advanceInput($, state.inputDelivery, state)
+    return commands.length > 0
   } catch {
     // Keep unsent reports for the next tick after a temporary transport loss.
   }
