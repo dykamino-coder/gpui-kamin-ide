@@ -113,3 +113,14 @@ fn unsaved_edits_ask_before_the_window_closes() {
     let two = unsaved_warning(&["C:/w/a.rs", "C:/w/b.rs"]).unwrap();
     assert!(two.body.contains("2 files"));
 }
+
+#[gpui::test]
+fn host_grace_confirmed_exit_needs_no_frame_or_timeout(cx: &mut gpui::TestAppContext) {
+    use gpui::AppContext as _;
+    cx.update(gpui_component::init);
+    let (tx, _rx) = smol::channel::unbounded();
+    let view = cx.new(|cx| RootView::initial_state(tx, cx));
+    view.update(cx, |root, cx| root.finish_quit(cx));
+    cx.background_executor.run_until_parked();
+    view.update(cx, |root, _| assert!(!root.pending_quit));
+}

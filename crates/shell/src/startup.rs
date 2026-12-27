@@ -118,11 +118,21 @@ pub fn configure(cx: &mut gpui::App) {
         theme_sync::apply(kind, cx);
     }
     // Закрытие главного окна закрывает и тосты: иначе цикл gpui ждал их.
-    cx.on_window_closed(|cx, _| crate::toast::close_all_if_alone(cx))
-        .detach();
+    cx.on_window_closed(|cx, _| {
+        if !cx
+            .windows()
+            .iter()
+            .any(|w| w.downcast::<gpui_component::Root>().is_some())
+        {
+            crate::shutdown::closing();
+        }
+        crate::toast::close_all_if_alone(cx);
+    })
+    .detach();
     // После выхода задачи ещё крутятся, пока платформа ждёт окна: тост,
     // пришедший в это время, держал бы процесс.
     cx.on_app_quit(|_| {
+        crate::shutdown::closing();
         crate::toast::stop_for_quit();
         std::future::ready(())
     })
@@ -138,6 +148,7 @@ pub fn forward_launch() -> bool {
     if crate::win_integration::forward_to_running_instance(launch_folder.as_deref()) {
         return true;
     }
+    crate::shutdown::prepare_exit();
     crate::win_integration::set_launch_folder(launch_folder);
     // Self-heal контекстного меню Explorer: фоном, reg.exe небыстрый.
     std::thread::spawn(crate::win_integration::register_context_menu);

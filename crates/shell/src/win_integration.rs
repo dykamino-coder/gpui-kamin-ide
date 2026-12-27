@@ -211,46 +211,21 @@ pub fn reduce_motion() -> bool {
     reduce_motion_env().unwrap_or(false)
 }
 
-/// Single-instance: если probe-порт живого инстанса отвечает — форвардим ему
-/// открытие папки (или просто фокус) и возвращаем true (нам пора выйти).
-/// Мёртвый/чужой порт (нет ответа на ping) — false, стартуем сами.
+/// Offer the launch only to a window that is staying open.
 pub fn forward_to_running_instance(folder: Option<&Path>) -> bool {
-    // Нас запустил уходящий инстанс ради веб-содержимого (`web/relaunch.rs`):
-    // ему форвардить нельзя — он закрывается.
     crate::web::wait_for_predecessor();
+    crate::shutdown::wait_for_exit();
     let port: u16 = std::env::var("KAMIN_PROBE_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(9333);
-    forward_to(std::net::SocketAddr::from(([127, 0, 0, 1], port)), folder)
+    let sent = forward_to(std::net::SocketAddr::from(([127, 0, 0, 1], port)), folder);
+    // Closing can begin while the old probe is answering.
+    !crate::shutdown::wait_for_exit() && sent
 }
 
-fn forward_to(addr: std::net::SocketAddr, folder: Option<&Path>) -> bool {
-    use std::io::{BufRead as _, BufReader, Write as _};
-    let timeout = std::time::Duration::from_millis(700);
-    // Порт свободен — живого инстанса нет. Соединением это не узнать быстро:
-    // Windows повторяет SYN на закрытый порт, и каждый запуск ждал весь таймаут.
-    if std::net::TcpListener::bind(addr).is_ok() {
-        return false;
-    }
-    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(timeout));
-    let req = match folder {
-        Some(f) => serde_json::json!({"cmd": "openFolder", "path": f.display().to_string()}),
-        None => serde_json::json!({"cmd": "focusWindow"}),
-    };
-    if writeln!(stream, "{req}").is_err() {
-        return false;
-    }
-    let mut line = String::new();
-    if BufReader::new(stream).read_line(&mut line).is_err() || line.trim().is_empty() {
-        return false; // порт занят не нами / инстанс умирает — стартуем сами
-    }
-    eprintln!("[win] живой инстанс принял {}", req["cmd"]);
-    true
-}
+mod forward;
+use forward::forward_to;
 
 #[cfg(test)]
 #[path = "win_integration_tests.rs"]
