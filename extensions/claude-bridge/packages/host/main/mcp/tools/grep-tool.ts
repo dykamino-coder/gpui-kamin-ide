@@ -1,22 +1,22 @@
 // Grep uses a bounded local walk, ripgrep, or the in-process fallback when rg is missing.
 import { GREP_RANGES, rangeError } from '@kamin/bridge-contracts/file-tool-contract'
-import fs from 'node:fs'
 import { pathError } from './file-input'
 import { brokenSearchLinks } from './grep-links'
 import fsp from 'node:fs/promises'
-import { searchPathDisplay } from './search-paths'
 import { runRipgrep } from './grep-ripgrep'
-import { grepPage } from './grep-records'
+import { deniedLineFilter, grepPage, paginate, paginationNotice, presentMatches } from './grep-records'
 import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
 import { type McpResult, textResult, errorResult, MAX_GREP_BYTES, MAX_GREP_COLUMNS, VCS_DIRECTORIES } from './fs-shared'
 import { ripgrepPath } from './ripgrep-path'
 import { needsLinearRegex } from './local-search/rg-regex'
+import type { DenyPath } from './file-order'
 import { localGrep, type LocalGrepOutput } from './local-search/local-grep'
 import { checkSearchRoot, SearchFifo } from './local-search/search-fifo'
 import { excludedSubtrees, requestsDependencies, splitGlobs } from './grep-globs'
 import { userReadDenyFilter } from '../user-deny-rules'
 
+export { deniedLineFilter, paginationNotice, presentMatches } from './grep-records'
 export { splitGlobs } from './grep-globs'
 
 export interface GrepOptions {
@@ -38,9 +38,9 @@ export interface GrepOptions {
   contextLines?: number
   onProgress?: () => void
   /** True for an output line of a file the user's Read deny rules cover. */
-  deniedLine?: (line: string) => boolean
+  deniedLine?: (line: string) => boolean | Promise<boolean>
+  deniedPath?: DenyPath
 }
-
 
 type GrepInput = Record<string, unknown>
 
@@ -105,17 +105,6 @@ function pageWindow(o: GrepOptions): number {
   return o.headLimit > 0 ? o.offset + o.headLimit + 1 : 0
 }
 
-function paginate(lines: string[], offset: number, headLimit: number): string[] {
-  return lines.slice(offset, headLimit > 0 ? offset + headLimit : undefined)
-}
-
-/** Native Grep's marker for a result cut by head_limit, so a partial list is
- *  never read as the whole one (INC-2026-0121). */
-export function paginationNotice(available: number, offset: number, headLimit: number): string {
-  if (headLimit <= 0 || available - offset <= headLimit) return ''
-  return `\n\n[Showing results with pagination = limit: ${headLimit}${offset > 0 ? `, offset: ${offset}` : ''}]`
-}
-
 // 9 min for rg — leaves 1-min headroom under the bridge's 10-min MCP cap.
 const RIPGREP_TIMEOUT_MS = 540_000
 
@@ -126,14 +115,16 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
   if (typeof options === 'string') return errorResult(options)
   options.onProgress = context?.onProgress
   const denied = userReadDenyFilter(context?.cwd)
-  if (denied) options.deniedLine = deniedLineFilter(options, denied)
+  if (denied) {
+    if (options.outputMode === 'files_with_matches') options.deniedPath = denied
+    else options.deniedLine = deniedLineFilter(options, denied)
+  }
   try {
-    const local = localGrep({
+    const local = await localGrep({
       ...options, vcsDirectories: VCS_DIRECTORIES, maxColumns: MAX_GREP_COLUMNS,
       contentLimit: denied ? undefined : pageWindow(options),
       fileWindow: pageWindow(options),
-      denied: options.outputMode === 'files_with_matches' ? denied ?? undefined : undefined,
-    })
+    }, undefined, options.deniedPath, signal)
     if (local) return ripgrepResult({ ...local, stderr: '', truncated: false, timedOut: false }, options, signal)
     checkSearchRoot(options.searchPath)
   } catch (error) {
@@ -144,7 +135,7 @@ export async function grepSearch(input: Record<string, unknown>, context?: ToolC
   const args = ripgrepArgs(options)
 
   try {
-    const window = options.deniedLine ? 0 : pageWindow(options)
+    const window = denied ? 0 : pageWindow(options)
     const res = await runRipgrep(args, RIPGREP_TIMEOUT_MS, context, options.outputMode, window)
     return await ripgrepResult(res, options, signal)
   } catch {
@@ -199,7 +190,7 @@ function unsupportedByFallback(o: GrepOptions): string[] {
   return out
 }
 
-async function grepFallback(o: GrepOptions, denied: ((file: string) => boolean) | null, signal?: AbortSignal): Promise<McpResult> {
+async function grepFallback(o: GrepOptions, denied: DenyPath | null, signal?: AbortSignal): Promise<McpResult> {
   signal?.throwIfAborted()
   const unsupported = unsupportedByFallback(o)
   if (unsupported.length) {
@@ -231,67 +222,6 @@ async function grepFallback(o: GrepOptions, denied: ((file: string) => boolean) 
   const { walkFallback } = await import('./grep-fallback-walk')
   const walk = await walkFallback(regex, o.searchPath, o.outputMode, pageWindow(o), FALLBACK_TIMEOUT_MS, o.globs, o.showLineNumbers, signal, denied, isFile, o.onProgress)
   return fallbackResult(walk.results, o.offset, o.headLimit, walk.timedOut, FALLBACK_TIMEOUT_MS, fallbackNotice(o.globs), o)
-}
-
-/**
- * Recognizes output lines of denied files. A line starts with the file's path
- * (ripgrep and both in-process searches print the search path joined with
- * the file's relative path), followed by `:` (or `-` on a context line). The
- * path is the shortest such prefix naming an existing file, so the check stops
- * there; a path that is not under the search path is not a file name.
- */
-export function deniedLineFilter(o: GrepOptions, denied: (file: string) => boolean): (line: string) => boolean {
-  if (o.outputMode === 'files_with_matches') return denied
-  const fold = process.platform === 'win32'
-  const norm = (p: string) => (fold ? p.replaceAll('\\', '/').toLowerCase() : p)
-  const root = `${norm(o.searchPath).replace(/\/+$/, '')}/`
-  const context = o.outputMode === 'content' && Boolean(o.contextLines || o.afterContext || o.beforeContext)
-  const separator = context ? /[:-]/g : /:/g
-  const files = new Map<string, boolean>()
-  const isFile = (p: string): boolean => {
-    let known = files.get(p)
-    if (known === undefined) {
-      try {
-        known = fs.statSync(p).isFile()
-      } catch {
-        known = false
-      }
-      if (files.size > 4096) files.clear()
-      files.set(p, known)
-    }
-    return known
-  }
-  // What follows the path: `:N:` on a match line and `-N-` on a context line
-  // (with line numbers), `:N` at the end in count mode.
-  const followsPath = (rest: string): boolean => {
-    if (o.outputMode === 'count') return /^:\d+$/.test(rest)
-    if (!o.showLineNumbers) return true
-    return context ? /^([:-])\d+\1/.test(rest) : /^:\d+:/.test(rest)
-  }
-  return (line) => {
-    if (!norm(line).startsWith(root)) return false
-    separator.lastIndex = root.length
-    for (let m = separator.exec(line); m; m = separator.exec(line)) {
-      if (!followsPath(line.slice(m.index))) continue
-      const file = line.slice(0, m.index)
-      if (denied(file)) return true
-      if (isFile(file)) return false
-    }
-    return false
-  }
-}
-
-/**
- * The shown lines in native Grep's form: files_with_matches is headed by
- * "Found N files"; content and count lines of files under the working
- * directory name them relative to it.
- */
-export function presentMatches(lines: string[], o: Pick<GrepOptions, 'outputMode' | 'cwd' | 'relativePaths'>): string {
-  if (lines.length === 0) return ''
-  const files = o.outputMode === 'files_with_matches'
-  const header = files ? `Found ${lines.length} file${lines.length === 1 ? '' : 's'}\n` : ''
-  const relative = o.cwd && (!files || o.relativePaths)
-  return header + (relative ? lines.map(searchPathDisplay(o.cwd)) : lines).join('\n')
 }
 
 export function fallbackResult(

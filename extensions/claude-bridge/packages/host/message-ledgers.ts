@@ -28,6 +28,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
     if (tab && !tab.waits && tab.connection.getState().status === 'disconnected') tab.connection.connect()
     else tabs.attachDormant(id)
   }
+  const notice = (tabId: string, text: string, selection?: object) => broadcast('workspace:draft:notice', tabId, text, selection)
   const drafts = registerDraftsIPC({
     storageDir, config, root,
     published: (id, state) => broadcast('workspace:draft:state', id, state),
@@ -35,7 +36,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
     savedRestore: (tabId, id) => submissions.keptDraft(tabId, id),
     waitingRestores: (tabId) => submissions.keptIds(tabId),
     claimRestore: (tabId, id) => tabs.acts.claimRestores(tabId, [id])[0],
-    notice: (tabId, text) => broadcast('workspace:draft:notice', tabId, text),
+    notice,
     keepRestore: (tabId, id, draft) => tabs.acts.keepRestore(tabId, id, draft),
     keptNotice: (tabId, update) => broadcast('session:submission', tabId, update),
   })
@@ -59,7 +60,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
         return { model: tab.model, effort: tab.effort, conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
           session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
-      wake,
+      wake, notice,
       send: (tab, text, id, source) => tabs.getConnection(tab)?.submitText(text, id, source, true) ?? false,
       steer: (tab, id) => tabs.acts.submissionAction(tab, id, 'steer'),
       restore: (tab, items, ids) => {

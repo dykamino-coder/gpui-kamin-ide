@@ -1,3 +1,7 @@
+import { SubmissionOutbox } from '../../../packages/browser-client/src/submission-outbox.js'
+import type { DeliveryPort } from '../../../packages/host/host-delivery.js'
+import { flushStateWrites } from '../../../packages/host/state-writer.js'
+import { registerHooks } from 'node:module'
 import assert from 'node:assert/strict'
 import { EventEmitter, once } from 'node:events'
 import fs from 'node:fs'
@@ -94,7 +98,7 @@ export async function fixture(t: TestContext) {
     }
     const reattached = () => wait(f => f.channel === 'session:submission' && f.args[1].known &&
       f.args[1].known.includes('inventory-barrier'), 'inventory after reconnect')
-    return { reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
+    return { frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
   }
   return { root, start, sent, wire,
     reconnect: (peer: WebSocket) => waitFrame(wires, events,
@@ -103,5 +107,123 @@ export async function fixture(t: TestContext) {
     ledger: () => JSON.parse(fs.readFileSync(path.join(storage, 'workspace-submissions.json'), 'utf8')).submissions,
     control: () => waitFrame(wires, events, f => f.action === 'steer', 'steer'),
     remove: () => state.save([{ ...record, id: 'other' }], 'other'),
+    switchEngine: () => state.save([{ ...record, engine: 'codex' }], tab),
     replace: () => state.save([{ ...record, conversationId: conversationId.replace(/2$/, '3') }], tab) }
+}
+
+export function browser(t: TestContext, submit: (args: unknown[]) => void) {
+  const data = new Map<string, string>()
+  const store = {
+    get length() { return data.size },
+    key: (n: number) => [...data.keys()][n] ?? null,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value) },
+    removeItem: (key: string) => { data.delete(key) },
+  }
+  const box = new SubmissionOutbox({ submissionStorage: () => store }, 'ws://fixture/bridge',
+    { submit, action() {}, cancel() {}, buffered: () => 0, restart() {} })
+  t.after(() => box.stop())
+  return box
+}
+
+export async function native(t: TestContext) {
+  const alias = registerHooks({ resolve(name, context, next) {
+    if (name === '@kaminide/host-compat' || name === 'vscode') {
+      const file = name === 'vscode' ? '../../src/environment.ts' : '../../../packages/host/shim/host-compat.ts'
+      return { url: new URL(file, import.meta.url).href, shortCircuit: true }
+    }
+    return next(name, context)
+  } })
+  // The native entry points use the extension's bundler resolution, not the workspace's NodeNext imports.
+  const entry = (name: string) => import(new URL('../../../packages/host/main/' + name + '.ts', import.meta.url).href)
+  const [{ fileSend }, { NativeSubmissions }] = await Promise.all([entry('sent-draft'), entry('native-submissions')])
+    .finally(() => alias.deregister())
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-delivery-'))
+  t.after(async () => { await flushStateWrites(); fs.rmSync(dir, { recursive: true, maxRetries: 5 }) })
+  const target = { conversation: 'chat-a', engine: 'claude', cwd: '/project', session: 's1' as string | undefined }
+  const deliveries: string[] = [], returns: any[] = []
+  const ledger = new NativeSubmissions({
+    storageDir: () => dir, config: () => ({ serverUrl: 'ws://synthetic.invalid', token: 'fixture' }),
+    publish: (channel: string, ...args: unknown[]) => { ledger.observe({ kind: 'event', channel, args }) },
+    chat: () => target.conversation, entries: () => [], transcriptOnDisk: async () => [],
+    delivery: {
+      target: id => id === 'new' ? { ...target, conversation: '' } : { ...target },
+      wake() {}, rescue: () => 'new', steer() {},
+      send: () => { deliveries.push(target.conversation); return true },
+      restore: (tab, items, ids) => { returns.push({ tab, items, ids }); return true },
+    } satisfies DeliveryPort,
+  })
+  ledger.bound(tab)
+  const change = () => {
+    target.conversation = 'chat-b'
+    target.session = 's2'
+    ledger.bound(tab)
+    ledger.observe({ kind: 'event', channel: 'session-restarted', args: [tab, { sessionId: 's2', engine: 'claude' }] })
+  }
+  return { ledger, target, change, deliveries, returns, fileSend }
+}
+
+export async function switchedDraft(t: TestContext) {
+  const f = await fixture(t)
+  const a = await f.start()
+  a.message('one')
+  a.send('pty-submit-text', tab, 'second', 'two', { text: 'second', attachments: [{ path: '/fixture/b.txt', name: 'b.txt', ext: 'txt' }] })
+  await a.receipt('two', 'queued')
+  await a.kill()
+  await f.switchEngine()
+  const b = await f.start()
+  const read = async () => (await b.invoke('workspace:draft:get', tab)).value
+  if (!(await read()).text) await b.wait(frame => frame.channel === 'workspace:draft:state' && frame.args[0] === tab &&
+    frame.args[1].value?.text, 'return after engine switch')
+  assert.equal((await b.invoke('tab:list')).length, 1)
+  assert.deepEqual(f.sent(), [])
+  return read()
+}
+
+export async function replay(t: TestContext, switched: boolean) {
+  const f = await fixture(t)
+  const a = await f.start()
+  await a.connect()
+  const box = browser(t, args => a.send('pty-submit-text', ...args))
+  const open = async () => {
+    assert.ok(box.open('owner', () => {}))
+    box.heard('tab:list-changed', [await a.invoke('tab:list')])
+    box.heard('workspace:snapshot-end')
+  }
+  await open()
+  box.stop()
+  box.remember('pty-submit-text', [tab, 'one', 'one', original])
+  await open()
+  const { peer } = await f.wire('one')
+  box.stop()
+  a.reply({ id: 'one', state: 'read', committed: true })
+  await a.receipt('one', 'read')
+  for (const [engine, sessionId] of switched ? [['codex', 'session2'], ['claude', 'session3']] : []) {
+    peer.send(JSON.stringify({ type: 'session:restarted', engine, sessionId, historyKept: true }))
+    await a.wait(frame => frame.channel === 'session-restarted' && frame.args[1].sessionId === sessionId, 'engine switch')
+    const current = (await a.invoke('tab:list')).find((x: any) => x.id === tab)
+    assert.equal(current.engine, engine)
+    assert.equal(current.conversationId, conversationId)
+    peer.send(JSON.stringify({ type: 'session:submission', id: '', known: [], sessionId, receiptWindow: sessionId }))
+  }
+  const waiting: string[][] = []
+  assert.ok(box.open('owner', args => waiting.push([args[0], args[2]])))
+  assert.deepEqual(waiting, [[tab, 'one']])
+  const cut = a.frames.length
+  a.send('workspace:sync', { waiting })
+  const seen = new Set()
+  const channels: string[] = []
+  await a.wait(frame => {
+    if (a.frames.indexOf(frame) < cut || seen.has(frame)) return false
+    seen.add(frame)
+    for (const part of frame.kind === 'pack' ? frame.frames : [frame]) {
+      channels.push(part.channel)
+      box.heard(part.channel, part.args)
+    }
+    return channels.includes('workspace:snapshot-end')
+  }, 'named snapshot')
+  assert.ok(channels.includes('tab:list-changed'))
+  a.message('two')
+  await f.wire('two')
+  return f.sent()
 }

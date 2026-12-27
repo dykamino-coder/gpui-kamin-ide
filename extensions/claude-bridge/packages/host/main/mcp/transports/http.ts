@@ -1,11 +1,4 @@
 // Streamable HTTP transport for MCP servers (initialize, then one POST per message).
-//
-// One-shot JSON-RPC over POST. Responses may be plain application/json or
-// text/event-stream (for servers that stream progress events alongside the
-// reply). OAuth 401 handling lives here: on first 401 we attempt RFC 9728
-// protected-resource-metadata discovery, persist the auth server URL, and
-// ask the user to re-authorize; on subsequent 401s we try a refresh once
-// before surfacing the error.
 
 import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { sseEvents } from './sse-events'
@@ -15,7 +8,7 @@ import type { TransportContext } from './context'
 import { fetchDeadline, fetchDispatcher } from './fetch-deadline'
 import { mcpRequestDeadline, withProgressToken } from './request-deadline'
 import { acceptInitialize, initializeRequest } from './handshake'
-import { HttpStatusError, MAX_STREAM_RESUMES, httpFailure, httpSessionExpired, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
+import { HttpStatusError, MAX_STREAM_RESUMES, httpFailure, renewHttpSession, currentRenewal, httpSessionHeaders, noteHttpSession, resumeHttpStream } from './http-session'
 import type { SseCursor } from './sse-events'
 import { mcpFrames } from '../server-frames'
 import { McpStreamLostError, discoverStateless, statelessBody, statelessRounds, statelessTools, type McpBody, type McpReply } from './stateless'
@@ -46,14 +39,12 @@ export function httpProbeFailure(error: unknown): 'answer' | 'unsure' | false {
 
 export async function connectHttp(ctx: TransportContext, id: string): Promise<void> {
   const state = ctx.servers.get(id)!
-  const url = state.config.url
-  if (!url) throw new Error('HTTP server URL is required')
+  if (!state.config.url) throw new Error('HTTP server URL is required')
 
-  // A new connection has no session and no revision agreed yet.
   state.httpSessionId = undefined
   state.protocolVersion = undefined
   if (!await discoverStateless(ctx, id, 'http', body => httpJsonRpcAuth(ctx, id, body), httpProbeFailure)) {
-    ctx.appendLog(id, 'info', `[http] POST ${url} → initialize`)
+    ctx.appendLog(id, 'info', `[http] POST ${state.config.url} → initialize`)
     const initResult = await httpJsonRpcAuth(ctx, id, initializeRequest(state.nextRequestId++))
     if (initResult.error) {
       ctx.appendLog(id, 'error', `[http] initialize error: ${initResult.error.message}`)
@@ -99,8 +90,12 @@ export async function callHttpTool(
 }
 
 /** One request to its final answer (stateless input rounds: stateless.ts). */
-export function httpJsonRpcAuth(ctx: TransportContext, id: string, body: McpBody, renewed = false): Promise<McpReply> {
-  return statelessRounds(ctx, ctx.servers.get(id)!, body, next => httpJsonRpcOnce(ctx, id, next, renewed))
+export async function httpJsonRpcAuth(ctx: TransportContext, id: string, body: McpBody, renewed = false): Promise<McpReply> {
+  const state = ctx.servers.get(id)!
+  const pending = currentRenewal(state, ctx)
+  if (pending) await pending
+  ctx.shutdownSignal?.throwIfAborted()
+  return statelessRounds(ctx, state, body, next => httpJsonRpcOnce(ctx, id, next, renewed))
 }
 
 /**
@@ -116,8 +111,7 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
   const method = String(body.method)
   const deadline = fetchDeadline(method)
   const dispatcher = await fetchDispatcher(deadline)
-  // The header deadline already equals the total cap for a JSON reply; an SSE
-  // reply that keeps streaming progress is bounded by the same total here.
+  // Bound even an SSE stream with continuous progress.
   const total = AbortSignal.timeout(mcpRequestDeadline(method).maxMs)
   const signal = ctx.shutdownSignal ? AbortSignal.any([ctx.shutdownSignal, total]) : total
   let headers = { ...await ctx.buildHttpHeaders(id), ...httpSessionHeaders(state, body) }
@@ -146,11 +140,13 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
     }
   }
 
-  if (httpSessionExpired(state, method, res.status) && !renewed) {
+  const sent = headers['Mcp-Session-Id']
+  if (res.status === 404 && method !== 'initialize' && sent && !renewed) {
     // The server ended the session: initialize again, then send this once more.
     void res.body?.cancel().catch(() => {})
-    ctx.appendLog(id, 'warn', '[http] session expired (404); initializing a new one')
-    await connectHttp(ctx, id)
+    signal.throwIfAborted()
+    await renewHttpSession(ctx, id, state, sent, connectHttp)
+    signal.throwIfAborted()
     return httpJsonRpcOnce(ctx, id, request, true)
   }
   noteHttpSession(state, method, res, headers)
@@ -161,49 +157,58 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
   }
   if (!res.ok) return httpFailure(state, res)
 
-  const contentType = res.headers.get('content-type') || ''
-
-  if (contentType.includes('text/event-stream')) {
-    let prompts: AbortController | undefined
-    const cursor: SseCursor = {}
-    try {
-      for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
-        for await (const { data } of sseEvents(stream, cursor)) {
-          let parsed
-          try { parsed = JSON.parse(data) } catch { continue }
-          // A 2025-03-26 server may send a batch: each member on its own.
-          for (const message of mcpFrames(parsed)) {
-            if (message.method) {
-              if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
-                  message.params?.progressToken === body.id) ctx.onProgress?.()
-              if (message.method === 'elicitation/create') prompts ??= new AbortController()
-              ctx.handleServerMessage(id, message, reply => {
-                if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return
-                // A response to a server request is acknowledged with HTTP 202.
-                // Never feed the acknowledgement back into the request dispatcher.
-                void httpFetch(url, headers, reply, signal, dispatcher).then(ack => {
-                  void ack.body?.cancel().catch(() => {})
-                  if (!ack.ok) ctx.appendLog(id, 'error', '[http] reply rejected: ' + ack.status)
-                }).catch(() => {
-                  if (!signal.aborted) ctx.appendLog(id, 'error', '[http] failed to send server response')
-                })
-              }, prompts?.signal)
-            } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
-              return message
-            }
-          }
-        }
-        // Closed before the reply: resume from the last event id, if the server gave one.
-        if (body.id === undefined || !cursor.id || resumed >= MAX_STREAM_RESUMES) break
+  // Read the entire batch. Only an error may lack the id of this single POST.
+  let prompts: AbortController | undefined
+  function frame(parsed: unknown): McpReply | undefined {
+    let matched: McpReply | undefined
+    let failure: McpReply | undefined
+    for (const message of mcpFrames(parsed)) {
+      if (message.method) {
+        if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
+            message.params?.progressToken === body.id) ctx.onProgress?.()
+        if (message.method === 'elicitation/create') prompts ??= new AbortController()
+        ctx.handleServerMessage(id, message, reply => {
+          if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return
+          // A response to a server request is acknowledged with HTTP 202.
+          // Never feed the acknowledgement back into the request dispatcher.
+          void httpFetch(url, headers, reply, signal, dispatcher).then(ack => {
+            void ack.body?.cancel().catch(() => {})
+            if (!ack.ok) ctx.appendLog(id, 'error', '[http] reply rejected: ' + ack.status)
+          }).catch(() => {
+            if (!signal.aborted) ctx.appendLog(id, 'error', '[http] failed to send server response')
+          })
+        }, prompts?.signal)
+      } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
+        matched ??= message
+      } else if (body.id !== undefined && message.id === null && message.error) {
+        failure ??= { error: message.error }
       }
-    } finally {
-      prompts?.abort()
     }
-    if (body.id !== undefined) throw new McpStreamLostError('MCP event stream closed before the matching reply')
-    return {}
+    return matched ?? failure
   }
 
-  return res.json() as Promise<McpReply>
+  try {
+    if (!res.headers.get('content-type')?.includes('text/event-stream')) {
+      const text = await res.text()
+      if (body.id === undefined && !text.trim()) return {}
+      const reply = frame(JSON.parse(text))
+      if (reply || body.id === undefined) return reply ?? {}
+      throw new Error('MCP JSON response contained no matching reply')
+    }
+    const cursor: SseCursor = {}
+    for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
+      for await (const { data } of sseEvents(stream, cursor)) {
+        let parsed
+        try { parsed = JSON.parse(data) } catch { continue }
+        const reply = frame(parsed)
+        if (reply) return reply
+      }
+      if (body.id === undefined) return {}
+      if (!cursor.id || resumed >= MAX_STREAM_RESUMES) throw new McpStreamLostError('MCP event stream closed before the matching reply')
+    }
+  } finally {
+    prompts?.abort()
+  }
 }
 
 /**

@@ -17,6 +17,18 @@ export interface Pending extends Destination {
   memory?: boolean
 }
 
+
+/** Address as seen by the composer, including on the first retry after a reload. */
+export function addressed({ args, conversationId, engine, cwd, model, effort }: Pending): Args {
+  if (!engine) return args
+  return [args[0], args[1], args[2], args[3], { conversationId: conversationId ?? '', engine, cwd: cwd ?? '', model, effort }]
+}
+
+export function engineChanged(item: Pending, current?: Destination): boolean {
+  return !item.attempted && !!item.conversationId && item.conversationId === current?.conversationId &&
+    item.cwd === current.cwd && item.engine !== current.engine
+}
+
 export const identified = (args: unknown): args is Args => Array.isArray(args)
   && typeof args[0] === 'string' && !!args[0] && typeof args[1] === 'string' && typeof args[2] === 'string' && !!args[2]
 
@@ -69,9 +81,9 @@ export class SubmissionRecords {
     try { item = JSON.parse(value ?? 'null') } catch { return }
     if (identified(item?.args) && key === this.key(item.args[0], item.args[2])
       && (item.conversationId === undefined || typeof item.conversationId === 'string')
-      && (item.engine === undefined || typeof item.engine === 'string')
       && (item.model === undefined || typeof item.model === 'string')
       && (item.effort === undefined || typeof item.effort === 'string')
+      && (item.engine === undefined || typeof item.engine === 'string')
       && (item.cwd === undefined || typeof item.cwd === 'string')
       && Number.isSafeInteger(item.order) && typeof item.attempted === 'boolean'
       && Array.isArray(item.actions) && item.actions.every((a: unknown) => a === 'steer' || a === 'cancel')) return item

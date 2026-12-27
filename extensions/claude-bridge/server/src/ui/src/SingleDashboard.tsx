@@ -81,21 +81,27 @@ const LiveSessions = () => (
 
 export function SingleDashboard() {
   useEffect(() => {
-    fetchStatus()
-    refreshSessionStats()
-    wsClient.onReconnect = () => {
-      fetchStatus()
-    }
-    // Poll server + per-session CPU/RAM every 5s. The server samples on its own
-    // 2s background loop, so these endpoint reads just return the latest values.
-    const stopStats = pollWhileShown(() => {
+    const refresh = () => {
       fetchStatus()
       refreshSessionStats()
-    }, 5000)
+    }
+    const invalidate = () => {
+      fetchStatus.invalidate()
+      refreshSessionStats.invalidate()
+    }
+    // Snapshot sequence numbers can restart at zero. An HTTP response from
+    // the previous stream could otherwise outrank every new membership event.
+    wsClient.onReconnect = () => {
+      invalidate()
+      refresh()
+    }
+    refresh()
+    const stopStats = pollWhileShown(refresh, 5000)
 
     return () => {
       wsClient.onReconnect = null
       stopStats()
+      invalidate()
     }
   }, [])
 

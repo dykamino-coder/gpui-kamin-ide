@@ -29,7 +29,7 @@ test('browser restores named open sessions, selection and pins after real host r
     replace: { ids: ['api:chooseNewConversation', 'send:session:choose-new', 'api:onConsoleReset', 'event:bridge:console-reset'],
       assertion: 'Choosing a fresh conversation resets its console and survives restart with the original tab number.' },
     tabs: { ids: ['api:createTab', 'invoke:tab:create', 'api:listTabSnapshot', 'invoke:tab:list-snapshot',
-      'api:onTabCreated', 'event:tab:created', 'api:onTabListChanged', 'event:tab:list-changed',
+      'api:onTabCreated', 'event:tab:created', 'route:tab:created', 'api:onTabListChanged', 'event:tab:list-changed',
       'api:switchTab', 'send:tab:switch', 'api:onTabSwitched', 'event:tab:switched'],
       assertion: 'A second browser observes the new tab, a newer list revision and ordered selection changes consistent with the host snapshot.' },
     close: { ids: ['api:closeTab', 'send:tab:close', 'api:onTabClosed', 'event:tab:closed'],

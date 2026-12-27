@@ -130,7 +130,7 @@ impl RootView {
         match crate::term::TermSession::spawn(profile, cwd.as_deref(), self.tx.clone()) {
             Ok(t) => {
                 self.term.terminals.push(t);
-                self.term.term_active = self.term.terminals.len() - 1;
+                self.term.activate_tab(self.term.terminals.len() - 1);
             }
             Err(e) => self.push_syslog("error", "terminal", &format!("spawn failed: {e}")),
         }

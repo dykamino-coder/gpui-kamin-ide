@@ -18,6 +18,24 @@ export interface Delivery {
   attempt?: { session: string; window?: string; sent?: boolean; answered?: boolean }
 }
 
+export function selection(value: unknown) {
+  const { model, effort } = value as Partial<Delivery>
+  return { ...(text(model, 1024) ? { model } : {}), ...(text(effort, 128) ? { effort } : {}) }
+}
+
+/** A returned draft has exactly one model selector. Separate incompatible picks. */
+export function bySelection<T extends { delivery: Delivery }>(rows: T[]): T[][] {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const { engine, model, effort, cwd } = row.delivery
+    const key = JSON.stringify([cwd, engine, model, effort])
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return [...groups.values()]
+}
+
 function deliverySnapshot(value: Delivery): Delivery {
   const { conversation, engine, model, effort, cwd, steer, attempt } = value
   if (typeof conversation !== 'string' || conversation.length > 1024 || !text(engine, 128) || typeof cwd !== 'string' || cwd.length > 32768 ||

@@ -1,51 +1,99 @@
 //! Восстановление не блокирует hydration; снимок остаётся dirty до ACK версии.
-use super::{Arc, AtomicU64, Ordering, STATES, Value};
+use super::{Arc, STATES, Value};
 use std::sync::{OnceLock, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) fn restore_panels(client: &Arc<kamin_ws::WsClient>) {
-    static RESTORE: AtomicU64 = AtomicU64::new(0);
-    let ticket = RESTORE.fetch_add(1, Ordering::Relaxed) + 1;
-    // The first request goes out now, on the caller's thread: everything the
-    // connection sends after this (hydration, view resolves) is queued behind
-    // it, so a provider never resolves a view before it got the shell's
-    // snapshots. Only the answer is awaited off this thread, so hydration is
-    // not blocked by it. A spawned first attempt could be scheduled after the
-    // resolves under load (rebind_tests, 1 in ~200 runs).
-    let mut first = Some(client.request_pending("kamin:webview:restore", vec![]));
-    let sent = std::time::Instant::now();
+    static CURRENT: std::sync::Mutex<Option<smol::channel::Sender<()>>> =
+        std::sync::Mutex::new(None);
+    let (cancel, cancelled) = smol::channel::bounded(1);
+    // Dropping the previous sender interrupts its request or retry delay.
+    *CURRENT.lock().unwrap() = Some(cancel);
+    // Queue before hydration and view resolution, even when the worker starts late.
+    let first = restore_request(client);
     let client = client.clone();
     std::thread::spawn(move || {
-        let current = |client: &Arc<kamin_ws::WsClient>| {
-            RESTORE.load(Ordering::Relaxed) == ticket
-                && crate::host_link::client().is_some_and(|live| Arc::ptr_eq(&live, client))
+        let current = || {
+            !cancelled.is_closed()
+                && crate::host_link::client().is_some_and(|live| Arc::ptr_eq(&live, &client))
         };
-        while current(&client) {
-            let result = match first.take() {
-                Some(pending) => loop {
-                    if let Some(result) = pending.poll() {
-                        break result;
-                    }
-                    // As `WsClient::request`: an unanswered request is dropped.
-                    if sent.elapsed() >= Duration::from_secs(60) {
-                        break Err("request timeout: kamin:webview:restore".into());
-                    }
-                    if !current(&client) {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                },
-                None => client.request("kamin:webview:restore", vec![]),
-            };
+        let mut attempt = first;
+        let mut delay = Duration::from_millis(500);
+        while current() {
+            let (pending, ready, timeout) = attempt;
+            restore_wait(&cancelled, Some(&ready), timeout);
+            if !current() {
+                return;
+            }
+            let result = pending
+                .poll()
+                .unwrap_or_else(|| Err("request timeout: kamin:webview:restore".into()));
+            drop(pending);
             match result {
-                Ok(_) => break,
+                Ok(_) => return,
                 Err(error) => {
                     crate::web::startup_log(format!("[wv:restore-failed] retrying: {error}"))
                 }
             }
-            std::thread::sleep(Duration::from_millis(500));
+            restore_wait(&cancelled, None, Instant::now() + delay);
+            if !current() {
+                return;
+            }
+            delay = (delay * 2).min(Duration::from_secs(8));
+            attempt = restore_request(&client);
         }
     });
+}
+
+fn restore_request(
+    client: &kamin_ws::WsClient,
+) -> (
+    kamin_ws::PendingRequest,
+    smol::channel::Receiver<()>,
+    Instant,
+) {
+    let (wake, ready) = smol::channel::bounded(1);
+    let pending = client.request_pending_with_wake("kamin:webview:restore", vec![], wake);
+    (pending, ready, Instant::now() + Duration::from_secs(60))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Wake {
+    Ready,
+    Cancelled,
+    Timeout,
+}
+
+// This runs only on the restore worker, outside the GPUI executor.
+fn restore_wait(
+    cancel: &smol::channel::Receiver<()>,
+    ready: Option<&smol::channel::Receiver<()>>,
+    deadline: Instant,
+) -> Wake {
+    smol::block_on(smol::future::or(
+        async {
+            let _ = cancel.recv().await;
+            Wake::Cancelled
+        },
+        smol::future::or(
+            async {
+                if let Some(ready) = ready {
+                    let _ = ready.recv().await;
+                    Wake::Ready
+                } else {
+                    std::future::pending().await
+                }
+            },
+            async {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "Dedicated restore thread uses smol::block_on and never wakes a GPUI task"
+                )]
+                smol::Timer::at(deadline).await;
+                Wake::Timeout
+            },
+        ),
+    ))
 }
 
 pub(super) fn wake() {
@@ -156,3 +204,23 @@ fn persist_dirty() -> bool {
 #[cfg(test)]
 #[path = "webview_state_writer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn restore_response_before_wait_and_retry_cancellation_need_no_polling() {
+    let (cancel, cancelled) = smol::channel::bounded(1);
+    let (wake, ready) = smol::channel::bounded(1);
+    let later = || Instant::now() + Duration::from_secs(60);
+    wake.try_send(()).unwrap();
+    assert_eq!(restore_wait(&cancelled, Some(&ready), later()), Wake::Ready);
+    assert_eq!(
+        restore_wait(&cancelled, Some(&ready), Instant::now()),
+        Wake::Timeout
+    );
+    drop(cancel);
+    assert_eq!(
+        restore_wait(&cancelled, Some(&ready), later()),
+        Wake::Cancelled
+    );
+    assert_eq!(restore_wait(&cancelled, None, later()), Wake::Cancelled);
+}

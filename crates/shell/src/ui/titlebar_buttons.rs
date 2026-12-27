@@ -26,6 +26,7 @@ pub(crate) fn control_button(
     };
     div()
         .id(id)
+        .group(id)
         .relative()
         .child(probe_area(id))
         // occlude: перекрывает корневой Drag-hitbox титлбара (иначе NCHITTEST
@@ -44,8 +45,6 @@ pub(crate) fn control_button(
             m::ICON_BUTTON_TITLEBAR / 2.0,
             rgba(p.accent_primary),
         )
-        .text_color(rgba(p.text_muted))
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
         .tooltip(crate::ui::tooltip::tooltip(tip))
         .on_press(move |window, _cx| match area {
             WindowControlArea::Min => window.minimize_window(),
@@ -66,7 +65,32 @@ pub(crate) fn control_button(
         })
         // Замер оригинала (CDP): computed font-size глифа = 16px, ink
         // 10.4×11.2 лог.; при 13 у нас выходило 6.4×8.0 — заметно мельче
-        .child(codicon(glyph, 16.0))
+        // Text inherits its color during layout. The pointer can be occluded
+        // or yield to the keyboard before paint, so switch complete layers.
+        .child(
+            control_icon(glyph)
+                .text_color(rgba(p.text_muted))
+                .group_hover(id, |s| s.invisible()),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hover_bg)
+                .invisible()
+                .group_hover(id, |s| s.visible())
+                .child(control_icon(glyph).text_color(hover_fg)),
+        )
+}
+fn control_icon(glyph: &'static str) -> gpui::Div {
+    let icon = codicon(glyph, 16.0);
+    #[cfg(test)]
+    let icon = icon.child(tests::GlyphInk);
+    icon
 }
 /// Иконка-действие титлбара. Точные размеры per-кнопка:
 /// quick-action/theme 28×28 r8; LayoutToggles 26×26 r12 (их CSS различается).
@@ -117,4 +141,91 @@ pub(crate) fn action_button(
             .text_color(rgba(p.text_primary));
     }
     crate::ui::focus_ring::focusable(btn, &format!("tb:{id}"), radius, rgba(p.accent_primary))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Context, Render, TestAppContext, VisualTestContext, point};
+
+    struct Titlebar(bool);
+
+    impl Render for Titlebar {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            crate::ui::focus_ring::begin_frame(window, cx);
+            div()
+                .size_full()
+                .relative()
+                .child(control_button(
+                    "win-close",
+                    crate::ui::icon::CHROME_CLOSE,
+                    "Close",
+                    kamin_theme::ThemeKind::Dark.palette(),
+                    WindowControlArea::Close,
+                    true,
+                ))
+                .when(self.0, |el| el.child(div().absolute().inset_0().occlude()))
+        }
+    }
+
+    // The test renderer has no codicon atlas. Capture the same inherited
+    // color as text at layout and paint a marker inside the glyph layer.
+    #[derive(gpui::IntoElement)]
+    pub(super) struct GlyphInk;
+
+    impl RenderOnce for GlyphInk {
+        fn render(self, window: &mut Window, _cx: &mut App) -> impl IntoElement {
+            div()
+                .absolute()
+                .w(px(1.))
+                .h(px(1.))
+                .bg(window.text_style().color)
+        }
+    }
+
+    fn colors(cx: &mut VisualTestContext) -> (bool, bool) {
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let p = kamin_theme::ThemeKind::Dark.palette();
+            let quads = window.painted_quads();
+            let has = |color| {
+                quads
+                    .iter()
+                    .any(|q| q.background.as_solid() == Some(rgba(color).into()))
+            };
+            assert_ne!(has(p.text_muted), has(p.bg_primary), "one glyph is visible");
+            (has(p.bg_primary), has(p.accent_red))
+        })
+    }
+
+    #[gpui::test]
+    fn close_hover_paints_glyph_and_background_together(cx: &mut TestAppContext) {
+        let _scope = crate::ui::focus_ring::test_scope::isolate(cx);
+        cx.update(crate::startup::configure);
+        let (view, cx) = cx.add_window_view(|_, _| Titlebar(false));
+        cx.update(|window, cx| window.simulate_mouse_move(point(px(150.), px(100.)), cx));
+        let idle = colors(cx);
+        cx.update(|window, cx| window.simulate_mouse_move(point(px(18.), px(18.)), cx));
+        let hovered = colors(cx);
+        assert_eq!(idle, (false, false));
+        assert_eq!(hovered, (true, true));
+        view.update(cx, |view, cx| {
+            view.0 = true;
+            cx.notify();
+        });
+        let covered = colors(cx);
+        cx.update(|window, cx| {
+            window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+        });
+        view.update(cx, |view, cx| {
+            view.0 = false;
+            cx.notify();
+        });
+        let after_enter = colors(cx);
+        assert_eq!(covered, idle, "covered control");
+        assert!(
+            after_enter == idle || after_enter == hovered,
+            "mismatched close glyph after Enter"
+        );
+    }
 }
