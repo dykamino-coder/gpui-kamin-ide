@@ -34,8 +34,8 @@ impl RootView {
         // рабочей области — её пиксели считает раскладка кадра, поэтому берём
         // последнюю известную ширину области (probe колонки, не панели).
         let px = match slot {
-            "sidebar" => self.layout.sidebar_width_px as f32,
-            "rightTop" | "rightBottom" => self.layout.right_panel_width_px as f32,
+            "sidebar" => self.panel_widths().0,
+            "rightTop" | "rightBottom" => self.panel_widths().1,
             _ => crate::probe::registry::bounds_of("file-tree")
                 .map(|[_, _, w, _]| w)
                 .unwrap_or(320.0),

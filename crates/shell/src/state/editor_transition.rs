@@ -68,6 +68,8 @@ impl RootView {
                     .or_else(crate::layout_store::load_default_preset)
                     .unwrap_or_default();
             }
+            self.remember_panel_origin();
+            self.file_w_live = None;
             self.persist_active_session_layout();
             self.ed.editor_errors = self.ed.owners.errors.remove(&id).unwrap_or_default();
             if let Some((tabs, index)) = self.ed.editor_tabs_stash.remove(&id) {
