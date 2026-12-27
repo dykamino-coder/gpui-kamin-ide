@@ -1,11 +1,4 @@
 // Streamable HTTP transport for MCP servers (initialize, then one POST per message).
-//
-// One-shot JSON-RPC over POST. Responses may be plain application/json or
-// text/event-stream (for servers that stream progress events alongside the
-// reply). OAuth 401 handling lives here: on first 401 we attempt RFC 9728
-// protected-resource-metadata discovery, persist the auth server URL, and
-// ask the user to re-authorize; on subsequent 401s we try a refresh once
-// before surfacing the error.
 
 import { type McpResult, errorResult, externalToolResult } from '../tool-result'
 import { sseEvents } from './sse-events'
@@ -161,49 +154,55 @@ async function httpJsonRpcOnce(ctx: TransportContext, id: string, request: McpBo
   }
   if (!res.ok) return httpFailure(state, res)
 
-  const contentType = res.headers.get('content-type') || ''
-
-  if (contentType.includes('text/event-stream')) {
-    let prompts: AbortController | undefined
-    const cursor: SseCursor = {}
-    try {
-      for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
-        for await (const { data } of sseEvents(stream, cursor)) {
-          let parsed
-          try { parsed = JSON.parse(data) } catch { continue }
-          // A 2025-03-26 server may send a batch: each member on its own.
-          for (const message of mcpFrames(parsed)) {
-            if (message.method) {
-              if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
-                  message.params?.progressToken === body.id) ctx.onProgress?.()
-              if (message.method === 'elicitation/create') prompts ??= new AbortController()
-              ctx.handleServerMessage(id, message, reply => {
-                if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return
-                // A response to a server request is acknowledged with HTTP 202.
-                // Never feed the acknowledgement back into the request dispatcher.
-                void httpFetch(url, headers, reply, signal, dispatcher).then(ack => {
-                  void ack.body?.cancel().catch(() => {})
-                  if (!ack.ok) ctx.appendLog(id, 'error', '[http] reply rejected: ' + ack.status)
-                }).catch(() => {
-                  if (!signal.aborted) ctx.appendLog(id, 'error', '[http] failed to send server response')
-                })
-              }, prompts?.signal)
-            } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
-              return message
-            }
-          }
-        }
-        // Closed before the reply: resume from the last event id, if the server gave one.
-        if (body.id === undefined || !cursor.id || resumed >= MAX_STREAM_RESUMES) break
+  // A reply can precede notifications in the same frame. Consume the
+  // entire batch before returning the result of this particular call.
+  let prompts: AbortController | undefined
+  function frame(parsed: unknown): McpReply | undefined {
+    let matched: McpReply | undefined
+    // A 2025-03-26 server may send a batch: each member on its own.
+    for (const message of mcpFrames(parsed)) {
+      if (message.method) {
+        if (method === 'tools/call' && body.id !== undefined && message.method === 'notifications/progress' &&
+            message.params?.progressToken === body.id) ctx.onProgress?.()
+        if (message.method === 'elicitation/create') prompts ??= new AbortController()
+        ctx.handleServerMessage(id, message, reply => {
+          if (signal.aborted || ctx.servers.get(id) !== state || state.config.url !== url) return
+          // A response to a server request is acknowledged with HTTP 202.
+          // Never feed the acknowledgement back into the request dispatcher.
+          void httpFetch(url, headers, reply, signal, dispatcher).then(ack => {
+            void ack.body?.cancel().catch(() => {})
+            if (!ack.ok) ctx.appendLog(id, 'error', '[http] reply rejected: ' + ack.status)
+          }).catch(() => {
+            if (!signal.aborted) ctx.appendLog(id, 'error', '[http] failed to send server response')
+          })
+        }, prompts?.signal)
+      } else if (body.id !== undefined && message.id === body.id && ('result' in message || 'error' in message)) {
+        matched ??= message
       }
-    } finally {
-      prompts?.abort()
     }
-    if (body.id !== undefined) throw new McpStreamLostError('MCP event stream closed before the matching reply')
-    return {}
+    return matched
   }
 
-  return res.json() as Promise<McpReply>
+  try {
+    if (!res.headers.get('content-type')?.includes('text/event-stream')) {
+      const reply = frame(await res.json())
+      if (reply || body.id === undefined) return reply ?? {}
+      throw new Error('MCP JSON response contained no matching reply')
+    }
+    const cursor: SseCursor = {}
+    for (let resumed = 0, stream = res; ; resumed++, stream = await resumeHttpStream(url, headers, cursor, signal, dispatcher)) {
+      for await (const { data } of sseEvents(stream, cursor)) {
+        let parsed
+        try { parsed = JSON.parse(data) } catch { continue }
+        const reply = frame(parsed)
+        if (reply) return reply
+      }
+      if (body.id === undefined) return {}
+      if (!cursor.id || resumed >= MAX_STREAM_RESUMES) throw new McpStreamLostError('MCP event stream closed before the matching reply')
+    }
+  } finally {
+    prompts?.abort()
+  }
 }
 
 /**
