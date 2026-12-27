@@ -1,8 +1,5 @@
+import { present } from '../utils/file-state'
 import { projectionOutput } from './antigravity-output'
-// Turns agy's transcript.jsonl (one line is one step, see antigravity-steps.ts)
-// into the common journal. A step's record is keyed by its step_index, so a
-// repeated line, a shortened file that is read again and a resume give no
-// duplicates. Broken lines and unknown statuses go to diagnostics.
 import fs from 'node:fs'
 import { hash } from 'node:crypto'
 import type { AntigravityImports } from './antigravity-import-reader'
@@ -41,22 +38,20 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     super(input, output, nativeId)
     // Offsets and step digests belong to one representation of native history:
     // never carry those of one file into another on resume.
-    if (this.damagedCursor) {
-      const repaired = repairProjection(input, output, (...args) => this.projected(...args))
-      this.cursor = repaired.cursor
-      this.ledger = repaired.ledger
+    if (this.damagedCursor || (!replay && this.cursor.output && this.sourceChanged())) {
+      const project = this.projected.bind(this)
+      const result = this.damagedCursor
+        ? repairProjection(input, output, project)
+        : migrateSource({ input, output, cursor: this.cursor, project })
+      this.ledger = result.ledger
+      this.cursor = result.cursor
+      if (!this.damagedCursor) this.saveCursor()
       this.damagedCursor = false
-    } else if (!replay && this.cursor.output && this.sourceChanged()) {
-      const migrated = migrateSource({ input, output, cursor: this.cursor, project: (...of) => this.projected(...of) })
-      this.ledger = migrated.ledger
-      this.cursor = migrated.cursor
-      this.saveCursor()
     }
     this.cursor.source = input
     this.native = new NativeTranscriptFile(input, this.cursor.input)
   }
 
-  /** `source` projected whole into `output`, as this conversation projects. */
   private projected(source: string, output: string, replay: Replay) {
     const mapper = new AntigravityTranscript(
       source,
@@ -78,20 +73,26 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     return this.native.observation()
   }
   get caughtUp(): boolean {
-    return this.native.caughtUp
+    return !this.reload && this.native.caughtUp
   }
   get bytesRead(): number {
     return this.native.bytesRead
   }
 
-  /** Step records this projection keeps in memory (the rest stay on disk). */
   get residentSteps(): number {
     return this.ledger.resident + (this.previous?.resident ?? 0)
   }
 
-  /** One bounded pass over the new steps; an open line waits for the next. */
   drain(): void {
-    if (!fs.existsSync(this.input)) return
+    if (this.reload) {
+      this.loadCheckpoint()
+      this.cursor.source = this.input
+      this.native.restart(this.cursor.input)
+      this.media.reset()
+      this.stream.clear()
+      this.reload = false
+    }
+    if (!present(this.input)) return
     const fd = fs.openSync(this.input, 'r')
     let output: number | undefined
     try {
@@ -108,6 +109,10 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
       // After the cursor: a crash before this line loses only the duplicate guard.
       this.ledger.flush()
       if (!this.previous) fs.rmSync(`${this.output}.steps.prev`, { force: true })
+    } catch (error) {
+      // The reader and step ledger may be ahead of the failed write.
+      this.reload = true
+      throw error
     } finally {
       this.imports?.close()
       if (output !== undefined) fs.closeSync(output)
@@ -124,7 +129,7 @@ export class AntigravityTranscript extends AntigravityProjectionLog {
     const steps = `${this.output}.steps`
     if (!this.previous) {
       this.previous = this.ledger
-      if (this.ledger.file === steps && fs.existsSync(steps)) this.ledger.moveTo(steps + '.prev')
+      if (this.ledger.file === steps && present(steps)) this.ledger.moveTo(steps + '.prev')
     }
     this.ledger = StepLedger.fresh(steps)
     this.cursor.input = 0

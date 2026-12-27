@@ -1,6 +1,4 @@
-// A long Antigravity history: its projected steps stay on disk and are read in
-// pages; only a bounded window of them is kept in memory, on first projection,
-// on resume, after a repeated old line, a /rewind far back and a rewritten file.
+// Project long histories in bounded windows, including after rewrites and rewind.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -197,4 +195,55 @@ it('keeps a damaged cursor in place on a failed ledger read and retries recovery
   }
   project()
   expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
+it('replays a refused first step exactly once even on the same mapper', () => {
+  fs.writeFileSync(input, history(1))
+  const mapper = new AntigravityTranscript(input, output, 'native', () => {})
+  const spy = vi.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  })
+  try {
+    expect(() => mapper.drain()).toThrow('ENOSPC')
+  } finally {
+    spy.mockRestore()
+  }
+  mapper.drain()
+  fs.appendFileSync(input, turn(1))
+  mapper.drain()
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
+it('discards a partial output suffix when cursor publication failed', () => {
+  fs.writeFileSync(input, history(1))
+  const mapper = project()
+  fs.appendFileSync(input, turn(1))
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+  })
+  try {
+    expect(() => mapper.drain()).toThrow('ENOSPC')
+  } finally {
+    rename.mockRestore()
+  }
+  mapper.turnStarted()
+  mapper.drain()
+  project()
+  expect(rows().map(text)).toEqual(['question 0', 'answer 1'])
+})
+
+it('retries the same observation after the disk refused it', () => {
+  fs.writeFileSync(input, history(1))
+  const mapper = project()
+  const write = vi.spyOn(fs, 'appendFileSync').mockImplementationOnce(() => {
+    throw new Error('ENOSPC')
+  })
+  try {
+    expect(() => mapper.title('retry title')).toThrow('ENOSPC')
+  } finally {
+    write.mockRestore()
+  }
+  mapper.title('retry title')
+  expect(fs.readFileSync(output, 'utf8')).toContain('retry title')
 })

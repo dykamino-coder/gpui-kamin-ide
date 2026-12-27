@@ -7,22 +7,22 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { hash } from 'node:crypto'
 import { ENGINE_CONTEXT_SUBTYPE, ENGINE_COST_SUBTYPE } from '@kamin/bridge-contracts/engine-accounting'
-import type { SwitchMarkerEntry } from '../conversation/switch-record'
+export { appendAntigravityTranscriptMarker } from './antigravity-output'
 import { noteRowFields } from '../hooks/turn-end'
 import type { Cursor } from './antigravity-cursor'
 import { checkedCursor } from './antigravity-cursor-validation'
 import { finishImage, ownsGeneratedImage } from './antigravity-generator'
 import type { AntigravityEntry, NoteLevel, StepRow } from './antigravity-step-entries'
 import { StepLedger } from './antigravity-step-ledger'
-import { replaceFile } from '../utils/replace-file'
 
 export abstract class AntigravityProjectionLog {
-  protected damagedCursor = false
   protected cursor: Cursor = { input: 0, output: 0, parent: null }
   /** Projected steps on disk in `${output}.steps`, read in pages: step_index →
    *  digest of its line and the chat's last entry before it (its parent; null:
    *  the root), where a /rewind to that step continues from. */
-  protected ledger: StepLedger
+  protected damagedCursor = false
+  protected reload = false
+  protected ledger!: StepLedger
   protected previous: StepLedger | null = null
 
   constructor(
@@ -31,14 +31,22 @@ export abstract class AntigravityProjectionLog {
     protected readonly nativeId: string,
   ) {
     fs.mkdirSync(path.dirname(output), { recursive: true })
+    this.loadCheckpoint()
+  }
+
+  protected loadCheckpoint(): void {
+    const { output } = this
+    this.previous = null
+    this.cursor = { input: 0, output: 0, parent: null }
+    this.ledger = StepLedger.fresh(output + '.steps')
     const steps = `${output}.steps`
     fs.rmSync(`${steps}.next`, { force: true })
-    this.ledger = StepLedger.fresh(steps)
     try {
       const saved = fs.readFileSync(`${output}.cursor`, 'utf8')
       try {
         this.cursor = checkedCursor(JSON.parse(saved))
       } catch {
+        if (this.reload) throw new Error('Damaged projection cursor')
         this.damagedCursor = true
         return
       }
@@ -73,10 +81,8 @@ export abstract class AntigravityProjectionLog {
     }
   }
 
-  /** Project what agy has written since: entries of Bridge follow it. */
   abstract drain(): void
 
-  /** The cursor belongs to another file of the same conversation. */
   protected sourceChanged(): boolean {
     return this.cursor.source !== undefined
       ? this.cursor.source !== this.input
@@ -90,9 +96,14 @@ export abstract class AntigravityProjectionLog {
 
   private append(entry: AntigravityEntry): void {
     const encoded = `${JSON.stringify(entry)}\n`
-    fs.appendFileSync(this.output, encoded)
-    this.cursor.output += Buffer.byteLength(encoded)
-    this.saveCursor()
+    try {
+      fs.appendFileSync(this.output, encoded)
+      this.cursor.output += Buffer.byteLength(encoded)
+      this.saveCursor()
+    } catch (error) {
+      this.reload = true
+      throw error
+    }
   }
 
   /** An entry beside the chain: the steps after it do not continue from it. */
@@ -117,6 +128,7 @@ export abstract class AntigravityProjectionLog {
     return typeof id === 'string' && this.cursor.children?.includes(id) === true
   }
   turnStarted(): void {
+    if (this.reload) this.drain()
     this.beginTurn()
     this.saveCursor()
   }
@@ -169,8 +181,8 @@ export abstract class AntigravityProjectionLog {
   }
 
   thinkingDisplay(expanded: boolean): void {
-    if (this.cursor.thinkingExpanded === expanded) return
     this.drain()
+    if (this.cursor.thinkingExpanded === expanded) return
     this.cursor.thinkingExpanded = expanded
     this.observe('thinking', {
       type: 'system',
@@ -180,8 +192,9 @@ export abstract class AntigravityProjectionLog {
   }
 
   title(title: string): void {
-    if (!title || this.cursor.title === title) return
+    if (!title) return
     this.drain()
+    if (this.cursor.title === title) return
     this.cursor.title = title
     this.observe('title', { type: 'ai-title', aiTitle: title })
   }
@@ -218,29 +231,5 @@ export abstract class AntigravityProjectionLog {
     const fields = { type: 'system' as const, subtype: ENGINE_CONTEXT_SUBTYPE, contextTokens: tokens }
     const counted = window !== null && Number.isSafeInteger(window) && window > 0
     this.observe('context', counted ? { ...fields, contextWindow: window } : fields, `:${tokens}`)
-  }
-}
-
-/** Append a Bridge-owned switch marker to a stopped Antigravity projection and
- *  advance its cursor atomically so the next start does not truncate it away. */
-export function appendAntigravityTranscriptMarker(output: string, marker: SwitchMarkerEntry): () => void {
-  const cursorFile = `${output}.cursor`
-  if (!present(output) || !present(cursorFile)) return () => {}
-  const prevCursorRaw = fs.readFileSync(cursorFile, 'utf8')
-  const cursor = checkedCursor(JSON.parse(prevCursorRaw))
-  const prevOutput = cursor.output
-  const entry = { ...marker, parentUuid: cursor.parent }
-  const encoded = `${JSON.stringify(entry)}\n`
-  fs.appendFileSync(output, encoded, { mode: 0o600 })
-  cursor.output += Buffer.byteLength(encoded)
-  cursor.parent = entry.uuid
-  replaceFile(cursorFile, JSON.stringify(cursor))
-  return () => {
-    try {
-      fs.truncateSync(output, prevOutput)
-      replaceFile(cursorFile, prevCursorRaw)
-    } catch {
-      /* best effort */
-    }
   }
 }
