@@ -1,5 +1,6 @@
 //! Closed sessions keep their tabs. Deleted owners leave recoverable drafts only.
-use std::collections::HashMap;
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 
 use kamin_model::SessionsSnapshot;
 
@@ -11,36 +12,44 @@ pub(crate) fn session_alive(id: &str, snap: Option<&SessionsSnapshot>) -> bool {
     snap.is_none_or(|s| s.sessions.iter().any(|x| x.id == id))
 }
 
-/// Drop the entries of sessions that the snapshot no longer lists.
-pub(crate) fn retain_alive<V>(stash: &mut HashMap<String, V>, snap: Option<&SessionsSnapshot>) {
-    if snap.is_some() {
-        stash.retain(|id, _| session_alive(id, snap));
+// Build at most once per prune, only when a collection actually has an owner.
+fn live_ids(snap: Option<&SessionsSnapshot>) -> impl Fn(&str) -> bool + '_ {
+    let ids = OnceCell::<HashSet<&str>>::new();
+    move |id| {
+        snap.is_none_or(|s| {
+            ids.get_or_init(|| s.sessions.iter().map(|x| x.id.as_str()).collect())
+                .contains(id)
+        })
     }
+}
+
+fn retain_alive<V>(stash: &mut HashMap<String, V>, alive: impl Fn(&str) -> bool) {
+    stash.retain(|id, _| alive(id));
 }
 
 impl RootView {
     /// Release the stashed tabs and URLs of deleted sessions.
     pub(crate) fn prune_session_stash(&mut self) {
-        let snap = self.sessions.as_ref();
+        let alive = live_ids(self.sessions.as_ref());
         let state = &mut self.ed.owners;
-        retain_alive(&mut self.ed.editor_tabs_stash, snap);
-        state.offered.retain(|id| !session_alive(id, snap));
-        state.loaded.retain(|id| session_alive(id, snap));
+        retain_alive(&mut self.ed.editor_tabs_stash, &alive);
+        state.offered.retain(|id| !alive(id));
+        state.loaded.retain(|id| alive(id));
         state
             .pending
-            .retain(|r| r.owner.is_empty() || session_alive(&r.owner, snap));
-        retain_alive(&mut state.layouts, snap);
-        retain_alive(&mut state.errors, snap);
+            .retain(|r| r.owner.is_empty() || alive(&r.owner));
+        retain_alive(&mut state.layouts, &alive);
+        retain_alive(&mut state.errors, &alive);
         let before = state.journal.books.len();
         state
             .journal
             .books
-            .retain(|id, s| session_alive(id, snap) || s.tabs.iter().any(|e| e.draft.is_some()));
+            .retain(|id, s| alive(id) || s.tabs.iter().any(|e| e.draft.is_some()));
         if before != state.journal.books.len() {
             state.journal.write();
         }
 
-        retain_alive(&mut self.browser_url_stash, snap);
+        retain_alive(&mut self.browser_url_stash, alive);
         self.announce_recovery();
         self.offer_orphan();
     }
@@ -71,7 +80,7 @@ mod tests {
     fn deleted_sessions_lose_their_stash() {
         let mut stash: HashMap<String, u32> =
             [("a".into(), 1), ("b".into(), 2), ("c".into(), 3)].into();
-        retain_alive(&mut stash, Some(&snap(&["a", "c"])));
+        retain_alive(&mut stash, live_ids(Some(&snap(&["a", "c"]))));
         let mut left: Vec<_> = stash.keys().cloned().collect();
         left.sort();
         assert_eq!(left, ["a", "c"]);
@@ -82,16 +91,27 @@ mod tests {
         // `open: false` (tab closed) is still a listed session: reopening it
         // brings its file tabs back, so its stash stays.
         let mut stash: HashMap<String, u32> = [("a".into(), 1)].into();
-        retain_alive(&mut stash, Some(&snap(&["a"])));
+        retain_alive(&mut stash, live_ids(Some(&snap(&["a"]))));
         assert_eq!(stash.len(), 1);
     }
 
     #[test]
     fn nothing_is_dropped_before_the_first_snapshot() {
         let mut stash: HashMap<String, u32> = [("a".into(), 1)].into();
-        retain_alive(&mut stash, None);
+        retain_alive(&mut stash, live_ids(None));
         assert_eq!(stash.len(), 1);
         assert!(session_alive("a", None));
         assert!(!session_alive("a", Some(&snap(&["b"]))));
+    }
+
+    #[test]
+    fn many_closed_sessions_keep_their_tabs() {
+        let ids: Vec<_> = (0..1000).map(|n| n.to_string()).collect();
+        let snapshot = snap(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+        let mut stash: HashMap<_, _> = ids[..999].iter().cloned().map(|id| (id, ())).collect();
+        let start = std::time::Instant::now();
+        retain_alive(&mut stash, live_ids(Some(&snapshot)));
+        eprintln!("retain 999 entries {:?}", start.elapsed());
+        assert_eq!(stash.len(), 999);
     }
 }

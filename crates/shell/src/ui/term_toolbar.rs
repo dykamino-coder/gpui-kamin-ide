@@ -25,6 +25,7 @@ pub fn term_toolbar(
     default_shell: Option<&str>,
     // Горизонтальный скролл полосы табов (`.tabs { overflow-x: auto }`)
     tab_scroll: &gpui::ScrollHandle,
+    reveal: bool,
     panel_w: f32,
     // Ширина окна для клампа поповера шеллов гуттером 8
     viewport_w: f32,
@@ -37,16 +38,7 @@ pub fn term_toolbar(
     // дереве; шевроны включаются по факту переполнения
     let content_w = terminals.len() as f32 * TAB_W;
     let overflow = content_w > (panel_w - 70.0).max(0.0);
-    let mut tabs = div()
-        .id("term-tabs")
-        .flex()
-        .items_end()
-        .gap(px(2.0))
-        .flex_1()
-        .min_w(px(0.))
-        // `scrollbar-width: none` — полоса без видимого ползунка
-        .overflow_x_scroll()
-        .track_scroll(tab_scroll);
+    let mut tabs = tab_strip(tab_scroll, active, reveal);
     for (i, t) in terminals.iter().enumerate() {
         tabs = crate::ui::term_tab::term_tab(tabs, i, t, active, tx, p);
     }
@@ -136,4 +128,21 @@ pub fn term_toolbar(
         ));
     }
     bar.child(add).into_any_element()
+}
+
+pub(crate) fn tab_strip(
+    tab_scroll: &gpui::ScrollHandle,
+    active: usize,
+    reveal: bool,
+) -> gpui::Stateful<gpui::Div> {
+    crate::ui::editor::tab_chrome::reveal_tab(tab_scroll, active, reveal)
+        .id("term-tabs")
+        .flex()
+        .items_end()
+        .gap(px(2.0))
+        .flex_1()
+        .min_w(px(0.))
+        // `scrollbar-width: none` — полоса без видимого ползунка
+        .overflow_x_scroll()
+        .track_scroll(tab_scroll)
 }
