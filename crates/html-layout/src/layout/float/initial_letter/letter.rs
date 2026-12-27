@@ -53,7 +53,6 @@ pub(super) fn initial_letter_style(
     letter_px: f32,
     box_h: f32,
     top: f32,
-    own: impl Fn(Option<Len>, Option<Len>) -> f32,
     color: Option<crate::style::values::value::Color>,
     rtl: bool,
     para_indent: f32,
@@ -95,10 +94,7 @@ pub(super) fn initial_letter_style(
             ),
             reset_background: crate::style::computed::StyleGroup::new(
                 crate::style::computed::ResetBackground {
-                    background: (first.reset_background.background
-                        != inherited.reset_background.background)
-                        .then_some(first.reset_background.background)
-                        .flatten(),
+                    background: first.reset_background.background,
                     ..Default::default()
                 },
             ),
@@ -135,25 +131,14 @@ pub(super) fn initial_letter_style(
     // `margin-right: 45px`, а его эталон пишет `margin-right: 41px`
     // = 45 + (−4); у `-vlr` то же на левом краю — `margin-left: 11px`
     // = 15 + (−4).
-    let (mt, ml, mr) = (
-        own(
-            first.reset_box_layout.margin.top,
-            inherited.reset_box_layout.margin.top,
-        ),
-        own(
-            first.reset_box_layout.margin.left,
-            inherited.reset_box_layout.margin.left,
-        ),
-        own(
-            first.reset_box_layout.margin.right,
-            inherited.reset_box_layout.margin.right,
-        ),
-    );
+    let px = |len| match len {
+        Some(Len::Px(value)) => value,
+        _ => 0.0,
+    };
+    let margin = &first.reset_box_layout.margin;
+    let (mt, ml, mr) = (px(margin.top), px(margin.left), px(margin.right));
     style.reset_box_layout.margin.top = Some(Len::Px(if vert { mt } else { mt + top }));
-    style.reset_box_layout.margin.bottom = Some(Len::Px(own(
-        first.reset_box_layout.margin.bottom,
-        inherited.reset_box_layout.margin.bottom,
-    )));
+    style.reset_box_layout.margin.bottom = Some(Len::Px(px(margin.bottom)));
     style.reset_box_layout.margin.left = Some(Len::Px(if vert && !block_rl {
         ml + top
     } else {

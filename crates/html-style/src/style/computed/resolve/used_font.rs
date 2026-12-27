@@ -178,11 +178,17 @@ mod tests;
 
 impl BoxStyle {
     /// The first-line variant follows the same inline ancestry as the ordinary
-    /// run. Only inherited font and foreground change here, never box geometry.
+    /// run. Preserve box geometry and the local vertical alignment.
     pub fn apply_first_line_font(&mut self, line: &Computed) {
         let variant = self.first_line_variant.take();
         let style = variant.as_deref().unwrap_or(line);
         self.inh.font = style.inh.font.clone();
+        self.inh.text_ink = style.inh.text_ink.clone();
+        let align = self.inh.text_flow.vertical_align;
+        self.inh.text_flow = style.inh.text_flow.clone();
+        if self.inh.text_flow.vertical_align != align {
+            self.inh.text_flow.vertical_align = align;
+        }
         self.overlay_pseudo_color(style.inh.ui.color);
     }
 }

@@ -3,24 +3,91 @@
 //! замеряемыми при раскладке; остальные строки берут струт абзаца.
 
 use super::{Line, Paragraph};
+use gpui::LayoutId;
 use gpui::{Font, Pixels, Window};
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+#[derive(Debug, Default)]
+enum Decision {
+    #[default]
+    Missing,
+    Complete,
+    Native(Line, usize),
+    Row(usize),
+}
+
+#[derive(Debug)]
+struct Row {
+    anchor: Rc<Cell<Option<LayoutId>>>,
+    ends: Vec<usize>,
+}
 
 /// A soft wrap can discard spaces, so the visible end alone cannot locate
 /// the start of the next line. Keep the actual measured line and its resume.
 #[derive(Clone, Debug, Default)]
 pub struct FirstLineBreak {
-    measured: Rc<RefCell<Option<(Line, usize)>>>,
+    measured: Rc<RefCell<Decision>>,
+    row: Rc<RefCell<Option<Row>>>,
     frozen: bool,
 }
 
 impl FirstLineBreak {
     pub(crate) fn freeze(&mut self) -> usize {
         self.frozen = true;
-        self.measured
-            .borrow()
-            .as_ref()
-            .map_or(usize::MAX, |(line, _)| line.range.end)
+        match &*self.measured.borrow() {
+            Decision::Missing => 0,
+            Decision::Complete => usize::MAX,
+            Decision::Native(line, _) => line.range.end,
+            Decision::Row(end) => *end,
+        }
+    }
+
+    pub(crate) fn probing(&self) -> bool {
+        !self.frozen
+    }
+
+    pub(crate) fn row_cut(&self) -> Option<usize> {
+        if self.frozen
+            && let Decision::Row(end) = *self.measured.borrow()
+        {
+            return Some(end);
+        }
+        None
+    }
+
+    pub(crate) fn record_row(&self, anchor: Rc<Cell<Option<LayoutId>>>, ends: Vec<usize>) {
+        self.row.replace(Some(Row { anchor, ends }));
+    }
+
+    // Consume the nested tree's actual flex lines before its layout IDs expire.
+    pub(crate) fn finish_row(&self, window: &mut Window) {
+        let Some(row) = self.row.take() else { return };
+        let Some((_, layout)) = row
+            .anchor
+            .get()
+            .and_then(|id| window.parent_flex_layout(id))
+        else {
+            return;
+        };
+        let Some(first) = layout.lines.first() else {
+            return;
+        };
+        let end = first
+            .items
+            .iter()
+            .filter_map(|item| row.ends.get(item.order as usize))
+            .max()
+            .copied();
+        if let Some(end) = end {
+            self.measured.replace(if layout.lines.len() == 1 {
+                Decision::Complete
+            } else {
+                Decision::Row(end)
+            });
+        }
     }
 }
 
@@ -58,17 +125,21 @@ impl Paragraph {
 
     pub(super) fn publish_first_line(&self, lines: &[Line]) {
         if let Some(report) = self.boundary().filter(|b| !b.frozen) {
-            let measured = lines
-                .first()
-                .zip(lines.get(1))
-                .map(|(line, next)| (line.clone(), next.range.start));
+            let measured = match lines {
+                [line, next, ..] => Decision::Native(line.clone(), next.range.start),
+                [_] => Decision::Complete,
+                [] => Decision::Missing,
+            };
             report.measured.replace(measured);
         }
     }
 
     pub(super) fn pinned_first(&self) -> Option<(Line, usize)> {
         let report = self.boundary().filter(|b| b.frozen)?;
-        report.measured.borrow().clone()
+        match &*report.measured.borrow() {
+            Decision::Native(line, resume) => Some((line.clone(), *resume)),
+            _ => None,
+        }
     }
 
     pub(super) fn measure_first_strut(&mut self, window: &mut Window) {
@@ -125,4 +196,9 @@ fn first_wrap_keeps_its_visible_end_and_skipped_space() {
         [0..1, 2..3]
     );
     assert_eq!(lines[0].width, px(20.));
+}
+
+#[test]
+fn no_first_line_report_cannot_style_the_entire_paragraph() {
+    assert_eq!(FirstLineBreak::default().freeze(), 0);
 }

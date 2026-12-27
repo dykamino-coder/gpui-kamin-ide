@@ -142,23 +142,18 @@ pub fn initial_letter_float(
         size_lines * line - l_asc - (desc + half_leading)
     };
     let shift = rows.saturating_sub(sink);
-    // Слой — копия стиля блока плюс объявления `::first-letter`, поэтому
-    // «своё» у слоя — то, что отличается от блока: поля, цвет, фон.
-    let own = |layer: Option<Len>, base: Option<Len>| match layer {
-        Some(Len::Px(v)) if layer != base => v,
-        _ => 0.0,
-    };
-    let color = match first.inh.ui.color {
-        Some(c) if Some(c) != inherited.inh.ui.color => Some(c),
-        // `::first-letter` наследует у `::first-line`
-        // (`initial-letter-with-first-line`: `color: inherit` → цвет строки).
-        _ => inherited
-            .reset_text_box
-            .first_line
-            .as_deref()
-            .and_then(|l| l.inh.ui.color)
-            .or(inherited.inh.ui.color),
-    };
+    let color = first
+        .inh
+        .ui
+        .color
+        .or_else(|| {
+            inherited
+                .reset_text_box
+                .first_line
+                .as_deref()
+                .and_then(|line| line.inh.ui.color)
+        })
+        .or(inherited.inh.ui.color);
     let rtl = inherited.wm().rtl();
     // Отступ первой строки (css-inline-3 §initial-letter-indentation:
     // «'text-indent' … cause a shift in the start of the line's contents
@@ -203,7 +198,6 @@ pub fn initial_letter_float(
         letter_px,
         box_h,
         top,
-        own,
         color,
         rtl,
         para_indent,

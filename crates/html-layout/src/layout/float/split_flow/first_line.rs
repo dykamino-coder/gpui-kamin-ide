@@ -23,11 +23,13 @@ fn measure(build: &Split, width: Pixels, window: &mut Window, cx: &mut App) -> C
     let mut boundary = FirstLineBreak::default();
     // The outer Taffy engine is measuring the host. Use an independent tree
     // for both passes. No layout id of the probe escapes to prepaint.
-    let probe = |at, report, window: &mut Window, cx: &mut App| {
+    let probe = |at, report: FirstLineBreak, window: &mut Window, cx: &mut App| {
         window.with_nested_layout(|win| {
-            build(at, width, report)
+            let height = build(at, width, report.clone())
                 .layout_as_root(space, win, cx)
-                .height
+                .height;
+            report.finish_row(win);
+            height
         })
     };
     let mut height = probe(usize::MAX, boundary.clone(), window, cx);

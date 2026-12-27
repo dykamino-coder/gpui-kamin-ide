@@ -89,17 +89,12 @@ fn letter_style(
     fonts: &crate::text::text_fonts::TextFonts,
     vcx: crate::values::ValueCx<'_>,
 ) -> BoxStyle {
-    let mut letter = own.clone();
-    letter.overlay_font_size(style);
-    letter.inh.font.line_height = style.inh.font.line_height.or(own.inh.font.line_height);
-    letter.overlay_pseudo_color(style.inh.ui.color);
-    letter.inh.font.font_weight = style.inh.font.font_weight.or(own.inh.font.font_weight);
-    letter.inh.font.italic = style.inh.font.italic.or(own.inh.font.italic);
-    letter.inh.font.font_family = style.inh.font.font_family.clone().or(own
-        .inh
-        .font
-        .font_family
-        .clone());
+    // CSS Pseudo 4 places the initial inside the innermost inline on
+    // the first line. Keep its source and inline boundaries on the run.
+    let mut letter = crate::style::cascade::inherit::inherit(own, style, vcx);
+    letter.inline_decoration = own.inline_decoration.clone();
+    letter.self_node = own.self_node;
+    letter.decor_box = own.decor_box;
     if let Some(bg) = style.reset_background.background {
         letter.inline_decoration.band_color = Some(bg);
         // The letter's own band: no element box owns it.
