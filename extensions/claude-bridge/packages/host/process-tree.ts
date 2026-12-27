@@ -2,19 +2,18 @@
 // that stops a process tree (codex app-server, hooks, monitors, shells, the
 // KaminIDE host and the test fixtures).
 //
-// Windows: `taskkill /PID <root> /T /F` walks the tree, but it waits on WMI.
-// A healthy host answers in about two seconds; a host whose WMI does not
-// answer fails after a minute or more ("timeout period expired") and ends
-// nothing. So taskkill gets a deadline, and when it fails, cannot start or
-// misses the deadline, the root is terminated directly (TerminateProcess, no
-// WMI). A Node root's own children sit in its libuv job object and end with
-// it; other descendants cannot be enumerated without WMI, so the verdict
-// says the tree was not confirmed.
+// Windows: `taskkill /T` walks the tree (taskkill.ts), but it waits on WMI. A
+// host whose WMI does not answer fails after a minute or more and ends nothing.
+// So past the deadline, or when taskkill fails or cannot start, the root is
+// terminated directly (TerminateProcess, no WMI). A Node root's own children
+// sit in its libuv job object and end with it; other descendants cannot be
+// enumerated without WMI, so the verdict says the tree was not confirmed.
 // POSIX: the root leads its own process group (spawned detached); the group
 // gets SIGKILL by default. Signal 0 checks when the group is empty.
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from 'node:child_process'
 import { readFile, readdir, readlink } from 'node:fs/promises'
 import { registeredTimers } from '../runtime/registered-timers.js'
+import { askTaskkill, type Stop } from './taskkill.js'
 
 const { clearTimeout, setTimeout } = registeredTimers('shared.process-tree')
 
@@ -47,6 +46,8 @@ export interface TreeKillOptions {
 }
 
 export const TREE_KILL_DEADLINE_MS = 3_000
+/** A busy WMI still answers within this; ending the root sooner orphans what it started. */
+export const WINDOWS_TREE_DEADLINE_MS = 15_000
 const GROUP_POLL_MS = 25
 
 function alive(root: TreeRoot): boolean {
@@ -74,47 +75,34 @@ function terminateRoot(root: TreeRoot, signal: NodeJS.Signals = 'SIGKILL'): void
 export function endProcessTree(root: TreeRoot, options: TreeKillOptions = {}): Promise<TreeEnd> {
   const pid = root.pid
   if (!pid) return Promise.resolve({ tree: false, via: 'gone', reason: 'the process has no pid' })
-  const deadlineMs = options.deadlineMs ?? TREE_KILL_DEADLINE_MS
-  if ((options.platform ?? process.platform) !== 'win32') return endGroup(root, pid, deadlineMs, options.groupSignal)
+  if ((options.platform ?? process.platform) !== 'win32')
+    return endGroup(root, pid, options.deadlineMs ?? TREE_KILL_DEADLINE_MS, options.groupSignal)
   // A gone root can no longer lead taskkill to its descendants (it walks
   // parent pids from a live root): nothing is left to end through it.
   if (root.exitCode != null || root.signalCode != null)
     return Promise.resolve({ tree: false, via: 'gone', reason: 'the process had already exited' })
+  const deadlineMs = options.deadlineMs ?? WINDOWS_TREE_DEADLINE_MS
   const spawn = options.spawn ?? nodeSpawn
   return new Promise<TreeEnd>((resolve) => {
-    let settled = false
-    let deadline: ReturnType<typeof setTimeout> | undefined
-    const settle = (end: TreeEnd): void => {
-      if (settled) return
-      settled = true
+    let over = false
+    const end = (outcome: TreeEnd): void => {
+      if (over) return
+      over = true
       clearTimeout(deadline)
-      resolve(end)
+      resolve(outcome)
     }
-    const fallback = (reason: string): void => {
+    const fail = (reason: string): void => {
+      if (over) return
       terminateRoot(root)
-      settle({ tree: false, via: 'root', reason })
+      end({ tree: false, via: 'root', reason })
     }
-    let killer: ReturnType<typeof nodeSpawn>
-    try {
-      killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-    } catch (error) {
-      fallback(`taskkill could not start: ${String(error)}`)
-      return
-    }
-    deadline = setTimeout(() => {
-      try {
-        killer.kill()
-      } catch {
-        /* already gone */
-      }
-      fallback(`taskkill did not finish in ${deadlineMs} ms`)
+    const stop: Stop = { pid, end, fail, gaveUp: () => {} }
+    const deadline = setTimeout(() => {
+      stop.gaveUp()
+      fail(`taskkill did not finish in ${deadlineMs} ms`)
     }, deadlineMs)
     deadline.unref?.()
-    killer.once('error', (error) => fallback(`taskkill could not start: ${error.message}`))
-    killer.once('exit', (code) => {
-      if (code === 0) settle({ tree: true, via: 'tree' })
-      else fallback(`taskkill exited with ${code}`)
-    })
+    askTaskkill(spawn, stop)
   })
 }
 
@@ -216,7 +204,7 @@ export function endProcessTreeSync(
     status = run('taskkill', ['/pid', String(pid), '/T', '/F'], {
       windowsHide: true,
       stdio: 'ignore',
-      timeout: options.deadlineMs ?? TREE_KILL_DEADLINE_MS,
+      timeout: options.deadlineMs ?? WINDOWS_TREE_DEADLINE_MS,
     }).status
   } catch {
     status = null

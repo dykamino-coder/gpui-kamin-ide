@@ -193,8 +193,9 @@ describe('background task execution policy', () => {
       let completed = false
       const stop = stopBackgroundShellForOwner('tab', 'owner', entry.id).then(() => { completed = true })
       if (process.platform === 'win32') {
+        await Promise.resolve()
         expect(mock.spawn).toHaveBeenCalledWith('taskkill', ['/pid', '7654321', '/T', '/F'], expect.anything())
-        killer.emit('exit', 0)
+        killer.emit('close', 0)
       } else expect(process.kill).toHaveBeenCalledWith(-7654321, 'SIGTERM')
       await new Promise(resolve => setImmediate(resolve))
       expect(completed).toBe(false)

@@ -879,6 +879,54 @@ var init_registered_timers = __esm({
   }
 });
 
+// ../packages/host/taskkill.ts
+function endTogether(spawn14, stops) {
+  const failAll = (reason2) => stops.forEach((stop) => stop.fail(reason2));
+  let killer;
+  try {
+    const roots = stops.flatMap(({ pid }) => ["/pid", String(pid)]);
+    killer = spawn14("taskkill", [...roots, "/T", "/F"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+  } catch (error) {
+    failAll(`taskkill could not start: ${String(error)}`);
+    return;
+  }
+  let waiting4 = stops.length;
+  for (const stop of stops)
+    stop.gaveUp = () => {
+      if (--waiting4 === 0) killer.kill();
+    };
+  let errors = "";
+  killer.stderr?.on("data", (chunk) => errors += chunk.toString("latin1"));
+  killer.once("error", (error) => failAll(`taskkill could not start: ${error.message}`));
+  killer.once("close", (code) => {
+    const named2 = new Set(errors.match(/\d+/g)?.map(Number));
+    const known2 = stops.some(({ pid }) => named2.has(pid));
+    for (const stop of stops)
+      if (code === 0 || known2 && !named2.has(stop.pid)) stop.end({ tree: true, via: "tree" });
+      else stop.fail(`taskkill exited with ${code}`);
+  });
+}
+function askTaskkill(spawn14, stop) {
+  const together2 = asked.get(spawn14);
+  if (together2) {
+    together2.push(stop);
+    return;
+  }
+  const stops = [stop];
+  asked.set(spawn14, stops);
+  queueMicrotask(() => {
+    asked.delete(spawn14);
+    endTogether(spawn14, stops);
+  });
+}
+var asked;
+var init_taskkill = __esm({
+  "../packages/host/taskkill.ts"() {
+    "use strict";
+    asked = /* @__PURE__ */ new Map();
+  }
+});
+
 // ../packages/host/process-tree.ts
 function alive(root) {
   if (root.exitCode != null || root.signalCode != null) return false;
@@ -901,44 +949,33 @@ function terminateRoot(root, signal = "SIGKILL") {
 function endProcessTree(root, options = {}) {
   const pid = root.pid;
   if (!pid) return Promise.resolve({ tree: false, via: "gone", reason: "the process has no pid" });
-  const deadlineMs = options.deadlineMs ?? TREE_KILL_DEADLINE_MS;
-  if ((options.platform ?? process.platform) !== "win32") return endGroup(root, pid, deadlineMs, options.groupSignal);
+  if ((options.platform ?? process.platform) !== "win32")
+    return endGroup(root, pid, options.deadlineMs ?? TREE_KILL_DEADLINE_MS, options.groupSignal);
   if (root.exitCode != null || root.signalCode != null)
     return Promise.resolve({ tree: false, via: "gone", reason: "the process had already exited" });
+  const deadlineMs = options.deadlineMs ?? WINDOWS_TREE_DEADLINE_MS;
   const spawn14 = options.spawn ?? import_node_child_process3.spawn;
   return new Promise((resolve2) => {
-    let settled = false;
-    let deadline2;
-    const settle2 = (end) => {
-      if (settled) return;
-      settled = true;
+    let over = false;
+    const end = (outcome) => {
+      if (over) return;
+      over = true;
       clearTimeout2(deadline2);
-      resolve2(end);
+      resolve2(outcome);
     };
-    const fallback = (reason2) => {
+    const fail = (reason2) => {
+      if (over) return;
       terminateRoot(root);
-      settle2({ tree: false, via: "root", reason: reason2 });
+      end({ tree: false, via: "root", reason: reason2 });
     };
-    let killer;
-    try {
-      killer = spawn14("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-    } catch (error) {
-      fallback(`taskkill could not start: ${String(error)}`);
-      return;
-    }
-    deadline2 = setTimeout2(() => {
-      try {
-        killer.kill();
-      } catch {
-      }
-      fallback(`taskkill did not finish in ${deadlineMs} ms`);
+    const stop = { pid, end, fail, gaveUp: () => {
+    } };
+    const deadline2 = setTimeout2(() => {
+      stop.gaveUp();
+      fail(`taskkill did not finish in ${deadlineMs} ms`);
     }, deadlineMs);
     deadline2.unref?.();
-    killer.once("error", (error) => fallback(`taskkill could not start: ${error.message}`));
-    killer.once("exit", (code) => {
-      if (code === 0) settle2({ tree: true, via: "tree" });
-      else fallback(`taskkill exited with ${code}`);
-    });
+    askTaskkill(spawn14, stop);
   });
 }
 async function onlyAdoptedZombies(group, until) {
@@ -1000,15 +1037,17 @@ async function endGroup(root, pid, deadlineMs, signal = "SIGKILL") {
   }
   return { tree: true, via: "tree" };
 }
-var import_node_child_process3, import_promises5, clearTimeout2, setTimeout2, TREE_KILL_DEADLINE_MS, GROUP_POLL_MS;
+var import_node_child_process3, import_promises5, clearTimeout2, setTimeout2, TREE_KILL_DEADLINE_MS, WINDOWS_TREE_DEADLINE_MS, GROUP_POLL_MS;
 var init_process_tree = __esm({
   "../packages/host/process-tree.ts"() {
     "use strict";
     import_node_child_process3 = require("node:child_process");
     import_promises5 = require("node:fs/promises");
     init_registered_timers();
+    init_taskkill();
     ({ clearTimeout: clearTimeout2, setTimeout: setTimeout2 } = registeredTimers("shared.process-tree"));
     TREE_KILL_DEADLINE_MS = 3e3;
+    WINDOWS_TREE_DEADLINE_MS = 15e3;
     GROUP_POLL_MS = 25;
   }
 });
@@ -3390,8 +3429,8 @@ function withReturned(draft2, returned, block) {
     }
   };
 }
-function returnInto(draft2, returned, block, asked2, unedited = false) {
-  if (!asked2) {
+function returnInto(draft2, returned, block, asked3, unedited = false) {
+  if (!asked3) {
     if (draft2.text === returned.text && sameFiles(draft2, returned)) return { verdict: "held" };
     const untouched = !!block && draft2.text === block.text && draft2.attachments.length === block.attachments;
     const empty4 = !draft2.text.trim() && !draft2.attachments.length;
@@ -4058,13 +4097,13 @@ function askedQuestions(input) {
   }
   return (Array.isArray(questions) ? questions : [input]).filter(Boolean);
 }
-function asked(kind, input) {
+function asked2(kind, input) {
   const text8 = kind === "plan" ? input?.plan : askedQuestions(input)[0]?.question;
   return { kind, text: typeof text8 === "string" ? text8.trim().slice(0, QUOTED) : "" };
 }
 function askedBy(block) {
   const kind = block.type === "tool_use" && typeof block.name === "string" ? KINDS2[stripMcpPrefix(block.name)] : void 0;
-  return kind && asked(kind, block.input);
+  return kind && asked2(kind, block.input);
 }
 function movesOn(row) {
   return conversationRecordKind(row) === "human" && !lateAnswerKind(userText(conversationContent(row)));
@@ -5160,11 +5199,11 @@ var init_http_client = __esm({
 });
 
 // ../packages/client/transport/http.ts
-function bridgeToken(data, asked2) {
+function bridgeToken(data, asked3) {
   const token = data;
   if (!token || token.name !== void 0 && !isText(token.name) || !isText(token.token) || !token.token) return null;
   return {
-    name: token.name ?? asked2,
+    name: token.name ?? asked3,
     token: token.token,
     ...isText(token.id) ? { id: token.id } : {},
     ...isText(token.createdAt) ? { createdAt: token.createdAt } : {}
@@ -5554,7 +5593,7 @@ function askInTab(tabId, card, { signal, message }, left) {
     let release;
     const keep = () => {
       kept2 = true;
-      const what = card.isPlanApproval ? asked("plan", card) : asked("question", card);
+      const what = card.isPlanApproval ? asked2("plan", card) : asked2("question", card);
       release = chats2?.hold(tabId, requestId, what, () => close(null));
     };
     const close = (answer3) => {
@@ -19418,8 +19457,8 @@ async function endMonitorProcess(child) {
     const { tree: tree2 } = await endProcessTree(child, { deadlineMs: TREE_KILL_MS });
     return tree2 && waitForExit(child, FORCE_MS);
   }
-  const asked2 = await endProcessTree(child, { groupSignal: "SIGTERM", deadlineMs: GRACE_MS });
-  const { tree } = asked2.tree ? asked2 : await endProcessTree(child, { deadlineMs: FORCE_MS });
+  const asked3 = await endProcessTree(child, { groupSignal: "SIGTERM", deadlineMs: GRACE_MS });
+  const { tree } = asked3.tree ? asked3 : await endProcessTree(child, { deadlineMs: FORCE_MS });
   return (tree || exited(child)) && waitForExit(child, FORCE_MS);
 }
 var TREE_KILL_MS, GRACE_MS, FORCE_MS, exited;
@@ -50198,8 +50237,8 @@ function itemText(item2, view) {
 }
 function listText(list2, view) {
   const { kind, id } = view;
-  const asked2 = list2.items.filter((item2) => (!kind || item2.kind === kind) && (id === void 0 || item2.id === id || item2.id.startsWith(`${id}/`)));
-  const shown2 = (kind || id !== void 0 ? asked2 : asked2.filter((item2) => !isPart(item2))).sort((a, b) => Number(b.problems.length > 0) - Number(a.problems.length > 0));
+  const asked3 = list2.items.filter((item2) => (!kind || item2.kind === kind) && (id === void 0 || item2.id === id || item2.id.startsWith(`${id}/`)));
+  const shown2 = (kind || id !== void 0 ? asked3 : asked3.filter((item2) => !isPart(item2))).sort((a, b) => Number(b.problems.length > 0) - Number(a.problems.length > 0));
   const broken = shown2.filter(({ problems }) => problems.length).length;
   const rows2 = shown2.slice(0, ROWS);
   return [
@@ -54683,7 +54722,7 @@ function chatNotices(tabs2, pageVisible, open) {
   };
   const known2 = /* @__PURE__ */ new Map();
   let marked = /* @__PURE__ */ new Set();
-  const asked2 = ({ channel, args }) => {
+  const asked3 = ({ channel, args }) => {
     const words = WORDS[channel];
     const form = channel === "mcp-elicitation-request";
     const card = args[form ? 0 : 1];
@@ -54700,7 +54739,7 @@ function chatNotices(tabs2, pageVisible, open) {
     /** A card came or went, or the person may see another chat now. A card is
      *  announced once: when it comes and nobody sees it. */
     update() {
-      const cards2 = open().map(asked2).filter((card) => card !== void 0);
+      const cards2 = open().map(asked3).filter((card) => card !== void 0);
       const keys = new Set(cards2.map(({ key: key2 }) => key2));
       for (const [key2, { tabId, requestId }] of known2) if (!keys.has(key2)) {
         known2.delete(key2);
@@ -56885,10 +56924,10 @@ var TabElicitations = class {
   /** After a reattach: `open` are the questions the server still asks. Any
    *  other was ended while the socket was away and can no longer be answered. */
   reconcile(open) {
-    const asked2 = new Set(open);
+    const asked3 = new Set(open);
     for (const [requestId, { kept: kept2 }] of [...this.pending]) {
       if (kept2) continue;
-      if (!asked2.has(requestId)) this.close(requestId);
+      if (!asked3.has(requestId)) this.close(requestId);
       else this.deliver(requestId);
     }
   }
@@ -60108,8 +60147,8 @@ var LeftCards = class {
   rows;
   cards = /* @__PURE__ */ new Map();
   /** The card waits without its call; `withdraw` when the person went on. Returns its release. */
-  hold(requestId, asked2, withdraw) {
-    this.cards.set(requestId, { asked: asked2, withdraw });
+  hold(requestId, asked3, withdraw) {
+    this.cards.set(requestId, { asked: asked3, withdraw });
     return () => {
       this.cards.delete(requestId);
     };
@@ -60119,8 +60158,8 @@ var LeftCards = class {
     if (!this.cards.size) return;
     const rows2 = this.rows();
     const now = live.some(movesOn);
-    for (const [requestId, { asked: asked2, withdraw }] of [...this.cards]) {
-      if (!(wentOn(rows2, asked2) ?? now)) continue;
+    for (const [requestId, { asked: asked3, withdraw }] of [...this.cards]) {
+      if (!(wentOn(rows2, asked3) ?? now)) continue;
       this.cards.delete(requestId);
       withdraw();
     }
@@ -60467,17 +60506,17 @@ function lastAnswer(row) {
   return typeof reason2 === "string" && reason2 !== "" && reason2 !== "tool_use" && reason2 !== "pause_turn";
 }
 function turnBounds(rows2) {
-  let asked2 = false, answered = false, finished3 = false;
+  let asked3 = false, answered = false, finished3 = false;
   for (let i = rows2.length - 1; i >= 0; i--) {
     const row = rows2[i];
     if (row.isSidechain) continue;
-    if (saysStopped(row)) return { stopped: true, started: asked2 || answered, finished: finished3 };
+    if (saysStopped(row)) return { stopped: true, started: asked3 || answered, finished: finished3 };
     if (row.type === "assistant") {
       finished3 ||= !answered && lastAnswer(row);
       answered = true;
-    } else if (conversationRecordKind(row) === "human") asked2 = true;
+    } else if (conversationRecordKind(row) === "human") asked3 = true;
   }
-  return { stopped: false, started: asked2, finished: finished3 };
+  return { stopped: false, started: asked3, finished: finished3 };
 }
 
 // ../packages/client/host/tab-frame-host.ts
@@ -62043,7 +62082,7 @@ function tabElicitations(tab) {
         return tab.submitText(approvedPlanMessage(plan, left || inPlan), newId());
       },
       reject: (plan) => tab.submitText(rejectedPlanMessage(plan), newId()),
-      hold: (requestId, plan, withdraw) => tab.left.hold(requestId, asked("plan", { plan }), withdraw),
+      hold: (requestId, plan, withdraw) => tab.left.hold(requestId, asked2("plan", { plan }), withdraw),
       show: (card) => emitPageEvent(tab.window.webContents, "elicitation-request", tabId, card),
       undelivered: (requestId) => {
         const reason2 = "The chat is not connected yet. Answer again in a moment.";
@@ -62281,11 +62320,11 @@ var CommandReporter = class {
 };
 
 // ../packages/client/host/tab-command-events.ts
-function commandSnapshot(pending6, owner2, shells, asked2) {
+function commandSnapshot(pending6, owner2, shells, asked3) {
   const calls3 = [];
   for (const [id, call] of pending6) {
     if (call.taskOwner && call.taskOwner !== owner2) continue;
-    calls3.push({ id, output: call.output?.last() ?? "", ...asked2.has(id) ? { waiting: true } : {} });
+    calls3.push({ id, output: call.output?.last() ?? "", ...asked3.has(id) ? { waiting: true } : {} });
     if (calls3.length === 128) break;
   }
   return { calls: calls3, shells, instance: CLIENT_INSTANCE };
@@ -67531,13 +67570,13 @@ function ruleFrom(source) {
   const paths2 = trigger === "glob" ? (fields4.text("globs") ?? "").split(",").map((glob) => glob.trim()).filter(Boolean) : [];
   const description = fields4.text("description");
   const kept2 = { ...description ? { description } : {}, ...paths2.length ? { paths: paths2 } : {} };
-  const asked2 = { model_decision: "the model found it useful", manual: "you named it" }[trigger];
+  const asked3 = { model_decision: "the model found it useful", manual: "you named it" }[trigger];
   return {
     description,
     off: trigger === "manual" || void 0,
     text: Object.keys(kept2).length ? declared2(kept2, body(source)) : `${body(source)}
 `,
-    notes: asked2 ? [`Antigravity gave it when ${asked2}, in Bridge every chat gets it`] : []
+    notes: asked3 ? [`Antigravity gave it when ${asked3}, in Bridge every chat gets it`] : []
   };
 }
 var CLAUDE_MANIFEST = ".claude-plugin/plugin.json";
@@ -70734,9 +70773,9 @@ var Extensions = class {
     })();
   }
   /** `kept`: files read before will do. */
-  async read(asked2, read, kept2 = false) {
+  async read(asked3, read, kept2 = false) {
     const folder = this.sources.folder();
-    const cwd = asked2 ?? folder;
+    const cwd = asked3 ?? folder;
     const report2 = await this.sources.report({ read, ...cwd ? { cwd } : {} });
     const changes = this.fileChanges;
     const files3 = kept2 && this.files?.cwd === cwd && this.files || await readExtensionFiles(cwd);
@@ -72888,8 +72927,8 @@ var TabQuestions = class {
   }
   open;
   /** The one session that waits for this answer; none when two could. */
-  owner(asked2) {
-    return uniqueQuestionOwner(this.open.byId.values(), (tab) => asked2(tab.connection))?.connection;
+  owner(asked3) {
+    return uniqueQuestionOwner(this.open.byId.values(), (tab) => asked3(tab.connection))?.connection;
   }
   respondPermission(requestId, decision, tabId) {
     if (typeof tabId === "string") {
@@ -73679,12 +73718,12 @@ var WorkspaceRefusalRestores = class {
   }
   /** Writes a returned message into the tab's draft. `asked`: the user took
    *  it back. Else it goes in only where it meets no newer input. */
-  async put(tabId, value2, batch, asked2, sentAt) {
+  async put(tabId, value2, batch, asked3, sentAt) {
     const owner2 = this.owner(tabId);
     await this.drafts.busy?.(tabId)?.catch(() => {
     });
     const state = this.drafts.get(tabId);
-    const next = returnInto(state.value, value2, this.blocks.get(owner2), asked2, state.revision === sentAt);
+    const next = returnInto(state.value, value2, this.blocks.get(owner2), asked3, state.revision === sentAt);
     if (next.verdict === "held") return "put";
     if (next.verdict === "keep") return "keep";
     const reuse = state.value.attachments.length > 0 && next.draft.attachments === state.value.attachments;
@@ -73692,7 +73731,7 @@ var WorkspaceRefusalRestores = class {
     const result = await this.drafts.update(tabId, state.revision, update, batch);
     if (!result.accepted) return "conflict";
     this.blocks.set(owner2, next.block);
-    const announced = asked2 ? result.state : { ...result.state, returned: value2 };
+    const announced = asked3 ? result.state : { ...result.state, returned: value2 };
     try {
       this.announce(tabId, announced);
     } catch (error) {
