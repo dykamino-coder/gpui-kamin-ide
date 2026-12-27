@@ -8,22 +8,14 @@
 use super::flow::blocks_flow;
 use crate::dom::Node;
 use crate::layout::options::RenderOpts;
-use crate::render::first_letter_scope::Scope;
 use crate::style::computed::BoxStyle;
 use gpui::AnyElement;
 
-/// Подготовка детей вернула бы `nodes` без изменений.
-///
-/// Исключения: гибкий контейнер и сетка (свои анонимные элементы) и буквица
-/// `initial-letter`, которая вырезает первую букву из текста в плавающий узел.
+/// Only an unstyled text run can bypass child preparation.
 pub(super) fn applies(nodes: &[Node], inherited: &BoxStyle, ordered_context: bool) -> bool {
     !ordered_context
         && nodes.iter().all(|n| matches!(n, Node::Text(_)))
-        && inherited
-            .reset_text_box
-            .first_letter
-            .as_deref()
-            .is_none_or(|first| first.reset_text_box.initial_letter.is_none())
+        && inherited.reset_text_box.first_letter_own.is_none()
 }
 
 pub(super) async fn flow(
@@ -38,7 +30,6 @@ pub(super) async fn flow(
         nodes,
         vec![],
         vec![],
-        Scope::new(nodes, inherited),
         inherited,
         opts,
         false,
@@ -71,7 +62,7 @@ mod tests {
         };
         BoxStyle::from(Computed {
             reset_text_box: StyleGroup::new(ResetTextBox {
-                first_letter: Some(Box::new(letter)),
+                first_letter_own: Some(Box::new(letter)),
                 ..Default::default()
             }),
             ..Default::default()
@@ -83,7 +74,7 @@ mod tests {
         let plain = BoxStyle::from(Computed::default());
         assert!(applies(&text(), &plain, false));
         assert!(applies(&[], &plain, false));
-        assert!(applies(&text(), &with_first_letter(None), false));
+        assert!(!applies(&text(), &with_first_letter(None), false));
     }
 
     #[test]

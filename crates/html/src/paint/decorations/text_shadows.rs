@@ -67,7 +67,7 @@ pub(crate) fn with_text_shadow(
     let flat = !style.wm().vertical()
         && !style.turned_line()
         && style.reset_text_box.first_line.is_none()
-        && style.reset_text_box.first_letter.is_none()
+        && style.reset_text_box.first_letter_own.is_none()
         && style.inh.text_ink.text_emphasis.is_none();
     // Тени строчных коробок (css-text-decor-3 §4: `text-shadow` действует на
     // текст КАЖДОЙ коробки, не только блока): группы по набору теней, в

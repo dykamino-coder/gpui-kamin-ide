@@ -58,11 +58,10 @@ pub struct ResetTextBox {
     /// Кегль РОДИТЕЛЯ строчного куска: `text-top`/`text-bottom` равняются по
     /// его текстовой области, а не по самой высокой в строке.
     pub vertical_align_base: Option<f32>,
-    /// Стиль первой буквы абзаца (`::first-letter`).
-    ///
-    /// Живёт в стиле, а не в элементе, потому что абзац собирается из кусков
-    /// уже без узла-родителя: до кусков доезжает только вычисленный стиль.
-    pub first_letter: Option<Box<Computed>>,
+    /// Keyframes on the originating block affect its synthetic letter alone.
+    pub first_letter_frames: Option<std::rc::Rc<Vec<(f32, Computed)>>>,
+    /// First-line inheritance has already been resolved for this pseudo.
+    pub is_first_letter: bool,
     /// Renderer metadata: marker text is outside first-letter selection.
     pub first_letter_excluded: bool,
     /// Own declarations remain separate for fictitious inheritance in descendants.

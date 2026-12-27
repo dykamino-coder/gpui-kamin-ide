@@ -6,8 +6,6 @@
 
 use crate::dom::Node;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
-mod first_letter_descendants;
-mod first_letter_scope;
 pub(super) mod first_line_descendants;
 mod first_line_text;
 

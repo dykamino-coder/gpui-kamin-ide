@@ -21,7 +21,6 @@ pub(super) async fn blocks_flow(
     nodes: &[Node],
     run_breaks: Vec<usize>,
     mut out: Vec<AnyElement>,
-    mut letter_scope: crate::render::first_letter_scope::Scope,
     inherited: &BoxStyle,
     opts: &RenderOpts,
     ordered_context: bool,
@@ -84,7 +83,7 @@ pub(super) async fn blocks_flow(
             start = idx;
             let t = trim::para_flags(trim_own, std::mem::take(&mut first_para), false);
             out.push(paint_inline_step7(
-                letter_scope.paragraph(
+                crate::render::paragraph::route::paragraph_probed(
                     taken,
                     inherited,
                     &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
@@ -108,7 +107,7 @@ pub(super) async fn blocks_flow(
                 trim::rest_is_empty(&nodes[idx..]),
             );
             out.push(paint_inline_step7(
-                letter_scope.paragraph(
+                crate::render::paragraph::route::paragraph_probed(
                     taken,
                     inherited,
                     &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),
@@ -211,7 +210,7 @@ pub(super) async fn blocks_flow(
     if start < nodes.len() {
         let t = trim::para_flags(trim_own, first_para, true);
         out.push(paint_inline_step7(
-            letter_scope.paragraph(
+            crate::render::paragraph::route::paragraph_probed(
                 &nodes[start..],
                 inherited,
                 &opts.inner_value(|cx| cx.inline.trim_para = Some((owner, t))),

@@ -155,22 +155,7 @@ pub(crate) fn paragraph_pieces_routed(
     } else {
         inline::trim_edge_spaces(&mut pieces);
     }
-    pieces = style_pieces(
-        pieces,
-        inherited,
-        first_line_at,
-        first_line,
-        opts.cx.text_fonts(),
-        opts.cx.vcx(),
-    );
-    // Межсловный интервал и отступ первой строки требуют строки из слов, а
-    // единый текстовый блок их не умеет — поэтому решение принимается ДО
-    // сборки блока, иначе оба свойства молча пропадали.
-    // Отступ первой строки. Абсолютную часть разбор уже свёл к точкам, доля
-    // же берётся от ширины содержащего блока и здесь ещё неизвестна — её
-    // считает раскладка строк, когда ширина решена.
-    // `calc(50% - 3px)` несёт обе части разом: `Paragraph` складывает
-    // `px + pct × ширина строки` сам (`lines.rs`, css-text-3 §2.1).
+    pieces = style_pieces(pieces,inherited,first_line_at,first_line);
     let mixed = match inherited.inh.text_flow.text_indent {
         Some(Len::Calc(i)) => crate::style::values::value::calc_get(i, vcx).pct_px(),
         _ => None,

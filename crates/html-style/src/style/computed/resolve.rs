@@ -10,6 +10,7 @@ mod container_units;
 pub(in crate::style::computed) mod decor_inset;
 mod derived;
 mod em;
+mod first_letter;
 mod font_size;
 mod glyph_units;
 mod len_cx;

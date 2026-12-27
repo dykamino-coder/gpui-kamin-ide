@@ -1,16 +1,13 @@
-//! Знаки двунаправленности и стили первой буквы и строки.
+//! Bidi controls and first-line styling of the final paragraph.
 
 use crate::style::computed::{BoxStyle, Computed};
 use crate::text::inline;
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn style_pieces(
     mut pieces: Vec<inline::Piece>,
     inherited: &BoxStyle,
     first_line_at: usize,
     first_line: &Computed,
-    fonts: &crate::text::text_fonts::TextFonts,
-    vcx: crate::values::ValueCx<'_>,
 ) -> Vec<inline::Piece> {
     // Свой `unicode-bidi` у самого абзаца знаками не обрамлялся: их ставит
     // сборка КУСКОВ, а корень абзаца куском не бывает. Из-за этого
@@ -64,45 +61,6 @@ pub(crate) fn style_pieces(
                 *text = text.replace('\n', &again);
             }
         }
-    }
-    // Буквица: первая буква абзаца — свой кусок со своим стилем. Кегль куска
-    // доезжает до прогона (патч GPUI), поэтому она может быть крупнее строки.
-    // Слой с `initial-letter` сюда не доходит: такая буквица уже ушла
-    // плавающим узлом (`initial_letter_float`), и следующая буква абзаца не
-    // должна стать второй буквицей с кеглем слоя.
-    if let Some(first) = inherited
-        .reset_text_box
-        .first_letter
-        .as_deref()
-        .filter(|f| f.reset_text_box.initial_letter.is_none())
-    {
-        // Слой — копия стиля блока плюс объявления `::first-letter`
-        // (`layout::box_tree::pseudo_line_layers`): фон блока в нём чужой, букве его не красить —
-        // тот же отсев, что в `initial_letter_float`.
-        let mut first = first.clone();
-        if first.reset_background.background == inherited.reset_background.background {
-            first.reset_background.background = None;
-        }
-        // Inherited values of the letter come from the element that holds
-        // the letter, not from the block (Blink `FirstLetterPseudoElement::
-        // StyleForFirstLetter`: parent style = the first letter text's
-        // parent; css-pseudo-4 §first-letter-styling, the fictional tag sequence
-        // sits inside the innermost element). Values the layer only copied
-        // from the block must not override a nested element's own
-        // (`display-contents-first-letter-002`: `<span>` color green).
-        if first.inh.ui.color == inherited.inh.ui.color {
-            first.inh.ui.color = None;
-        }
-        if first.inh.font.font_family == inherited.inh.font.font_family {
-            first.inh.font.font_family = None;
-        }
-        if first.inh.font.font_weight == inherited.inh.font.font_weight {
-            first.inh.font.font_weight = None;
-        }
-        if first.inh.font.italic == inherited.inh.font.italic {
-            first.inh.font.italic = None;
-        }
-        pieces = inline::split_first_letter(pieces, &first, fonts, vcx);
     }
     if first_line_at > 0 {
         pieces = inline::style_first_line(pieces, first_line_at, first_line, inherited);

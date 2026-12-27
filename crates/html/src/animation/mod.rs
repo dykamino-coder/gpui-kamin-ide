@@ -11,6 +11,7 @@ pub(super) mod animation_live;
 pub(crate) use kamin_layout::animation::clock;
 mod composited;
 pub mod frames;
+mod first_letter;
 mod keyframe;
 mod keyframe_time;
 pub(crate) mod motion;
