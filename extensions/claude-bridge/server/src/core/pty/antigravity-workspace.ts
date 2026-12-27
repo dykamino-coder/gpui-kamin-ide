@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { config as serverConfig } from '../config'
-import { pluginFingerprints } from '../sync/content-identity'
+import { treeFingerprint } from '../sync/content-identity'
 import { userConfigSnapshot } from './user-config-snapshot'
 import { withSyncSnapshotLock } from '../sync/lock'
 import type { PtySession } from '../types/pty'
@@ -47,7 +47,7 @@ export async function prepareAntigravityWorkspace(
       withSyncSnapshotLock(bearerHash, async () => {
         if (chat.launch.pluginsLinked) {
           const { pluginRoot } = userConfigSnapshot(bearerHash, config.cwd)
-          chat.launch.pluginsLinked((await pluginFingerprints(pluginRoot)).inputs)
+          chat.launch.pluginsLinked(await treeFingerprint(pluginRoot))
         }
         signal?.throwIfAborted()
         return refreshAntigravityUserConfiguration({

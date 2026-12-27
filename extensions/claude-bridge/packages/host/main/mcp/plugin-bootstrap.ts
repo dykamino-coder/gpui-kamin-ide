@@ -15,7 +15,7 @@ export async function incompleteInstall(state: McpServerState): Promise<string |
       c.command !== 'node' || c.args?.length !== 1 || !c.args[0]) return
   const root = path.resolve(path.dirname(c.args[0]))
   if (!path.isAbsolute(c.args[0]) || !ownedCache(c.pluginName, c.marketplace, root) ||
-      !/^cache-[a-f0-9-]{36}$/i.test(path.basename(root)) ||
+      !/^cache-(?:[a-f0-9-]{36}|[a-f0-9]{36}-[1-9]\d*)$/i.test(path.basename(root)) ||
       path.basename(c.args[0]) !== 'boot.cjs' ||
       path.resolve(c.sourcePath) !== path.join(root, '.mcp.json')) return
   const modules = path.join(root, 'node_modules')

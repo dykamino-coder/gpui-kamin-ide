@@ -1,8 +1,10 @@
 // The files of a plugin: their copy into Bridge's folder, and whether a copy
 // still is what its source holds.
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { EXTENSION_LEFT_OUT } from '@kamin/bridge-contracts/component-limits'
+import { UNUSED_MARK } from './unused-copies'
 
 const skip = new Set(EXTENSION_LEFT_OUT)
 
@@ -59,6 +61,8 @@ export async function sameTree(source: string, copy: string): Promise<boolean> {
     while (pending.length) {
       const dir = pending.pop()!
       const [from, to] = await Promise.all([taken(path.join(source, dir)), taken(path.join(copy, dir))])
+      // The host can have marked an unreferenced copy for later cleanup.
+      if (!dir && !from.files.includes(UNUSED_MARK)) to.files = to.files.filter(name => name !== UNUSED_MARK)
       if (!sameNames(from.files, to.files) || !sameNames(from.folders, to.folders)) return false
       for (const name of from.files) if (!await sameFile(path.join(source, dir, name), path.join(copy, dir, name))) return false
       pending.push(...from.folders.map(name => path.join(dir, name)))
@@ -67,4 +71,25 @@ export async function sameTree(source: string, copy: string): Promise<boolean> {
   } catch {
     return false // The copy is gone or cannot be read: a new one is needed.
   }
+}
+
+/** Name the exact staged tree, independent of discovery order, registry
+ *  version and timestamps. Stream resources in bounded chunks. */
+export async function cacheName(staging: string): Promise<string> {
+  const tree = createHash('sha256')
+  const pending = ['']
+  while (pending.length) {
+    const dir = pending.pop()!
+    const { folders, files } = await taken(path.join(staging, dir))
+    tree.update(JSON.stringify([dir, folders.sort(), files.sort()]))
+    for (const name of files) {
+      const file = createHash('sha256')
+      for await (const chunk of fs.createReadStream(path.join(staging, dir, name))) file.update(chunk)
+      tree.update(file.digest())
+    }
+    for (const name of folders) pending.push(dir ? dir + '/' + name : name)
+  }
+  // Keep the previous path length for launchers on Windows. Reuse always
+  // requires a full comparison, including after a collision or local edits.
+  return 'cache-' + tree.digest('hex').slice(0, 36)
 }

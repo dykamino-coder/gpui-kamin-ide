@@ -58,3 +58,14 @@ it('leaves project servers and completed installs alone', async () => {
   await fs.writeFile(path.join(modules, '.package-lock.json'), '{}')
   expect(await incompleteInstall(state)).toBeUndefined()
 })
+
+it('recognizes a managed copy beside a locally modified cache', async () => {
+  const original = path.dirname(modules)
+  const sibling = path.join(path.dirname(original), 'cache-' + 'a'.repeat(36) + '-1')
+  await fs.rename(original, sibling)
+  state.config.args = [path.join(sibling, 'boot.cjs')]
+  state.config.sourcePath = path.join(sibling, '.mcp.json')
+  const missing = path.join(sibling, 'node_modules', 'fixture', 'missing.js')
+  state.permanentFailure = "Cannot find module '" + missing + "'"
+  expect(await incompleteInstall(state)).toBe(path.join(sibling, 'node_modules'))
+})

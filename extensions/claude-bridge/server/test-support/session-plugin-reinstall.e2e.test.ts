@@ -9,7 +9,7 @@ import { getSession } from '../src/core/pty/session-core'
 import { pluginsPending } from '../src/core/pty/session-plugin-change'
 import { sessionPolicyChanged } from '../src/core/pty/session-use'
 import { initBridgeState } from '@kamin/bridge-host/main/bridge-state'
-import { installFolder } from '@kamin/bridge-host/main/plugins/operations'
+import { installFolder, uninstallPlugin } from '@kamin/bridge-host/main/plugins/operations'
 import { buildPluginSnapshots } from '@kamin/bridge-host/main/sync/plugin-snapshot'
 
 vi.mock('vscode', () => ({}))
@@ -24,19 +24,19 @@ async function install(skill = 'A', hook = 'A', description = 'A', version = '1.
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.writeFileSync(target, value)
   }
-  put('.claude-plugin/plugin.json', JSON.stringify({ name: 'fruit', description, version }))
+  put('.claude-plugin/plugin.json', JSON.stringify({ name: 'fruit', description, version: '1.0.0' }))
   put('skills/read/SKILL.md', 'Read ${CLAUDE_PLUGIN_ROOT} ' + skill)
   const modules = ['./a.mjs', './b.mjs']
   put('hooks/hooks.json', JSON.stringify({ modules: reverse ? modules.reverse() : modules }))
   put('hooks/a.mjs', 'export const name = "' + hook + '"')
   put('hooks/b.mjs', 'export const name = "B"')
-  const { key, cacheDir } = await installFolder({ name: 'fruit', source })
+  const { key, cacheDir } = await installFolder({ name: 'fruit', source, version })
   const plugins = await buildPluginSnapshots()
   expect(plugins[key]?.sourceRoot).toBe(cacheDir)
   expect(plugins[key]?.skills?.['read/SKILL.md']).toContain(cacheDir)
   expect(plugins[key]?.files?.['hooks/a.mjs']).toBeDefined()
   await publish(plugins)
-  return { cacheDir, plugins }
+  return { cacheDir, key, plugins }
 }
 
 async function publish(plugins: Awaited<ReturnType<typeof buildPluginSnapshots>>) {
@@ -56,7 +56,13 @@ it('keeps a chat through real reinstalls and reloads one-byte changes to launch 
   const id = client.frames.find((f) => f.type === 'session:created')!.sessionId
   const session = getSession(id)!
   session.pendingElicitations.set('q', {} as never)
-  expect((await install()).cacheDir).not.toBe(first.cacheDir)
+  expect((await install()).cacheDir).toBe(first.cacheDir)
+  expect(pluginsPending(session)).toBe(false)
+  const originalPath = path.join(first.cacheDir, 'skills/read/SKILL.md')
+  await uninstallPlugin(first.key)
+  expect(fs.existsSync(originalPath)).toBe(false)
+  expect((await install()).cacheDir).toBe(first.cacheDir)
+  expect(fs.readFileSync(originalPath, 'utf8')).toContain('Read')
   expect(pluginsPending(session)).toBe(false)
   await install('A', 'A', 'A', '2.0.0')
   expect(pluginsPending(session)).toBe(false)
