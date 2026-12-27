@@ -67,11 +67,11 @@ pub enum EdEvent {
     OpenFileAt(String, u32),
     /// Файл, строка и столбец (1-based) по ссылке из чата.
     OpenTextLocation(String, u32, u32),
-    /// Содержимое файла прочитано: (path, text, целевая строка 1-based).
-    FileOpened(String, crate::editor_file::Document, Option<(u32, u32)>),
+    /// Ticket identifies the session, path and navigation target.
+    FileOpened(u64, crate::editor_file::Document),
     /// Чтение файла не удалось — вкладка рисует карточку `.error`
     /// вместо редактора (`MonacoEditor.tsx:345`).
-    FileOpenFailed(String, String),
+    FileOpenFailed(u64, String),
     /// Открыть панель поиска активного таба редактора (Ctrl+F). Нужно
     /// парити-гейту: клавиши probe в gpui не доставляет, а панель рисует
     /// вендорный `Input`, и снять её кадром иначе нечем.
