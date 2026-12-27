@@ -53,6 +53,13 @@ pub fn render_modal(
                 .child(
                     div()
                         .id("terminal-paste-preview")
+                        .font_family(crate::ui::term_canvas::FONT)
+                        .text_color(rgba(p.text_primary))
+                        .bg(rgba(p.editor_bg))
+                        .border_1()
+                        .border_color(rgba(p.bg_surface))
+                        .rounded(px(m::RADIUS_SM))
+                        .p(px(m::SPACE_2))
                         .max_h(px(176.))
                         .overflow_y_scroll()
                         .child(modal.body.clone()),

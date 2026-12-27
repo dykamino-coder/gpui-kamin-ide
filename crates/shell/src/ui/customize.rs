@@ -88,7 +88,7 @@ pub fn customize_panel(
                     "pref-skip-terminal-paste-warning",
                     "skipTerminalPasteWarning",
                     "Paste several lines into the terminal without asking",
-                    "Off by default. Review pasted text before a line break can run a command in a program without bracketed paste.",
+                    "Off by default. KaminIDE shows the text first, because every line break can run a command.",
                     skip_paste_warning,
                     true,
                     tx,
