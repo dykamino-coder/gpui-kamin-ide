@@ -94,7 +94,7 @@ export async function switchPlugin(id: string, enabled: boolean, check?: PluginC
       if (dependants.length) throw new Error('Required by enabled plugin(s): ' + dependants.join(', '))
     }
     await check?.({ data, key: id, dependencies })
-    data.commit({ dependencies, key: id, enabled })
+    await data.commit({ dependencies, key: id, enabled })
     return { data, dependencies }
   })
   if (!enabled) return
