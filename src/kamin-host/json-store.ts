@@ -11,9 +11,10 @@
 // all renderer IPC → UI jank. A synchronous last-chance flush on process exit
 // preserves durability on clean shutdown.
 import { randomUUID } from "node:crypto"
-import { renameSync, rmSync, writeFileSync } from "node:fs"
-import { rename, rm, writeFile } from "node:fs/promises"
+import { rmSync, writeFileSync } from "node:fs"
+import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { renameWithRetry, renameWithRetrySync } from "./rename.js"
 import { cleanStoreTemps, notice, recover, retainPrevious, type Repair } from "./store-recovery.js"
 
 const FLUSH_DEBOUNCE_MS = 200
@@ -118,7 +119,7 @@ export class JsonStore<T extends object> {
         } else {
           if (this.previous && this.good) retainPrevious(this.path, this.previous)
           write.renaming = true
-          await rename(tmp, this.path)
+          await renameWithRetry(tmp, this.path)
           this.good = true
           this.retryMs = FLUSH_DEBOUNCE_MS
         }
@@ -149,7 +150,7 @@ export class JsonStore<T extends object> {
       writeFileSync(tmp, JSON.stringify(this.cache, null, 2), { flag: "wx", flush: true, mode: 0o600 })
       if (this.active?.renaming) rmSync(this.active.tmp, { force: true })
       if (this.previous && this.good) retainPrevious(this.path, this.previous)
-      renameSync(tmp, this.path)
+      renameWithRetrySync(tmp, this.path)
       this.good = true
     } catch (err) {
       this.dirty = true
