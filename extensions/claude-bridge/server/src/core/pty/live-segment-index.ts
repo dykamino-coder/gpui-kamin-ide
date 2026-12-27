@@ -16,7 +16,7 @@ interface IndexHost {
   /** Live dashboard counters: `reset` once at the start of every full replay,
    *  `entry` for every parsed entry (replay + tail). */
   reset?: () => void
-  entry?: (entry: JsonlEntry, end: number, file: string | null, start: number) => void
+  entry?: (entry: JsonlEntry, end: number, file: string | null, start: number, toolCalls: number) => void
   /** The counter pass reached the end of its input, independently of delivery. */
   ready: (file: string) => void
   openCache: () => PagedIndexCache | undefined
@@ -69,10 +69,21 @@ export class LiveSegmentIndex {
    *  counters follow the file by byte position, whichever pass read the record
    *  (full replay, index pass, tail) and whether or not a client took it: a
    *  reattach re-reading the tail no longer counts it twice. */
-  count(entry: JsonlEntry, start: number, end: number): void {
+  count(entry: JsonlEntry, start: number, end: number, toolCalls: number): void {
     if (start < this.countedTo) return
     this.countedTo = end
-    this.host.entry?.(entry, end, this.at.filePath, start)
+    this.host.entry?.(entry, end, this.at.filePath, start, toolCalls)
+  }
+
+  /** Both replay modes hand the same cursor and accumulator to the live tail. */
+  install(builder: SegmentIndexBuilder, end: number): SegmentIndex {
+    // This publication supersedes any pending tail announcement. Otherwise
+    // its timer can consume the fresh builder's lists during a replay.
+    this.stop()
+    this.builder = builder
+    this.offset = end
+    this.published = builder.build()
+    return this.published
   }
 
   /** Counters restart from zero; the next pass folds the file from byte 0. */
@@ -82,6 +93,7 @@ export class LiveSegmentIndex {
   }
 
   reset(): void {
+    this.stop()
     this.published = undefined
     this.builder = undefined
     this.offset = 0
@@ -126,7 +138,7 @@ export class LiveSegmentIndex {
             if (parsed) {
               builder.add(parsed, line.start, line.end, cache && (() => cache.noteAgent(line.start, line.end)))
               // The counters fill here too, so they do not wait for a client.
-              this.count(parsed, line.start, line.end)
+              this.count(parsed, line.start, line.end, builder.toolCalls)
             }
             end = line.end
           }
@@ -135,14 +147,11 @@ export class LiveSegmentIndex {
         }
         if (!live()) return
         this.host.ready(filePath)
-        this.builder = builder
-        this.offset = end
         this.caching = undefined
         void cache?.save(filePath, builder, end, live).catch(() => {
           /* A cache miss only costs a scan. */
         })
-        this.published = builder.build()
-        this.host.status({ status: 'watching', filePath, segmentIndex: this.published })
+        this.host.status({ status: 'watching', filePath, segmentIndex: this.install(builder, end) })
       } while (this.rebuildAgain && !this.at.stopped)
     } finally {
       this.caching = undefined
@@ -163,7 +172,7 @@ export class LiveSegmentIndex {
       const [start, end] = spans[i]!
       if (start < this.offset) continue // already folded by an earlier pass
       this.builder.add(parsed, start, end)
-      this.count(parsed, start, end)
+      this.count(parsed, start, end, this.builder.toolCalls)
     }
     this.offset = Math.max(this.offset, to)
     if (this.offset === before || !this.at.filePath) return

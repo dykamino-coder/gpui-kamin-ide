@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises'
 import { searchPathDisplay } from './search-paths'
 import { setImmediate as yieldLoop } from 'node:timers/promises'
 import { STAT_CONCURRENCY } from './fs-shared'
-import { newestPaths } from './file-order'
+import { newestPaths, type DenyPath } from './file-order'
 import type { GrepOptions } from './grep-tool'
 
 // Splitting megabytes of paths creates a second, unbounded array even for a
@@ -68,7 +68,7 @@ export async function grepPage(
  * path is the shortest such prefix naming an existing file, so the check stops
  * there; a path that is not under the search path is not a file name.
  */
-export function deniedLineFilter(o: GrepOptions, denied: (file: string) => boolean): (line: string) => Promise<boolean> {
+export function deniedLineFilter(o: GrepOptions, denied: DenyPath): (line: string) => Promise<boolean> {
   const fold = process.platform === 'win32'
   const norm = (p: string) => (fold ? p.replaceAll('\\', '/').toLowerCase() : p)
   const root = `${norm(o.searchPath).replace(/\/+$/, '')}/`
@@ -100,7 +100,7 @@ export function deniedLineFilter(o: GrepOptions, denied: (file: string) => boole
       // Only a second plausible separator makes the first path ambiguous.
       if (previous && await isFile(previous)) return false
       const file = line.slice(0, m.index)
-      if (denied(file)) return true
+      if (await denied(file)) return true
       previous = file
     }
     return false

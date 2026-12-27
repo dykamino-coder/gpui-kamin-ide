@@ -12,7 +12,7 @@ import { withFileAccess } from './file-access'
 import { EDIT_SIZE_ERROR } from './edit-text'
 import { createFile, editExistingFile, writeContents } from './file-mutation'
 import { searchPathDisplay } from './search-paths'
-import { newestPaths } from './file-order'
+import { newestPaths, visiblePaths } from './file-order'
 import { globQuery, listGlob, MAX_GLOB_LISTED } from './glob-tool'
 import { resolveToolPath, resolveWorkingDirectory } from '../../utils/working-directory'
 import type { ToolCallContext } from '../executor'
@@ -224,7 +224,7 @@ export async function globSearch(input: Record<string, unknown>, context?: ToolC
     const { files: listed, capped } = await listGlob(query, MAX_GLOB_LISTED, context?.signal, context?.onProgress)
     // Files the user's Read deny rules cover are not shown, not even by name.
     const denied = userReadDenyFilter(context?.cwd)
-    const files = denied ? listed.filter((file) => !denied(file)) : listed
+    const files = denied ? await visiblePaths(listed, denied, context?.signal) : listed
     const sorted = await newestPaths(files, GLOB_SHOWN, context?.signal, context?.onProgress)
     // Like native Glob, return at most GLOB_SHOWN paths, but newest first and
     // with the number of the rest, so a broad pattern costs ~100 lines of
