@@ -13,3 +13,8 @@ export type {
   ToolResultBlock,
   ToolUseBlock,
 } from '@kamin/bridge-client/transcript'
+
+/** Live only. A reconnect stays current until progress or an explicit clear. */
+export type StreamingStatus =
+  | { code: number; retryAfterMs?: number | undefined }
+  | { reconnect: { attempt?: number; limit?: number; warning?: { text: string; details: string } } | null }

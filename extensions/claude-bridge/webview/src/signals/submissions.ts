@@ -7,6 +7,7 @@ import { optimisticPrompts, rememberOptimisticPrompt, settle, settledIds } from 
 import { receiptForQueue } from './submission-receipt'
 import { capabilitiesOf } from '@kamin/bridge-contracts/engine-capabilities'
 import {
+  draftAttachmentKinds,
   endSubmission,
   isFinal,
   LOST_RECEIPT_WARNING,
@@ -98,6 +99,10 @@ function updateSubmission(tabId: string, receipt: SubmissionUpdate, originatedHe
     !item.text.trimStart().startsWith('/')
   )
     item.sentWhileReady = true
+  if (originatedHere) {
+    const kinds = draftAttachmentKinds(item.text, draft)
+    if (kinds) item.attachmentKinds = kinds
+  }
   if (draft)
     item.draft = {
       text: draft.text,

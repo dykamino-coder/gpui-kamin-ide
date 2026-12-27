@@ -11,8 +11,7 @@ import { WorkspacePresentation } from '../presentation'
 import { HostDelivery, type DeliveryPort } from '../host-delivery'
 import {
   deliveryKey, WorkspaceSubmissionState,
-  type SubmissionState,
-  type SubmissionStorage,
+  type Settled, type SubmissionState, type SubmissionStorage,
 } from '../submission-state'
 import type { QueueEntry } from '@kamin/bridge-submissions'
 import type { Address, DraftRef } from '../submission-window'
@@ -75,7 +74,7 @@ class ChatFiledStorage implements SubmissionStorage {
       try {
         this.dormant = file.load()
         // Older attempts were filed by the tab's chat key. Index their actual owner once.
-        for (const item of this.dormant.submissions) if (item.delivery?.conversation && item.delivery.attempt)
+        for (const item of this.dormant.submissions) if (item.delivery?.conversation && (item.delivery.attempt || item.receipt.committed || item.receipt.state === 'cancelled'))
           item.tabId = deliveryKey(item.delivery)
       } catch (error) {
         // An unreadable file is kept aside, not overwritten: the chat stays
@@ -107,7 +106,7 @@ class ChatFiledStorage implements SubmissionStorage {
       consumedRows: dormant.consumedRows.filter(([chat]) => mine(chat)).map(([chat, rows]) => [tabOf.get(chat)!, rows]),
       settled: (dormant.settled ?? [])
         .filter(([chat]) => mine(chat))
-        .map(([chat, id, digest]) => [chat.startsWith('conversation-') ? chat : tabOf.get(chat)!, id, digest]),
+        .map(([chat, ...entry]): Settled => [chat.startsWith('conversation-') ? chat : tabOf.get(chat)!, ...entry]),
     }
     this.dormant = {
       submissions: dormant.submissions.filter((item) => !mine(item.tabId)),
@@ -128,7 +127,7 @@ class ChatFiledStorage implements SubmissionStorage {
     }
     const submissions = state.submissions.map(item => ({ ...item, tabId: item.delivery?.attempt && item.delivery.conversation ? item.tabId : chat(item.tabId) }))
     const consumedRows = state.consumedRows.map(([tabId, rows]): [string, string[]] => [chat(tabId), rows])
-    const settled = (state.settled ?? []).map(([tabId, id, digest]): [string, string, string] => [chat(tabId), id, digest])
+    const settled = (state.settled ?? []).map(([tabId, ...entry]): Settled => [chat(tabId), ...entry])
     const held = new Set(keys.values())
     const other = (key: string) => !held.has(key)
     return this.file().save({
@@ -167,7 +166,9 @@ export class NativeSubmissions {
     this.delivery?.resume(tabId)
     const read = this.ctx.transcriptOnDisk
     if (!read || !this.presentation.restored.awaitsDisk(tabId)) return
+    const owner = this.delivery?.key(tabId)
     const settle = (entries?: readonly QueueEntry[]) => {
+      if (owner !== this.delivery?.key(tabId)) return
       this.presentation.restored.settle(tabId, entries ?? [], entries !== undefined)
       // Attach a dormant chat for the server's receipt inventory.
       if (this.presentation.restored.awaitsServer(tabId)) this.ctx.attach?.(tabId)
@@ -226,10 +227,10 @@ export class NativeSubmissions {
     if (this.presentation.restored.rebind(tabId, !!this.ctx.transcriptOnDisk)) this.settleFromDisk(tabId)
     if (!this.storage) return []
     const chat = this.ctx.chat(tabId)
-    if (this.restored.has(chat)) return []
-    this.restored.add(chat)
-    this.storage.restoring = new Map([[chat, tabId]])
     const key = this.delivery?.key(tabId)
+    if (this.restored.has(key ?? chat)) return []
+    this.restored.add(key ?? chat)
+    this.storage.restoring = new Map([[chat, tabId]])
     if (key) this.storage.restoring.set(key, tabId)
     try {
       return this.restore(new Set([tabId])).map(item => item.draft)

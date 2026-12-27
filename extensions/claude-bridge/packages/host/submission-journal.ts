@@ -39,8 +39,10 @@ export class SubmissionJournal {
   readonly parked = new Set<DurableSubmission>()
 
   park(item: DurableSubmission): void {
-    if (!item.delivery?.conversation || item.receipt.committed ||
-        item.receipt.state === 'cancelled' || item.receipt.fallbackQueue?.dismissed) return
+    if (!item.delivery?.conversation) return
+    const receipt = item.receipt
+    if (!receipt.kept && (receipt.committed || receipt.state === 'cancelled' || receipt.fallbackQueue?.dismissed))
+      return this.submissions.remember(item)
     this.parked.add({ ...item, tabId: deliveryKey(item.delivery) })
   }
 
@@ -51,12 +53,8 @@ export class SubmissionJournal {
   }
 
   detach(held: Held): void {
-    if (held.digest && held.receipt.committed && held.delivery?.conversation) {
-      this.submissions.retire(held, deliveryKey(held.delivery))
-    } else {
-      if (held.digest) this.park(this.durable(held))
-      this.submissions.remove(held)
-    }
+    if (held.digest) this.park(this.durable(held))
+    this.submissions.remove(held)
     this.persist()
   }
 
@@ -68,12 +66,15 @@ export class SubmissionJournal {
       this.announce(tab, held.receipt)
       return digest
     }
-    const committed = key && this.submissions.identity(key, id)
-    if (key && !committed) {
-      for (const item of this.parked) if (item.tabId === key && item.receipt.id === id) return item.digest
+    const settled = this.submissions.settled(key ?? tab, id)
+    if (settled && settled[2] === digest && key === this.delivery?.key(tab)) {
+      // Only committed messages had address-keyed barriers in the older format.
+      const outcome = settled[3] ?? (key ? 'committed' : 'uncertain')
+      this.announce(tab, outcome === 'committed' ? { id, state: 'read', committed: true } : { id, state: outcome })
     }
-    if (committed === digest && key === this.delivery?.key(tab)) this.announce(tab, { id, state: 'read', committed: true })
-    return committed || this.submissions.identity(tab, id)
+    if (key && !settled)
+      for (const item of this.parked) if (item.tabId === key && item.receipt.id === id) return item.digest
+    return settled?.[2] ?? this.submissions.identity(tab, id)
   }
 
   disconnect(): void {
@@ -188,7 +189,7 @@ export class SubmissionJournal {
         refused()
         return false
       }
-      publish()
+      if (!held.delivery || this.delivery?.belongs(tabId, held.delivery)) publish()
       return true
     }
     const saved = this.save()
