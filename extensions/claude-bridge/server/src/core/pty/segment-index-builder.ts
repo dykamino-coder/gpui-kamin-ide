@@ -1,5 +1,5 @@
 import { TaskHistoryIndex } from '@kamin/bridge-contracts/task-history-index'
-import { AgentHistoryIndex, BranchSegments } from '@kamin/bridge-client/transcript'
+import { AgentHistoryIndex, BranchSegments, ToolUsageIndex } from '@kamin/bridge-client/transcript'
 import type { ChildAgentIndex } from './child-agent-index'
 import { isPromptEntry, type SegmentIndex } from './segment-index'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
@@ -12,6 +12,8 @@ export type { SegmentIndex } from './segment-index'
 export class SegmentIndexBuilder {
   private agents = new AgentHistoryIndex()
   private tasks = new TaskHistoryIndex()
+  private tools = new ToolUsageIndex()
+
   private branch = new BranchSegments()
   /** By segment position: the prompt of the turn its boundary cut. */
   private turnStarts = new Map<number, string>()
@@ -21,6 +23,10 @@ export class SegmentIndexBuilder {
 
   constructor(private readonly children?: ChildAgentIndex) {}
 
+  get toolCalls(): number {
+    return this.tools.total
+  }
+
   clone(): SegmentIndexBuilder {
     const copy = new SegmentIndexBuilder(this.children)
     copy.branch = BranchSegments.resume(this.branch.checkpoint())
@@ -29,12 +35,14 @@ export class SegmentIndexBuilder {
     copy.prompt = this.prompt
     copy.agents = this.agents.clone()
     copy.tasks = this.tasks.clone()
+    copy.tools = ToolUsageIndex.resume(this.tools.checkpoint())
     return copy
   }
 
   checkpoint() {
     return {
       branch: this.branch.checkpoint(),
+      tools: this.tools.checkpoint(),
       turnStarts: [...this.turnStarts],
       prompt: this.prompt,
     }
@@ -43,6 +51,7 @@ export class SegmentIndexBuilder {
   static resume(saved: ReturnType<SegmentIndexBuilder['checkpoint']>, children?: ChildAgentIndex) {
     const builder = new SegmentIndexBuilder(children)
     builder.branch = BranchSegments.resume(saved.branch)
+    builder.tools = ToolUsageIndex.resume(saved.tools)
     builder.turnStarts = new Map(saved.turnStarts)
     builder.prompt = saved.prompt
     return builder
@@ -66,6 +75,7 @@ export class SegmentIndexBuilder {
   }
 
   add(e: JsonlEntry, pos?: number, end?: number, onAgentChange?: () => void): void {
+    this.tools.add(e)
     if (pos !== undefined) {
       this.tasks.add(e, end === undefined ? undefined : [pos, end])
       if (onAgentChange) {
@@ -93,6 +103,7 @@ export class SegmentIndexBuilder {
         return { ts: ts!, ...(this.rows === 0 && { pos: at }), ...(turnStart && { turnStart }) }
       }),
       counts: segments.map((segment) => segment.count),
+      toolUsage: this.tools.snapshot(),
       ...(left.length && { left: [...left] }),
       ...(agentRows && { agentRows }),
       ...(lists ? { lists } : publish && this.tasks.readTo && { listsReadTo: this.tasks.readTo }),

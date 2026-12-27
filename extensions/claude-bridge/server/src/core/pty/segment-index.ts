@@ -5,6 +5,7 @@ import type { ChildAgentRecord } from './child-agent-index'
 import {
   NON_RENDERING_ENTRY_TYPES as NON_RENDERING,
   SYNTHETIC_USER_TEXTS as SYNTHETIC_TEXTS,
+  type ToolUsage,
 } from '@kamin/bridge-client/transcript'
 import { isVisibleAttachment } from '@kamin/bridge-client/chat-view'
 // The streaming builder lives beside; existing importers keep this path.
@@ -18,6 +19,7 @@ export interface SegmentIndex {
   /** Byte ranges of the file the chat left with /rewind, compactions included. */
   left?: [number, number][]
   agentRows?: unknown[]
+  toolUsage?: ToolUsage[]
   /** The Todos and Plan lists of the whole transcript. */
   lists?: TaskHistory
   /** The lists did not change up to this place of the file: sent in place of `lists`. */

@@ -1,7 +1,11 @@
+import type { ToolUsage } from './tool-usage-index.js'
+
 /** The last segment index of a tab, replayed to a newly opened panel. */
 export interface CachedSegmentIndex {
   boundaries: { ts: string }[]
   counts: number[]
+  /** Always complete when supplied. Older servers omit it. */
+  toolUsage?: ToolUsage[]
   agentRows?: unknown[]
   /** The Todos and Plan lists of the whole transcript (server task-history-index). */
   lists?: object | undefined

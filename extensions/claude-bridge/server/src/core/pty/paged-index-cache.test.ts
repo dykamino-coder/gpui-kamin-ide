@@ -105,10 +105,10 @@ async function scan(file: string, store?: PagedIndexStore, version = 'v1', waitF
       resetJsonlStats(session)
       publisher.reset(file)
     },
-    (entry, end, path, start) => {
+    (entry, end, path, start, toolCalls) => {
       folded.push(entry.uuid)
       accumulateJsonlStats(session, entry)
-      publisher.accept(entry, end, path)
+      publisher.accept(entry, end, path, toolCalls)
       if (entry.uuid === 'prompt') {
         applyTitle(entry)
         w.noteTitle('prompt', start, end)
@@ -163,6 +163,7 @@ it('restores complete counts, compact boundaries and agent state, then folds onl
   expect(inflateSync(encoded!).toString()).not.toContain('PRIVATE_')
   const cached = await scan(file, store)
   expect(cached.folded).toEqual([])
+  expect(cached.result.index).toMatchObject({ toolUsage: [{ name: 'Agent', count: 1, failed: 0 }] })
   expect(cached.result).toEqual(first.result)
   await appendFile(file, response(7) + usage + receipt + agent)
   const tail = await scan(file, store)
@@ -175,6 +176,34 @@ it('restores complete counts, compact boundaries and agent state, then folds onl
     compactions: 1,
     tokens: 42,
   })
+})
+
+it.each(['paged', 'full'])('publishes new tool results and calls once on the %s live tail', async (mode) => {
+  const file = await journal(agent + boundary)
+  const indexes: unknown[] = []
+  const watcher = new JsonlWatcher(
+    Date.now(),
+    () => true,
+    (status) => {
+      if (status.segmentIndex) indexes.push(status.segmentIndex)
+    },
+  )
+  const parts = partsOf(watcher)
+  parts.at.filePath = file
+  try {
+    watcher.replayAll(mode === 'paged' ? { mode } : undefined)
+    await expect.poll(() => indexes.at(-1)).toMatchObject({ toolUsage: [{ count: 1, failed: 0 }] })
+    const failure = receipt.replace('"tool_result"', '"tool_result","is_error":true')
+    await appendFile(file, failure + agent.replaceAll('launch', 'next').replace('ask', 'again'))
+    await parts.tail.check()
+    const expected = { toolUsage: [{ name: 'Agent', count: 2, failed: 1 }] }
+    await expect.poll(() => indexes.at(-1)).toMatchObject(expected)
+    indexes.length = 0
+    watcher.replayAll()
+    await expect.poll(() => indexes.at(-1)).toMatchObject(expected)
+  } finally {
+    watcher.stop()
+  }
 })
 
 it("restores the engine's name that is not the chat's beside the title", async () => {

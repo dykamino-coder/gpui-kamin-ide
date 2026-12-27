@@ -14,7 +14,7 @@ import {
   reserveOrds,
 } from './jsonl-replay'
 import { sendTailPreview } from './jsonl-tail-preview'
-import type { SegmentIndex } from './segment-index-builder'
+import type { SegmentIndex, SegmentIndexBuilder } from './segment-index-builder'
 import { delay } from './transcript-output'
 import type { TranscriptRead } from './watched-transcript'
 
@@ -24,7 +24,7 @@ interface IndexedTranscript {
   /** Records of each segment, `[from, to)`, oldest first. */
   segments: Array<[number, number]>
   endPos: number
-  segmentIndex: SegmentIndex
+  builder: SegmentIndexBuilder
 }
 
 /** Sends the whole transcript to a client that does not page: its newest turns
@@ -63,9 +63,9 @@ export async function replayWhole(
   // The tail picks up from where THIS read actually stopped — not from a
   // pre-read stat.size, which raced with concurrent CLI appends.
   at.lastOffset = indexed.endPos
-  index.published = indexed.segmentIndex
+  const segmentIndex = index.install(indexed.builder, indexed.endPos)
   const sent = await sendRecords(parts, filePath, stat.size, indexed, live)
-  return sent && live() ? indexed.segmentIndex : undefined
+  return sent && live() ? segmentIndex : undefined
 }
 
 /** Pass 1 — index. One forward read; each record is parsed once for the
@@ -105,7 +105,7 @@ async function indexRecords(
     // replay re-inserted one fresh request row per historical prompt on
     // each resume/reattach — thousands of unawaited DuckDB writes per
     // replay of a large transcript, and an ever-growing requests table.
-    index.count(parsed, line.start, line.end)
+    index.count(parsed, line.start, line.end, builder.toolCalls)
   }
   const segments: Array<[number, number]> = []
   let from = 0
@@ -114,7 +114,7 @@ async function indexRecords(
     from = bound
   }
   segments.push([from, records.length])
-  return { records, segments, endPos, segmentIndex: builder.build() }
+  return { records, segments, endPos, builder }
 }
 
 /** Pass 2 — emit, one byte-bounded batch in memory at a time. False when it was cut short. */
