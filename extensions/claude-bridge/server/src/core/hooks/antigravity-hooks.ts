@@ -204,7 +204,7 @@ export async function antigravityUserHooks(
   const toolName = rawName.startsWith('mcp_bridge_') ? BRIDGE_TOOL_PREFIX + bareName : rawName
   const woken = end !== null && takeWake(session)
   const transcript = native.transcript_path ?? native.transcriptPath
-  const payload: HookInputPayload = {
+  let payload: HookInputPayload = {
     ...basePayload(session, event, native.conversationId),
     transcript_path: typeof transcript === 'string' ? transcript : undefined,
     permission_mode: session.launchConfig?.permissionMode ?? 'default',
@@ -217,12 +217,11 @@ export async function antigravityUserHooks(
   }
   const answer: Record<string, unknown> = {}
   const contexts: string[] = [...queued]
-  // Deliver updated instructions with the hook context.
   const update =
     event === 'UserPromptSubmit'
       ? peekInstructionUpdate(session, typeof native.lastUserInput === 'string' ? native.lastUserInput : '')
       : null
-  if (update) contexts.push(update.text)
+  if (update) contexts.push(update.text) // Deliver updated instructions with the hook context.
   if (nativeEvent === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
     contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args))
   for (const hook of listSession(session.id)) {
@@ -290,7 +289,7 @@ export async function antigravityUserHooks(
       }
     } else if ((event === 'PostToolUse' || event === 'PostToolUseFailure') && (blocked || decision.failed)) {
       answer.overwriteResult = `Tool already executed; result withheld by hook: ${reason}`
-      answer.resultWithheld = true
+      break
     } else if (event === 'Stop' && blocked) {
       answer.decision = 'continue'
       answer.reason = reason
@@ -308,10 +307,11 @@ export async function antigravityUserHooks(
     )
       contexts.push(result.stdout)
     const updated = decision.updatedOutput
-    if (updated !== undefined && !answer.resultWithheld)
+    if (updated !== undefined) {
       answer.overwriteResult = typeof updated === 'string' ? updated : JSON.stringify(updated)
+      payload = { ...payload, [event === 'PostToolUse' ? 'tool_response' : 'error']: answer.overwriteResult }
+    }
   }
-  delete answer.resultWithheld
   if (end && answer.decision !== 'continue') prompts.delete(conversation)
   if (contexts.length) {
     const text = contexts.join('\n\n')

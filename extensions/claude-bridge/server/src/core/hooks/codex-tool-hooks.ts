@@ -173,6 +173,14 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
             reason = decision.reason ? `blocked by the hook: ${decision.reason}` : 'blocked by the hook'
           else {
             if (event === 'PreToolUse' && decision.updatedInput) current = decision.updatedInput
+            if (event !== 'PreToolUse' && decision.updatedOutput !== undefined) {
+              const field = event === 'PostToolUse' ? 'tool_response' : 'error'
+              data[field] = applyPostDecision(
+                data[field],
+                { verdict: 'pass', updatedOutput: decision.updatedOutput },
+                String,
+              )
+            }
             decisions.push({ decision, required: true })
           }
         }

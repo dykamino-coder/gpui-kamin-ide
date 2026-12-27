@@ -12,17 +12,18 @@ import { offerTaskPermission, permissionOffer } from './permission-request'
 import { listSession, onlyEngine, registeredBy } from './registry'
 import { resultNeedsHook } from './stopped-call-notice'
 import { componentAuthorization } from '../pty/component-authorization'
+import { offerPost } from './post-once'
 import { clientHookOperations } from './client-post-hooks'
 import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
 
-export { noteClientRan } from './client-post-hooks'
+export { noteClientRan, noteClientResult } from './client-post-hooks'
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000
 const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
 
 /** The post hooks of `tool` that the client can run: local command hooks of
  *  this session's engine whose matcher and condition accept the call. */
-export function postHookOffer(session: PtySession, tool: string, input: Record<string, unknown>) {
+export function postHookOffer(session: PtySession, id: string, tool: string, input: Record<string, unknown>) {
   // A client that does not run post hooks (older than PP-1) would drop them: the relay keeps them (PP-4).
   if (!clientHookOperations(session).includes('post-tool')) return {}
   // The host only authorizes these calls. The engine relay sees the published result.
@@ -37,6 +38,7 @@ export function postHookOffer(session: PtySession, tool: string, input: Record<s
     if (runsInBackground(handler)) continue
     const named = matcherAccepts(matcherForCli(hook.event, hook.matcher), cliName) || matcherAccepts(hook.matcher, tool)
     if (!named || (handler.if !== undefined && !relayCondition(handler.if, tool, [cliName], input, context))) continue
+    if (!offerPost(hook, id, tool, input)) continue
     postHooks.push({
       hookId: hook.id,
       engine: onlyEngine(hook),
@@ -61,7 +63,7 @@ export function hookOffer(session: PtySession, id: string, tool: string, input: 
   return {
     ...confirmedOffer(session, id, tool, input),
     ...permissionOffer(session, tool),
-    ...postHookOffer(session, tool, input),
+    ...postHookOffer(session, id, tool, input),
   }
 }
 
@@ -74,6 +76,6 @@ export function taskOffer(
   return {
     ...confirmedOffer(session, task.taskId, task.toolName, task.input),
     ...offerTaskPermission(session, task.taskId, task.toolName),
-    ...postHookOffer(session, task.toolName, task.input),
+    ...postHookOffer(session, task.taskId, task.toolName, task.input),
   }
 }

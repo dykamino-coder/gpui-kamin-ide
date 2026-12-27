@@ -25,6 +25,7 @@ import type {
 import { hookBlockedReason, runsInBackground, type HookNotice } from './hook-capabilities'
 import { appendExecution } from './audit-log'
 import { getHook } from './registry'
+import { postTaken, settlePosts } from './post-once'
 import { callKey } from './call-key'
 
 const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
@@ -35,8 +36,22 @@ const POST_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure'])
 const RAN_TTL_MS = 15 * 60 * 1000
 const ran = new Map<string, { key: string; hookIds: Set<string>; expires: number }[]>()
 
+export function noteClientResult(
+  sessionId: string,
+  call: { toolName: string; input: unknown },
+  outcome: { requestId: string; type: string; postHooks?: unknown },
+) {
+  noteClientRan(
+    sessionId,
+    call.toolName,
+    call.input,
+    outcome.type === 'mcp:response' ? outcome.postHooks : undefined,
+    outcome.requestId,
+  )
+}
+
 /** Record the post hooks the client ran on a call, and audit them as dispatched hooks are. */
-export function noteClientRan(sessionId: string, tool: string, input: unknown, reported: unknown) {
+export function noteClientRan(sessionId: string, tool: string, input: unknown, reported: unknown, requestId?: string) {
   const now = Date.now()
   for (const [id, calls] of ran) if (!calls.some((call) => call.expires > now)) ran.delete(id)
   // Client input: only this session's post hooks count.
@@ -46,6 +61,7 @@ export function noteClientRan(sessionId: string, tool: string, input: unknown, r
       typeof run?.hookId === 'string' && POST_EVENTS.has(getHook(sessionId, run.hookId)?.event ?? ''),
   )
   const key = callKey(tool, input)
+  settlePosts(sessionId, requestId, key, runs)
   if (!runs.length) return
   const calls = (ran.get(sessionId) ?? []).filter((call) => call.expires > now).slice(-255)
   calls.push({ key, hookIds: new Set(runs.map((run) => run.hookId)), expires: now + RAN_TTL_MS })
@@ -73,7 +89,10 @@ export function takeClientRan(sessionId: string, hookId: string, tool: string, i
   const calls = ran.get(sessionId)
   const key = callKey(tool, input)
   const call = calls?.find((entry) => entry.key === key && entry.expires > Date.now() && entry.hookIds.has(hookId))
-  if (!call) return false
+  if (!call) {
+    const hook = getHook(sessionId, hookId)
+    return !!hook && postTaken(hook)
+  }
   call.hookIds.delete(hookId)
   if (!call.hookIds.size) calls!.splice(calls!.indexOf(call), 1)
   if (!calls!.length) ran.delete(sessionId)
