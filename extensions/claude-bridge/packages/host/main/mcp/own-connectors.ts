@@ -3,7 +3,8 @@
 // entry only what was changed: the fields Bridge does not know stay, and so
 // does a `${VAR}` reference whose value is what Bridge holds in memory.
 import type { ExternalMcpServerConfig } from '../../shared/types'
-import { readOwn, writeOwn } from '../own-files'
+import { isDeepStrictEqual } from 'node:util'
+import { changeOwn } from '../own-files'
 import { resolveEnvVars } from './discovery'
 import { getMcpStore } from './state-persistence'
 
@@ -69,13 +70,16 @@ export function mergeEntry(written: unknown, config: ExternalMcpServerConfig): E
 /** Changes the connectors in `mcp.json`; the rest of it stays. Read, change and
  *  write are one step, so another window cannot write in between. Throws when
  *  the change did not reach the disk. */
-function changeConnectors(change: (servers: Servers) => void): void {
-  const own = readOwn('connectors')
-  const servers = own.mcpServers ?? {}
-  if (!isEntry(servers)) throw new Error('Expected an object for mcpServers in mcp.json')
-  const before = JSON.stringify(servers)
-  change(servers)
-  if (JSON.stringify(servers) !== before) writeOwn('connectors', { ...own, mcpServers: servers })
+function changeConnectors(change: (servers: Servers) => void) {
+  return changeOwn('connectors', own => {
+    const previous = own.mcpServers ?? {}
+    if (!isEntry(previous)) throw new Error('Expected an object for mcpServers in mcp.json')
+    const servers = { ...previous }
+    change(servers)
+    if (isDeepStrictEqual(servers, previous)) return false
+    own.mcpServers = servers
+    return true
+  })
 }
 
 /** `__proto__` is a possible name: define, never assign. */
@@ -87,9 +91,10 @@ const put = (servers: Servers, name: string, value: Entry): void => {
 export const isOwnConnector = ({ sourceType }: Pick<ExternalMcpServerConfig, 'sourceType'>): boolean => !sourceType || sourceType === 'user'
 
 /** Without `create` a connector that another window has removed stays removed. */
-export function saveConnector(config: ExternalMcpServerConfig, options: { create: boolean; oldName?: string }): void {
+export async function saveConnector(config: ExternalMcpServerConfig, options: { create: boolean; oldName?: string }) {
   if (!isOwnConnector(config)) return
-  changeConnectors((servers) => {
+  config = structuredClone(config)
+  await changeConnectors((servers) => {
     const oldName = options.oldName ?? config.name
     const written = Object.hasOwn(servers, oldName) ? servers[oldName] : undefined
     if (written === undefined && !options.create) return
@@ -99,25 +104,24 @@ export function saveConnector(config: ExternalMcpServerConfig, options: { create
 }
 
 /** `refuse` throws when the names that are there forbid the new one. */
-export function addConnector(config: Omit<ExternalMcpServerConfig, 'id'>, refuse: (names: string[]) => void): void {
-  changeConnectors((servers) => {
+export function addConnector(config: Omit<ExternalMcpServerConfig, 'id'>, refuse: (names: string[]) => void) {
+  config = structuredClone(config)
+  return changeConnectors((servers) => {
     refuse(Object.keys(servers))
     put(servers, config.name, entryOf(config))
   })
 }
 
-export const removeConnector = (name: string): void => changeConnectors((servers) => { delete servers[name] })
+export const removeConnector = (name: string) => changeConnectors((servers) => { delete servers[name] })
 
 /** Connectors added by hand once lived in another store of Bridge. */
-export function migrateLegacyConnectors(): void {
-  const legacy = (getMcpStore().get('mcpServers') ?? []).filter((config) => !config.autoDiscovered)
+export function migrateLegacyConnectors() {
+  const store = getMcpStore()
+  const legacy = (store.get('mcpServers') ?? []).filter((config) => !config.autoDiscovered)
   if (!legacy.length) return
-  try {
-    changeConnectors((servers) => {
-      for (const config of legacy) if (!Object.hasOwn(servers, config.name)) put(servers, config.name, entryOf(config))
-    })
-    getMcpStore().set('mcpServers', [])
-  } catch (error) {
+  return changeConnectors((servers) => {
+    for (const config of legacy) if (!Object.hasOwn(servers, config.name)) put(servers, config.name, entryOf(config))
+  }).then(() => store.set('mcpServers', [])).catch(error => {
     console.error('[MCP] The connectors of an older version stay in their store:', error)
-  }
+  })
 }

@@ -36,7 +36,7 @@ interface NoticeRow {
   message?: { content?: unknown }
 }
 
-const ACTIONS: Partial<Record<string, TurnEndAction>> = {
+const ACTIONS: Record<string, TurnEndAction> = {
   rate_limit: 'switch-model',
   billing_error: 'switch-model',
   model_not_found: 'switch-model',
@@ -68,7 +68,7 @@ function resetsOf(text: string): string | undefined {
 
 // A gateway can wrap a socket failure in an HTTP response. Use the same
 // error codes as the connection status, but this hop is to the provider.
-export function providerNetworkNotice(text: string): { text: string; details: string } | null {
+export function providerNetworkFailure(text: string): boolean {
   for (const [code] of text.matchAll(/\bE[A-Z_]+\b/g)) {
     switch (transportFailure({ code })) {
       case 'unreachable':
@@ -76,13 +76,10 @@ export function providerNetworkNotice(text: string): { text: string; details: st
       case 'reset':
       case 'timeout':
       case 'dns':
-        return {
-          text: 'Bridge could not reach the model provider. Check the network and proxy settings on the Bridge server.',
-          details: text.trim(),
-        }
+        return true
     }
   }
-  return null
+  return false
 }
 
 /** The notice a row stands for, or null when it is not a turn-ending engine error. */
@@ -92,8 +89,13 @@ export function turnEndNotice(row: NoticeRow): TurnEndNotice | null {
   else if (row.type === 'assistant' && row.isApiErrorMessage) raw = userText(row.message?.content)
   else return null
   const kind = typeof row.error === 'string' ? row.error : 'unknown'
-  const network = !ACTIONS[kind] && providerNetworkNotice(raw)
-  if (network) return { kind, action: 'retry', ...network }
+  if (!ACTIONS[kind] && providerNetworkFailure(raw)) {
+    return {
+      kind, action: 'retry',
+      text: 'Bridge could not reach the model provider. Check the network and proxy settings on the Bridge server.',
+      details: raw.trim(),
+    }
+  }
   const resets = resetsOf(raw)
   const text = raw.replace(/\|\d{10}\s*$/, '').trim()
   return { kind, text, ...(resets ? { resets } : {}), action: ACTIONS[kind] ?? 'retry' }

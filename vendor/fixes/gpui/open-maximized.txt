@@ -1,0 +1,1 @@
+Open maximized: the platform learns the maximized state when it creates the window, so the first layout has the final size.

@@ -14,8 +14,11 @@ use crate::term::Proxy;
 #[derive(Clone)]
 struct History {
     term: Arc<Mutex<Term<Proxy>>>,
+    shared: Arc<crate::term::Shared>,
     /// Высота сетки: она бывает больше целого числа строк.
     height: f32,
+    history: usize,
+    shown: usize,
 }
 
 /// На сколько строк листать, чтобы сверху оказалась строка `top` истории.
@@ -30,8 +33,7 @@ impl ScrollbarHandle for History {
     }
 
     fn offset(&self) -> Point<Pixels> {
-        let term = self.term.lock().unwrap();
-        let above = term.history_size() - term.grid().display_offset();
+        let above = self.history.saturating_sub(self.shown);
         point(px(0.0), px(-(above as f32) * TERM_CELL_H))
     }
 
@@ -44,10 +46,13 @@ impl ScrollbarHandle for History {
             shown,
         );
         term.scroll_display(Scroll::Delta(by));
+        self.shared
+            .dirty
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn content_size(&self) -> Size<Pixels> {
-        let history = self.term.lock().unwrap().history_size();
+        let history = self.history;
         size(px(0.0), px(self.height + history as f32 * TERM_CELL_H))
     }
 }
@@ -56,9 +61,13 @@ impl ScrollbarHandle for History {
 pub(crate) fn term_scrollbar(
     term: &crate::term::TermSession,
     height: f32,
+    screen: &crate::term::screen::Screen,
 ) -> impl IntoElement + use<> {
     let history = History {
         term: term.term.clone(),
+        shared: term.shared.clone(),
+        history: screen.history,
+        shown: screen.offset,
         height,
     };
     div()
@@ -85,5 +94,29 @@ mod tests {
         assert_eq!(lines_to(100.0, 100, 30), -30);
         assert_eq!(lines_to(40.4, 100, 60), 0);
         assert_eq!(lines_to(400.0, 100, 0), 0);
+    }
+
+    #[test]
+    fn review_busy_grid_preserves_history_and_offset() {
+        let (session, _job) = crate::term::spawn::tests::fixture();
+        let mut parser: alacritty_terminal::vte::ansi::Processor = Default::default();
+        parser.advance(&mut *session.term.lock().unwrap(), &[10; 50]);
+        let ink = crate::term::colors::Ink {
+            fg: 0xffffffff,
+            bg: 0xff,
+            cursor: 0xffffffff,
+        };
+        let screen = session.screen(&ink, None);
+        let history = History {
+            term: session.term.clone(),
+            shared: session.shared.clone(),
+            height: 300.,
+            history: screen.history,
+            shown: screen.offset,
+        };
+        let first = (history.offset(), history.content_size());
+        assert!(first.0.y < px(0.));
+        let _held = session.term.lock().unwrap();
+        assert_eq!(first, (history.offset(), history.content_size()));
     }
 }

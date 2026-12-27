@@ -2,12 +2,11 @@
 // only expires a notice when no newer progress has reached this tab.
 import { signal } from '@preact/signals'
 import type { StreamingStatus } from '@kamin/bridge-contracts/mcp-protocol'
-import { providerNetworkNotice } from '@kamin/bridge-client/chat-view'
 import { removeTabValue } from './tab-value'
 
 interface Retry {
   text: string
-  cause?: ReturnType<typeof providerNetworkNotice>
+  cause?: { text: string; details: string }
 }
 
 export const streamRetry = signal(new Map<string, Retry>())
@@ -15,23 +14,24 @@ export const streamRetry = signal(new Map<string, Retry>())
 const RETRY_SHOWN_MS = 6000
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 
-export function clearStreamRetry(tabId: string): void {
+function cancelDeadline(tabId: string): void {
   const timer = timers.get(tabId)
   if (timer !== undefined) clearTimeout(timer)
   timers.delete(tabId)
+}
+
+export function clearStreamRetry(tabId: string): void {
+  cancelDeadline(tabId)
   removeTabValue(streamRetry, tabId)
 }
 
 export function noteStreamRetry(tabId: string, info: StreamingStatus): void {
-  const old = timers.get(tabId)
-  if (old !== undefined) clearTimeout(old)
-  timers.delete(tabId)
+  cancelDeadline(tabId)
   if ('reconnect' in info) {
-    if (!info.reconnect) return clearStreamRetry(tabId)
+    if (!info.reconnect) return removeTabValue(streamRetry, tabId)
     const { attempt, limit, warning } = info.reconnect
     const text = attempt && limit ? `Reconnecting… ${attempt}/${limit}` : 'Reconnecting…'
-    const cause = warning ? providerNetworkNotice(warning) : null
-    streamRetry.value = new Map(streamRetry.peek()).set(tabId, { text, cause })
+    streamRetry.value = new Map(streamRetry.peek()).set(tabId, warning ? { text, cause: warning } : { text })
     return
   }
   const secs = info.retryAfterMs ? Math.ceil(info.retryAfterMs / 1000) : null

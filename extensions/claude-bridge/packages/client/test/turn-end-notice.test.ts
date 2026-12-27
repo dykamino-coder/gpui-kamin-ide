@@ -49,7 +49,7 @@ describe('a turn an engine ended on an error', () => {
 
   it.each(['ENETUNREACH', 'EHOSTUNREACH', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND'])(
     'recognizes %s inside a provider failure without depending on an HTTP status', code => {
-      const raw = 'Request failed: ' + code + ' proxy.example:3128'
+      const raw = 'Request failed: ' + code + ' [redacted]'
       expect(turnEndNotice(note(raw))).toMatchObject({
         text: expect.stringMatching(/check.*proxy/i), details: raw, action: 'retry',
       })

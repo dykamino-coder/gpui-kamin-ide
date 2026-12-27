@@ -13,6 +13,9 @@ import { antigravityToolLoading } from './antigravity-eager-tools'
 import { bridgeMcpThreadConfig } from '../codex/config-toml'
 import { INTERACTIVE_TOOLS } from './interactive-tools'
 import type { ToolSchemaMode } from '../config/tool-schemas'
+import { engineDescriptor } from '../engine/engines'
+import { SUBAGENT_PROGRESS } from './session-tool-guidance'
+import { sessionInstructions } from './session-instructions'
 
 const mocks = vi.hoisted(() => ({ getSession: vi.fn() }))
 vi.mock('./session-manager', () => ({ getSession: mocks.getSession, sendMcpCall: vi.fn() }))
@@ -96,6 +99,34 @@ beforeEach(() => {
 })
 
 describe('tool schema A/B on a fake engine', () => {
+  it.each(['claude', 'codex', 'antigravity'] as const)(
+    '%s declares startup calls immediately and defers conditional progress checks',
+    async (engine) => {
+      session.engine = engine
+      const { tools } = await listTools()
+      const first = upFront(engine, 'lazy', tools, false)
+      const instructions = sessionInstructions({ cwd: '/project', host, transcriptMirrorDir: '/mirror' }, engine)
+      const naming = engineDescriptor(engine).mcpTool
+      const named = new Set<string>()
+      for (const [reference] of instructions.matchAll(/\bmcp__[\w-]+\*?|\bmcp_bridge_\w+\*?/g)) {
+        const name = naming.tool(reference)
+        if (name && !name.endsWith('*')) named.add(name)
+      }
+      expect(SUBAGENT_PROGRESS.when).toBe('conditional')
+      const conditional = SUBAGENT_PROGRESS.tools
+      for (const name of conditional) {
+        expect(named).toContain(name)
+        expect(tools.some((tool) => tool.name === name)).toBe(true)
+        expect(first, name).not.toContain(name)
+      }
+      if (engine === 'codex') expect(named).toContain('TodoList')
+      expect(named.has('ListWorkspaceSkills')).toBe(engine !== 'claude')
+      expect(tools.some((tool) => tool.name === 'ListWorkspaceSkills')).toBe(engine !== 'claude')
+      expect(first.has('ListWorkspaceSkills')).toBe(engine !== 'claude')
+      expect([...named].filter((name) => !conditional.includes(name) && !first.has(name))).toEqual([])
+    },
+  )
+
   it('eager declares every schema; lazy declares the interactive ones and names the rest', async () => {
     const rows: string[] = []
     for (const [engine, codeModeOnly] of [
@@ -117,11 +148,12 @@ describe('tool schema A/B on a fake engine', () => {
         for (const name of INTERACTIVE_TOOLS) if (names.includes(name)) expect(full).toContain(name)
         const declared = tools.filter((tool) => full.has(tool.name))
         const named = tools.filter((tool) => !full.has(tool.name)).map((tool) => tool.name)
-        result[mode] =
-          bytes(declared.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))) +
-          bytes(named)
+        const schemaBytes = bytes(
+          declared.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+        )
+        result[mode] = schemaBytes + bytes(named)
         rows.push(
-          `| ${label} | ${mode} | ${declared.length} | ${named.length} | ${(result[mode] / 1024).toFixed(1)} | ${Math.round(result[mode] / 4)} | ${median(ms).toFixed(2)} |`,
+          `| ${label} | ${mode} | ${declared.length} | ${schemaBytes} | ${named.length} | ${(result[mode] / 1024).toFixed(1)} | ${Math.round(result[mode] / 4)} | ${median(ms).toFixed(2)} |`,
         )
       }
       expect(result.lazy).toBeLessThan(result.eager)
@@ -129,8 +161,8 @@ describe('tool schema A/B on a fake engine', () => {
     if (process.env.TOOL_SCHEMA_AB === '1')
       console.log(
         [
-          '| Engine | Mode | Schemas up front | Named only | KiB | ≈ tokens | tools/list ms (median of 25) |',
-          '| --- | --- | ---: | ---: | ---: | ---: | ---: |',
+          '| Engine | Mode | Schemas up front | Schema bytes | Named only | KiB | ≈ tokens | tools/list ms (median of 25) |',
+          '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |',
           ...rows,
         ].join('\n'),
       )

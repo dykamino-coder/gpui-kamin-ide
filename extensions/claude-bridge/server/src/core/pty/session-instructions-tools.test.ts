@@ -33,7 +33,7 @@ describe('sessionInstructions tool naming hygiene across engines', () => {
     expect(text).toContain('tools.mcp__bridge__Grep({pattern, glob, output_mode:"content"})')
     expect(text).not.toMatch(/tools\.mcp__\w+__(Glob|TodoList)\(/)
     const all = sessionInstructions({ cwd: '/project' }, 'codex')
-    expect(all).toMatch(/tools\.mcp__bridge(?:_more)?__TodoList\(\{\}\)/)
+    expect(all).toContain('tools.mcp__bridge__TodoList({})')
     expect(all).not.toContain('mcp__user-tools__')
     expect(sessionInstructions({ cwd: '/project', host }, 'antigravity')).not.toContain('tools.mcp__')
   })
@@ -75,14 +75,14 @@ describe('sessionInstructions tool naming hygiene across engines', () => {
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s: never advertises ListAgents and prefixes project_session_subagents with the engine prefix',
     (engine) => {
-      const prefix = engineDescriptor(engine).mcpToolPrefix
+      const { name, family } = engineDescriptor(engine).mcpTool
       const text = sessionInstructions({ cwd: '/project' }, engine)
 
       expect(text).not.toContain('ListAgents')
-      expect(text).toContain(`${prefix}project_sessions_list`)
-      expect(text).toContain(`${prefix}project_session_subagents(session_id)`)
-      expect(text).toContain(`${prefix}project_session_read(session_id, agent_id, tail)`)
-      expect(text).toContain(`never prefix native or undeclared agent tools with \`${prefix}\``)
+      expect(text).toContain(name('project_sessions_list'))
+      expect(text).toContain(`${name('project_session_subagents')}(session_id)`)
+      expect(text).toContain(`${name('project_session_read')}(session_id, agent_id, tail)`)
+      expect(text).toContain(`never prefix native or undeclared agent tools with \`${family}\``)
     },
   )
 })

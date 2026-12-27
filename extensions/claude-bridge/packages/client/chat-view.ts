@@ -31,7 +31,7 @@ export { isReaderTool } from './view/reader-tools.js'
 export { askedQuestions, type AskedQuestion } from './view/asked-questions.js'
 export { askedCall, askedRow, type AskedRow } from './view/asked-row.js'
 export { assistantHasVisibleContent, compactSummaryText, endedPromptLine, systemEntryDraws, toolGroupDraws } from './view/entry-draws.js'
-export { providerNetworkNotice, turnEndNotice, type TurnEndAction, type TurnEndNotice } from './view/turn-end-notice.js'
+export { turnEndNotice, type TurnEndAction, type TurnEndNotice } from './view/turn-end-notice.js'
 export { turnRetry, type TurnRetry } from './view/turn-retry.js'
 
 // The rows a chat holds: stored ones join them, and an answer grows as it streams.

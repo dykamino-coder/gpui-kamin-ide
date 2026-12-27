@@ -91,7 +91,10 @@ describe('the notice of a turn that ended on an error', () => {
   })
 })
 
-const warning = 'Falling back from WebSockets to HTTPS transport. unexpected status 502 Bad Gateway: connect EHOSTUNREACH'
+const warning = {
+  text: 'Bridge could not reach the model provider. Check the network and proxy settings on the Bridge server.',
+  details: 'Falling back from WebSockets to HTTPS transport. unexpected status 502 Bad Gateway: connect EHOSTUNREACH',
+}
 
 it('shows a retry and its collapsible cause until progress, even through a long backoff', () => {
   vi.useFakeTimers()
@@ -108,7 +111,7 @@ it('shows a retry and its collapsible cause until progress, even through a long 
     expect(root.querySelector('.turn-error')).toBeNull()
     const details = root.querySelector<HTMLButtonElement>('.turn-error-action')!
     act(() => details.click())
-    expect(root.textContent).toContain(warning)
+    expect(root.textContent).toContain(warning.details)
     act(() => noteStreamRetry('tab', { reconnect: null }))
     expect(root.textContent).toContain('Working')
     expect(root.textContent).not.toMatch(/Reconnecting|EHOSTUNREACH|Details|proxy/i)
@@ -119,7 +122,7 @@ it('shows a retry and its collapsible cause until progress, even through a long 
 })
 
 it('does not replay a legacy transport warning beside the final card or a recovered answer', () => {
-  const row = { ...system('codex', warning), uuid: 'notice:1:root', level: 'warning' } as JsonlEntryData
+  const row = { ...system('codex', warning.details), uuid: 'notice:1:root', level: 'warning' } as JsonlEntryData
   expect(shown(row).textContent).toBe('')
   expect(shown({ ...row, content: 'Check your configuration' }).textContent).toContain('Check your configuration')
 })

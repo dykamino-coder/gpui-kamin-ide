@@ -57,7 +57,7 @@ if (process.argv[4] === 'slow-search') {
 const { createSharedBackend } = require('../../dist/runtime.cjs')
 
 async function main() {
-  const { startWorkspaceServer, WorkspaceAuth, createBrowserEnvironment, WorkspacePreview } = await import('../../dist/index.js')
+  const { startWorkspaceServer, WorkspaceAuth, serverTokenResolver, createBrowserEnvironment, WorkspacePreview } = await import('../../dist/index.js')
   const [root, upstream, mode, network] = process.argv.slice(2)
   if (network === 'offline') require('./offline-fetch.cjs')(root)
   const preview = mode === 'browser' ? new WorkspacePreview() : undefined
@@ -77,8 +77,11 @@ async function main() {
       reveal: async () => { throw new Error('No browser file panel in this fixture') },
     },
   })
-  const auth = new WorkspaceAuth('synthetic-workspace-token', async () => ({ id: 'fixture' }))
-  const server = await startWorkspaceServer({ backend: browser ? browser.wrap(backend) : backend, auth, preview, port: 0 })
+  const recheck = mode === 'recheck'
+  const resolve = recheck ? serverTokenResolver(upstream) : async () => ({ id: 'fixture' })
+  const auth = new WorkspaceAuth('synthetic-workspace-token', resolve)
+  const server = await startWorkspaceServer({ backend: browser ? browser.wrap(backend) : backend, auth, preview, port: 0,
+    ...(recheck ? { revalidateMs: 100 } : {}) })
   process.on('message', async message => {
     if (message === 'shutdown') {
       await server.close()

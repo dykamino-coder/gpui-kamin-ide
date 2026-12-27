@@ -2,7 +2,7 @@
 // status, the hooks, and last its row in the transcript.
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
 import type { StreamingStatus } from '@kamin/bridge-contracts/mcp-protocol'
-import { providerNetworkNotice } from '@kamin/bridge-client/chat-view'
+import { turnEndNotice } from '@kamin/bridge-client/chat-view'
 import { explainCodexEvent } from '../codex/codex-errors'
 import type { CodexAgentSession } from '../codex/codex-session'
 import { followActivity } from '../codex/follow-activity'
@@ -47,16 +47,15 @@ export class CodexThreadEvents {
         this.replayRetry()
         return true
       }
-      if (
-        event.level === 'warning' &&
-        !event.setup &&
-        !event.activity &&
-        !event.imageId &&
-        providerNetworkNotice(event.message)
-      ) {
-        this.reconnect = { warning: event.message }
-        this.replayRetry()
-        return true
+      if (event.level === 'warning' && !event.setup && !event.activity && !event.imageId) {
+        // Preview the same cause as a failed turn without creating a transcript
+        // row or offering a manual retry while the provider is still trying.
+        const cause = turnEndNotice({ type: 'system', level: 'error', content: event.message })
+        if (cause?.details) {
+          this.reconnect = { warning: { text: cause.text, details: cause.details } }
+          this.replayRetry()
+          return true
+        }
       }
       if (event.level !== 'error') return false
     }

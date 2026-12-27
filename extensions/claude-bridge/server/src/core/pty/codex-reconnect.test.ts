@@ -15,7 +15,10 @@ vi.mock('../hooks/bridge-lifecycle', () => ({ runObservedLifecycle: vi.fn(), tur
 vi.mock('../stats/api-errors', () => ({ recordApiError: vi.fn(), providerErrorType: vi.fn() }))
 
 const network = 'unexpected status 502 Bad Gateway: connect EHOSTUNREACH'
-const warning = 'Falling back from WebSockets to HTTPS transport. ' + network
+const warning = {
+  text: expect.stringMatching(/check.*proxy/i),
+  details: 'Falling back from WebSockets to HTTPS transport. ' + network,
+}
 const turn = {
   id: 'a',
   clientTurnId: null,
@@ -73,7 +76,7 @@ function fixture() {
 it('restarts the counter on fallback, keeps only one final error after 153 seconds', () => {
   const { notify, rows, error, frames, events } = fixture()
   for (let n = 2; n <= 5; n++) error(`Reconnecting… ${n}/5`, true)
-  notify('warning', { message: warning })
+  notify('warning', { message: warning.details })
   for (let n = 1; n <= 5; n++) error(`Reconnecting… ${n}/5`, true)
   expect(rows).toEqual([])
   expect(frames[0]).toMatchObject({ type: 'streaming:status', reconnect: { attempt: 2, limit: 5 } })
@@ -95,7 +98,7 @@ it('uses the protocol flag regardless of wording and clears the warning on the f
   notify('warning', { message: 'Other warning' })
   error('Transient error', true)
   expect(frames.at(-1)?.reconnect).toEqual({})
-  notify('warning', { message: warning })
+  notify('warning', { message: warning.details })
   error('Another attempt 3/5', true)
   expect(frames.at(-1)?.reconnect).toEqual({ attempt: 3, limit: 5, warning })
   notify('item/agentMessage/delta', { turnId: 'a', itemId: 'm', delta: 'OK' })

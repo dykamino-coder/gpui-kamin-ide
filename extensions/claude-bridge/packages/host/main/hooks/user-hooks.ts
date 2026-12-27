@@ -1,7 +1,7 @@
 // The person's own hooks, in the settings of Bridge.
 import { bridgeHome } from '../bridge-home'
 import { readJsonObject } from '../json-settings'
-import { readOwn, writeOwn } from '../own-files'
+import { changeOwn } from '../own-files'
 import { allFailed } from '../sources/ledger'
 
 export interface HookGroup<H = Record<string, unknown>> { matcher?: string; hooks: H[] }
@@ -42,11 +42,11 @@ export function userSettingsText(): string | undefined {
   return Object.keys(settings).length ? JSON.stringify(settings) : undefined
 }
 
-export function changeUserHooks<H = Record<string, unknown>>(change: (hooks: HookGroups<H>) => void): void {
-  // Also for hooks of an unknown form, which a change would lose.
-  if (userHooks().broken) throw new Error('settings.json could not be read')
-  const settings = readOwn('settings')
-  settings.hooks ??= {}
-  change(settings.hooks as HookGroups<H>)
-  writeOwn('settings', settings)
+export function changeUserHooks<H = Record<string, unknown>>(change: (hooks: HookGroups<H>) => void) {
+  return changeOwn('settings', settings => {
+    // Validate the same record that is edited, including unknown hook shapes.
+    if (settings.hooks !== undefined && !isObject(settings.hooks)) throw new Error('settings.json could not be read')
+    settings.hooks ??= {}
+    change(settings.hooks as HookGroups<H>)
+  })
 }

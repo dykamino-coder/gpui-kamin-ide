@@ -40,6 +40,7 @@ describe('saved tabs', () => {
     await saveTabsState([tab('first')], 'synthetic-token')
     fs.writeFileSync(file(), '{ broken')
     await expect(async () => handlers.get('tabs:restore-state')!({})).rejects.toThrow(/could not be read/)
+    await flushStateWrites()
     const kept = fs.readdirSync(root).filter(name => name.startsWith('tabs-state.json.unreadable-'))
     expect(kept).toHaveLength(1)
     expect(fs.readFileSync(path.join(root, kept[0]), 'utf8')).toBe('{ broken')

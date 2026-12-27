@@ -339,7 +339,7 @@ const CHAT_VIEW = [
   'isCaveatOnlyEntry', 'isSyntheticUserText', 'isToolOnlyAssistantEntry', 'isToolResultEntry', 'isVisibleAttachment',
   'prettyToolName', 'RENDERABLE_ENTRY_TYPES', 'toolNamesInEntry', 'isReaderTool', 'askedQuestions', 'AskedQuestion', 'askedCall', 'askedRow', 'AskedRow', 'assistantHasVisibleContent',
   'compactSummaryText', 'endedPromptLine', 'systemEntryDraws', 'toolGroupDraws', 'turnEndNotice', 'TurnEndAction',
-  'TurnEndNotice', 'providerNetworkNotice', 'turnRetry', 'TurnRetry', 'mergeRows', 'MergedRows',
+  'TurnEndNotice', 'turnRetry', 'TurnRetry', 'mergeRows', 'MergedRows',
   'RepeatedRow', 'SeenRows', 'answerOf', 'joinAnswer', 'joinAnswers',
   'answerIndex', 'growAnswer', 'isStub', 'renewStubs', 'retireStubs',
   'showSnapshot', 'stubHasContent', 'stubSuperseded', 'RetiredStub', 'agentBaseName',
