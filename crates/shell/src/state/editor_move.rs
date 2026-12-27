@@ -141,6 +141,7 @@ impl RootView {
         let owners = &mut ed.owners;
         let active = ed.editor_tabs_session.as_deref().unwrap_or_default();
         let mut changed = false;
+        let mut reread = Vec::new();
         let others = ed
             .editor_tabs_stash
             .iter_mut()
@@ -152,6 +153,11 @@ impl RootView {
             let Some(new) = change.destination(&tab.path) else {
                 continue;
             };
+            // A read of the old name is dropped, and its error is about that name.
+            let failed = tab.reload_error.take().is_some();
+            if id == active && !tab.dirty && (failed || ed.reloads.reading(&tab.path)) {
+                reread.push(new.clone());
+            }
             tab.path = new;
             tab.edit_revision += 1;
             changed = true;
@@ -211,6 +217,8 @@ impl RootView {
             for path in &mut ed.pending_reload {
                 change.update(path);
             }
+            reread.retain(|path| !ed.pending_reload.contains(path));
+            ed.pending_reload.extend(reread);
             for (path, _, _) in &mut ed.pending_goto {
                 change.update(path);
             }

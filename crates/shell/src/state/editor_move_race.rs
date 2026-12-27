@@ -155,10 +155,69 @@ fn move_review_reload_instead_of_carrying_read_error(cx: &mut TestAppContext) {
             r.relink_editors(&old, &new, cx);
             assert!(r.ed.editor_errors.is_empty());
             r.frame_editor_reload(window, cx);
-            assert_eq!(
-                r.ed.editor_tabs[0].input.read(cx).value().to_string(),
-                "restored"
-            );
         })
     });
+    assert_eq!(text_after_read(&root, visual), "restored");
+}
+
+/// Lets the background read finish, then applies its reply.
+fn text_after_read(root: &Entity<RootView>, cx: &mut VisualTestContext) -> String {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        root.update(cx, |r, cx| {
+            r.frame_editor_reload(window, cx);
+            r.ed.editor_tabs[0].input.read(cx).value().to_string()
+        })
+    })
+}
+
+#[gpui::test]
+fn a_move_repeats_the_read_it_retired(cx: &mut TestAppContext) {
+    let visual = window(cx);
+    for failed in [false, true] {
+        let (tx, _rx) = smol::channel::unbounded();
+        let root = visual.update(|_, cx| cx.new(|cx| RootView::initial_state(tx, cx)));
+        let dir = crate::test_temp::dir(&format!("move-retired-read-{failed}"));
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("before.txt").display().to_string();
+        let new = dir.join("after.txt").display().to_string();
+        let mut t = tab(&old, "stale", visual);
+        t.dirty = false;
+        if failed {
+            t.reload_error = Some("file not found".into());
+        } else {
+            fs::write(&old, "from disk").unwrap();
+        }
+        visual.update(|window, cx| {
+            root.update(cx, |r, cx| {
+                r.ed.editor_tabs_session = Some("A".into());
+                r.ed.editor_tabs.push(t);
+                if !failed {
+                    r.ed.pending_reload.push(old.clone());
+                    r.frame_editor_reload(window, cx);
+                }
+            })
+        });
+        // The reply for the old name is ready, but no frame has applied it.
+        visual.run_until_parked();
+        if failed {
+            fs::write(&new, "from disk").unwrap();
+        } else {
+            fs::rename(&old, &new).unwrap();
+        }
+        visual.update(|window, cx| {
+            root.update(cx, |r, cx| {
+                r.relink_editors(&old, &new, cx);
+                r.frame_editor_reload(window, cx);
+            })
+        });
+        assert_eq!(
+            text_after_read(&root, visual),
+            "from disk",
+            "failed {failed}"
+        );
+        root.update(visual, |r, _| {
+            assert!(r.ed.editor_tabs[0].reload_error.is_none())
+        });
+    }
 }

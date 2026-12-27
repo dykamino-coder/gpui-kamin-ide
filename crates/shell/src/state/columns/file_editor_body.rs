@@ -66,25 +66,13 @@ impl RootView {
             .rounded(px(m::RADIUS_PANEL_BODY))
             .overflow_hidden()
             .when_some(reload, |d, (reason, clean)| {
-                let tx = self.tx.clone();
-                let path = apath.clone();
-                d.child(
-                    div()
-                        .id("editor-reload-error")
-                        .flex_shrink_0()
-                        .text_color(rgba(p.accent_red))
-                        .text_size(px(m::FS_SM))
-                        .child(format!("Reload failed. {reason}"))
-                        .when(clean, |row| {
-                            row.cursor_pointer()
-                                .child(" Retry")
-                                .on_click(move |_, _, _| {
-                                    let _ = tx.try_send(crate::host_link::ShellEvent::Ed(
-                                        crate::events::EdEvent::FilesChanged(vec![path.clone()]),
-                                    ));
-                                })
-                        }),
-                )
+                d.child(crate::ui::reload_notice::strip(
+                    reason,
+                    clean,
+                    apath.clone(),
+                    p,
+                    &self.tx,
+                ))
             })
             .when_some(read_error, |d, err| {
                 d.child(

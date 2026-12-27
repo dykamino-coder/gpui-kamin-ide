@@ -30,6 +30,7 @@ mod colors;
 mod contrib_keys;
 mod dead_key;
 mod disk_entry;
+mod disk_error;
 mod drag_flag;
 mod editor_file;
 mod editor_lsp;

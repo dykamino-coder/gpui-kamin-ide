@@ -27,6 +27,12 @@ struct Reply {
     result: std::io::Result<Option<Document>>,
 }
 
+impl Reloads {
+    pub(crate) fn reading(&self, path: &str) -> bool {
+        self.busy.contains(path)
+    }
+}
+
 impl Request {
     fn read(self) -> Reply {
         let result = crate::editor_file::read(&self.path).map(|doc| {
@@ -124,7 +130,7 @@ impl RootView {
         let doc = match reply.result {
             Ok(doc) => doc,
             Err(err) => {
-                tab.reload_error = Some(err.to_string());
+                tab.reload_error = Some(crate::disk_error::reason(&err));
                 return;
             }
         };
