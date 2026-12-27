@@ -28,7 +28,7 @@ impl ColumnStack {
             let x = bounds.origin.x + px(c as f32 * step + rel.0);
             let x = x + px(self.children[f.kid].par.dx);
             let y = bounds.origin.y + px(ry + f.y + rel.1);
-            // Полосы повтора таблицы — каждая своей маской по своей полосе.
+            // The repeated bands of a table, each under a mask of its own band.
             if let Some(mut r) = self.children[f.kid].repeat.take() {
                 r.paint_bands(&f, |el, top, h| {
                     let band = self.band_paint(point(x, y), (top, h), (bounds, col_w), window);
