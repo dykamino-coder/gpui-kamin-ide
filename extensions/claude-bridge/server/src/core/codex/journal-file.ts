@@ -46,23 +46,29 @@ export class JournalFile {
     return this.waiting.length > 0
   }
 
-  /** `true`: the rows are in the file. A promise: they wait for the disk; it
-   *  says whether they were written in the end. */
+  /** A child can replay from its native thread. Never queue its events. */
+  tryAppend(entries: readonly object[]): boolean {
+    if (this.behind) return false
+    try {
+      this.write(entries)
+      return true
+    } catch (error) {
+      this.watch.refused(error)
+      return false
+    }
+  }
+
+  /** The parent serializes events and waits for the disk before continuing. */
   append(entries: readonly object[]): boolean | Promise<boolean> {
     if (!this.behind) {
-      try {
-        this.write(entries)
-        return true
-      } catch (error) {
-        this.watch.refused(error)
-        if (this.watch.over?.aborted) {
-          this.watch.lost(entries.length)
-          return false
-        }
-        this.delay = RETRY_MIN_MS
-        this.watch.over?.addEventListener('abort', this.finish, { once: true })
-        this.arm()
+      if (this.tryAppend(entries)) return true
+      if (this.watch.over?.aborted) {
+        this.watch.lost(entries.length)
+        return false
       }
+      this.delay = RETRY_MIN_MS
+      this.watch.over?.addEventListener('abort', this.finish, { once: true })
+      this.arm()
     }
     return new Promise((done) => this.waiting.push({ entries, done }))
   }
@@ -112,7 +118,11 @@ export class JournalFile {
       size = fs.fstatSync(fd).size
       const rows = entries.map((entry) => JSON.stringify(entry) + '\n').join('')
       const data = Buffer.from(rows)
-      for (let at = 0; at < data.length;) at += fs.writeSync(fd, data, at)
+      for (let at = 0; at < data.length;) {
+        const written = fs.writeSync(fd, data, at)
+        if (!written) throw new Error('Codex journal write made no progress')
+        at += written
+      }
     } catch (error) {
       if (size !== undefined) this.cut(size)
       throw error
