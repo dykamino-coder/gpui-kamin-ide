@@ -42,6 +42,24 @@ describe('CLI command rows in the chat', () => {
     expect(textOf(out[0]!)).toContain('Set model to Sonnet 5.5')
   })
 
+  const expansion = (uuid: string, text: string, promptId: string): ChatRow =>
+    ({ type: 'user', uuid, timestamp: at(25), isMeta: true, promptId, message: { role: 'user', content: [{ type: 'text', text }] } }) as unknown as ChatRow
+
+  it('shows a command from a file as the message the person typed, without the file', () => {
+    const echo = user('f1', '<command-message>my.check</command-message>\n<command-name>/my.check</command-name>\n<command-args>src now</command-args>', 25, { promptId: 'p-file' })
+    const out = mergeConsecutiveCliEntries([echo, expansion('f2', 'Check the folder.\n**Bridge sync note:** synced', 'p-file')])
+    expect(out.map((e) => e.type)).toEqual(['user', 'user'])
+    expect(textOf(out[0]!)).toBe('/my.check src now')
+    const { rows } = foldTurnSteps(out, { working: false })
+    expect(rows.map((row) => row.type)).toEqual(['user', 'turn_steps'])
+  })
+
+  it('keeps the word on an unknown command in view', () => {
+    const unknown = { type: 'system', subtype: 'informational', level: 'warning', uuid: 'n1', timestamp: at(26), content: 'Unknown command: /upper' } as unknown as ChatRow
+    expect(isCommandAnswer(unknown)).toBe(true)
+    expect(isCommandAnswer({ ...unknown, content: 'Update available' } as unknown as ChatRow)).toBe(false)
+  })
+
   const ran = (name: string, output: string) => mergeConsecutiveCliEntries([
     user('r1', `<command-name>${name}</command-name>\n<command-args></command-args>`, 25, { promptId: 'p' }),
     user('r2', `<local-command-stdout>${output}</local-command-stdout>`, 25, { promptId: 'p' }),

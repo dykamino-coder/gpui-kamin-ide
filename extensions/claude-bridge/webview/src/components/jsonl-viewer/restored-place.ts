@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
+import { restoredPlaces } from '../../signals/restored-places'
 import { tabScrollMemory, type TabScroll } from '../../signals/scroll-memory'
 import { restoreAnchor } from './scroll-anchor'
 
@@ -35,6 +36,7 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
   settled(): void
 }): { current: OpeningHold | null } {
   const restoring = useRef<OpeningHold | null>(null)
+  const revision = tab && restoredPlaces.value.get(tab)
   useLayoutEffect(() => {
     if (!tab) return
     const saved = tabScrollMemory.get(tab)
@@ -81,7 +83,7 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
     }
     wait()
     return release
-  }, [tab, hasEntries])
+  }, [tab, hasEntries, revision])
   return restoring
 }
 

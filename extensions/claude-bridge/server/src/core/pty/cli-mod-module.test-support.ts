@@ -3,7 +3,8 @@
 import { afterEach, expect, vi } from 'vitest'
 import { Readable } from 'node:stream'
 import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
-import { createState, registerTransport } from '../../cli-mod/hooks/transport.js'
+import { createState } from '../../cli-mod/hooks/exchange.js'
+import { registerTransport } from '../../cli-mod/hooks/transport.js'
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from '../types/pty'
 

@@ -211,7 +211,7 @@ it('does not run again a post hook the client already ran on the result (PP-1)',
   expect(offered).toEqual([
     expect.objectContaining({
       required: true,
-      payload: expect.objectContaining({ tool_name: 'mcp__user-tools__Read' }),
+      payload: expect.objectContaining({ tool_name: 'Read' }),
     }),
   ])
   noteClientRan(own.id, 'Read', tool.toolCall.args, { ran: [{ hookId: offered[0]!.hookId }] })

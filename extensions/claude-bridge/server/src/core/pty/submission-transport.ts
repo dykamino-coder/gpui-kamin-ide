@@ -43,6 +43,10 @@ export interface SubmissionTransport {
   stop?(submissionId: string, dropped: () => void, tooLate: () => void): boolean
   /** The CLI gave a message back unread, whoever stopped it. */
   onReturned?: (submissionId: string) => void
+  /** A prompt with a note of Bridge's stands in the composer; answers where the note is. */
+  onNote?: (text: string, again: boolean) => [number, number][]
+  /** The message goes through the CLI's composer, in this form: its stored row is compared with it. */
+  onTyped?: (submissionId: string, text: string) => void
   /** Text that is not Bridge's holds the composer. */
   onDraft?: () => void
   /** The CLI keeps a queue of its own for the running turn: several steered texts

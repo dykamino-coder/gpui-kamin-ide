@@ -18,6 +18,8 @@ export type Command =
       unsent?: string
       untyped?: true
     }
+/** These parts of what the composer held are Bridge's: the module takes them out and does not answer. */
+export type Take = { id: 0; kind: 'take'; text: string; parts: [number, number][] }
 export type Pending = {
   command: Command
   claimed: boolean
@@ -98,11 +100,13 @@ export interface TerminalDelivery {
   ): void
 }
 
+export type TypedEnds = { accepted?: () => void; dropped?: (why?: string) => void; deferred?: () => void }
+
 /** Types the text into the composer, which an arm has found free. */
 export function typing(
   terminal: TerminalDelivery,
   text: string,
-  ends: { accepted?: () => void; dropped?: (why?: string) => void; deferred?: () => void },
+  ends: TypedEnds,
   /** Whether Enter was pressed, before anyone acts on it; `waiting`: nothing was typed. */
   entered: (sent: boolean | 'waiting') => void,
   shown: WhenShown,

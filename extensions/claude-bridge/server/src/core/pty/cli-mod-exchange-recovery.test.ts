@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createState, exchange } from '../../cli-mod/hooks/transport.js'
+import { createState, exchange } from '../../cli-mod/hooks/exchange.js'
 
 function fixture(statuses: number[]) {
   const bodies: Array<{ route: string; acks: unknown[]; turns: unknown[] }> = []

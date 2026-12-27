@@ -14,7 +14,7 @@ import { resultNeedsHook } from './stopped-call-notice'
 import { componentAuthorization } from '../pty/component-authorization'
 import { offerPost } from './post-once'
 import { clientHookOperations } from './client-post-hooks'
-import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli } from './tool-names'
+import { BRIDGE_TOOL_PREFIX, matcherAccepts, matcherForCli, payloadForHook } from './tool-names'
 
 export { noteClientRan, noteClientResult } from './client-post-hooks'
 
@@ -52,7 +52,7 @@ export function postHookOffer(session: PtySession, id: string, tool: string, inp
         : {}),
       timeoutMs: (handler.timeout ?? DEFAULT_TIMEOUT_MS / 1000) * 1000,
       required: resultNeedsHook(session, hook),
-      payload: { ...basePayload(session, hook.event), tool_name: cliName },
+      payload: payloadForHook(hook.matcher, { ...basePayload(session, hook.event), tool_name: cliName }),
     })
   }
   return postHooks.length ? { postHooks } : {}

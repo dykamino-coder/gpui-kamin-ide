@@ -63,6 +63,7 @@ describe('CLI mod entries', () => {
       'hooks/bridge-conditions.js',
       'hooks/conditions.js',
       'hooks/transport.js',
+      'hooks/exchange.js',
       'hooks/input-delivery.js',
       'hooks/returned-text.js',
       'hooks/composer.js',

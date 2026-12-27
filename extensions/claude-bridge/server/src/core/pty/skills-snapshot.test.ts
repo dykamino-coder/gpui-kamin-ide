@@ -23,6 +23,18 @@ afterEach(() => {
 })
 
 describe('replaceSkillsOverlay', () => {
+  it('gives commands the extension Claude Code reads, and leaves the files of a skill as they are', () => {
+    const root = tempDir()
+    const source = path.join(root, 'user')
+    write(source, 'team/upper.MD', 'upper')
+    write(source, 'notes.txt', 'text')
+    replaceSkillsOverlay(path.join(root, 'commands'), source, null, undefined, undefined, true)
+    expect(fs.readdirSync(path.join(root, 'commands/team'))).toEqual(['upper.md'])
+    expect(fs.readdirSync(path.join(root, 'commands')).sort()).toEqual(['notes.txt', 'team'])
+    replaceSkillsOverlay(path.join(root, 'skills'), source)
+    expect(fs.readdirSync(path.join(root, 'skills/team'))).toEqual(['upper.MD'])
+  })
+
   it('stages skills inside a session whose temporary path exceeds 260 characters', () => {
     const root = tempDir()
     const source = path.join(root, 'user')
