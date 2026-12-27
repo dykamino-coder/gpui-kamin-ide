@@ -196,6 +196,7 @@ pub(super) const SOURCES: &[&str] = &[
     include_str!("../../../../html-layout/src/text/ruby/segments.rs"),
     include_str!("../../../../html-layout/src/text/ruby/segment_state.rs"),
     include_str!("../../../../html-layout/src/text/text_box.rs"),
+    include_str!("../../animation/first_letter.rs"),
     include_str!("../../animation/frames.rs"),
     include_str!("../../../../html-style/src/style/animation/interpolation.rs"),
     include_str!("../../../../html-style/src/style/animation/sampling.rs"),

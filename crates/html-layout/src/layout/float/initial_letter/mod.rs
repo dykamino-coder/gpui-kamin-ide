@@ -10,14 +10,20 @@ pub(super) use leading::inline_float_host;
 pub(crate) use leading::px_margin_w;
 pub(super) use leading::split_leading_float;
 
+pub(crate) struct Placement {
+    pub size: f32,
+    pub height: f32,
+    pub offset: f32,
+    pub raise: u32,
+}
+
 /// The target cap height spans the paragraph cap and N - 1 line advances.
-/// Return the number of lines to reserve above a raised initial.
 pub(crate) fn size(
-    style: &mut Computed,
+    style: &Computed,
     parent: &BoxStyle,
     inherited: &Computed,
     opts: &RenderOpts,
-) -> Option<u32> {
+) -> Option<Placement> {
     let (size_lines, sink) = style.reset_text_box.initial_letter?;
     let first = crate::style::cascade::inherit::inherit_unpainted(parent, style, opts.cx.vcx());
     let vert = inherited.wm().vertical();
@@ -67,6 +73,10 @@ pub(crate) fn size(
     } else {
         size_lines * line - l_asc - (desc + half_leading)
     };
-    style.place_initial_letter(inherited, letter_px, box_h, top);
-    Some(rows.saturating_sub(sink))
+    Some(Placement {
+        size: letter_px,
+        height: box_h,
+        offset: top,
+        raise: rows.saturating_sub(sink),
+    })
 }

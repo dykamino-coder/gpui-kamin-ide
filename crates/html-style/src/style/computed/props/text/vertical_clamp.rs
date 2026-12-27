@@ -93,11 +93,9 @@ impl Computed {
 
             // --- Обтекание и направление письма --------------------------------
             // `initial-letter: normal | <size> [<sink> | drop | raise]`
-            // (css-inline-3 §initial-letter). Число — высота буквицы в
-            // строках (не меньше 1); целое — осадка; `raise` = 1; `drop` и
-            // умолчание — осадка равна размеру, округлённому вниз. Порядок
-            // слов свободный (`drop 3`). Кегль и строку буквицы считает
-            // раскладка (`layout::float::initial_letter::size`).
+            // CSS Inline 3. The size spans at least one line. The default
+            // sink is the rounded-down size, while raise sets it to one.
+            // Layout computes the cap height and offset for the selected box.
             "initial-letter" => {
                 self.reset_text_box.initial_letter = parsed_value!(self, initial_letter(v));
             }

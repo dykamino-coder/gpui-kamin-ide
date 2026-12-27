@@ -82,9 +82,12 @@ pub fn wrap(mut nodes: Vec<Node>, block: &BoxStyle, opts: &RenderOpts) -> Vec<No
     let prefix = text.fragment(0..part.bytes.start);
     text.drain(..part.bytes.end);
     let mut style = own.first_letter_box();
-    let shift = crate::layout::float::initial_letter::size(&mut style, &parent_style, block, opts);
+    let placement = crate::layout::float::initial_letter::size(&style, &parent_style, block, opts);
+    if let Some(pos) = &placement {
+        style.place_initial_letter(block, pos.size, pos.height, pos.offset);
+    }
     let mut letter = Element::synthetic("::first-letter", style, Default::default(), content);
-    letter.marks.initial_letter = shift.is_some();
+    letter.marks.initial_letter = placement.is_some();
     // Use the same inherited computed values and box stage as an authored child.
     let node = Node::Element(letter);
     materialize(
@@ -106,7 +109,7 @@ pub fn wrap(mut nodes: Vec<Node>, block: &BoxStyle, opts: &RenderOpts) -> Vec<No
         replacement.push(Node::Text(prefix));
     }
     replacement.push(Node::Element(letter));
-    for _ in 0..shift.unwrap_or_default() {
+    for _ in 0..placement.map_or(0, |pos| pos.raise) {
         let mut br = Element::synthetic("br", Computed::default(), Default::default(), vec![]);
         br.inline = true;
         replacement.push(Node::Element(br));
