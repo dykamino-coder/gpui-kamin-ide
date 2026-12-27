@@ -1,0 +1,11 @@
+.attachment-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+}
+.attachment-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-label i { color: var(--text-muted); }
+.attachment-label .fa-folder { color: var(--accent-primary); }

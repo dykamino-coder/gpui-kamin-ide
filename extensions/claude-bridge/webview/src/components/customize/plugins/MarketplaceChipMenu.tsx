@@ -1,52 +1,37 @@
 import type { JSX } from 'preact'
-import { useRef, useEffect } from 'preact/hooks'
-import styles from './MarketplaceChipMenu.module.css'
+import { useState } from 'preact/hooks'
+import { ActionItem, ActionMenu } from '../../dropdown/ActionMenu'
+import { Dropdown } from '../../dropdown/Dropdown'
+import styles from './MarketplaceChip.module.css'
 
 interface Props {
-  visible: boolean
+  name: string
   autoUpdate: boolean
   onUpdate: () => void
   onToggleAutoUpdate: (next: boolean) => void
   onSetToken: () => void
   onRemove: () => void
-  onClose: () => void
 }
 
-export function MarketplaceChipMenu({ visible, autoUpdate, onUpdate, onToggleAutoUpdate, onSetToken, onRemove, onClose }: Props): JSX.Element | null {
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!visible) return
-    function handler(e: MouseEvent): void {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose()
-      }
-    }
-    document.addEventListener('click', handler)
-    return () => document.removeEventListener('click', handler)
-  }, [visible, onClose])
-
-  if (!visible) return null
-
+export function MarketplaceChipMenu({ name, autoUpdate, onUpdate, onToggleAutoUpdate, onSetToken, onRemove }: Props): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const pick = (act: () => void) => () => { setOpen(false); act() }
+  const label = `Actions for ${name}`
+  const trigger = (
+    <button type="button" class={styles.dotsMenu} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
+      <i class="fas fa-ellipsis-h" aria-hidden="true" />
+    </button>
+  )
   return (
-    <div class={styles.dropdown} ref={ref}>
-      <button class={styles.item} onClick={(e) => { e.stopPropagation(); onUpdate(); onClose() }}>
-        <i class="fas fa-sync-alt" /> Check for updates
-      </button>
-      <label class={styles.item} style="cursor:pointer;display:flex;align-items:center;gap:8px;" onClick={(e) => e.stopPropagation()}>
-        <input
-          type="checkbox"
-          checked={autoUpdate}
-          onChange={(e) => onToggleAutoUpdate((e.target as HTMLInputElement).checked)}
-        />
-        <span>Auto-update on startup</span>
-      </label>
-      <button class={styles.item} onClick={(e) => { e.stopPropagation(); onSetToken(); onClose() }}>
-        <i class="fas fa-key" /> Set access token
-      </button>
-      <button class={`${styles.item} ${styles.danger}`} onClick={(e) => { e.stopPropagation(); onRemove(); onClose() }}>
-        <i class="fas fa-trash" /> Remove
-      </button>
-    </div>
+    <Dropdown trigger={trigger} open={open} onToggle={() => setOpen(!open)} placement="auto">
+      <ActionMenu label={label}>
+        <ActionItem icon="fas fa-sync-alt" onPick={pick(onUpdate)}>Check for updates</ActionItem>
+        <ActionItem icon="fas fa-clock" checked={autoUpdate} onPick={() => onToggleAutoUpdate(!autoUpdate)}>
+          Auto-update on startup
+        </ActionItem>
+        <ActionItem icon="fas fa-key" onPick={pick(onSetToken)}>Set access token</ActionItem>
+        <ActionItem icon="fas fa-trash" danger onPick={pick(onRemove)}>Remove</ActionItem>
+      </ActionMenu>
+    </Dropdown>
   )
 }
