@@ -38,6 +38,11 @@ pub fn first_locked(old: &crate::retired::Receipt) -> Option<PathBuf> {
     old.files
         .keys()
         .filter(|p| {
+            // The running downloader is itself a tracked file to retire later.
+            let name = p.to_string_lossy().to_ascii_lowercase();
+            if name.ends_with("-setup.exe") || name.starts_with("kamin-update-") {
+                return false;
+            }
             p.extension()
                 .and_then(|v| v.to_str())
                 .is_some_and(|e| e.eq_ignore_ascii_case("dll") || e.eq_ignore_ascii_case("exe"))
@@ -78,7 +83,13 @@ mod tests {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         // Hold the downloaded installer the way a running process would (no write share).
-        let held = std::fs::OpenOptions::new()
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.share_mode(0);
+        }
+        let held = options
             .read(true)
             .open(dir.join("KaminIDE_1.0.69_x64-setup.exe"))
             .unwrap();
@@ -89,6 +100,9 @@ mod tests {
         receipt
             .files
             .insert("kaminide-gpui.exe".into(), String::new());
+        receipt
+            .files
+            .insert("KaminIDE_1.0.69_x64-setup.exe".into(), String::new());
         assert_eq!(first_locked(&receipt), None);
         drop(held);
         std::fs::remove_dir_all(&dir).ok();

@@ -40,11 +40,17 @@ function Wait-ForCondition([scriptblock]$Condition, [string]$Reason) {
 }
 
 function Invoke-Setup([string]$File, [string[]]$Flags) {
+    Write-Output "Running $([IO.Path]::GetFileName($File)) $Flags"
     $offset = if (Test-Path -LiteralPath $log) { @(Get-Content -LiteralPath $log).Count } else { 0 }
+    $elapsed = [Diagnostics.Stopwatch]::StartNew()
     $proc = Start-Process -FilePath $File -ArgumentList $Flags -WorkingDirectory $run -PassThru
     if (!$proc.WaitForExit(240000) -or $proc.ExitCode -ne 0) { throw "Setup failed: $Flags" }
     if ($Flags -contains '/uninstall') {
-        Wait-ForCondition { !(Test-Path -LiteralPath $stub) } 'detached uninstaller'
+        try { Wait-ForCondition { !(Test-Path -LiteralPath $stub) } 'detached uninstaller' }
+        finally {
+            Get-Content -LiteralPath $log | Select-Object -Skip $offset |
+                Where-Object { $_ -like 'stub cleanup:*' } | Select-Object -Last 8 | Write-Output
+        }
         return
     }
     # A successful launcher may have delegated the actual install to a breakaway process.
@@ -55,6 +61,9 @@ function Invoke-Setup([string]$File, [string[]]$Flags) {
         if ($Flags -contains '/update') { return !!($fresh -match 'relaunch attempt .*alive=true') }
         return !!($fresh -match 'install done')
     } 'completion of setup'
+    Get-Content -LiteralPath $log | Select-Object -Skip $offset |
+        Where-Object { $_ -match 'optional setup step failed' } | Write-Output
+    Write-Output "Setup finished in $($elapsed.ElapsedMilliseconds) ms"
 }
 
 function Test-Installed([string]$Want) {
@@ -67,7 +76,9 @@ function Test-Installed([string]$Want) {
     if ((Get-ItemPropertyValue $arp DisplayVersion) -ne $Want -or
         (Get-ItemPropertyValue $arp UninstallString) -ne ('"' + $stub + '" /uninstall')) { throw 'Uninstall registration' }
     foreach ($path in $links) {
-        if (!(Test-Path -LiteralPath $path) -or $w.CreateShortcut($path).TargetPath -ne $exe) { throw 'Shortcut mismatch' }
+        $folder = Split-Path -Leaf (Split-Path -Parent $path)
+        if (!(Test-Path -LiteralPath $path)) { throw "Missing shortcut in $folder" }
+        if ($w.CreateShortcut($path).TargetPath -ne $exe) { throw "Wrong shortcut target in $folder" }
     }
     foreach ($key in $menu) {
         if ((Get-Item "$key\command").GetValue('') -ne ('"' + $exe + '" "%V"')) { throw 'Explorer command mismatch' }
@@ -86,6 +97,7 @@ function Read-Inventory {
 
 function Test-ForeignFiles {
     foreach ($rel in $foreign.Keys) {
+        if (!(Test-Path -LiteralPath (Join-Path $root $rel))) { throw "Missing foreign file: $rel" }
         if ([IO.File]::ReadAllText((Join-Path $root $rel)) -cne $foreign[$rel]) { throw "Foreign file changed: $rel" }
     }
 }
@@ -128,7 +140,9 @@ $resource = 'version.txt'
 if (!$first.files.Contains($resource)) { throw 'No version marker' }
 $first.files.Remove($resource)
 [IO.File]::WriteAllText($list, ($first | ConvertTo-Json -Depth 8 -Compress))
+# Get-FileHash returns uppercase hex, unlike setup. Both must bind the same inventory.
 Set-ItemProperty -Path $reg -Name Inventory -Value (Get-FileHash $list).Hash
+$null = Read-Inventory
 [IO.File]::WriteAllText((Join-Path $root $resource), 'mine')
 $foreign['version.txt.before-KaminIDE-1'] = 'mine'
 Invoke-Setup $package.FullName @('/S')

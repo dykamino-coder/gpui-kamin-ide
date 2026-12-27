@@ -2,7 +2,7 @@
 //! все внешние процессы стартуют с CREATE_NO_WINDOW («3 консоли мигнули» —
 //! жалоба юзера на ExecWait).
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::path::Path;
 use std::process::Command;
 
@@ -21,9 +21,8 @@ pub fn klog(msg: &str) {
 }
 
 pub(crate) fn quiet(cmd: &str, args: &[&str]) -> Result<i32> {
-    let st = quiet_cmd(cmd, args)
-        .status()
-        .with_context(|| format!("spawn {cmd}"))?;
+    let st =
+        crate::bounded::status(&mut quiet_cmd(cmd, args)).with_context(|| format!("run {cmd}"))?;
     Ok(st.code().unwrap_or(-1))
 }
 
@@ -69,7 +68,7 @@ pub fn respawn_breakaway(args: &[String]) -> Result<()> {
         Ok(())
     }
     #[cfg(not(windows))]
-    bail!("windows only")
+    anyhow::bail!("windows only")
 }
 
 /// Установка с колбэком прогресса 0..100 (окно рисует полосу).
@@ -117,87 +116,20 @@ pub fn install_with_progress(
     }
     progress(15);
 
-    let key = r"HKCU\Software\KaminIDE-GPUI";
-    reg_add(key, Some("InstallDir"), &dir.display().to_string())?;
+    crate::registration::bind("InstallDir", &dir.display().to_string())?;
     let start = std::time::Instant::now();
     crate::payload::unpack_to(old, legacy, version, |hash| {
-        reg_add(key, Some("Inventory"), hash)
+        crate::registration::bind("Inventory", hash)
     })?;
     klog(&format!("unpack and inventory {:?}", start.elapsed()));
     progress(88);
-    write_registry(dir, version)?;
-    write_shortcuts(dir)?;
+    if let Some(note) = crate::registration::finish(dir, version) {
+        klog(&note);
+        let _ = crate::ui::NOTICE.set(note);
+    }
     progress(98);
     Ok(())
 }
-fn reg_add(key: &str, value: Option<&str>, data: &str) -> Result<()> {
-    let mut args = vec!["add", key, "/f"];
-    if let Some(v) = value {
-        args.extend(["/v", v]);
-    }
-    args.extend(["/d", data]);
-    let code = quiet("reg", &args)?;
-    if code != 0 {
-        bail!("reg add {key} → {code}");
-    }
-    Ok(())
-}
-
-fn write_registry(dir: &Path, version: &str) -> Result<()> {
-    let exe = dir.join("kaminide-gpui.exe").display().to_string();
-    let d = dir.display().to_string();
-    reg_add(r"HKCU\Software\KaminIDE-GPUI", Some("InstallDir"), &d)?;
-    // Контекст-меню папок: пишет ИНСТАЛЛЕР (self-heal «последний выигрывает»
-    // оставлял пункт на старом exe). Сброс _Fingerprint → self-heal перерегистрируется.
-    for base in [
-        r"HKCU\Software\Classes\Directory\shell\OpenWithKaminIDE",
-        r"HKCU\Software\Classes\Directory\Background\shell\OpenWithKaminIDE",
-    ] {
-        reg_add(base, None, "Open with KaminIDE")?;
-        reg_add(base, Some("Icon"), &exe)?;
-        reg_add(
-            &format!(r"{base}\command"),
-            None,
-            &format!("\"{exe}\" \"%V\""),
-        )?;
-    }
-    let _ = quiet(
-        "reg",
-        &[
-            "delete",
-            r"HKCU\Software\Classes\Directory\shell\OpenWithKaminIDE",
-            "/v",
-            "_Fingerprint",
-            "/f",
-        ],
-    );
-    let uk = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI";
-    reg_add(uk, Some("DisplayName"), "KaminIDE")?;
-    reg_add(uk, Some("DisplayVersion"), version)?;
-    reg_add(uk, Some("Publisher"), "dykamino.studio")?;
-    reg_add(uk, Some("DisplayIcon"), &exe)?;
-    reg_add(
-        uk,
-        Some("UninstallString"),
-        &format!(
-            "\"{}\" /uninstall",
-            dir.join("kaminide-setup.exe").display()
-        ),
-    )?;
-    Ok(())
-}
-
-fn write_shortcuts(dir: &Path) -> Result<()> {
-    // WScript.Shell через PowerShell (скрыто): IShellLink на windows-rs — сотня
-    // строк COM ради двух ярлыков.
-    let script = crate::shortcuts::creation_script(dir);
-    let code = quiet("powershell", &["-NoProfile", "-Command", &script])?;
-    if code != 0 {
-        klog(&format!("shortcuts exit {code} (non-fatal)"));
-    }
-    Ok(())
-}
-
 /// Перезапуск приложения: сами (мы вне Job после трамплина) + проверка
 /// живости с ретраями («у всех умерло, со второго раза запустилось»).
 pub fn relaunch_app(dir: &Path) {

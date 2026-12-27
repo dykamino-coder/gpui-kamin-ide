@@ -36,25 +36,57 @@ fn measure(bytes: &[u8], track: bool) -> Duration {
     let mut tar = tar::Archive::new(zstd::stream::read::Decoder::new(bytes).unwrap());
     if track {
         let mut i = Install::begin(&old, names, false, |_| Ok(())).unwrap();
-        for entry in tar.entries().unwrap() {
+        for (n, entry) in tar.entries().unwrap().enumerate() {
+            if n % 100 == 0 {
+                eprintln!("file {n} at {:?}", start.elapsed());
+            }
             let e = entry.unwrap();
             let path = e.path().unwrap().into_owned();
             i.put(&path, e).unwrap();
         }
         i.finish(|_| Ok(())).unwrap();
     } else {
-        for entry in tar.entries().unwrap() {
+        for (n, entry) in tar.entries().unwrap().enumerate() {
+            if n % 100 == 0 {
+                eprintln!("file {n} at {:?}", start.elapsed());
+            }
             assert!(entry.unwrap().unpack_in(dir).unwrap());
         }
     }
-    start.elapsed()
+    let duration = start.elapsed();
+    eprintln!("Unpacked in {duration:?}, cleaning disposable tree");
+    tmp.close().unwrap();
+    duration
 }
 
 #[test]
 #[ignore = "manual comparison on a disposable tree"]
 fn compare_unpack() {
+    const CHILD: &str = "KAMIN_SYNTHETIC_UNPACK";
+    if std::env::var_os(CHILD).is_none() {
+        let temp = tempfile::tempdir().unwrap();
+        let status = crate::bounded::run(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "retired::tests::timing_tests::compare_unpack",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("TMP", temp.path())
+                .env("TEMP", temp.path())
+                .env(CHILD, "1"),
+            Duration::from_secs(180),
+        )
+        .expect("synthetic unpack worker");
+        assert!(status.success());
+        return;
+    }
+    eprintln!("Generating 553 MiB fixture");
     let bytes = archive();
+    eprintln!("Unpacking baseline");
     let before = measure(&bytes, false);
+    eprintln!("Unpacking with inventory after baseline {before:?}");
     let after = measure(&bytes, true);
     eprintln!("553 MiB synthetic tar.zst, 553 files. Before {before:?}, after {after:?}");
 }

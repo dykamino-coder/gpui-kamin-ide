@@ -6,17 +6,10 @@ pub(crate) fn creation_script(install_dir: &Path) -> String {
     creation_script_for_folders(
         install_dir,
         "@([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))",
-        true,
     )
 }
 
-fn creation_script_for_folders(install_dir: &Path, folders: &str, register: bool) -> String {
-    let remember = if register {
-        r#"$key=if ($p -eq [Environment]::GetFolderPath('Desktop')) {'DesktopLink'} else {'ProgramsLink'}
-        Set-ItemProperty -LiteralPath 'HKCU:\Software\KaminIDE-GPUI' -Name $key -Value (Get-FileHash -LiteralPath $link).Hash"#
-    } else {
-        ""
-    };
+fn creation_script_for_folders(install_dir: &Path, folders: &str) -> String {
     let target = powershell_literal(&install_dir.join("kaminide-gpui.exe").display().to_string());
     let working_directory = powershell_literal(&install_dir.display().to_string());
 
@@ -37,7 +30,6 @@ fn creation_script_for_folders(install_dir: &Path, folders: &str, register: bool
                }}
                $s.TargetPath = {target}; $s.WorkingDirectory = {working_directory}; $s.Save()
            }}
-           {remember}
         }}
     "#
     )
@@ -75,14 +67,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn writes_working_directory_to_a_real_windows_shortcut() {
-        use std::process::Command;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock after epoch")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("kaminide-shortcut-test-{unique}"));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let install_dir = root.join("install");
         let shortcut_dir = root.join("shortcuts");
         std::fs::create_dir_all(&install_dir).expect("create install directory");
@@ -93,61 +79,48 @@ mod tests {
             "@({})",
             powershell_literal(&shortcut_dir.display().to_string())
         );
-        let script = creation_script_for_folders(&install_dir, &folders, false);
+        let script = creation_script_for_folders(&install_dir, &folders);
         let other = root.join("other");
         std::fs::create_dir(&other).unwrap();
         let foreign = other.join("kaminide-gpui.exe");
         std::fs::write(&foreign, []).unwrap();
-        let create_other = creation_script_for_folders(&other, &folders, false);
-        let run = |text: &str| {
-            assert!(
-                Command::new("powershell")
-                    .args(["-NoProfile", "-Command", text])
-                    .status()
-                    .unwrap()
-                    .success()
-            )
-        };
-        run(&create_other);
-        let link = shortcut_dir.join("KaminIDE.lnk");
-        let before = std::fs::read(&link).unwrap();
-        run(&script);
-        assert_eq!(std::fs::read(&link).unwrap(), before);
-        std::fs::remove_file(foreign).unwrap();
-        run(&script);
-        let status = Command::new("powershell")
-            .args(["-NoProfile", "-Command", &script])
-            .status()
-            .expect("run PowerShell");
-        assert!(status.success());
-
-        let shortcut = shortcut_dir.join("KaminIDE.lnk");
-        let inspect = format!(
-            "$w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut({}); \
-             Write-Output $s.TargetPath; Write-Output $s.WorkingDirectory",
-            powershell_literal(&shortcut.display().to_string())
+        let create_other = creation_script_for_folders(&other, &folders);
+        // Use one private PowerShell process for the entire fixture. Its budget
+        // includes startup and five operations. Production still gets 30 s.
+        let report = root.join("shortcut.txt");
+        let check = format!(
+            r#"
+            $ErrorActionPreference='Stop'
+            $file={link}
+            {create_other}
+            $before=[Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+            {script}
+            if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) -cne $before) {{throw 'foreign shortcut changed'}}
+            [IO.File]::Delete({other})
+            {script}
+            {script}
+            $s=(New-Object -ComObject WScript.Shell).CreateShortcut($file)
+            [IO.File]::WriteAllLines({report}, [string[]]@($s.TargetPath, $s.WorkingDirectory),
+                [Text.UTF8Encoding]::new($false))
+        "#,
+            link = powershell_literal(&shortcut_dir.join("KaminIDE.lnk").display().to_string()),
+            other = powershell_literal(&foreign.display().to_string()),
+            report = powershell_literal(&report.display().to_string())
         );
-        let output = Command::new("powershell")
-            .args(["-NoProfile", "-Command", &inspect])
-            .output()
-            .expect("inspect shortcut");
-        assert!(output.status.success());
-        let output_text = String::from_utf8_lossy(&output.stdout);
-        let values: Vec<_> = output_text
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .collect();
-        let actual_target = std::fs::canonicalize(values[0]).expect("canonicalize shortcut target");
-        let expected_target = std::fs::canonicalize(install_dir.join("kaminide-gpui.exe"))
-            .expect("canonicalize expected target");
-        let actual_working_directory =
-            std::fs::canonicalize(values[1]).expect("canonicalize shortcut working directory");
-        let expected_working_directory =
-            std::fs::canonicalize(&install_dir).expect("canonicalize expected working directory");
-        assert_eq!(actual_target, expected_target);
-        assert_eq!(actual_working_directory, expected_working_directory);
-
-        std::fs::remove_dir_all(root).expect("remove test directory");
+        let mut cmd = crate::steps::quiet_cmd(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-Command", &check],
+        );
+        assert!(
+            crate::bounded::run(&mut cmd, std::time::Duration::from_secs(120))
+                .unwrap()
+                .success()
+        );
+        // WScript may expand an 8.3 TEMP prefix. Compare the actual objects.
+        let found = std::fs::read_to_string(report).unwrap();
+        let mut paths = found.lines().map(|p| Path::new(p).canonicalize().unwrap());
+        for expected in [install_dir.join("kaminide-gpui.exe"), install_dir] {
+            assert_eq!(paths.next().unwrap(), expected.canonicalize().unwrap());
+        }
     }
 }
