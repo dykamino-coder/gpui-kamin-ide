@@ -1,16 +1,14 @@
 // The disk as `vscode.workspace.fs` of an extension sees it. The extension host
 // is a process of its own and reaches these over RPC.
 
-import { execFile } from "node:child_process"
+export { trashPath } from "./recycle.js"
 import { randomUUID } from "node:crypto"
 import type { Stats } from "node:fs"
 import { readFile, open, unlink, link, mkdtemp, realpath, readlink, readdir, stat, lstat, mkdir, rm, rmdir, cp } from "node:fs/promises"
 import { dirname, join, normalize, relative, resolve, sep } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
-import { promisify } from "node:util"
 import { renameWithRetry, RETRY_DELAYS_MS } from "../rename.js"
 
-const execFileAsync = promisify(execFile)
 
 export interface DirEntry {
   name: string
@@ -66,26 +64,6 @@ export async function deletePath(absPath: string, recursive = true): Promise<voi
   const st = await lstat(p).catch(() => null)
   if (st?.isDirectory()) await rmdir(p)
   else await rm(p, { force: true })
-}
-
-/** Move a path to the OS Recycle Bin (Windows) so the user can restore it —
- *  unlike the permanent `deletePath`. Uses the VB FileSystem helper; the whole
- *  subtree recycles for a directory.
- *  security: the path is passed via an ENV var (read as `$env:KAMIN_TRASH_PATH`)
- *  rather than interpolated into the script, so no string-escaping is needed and
- *  the path can never break out of the literal into executable PowerShell. */
-export async function trashPath(absPath: string, recursive = false): Promise<void> {
-  const s = await lstat(absPath)
-  if (s.isSymbolicLink()) throw new Error("Cannot safely recycle a link")
-  if (s.isDirectory() && !recursive && (await readdir(absPath)).length) {
-    throw Object.assign(new Error("Directory not empty"), { code: "ENOTEMPTY" })
-  }
-  const method = s.isDirectory() ? "DeleteDirectory" : "DeleteFile"
-  const script = `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::${method}($env:KAMIN_TRASH_PATH,'OnlyErrorDialogs','SendToRecycleBin')`
-  await execFileAsync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    windowsHide: true,
-    env: { ...process.env, KAMIN_TRASH_PATH: absPath },
-  })
 }
 
 /** Keep a displaced directory in an exclusively owned sibling until commit. */

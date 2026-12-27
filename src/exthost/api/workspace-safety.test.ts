@@ -71,3 +71,37 @@ it("a provider DTO cannot strip confirmation or unsupported schemes", () => {
   remote.insert(other, pos, "invalid")
   expect(toWorkspaceEditDto(remote)).toBeNull()
 })
+
+import type { HostFs } from "../host-services.js"
+import { applyResources } from "./workspace-resources.js"
+
+it.each(["missing", "same", "different"])("overwrite checks %s bytes before asking", async status => {
+  const approve = vi.fn(async () => false)
+  const write = vi.fn()
+  const fs = {
+    stat: async () => {
+      if (status === "missing") throw Object.assign(new Error(), { code: "ENOENT" })
+      return { type: "file" }
+    },
+    readFile: async () => Uint8Array.of(status === "same" ? 42 : 8),
+    createExclusive: write, writeFile: write,
+  } as unknown as HostFs
+  const e = new WorkspaceEdit()
+  e.createFile(local, { overwrite: true, contents: Uint8Array.of(42) })
+  expect(await applyResources(fs, e.fileOps, approve)).toBe(status !== "different")
+  expect(approve).toHaveBeenCalledTimes(status === "different" ? 1 : 0)
+  expect(write).toHaveBeenCalledTimes(status === "missing" ? 1 : 0)
+})
+it("one recycler for the entire edit and no success after a partial result", async () => {
+  const close = vi.fn()
+  const put = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("busy"))
+  const recycler = vi.fn(() => ({ put, close }))
+  const fs = { stat: async () => ({ type: "file" }), recycler } as unknown as HostFs
+  const e = new WorkspaceEdit()
+  e.deleteFile(local)
+  e.deleteFile(URI.file(local.fsPath + ".bak"))
+  expect(await applyResources(fs, e.fileOps, async () => true)).toBe(false)
+  expect(recycler).toHaveBeenCalledOnce()
+  expect(put).toHaveBeenCalledTimes(2)
+  expect(close).toHaveBeenCalledOnce()
+})
