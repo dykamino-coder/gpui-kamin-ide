@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { mcpCallFrame } from './mcp-progress'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -178,6 +179,7 @@ it.each(['user', 'project', 'plugins/pkg'])(
         const id = `${source}-${resource.name}-${outcome}`
         const promise = sendMcpCall(active, 'Read', { file_path: resource.file_path }, undefined, id)
         expect(pendingMcpCalls.get(id)?.input.file_path).toBe(`/client/demo/${resource.name}`)
+        expect(mcpCallFrame(id, pendingMcpCalls.get(id)!)).toHaveProperty('authorizeComponent', true)
         if (outcome === 'deny') {
           const rejected = expect(promise).rejects.toThrow('Read denied')
           handleMcpDenied(id, 'Read denied')

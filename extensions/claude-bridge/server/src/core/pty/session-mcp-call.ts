@@ -12,7 +12,7 @@ import { sendToClient, WS_SEND_MAX_BUFFER } from './session-io'
 import { dropClientElicitations } from './client-elicitation'
 import { mcpCallTimeoutMs } from './mcp-call-timeout'
 import { writeWithTaskHooks } from '../hooks/task-completed'
-import { hookOffer, noteClientRan } from '../hooks/call-offer'
+import { hookOffer, noteClientResult } from '../hooks/call-offer'
 import { mcpCallFrame } from './mcp-progress'
 import { traceSent } from './mcp-trace'
 import { readServerAttachment } from './attachment-read'
@@ -242,7 +242,7 @@ export function settleMcpResult(sessionId: string, outcome: WsMsgMcpResponse | W
   const pending = pendingMcpCalls.get(outcome.requestId)
   if (!pending || pending.sessionId !== sessionId) return false
   rememberResult(outcome.requestId, sessionId)
-  if (outcome.type === 'mcp:response') noteClientRan(sessionId, pending.toolName, pending.input, outcome.postHooks)
+  noteClientResult(sessionId, pending, outcome)
   if (outcome.type === 'mcp:response') handleMcpResponse(outcome.requestId, outcome.result)
   else handleMcpDenied(outcome.requestId, outcome.reason)
   return true
