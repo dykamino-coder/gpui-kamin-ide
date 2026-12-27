@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '@kamin/bridge-contracts/agent-events'
+import { CodexJournal } from './codex-journal'
 import { CodexSessionBinding } from './codex-session-binding'
 
 let home: string
@@ -38,6 +39,30 @@ beforeEach(() => {
 afterEach(() => {
   binding.dispose()
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+})
+
+it('does not let a later selection overtake a queued answer', async () => {
+  const file = path.join(home, 'held.jsonl')
+  const journal = new CodexJournal(
+    file,
+    undefined,
+    { complete: (rows) => rows, observe: vi.fn(), refused: vi.fn(), lost: vi.fn() },
+    'first',
+  )
+  const release = await journal.hold(async () => () => {})
+  const message = (turnId: string) =>
+    journal.add({ kind: 'message.assistant', threadId: 't1', turnId, id: turnId, text: turnId, at: 1 } as AgentEvent)
+  message('old')
+  journal.setModel('second')
+  message('new')
+  release()
+  await journal.settled(5000)
+  const rows = fs
+    .readFileSync(file, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line).message.model)
+  expect(rows).toEqual(['first', 'second'])
 })
 
 const answer = (id: string) =>
