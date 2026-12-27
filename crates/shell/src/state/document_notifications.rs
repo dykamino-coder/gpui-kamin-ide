@@ -1,3 +1,4 @@
+//! Test the actual input subscription and delivery of queued change events.
 use super::*;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
@@ -68,24 +69,22 @@ fn extension_documents_stashed_save_without_delay(cx: &mut TestAppContext) {
 }
 
 fn roundtrip(cx: &mut TestAppContext, mode: usize) {
-    let (root, visual, path) = opened(cx, mode);
-    let save_now=root.update(cx,|r,cx|{
+    let (root, mut visual, path) = opened(cx, mode);
+    let action=root.update(cx,|r,_|{
         let tab=target(r,mode);
         let batch=json!({
             "uri":path,"owner":tab.document_owner,"complete":true,"version":0,
             "edits":[{"range":{"startLine":0,"startChar":0,"endLine":0,"endChar":8},"text":"revised!"}]
         });
-        let action=Action::parse("kamin:editor:applyVersionedEdits",&[batch]).unwrap();
-        assert!(r.perform_document_action(action,cx));
-        save(target(r,mode))
+        Action::parse("kamin:editor:applyVersionedEdits",&[batch]).unwrap()
     });
-    // The callback queued by the actual editor must run between the two RPCs.
-    visual.run_until_parked();
-    root.update(cx, |r, cx| {
+    assert!(perform(&root, &mut visual, action));
+    let save_now = root.update(cx, |r, _| {
         assert_eq!(target(r, mode).edit_revision, 1);
-        assert!(r.perform_document_action(save_now, cx));
-        assert!(!target(r, mode).dirty);
+        save(target(r, mode))
     });
+    assert!(perform(&root, &mut visual, save_now));
+    root.update(cx, |r, _| assert!(!target(r, mode).dirty));
     assert_eq!(std::fs::read(&path).unwrap(), b"revised!");
 }
 #[gpui::test]
@@ -98,6 +97,8 @@ fn extension_documents_typing_and_reload_each_advance_once(cx: &mut TestAppConte
             r.frame_editor_reload(window, cx);
         })
     });
+    visual.run_until_parked();
+    visual.update(|window, cx| root.update(cx, |r, cx| r.frame_editor_reload(window, cx)));
     visual.run_until_parked();
     visual.update(|window, cx| {
         root.update(cx, |r, cx| {
@@ -116,7 +117,7 @@ fn extension_documents_typing_and_reload_each_advance_once(cx: &mut TestAppConte
 
 #[gpui::test]
 fn extension_documents_two_batches_before_input_delivery(cx: &mut TestAppContext) {
-    let (root, visual, path) = opened(cx, 0);
+    let (root, mut visual, path) = opened(cx, 0);
     let immediate = root.update(cx, |r, cx| {
         for (version, text) in [(0, "first..."), (1, "second!!")] {
             let tab = target(r, 0);
@@ -129,15 +130,13 @@ fn extension_documents_two_batches_before_input_delivery(cx: &mut TestAppContext
                 "complete": true, "version": version, "edits": [edit]
             });
             let action = Action::parse("kamin:editor:applyVersionedEdits", &[request]).unwrap();
-            assert!(r.perform_document_action(action, cx));
+            assert!(r.apply_before_notifications(action, cx));
         }
         assert_eq!(target(r, 0).edit_revision, 2);
         save(target(r, 0))
     });
     visual.run_until_parked();
-    root.update(cx, |r, cx| {
-        assert_eq!(target(r, 0).edit_revision, 2);
-        assert!(r.perform_document_action(immediate, cx));
-    });
+    root.update(cx, |r, _| assert_eq!(target(r, 0).edit_revision, 2));
+    assert!(perform(&root, &mut visual, immediate));
     assert_eq!(std::fs::read(&path).unwrap(), b"second!!");
 }

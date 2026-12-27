@@ -18,6 +18,35 @@ const boundary = (i: number): JsonlEntry =>
 const noise = (type: string, i: number): JsonlEntry =>
   ({ type, uuid: `n${i}`, timestamp: ts(i) }) as unknown as JsonlEntry
 
+it('continues the same tool totals past compaction, a checkpoint and switches of engine', () => {
+  const index = new SegmentIndexBuilder()
+  const use = (i: number, engine: string) =>
+    ({
+      ...assistant(i),
+      engine,
+      message: { role: 'assistant', content: [{ type: 'tool_use', id: 'same', name: 'mcp__local__Read', input: {} }] },
+    }) as JsonlEntry
+  const error = {
+    ...user(2),
+    engine: 'codex',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'same', is_error: true, content: '' }] },
+  } as JsonlEntry
+  index.add(use(0, 'claude'))
+  index.add(boundary(1))
+  index.add(use(2, 'codex'))
+  const before = index.build()
+  const resumed = SegmentIndexBuilder.resume(JSON.parse(JSON.stringify(index.checkpoint())))
+  for (const builder of [index, index.clone(), resumed]) {
+    builder.add(error)
+    builder.add(error)
+    builder.add(use(2, 'codex'))
+    builder.add(use(3, 'antigravity'))
+    expect(builder.build().toolUsage).toEqual([{ name: 'Read', count: 3, failed: 1, lastTs: ts(3) }])
+    expect(builder.toolCalls).toBe(3)
+  }
+  expect(before.toolUsage).toEqual([{ name: 'Read', count: 2, failed: 0, lastTs: ts(2) }])
+})
+
 describe('isVisibleEntry', () => {
   it('counts real user/assistant turns', () => {
     expect(isVisibleEntry(user(0))).toBe(true)
@@ -191,8 +220,8 @@ describe('turn start of a boundary', () => {
     const builder = new SegmentIndexBuilder()
     for (const e of all) builder.add(e)
     const lists = { rows: [], end: 0 }
-    expect(builder.build()).toEqual({ ...idx, lists })
-    expect(builder.clone().build()).toEqual({ ...idx, lists })
+    expect(builder.build()).toEqual({ ...idx, lists, toolUsage: [] })
+    expect(builder.clone().build()).toEqual({ ...idx, lists, toolUsage: [] })
   })
 
   it('has no turn start before the first prompt', () => {

@@ -212,3 +212,6 @@ fn response(ws: &mut Socket, expected: u64, result: bool) {
         }
     );
 }
+
+#[path = "move_delivery.rs"]
+mod movement;
