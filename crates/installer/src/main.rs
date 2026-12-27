@@ -65,7 +65,7 @@ fn main() {
     // без Планировщика (тот отдавал 0x80070002 на некоторых путях).
     if !has("/KAMINTRAMP") && steps::in_job() {
         match steps::respawn_breakaway(&args) {
-            Ok(dir) => {
+            Ok(()) => {
                 steps::klog("trampoline: respawned with BREAKAWAY — quitting");
                 return; // код 0 — апдейтер считает запуск успешным
             }
