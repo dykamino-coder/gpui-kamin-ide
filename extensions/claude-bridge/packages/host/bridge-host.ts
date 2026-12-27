@@ -227,14 +227,14 @@ export class BridgeHost extends PageHost {
     this.submissions?.forgetSessions()
   }
 
+  /** Ask the chat for a new title; false when it cannot take a message now. */
   regenerateTitle(tabId: string): boolean | Promise<boolean> {
     if (this.tabManager.getTab(tabId)?.connection.isIdentityHeld() !== false) return false
     return this.submissions?.submitMessage(tabId, '/rename', randomUUID()).catch(() => false) ?? false
   }
 
-  protected titleRequested(tabId: string): void {
-    void this.regenerateTitle(tabId)
-  }
+  /** A page asked for a new title of a chat (an embedder may route it). */
+  protected titleRequested(tabId: string): void { void this.regenerateTitle(tabId) }
 
   readonly openToolUsage = (name: unknown): void => {
     if (typeof name === 'string' && name.trim()) this.broadcast('toolusage-open', name)

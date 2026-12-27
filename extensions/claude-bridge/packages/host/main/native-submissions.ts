@@ -155,6 +155,7 @@ export class NativeSubmissions {
   }
 
   onRestored?: (tabId: string) => void
+  /** The embedder's tabs are back (its own storage): their state comes back. */
   restore(tabIds: Set<string>): Array<{ tabId: string; draft: DraftRef }> {
     const sent = this.presentation.restored.load(tabIds, { awaitDisk: !!this.ctx.transcriptOnDisk })
     for (const tabId of tabIds) this.settleFromDisk(tabId)
@@ -184,6 +185,7 @@ export class NativeSubmissions {
   /** Every session ended at once (disconnect): nothing of them stays. */
   forgetSessions(): void { this.presentation.forgetSessions() }
 
+  /** Every frame the host sends its views. */
   observe(frame: HostFrame, drafts?: { observe(frame: HostFrame): void }): false | void {
     if (frame.kind === 'event' && typeof frame.channel === 'string' && Array.isArray(frame.args))
       this.presentation.restored.observe(frame.channel, frame.args, id => this.settleFromDisk(id), !!this.ctx.transcriptOnDisk)
@@ -201,10 +203,10 @@ export class NativeSubmissions {
     const held = journal.submissions.get(tab, id)
     return held && !journal.writing.has(held.receipt) ? held.delivery?.card : undefined
   }
-  refuseForMissingChat(args: unknown[]): void {
-    this.presentation.refuseForMissingChat(args)
-  }
+  /** A message for a chat this host does not have: its text goes back. */
+  refuseForMissingChat(args: unknown[]): void { this.presentation.refuseForMissingChat(args) }
 
+  /** The terminal-queue items a view removed (workspace:queue-dismiss). */
   dismissQueue(tabId: string, ids: unknown): void {
     this.presentation.acceptInvoke({ kind: 'invoke', channel: 'workspace:queue-dismiss', args: [tabId, ids] })
   }
@@ -241,9 +243,7 @@ export class NativeSubmissions {
     return this.presentation.submissionDraft(tabId, id, queuedOnly)
   }
 
-  snapshot(scope?: DeliveryScope): HostFrame[] {
-    return this.presentation.snapshot(scope)
-  }
+  snapshot(scope?: DeliveryScope): HostFrame[] { return this.presentation.snapshot(scope) }
 
   /** Writes what is pending now (shutdown). */
   flush() { return this.presentation.flush() }
