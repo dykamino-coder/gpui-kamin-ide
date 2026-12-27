@@ -27,11 +27,7 @@ pub fn run(silent: bool) -> Result<()> {
         Receipt::load(&dir, h)?;
         fs::remove_file(dir.join(LIST))?;
     }
-    let links = crate::shortcuts::removal_script(&dir);
-    let _ = quiet(
-        "powershell",
-        &["-NoProfile", "-NonInteractive", "-Command", &links],
-    );
+    let _ = crate::bounded::status(&mut crate::shortcuts::removal_command(&dir));
     for key in [
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KaminIDE-GPUI",
         r"HKCU\Software\Classes\Directory\shell\OpenWithKaminIDE",
