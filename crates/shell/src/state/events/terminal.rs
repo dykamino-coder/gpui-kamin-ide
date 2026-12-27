@@ -89,7 +89,7 @@ impl RootView {
                 let Some(i) = self.terminal_index(id) else {
                     return;
                 };
-                self.term.term_active = i;
+                self.term.activate_tab(i);
                 self.term_find_recount(cx);
             }
             ShellEvent::Term(TermEvent::TermClose(id)) => {
