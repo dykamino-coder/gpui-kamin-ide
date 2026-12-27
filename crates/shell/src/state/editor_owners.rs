@@ -15,6 +15,7 @@ use std::{
 pub(super) struct Open {
     pub owner: String,
     pub ticket: u64,
+    pub read_id: u64,
     pub entry: Entry,
     pub target: Option<(u32, u32)>,
     pub reply: Option<Result<Document, String>>,
@@ -55,7 +56,7 @@ impl Open {
 }
 impl Owners {
     pub fn complete(&mut self, id: u64, result: Result<Document, String>) {
-        if let Some(req) = self.pending.iter_mut().find(|r| r.ticket == id) {
+        if let Some(req) = self.pending.iter_mut().find(|r| r.read_id == id) {
             req.reply = Some(result);
         }
     }
@@ -187,6 +188,7 @@ impl RootView {
         state.pending.push(Open {
             owner,
             ticket,
+            read_id: ticket,
             entry,
             target,
             reply,
