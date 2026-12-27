@@ -4,11 +4,16 @@ const cliInterrupt = vi.fn<() => boolean>()
 const closeIdleDialog = vi.fn<() => boolean>()
 const busy = vi.fn()
 const returnQueue = vi.fn()
+const delivering = vi.fn()
 const interruptToolCalls = vi.fn()
 
 vi.mock('./session-cli-control', () => ({
   sessionCliControl: (s: { cli?: boolean }) =>
-    s.cli ? { interrupt: cliInterrupt, closeIdleDialog, busy, returnQueue } : undefined,
+    s.cli ? { interrupt: cliInterrupt, closeIdleDialog, busy, returnQueue, delivering } : undefined,
+}))
+const promptObserved = vi.fn()
+vi.mock('./session-input-coordinator', () => ({
+  getSessionInputSnapshot: () => ({ promptObserved: promptObserved() }),
 }))
 vi.mock('./mcp-foreground-calls', () => ({ interruptSessionToolCalls: interruptToolCalls }))
 
@@ -18,6 +23,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   busy.mockReturnValue(false)
   returnQueue.mockReturnValue([])
+  delivering.mockReturnValue(false)
+  promptObserved.mockReturnValue(true)
   closeIdleDialog.mockReturnValue(false)
 })
 
@@ -29,6 +36,29 @@ describe('interruptClaudeTurn', () => {
     expect(returnQueue).toHaveBeenCalledWith(false, expect.stringContaining('Not sent: stopped'))
     expect(write).not.toHaveBeenCalled()
     expect(cliInterrupt).not.toHaveBeenCalled()
+  })
+  it('sends no Ctrl+C for a message that Escape has just given back', () => {
+    const write = vi.fn(() => true)
+    interruptClaudeTurn('s', () => ({ cli: true }) as never, write, 1)
+    expect(write).not.toHaveBeenCalled()
+  })
+  it('sends no Ctrl+C into a CLI that has not shown its prompt: it would close', () => {
+    const write = vi.fn(() => true)
+    promptObserved.mockReturnValue(false)
+    interruptClaudeTurn('s', () => ({ cli: true }) as never, write)
+    expect(write).not.toHaveBeenCalled()
+    promptObserved.mockReturnValue(true)
+    interruptClaudeTurn('s', () => ({ cli: true }) as never, write)
+    expect(write).toHaveBeenCalledWith('s', '\x03')
+  })
+  it('stops the message on its way with those held behind it', () => {
+    returnQueue.mockReturnValue(['held'])
+    delivering.mockReturnValue(true)
+    cliInterrupt.mockReturnValue(true)
+    const write = vi.fn(() => true)
+    interruptClaudeTurn('s', () => ({ cli: true }) as never, write)
+    expect(cliInterrupt).toHaveBeenCalledOnce()
+    expect(write).not.toHaveBeenCalled()
   })
   it('uses the CLI control channel when it takes the interrupt', () => {
     busy.mockReturnValue(true)

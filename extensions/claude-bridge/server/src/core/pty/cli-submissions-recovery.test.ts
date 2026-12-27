@@ -65,7 +65,12 @@ async function fixture(sessionId = 'recovery', busy = true) {
     lastActivityAt: new Date(),
     ws: { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)) },
     pty: {
-      write: (data: string) => writes.push(data),
+      // Enter: the CLI takes the text from its composer.
+      write: (data: string) => {
+        const text = writes.at(-1)?.slice(6, -6)
+        if (writes.push(data) && data === '\r')
+          void hooks.get('prompt.submit')!(engine, { text, origin: { kind: 'composer' } }, async () => ({}))
+      },
       onData: (cb: (data: string) => void) => {
         echo = cb
         return {
@@ -94,6 +99,7 @@ async function fixture(sessionId = 'recovery', busy = true) {
   const engine = {
     prompt: {
       fill: async () => ({ isFilled: true }),
+      read: async () => ({ text: '', cursor: 0 }),
       // A steer goes in through the CLI's own prompt submit (cli-mod input-delivery.js).
       submit: async ({ text }: { text: string }) => {
         steered.push(text)
@@ -287,7 +293,7 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills')
     f.queue.submit('message', 'continue this turn')
     const { commands } = await f.poll()
-    expect(commands).toEqual([{ id: 1, kind: 'arm', submissionId: 'message' }])
+    expect(commands).toEqual([{ id: 1, kind: 'arm', submissionId: 'message', text: 'continue this turn' }])
     await f.poll({ acks: [{ id: 1 }] })
     f.finish()
     expect(f.writes).toEqual(['\x15', '\x1b[200~continue this turn\x1b[201~', '\r'])

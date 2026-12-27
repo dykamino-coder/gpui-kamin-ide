@@ -81,3 +81,20 @@ it.each([false, true])('keeps the client receipt recoverable across a lease gap,
   expect(receipts.some((frame) => frame.state === 'uncertain')).toBe(false)
   expect(receipts.at(-1)).toMatchObject({ state: 'read', uuid: 'native-row' })
 })
+
+it('names the text that got no Enter, so that the module does not wait for the CLI to take it', async () => {
+  const f = await fixture()
+  let entered = false
+  f.transport.terminalDelivery = { needs: () => true, send: (_text, done) => done(entered) }
+  const armed = vi.spyOn(f.state.inputDelivery.jobs, 'set')
+  for (const id of ['first', 'second', 'third']) {
+    f.transport.submit(id, vi.fn(), id)
+    for (let i = 0; i < 4; i++) await f.tick()
+    entered = true
+  }
+  expect(armed.mock.calls.map(([, { command }]) => [command.submissionId, command.unsent])).toEqual([
+    ['first', undefined],
+    ['second', 'first'],
+    ['third', undefined],
+  ])
+})

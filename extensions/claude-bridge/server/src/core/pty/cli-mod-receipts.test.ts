@@ -58,12 +58,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('registers no handler on transcript appends or prompt submits: each costs every tool call', () => {
+// prompt.submit runs once for a prompt (CLI 2.1.354: once over 20 tool calls).
+it('registers no handler on transcript appends: each costs every tool call', () => {
   for (const entry of [register, registerWithConditions]) {
     const events: string[] = []
     entry((event: string) => events.push(event))
     expect(events).not.toContain('session.append')
-    expect(events).not.toContain('prompt.submit')
     expect(events).toEqual(expect.arrayContaining(['session.start', 'turn.start', 'turn.complete']))
   }
 })
