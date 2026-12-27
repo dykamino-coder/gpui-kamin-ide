@@ -56,6 +56,7 @@ export const claudeDriver: EngineDriver = {
     help: { opensPanel: true, source: 'session-menu' },
   },
   userConfiguration: {
+    pluginsAtLaunch: true,
     reloadSkillsCommand: '/reload-skills',
     retainOnRefreshFailure: true,
     refresh: (session) => {
