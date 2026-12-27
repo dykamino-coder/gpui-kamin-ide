@@ -6,6 +6,7 @@ const f = vi.hoisted(() => ({ listeners: new Map<string, (...args: any[]) => voi
 vi.mock('../lib/bridge-transport', () => ({ invShown: f.invoke, sub: (name: string, fn: (...args: any[]) => void) => f.listeners.set(name, fn) }))
 vi.mock('../lib/webview-api', () => ({ vscodeApi: { getState: () => null, setState: vi.fn() } }))
 import { connectDrafts, DraftNotice, returnSubmission } from './drafts'
+import { activateSession } from './shell/session-actions'
 vi.mock('./shell/session-actions', () => ({ activateSession: vi.fn() }))
 import { bindOwnedDraft, draftOwner, draftOperations, resetOwnedDraft, startDraftOperation, writeDraft } from '../lib/draft-owner'
 import { useInputDraft } from '../components/input-bar/useInputDraft'
@@ -29,7 +30,8 @@ it.each([true, false])('recovers into the original folder if it still exists (%s
   try {
     connectDrafts()
     await returnSubmission(['closed', 'pending', 'id'], true, '/work/sub')
-    expect(createTab).toHaveBeenCalledWith({ cwd: exists ? '/work/sub' : '' })
+    expect(createTab).toHaveBeenCalledWith({ cwd: exists ? '/work/sub' : '', backgroundDraft: true })
+    expect(activateSession).not.toHaveBeenCalled()
   } finally { window.kaminBridge = prior }
 })
 

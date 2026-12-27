@@ -13,6 +13,7 @@ export interface Tab {
   model?: string // current model
   sessionTitle?: string // auto-generated topic from CLI ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume)
+  continuedFrom?: string[]
   settingsDir?: string // server-side settings directory path
   /** Why the tab has no connection of its own yet. `dormant`: restored, it must
    *  not attach to a server session until the user acts. `syncing`: its start
@@ -58,6 +59,7 @@ export function tabInfo(tab: Tab): TabInfo {
     codexCollaboration: tab.connection.codexCollaboration,
     sessionTitle: tab.sessionTitle,
     conversationId: tab.conversationId,
+    ...(tab.continuedFrom && { continuedFrom: tab.continuedFrom }),
     sessionId: connection.sessionId,
     settingsDir: tab.settingsDir,
   }

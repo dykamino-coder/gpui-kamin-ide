@@ -11,7 +11,7 @@ import { SubmissionWindow, type Address, type Held, type SentDraft, type Receipt
 export const PERSIST_DELAY_MS = 200
 const RETRY_DELAY_MS = 1_000
 
-export type Target = Address & { session: string | undefined }
+export type Target = Address & { session: string | undefined; continuedFrom?: string[] }
 export interface DeliveryPort {
   draftOwner?(tab: string): string
   target(tab: string): Target | undefined

@@ -70,12 +70,14 @@ export function registerSessionsIPC(ctx: SessionsIpcContext): void {
   }
 
   // ─── Tabs ──────────────────────────────────────────
-  ipcMain.handle('tab:create', (_event: IpcMainInvokeEvent, config: ConnectionConfig) => {
+  ipcMain.handle('tab:create', (_event: IpcMainInvokeEvent, config: ConnectionConfig & { backgroundDraft?: boolean }) => {
     const problem = tabConfigProblem(config)
     if (problem) throw new Error(`tab:create: ${problem}`)
-    const { tabId: requested, ...tabConfig } = config
+    const { tabId: requested, backgroundDraft, ...tabConfig } = config
     const id = requestedTabId(requested)
-    const created = requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {})
+    const created = requireTabs().createTab(prepareNew(tabConfig), {
+      ...(id && { id }), ...(backgroundDraft === true && { background: true, dormant: true }),
+    })
     return opened(created)
   })
 

@@ -1,8 +1,10 @@
+import { canRestore } from '@kamin/bridge-client/session/handoff'
+
 // One key per message: another document can acknowledge one send without
 // overwriting a concurrent append. The host journal arbitrates duplicate sends.
 export type SubmissionStorage = Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem' | 'removeItem'>
 export type Args = [string, string, string, ...unknown[]]
-export interface Destination { conversationId?: string; cwd?: string; engine?: string }
+export interface Destination { continuedFrom?: string[]; conversationId?: string; cwd?: string; engine?: string }
 export interface Pending extends Destination {
   args: Args
   order: number
@@ -17,11 +19,6 @@ export interface Pending extends Destination {
 export function addressed({ args, conversationId, engine, cwd }: Pending): Args {
   if (!engine) return args
   return [args[0], args[1], args[2], args[3], { conversationId: conversationId ?? '', engine, cwd: cwd ?? '' }]
-}
-
-export function engineChanged(item: Pending, current?: Destination): boolean {
-  return !item.attempted && !!item.conversationId && item.conversationId === current?.conversationId &&
-    item.cwd === current.cwd && item.engine !== current.engine
 }
 
 export const identified = (args: unknown): args is Args => Array.isArray(args)
@@ -117,6 +114,21 @@ export class SubmissionRecords {
     return !route || (item.conversationId ?? '') !== (route.conversationId ?? '') || item.engine !== route.engine || item.cwd !== route.cwd
   }
 
+  // Routing an edit and replaying a send require different evidence.
+  // A new engine cannot receive the old send, but the draft still belongs
+  // to this chat, including a server-confirmed successor of its journal.
+  recovery(item: Pending) {
+    for (const [id, route] of this.routes) {
+      if (item.cwd !== route.cwd) continue
+      const same = canRestore(item.conversationId, route.conversationId, route.continuedFrom, id === item.args[0])
+      if (same) {
+        const args: Args = [...item.args]
+        args[0] = id
+        return { args, switched: item.engine !== route.engine }
+      }
+    }
+  }
+
   // An empty id is provisional only until the first identity of this
   // same tab. Persist the binding even if its first frame is in flight.
   learn(channel: string, value: unknown) {
@@ -126,8 +138,8 @@ export class SubmissionRecords {
     if (list) routes.clear()
     for (const tab of list ? value as Array<Destination & { id: string }> : [value as Destination & { id: string }]) {
       if (!tab?.id) continue
-      const { conversationId, cwd, engine } = tab
-      routes.set(tab.id, { conversationId, cwd, engine })
+      const { conversationId, cwd, engine, continuedFrom } = tab
+      routes.set(tab.id, { conversationId, cwd, engine, continuedFrom })
     }
     for (const [key, row] of this.pending) {
       const current = routes.get(row.args[0])

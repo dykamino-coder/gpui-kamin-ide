@@ -7,7 +7,6 @@ import { connectWorkspaceDrafts, type WorkspaceDraftClient } from '@kamin/bridge
 import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
 import { receiveSubmission } from '../signals/submissions'
 import { withoutBridgeContext } from '../utils/bridge-context'
-import { activateSession } from './shell/session-actions'
 import { returnInto, withReturned, type ReturnedBlock } from '@kamin/bridge-submissions'
 import type { WorkspaceDraft, WorkspaceDraftWireState } from '@kamin/bridge-contracts/workspace-draft'
 import { draftNotices as notices, setDraftNotice as setNotice } from '../signals/draft-notices'
@@ -104,11 +103,10 @@ export async function returnSubmission([tab, text, id, original]: [string, strin
     // Never send a missing chat's text to the currently selected conversation.
     const bridge = window.kaminBridge
     const folder = cwd && await bridge.pathExists(cwd) ? cwd : ''
-    const target = await bridge.createTab({ ...await bridge.getConfig(), cwd: folder })
+    const target = await bridge.createTab({ ...await bridge.getConfig(), cwd: folder, backgroundDraft: true })
     if (!target || !await client.restore(target, draft)) throw new Error('Could not restore the pending message')
     setNotice(target, (cwd && !folder ? 'The original folder is unavailable. This draft is at the workspace root. ' : '') +
       'The original chat closed before delivery was confirmed. Check the conversation before sending this draft.')
-    activateSession(target)
     return
   }
   if (!cancelled.has(id)) {

@@ -38,7 +38,7 @@
   {"id":"send:pty-drawn","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/console.ts":1}},
   {"id":"send:pty-input","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/session-input.ts":1}},
   {"id":"send:pty-resize","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/session-input.ts":1}},
-  {"id":"send:pty-submit-text","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/browser-client/src/socket.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/session-input.ts":1}},
+  {"id":"send:pty-submit-text","status":"supported-in-browser-host","provider":"shared-host","sources":{"packages/browser-client/src/socket.ts":1,"packages/contracts/page-channels.ts":1,"packages/host/main/ipc/session-input.ts":1,"packages/host/main/native-submissions.ts":1}},
   {"id":"send:pty:kill","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"webview/src/bridge-shim.ts":2,"workspace/src/terminals.ts":1}},
   {"id":"send:pty:resize","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"webview/src/bridge-shim.ts":2,"workspace/src/terminals.ts":1}},
   {"id":"send:pty:write","status":"supported-in-browser-host","provider":"terminal","requires":["host-terminal"],"sources":{"webview/src/bridge-shim.ts":2,"workspace/src/terminals.ts":1}},

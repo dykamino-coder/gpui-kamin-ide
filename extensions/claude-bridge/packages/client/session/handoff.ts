@@ -11,6 +11,15 @@ export function canReplay(attempt: Attempt | undefined, inventory: Inventory, id
     !!inventory.known && !inventory.known.includes(id)
 }
 
+// Restoring an edit does not authorize transmission. The CLI may have
+// changed while preserving the chat, or the server may have explicitly
+// continued its journal under a successor id. Check the folder separately.
+export function canRestore(original: string | undefined, current: string | undefined,
+  continuedFrom: readonly string[] | undefined, sameTab: boolean) {
+  if (!original) return sameTab
+  return current === original || !!continuedFrom?.includes(original)
+}
+
 type Destination = { session: string; conversation: string }
 type Resend = (text: string, id: string, original?: unknown) => void
 

@@ -53,7 +53,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
         const tab = tabs.getTab(id)
         if (!tab) return
         const c = tab.connection
-        return { conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
+        return { continuedFrom: tab.continuedFrom, conversation: c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
           session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
       wake, notice, draftOwner: drafts.chat,
@@ -63,7 +63,7 @@ export function messageLedgers({ config, tabs, broadcast, root, submissions: sto
         drafts.forgetSent(tab)
         return drafts.returnQueue(tab, items, ids)
       },
-      rescue: cwd => tabs.createTab({ ...config(), cwd }, { dormant: true }),
+      rescue: cwd => tabs.createTab({ ...config(), cwd }, { dormant: true, background: true }),
     },
   })
   tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)

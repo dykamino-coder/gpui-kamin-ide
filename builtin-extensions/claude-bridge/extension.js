@@ -55008,6 +55008,10 @@ init_submission_contract();
 function canReplay(attempt, inventory, id, conversation, current3) {
   return !!conversation && conversation === current3 && !!attempt?.window && !attempt.answered && attempt.session === inventory.sessionId && attempt.window === inventory.receiptWindow && !!inventory.known && !inventory.known.includes(id);
 }
+function canRestore(original, current3, continuedFrom, sameTab) {
+  if (!original) return sameTab;
+  return current3 === original || !!continuedFrom?.includes(original);
+}
 var SubmissionLedger = class {
   constructor(emit2) {
     this.emit = emit2;
@@ -63369,6 +63373,9 @@ function wireConnectionCallbacks(tabManager, configStore) {
   tabManager.hooks.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId);
     if (!tab) return;
+    if (tab.conversationId !== conversationId) {
+      tab.continuedFrom = conversationId && continues && continues === tab.conversationId ? [...(tab.continuedFrom ?? []).filter((id) => id !== conversationId), continues] : void 0;
+    }
     confirmConversation(tab, conversationId);
     if (conversationId === null) {
       tab.sessionTitle = void 0;
@@ -71643,9 +71650,12 @@ function registerSessionsIPC(ctx) {
   ipcMain.handle("tab:create", (_event, config) => {
     const problem = tabConfigProblem(config);
     if (problem) throw new Error(`tab:create: ${problem}`);
-    const { tabId: requested, ...tabConfig } = config;
+    const { tabId: requested, backgroundDraft, ...tabConfig } = config;
     const id = requestedTabId(requested);
-    const created = requireTabs().createTab(prepareNew(tabConfig), id ? { id } : {});
+    const created = requireTabs().createTab(prepareNew(tabConfig), {
+      ...id && { id },
+      ...backgroundDraft === true && { background: true, dormant: true }
+    });
     return opened2(created);
   });
   ipcMain.on("tab:close", (_event, tabId) => {
@@ -72472,6 +72482,7 @@ function tabInfo(tab) {
     codexCollaboration: tab.connection.codexCollaboration,
     sessionTitle: tab.sessionTitle,
     conversationId: tab.conversationId,
+    ...tab.continuedFrom && { continuedFrom: tab.continuedFrom },
     sessionId: connection.sessionId,
     settingsDir: tab.settingsDir
   };
@@ -75136,7 +75147,8 @@ var HostDelivery = class {
     return target && matches2(route, target);
   }
   belongs(tab, route) {
-    return sameChat(route, this.port.target(tab));
+    const current3 = this.port.target(tab);
+    return !!current3 && route.cwd === current3.cwd && canRestore(route.conversation, current3.conversation, current3.continuedFrom, true);
   }
   key(tab, target = this.port.target(tab)) {
     return target?.conversation ? deliveryKey(target) : void 0;
@@ -75248,7 +75260,7 @@ var HostDelivery = class {
   async restore(tab, rows2, separate = false) {
     const destination = this.capture(tab);
     if (!destination) return;
-    if (!separate && rows2.some((h) => !sameChat(h.delivery, destination))) return this.rescue(rows2);
+    if (!separate && rows2.some((h) => !this.belongs(tab, h.delivery))) return this.rescue(rows2);
     for (const h of rows2) {
       this.returning.add(h.delivery);
       h.delivery.returning = true;
@@ -75282,11 +75294,11 @@ var HostDelivery = class {
     const target = this.port.target(tab);
     if (!target) return;
     const rows2 = this.local(tab);
-    const orphaned = rows2.filter((h) => !sameChat(h.delivery, target));
+    const orphaned = rows2.filter((h) => !this.belongs(tab, h.delivery));
     if (orphaned.length) {
       return this.rescue(orphaned)?.then(() => this.pump(tab));
     }
-    const changed2 = rows2.filter((h) => h.delivery.returning || h.delivery.engine !== target.engine || !h.delivery.conversation && !target.session);
+    const changed2 = rows2.filter((h) => h.delivery.returning || !matches2(h.delivery, target) || !h.delivery.conversation && !target.session);
     if (!changed2.length && (!target.session || this.waiting.has(tab))) return;
     const work = changed2.length ? this.restore(tab, changed2) : this.transmit(tab, target, rows2);
     const done = work.finally(() => this.running.delete(tab));
@@ -75813,6 +75825,7 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
         if (!tab) return;
         const c = tab.connection;
         return {
+          continuedFrom: tab.continuedFrom,
           conversation: c.getConversationId() ?? "",
           engine: c.getEngine(),
           cwd: tab.config.cwd ?? "",
@@ -75828,7 +75841,7 @@ function messageLedgers({ config, tabs: tabs2, broadcast: broadcast2, root, subm
         drafts.forgetSent(tab);
         return drafts.returnQueue(tab, items2, ids);
       },
-      rescue: (cwd) => tabs2.createTab({ ...config(), cwd }, { dormant: true })
+      rescue: (cwd) => tabs2.createTab({ ...config(), cwd }, { dormant: true, background: true })
     }
   });
   tabs2.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session);

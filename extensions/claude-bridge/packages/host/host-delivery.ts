@@ -1,9 +1,9 @@
 import { canReturn, closingQueue, parkClosed } from './closing-queue.js'
 import { confirmReturns, identify, pendingAddress } from './submission-lifetime.js'
-import { canReplay } from '@kamin/bridge-client/session/handoff'
+import { canReplay, canRestore } from '@kamin/bridge-client/session/handoff'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
 import type { DeliveryPort, Target, SubmissionJournal } from './submission-journal.js'
-import { matches, sameChat, submissionAddress, type Address, type Held } from './submission-window.js'
+import { matches, submissionAddress, type Address, type Held } from './submission-window.js'
 import { deliveryKey, type Delivery } from './submission-state.js'
 export type { DeliveryPort } from './submission-journal.js'
 
@@ -36,7 +36,10 @@ export class HostDelivery {
     return target && matches(route, target)
   }
 
-  belongs(tab: string, route: Address) { return sameChat(route, this.port.target(tab)) }
+  belongs(tab: string, route: Address) {
+    const current = this.port.target(tab)
+    return !!current && route.cwd === current.cwd && canRestore(route.conversation, current.conversation, current.continuedFrom, true)
+  }
 
   key(tab: string, target: Address | undefined = this.port.target(tab)): string | undefined {
     return target?.conversation ? deliveryKey(target) : undefined
@@ -160,7 +163,7 @@ export class HostDelivery {
   private async restore(tab: string, rows: Local[], separate = false): Promise<void> {
     const destination = this.capture(tab)
     if (!destination) return
-    if (!separate && rows.some(h => !sameChat(h.delivery, destination))) return this.rescue(rows)
+    if (!separate && rows.some(h => !this.belongs(tab, h.delivery))) return this.rescue(rows)
     // The original row owns the source throughout the operation. Only
     // the destination for the draft changes when we open a recovery tab.
     for (const h of rows) {
@@ -197,11 +200,11 @@ export class HostDelivery {
     const target = this.port.target(tab)
     if (!target) return
     const rows = this.local(tab)
-    const orphaned = rows.filter(h => !sameChat(h.delivery, target))
+    const orphaned = rows.filter(h => !this.belongs(tab, h.delivery))
     if (orphaned.length) {
       return this.rescue(orphaned)?.then(() => this.pump(tab))
     }
-    const changed = rows.filter(h => h.delivery.returning || h.delivery.engine !== target.engine ||
+    const changed = rows.filter(h => h.delivery.returning || !matches(h.delivery, target) ||
       (!h.delivery.conversation && !target.session))
     if (!changed.length && (!target.session || this.waiting.has(tab))) return
     const work = changed.length ? this.restore(tab, changed) : this.transmit(tab, target, rows)

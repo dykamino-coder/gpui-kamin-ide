@@ -1,4 +1,4 @@
-import { addressed, engineChanged, identified, SubmissionRecords, type Args, type Pending, type SubmissionStorage } from './submission-storage.js'
+import { addressed, identified, SubmissionRecords, type Args, type Pending, type SubmissionStorage } from './submission-storage.js'
 
 export interface ReplayOptions {
   /** Opt into replay on hosts that partition storage by the signed-in identity. */
@@ -100,13 +100,13 @@ export class SubmissionOutbox {
 
   private cancel(key: string, item: Pending) {
     const [tab, , id] = item.args
-    if (this.records!.moved(item)) return this.restore(key, item, true)
+    if (this.records!.moved(item)) return this.restore(key, true)
     item.actions = ['cancel']
     if (!item.attempted) item.returning = true
     this.records!.save(key, item)
     if (item.returning) {
       this.ports.cancel(tab, id)
-      this.restore(key, item, false)
+      this.restore(key, false)
     } else if (this.connected && !this.snapshot && !this.cancelling.has(key)) {
       this.sent.set(tab, key)
       const check: { checked: boolean; refusal?: string } = { checked: !this.options.hasSubmission }
@@ -176,7 +176,7 @@ export class SubmissionOutbox {
     this.pump()
   }
 
-  private restore(key: string, item: Pending, orphan: boolean) {
+  private restore(key: string, orphan: boolean) {
     const active = this.restoring
     if (active.has(key) || !this.options.returnSubmission) return
     const records = this.records!
@@ -191,9 +191,9 @@ export class SubmissionOutbox {
         if (result === true) return records.remove(key)
         if (result !== false) return // Absence from a snapshot proves nothing.
       }
-      const switched = engineChanged(latest, records.routes.get(item.args[0]))
-      await this.options.returnSubmission!(latest.args, orphan && !switched, latest.cwd, latest.order)
-      if (switched) this.options.cancelNotice?.(item.args[0], 'The engine changed. Your message is back in the input.')
+      const chat = records.recovery(latest)
+      await this.options.returnSubmission!(chat?.args ?? latest.args, orphan && !chat, latest.cwd, latest.order)
+      if (chat?.switched) this.options.cancelNotice?.(chat.args[0], 'The engine changed. Your message is back in the input.')
       records.remove(key)
     }
     const work = globalThis.navigator?.locks ? navigator.locks.request(key, run) : run()
@@ -215,7 +215,7 @@ export class SubmissionOutbox {
       if (!item) continue
       if (records.moved(item) || item.returning) {
         this.sent.delete(tab)
-        this.restore(key, item, records.moved(item))
+        this.restore(key, records.moved(item))
         continue
       }
       if (item.actions.includes('cancel')) { this.cancel(key, item); continue }
