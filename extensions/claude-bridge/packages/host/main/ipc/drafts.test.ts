@@ -121,7 +121,7 @@ it('a host that keeps refusals returns one once per chat and never into newer ty
   refusal('tab-1', 'm2')
   expect(draft().value).toEqual({ text: 'newer text', attachments: [] })
   expect([...kept]).toEqual([['m2', { text: 'second message', attachments: [] }]])
-  expect(notices).toEqual([expect.objectContaining({ id: 'm2', rejected: true, kept: { bytes: 14 } })])
+  expect(notices).toEqual([expect.objectContaining({ id: 'm2', rejected: true, kept: { bytes: 14, preview: 'second message', files: 0 } })])
 })
 
 it('a refusal goes in front of the text the input held when the message was sent', () => {

@@ -542,7 +542,7 @@
    "packages/host/presentation.ts": 11559,
    "packages/host/process-tree.ts": 4885,
    "packages/host/pty-sessions.ts": 3374,
-   "packages/host/refusal-restores.ts": 7941,
+   "packages/host/refusal-restores.ts": 7913,
    "packages/host/restored-submissions.ts": 5994,
    "packages/host/resync-tracker.ts": 1571,
    "packages/host/rolling-log.ts": 4816,
@@ -555,7 +555,7 @@
    "packages/host/shim/host-compat.ts": 3730,
    "packages/host/state-writer.ts": 4298,
    "packages/host/submission-journal.ts": 4314,
-   "packages/host/submission-state.ts": 7625,
+   "packages/host/submission-state.ts": 7881,
    "packages/host/submission-window.ts": 6497,
    "packages/host/sync-namespace.ts": 283,
    "packages/host/transcript-receipts.ts": 2349,
@@ -677,7 +677,7 @@
    "dist/protocol.js": 8044,
    "dist/transcript.js": 24485,
    "node_modules/@kamin/bridge-elicitation/dist/index.js": 3716,
-   "node_modules/@kamin/bridge-submissions/dist/index.js": 26293
+   "node_modules/@kamin/bridge-submissions/dist/index.js": 26339
   }
  }
 }
