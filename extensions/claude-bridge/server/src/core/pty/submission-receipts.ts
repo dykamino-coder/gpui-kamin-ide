@@ -64,7 +64,9 @@ export function retainQueueReceipts(session: PtySession, owns: (id: string) => b
 }
 
 export function forgetQueueReceipt(session: PtySession, id: string): void {
-  if (receipts.get(session)?.delete(id)) windows.delete(session)
+  if (!receipts.get(session)?.delete(id)) return
+  windows.delete(session)
+  publishReceiptWindow(session)
 }
 
 function entries(session: PtySession): Map<string, Entry> {
@@ -197,6 +199,18 @@ export function replaySubmissionReceipt(session: PtySession, id: string): boolea
 
 export function replaySubmissionReceipts(session: PtySession): void {
   for (const id of submissionReceiptIds(session)) replaySubmissionReceipt(session, id)
+}
+
+/** The generation of this session's receipts and, given `known`, every message
+ *  it accepted. A client that lost its connection resends only on this proof. */
+export function publishReceiptWindow(session: PtySession, known?: readonly string[]): void {
+  sendToClient(session.ws, {
+    type: 'session:submission',
+    sessionId: session.id,
+    id: '',
+    ...(known ? { known: [...new Set([...known, ...submissionReceiptIds(session)])] } : {}),
+    receiptWindow: receiptWindow(session),
+  })
 }
 
 export function submissionReceiptIds(session: PtySession): string[] {

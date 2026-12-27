@@ -2,7 +2,7 @@ import { bindModReadiness } from './cli-mod-readiness'
 import { ChatReadiness } from './chat-readiness'
 import { bindSessionInputReadiness } from './session-input-guard'
 import type { CliControlOptions } from './cli-control-options'
-import { receiptWindow, submissionReceiptIds } from './submission-receipts'
+import { publishReceiptWindow, receiptWindow } from './submission-receipts'
 import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
 import { needsTerminalDelivery } from './terminal-delivery-policy'
@@ -305,13 +305,7 @@ export class SessionCliControl {
     // Reattach publishes the shared receipt registry once, after control state.
     // Queue and terminal lifecycles already write their live outcomes there.
     const localIds = replayLocalCommands(this.session)
-    sendToClient(this.session.ws, {
-      type: 'session:submission',
-      sessionId: this.session.id,
-      id: '',
-      known: [...new Set([...(this.submissions?.ids() ?? []), ...localIds, ...submissionReceiptIds(this.session)])],
-      receiptWindow: receiptWindow(this.session),
-    })
+    publishReceiptWindow(this.session, [...(this.submissions?.ids() ?? []), ...localIds])
   }
 
   rawInput(data: string): void {

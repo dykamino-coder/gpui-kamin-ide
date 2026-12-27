@@ -1,3 +1,4 @@
+import { publishReceiptWindow } from './submission-receipts'
 import type { PtySession } from '../types/pty'
 import type { SessionCliControl } from './session-cli-control'
 
@@ -17,4 +18,12 @@ export function returnSessionQueue(session: PtySession | undefined, fromConsole:
   if (control) return control.returnQueue(fromConsole)
   const returned = session.agentInput?.queue?.returnAll() ?? []
   return [...returned, ...returnPreparing(session, undefined, 'identified')]
+}
+
+/** What a page needs after its connection was away: the console state of a CLI
+ *  session, and for every engine the messages this session accepted. */
+export function replayReceiptWindow(session: PtySession): void {
+  const control = sessionCliControl(session)
+  if (control) control.replay()
+  else publishReceiptWindow(session, [])
 }

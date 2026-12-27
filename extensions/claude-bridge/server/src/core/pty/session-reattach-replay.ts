@@ -1,6 +1,6 @@
 import type { PtySession } from '../types/pty'
 import { drainMcpTasks, settleAbandonedTasks } from './mcp-tasks'
-import { sessionCliControl } from './session-cli-control'
+import { replayReceiptWindow } from './cli-control-registry'
 import { replayStreams } from './stream-delivery'
 import { replaySubmissionReceipts } from './submission-receipts'
 import { notifySessionAttachmentChanged } from './session-input-coordinator'
@@ -18,7 +18,7 @@ import { abandonedRunReason } from './mcp-task-cancel'
 /** Restore outstanding state after the session has acquired its new socket. */
 export function replayReattachedSession(session: PtySession): void {
   void drainMcpTasks()
-  sessionCliControl(session)?.replay()
+  replayReceiptWindow(session)
   session.agentInput?.replay?.()
   replaySubmissionReceipts(session)
   replayStreams(session)

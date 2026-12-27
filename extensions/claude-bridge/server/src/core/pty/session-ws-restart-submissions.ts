@@ -1,6 +1,6 @@
 import { WebSocket as WS } from 'ws'
 import type { PtySession } from '../types/pty'
-import { sessionCliControl } from './session-cli-control'
+import { replayReceiptWindow } from './cli-control-registry'
 import { sendToClient } from './session-io'
 import { submitText, takeRetiredSubmissions } from './session-manager'
 import { publishSubmission, registerSubmission, submissionContext, submissionOriginal } from './submission-receipts'
@@ -23,7 +23,7 @@ export function restartSubmissionCarry(session: PtySession, ws: WS, oldSessionId
         createdAt: item.createdAt,
       })
     for (const item of carried.moved) submitText(target.id, item.text, item.id)
-    sessionCliControl(target)?.replay()
+    replayReceiptWindow(target)
   }
   const failCarried = (warning: string) => {
     const carried = takeRetiredSubmissions(session)
