@@ -74111,7 +74111,8 @@ var WorkspaceSubmissionState = class {
       ids.add(identity2(item2[0], item2[1]));
       return [...item2];
     });
-    return { submissions, consumedRows, ...state.chats !== void 0 && { chats: readRecords(state.chats) }, ...settled2.length ? { settled: settled2 } : {} };
+    const chats3 = readRecords(state.chats);
+    return { submissions, consumedRows, ...chats3.length ? { chats: chats3 } : {}, ...settled2.length ? { settled: settled2 } : {} };
   }
 };
 

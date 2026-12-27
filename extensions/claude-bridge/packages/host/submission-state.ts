@@ -233,6 +233,7 @@ export class WorkspaceSubmissionState implements SubmissionStorage {
       ids.add(identity(item[0], item[1]))
       return [...item] as Settled
     })
-    return { submissions, consumedRows, ...(state.chats !== undefined && { chats: readRecords(state.chats) }), ...settled.length ? { settled } : {} }
+    const chats = readRecords(state.chats)
+    return { submissions, consumedRows, ...chats.length ? { chats } : {}, ...settled.length ? { settled } : {} }
   }
 }
