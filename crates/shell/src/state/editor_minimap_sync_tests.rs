@@ -25,6 +25,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
         dirty: false,
         base: None,
         edit_revision: 0,
+        document_owner: crate::state::extension_documents::owner(),
         eol: "LF",
         last_used: std::time::Instant::now(),
         pinned: false,
@@ -173,6 +174,9 @@ fn session_batch_opens_stashed_drafts_block_removal_and_update(cx: &mut TestAppC
         })
     });
 }
+
+#[path = "extension_document_tests.rs"]
+mod extension_document_tests;
 
 #[path = "editor_batch_tests.rs"]
 mod batches;

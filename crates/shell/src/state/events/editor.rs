@@ -19,6 +19,13 @@ impl RootView {
     /// Редактор: вкладки, сохранение, диагностика, quick-open.
     pub(crate) fn apply_editor(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
+            ShellEvent::Ed(EdEvent::Document {
+                generation,
+                id,
+                action,
+            }) => {
+                self.extension_request(generation, id, *action, cx);
+            }
             ShellEvent::OpenDevtools(view_id) => {
                 crate::web::open_devtools(&view_id);
             }
