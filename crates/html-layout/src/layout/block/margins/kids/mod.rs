@@ -126,22 +126,20 @@ pub(super) fn collapse_kid_margins(
         {
             continue;
         }
-        let child_bottom =
-            first_in_flow(e.children.iter().enumerate().rev()).and_then(|(i, ch)| {
-                with_inner_dimensions(
-                    &e.style.used(),
-                    &BoxDimensions::for_element(e, &e.style.used()),
-                    vcx,
-                    |vcx| {
-                        margin_px_in(
-                            ch.style.used().reset_box_layout.margin.bottom,
-                            &ch.style.used(),
-                            vcx,
-                        )
-                    },
+        let child_bottom = with_inner_dimensions(
+            &e.style.used(),
+            &BoxDimensions::for_element(e, &e.style.used()),
+            vcx,
+            |inner| {
+                let (i, ch) = first_in_flow(e.children.iter().enumerate().rev(), inner)?;
+                margin_px_in(
+                    ch.style.used().reset_box_layout.margin.bottom,
+                    &ch.style.used(),
+                    inner,
                 )
                 .map(|margin| (i, margin))
-            });
+            },
+        );
         // Проверено: запрет поглощения, когда в хвосте есть коробка с клиренсом
         // (CSS 2.1 §8.3.1, «does not collapse with a top margin that has
         // clearance»), ничего не меняет — `margin-collapse-clear-012/-013`

@@ -14,13 +14,13 @@ fn explicit_intrinsic_minimum_overrides_maximum_in_each_axis() {
                     flex_basis: Dimension::length(40.0),
                     item_min_size_keywords: if dir == FlexDirection::Row {
                         Size {
-                            width: Some(keyword),
+                            width: Some(crate::style::SizeLimit::Measure(keyword)),
                             height: None,
                         }
                     } else {
                         Size {
                             width: None,
-                            height: Some(keyword),
+                            height: Some(crate::style::SizeLimit::Measure(keyword)),
                         }
                     },
                     max_size: Size {

@@ -105,7 +105,7 @@ pub(super) fn bottom_chain(
                 Node::Element(child) => child,
             };
             if !in_flow(&child.style.used()) || inline_level_box(child) {
-                if phantom_inline(node) {
+                if phantom_inline(node, Some(vcx)) {
                     continue;
                 }
                 return Some(strut);

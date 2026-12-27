@@ -9,44 +9,22 @@ use crate::text::inline::whitespace::line_breaks::wide_punct;
 
 use crate::text::inline::*;
 
-/// Пробелы по КРАЯМ строки, сквозь ПУСТУЮ строчную коробку.
-///
-/// Не ставить узкий гейт «атом обрывает ВЕДУЩИЙ срез, если за рядом пробелов
-/// текст» (`text_after_spaces`): ломает `baseline-inline-non-replaced-004`, а
-/// эталоны `text-emphasis` не чинит — пробел за атомом остаётся прозрачным,
-/// другую раскладку для них искать в `as_wrapped_row`, а не в срезе краёв.
-///
-/// По css-text-3 §4.1.3 схлопываемые пробелы в конце строки удаляются. Пустая
-/// строчная коробка (`<span style="border-left:30px solid green"></span>`)
-/// ряд пробелов не разрывает: пробелы по обе её стороны — один ряд, он
-/// последний в строке и потому исчезает весь. Наш абзац к этому моменту уже
-/// разложен на куски, и коробка стоит между ними отдельным куском — поэтому
-/// проход идёт с конца и коробки пропускает
-/// (`line-edge-white-space-collapse-001` и `-002`: иначе у рамки оставался
-/// лишний пробел и из-под неё выглядывало красное).
-pub fn trim_edge_spaces(pieces: &mut [Piece]) {
-    trim_edge(pieces.iter_mut().rev(), false, false);
-    trim_edge(pieces.iter_mut(), true, false);
+/// CSS Text 3 section 4.1.3: an in-flow atomic inline ends the run of edge
+/// spaces even when its size requires a separate layout pass. Decorations
+/// of empty ordinary inlines and out-of-flow probes are transparent.
+pub fn trim_edge_spaces(pieces: &mut [Piece], solid: &[bool]) {
+    trim_edge(pieces.iter_mut().rev(), false, solid.iter().rev().copied());
+    trim_edge(pieces.iter_mut(), true, solid.iter().copied());
 }
 
-/// То же для абзаца, чьи атомы встают В СТРОКУ (`Paragraph::atoms`): там атом
-/// — содержимое строки (CSS 2.1 §9.2.2), и ряд пробелов ЗА ним уже не на краю.
-/// Прозрачный атом срезал пробелы между атомами: `<img> <img>` слипались.
-pub fn trim_edge_spaces_solid_atoms(pieces: &mut [Piece]) {
-    trim_edge(pieces.iter_mut().rev(), false, true);
-    trim_edge(pieces.iter_mut(), true, true);
-}
-
-/// Один край строки: куски идут от него внутрь, коробки пропускаются.
-fn trim_edge<'a>(pieces: impl Iterator<Item = &'a mut Piece>, leading: bool, solid_atoms: bool) {
+fn trim_edge<'a>(
+    pieces: impl Iterator<Item = &'a mut Piece>,
+    leading: bool,
+    mut solid: impl Iterator<Item = bool>,
+) {
     for piece in pieces {
-        // Не делать `Piece::Atom` непрозрачным для среза краевого пробела
-        // попутно с другой правкой (например, отрисовкой `text-emphasis`):
-        // это трогает всю строчную раскладку (`inline-block-baseline-015/016`,
-        // `vertical-align-117a/118a`, `inline-formatting-context-013`,
-        // `line-breaking-030/032`) — мерить отдельно и сначала только его.
         match piece {
-            Piece::Atom(_) if solid_atoms => return,
+            Piece::Atom(_) if solid.next().unwrap_or_default() => return,
             // Коробка без текста для ряда пробелов прозрачна.
             Piece::Atom(_) | Piece::Overlay(..) => continue,
             // Распорка полей строчной коробки и метка атома прозрачны так же:

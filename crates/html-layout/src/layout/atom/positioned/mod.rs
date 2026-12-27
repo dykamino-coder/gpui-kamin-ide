@@ -40,8 +40,7 @@ pub(super) fn absolute_atom(
         && (edge_set(e.style.used().reset_positioned.inset.left)
             || edge_set(e.style.used().reset_positioned.inset.right))
         && (edge_set(e.style.used().reset_positioned.inset.top)
-            || edge_set(e.style.used().reset_positioned.inset.bottom))
-        && e.style.used().reset_positioned.z_index.unwrap_or(0) >= 0;
+            || edge_set(e.style.used().reset_positioned.inset.bottom));
     if inline_cb && let Some(o) = offer {
         o.note_taken();
     }

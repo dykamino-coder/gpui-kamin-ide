@@ -92,10 +92,11 @@ pub(crate) fn decorate_atom(
         Some(crate::style::computed::Position::Absolute)
             | Some(crate::style::computed::Position::Fixed)
     ) && !at_static_position(&e.style.used())
-        && !matches!(
-            e.tag.as_str(),
-            "svg" | "img" | "canvas" | "video" | "embed" | "object" | "iframe"
-        )
+        && (abs_cb
+            || !matches!(
+                e.tag.as_str(),
+                "svg" | "img" | "canvas" | "video" | "embed" | "object" | "iframe"
+            ))
     {
         use crate::layout::positioned::predicates::edge_set;
         let style = e.style.used();

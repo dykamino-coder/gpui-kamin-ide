@@ -2,10 +2,8 @@
 
 use crate::dom::whitespace::blank_text;
 use crate::dom::{Element, Node};
-use crate::layout::box_kind::{
-    holds_line_box, in_flow, inline_level_box, own_context, phantom_inline,
-};
-use crate::style::computed::{Computed, Display};
+use crate::layout::box_kind::{in_flow, inline_level_box, own_context, phantom_inline};
+use crate::style::computed::Computed;
 use crate::style::values::value::Len;
 mod through;
 pub(super) use through::ThroughCache;
@@ -33,58 +31,17 @@ pub(super) fn flow_child((_, node): &(usize, &Node)) -> bool {
 /// элемент с содержимым (строчная коробка!) обрывают поиск.
 pub(super) fn first_in_flow<'a>(
     it: impl Iterator<Item = (usize, &'a Node)>,
+    vcx: crate::layout::block::margins::MarginCx<'_>,
 ) -> Option<(usize, &'a crate::dom::Element)> {
     for (i, c) in it.filter(flow_child) {
         match c {
             Node::Text(t) if blank_text(t) => continue,
             Node::Text(_) => return None,
-            // Строчный ТЕГ с блочным видом — блочный ребёнок: нижнее поле
-            // `<em style="display:block">` схлопывается через родителя
-            // (`selectors-001`: под зелёной строкой оставалась красная полоса
-            // в 1em). Обратный случай (`div` с `inline-block`) остаётся на
-            // прежнем пути: чистое `inline_level_box(ch)` ломает
-            // `image-color-background-size`.
-            Node::Element(ch) if ch.inline && inline_level_box(ch) => {
-                if phantom_inline(c) {
-                    continue;
-                }
-                return None;
-            }
             Node::Element(ch) => {
-                // Строчный КОНТЕЙНЕР (`inline-block` и родня) рождает
-                // строчную коробку и РВЁТ примыкание (CSS 2.1 §8.3.1), в
-                // отличие от плавающего и абсолютного, которых в потоке нет
-                // вовсе. Пока он просто пропускался, отступ предыдущего
-                // блока «протекал» наружу мимо него, и строка вставала на
-                // отступ выше (`box-sizing-010`: квадраты разъезжались на
-                // кегль).
-                // Разбор держит `display: inline` как `InlineBlock` с
-                // пометкой `inline_display`, поэтому одного взгляда на
-                // display мало: обычный строчный элемент своей коробки не
-                // имеет и примыкание НЕ рвёт (пустой `<span>` между блоками
-                // прозрачен).
-                // Своей коробки у `display: inline` нет, и примыкание он
-                // рвёт не собой, а СТРОЧНОЙ КОРОБКОЙ, которую рождает его
-                // содержимое: вокруг неё встаёт анонимная блочная коробка
-                // (§9.2.1.1). Пустой такой элемент прозрачен, а с текстом
-                // внутри обязан оборвать поиск — иначе отступ предыдущего
-                // блока протекает под анонимную коробку, и строка встаёт на
-                // него выше (`inline-formatting-context-002`).
-                if ch.style.used().reset_context.inline_display == Some(true) {
-                    if holds_line_box(std::slice::from_ref(c)) {
-                        return None;
+                if inline_level_box(ch) {
+                    if phantom_inline(c, Some(vcx)) {
+                        continue;
                     }
-                    continue;
-                }
-                if ch.style.used().reset_context.inline_display != Some(true)
-                    && matches!(
-                        ch.style.used().reset_box_layout.display,
-                        Some(Display::InlineBlock)
-                            | Some(Display::InlineFlex)
-                            | Some(Display::InlineGrid)
-                            | Some(Display::InlineTable)
-                    )
-                {
                     return None;
                 }
                 if !in_flow(&ch.style.used()) {
@@ -129,25 +86,6 @@ pub(crate) fn top_edge_open_at(e: &Element, width: Option<f32>) -> bool {
 /// отрицательный. Свёртка ассоциативна, поэтому все три случая спеки — сосед,
 /// родитель с ребёнком и схлопывание насквозь — считаются одним кодом.
 pub(crate) type Strut = (f32, f32);
-
-/// Ненулевые поля, отступы или рамки строчной коробки по СТРОЧНОЙ оси.
-/// Такая коробка не даёт строке стать фантомной (css-inline-3
-/// §invisible-line-boxes: «no inline boxes with non-zero inline-axis margins,
-/// padding, or borders»); блочная ось (`padding-top`, `margin-bottom`) в счёт
-/// не идёт, а отрицательное поле — тоже ненулевое (`phantom-line-boxes-004`).
-/// Оси физические: в вертикальном письме строчная ось — `top`/`bottom`, там
-/// правило пока не различает (тестов нет).
-pub(crate) fn inline_axis_edges(c: &Computed) -> bool {
-    let nonzero =
-        |l: Option<Len>| matches!(l, Some(Len::Px(v) | Len::Pct(v) | Len::Em(v)) if v != 0.0);
-    let b = c.borders();
-    nonzero(c.reset_box_layout.margin.left)
-        || nonzero(c.reset_box_layout.margin.right)
-        || nonzero(c.reset_box_layout.padding.left)
-        || nonzero(c.reset_box_layout.padding.right)
-        || nonzero(b.left)
-        || nonzero(b.right)
-}
 
 /// Поле в точках или `None`, если единица нам не по зубам (доля, `vh`,
 /// `calc`). Ноль подставлять НЕЛЬЗЯ: ветка насквозь значение ЗАПИСЫВАЕТ

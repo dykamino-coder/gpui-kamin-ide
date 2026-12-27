@@ -65,7 +65,7 @@ pub(crate) fn leading_chain(
                 // Пустой `<span>` прозрачен, замещаемый атом рождает строку;
                 // пустой строчный с полем/отступом/рамкой по строчной оси — не
                 // фантом, строка есть (css-inline-3 §invisible-line-boxes).
-                if phantom_inline(c) {
+                if phantom_inline(c, Some(vcx)) {
                     continue;
                 }
                 return Some(s);

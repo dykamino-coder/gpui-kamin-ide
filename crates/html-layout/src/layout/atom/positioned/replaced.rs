@@ -91,9 +91,6 @@ fn place_holder(
         || edge_set(e.style.used().reset_positioned.inset.right);
     let y_set = edge_set(e.style.used().reset_positioned.inset.top)
         || edge_set(e.style.used().reset_positioned.inset.bottom);
-    if inline_cb {
-        return Some(holder);
-    }
     // Stacking affects the paint wrapper only. Choose the containing block
     // for every stack level, keeping a line probe for each automatic axis.
     let below = e
@@ -109,8 +106,18 @@ fn place_holder(
     } else {
         holder
     };
+    if inline_cb {
+        return Some(holder);
+    }
     let spot: crate::layout::positioned::containing_block::SpotCell = Default::default();
     spot.set(crate::layout::positioned::containing_block::Spot {
+        // A row atom carries the probe itself. An overlay carries its
+        // offset on OverlayAt, where the paragraph measures it.
+        lifted_margin: if !y_set && !crate::layout::box_kind::native_control(&e.tag) {
+            e.marks.lifted_margin
+        } else {
+            0.
+        },
         fixed_axes: (x_set, y_set),
         line_thickness: line_height_px(inherited, opts),
         rtl: inherited.wm().rtl(),

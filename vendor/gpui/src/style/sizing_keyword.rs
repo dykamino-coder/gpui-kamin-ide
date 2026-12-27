@@ -33,7 +33,7 @@ impl CssSizingKeyword {
 }
 
 impl super::Style {
-    // KaminIDE patch: retain stretch limits as dimensions until the parent
+    // KaminIDE patch: retain stretch as a limit keyword until the parent
     // resolves margins. Intrinsic limits still require content measurement.
     pub(crate) fn apply_sizing_keywords(&self, out: &mut taffy::style::Style, scale_factor: f32) {
         if let Some(keyword) = self.sizing_keywords[0] {
@@ -42,24 +42,17 @@ impl super::Style {
         if let Some(keyword) = self.sizing_keywords[1] {
             out.size.height = keyword.to_native(scale_factor);
         }
-        let intrinsic_keyword = |keyword: Option<crate::CssSizingKeyword>| match keyword {
-            Some(crate::CssSizingKeyword::MinContent) => Some(taffy::AvailableSpace::MinContent),
-            Some(crate::CssSizingKeyword::MaxContent) => Some(taffy::AvailableSpace::MaxContent),
-            _ => None,
+        let limits = |keywords: [Option<CssSizingKeyword>; 2]| {
+            use taffy::style::SizeLimit;
+            let [width, height] = keywords.map(|keyword| match keyword {
+                Some(CssSizingKeyword::MinContent) => Some(SizeLimit::Measure(taffy::AvailableSpace::MinContent)),
+                Some(CssSizingKeyword::MaxContent) => Some(SizeLimit::Measure(taffy::AvailableSpace::MaxContent)),
+                Some(CssSizingKeyword::Stretch) => Some(SizeLimit::Stretch),
+                _ => None,
+            });
+            taffy::Size { width, height }
         };
-        out.item_min_size_keywords = taffy::Size {
-            width: intrinsic_keyword(self.min_sizing_keywords[0]),
-            height: intrinsic_keyword(self.min_sizing_keywords[1]),
-        };
-        out.item_max_size_keywords = taffy::Size {
-            width: intrinsic_keyword(self.max_sizing_keywords[0]),
-            height: intrinsic_keyword(self.max_sizing_keywords[1]),
-        };
-        out.item_stretch_limits = [self.min_sizing_keywords, self.max_sizing_keywords].map(|k| {
-            taffy::Size {
-                width: k[0] == Some(CssSizingKeyword::Stretch),
-                height: k[1] == Some(CssSizingKeyword::Stretch),
-            }
-        });
+        out.item_min_size_keywords = limits(self.min_sizing_keywords);
+        out.item_max_size_keywords = limits(self.max_sizing_keywords);
     }
 }

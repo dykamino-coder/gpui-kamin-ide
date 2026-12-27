@@ -12,7 +12,7 @@ impl Computed {
     ///
     /// Only the stretch keyword fills the available frame. Its percentage
     /// representation alone cannot distinguish it from an authored 100% width.
-    pub fn resolve_inline_percentages(&mut self, cb: f32, keep_stretch: bool, vcx: ValueCx<'_>) {
+    pub fn resolve_inline_percentages(&mut self, cb: f32, vcx: ValueCx<'_>) {
         let cx = LenCx {
             basis: Some(cb),
             ..LenCx::box_viewport(Some(vcx.viewport), self)
@@ -21,7 +21,7 @@ impl Computed {
         let waits = |l: &Option<Len>| l.is_some_and(Len::needs_basis);
         // Width and both limits can each be stretch or an authored 100%.
         let resolve_size = [(own.width, 0), (own.min_width, 2), (own.max_width, 3)]
-            .map(|(l, i)| waits(&l) && !(keep_stretch && own.stretch_size[i]));
+            .map(|(l, i)| waits(&l) && !own.stretch_size[i]);
         let p = &own.padding;
         if !resolve_size.contains(&true)
             && ![&p.top, &p.right, &p.bottom, &p.left]

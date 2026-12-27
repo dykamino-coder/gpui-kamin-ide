@@ -161,3 +161,13 @@ fn sizing_basis_minimum_stretch_in_block() {
 fn sizing_basis_maximum_stretch_in_block() {
     assert_block_width("width:500px;max-width:stretch", 300., "");
 }
+
+#[test]
+fn frame_basis_float_minimum_stretch() {
+    assert_block_width("float:left;width:20px;min-width:stretch", 300., "");
+}
+
+#[test]
+fn frame_basis_float_maximum_stretch() {
+    assert_block_width("float:left;width:500px;max-width:stretch", 300., "");
+}

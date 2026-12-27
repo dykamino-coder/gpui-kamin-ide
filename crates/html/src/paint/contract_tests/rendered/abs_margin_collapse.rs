@@ -135,3 +135,25 @@ fn source_probe_preserved_spaces_separate_margins() {
         assert!((top(10) - top(0) - 10.).abs() < 0.01, "{space}");
     }
 }
+
+#[test]
+fn frame_basis_nested_image_with_one_inset_keeps_the_source_margin() {
+    let html = r#"<div style="position:relative;background:lime"><div style="height:1px;margin-bottom:20px"></div><span><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" style="position:absolute;left:0;width:5px;height:5px;background:red"></span></div>"#;
+    assert_eq!(green_height_and_red_top(html), (1., 21.));
+}
+
+#[test]
+fn frame_basis_nested_inline_with_calculated_padding_separates_margins() {
+    let top = |padding: &str, margin| {
+        let html = format!(
+            "<div style='background:lime;height:1px;margin-bottom:20px'></div>\
+            <span style='padding-left:{padding}'><i></i></span>\
+            <div style='background:red;height:1px;margin-top:{margin}px'></div>"
+        );
+        green_height_and_red_top(&html).1
+    };
+    for padding in ["calc(10% + 2px)", "min(20px, 10%)"] {
+        assert_eq!(top(padding, 10) - top(padding, 0), 10., "{padding}");
+    }
+    assert_eq!(top("0", 10), top("0", 0));
+}

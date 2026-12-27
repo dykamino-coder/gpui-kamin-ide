@@ -85,6 +85,7 @@ pub(crate) fn paragraph_pieces_routed(
             bool,
         )>,
     > = Vec::new();
+    let mut solid_atoms = Vec::new();
     let mut atom_noted =
         |e: &Element, atom_cx: &inline::atom_parent::AtomCx| -> Option<inline::Piece> {
             // Атом собирает узлы аннотаций руби, которые заведёт (`AtomRuby`).
@@ -92,6 +93,10 @@ pub(crate) fn paragraph_pieces_routed(
             let piece = atom(e, atom_cx, &ruby);
             let extents = ruby.take_extents();
             if matches!(piece, Some(inline::Piece::Atom(_))) {
+                solid_atoms.push(
+                    !crate::layout::box_kind::out_of_flow(&e.style.used())
+                        && !crate::layout::box_kind::real_inline(e),
+                );
                 keep.iter().for_each(|keep| keep.note_atom(e, atom_cx));
                 let extents = if ruby_role(e) == Some(crate::style::computed::RubyRole::Container) {
                     extents
@@ -132,8 +137,7 @@ pub(crate) fn paragraph_pieces_routed(
     // считает по готовому тексту байтовые смещения.
     inline::hyphenate_pieces(&mut pieces);
     inline::space_transform_pieces(&mut pieces);
-    // Пойдут ли атомы В СТРОКУ (решение то же, что ниже у распорок атомов):
-    // тогда атом — содержимое строки, и край для среза пробелов он обрывает.
+    // Line admission selects the measurement path, independently of whitespace.
     let atoms_in_line = {
         let count = pieces
             .iter()
@@ -150,11 +154,7 @@ pub(crate) fn paragraph_pieces_routed(
                 &opts.cx,
             )
     };
-    if atoms_in_line {
-        inline::trim_edge_spaces_solid_atoms(&mut pieces);
-    } else {
-        inline::trim_edge_spaces(&mut pieces);
-    }
+    inline::trim_edge_spaces(&mut pieces, &solid_atoms);
     pieces = style_pieces(
         pieces,
         inherited,

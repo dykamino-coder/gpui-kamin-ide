@@ -170,3 +170,39 @@ fn sizing_basis_static_control_height_tracks_its_container() {
         assert_eq!(heights, expected.map(gpui::px), "{value}");
     }
 }
+
+#[test]
+fn frame_basis_negative_control_uses_its_inline_containing_block() {
+    let left = |z| {
+        let html = format!(
+            "<style>body{{margin:0}}</style><div style='position:relative'>\
+            xxxx<span style='position:relative'>ab<input type=checkbox checked \
+            style='position:absolute;left:0;top:0;margin:0;accent-color:lime;z-index:{z}'></span></div>"
+        );
+        quads(&html, 300., 100.)
+            .into_iter()
+            .find(|(_, c)| is(Some(*c), 0x00ff00))
+            .expect("painted control")
+            .0
+            .origin
+            .x
+    };
+    let start = left(0);
+    assert!(start > gpui::px(0.));
+    assert_eq!(left(-1), start);
+}
+
+#[test]
+fn frame_basis_static_control_percentage_margin_tracks_the_containing_block() {
+    let offsets = [200, 400].map(|width| {
+        let left = |margin: &str| {
+            let html = format!("<style>body{{margin:0}}</style><div style='position:relative;width:{width}px'>x\
+                <input type=checkbox checked style='position:absolute;width:12px;height:12px;accent-color:lime;margin:0 0 0 {margin}'>y</div>");
+            quads(&html, 500., 100.).into_iter()
+                .find(|(_, c)| is(Some(*c), 0x00ff00))
+                .expect("painted control").0.origin.x
+        };
+        left("10%") - left("0")
+    });
+    assert_eq!(offsets, [gpui::px(20.), gpui::px(40.)]);
+}

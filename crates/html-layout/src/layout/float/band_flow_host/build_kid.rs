@@ -87,7 +87,7 @@ pub(super) fn build_band_kid(
     // left to the probe after the host has applied the margins.
     if cb > 0.0 && !vertical {
         let used = copy.style.used_mut();
-        used.resolve_inline_percentages(cb, !float, vcx);
+        used.resolve_inline_percentages(cb, vcx);
     }
     // Доля ВЫСОТЫ — от высоты содержащего блока, когда она задана
     // точками (§10.5). Ребёнок хоста раскладывается своим корнем

@@ -44,7 +44,7 @@ pub(crate) fn emit_margin_struts(
             continue;
         }
         if inline_level_box(e) {
-            if !crate::layout::box_kind::phantom_inline(node) {
+            if !crate::layout::box_kind::phantom_inline(node, Some(vcx)) {
                 *strut = None;
             }
             continue;

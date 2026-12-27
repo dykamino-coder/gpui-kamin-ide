@@ -11,7 +11,7 @@ use crate::util::parse::{from_str_from_css, CssParseResult, FromCss, Parser, Tok
 /// The amount of space available to a node in a given axis
 /// <https://www.w3.org/TR/css-sizing-3/#available>
 #[derive(Copy, Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum AvailableSpace {
     /// The amount of space available is the specified number of pixels
     Definite(f32),
@@ -159,5 +159,27 @@ impl Size<AvailableSpace> {
     /// If passed value is Some then return AvailableSpace::Definite containing that value, else return self
     pub fn maybe_set(self, value: Size<Option<f32>>) -> Size<AvailableSpace> {
         Size { width: self.width.maybe_set(value.width), height: self.height.maybe_set(value.height) }
+    }
+}
+
+/// KaminIDE patch: each sizing limit either requests a measurement or fills
+/// the available margin box. These mutually exclusive states share one slot.
+#[derive(Copy, Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum SizeLimit {
+    /// Measure the intrinsic contribution under this constraint.
+    Measure(AvailableSpace),
+    /// Use the space left after resolving non-auto margins.
+    Stretch,
+}
+
+#[cfg(feature = "flexbox")]
+impl SizeLimit {
+    /// Return the constraint for the intrinsic measurement pass, if needed.
+    pub(super) fn measurement(self) -> Option<AvailableSpace> {
+        match self {
+            Self::Measure(space) => Some(space),
+            Self::Stretch => None,
+        }
     }
 }
