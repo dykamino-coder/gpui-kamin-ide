@@ -54,6 +54,9 @@ fn run(active: Option<&str>, responses: Vec<(&'static str, Value)>, timeout: Dur
         active,
         json!({"width":42}),
         Instant::now() + timeout,
+        &async |time| {
+            smol::Timer::after(time).await;
+        },
     ));
     client.disconnect();
     server.join().unwrap();
