@@ -36,7 +36,7 @@ pub(in crate::text::paragraph::element::layout) struct Settings {
     ruby_unit: bool,
     ruby_justify: bool,
     strut_box: (f32, f32),
-    first_strut: Option<crate::text::paragraph::first_line::Strut>,
+    first_strut: Option<Box<crate::text::paragraph::first_line::Strut>>,
     run_metrics: Vec<(f32, f32)>,
     strut: (f32, f32, f32),
 }
