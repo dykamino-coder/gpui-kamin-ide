@@ -33,6 +33,11 @@ describe('a recorded chat', () => {
     first: [0, ['say delta', 'reply-none']],
     again: [0, ['say alpha', 'reply-none', 'say echo', 'reply-echo']],
     'then-compact': [1, ['say echo', 'reply-none']],
+    // Bridge's module had the CLI store a notice: /rewind with no message after it, then with one.
+    notice: [0, ['say alpha', 'reply', 'say bravo', 'reply']],
+    'notice-next': [0, ['say alpha', 'reply', 'say bravo', 'reply', 'say delta', 'reply']],
+    'notice-first': [0, []],
+    'notice-first-next': [0, ['say delta', 'reply']],
     // To the /compact command itself: the CLI keeps the summary.
     'compact-command': [1, ['say delta', 'reply-none']],
     // No rewind: the compaction kept some messages word for word.

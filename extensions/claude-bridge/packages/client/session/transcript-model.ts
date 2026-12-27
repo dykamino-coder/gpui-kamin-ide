@@ -97,6 +97,8 @@ export interface EntryAttachment {
 }
 
 export interface JsonlEntry {
+  /** A row a plugin had the CLI store. */
+  pluginRow?: { name?: unknown; data?: unknown }
   /** A system row's weight: 'warning' stays in view, 'error' ends a turn. */
   level?: string
   sentAsFile?: boolean

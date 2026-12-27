@@ -1,3 +1,4 @@
+import { rewoundFrom, withRewinds } from './rewind-row.js'
 import { isMainChatUserEntry, isSubagentRecord, type TranscriptUserRow } from './transcript-roles.js'
 
 export interface BranchRow extends TranscriptUserRow {
@@ -9,6 +10,8 @@ export interface BranchRow extends TranscriptUserRow {
   __streaming?: boolean
   subtype?: string
   timestamp?: string | undefined
+  /** A row a plugin had the CLI store. */
+  pluginRow?: { name?: unknown; data?: unknown }
   /** On a compact boundary: the last row of the conversation it summarises. */
   logicalParentUuid?: string | null
   compactMetadata?: {
@@ -33,7 +36,8 @@ export function activeBranchIds(entries: readonly BranchRow[]): Set<string> | nu
 
 /** `left`: rows a rewind is known to have left (branch-segments.ts). They are
  *  abandoned even when the row the rewind returned to is not in `entries`. */
-export function branchView(entries: readonly BranchRow[], left: ReadonlySet<string> = new Set()): BranchView {
+export function branchView(rows: readonly BranchRow[], left: ReadonlySet<string> = new Set()): BranchView {
+  const entries = withRewinds(rows)
   const byId = new Map<string, BranchRow>()
   const parents = new Set<string>()
   for (const row of entries) {
@@ -67,6 +71,9 @@ export function branchView(entries: readonly BranchRow[], left: ReadonlySet<stri
   return { active: chain.size ? chain : null, abandoned }
 }
 
+/** The conversation goes on from the row's parent: with a message, or with a rewind to there. */
+const goesOn = (row: BranchRow): boolean => isMainChatUserEntry(row) || rewoundFrom(row) !== undefined
+
 /** uuids of rewound-away branches: the subtree under every real prompt whose
  *  sibling prompt (same parent) is on the newest conversation's chain. Its file
  *  position does not matter: a later rewind can abandon a newer branch too. Only prompt
@@ -88,9 +95,9 @@ function abandonedBranches(
   entries.forEach((e) => {
     if (e.__streaming !== undefined || typeof e.uuid !== 'string' || !byUuid.has(e.uuid)) return
     // A prompt that names no parent proves nothing; null is the start of the chat.
-    if (e.parentUuid !== undefined && isMainChatUserEntry(e)) add(promptsByParent, e.parentUuid ?? '', e.uuid)
+    if (e.parentUuid !== undefined && goesOn(e)) add(promptsByParent, e.parentUuid ?? '', e.uuid)
     // A helper may finish on an abandoned branch after the user rewound.
-    if ((e.type === 'user' || e.type === 'assistant') && !isSubagentRecord(e)) leaf = e
+    if ((e.type === 'user' || e.type === 'assistant' || goesOn(e)) && !isSubagentRecord(e)) leaf = e
   })
   if (!leaf) return out
   // Most chats have no rewinds. Build descendant lists only for an actual fork.
@@ -106,7 +113,7 @@ function abandonedBranches(
   const kept = new Set<string>()
   for (let cur: BranchRow | undefined = leaf; cur?.uuid && !kept.has(cur.uuid);) {
     kept.add(cur.uuid)
-    if (cur.parentUuid !== undefined && isMainChatUserEntry(cur)) {
+    if (cur.parentUuid !== undefined && goesOn(cur)) {
       for (const sib of promptsByParent.get(cur.parentUuid ?? '') ?? []) {
         if (sib === cur.uuid) continue
         const stack: string[] = [sib]
