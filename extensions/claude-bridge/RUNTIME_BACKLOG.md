@@ -1,4 +1,5 @@
 # Runtime backlog: что осталось и как продолжать
+- [INC-2026-0340](runtime-issues/INC-2026-0340.md) — Cancel can lose a waiting message during CLI startup. The stand owner will verify draft recovery after a model change.
 ## ChatGPT verification — 2026-12-27
 
 - [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.

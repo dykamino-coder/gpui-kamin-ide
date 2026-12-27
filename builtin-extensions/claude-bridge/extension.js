@@ -55087,6 +55087,10 @@ var SubmissionLedger = class {
       send(item2.text, id, item2.original);
     }
   }
+  /** Only a confirmed handoff proves the old CLI never took this message. */
+  waitingForTransfer(id) {
+    return this.ready.has(id) ? this.pending.get(id) : void 0;
+  }
   action(id, action, connected, send) {
     const item2 = this.pending.get(id);
     if (!item2 || !this.ready.has(id) && !item2.retryable) return false;
@@ -55191,6 +55195,7 @@ var CLIENT_INSTANCE = newId();
 
 // ../packages/client/session/desk.ts
 var RECONNECTING_REFUSAL = "Message not sent: the chat is reconnecting. Your text was returned to the composer.";
+var RETURNED_BY_CANCEL = "Not sent: you cancelled this message.";
 var RETURNED_BY_ESCAPE = "Not sent: Escape stopped the turn before this message went.";
 var UNREADABLE_REFUSAL = "Message not sent: the Bridge server cannot read it in its format. Your text was returned to the composer.";
 var ACTION_NOT_SENT = "Not done: this action did not reach the Bridge server.";
@@ -55277,10 +55282,12 @@ var SubmissionDesk = class {
   }
   /** A user action on a row; `connected` says whether a retry can go out now. */
   action(id, action, connected = this.host.ready(), dialogEpoch) {
+    if (action === "cancel") {
+      const held2 = this.outbox.cancel(id) ?? this.handoff.waitingForTransfer(id);
+      if (held2) return this.refuse(id, held2.text, RETURNED_BY_CANCEL, held2.original);
+    }
     if (this.outbox.has(id)) {
       if (action === "steer") this.outbox.steer(id);
-      const held2 = action === "cancel" ? this.outbox.cancel(id) : void 0;
-      if (held2) this.host.emit({ id, text: held2.text, state: "cancelled", cancelable: false });
       return;
     }
     if (action !== "close-dialog" && action !== "dismiss" && this.handoff.action(id, action, connected, (text8, sid, original) => this.host.resubmit(text8, sid, original)))
