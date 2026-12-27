@@ -1,5 +1,5 @@
 import 'reflect-metadata'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +8,8 @@ import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { recordUuid } from '../pty/claude-journal'
 import { branchView } from '@kamin/bridge-client/transcript'
 import { SegmentIndexBuilder } from '../pty/segment-index-builder'
+import * as logging from '../logging'
+import { SegmentPump } from './segment-pump'
 import { readLogEntries } from './log-read'
 import { unifiedLogPath } from './conversation-ref'
 import { saveManifest } from './manifest'
@@ -17,6 +19,7 @@ import { UnifiedLog } from './unified-log'
 
 const roots: string[] = []
 afterEach(() => {
+  vi.restoreAllMocks()
   UnifiedLog.resetForTests()
   for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -129,4 +132,110 @@ it('maps a projected parent on return, after restart and when looking up a fork 
   expect(log.has(nativeParent)).toBe(true)
   log.rollback(0)
   expect(log.has(nativeParent)).toBe(false)
+})
+
+it('keeps the second turn abandoned live and cold after two more turns and a missing parent', () => {
+  const warn = vi.spyOn(logging, 'warnLog').mockImplementation(() => {})
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'missing-parent-'))
+  roots.push(dir)
+  const file = path.join(dir, 'log.jsonl')
+  const log = UnifiedLog.of(file)
+  const first = row('user', null, 'first')
+  const answer = row('assistant', first.uuid, 'answer')
+  const removed = row('user', answer.uuid, 'removed')
+  const lostReply = row('assistant', removed.uuid, 'removed reply')
+  const replacement = row('user', answer.uuid, 'replacement')
+  const reply = row('assistant', replacement.uuid, 'replacement reply')
+  const next = row('user', reply.uuid, 'next')
+  const latest = row('assistant', next.uuid, 'latest')
+  log.append([first, answer, removed, lostReply, replacement, reply, next, latest])
+  const live = readLogEntries(file).map((item) => item.entry)
+  const from = log.size()
+  const missing = row('user', randomUUID(), 'orphan')
+  log.append([missing])
+  log.append([row('assistant', randomUUID(), 'another missing link')])
+  live.push(...readLogEntries(file, from).map((item) => item.entry))
+  UnifiedLog.resetForTests()
+  const cold = readLogEntries(file).map((item) => item.entry)
+  for (const rows of [live, cold]) {
+    expect.soft(branchView(rows).abandoned).toEqual(new Set([removed.uuid, lostReply.uuid]))
+    expect.soft(rows.at(-2)?.parentUuid).toBe(latest.uuid)
+    expect.soft(rows.at(-1)?.parentUuid).toBe(missing.uuid)
+  }
+  expect(warn).toHaveBeenCalledTimes(1)
+})
+
+it('follows two skipped native links to a copied ancestor across a pump restart', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skipped-parent-'))
+  roots.push(dir)
+  const file = path.join(dir, 'native.jsonl')
+  const shared = path.join(dir, 'shared', 'log.jsonl')
+  const first = row('user', null, 'first')
+  const answer = { ...row('assistant', first.uuid, 'answer'), uuid: 'msg_first' }
+  const removed = row('user', recordUuid(answer.uuid), 'removed')
+  const tail = row('assistant', removed.uuid, 'removed too')
+  const skip = row('user', recordUuid(answer.uuid), 'x'.repeat(70000))
+  const more = row('assistant', skip.uuid, 'y'.repeat(1000))
+  const instead = row('user', more.uuid, 'replacement')
+  const options = { dir, since: 0, maxLineBytes: 512 }
+  fs.writeFileSync(file, [first, answer, removed, tail, skip, more].map((r) => JSON.stringify(r) + '\n').join(''))
+  const pump = new SegmentPump({ ...options, log: UnifiedLog.of(shared), from: { file, pos: 0 } })
+  pump.flush()
+  UnifiedLog.resetForTests()
+  fs.appendFileSync(file, JSON.stringify(instead) + '\n')
+  new SegmentPump({ ...options, log: UnifiedLog.of(shared), from: pump.at }).flush()
+  const rows = readLogEntries(shared).map((r) => r.entry)
+  expect(rows).toHaveLength(5)
+  expect(rows.at(-1)?.parentUuid).toBe(answer.uuid)
+  expect(branchView(rows).abandoned).toEqual(new Set([removed.uuid, tail.uuid]))
+})
+
+it('finds the parent of an uncopied transfer note before the pump start', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prefix-parent-'))
+  roots.push(dir)
+  const file = path.join(dir, 'native.jsonl')
+  const log = UnifiedLog.of(path.join(dir, 'shared', 'log.jsonl'))
+  const first = row('user', null, 'first')
+  const answer = row('assistant', first.uuid, 'answer')
+  const removed = row('user', answer.uuid, 'removed')
+  log.append([first, answer, removed])
+  const note = { ...row('user', answer.uuid, 'note'), isMeta: true }
+  const prompt = row('user', note.uuid, 'replacement')
+  fs.writeFileSync(
+    file,
+    [first, answer, note, { data: 'x'.repeat(600000) }, removed].map((r) => JSON.stringify(r) + '\n').join(''),
+  )
+  const from = { file, pos: fs.statSync(file).size }
+  fs.appendFileSync(file, JSON.stringify(prompt) + '\n')
+  const pump = new SegmentPump({ dir, log, since: 0, from })
+  let time = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => (time += 20))
+  try {
+    expect(pump.flush(4096)).toBe(false)
+    expect(pump.at.pos).toBe(from.pos)
+    expect(pump.flush(4096)).toBe(false)
+    expect(pump.flush(4096)).toBe(true)
+  } finally {
+    clock.mockRestore()
+  }
+  const rows = readLogEntries(log.file).map((r) => r.entry)
+  expect(rows.at(-1)?.parentUuid).toBe(answer.uuid)
+  expect(branchView(rows).abandoned).toEqual(new Set([removed.uuid]))
+})
+
+it('recognizes a renamed fork row for ancestry and further forks after the index reopens', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fork-parent-'))
+  roots.push(dir)
+  const file = path.join(dir, 'shared.jsonl')
+  const first = row('user', null, 'first')
+  const answer = { ...row('assistant', first.uuid, 'answer'), bridgeForkUuid: randomUUID() }
+  const removed = row('user', answer.uuid, 'removed')
+  UnifiedLog.of(file).append([first, answer, removed])
+  UnifiedLog.resetForTests()
+  const log = UnifiedLog.of(file)
+  log.append([row('user', answer.bridgeForkUuid, 'replacement')])
+  expect(log.has(answer.bridgeForkUuid)).toBe(true)
+  const rows = readLogEntries(file).map((r) => r.entry)
+  expect(rows.at(-1)?.parentUuid).toBe(answer.uuid)
+  expect(branchView(rows).abandoned).toEqual(new Set([removed.uuid]))
 })

@@ -85,7 +85,7 @@ describe('unified log', () => {
     expect(fs.readFileSync(path.join(dir, 'empty.jsonl'), 'utf8')).toBe('')
   })
 
-  it('chains a parentless segment onto the log and preserves explicit links even outside it', () => {
+  it('chains a new segment onto the log and keeps its inner parents', () => {
     const dir = tmp()
     const file = path.join(dir, 'L.jsonl')
     fs.writeFileSync(file, JSON.stringify(entry('a1', null)) + '\n')
@@ -107,7 +107,7 @@ describe('unified log', () => {
     expect(out[2]).toMatchObject({ uuid: 'b1', parentUuid: marker.uuid })
     expect(out[3]).toMatchObject({ uuid: 'b2', parentUuid: 'b1' })
     expect(out[4]).toMatchObject({ uuid: 'side', parentUuid: 'elsewhere' })
-    expect(out[5]).toMatchObject({ uuid: 'b3', parentUuid: 'not-in-log' })
+    expect(out[5]).toMatchObject({ uuid: 'b3', parentUuid: 'b2' })
     expect(lastUuidIn(file)).toBe('b3')
   })
 

@@ -9,6 +9,7 @@ import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { noteAppended } from '../engine/transcript-digest'
 import { warnLog } from '../logging'
+import type { ParentLookup } from './pump-parents'
 import { LogBatch } from './log-batch'
 import { LogIndex } from './log-index'
 import { cutTornTail, lastUuidIn, readLogEntries, type LogItem } from './log-read'
@@ -137,13 +138,13 @@ export class UnifiedLog {
 
   /** `fresh`: rows made for this call, which the log cannot hold yet. They
    *  need no lookup, so they do not wait for the index of a long log. */
-  append(entries: readonly JsonlEntry[], fresh = false): void {
+  append(entries: readonly JsonlEntry[], fresh = false, native?: ParentLookup): void {
     if (entries.length === 0) return
     const lookup = !fresh && entries.some((e) => e.uuid || e.message?.id)
     if (lookup) this.index.catchUp()
     const { file, index, last } = this
     const size = this.size()
-    const batch = new LogBatch({ file, index, size, last }, lookup)
+    const batch = new LogBatch({ file, index, size, last, native }, lookup)
     for (const entry of entries) batch.add(entry)
     const { lines, rows, recovered } = batch
     if (lines.length === 0) return
