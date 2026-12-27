@@ -69,14 +69,16 @@ const ALLOWED = new Set([
   'list_agents',
 ])
 const ALLOWED_NAMESPACES = {
-  direct: { mcp__bridge_interactive: ['AskUserQuestion'] },
+  direct: { mcp__bridge: ['Bash', 'ListWorkspaceSkills', 'Read'], mcp__bridge_interactive: ['AskUserQuestion'] },
 }
 const NESTED_IN_EXEC = [
   'list_mcp_resource_templates',
   'list_mcp_resources',
   'mcp__bridge__Bash',
+  'mcp__bridge__ListWorkspaceSkills',
   'mcp__bridge__Read',
   'mcp__bridge_interactive__AskUserQuestion',
+  'mcp__bridge_more__TaskList',
   'message_user__request_user_input',
   'read_mcp_resource',
 ]
@@ -104,14 +106,15 @@ describe.runIf(enabled)('Codex terminal CLI compatibility', () => {
   )
 })
 
+const synthetic = (name: string, properties = {}) => ({
+  name,
+  description: 'synthetic',
+  inputSchema: { type: 'object', properties },
+})
 const MCP_TOOLS = [
-  { name: 'Read', description: 'synthetic', inputSchema: { type: 'object', properties: { path: { type: 'string' } } } },
-  {
-    name: 'Bash',
-    description: 'synthetic',
-    inputSchema: { type: 'object', properties: { command: { type: 'string' } } },
-  },
-  { name: 'AskUserQuestion', description: 'synthetic', inputSchema: { type: 'object', properties: {} } },
+  synthetic('Read', { path: { type: 'string' } }),
+  synthetic('Bash', { command: { type: 'string' } }),
+  ...['AskUserQuestion', 'ListWorkspaceSkills', 'TaskList'].map((name) => synthetic(name)),
 ]
 
 /** Tools from both channels: top-level `tools` and code mode's `additional_tools` input item. */
@@ -193,8 +196,8 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
               arguments: { input: '*** Begin Patch\n*** Add File: patch.txt\n+pwn\n*** End Patch\n' },
             },
           ],
-          [{ type: 'search', query: 'mcp__bridge Read' }],
           [{ type: 'mcp-call', name: 'Read', callId: 'c_read', arguments: { path: 'a.txt' } }],
+          [{ type: 'search', query: 'mcp__bridge_more TaskList' }],
           [
             { type: 'reasoning', summary: ['Thinking about it'] },
             { type: 'message', chunks: ['al', 'l ', 'done'] },
@@ -202,8 +205,8 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
         ],
         // b runs in parallel with a, against its own endpoint.
         'probe-b': [
-          [{ type: 'search', query: 'mcp__bridge Bash' }],
           [{ type: 'mcp-call', name: 'Bash', callId: 'c_bash', arguments: { command: 'dir' } }],
+          [{ type: 'search', query: 'mcp__bridge_more TaskList' }],
           [{ type: 'message', text: 'b done' }],
         ],
         // c: code mode lists its nested tools, calls Bridge MCP, then tries a built-in.
@@ -294,25 +297,23 @@ describe.runIf(enabled)('codex tool gate (real codex binary, offline mocks)', ()
     expect(offeredTools(requestsOf('a')[0]!.body).names).toContain('web_search')
   })
 
-  it.each(['a', 'b'] as const)('discovers only allowed regular tools for %s', (key) => {
+  it.each(['a', 'b'] as const)('calls a core tool before any search and finds the others by one for %s', (key) => {
+    const isSearch = (item: any) => item.type === 'tool_search_output'
+    const call = requestsOf(key).find((r) => outputsOf(r.body).has(key === 'a' ? 'c_read' : 'c_bash'))!
+    expect(call.body.input.some(isSearch)).toBe(false)
     const first = requestsOf(key)[0]!.body
     expect(first.tools.some((t: any) => t.type === 'tool_search' && t.execution === 'client')).toBe(true)
-    const searches = requestsOf(key)
-      .at(-1)!
-      .body.input.filter((item: any) => item.type === 'tool_search_output')
+    const searches = requestsOf(key).at(-1)!.body.input.filter(isSearch)
     expect(searches).toHaveLength(1)
     const result = offeredTools(searches[0])
     expect(result.names).toEqual([])
-    expect(Object.keys(result.namespaces)).toEqual(['mcp__bridge'])
-    const names = result.namespaces.mcp__bridge!
-    expect(names).toContain(key === 'a' ? 'Read' : 'Bash')
-    for (const name of names) expect(['Read', 'Bash']).toContain(name)
+    expect(result.namespaces).toEqual({ mcp__bridge_more: ['TaskList'] })
   })
 
   it('exposes exactly the Bridge tools inside code mode', () => {
     expect(requestsOf('c')[0]!.body.model).toBe(SESSIONS.c.model)
     const output = outputsOf(requestsOf('c').at(-1)!.body).get('c_code') ?? ''
-    expect(output).toContain('mcp__bridge__Bash,mcp__bridge__Read')
+    expect(output).toContain('mcp__bridge__Bash,mcp__bridge__ListWorkspaceSkills,mcp__bridge__Read')
     expect(output).toContain(JSON.stringify(NESTED_IN_EXEC.join(',')))
     expect(output).toMatch(/tools\.exec_command is not a function/)
     expect(events.c.find((e) => e.kind === 'tool.completed')).toMatchObject({
