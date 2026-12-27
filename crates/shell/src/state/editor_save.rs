@@ -104,14 +104,27 @@ impl RootView {
     }
 
     /// Ctrl+Z: откат последней файл-операции (инверсия в фоне + тост).
+    pub(super) fn undo_project(&self) -> Option<String> {
+        let snap = self.sessions.as_ref()?;
+        let id = snap.active_session_id.as_deref()?;
+        snap.sessions
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.project_id.clone())
+    }
+    pub(super) fn take_undo(&mut self) -> Option<crate::file_undo::Record> {
+        let project = self.undo_project()?;
+        let i = self.fs_undo.iter().rposition(|op| op.project == project)?;
+        Some(self.fs_undo.remove(i))
+    }
     pub(crate) fn undo_fs(&mut self) {
         use crate::host_link::FsUndo;
-        let Some(op) = self.fs_undo.pop() else {
+        let Some(op) = self.take_undo() else {
             return;
         };
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let res: Result<String, String> = match op {
+            let res = op.checked().and_then(|op| match op {
                 FsUndo::Create(p) => trash::delete(&p)
                     .map(|_| format!("Removed {}", basename_of(&p)))
                     .map_err(|e| e.to_string()),
@@ -129,7 +142,7 @@ impl RootView {
                         .map(|_| format!("Removed {}", basename_of(&dst)))
                         .map_err(|e| e.to_string()),
                 },
-            };
+            });
             let (severity, message) = match res {
                 Ok(msg) => ("success", msg),
                 Err(e) => ("error", format!("Undo failed: {e}")),

@@ -2,7 +2,8 @@
 
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read};
+mod commit;
 use std::path::Path;
 
 const LIMIT: usize = 2_000_000;
@@ -68,23 +69,23 @@ pub(crate) enum Save {
     Conflict(Option<Revision>),
 }
 
-/// Проверяем и пишем через один дескриптор. Сохраняем ссылки и права файла.
-/// None означает явное согласие восстановить отсутствующий файл.
+/// Stage bytes beside the resolved target. A missing path needs explicit consent.
 pub(crate) fn save(path: &Path, text: &str, expected: Option<Revision>) -> io::Result<Save> {
     let mut options = OpenOptions::new();
     options.read(true).write(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.share_mode(1); // FILE_SHARE_READ, без подмены пути во время записи
+        options.share_mode(5); // Deny other writers but allow the atomic replacement.
     }
-    let (mut file, created) = match options.open(path) {
-        Ok(file) => (file, false),
+    let mut file = match options.open(path) {
+        Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             if expected.is_some() {
                 return Ok(Save::Conflict(None));
             }
-            (options.create_new(true).open(path)?, true)
+            commit::install(path, text.as_bytes(), None)?;
+            return Ok(Save::Saved(Revision::of(text.as_bytes())));
         }
         Err(e) => return Err(e),
     };
@@ -108,37 +109,10 @@ pub(crate) fn save(path: &Path, text: &str, expected: Option<Revision>) -> io::R
     if original == text.as_bytes() {
         return Ok(Save::Saved(previous));
     }
-    if !created && expected != Some(previous) {
+    if expected != Some(previous) {
         return Ok(Save::Conflict(Some(previous)));
     }
-    #[cfg(unix)]
-    let check_path = || -> io::Result<()> {
-        use std::os::unix::fs::MetadataExt;
-        let current = path.metadata()?;
-        if current.dev() != info.dev() || current.ino() != info.ino() {
-            return Err(io::Error::other(
-                "File replaced during save. Changes kept in this tab.",
-            ));
-        }
-        Ok(())
-    };
-    #[cfg(unix)]
-    check_path()?;
-    let mut write = |bytes: &[u8]| -> io::Result<()> {
-        file.rewind()?;
-        file.write_all(bytes)?;
-        file.set_len(bytes.len() as u64)
-    };
-    if let Err(error) = write(text.as_bytes()) {
-        if let Err(rollback) = write(&original) {
-            return Err(io::Error::other(format!(
-                "{error}. Failed to restore original bytes: {rollback}"
-            )));
-        }
-        return Err(error);
-    }
-    #[cfg(unix)]
-    check_path()?;
+    commit::install(path, text.as_bytes(), Some((&file, &original)))?;
     Ok(Save::Saved(Revision::of(text.as_bytes())))
 }
 

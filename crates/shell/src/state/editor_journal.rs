@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, mpsc},
 };
 
-mod private_file;
+pub(crate) mod private_file;
 mod startup;
 mod storage;
 mod writer;

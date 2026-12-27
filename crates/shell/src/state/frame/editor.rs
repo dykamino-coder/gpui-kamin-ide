@@ -1,6 +1,6 @@
 //! Перечитывание изменённых файлов редактора.
 
-use crate::file_names::{editor_lang, norm_path};
+use crate::file_names::editor_lang;
 use crate::state::consts::MAX_EDITOR_TABS;
 use crate::state::editor_tab::EditorTab;
 use crate::state::model::RootView;
@@ -15,16 +15,16 @@ impl RootView {
         }
         if !self.ed.pending_reload.is_empty() {
             for p in std::mem::take(&mut self.ed.pending_reload) {
-                let np = norm_path(&p);
                 let Some(idx) = self
                     .ed
                     .editor_tabs
                     .iter()
-                    .position(|t| !t.dirty && norm_path(&t.path) == np)
+                    .position(|t| !t.dirty && t.path == p)
                 else {
                     continue;
                 };
-                let Ok(crate::editor_file::Document { text, base }) = crate::editor_file::read(&p)
+                let Ok(crate::editor_file::Document { text, base }) =
+                    crate::editor_file::read(&self.ed.editor_tabs[idx].path)
                 else {
                     continue;
                 };

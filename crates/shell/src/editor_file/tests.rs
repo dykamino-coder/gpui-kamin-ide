@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+use std::io::{Seek, Write};
 
 struct Scratch(std::path::PathBuf);
 
@@ -89,4 +90,107 @@ fn preview_is_bounded_and_never_offers_a_writable_baseline() {
     assert_eq!(fs::metadata(path).unwrap().len(), 16 * 1024 * 1024);
     fs::write(path, [0xff]).unwrap();
     assert!(read(path).is_err());
+}
+
+thread_local! {static CRASH:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+pub(super) fn interrupt_here() {
+    if CRASH.get() {
+        std::process::exit(77);
+    }
+}
+
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Test-only crash fixture exchanges a temporary path with the child"
+)]
+fn file_guard_interruption_keeps_a_complete_revision() {
+    const PATH: &str = "KAMIN_TEST_ATOMIC_SCRATCH";
+    if let Some(p) = std::env::var_os(PATH) {
+        let path = std::path::PathBuf::from(p);
+        assert!(path.starts_with(std::env::temp_dir()));
+        assert_eq!(path.file_name().unwrap(), "partial.txt");
+        CRASH.set(true);
+        save(&path, "XY", read(&path).unwrap().base).unwrap();
+        panic!("missing injection point");
+    }
+    let dir = crate::test_temp::dir("save-interrupt");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("partial.txt");
+    fs::write(&path, b"abcdef").unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg("editor_file::tests::file_guard_interruption_keeps_a_complete_revision")
+        .env(PATH, &path)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(77));
+    assert_eq!(fs::read(path).unwrap(), b"abcdef");
+}
+
+#[test]
+fn file_guard_linked_files_are_not_split_or_overwritten() {
+    let path = &Scratch::new("links", b"before").0;
+    let link = path.with_extension("hard");
+    fs::hard_link(path, &link).unwrap();
+    let result = save(path, "after", read(path).unwrap().base);
+    let bytes = fs::read(&link).unwrap();
+    fs::remove_file(link).unwrap();
+    assert!(result.is_err());
+    assert_eq!(bytes, b"before");
+}
+
+#[test]
+fn file_guard_save_through_a_link_preserves_the_link_and_target_metadata() {
+    let dir = crate::test_temp::dir("save-link");
+    fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("file.txt");
+    fs::write(&target, b"old").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    let link = dir.join("alias");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    #[cfg(windows)]
+    if let Err(e) = std::os::windows::fs::symlink_file(&target, &link) {
+        assert_eq!(e.raw_os_error(), Some(1314));
+        let folder = dir.join("holder");
+        fs::create_dir(&folder).unwrap();
+        let resolved = folder.join("file.txt");
+        fs::rename(&target, &resolved).unwrap();
+        assert!(
+            std::process::Command::new("cmd.exe")
+                .args(["/D", "/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&folder)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let via = link.join("file.txt");
+        assert!(matches!(
+            save(&via, "new", read(&via).unwrap().base),
+            Ok(Save::Saved(_))
+        ));
+        assert_eq!(fs::read(&resolved).unwrap(), b"new");
+        assert_eq!(link.canonicalize().unwrap(), folder.canonicalize().unwrap());
+        return;
+    }
+    assert!(matches!(
+        save(&link, "new", read(&link).unwrap().base),
+        Ok(Save::Saved(_))
+    ));
+    assert!(link.is_symlink());
+    assert_eq!(fs::read(&target).unwrap(), b"new");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            target.metadata().unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+    }
 }
