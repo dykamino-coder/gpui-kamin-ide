@@ -126,15 +126,33 @@ describe('Grep context lines with a Read deny rule', () => {
     expect(content).not.toContain('SECRET=root')
   })
 
-  it('reads the path off ripgrep line formats exactly', () => {
+  it('checks an ambiguous prefix without a synchronous stat and reuses the file result', async () => {
+    const o = grepOptions({ pattern: 'x', path: cwd, output_mode: 'content' }, cwd)
+    if (typeof o === 'string') throw new Error(o)
+    const file = path.join(cwd, 'a.txt')
+    const deny = deniedLineFilter(o, p => p !== file)
+    const sync = vi.spyOn(fs, 'statSync')
+    const stat = vi.spyOn(fs.promises, 'stat')
+    try {
+      const hidden = await Promise.all([deny(file + ':1:hit:2:more'), deny(file + ':2:hit:3:more')])
+      expect(hidden).toEqual([false, false])
+      expect(sync).not.toHaveBeenCalledWith(file)
+      expect(stat.mock.calls.filter(([p]) => p === file)).toHaveLength(1)
+    } finally {
+      sync.mockRestore()
+      stat.mockRestore()
+    }
+  })
+
+  it('reads the path off ripgrep line formats exactly', async () => {
     const o = grepOptions({ pattern: 'x', path: cwd, output_mode: 'content', '-C': 1 }, cwd)
     if (typeof o === 'string') throw new Error(o)
     const denied = deniedLineFilter(o, (file) => path.basename(file) === '.env')
-    expect(denied(`${path.join(cwd, '.env')}:3:x`)).toBe(true)
-    expect(denied(`${path.join(cwd, '.env')}-4-context`)).toBe(true)
-    expect(denied(`${path.join(cwd, '.env-prod')}:3:x`)).toBe(false)
-    expect(denied(`${path.join(cwd, '.env-prod')}-2-y`)).toBe(false)
-    expect(denied('--')).toBe(false)
+    expect(await denied(`${path.join(cwd, '.env')}:3:x`)).toBe(true)
+    expect(await denied(`${path.join(cwd, '.env')}-4-context`)).toBe(true)
+    expect(await denied(`${path.join(cwd, '.env-prod')}:3:x`)).toBe(false)
+    expect(await denied(`${path.join(cwd, '.env-prod')}-2-y`)).toBe(false)
+    expect(await denied('--')).toBe(false)
   })
 })
 

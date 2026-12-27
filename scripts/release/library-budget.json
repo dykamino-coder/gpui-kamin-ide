@@ -1,6 +1,6 @@
 {
  "workspace-host": {
-  "packed": 490496,
+  "packed": 491520,
   "jsGzip": 485376,
   "modules": {
    "packages/client/composer/attachment-formats.ts": 1019,
@@ -185,7 +185,7 @@
    "packages/host/attached-views.ts": 3211,
    "packages/host/attachments.ts": 4050,
    "packages/host/base64.ts": 183,
-   "packages/host/bounded-file.ts": 3132,
+   "packages/host/bounded-file.ts": 3111,
    "packages/host/bridge-host.ts": 7644,
    "packages/host/catch-up.ts": 3454,
    "packages/host/chat-notices.ts": 3157,
@@ -355,9 +355,9 @@
    "packages/host/main/mcp/tools/grep-fallback-walk.ts": 5145,
    "packages/host/main/mcp/tools/grep-globs.ts": 1415,
    "packages/host/main/mcp/tools/grep-links.ts": 1380,
-   "packages/host/main/mcp/tools/grep-records.ts": 1358,
+   "packages/host/main/mcp/tools/grep-records.ts": 3856,
    "packages/host/main/mcp/tools/grep-ripgrep.ts": 3937,
-   "packages/host/main/mcp/tools/grep-tool.ts": 10876,
+   "packages/host/main/mcp/tools/grep-tool.ts": 8889,
    "packages/host/main/mcp/tools/local-search/bounded-read.ts": 1187,
    "packages/host/main/mcp/tools/local-search/local-glob.ts": 1135,
    "packages/host/main/mcp/tools/local-search/local-grep.ts": 5887,
