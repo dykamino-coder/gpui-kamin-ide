@@ -40,12 +40,28 @@ impl RootView {
         cx: &mut gpui::Context<Self>,
     ) {
         let tx = self.tx.clone();
+        if self.session_select.store.waiting
+            && matches!(
+                modal.action,
+                ModalAction::DeleteProject(_) | ModalAction::DeleteSession(_)
+            )
+        {
+            return;
+        }
         match modal.action {
             // Демо-модалки Design-панели: подтверждение ничего не делает
             // (в оригинале showConfirm/showPrompt просто резолвят промис).
             ModalAction::Noop => {}
-            ModalAction::QuitWithoutSaving => self.finish_quit(cx),
-            ModalAction::DiscardAndQuit => self.save_and_quit(false, cx),
+            ModalAction::QuitWithoutSaving => {
+                if self.unsaved_files().is_empty() {
+                    self.finish_quit(cx)
+                } else {
+                    self.request_quit(false, cx)
+                }
+            }
+            ModalAction::RecoverOwner(id) => self.recover_owner(id, cx),
+            ModalAction::DiscardOrphan(id, generation) => self.discard_orphan(id, generation),
+            ModalAction::DiscardAndQuit(revisions) => self.discard_and_quit(&revisions, cx),
             ModalAction::OverwriteEditor { editor, disk } => self.save_revision(editor, disk, cx),
             ModalAction::DiscardEditorTabs(tabs) => self.finish_editor_close(&tabs),
             ModalAction::RemoveLegacyBridge => {
@@ -64,6 +80,9 @@ impl RootView {
                 });
             }
             ModalAction::DeleteSession(id) => {
+                if !self.guard_removal(&id, false, cx) {
+                    return;
+                }
                 let bridge = crate::state::session_delete::has_bridge_conversation(
                     self.sessions.as_ref(),
                     &id,
@@ -73,6 +92,9 @@ impl RootView {
                 });
             }
             ModalAction::DeleteProject(id) => {
+                if !self.guard_removal(&id, true, cx) {
+                    return;
+                }
                 crate::host::rpc::fire("kamin:sessions:deleteProject", vec![serde_json::json!(id)]);
             }
             ModalAction::CreateEntry { dir, folder } => {

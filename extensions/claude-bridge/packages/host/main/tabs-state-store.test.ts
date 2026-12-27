@@ -1,3 +1,4 @@
+import { flushStateWrites } from '../state-writer'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,23 +21,23 @@ beforeEach(() => {
   handlers.clear()
   registerTabsIPC({ configStore: { get: () => ({ token: 'synthetic-token' }) } as never })
 })
-afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
+afterEach(async () => { await flushStateWrites(); fs.rmSync(root, { recursive: true, force: true }) })
 
 describe('saved tabs', () => {
   it('a save that did not reach disk is reported, and the last saved list stays readable', async () => {
     expect(await handlers.get('tabs:save-state')!({}, [tab('first')])).toEqual({ ok: true })
     const before = fs.readFileSync(file(), 'utf8')
-    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }) })
+    vi.spyOn(fs.promises, 'rename').mockImplementationOnce(() => { throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }) })
     const reply = await handlers.get('tabs:save-state')!({}, [tab('second')])
     expect(reply.ok).toBe(false)
-    expect(reply.error).toMatch(/EPERM/)
+    expect(reply.error).toMatch(/ENOSPC/)
     expect(fs.readFileSync(file(), 'utf8')).toBe(before)
     expect(fs.readdirSync(root).filter(name => name.includes('.tmp'))).toEqual([])
     expect(loadTabsState('synthetic-token')!.map(item => item.id)).toEqual(['first'])
   })
 
   it('an unreadable file is not taken for an empty list: it is kept aside and the restore fails visibly', async () => {
-    saveTabsState([tab('first')], 'synthetic-token')
+    await saveTabsState([tab('first')], 'synthetic-token')
     fs.writeFileSync(file(), '{ broken')
     await expect(async () => handlers.get('tabs:restore-state')!({})).rejects.toThrow(/could not be read/)
     const kept = fs.readdirSync(root).filter(name => name.startsWith('tabs-state.json.unreadable-'))
@@ -44,19 +45,19 @@ describe('saved tabs', () => {
     expect(fs.readFileSync(path.join(root, kept[0]), 'utf8')).toBe('{ broken')
   })
 
-  it('a file of another token or none at all restores nothing', () => {
+  it('a file of another token or none at all restores nothing', async () => {
     expect(loadTabsState('synthetic-token')).toBeNull()
-    saveTabsState([tab('first')], 'other-token')
+    await saveTabsState([tab('first')], 'other-token')
     expect(loadTabsState('synthetic-token')).toBeNull()
   })
 
-  it('keeps the list of a token while another one is in use', () => {
-    saveTabsState([tab('first')], 'synthetic-token')
-    saveTabsState([tab('second')], 'other-token')
-    saveTabsState([tab('third')], 'other-token')
+  it('keeps the list of a token while another one is in use', async () => {
+    await saveTabsState([tab('first')], 'synthetic-token')
+    await saveTabsState([tab('second')], 'other-token')
+    await saveTabsState([tab('third')], 'other-token')
     expect(loadTabsState('synthetic-token')).toEqual([tab('first')])
     expect(loadTabsState('other-token')).toEqual([tab('third')])
-    for (let i = 0; i < 20; i++) saveTabsState([], `passing-${i}`)
+    for (let i = 0; i < 20; i++) await saveTabsState([], `passing-${i}`)
     expect(loadTabsState('synthetic-token')).toBeNull()
     expect(JSON.parse(fs.readFileSync(file(), 'utf8')).others).toHaveLength(8)
   })

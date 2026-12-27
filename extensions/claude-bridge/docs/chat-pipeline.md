@@ -104,7 +104,11 @@ spinner" class is one of these copies diverging from (1) (§10).
   host copy in `packages/host/presentation.ts`) and normally disappear by the
   stored UUID of the read receipt. The server takes that UUID from the transcript
   it tails (`CliSubmissions.transcript`): the first main-thread prompt row that
-  stores a handed-off text, in hand-off order. The CLI mod registers no
+  stores a handed-off text, in hand-off order. A prompt that hooks or a plugin
+  ended before the model was called has a system row with `promptSubmitEnding`
+  instead; the same matcher takes it, by the prompt it quotes, and the message
+  goes back to its sender. The mod's own refusal names no reason: it only
+  starts the wait for that row. The CLI mod registers no
   `session.append` handler, which CLI 2.1.322 would run on every tool call.
   A receipt the server can no longer settle
   stays `uncertain` and is settled from the transcript by the shared

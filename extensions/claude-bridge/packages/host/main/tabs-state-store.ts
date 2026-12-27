@@ -1,6 +1,8 @@
+import fs from 'node:fs/promises'
+import { enqueueState, jsonChunks, replaceFile } from '../state-writer'
 import crypto from 'crypto'
 import { bridgeStatePath } from './bridge-state'
-import { keepUnreadable, readJsonFile, UnreadableStateError, writeFileDurably } from './durable-file'
+import { keepUnreadable, readJsonFile, UnreadableStateError } from './durable-file'
 
 export interface PersistedTab {
   id: string
@@ -26,23 +28,26 @@ function hashToken(token: string): string {
 }
 
 /** Throws when the list did not reach disk; the previous list stays intact. */
-export function saveTabsState(tabs: PersistedTab[], token: string): void {
+export async function saveTabsState(tabs: PersistedTab[], token: string): Promise<void> {
   if (!token) return
   const file = bridgeStatePath('tabs-state.json')
   const own = hashToken(token)
-  let others: PersistedState['others'] = []
-  try {
-    const saved = readJsonFile(file) as PersistedState | undefined
-    if (saved?.version === 1 && Array.isArray(saved.tabs))
-      others = [saved, ...(Array.isArray(saved.others) ? saved.others : [])]
-        .filter(list => list.tokenHash !== own)
-        .slice(0, OTHER_TOKENS)
-        .map(({ tokenHash, tabs }) => ({ tokenHash, tabs }))
-  } catch {
-    // Damaged: there is no list to carry over, and this save makes it whole again.
-  }
-  const payload: PersistedState = { version: 1, tokenHash: own, tabs, ...(others.length && { others }) }
-  writeFileDurably(file, JSON.stringify(payload, null, 2))
+  const snapshot = tabs.map(tab => ({ ...tab }))
+  await enqueueState(file, async () => {
+    let others: PersistedState['others'] = []
+    try {
+      const saved = JSON.parse((await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, '')) as PersistedState | undefined
+      if (saved?.version === 1 && Array.isArray(saved.tabs))
+        others = [saved, ...(Array.isArray(saved.others) ? saved.others : [])]
+          .filter(list => list.tokenHash !== own)
+          .slice(0, OTHER_TOKENS)
+          .map(({ tokenHash, tabs }) => ({ tokenHash, tabs }))
+    } catch {
+      // Damaged: there is no list to carry over, and this save makes it whole again.
+    }
+    const payload: PersistedState = { version: 1, tokenHash: own, tabs: snapshot, ...(others.length && { others }) }
+    await replaceFile(file, jsonChunks(payload, true))
+  }, own)
 }
 
 /** The saved tabs, or null when there are none for this token. An unreadable

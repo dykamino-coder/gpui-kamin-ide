@@ -26,7 +26,8 @@ impl Modal {
     pub(crate) fn default_button(&self) -> &'static str {
         match self.action {
             ModalAction::QuitWithoutSaving
-            | ModalAction::DiscardAndQuit
+            | ModalAction::DiscardAndQuit(_)
+            | ModalAction::DiscardOrphan(..)
             | ModalAction::DiscardEditorTabs(_)
             | ModalAction::OverwriteEditor { .. } => "modal-cancel",
             _ => "modal-confirm",
@@ -41,7 +42,9 @@ pub enum ModalAction {
     Noop,
     QuitWithoutSaving,
     /// Выйти, отбросив несохранённые правки редактора.
-    DiscardAndQuit,
+    DiscardAndQuit(std::sync::Arc<[(gpui::EntityId, u64)]>),
+    RecoverOwner(String),
+    DiscardOrphan(String, u64),
     /// Снести старый Electron-Bridge (реимпорт сессий → uninstall).
     RemoveLegacyBridge,
     DiscardEditorTabs(std::sync::Arc<[(gpui::EntityId, u64)]>),

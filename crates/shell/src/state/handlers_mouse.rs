@@ -93,6 +93,7 @@ impl RootView {
                 }
                 this.commit_chip_drag();
                 if let Some(td) = this.ed.tab_drag.take() {
+                    this.ed.owners.changed = true;
                     if !td.started {
                         // Клик без драга = выбор таба
                         if td.src < this.ed.editor_tabs.len() {

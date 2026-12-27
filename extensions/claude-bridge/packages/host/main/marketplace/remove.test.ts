@@ -28,7 +28,7 @@ afterEach(() => {
 })
 
 describe('removeMarketplace', () => {
-  it('forgets a directory marketplace without deleting the user folder', () => {
+  it('forgets a directory marketplace without deleting the user folder', async () => {
     const folder = path.join(root, 'my-market')
     fs.mkdirSync(path.join(folder, '.claude-plugin'), { recursive: true })
     fs.writeFileSync(path.join(folder, '.claude-plugin', 'marketplace.json'), '{}')
@@ -38,7 +38,7 @@ describe('removeMarketplace', () => {
     fs.writeFileSync(own('installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'demo@local': [{ installPath }], 'other@else': [{ installPath: root }] } }))
     fs.writeFileSync(bridgeStatePath('plugin-hook-approvals.json'), JSON.stringify({ 'demo@local': ['seen'], 'other@else': ['seen'] }))
 
-    removeMarketplace('local')
+    await removeMarketplace('local')
 
     expect(known()).toEqual({})
     expect(JSON.parse(fs.readFileSync(bridgeStatePath('plugin-hook-approvals.json'), 'utf8'))).toEqual({ 'other@else': ['seen'] })
@@ -47,7 +47,7 @@ describe('removeMarketplace', () => {
     expect(Object.keys(JSON.parse(fs.readFileSync(own('installed_plugins.json'), 'utf8')).plugins)).toEqual(['other@else'])
   })
 
-  it('never removes external or shared plugin checkouts from imported metadata', () => {
+  it('never removes external or shared plugin checkouts from imported metadata', async () => {
     const checkout = path.join(root, 'checkout')
     const shared = own('cache', 'remote', 'shared', '1')
     fs.mkdirSync(checkout)
@@ -58,36 +58,36 @@ describe('removeMarketplace', () => {
     fs.writeFileSync(own('installed_plugins.json'), JSON.stringify({ version: 2, plugins: {
       'demo@remote': [{ installPath: checkout }], 'shared@remote': [{ installPath: shared }], 'live@other': [{ installPath: shared }],
     } }))
-    removeMarketplace('remote')
+    await removeMarketplace('remote')
     expect(fs.existsSync(checkout)).toBe(true)
     expect(fs.existsSync(shared)).toBe(true)
     expect(known()).toEqual({})
   })
 
-  it('keeps the registration when installed metadata is unreadable', () => {
+  it('keeps the registration when installed metadata is unreadable', async () => {
     fs.writeFileSync(own('known_marketplaces.json'), JSON.stringify({
       local: { source: { source: 'directory' }, installLocation: root },
     }))
     fs.writeFileSync(own('installed_plugins.json'), JSON.stringify({ plugins: [] }))
-    expect(() => removeMarketplace('local')).toThrow()
+    await expect(removeMarketplace('local')).rejects.toThrow()
     expect(known()).toHaveProperty('local')
   })
 
-  it('deletes the clone of a git marketplace', () => {
+  it('deletes the clone of a git marketplace', async () => {
     const clone = own('marketplaces', 'remote')
     fs.mkdirSync(clone, { recursive: true })
     fs.writeFileSync(own('known_marketplaces.json'), JSON.stringify({ remote: { source: { source: 'git', url: 'https://example.invalid/m.git' }, installLocation: clone } }))
 
-    removeMarketplace('remote')
+    await removeMarketplace('remote')
 
     expect(known()).toEqual({})
     expect(fs.existsSync(clone)).toBe(false)
   })
 
-  it('deletes what was downloaded for its plugins, and nothing else', () => {
+  it('deletes what was downloaded for its plugins, and nothing else', async () => {
     fs.writeFileSync(own('known_marketplaces.json'), JSON.stringify({ shop: { source: { source: 'directory' }, installLocation: root } }))
     for (const name of ['shop', 'other']) fs.mkdirSync(own('sources', name, 'tool'), { recursive: true })
-    removeMarketplace('shop')
+    await removeMarketplace('shop')
     expect(fs.readdirSync(own('sources'))).toEqual(['other'])
   })
 })

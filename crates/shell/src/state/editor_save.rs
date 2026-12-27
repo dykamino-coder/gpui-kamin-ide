@@ -7,17 +7,6 @@ use crate::state::fs_ops::{rename_new, restore_from_trash};
 use crate::state::model::RootView;
 use gpui::Context;
 impl RootView {
-    /// Персист открытых файлов (открыть заново при старте).
-    pub(crate) fn persist_open_files(&self) {
-        let paths: Vec<serde_json::Value> = self
-            .ed
-            .editor_tabs
-            .iter()
-            .map(|t| serde_json::Value::String(t.path.clone()))
-            .collect();
-        crate::layout_store::save_patch(serde_json::json!({ "openFiles": paths }));
-    }
-
     /// Сохраняем только полный буфер. Подтверждение привязано и к редактору,
     /// и к версии на диске, которую пользователь разрешил заменить.
     pub(crate) fn save_editor(&mut self, cx: &mut Context<Self>) {
@@ -50,6 +39,7 @@ impl RootView {
             Ok(Save::Saved(base)) => {
                 tab.base = Some(base);
                 tab.dirty = false;
+                self.checkpoint(cx);
                 self.push_syslog("info", "editor", &format!("Saved {name}"));
             }
             Ok(Save::Conflict(disk)) => {

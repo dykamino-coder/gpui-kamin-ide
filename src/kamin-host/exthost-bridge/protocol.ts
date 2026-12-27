@@ -32,6 +32,10 @@ export const EXTHOST_ROLE_VALUE = "exthost"
 export const CHILD_INVOKE = "exthost:invoke"
 /** Child signals it has booted + activated its extensions. */
 export const CHILD_READY = "exthost:ready"
+export const CHILD_STOP = "exthost:stop"
+export const CHILD_RESTART = "exthost:restart"
+export const CHILD_STOP_MS = 6_000
+export const HOST_STOP_MS = 7_000
 
 // Mirror pushes (fire-and-forget) keep the child's small shared-state copies
 // fresh so the synchronous vscode getters read without a round-trip.
@@ -71,5 +75,5 @@ export interface ExtHostSeed {
   builtinDir: string
   userExtDir: string
   workspaceFolder: string | null
-  sessions: { snapshot: SessionsSnapshot; active: KaminSession | null }
+  sessions: { snapshot: SessionsSnapshot | null; active: KaminSession | null }
 }

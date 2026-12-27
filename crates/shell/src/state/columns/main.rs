@@ -138,6 +138,19 @@ impl RootView {
     }
 
     pub(crate) fn welcome(&mut self, p: &'static Palette) -> AnyElement {
+        if self.session_select.store.waiting && self.sessions.is_none() {
+            if self.layout.sidebar_visible
+                && self.sidebar_activity == "projects"
+                && !self.cz.customize_open
+            {
+                return div().into_any_element();
+            }
+            return div()
+                .p(px(16.))
+                .text_color(crate::colors::rgba(p.text_muted))
+                .children(self.list_message())
+                .into_any_element();
+        }
         {
             crate::ui::welcome::welcome(
                 env!("CARGO_PKG_VERSION"),
@@ -154,7 +167,7 @@ impl RootView {
                             && let Some(path) = paths.first()
                         {
                             let path = path.to_string_lossy().to_string();
-                            crate::host::rpc::fire(
+                            crate::host_link::send_rpc(
                                 "kamin:sessions:newSessionInFolder",
                                 vec![serde_json::json!(path)],
                             );

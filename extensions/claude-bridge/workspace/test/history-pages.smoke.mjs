@@ -1,4 +1,5 @@
 import './linux-browser-only.mjs'
+import { coldHistory } from './fixtures/cold-history.mjs'
 import { firstConversation } from './fixtures/host-read.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -303,41 +304,18 @@ test('virtual scroll beyond the live store releases and reloads cold pages', { t
   const row = n => ({ type: 'user', uuid: 'm-' + n, parentUuid: 'm-' + (n-1), _pos: n*100,
     timestamp: new Date(1700000000000 + n*1000).toISOString(), message: {role:'user',content:'cold page ' + n} })
   const rows = (start, count) => Array.from({length:count}, (_,i) => row(start+i))
+  const history = coldHistory(page, fixture, tab.id)
+  const reply = (beforePos, n) => send({type:'jsonl:segment-response',beforePos,fromTs:'',toTs:'',records:rows(n,40),nextPos:n*100})
+  // Let the short viewport request the first page before any wheel input.
+  // The 40 older rows bring the store to 4000. Trailing bookkeeping belongs
+  // to the current turn, so resting at the bottom keeps the same cursor.
   send({ type: 'jsonl:status', status: 'watching', replayComplete: true })
   send({ type: 'jsonl:entries', entries: [
-    ...Array.from({length:3960}, (_,i) => ({ type:'mode', uuid:'mode'+i, _pos:8000+i, timestamp:new Date(1700000080000+i).toISOString() })),
-    ...rows(120,40),
+    row(80),
+    ...Array.from({length:3959}, (_,i) => ({ type:'mode', uuid:'mode'+i, _pos:8001+i, timestamp:new Date(1700000080001+i).toISOString() })),
   ] })
-  const host = page.locator('.chat-panel').first()
-  const key = n => host.locator('[data-row-key="m-' + n + '"]')
-  await key(159).waitFor()
-  const up = async () => {
-    await host.hover()
-    await page.mouse.wheel(0, -100000)
-    await page.waitForTimeout(200)
-  }
-  const reply = (beforePos, n) => send({type:'jsonl:segment-response',beforePos,fromTs:'',toTs:'',records:rows(n,40),nextPos:n*100})
-  await up()
-  await up()
-  await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 8000)
-  reply(8000,40)
-  await key(79).waitFor()
-  await up()
-  await up()
-  await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 4000)
-  reply(4000,0)
-  await key(39).waitFor()
-  await page.waitForTimeout(250)
-  await up()
-  await key(0).waitFor()
-  await page.evaluate(()=>window.__scrollChatToBottom())
-  await key(0).waitFor({state:'detached'})
-  await up()
-  await up()
-  await fixture.wait(f => f.type === 'jsonl:segment-request' && f.beforePos === 4000 &&
-    fixture.receivedFrames().filter(frame => frame.type === f.type && frame.beforePos === f.beforePos).length >= 2)
-  reply(4000,0)
-  await key(0).waitFor()
-  await page.evaluate(()=>window.__scrollChatToBottom())
-  await key(159).waitFor()
+  await history.request(8000, 1)
+  reply(8000, 40)
+  await history.visit(1, reply)
+  await history.visit(2, reply)
 })

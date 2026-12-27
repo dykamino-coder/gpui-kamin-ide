@@ -3,10 +3,6 @@
     clippy::print_stderr,
     reason = "process entry point owns console diagnostics"
 )]
-#![allow(
-    clippy::disallowed_methods,
-    reason = "process entry point reads OS and tool configuration from the environment"
-)]
 // GUI-subsystem в release: console-subsystem дарил packaged-приложению чёрное
 // консольное окно. В dev (debug_assertions) консоль остаётся — туда идут логи
 // сайдкара при запуске из терминала.
@@ -36,6 +32,7 @@ mod dead_key;
 mod drag_flag;
 mod editor_file;
 mod editor_lsp;
+mod environment;
 mod events;
 mod file_names;
 mod fs_watch;
@@ -77,7 +74,6 @@ mod when;
 mod win_integration;
 mod window_place;
 
-use crate::events::EdEvent;
 use gpui::{AppContext as _, TitlebarOptions, WindowOptions, px, size};
 use gpui_component::Root;
 use kamin_metrics as m;
@@ -108,7 +104,7 @@ fn main() {
     // DirectComposition сохраняет прозрачность при ресайзе. WM_SIZE +
     // resize_boost чинят разворот; GPUI_DISABLE_DIRECT_COMPOSITION=true → blit.
     // SAFETY: до Application::new, второго потока ещё нет.
-    if std::env::var_os("GPUI_DISABLE_DIRECT_COMPOSITION").is_none() {
+    if crate::environment::var_os("GPUI_DISABLE_DIRECT_COMPOSITION").is_none() {
         unsafe { std::env::set_var("GPUI_DISABLE_DIRECT_COMPOSITION", "false") };
     }
 
@@ -138,11 +134,6 @@ fn main() {
 
     #[cfg(debug_assertions)]
     native_acceptance::startup();
-    // Восстановить открытые файлы прошлой сессии (персист layout.json)
-    for path in crate::layout_store::load_string_list("openFiles") {
-        let _ = tx.try_send(host_link::ShellEvent::Ed(EdEvent::OpenFile(path)));
-    }
-
     startup::run(move |cx| {
         startup::configure(cx);
 

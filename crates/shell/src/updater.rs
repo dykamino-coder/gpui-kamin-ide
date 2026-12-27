@@ -74,7 +74,7 @@ pub fn parse_latest(body: &Value, current: &str) -> Option<UpdateInfo> {
 /// Фоновая проверка канала (env `KAMIN_GPUI_UPDATE_URL`); тишина если канала
 /// нет или сеть/формат не сложились (не dev-шум).
 pub fn check_in_background(tx: Sender<ShellEvent>) {
-    let Ok(url) = std::env::var("KAMIN_GPUI_UPDATE_URL") else {
+    let Ok(url) = crate::environment::var("KAMIN_GPUI_UPDATE_URL") else {
         return;
     };
     std::thread::Builder::new()
@@ -144,59 +144,7 @@ pub fn install(info: UpdateInfo, tx: Sender<ShellEvent>) {
     ));
     std::thread::spawn(move || match download(&info, &tx) {
         Ok(path) => {
-            use std::os::windows::process::CommandExt as _;
-            ulog(&format!("downloaded {}", path.display()));
-            // Отвязанный запуск: инсталлер не должен умереть вместе с нами
-            // (Job-объект родителя, консоль). BREAKAWAY может быть запрещён
-            // Job'ом — тогда без него.
-            const DETACH: u32 = 0x8 | 0x200; // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-            const BREAKAWAY: u32 = 0x0100_0000; // CREATE_BREAKAWAY_FROM_JOB
-            let spawned = std::process::Command::new(&path)
-                .arg("/update")
-                .creation_flags(DETACH | BREAKAWAY)
-                .spawn()
-                .inspect(|_| ulog("spawned with BREAKAWAY"))
-                .or_else(|e| {
-                    ulog(&format!("BREAKAWAY spawn failed: {e} — fallback in-job"));
-                    std::process::Command::new(&path)
-                        .arg("/update")
-                        .creation_flags(DETACH)
-                        .spawn()
-                });
-            match spawned {
-                Ok(mut child) => {
-                    // Инцидент «скачал, закрыл приложение и всё»: мы выходили
-                    // мгновенно, и смерть инсталлера на старте никто не видел.
-                    // Даём ему прожить старт; мгновенный ненулевой выход =
-                    // ошибка НА ЭКРАН, приложение остаётся жить. (Если он уже
-                    // убил нас taskkill'ом из Install-секции — тем лучше.)
-                    std::thread::sleep(std::time::Duration::from_millis(1500));
-                    match child.try_wait() {
-                        Ok(Some(status)) if !status.success() => {
-                            ulog(&format!("installer exited early: {status}"));
-                            let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(
-                                format!("installer exited early: {status}"),
-                            )));
-                        }
-                        _ => {
-                            // НЕ process::exit(0): он пропускал CEF-шатдаун,
-                            // грязный кэш ронял libcef на первом старте после
-                            // апдейта (0x80000003 «у всех умерло, со второго
-                            // запустилось»). Штатное закрытие окна доводит
-                            // main() до web::shutdown(); инсталлер ждёт
-                            // разблокировки файлов до 20с — успеваем.
-                            ulog("installer alive/ok — graceful app quit");
-                            let _ = tx
-                                .try_send(ShellEvent::Cz(CzEvent::GracefulQuit { handoff: true }));
-                        }
-                    }
-                }
-                Err(e) => {
-                    ulog(&format!("spawn failed: {e}"));
-                    let _ =
-                        tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(e.to_string())));
-                }
-            }
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateReady(path)));
         }
         Err(e) => {
             ulog(&format!("download failed: {e}"));
@@ -205,6 +153,62 @@ pub fn install(info: UpdateInfo, tx: Sender<ShellEvent>) {
     });
 }
 
+pub fn launch(path: std::path::PathBuf, tx: Sender<ShellEvent>) {
+    std::thread::spawn(move || {
+        use std::os::windows::process::CommandExt as _;
+        ulog(&format!("downloaded {}", path.display()));
+        // Отвязанный запуск: инсталлер не должен умереть вместе с нами
+        // (Job-объект родителя, консоль). BREAKAWAY может быть запрещён
+        // Job'ом — тогда без него.
+        const DETACH: u32 = 0x8 | 0x200; // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        const BREAKAWAY: u32 = 0x0100_0000; // CREATE_BREAKAWAY_FROM_JOB
+        let spawned = std::process::Command::new(&path)
+            .arg("/update")
+            .creation_flags(DETACH | BREAKAWAY)
+            .spawn()
+            .inspect(|_| ulog("spawned with BREAKAWAY"))
+            .or_else(|e| {
+                ulog(&format!("BREAKAWAY spawn failed: {e} — fallback in-job"));
+                std::process::Command::new(&path)
+                    .arg("/update")
+                    .creation_flags(DETACH)
+                    .spawn()
+            });
+        match spawned {
+            Ok(mut child) => {
+                // Инцидент «скачал, закрыл приложение и всё»: мы выходили
+                // мгновенно, и смерть инсталлера на старте никто не видел.
+                // Даём ему прожить старт; мгновенный ненулевой выход =
+                // ошибка НА ЭКРАН, приложение остаётся жить. (Если он уже
+                // убил нас taskkill'ом из Install-секции — тем лучше.)
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                match child.try_wait() {
+                    Ok(Some(status)) if !status.success() => {
+                        ulog(&format!("installer exited early: {status}"));
+                        let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(format!(
+                            "installer exited early: {status}"
+                        ))));
+                    }
+                    _ => {
+                        // НЕ process::exit(0): он пропускал CEF-шатдаун,
+                        // грязный кэш ронял libcef на первом старте после
+                        // апдейта (0x80000003 «у всех умерло, со второго
+                        // запустилось»). Штатное закрытие окна доводит
+                        // main() до web::shutdown(); инсталлер ждёт
+                        // разблокировки файлов до 20с — успеваем.
+                        ulog("installer alive/ok — graceful app quit");
+                        let _ =
+                            tx.try_send(ShellEvent::Cz(CzEvent::GracefulQuit { handoff: true }));
+                    }
+                }
+            }
+            Err(e) => {
+                ulog(&format!("spawn failed: {e}"));
+                let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(e.to_string())));
+            }
+        }
+    });
+}
 #[cfg(test)]
 mod tests {
     use super::{parse_latest, version_newer};

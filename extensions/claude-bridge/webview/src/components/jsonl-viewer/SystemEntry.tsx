@@ -1,5 +1,5 @@
 import type { JSX } from 'preact'
-import { systemEntryDraws } from '@kamin/bridge-client/chat-view'
+import { endedPromptLine, systemEntryDraws } from '@kamin/bridge-client/chat-view'
 import { hasCliXmlTags } from './cli-xml'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { CliXmlContent } from './CliXmlContent'
@@ -207,7 +207,8 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
     )
   }
 
-  const content = entry.content || ''
+  const ended = endedPromptLine(entry)
+  const content = ended ?? entry.content ?? ''
   if (!content.trim()) return null
   if (entry.level === 'error') return <TurnErrorNotice entry={entry} text={content.trim()} />
 
@@ -221,7 +222,7 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      {hasCliXmlTags(content)
+      {ended === undefined && hasCliXmlTags(content)
         ? <CliXmlContent text={content} />
         : <div class="entry-text" style={{ color: entry.level === 'warning' ? 'var(--text-secondary)' : 'var(--text-muted)' }}>{content}</div>
       }

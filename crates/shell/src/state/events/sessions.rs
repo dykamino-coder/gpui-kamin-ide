@@ -1,116 +1,31 @@
-//! Сессии: пины, переименование, активация, создание, порядок чипов,
-//! ховер пилюли проекта.
-//!
-//! Кого сюда зовут — решает `state/events/dispatch.rs`; связку
-//! «вариант события → модуль» проверяет `scripts/check_event_routing.py`.
-
+//! Session mutations and authoritative snapshots.
 use crate::host_link::ShellEvent;
 use crate::state::hover_pill::{HoverPillUpdate, update_hover_pill_state};
 use gpui::Context;
-use kamin_model::SessionsSnapshot;
+mod retry;
+mod snapshot;
 
 use crate::root::{ChipDrag, RootView};
 
 impl RootView {
     /// Сессии: пины, переименование, активация, создание, порядок чипов.
     pub(crate) fn apply_sessions(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
+        if self.session_select.store.waiting && super::super::session_store::mutation(&event) {
+            return;
+        }
         match event {
-            ShellEvent::LocalSessionPinned(id, pinned) => {
-                if let Some(snap) = self.sessions.as_mut()
-                    && let Some(s) = snap.sessions.iter_mut().find(|s| s.id == id)
-                {
-                    s.pinned = pinned;
-                }
+            ShellEvent::LocalSessionPinned(id, pinned) => self.optimistic_session(id, Some(pinned)),
+            ShellEvent::LocalSessionClosed(id) => self.optimistic_session(id, None),
+            ShellEvent::SessionListFailed(error) => self.list_failed(&error, cx),
+            ShellEvent::SessionListRetry(id, link) => self.retry_list(id, link, cx),
+            ShellEvent::InitialSessionList(v) if self.session_select.store.waiting => {
+                self.session_snapshot(v, cx)
             }
-            ShellEvent::LocalSessionClosed(id) => {
-                if let Some(snap) = self.sessions.as_mut()
-                    && let Some(s) = snap.sessions.iter_mut().find(|s| s.id == id)
-                {
-                    s.open = false;
-                }
+            ShellEvent::SessionRefresh => self.refresh_list(cx),
+            ShellEvent::SessionMutationFailed(method, id, seq) => {
+                self.rollback_session(method, &id, seq)
             }
-            ShellEvent::Sessions(value) => {
-                match serde_json::from_value::<SessionsSnapshot>(value) {
-                    Ok(mut snap) => {
-                        // Снапшот прежнего клика не возвращает к нему, пока
-                        // хост не подтвердил последний (`session_select`).
-                        snap.active_session_id =
-                            self.session_select.reconcile(snap.active_session_id.take());
-                        // Сессия поднялась → гасим switching-спиннер чипа
-                        if let Some(id) = self.switching_to.as_deref()
-                            && snap.sessions.iter().any(|s| s.id == id && s.open)
-                        {
-                            self.switching_to = None;
-                        }
-                        // Сессия подтверждена хостом — дорезолвить только вью,
-                        // которые ЕЩЁ НЕ подняты (первая активация из пустого
-                        // состояния). Ре-резолв уже живого вью заставляет
-                        // расширение прислать HTML заново → iframe перегружается
-                        // с нуля — ЭТО и была «перезагрузка чата на каждом
-                        // переключении»: тёплый свитч не должен трогать вебвью.
-                        if self.pending_view_resolve && snap.active_session_id.is_some() {
-                            self.pending_view_resolve = false;
-                            for view in crate::host_link::KNOWN_WEBVIEWS {
-                                crate::host_link::resolve_webview((*view).to_string());
-                            }
-                        }
-                        // Протокол шторки — как chat-switch-cover.ts оригинала:
-                        // расширение публикует bridgeShowing на активной сессии.
-                        // false = свитч принят (гейт открыт); true ПОСЛЕ false =
-                        // чат реально показывает новую сессию → шторка гаснет.
-                        // Свежий true отличаем от залежавшегося флагом expect_fresh.
-                        let showing = snap
-                            .active_session_id
-                            .as_deref()
-                            .and_then(|id| snap.sessions.iter().find(|s| s.id == id))
-                            .and_then(|s| s.metadata.as_ref())
-                            .and_then(|m| m.get("bridgeShowing"))
-                            .and_then(serde_json::Value::as_bool)
-                            .and_then(crate::state::chat_switch_retry::switch_signal);
-                        match showing.filter(|_| snap.active_session_id == self.cover_target) {
-                            Some(false) => self.cover_expect_fresh = false,
-                            Some(true) if !self.cover_expect_fresh => {
-                                if let Some((_, cleared @ None)) = self.chat_cover.as_mut() {
-                                    *cleared = Some(std::time::Instant::now());
-                                }
-                            }
-                            _ => {}
-                        }
-                        // БУТ: starred preset сильнее снапшота активной сессии,
-                        // затем идёт уже загруженный layout.json/factory default.
-                        // Один порядок исключает поздний откат после первого
-                        // кадра, когда session snapshot приходит от хоста.
-                        let mut sync_boot_layout = false;
-                        if !self.layout_booted {
-                            self.layout_booted = true;
-                            let session_layout = snap
-                                .active_session_id
-                                .as_ref()
-                                .and_then(|id| snap.sessions.iter().find(|s| s.id == *id))
-                                .and_then(|s| s.layout.clone());
-                            self.layout = crate::layout_store::select_startup_layout(
-                                crate::layout_store::load_default_preset(),
-                                session_layout,
-                                Some(self.layout.clone()),
-                            );
-                            sync_boot_layout = snap.active_session_id.is_some();
-                            cx.notify();
-                        }
-                        // Хост шлёт снапшот на каждый чих; одинаковый —
-                        // не повод пересобирать сайдбар.
-                        if self.sessions.as_ref() != Some(&snap) {
-                            self.sessions = Some(snap);
-                            // Удалённая неактивная сессия: её стэш больше
-                            // некому поднять (state/session_stash.rs).
-                            self.prune_session_stash();
-                        }
-                        if sync_boot_layout {
-                            self.persist_active_session_layout();
-                        }
-                    }
-                    Err(e) => eprintln!("sessions snapshot parse failed: {e}"),
-                }
-            }
+            ShellEvent::Sessions(value) => self.session_snapshot(value, cx),
             ShellEvent::ToggleProjectCollapse(pid) => {
                 if !self.expanded_projects.remove(&pid) {
                     self.expanded_projects.insert(pid);
@@ -118,8 +33,7 @@ impl RootView {
             }
             ShellEvent::ActivateSession(id) => {
                 self.cz.customize_open = false;
-                // Индикатор переключения: закрытая сессия поднимается хостом
-                // секунды — спиннер на чипе, пока снапшот не скажет open
+                // Closed sessions show a spinner until the host reports them open.
                 let is_closed = self
                     .sessions
                     .as_ref()
@@ -128,8 +42,6 @@ impl RootView {
                 if is_closed {
                     self.switching_to = Some(id.clone());
                 }
-                // Шторка — на ЛЮБОЙ переход между сессиями, а не только на
-                // закрытую цель (`chat-switch-cover.ts:57-64`)
                 let prev = self
                     .sessions
                     .as_ref()
@@ -137,47 +49,10 @@ impl RootView {
                 if prev.as_ref().is_some_and(|pv| *pv != id) {
                     self.chat_cover = Some((std::time::Instant::now(), None));
                 }
-                // Пер-сессионный layout (как session-editor-sync.ts у Tauri):
-                // текущую раскладку сохраняем за ПРЕЖНЕЙ сессией, у НОВОЙ
-                // применяем её сохранённую (если есть). На буте арм не
-                // срабатывает — активная сессия живёт глобальным layout.json
-                // («как оставил»), поэтому её снапшот не может его откатить.
-                if let Some(prev_id) = prev.filter(|p| *p != id) {
-                    if let Ok(snap_v) = serde_json::to_value(&self.layout) {
-                        self.queue_session_layout(prev_id, snap_v);
-                    }
-                    if let Some(snap) = self
-                        .sessions
-                        .as_ref()
-                        .and_then(|s| s.sessions.iter().find(|x| x.id == id))
-                        .and_then(|s| s.layout.clone())
-                    {
-                        self.layout = snap;
-                    } else {
-                        // НОВАЯ сессия (снапшота нет): default-пресет, иначе
-                        // заводской — а не лейаут прежней сессии (запрос юзера).
-                        let fresh = crate::layout_store::load_presets()
-                            .into_iter()
-                            .find(|p| p.default)
-                            .and_then(|p| serde_json::from_value(p.snapshot).ok())
-                            .unwrap_or_default();
-                        self.layout = fresh;
-                    }
-                    // Зеркалим ПОЛНЫЙ снапшот в layout.json: частичные патчи
-                    // (ширины end_drag, одиночные флаги) поверх лейаута другой
-                    // сессии собирали на диске химеру, и перезагрузка
-                    // восстанавливала «случайный момент» (дыры №1/№2 аудита).
-                    if let Ok(v) = serde_json::to_value(&self.layout) {
-                        crate::layout_store::save_patch(v);
-                    }
-                }
-                // Оптимистично: подсветка/переключение мгновенно, снапшот хоста
-                // затем подтвердит/скорректирует (round-trip не блокирует UI).
                 if let Some(snap) = self.sessions.as_mut() {
                     snap.active_session_id = Some(id.clone());
                 }
-                // Шторка ждёт СВЕЖЕГО подтверждения от чата (bridgeShowing
-                // false→true через снапшоты) — см. арм Sessions выше.
+                self.sync_editor_owner(cx);
                 eprintln!(
                     "[switch] activate {} t+{:.2}s",
                     &id[..8.min(id.len())],
@@ -187,23 +62,24 @@ impl RootView {
                 self.reset_cover_retry();
                 self.cover_target = Some(id.clone());
                 self.pending_view_resolve = true;
-                // Один тик принадлежит окну; видимый лоадер перевзводит его
-                // при отрисовке. Быстрые переключения не создают работников.
                 self.schedule_loader_tick(cx);
                 let generation = self.session_select.begin(&id);
                 crate::host::session_select::select(generation, id, false);
             }
-            // Хост ответил на последний выбор и не стоит на выбранной сессии
-            // (отказ, либо её уже нет): вернуть его сессию и снять шторку,
-            // ждать подтверждения больше нечего.
             ShellEvent::SessionSelectSettled(generation, answer) => {
-                if let Err(error) = &answer {
-                    eprintln!("setActive failed: {error}");
+                if answer.is_err() {
+                    crate::host::rpc::toast(
+                        &self.tx,
+                        "error",
+                        "Could not switch sessions. Your previous session is still selected."
+                            .into(),
+                    );
                 }
                 if let Some(active) = self.session_select.settled(generation, answer.ok()) {
                     if let Some(snap) = self.sessions.as_mut() {
                         snap.active_session_id = active;
                     }
+                    self.sync_editor_owner(cx);
                     self.switching_to = None;
                     self.chat_cover = None;
                     self.cover_target = None;
@@ -264,7 +140,7 @@ impl RootView {
                         && let Some(path) = paths.first()
                     {
                         let path = path.to_string_lossy().to_string();
-                        crate::host::rpc::fire(
+                        crate::host_link::send_rpc(
                             "kamin:sessions:newSessionInFolder",
                             vec![serde_json::json!(path)],
                         );
@@ -341,7 +217,9 @@ impl RootView {
                     // Grace остаётся страховкой для редких пропущенных
                     // mouse-move, но зазор теперь покрыт реальным hitbox.
                     cx.spawn(async move |this, cx| {
-                        smol::Timer::after(std::time::Duration::from_millis(160)).await;
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(160))
+                            .await;
                         let _ = this.update(cx, |this, cx| {
                             let still_hovered = this.hover_pill_anchor.as_deref()
                                 == Some(id.as_str())

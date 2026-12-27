@@ -54,8 +54,9 @@ describe('codex chat over the Bridge session WebSocket', () => {
         await say(client, 'blocked prompt', 'h2')
         await vi.waitFor(() => {
           const receipt = client.frames.findLast((f) => f.type === 'session:submission' && f.id === 'h2')
-          expect(receipt).toMatchObject({ state: 'read', committed: true })
-          expect(receipt!.localResponse).toContain('NO-SEND-3')
+          // It goes back to its sender, as from every other engine.
+          expect(receipt).toMatchObject({ state: 'cancelled', rejected: true, text: 'blocked prompt' })
+          expect(receipt!.warning).toBe('Not sent: a hook blocked it. NO-SEND-3')
         })
         expect(rpcCalls('turn/start')).toHaveLength(turns + 1)
 

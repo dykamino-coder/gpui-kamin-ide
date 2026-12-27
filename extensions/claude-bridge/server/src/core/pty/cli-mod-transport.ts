@@ -13,7 +13,7 @@ import { registeredTimers } from '../utils/registered-timers'
 
 const { clearTimeout, setTimeout } = registeredTimers('core.pty.cli-mod-transport')
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
-import { promptCommand, settleAcks, typing, type Command, type Pending } from './cli-mod-command'
+import { noteProgress, promptCommand, settleAcks, typing, type Command, type Pending } from './cli-mod-command'
 export { CLI_MOD_PLUGIN } from './cli-mod-plugin'
 export { CLI_MOD_VERSION }
 /** An idle /poll is held for less than the 3 s lease: a module that stops polling expires on time. */
@@ -50,7 +50,8 @@ export class CliModTransport {
   private timer?: ReturnType<typeof setTimeout>
   onTurn: (turnId: string | null) => void = () => {}
   onUnavailable: (since?: number) => void = () => {}
-  onUncertain: (submissionId?: string) => void = () => {}
+  /** `rejected`: the CLI's own answer; otherwise nothing more is known of the message. */
+  onUncertain: (submissionId?: string, rejected?: true) => void = () => {}
   hookConditions?: CliHandlerConditions
   readonly compaction = new CompactionWindow()
   constructor(readonly sessionId: string) {
@@ -123,17 +124,10 @@ export class CliModTransport {
           if (data.turnId === null || (typeof data.turnId === 'string' && data.turnId.length < 256)) {
             this.recordTurn(data.turnId)
           }
-          for (const event of Array.isArray(data.inputEvents) ? data.inputEvents.slice(0, 128) : []) {
-            const pending = this.pending.get(event.id)
-            if (!pending?.claimed) continue
-            if (event.state === 'waiting' || event.state === 'ready') {
-              pending.waiting = event.state === 'waiting'
-              pending.progressAt = Date.now()
-              if (Number.isSafeInteger(event.sequence) && event.sequence >= this.observationSequence) {
-                this.observationSequence = event.sequence
-                this.onInputState(pending.waiting ? (event.reason ?? 'dialog') : 'ready')
-              }
-            }
+          for (const seen of noteProgress(this.pending, data.inputEvents)) {
+            if (!Number.isSafeInteger(seen.sequence) || seen.sequence < this.observationSequence) continue
+            this.observationSequence = seen.sequence
+            this.onInputState(seen.state)
           }
           for (const observation of Array.isArray(data.inputObservations) ? data.inputObservations.slice(0, 128) : []) {
             if (!Number.isSafeInteger(observation.sequence) || observation.sequence <= this.observationSequence)
@@ -142,7 +136,7 @@ export class CliModTransport {
             this.observationSequence = observation.sequence
             this.onInputState(observation.state)
           }
-          settleAcks(this.pending, data.acks, (id) => this.onUncertain(id))
+          settleAcks(this.pending, data.acks, (id) => this.onUncertain(id, true))
           const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
           if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)

@@ -114,6 +114,9 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
     dialog: (value: boolean) => {
       dialog = value
     },
+    pass: (ms: number) => {
+      now += ms
+    },
     expire: () => {
       now += 4000
       expect(transport.healthy()).toBe(false)

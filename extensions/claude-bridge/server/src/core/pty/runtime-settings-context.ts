@@ -1,3 +1,5 @@
+import { CODEX_DIRECT_CALLS } from './session-tool-guidance'
+
 /** How the standing rules name the engine's CLI and its server-side settings
  *  directory; each engine's value lives in its registry entry (engine/engines.ts). */
 export interface EngineRuntimeText {
@@ -25,14 +27,7 @@ export const CODEX_RUNTIME_TEXT: EngineRuntimeText = {
   cli: 'Codex',
   settingsHome: '~/.codex',
   discovery(available) {
-    // sessionInstructions translates these names to each tool's actual server.
-    const calls = [
-      ['Read', '{file_path}'],
-      ['Glob', '{pattern}'],
-      ['Grep', '{pattern, glob, output_mode:"content"}'],
-      ['TodoList', '{}'],
-    ] as const
-    const examples = calls
+    const examples = CODEX_DIRECT_CALLS.calls
       .filter(([name]) => available(name))
       .map(([name, args]) => `\`tools.mcp__user-tools__${name}(${args})\``)
     const direct = examples.length

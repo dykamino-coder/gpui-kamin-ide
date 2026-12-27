@@ -7,7 +7,7 @@ import { privateRead, privateWrite } from './credentials.js'
 export const SESSION_COOKIE = 'kamin_workspace'
 
 /** Sign-in cannot be checked now: nobody is signed in or out by it. The boundary
- * answers 503, and a page that is open connects again by itself. */
+ * answers 503 to new requests and rechecks admitted pages on the next tick. */
 export class AuthUnavailable extends Error { override readonly name = 'AuthUnavailable' }
 
 /** The sign-in contract of the workspace HTTP/WebSocket boundary. The server
@@ -111,7 +111,7 @@ export class WorkspaceAuth implements WorkspaceAuthPolicy {
   /** Only the checked loopback HTTP boundary may call this. */
   async loginLocal(): Promise<string | null> { return this.login(this.token) }
 
-  /** Revalidate with the server, including for existing sockets. Fail closed. */
+  /** Revalidate with the server. A refusal ends the session even on an open page. */
   async validate(cookie: string | undefined): Promise<boolean> {
     this.prune()
     const key = cookie ? this.key(cookie) : ''

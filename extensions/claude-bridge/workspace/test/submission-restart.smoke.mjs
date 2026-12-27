@@ -3,6 +3,7 @@ import { firstConversation } from './fixtures/host-read.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { framesOf } from './fixtures/socket-frames.mjs'
 import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { previewFixture } from './fixtures/preview-fixture.mjs'
@@ -17,8 +18,7 @@ test('crashed host restores uncertain and committed receipts to fresh pages with
     page.setDefaultTimeout(15000)
     const receipts = []
     page.on('websocket', socket => socket.on('framereceived', event => {
-      const frame = JSON.parse(event.payload.toString())
-      if (frame.channel === 'session:submission') receipts.push(frame.args[1])
+      for (const frame of framesOf(event.payload)) if (frame.channel === 'session:submission') receipts.push(frame.args[1])
     }))
     await fixture.openPage(page)
     return { page, receipts }
@@ -101,7 +101,7 @@ for (const blockJournal of [false, true]) test('a refused draft survives host de
   const read = view => view.evaluate(async id => (await window.kaminBridge.invoke('workspace:draft:get', id)).value, tab.id)
   assert.equal(await save(page, busy), true)
   const messages = [original, { text: 'И второй', attachments: [file('second.txt')] }]
-  const button = view => view.getByRole('button', { name: 'Put back', exact: true })
+  const button = view => view.getByRole('button', { name: 'Put it back in front', exact: true })
   for (const [index, source] of messages.entries()) {
     const key = 'held-restart-' + index
     await page.evaluate(({ id, source, key }) => window.kaminBridge.submitText(id,
@@ -116,22 +116,31 @@ for (const blockJournal of [false, true]) test('a refused draft survives host de
   await button(fresh).nth(1).waitFor()
   assert.deepEqual(await read(fresh), busy)
   assert.equal(await save(fresh, { text: busy.text, attachments: [] }), true)
-  // Reserve the temp filename as a directory. Only the submission ledger's
-  // rename path fails. Its old receipt must still be pending on disk.
+  // The isolated host rejects the ledger rename regardless of temp name.
+  // Its old receipt must still be pending on disk.
   const journal = fixture.root + '/storage/workspace-submissions.json'
-  if (blockJournal) await fs.mkdir(journal + '.tmp')
+  if (blockJournal) await fs.mkdir(journal + '.block-rename')
   await button(fresh).first().click()
   await button(fresh).nth(1).waitFor({ state: 'hidden' })
   await button(fresh).click()
   await button(fresh).waitFor({ state: 'hidden' })
   const expected = { text: messages.map(m => m.text).join('\n') + '\nnext', attachments: messages.flatMap(m => m.attachments) }
   assert.deepEqual(await read(fresh), expected)
+  // Draft recovery is durable before receipt cleanup starts. Observe
+  // the actual cleanup attempt before checking the surviving journal.
+  const deadline = AbortSignal.timeout(5000)
+  for (;;) {
+    if (blockJournal ? await fs.stat(journal + '.refused').then(() => true, () => false)
+      : JSON.parse(await fs.readFile(journal, 'utf8')).submissions.every(item => !item.receipt.kept)) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+    deadline.throwIfAborted()
+  }
   const durable = JSON.parse(await fs.readFile(journal, 'utf8'))
   assert.equal(durable.submissions.length, 2)
   for (const saved of durable.submissions) assert.equal(!!saved.receipt.kept, blockJournal)
   await fresh.close()
   await fixture.restart(true)
-  if (blockJournal) await fs.rmdir(journal + '.tmp')
+  if (blockJournal) await fs.rmdir(journal + '.block-rename')
   const final = await open()
   assert.deepEqual(await read(final), expected)
   assert.equal(await button(final).count(), 0)

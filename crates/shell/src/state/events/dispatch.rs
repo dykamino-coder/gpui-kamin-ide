@@ -1,18 +1,9 @@
-//! Диспетчер событий: по варианту `ShellEvent` выбирает домен-обработчик.
-//!
-//! Тела армов живут в модулях рядом, здесь только выбор адресата — видно
-//! с одного экрана, кто за что отвечает.
-
+//! Route each shell event to a single domain handler.
 use crate::events::{CzEvent, EdEvent, TermEvent, TreeEvent};
+use crate::{host_link::ShellEvent, root::RootView};
 use gpui::Context;
 
-use crate::host_link::ShellEvent;
-use crate::root::RootView;
-
 impl RootView {
-    /// Разбор события состояния: находим домен и передаём ему событие.
-    /// Применить событие. Возвращает `false`, если состояние ИНТЕРФЕЙСА оно
-    /// не меняет и кадр заказывать незачем (`frame_need`).
     pub fn apply(&mut self, event: ShellEvent, cx: &mut Context<Self>) -> bool {
         let needs_frame =
             super::frame_need::needs_frame(&event, &self.webviews_alive, self.terminal_shown());
@@ -24,7 +15,12 @@ impl RootView {
             | ShellEvent::WsConnected
             | ShellEvent::WsDisconnected
             | ShellEvent::HostEvent { .. } => self.apply_connection(event, cx),
-            ShellEvent::LocalSessionPinned { .. }
+            ShellEvent::SessionListFailed(..)
+            | ShellEvent::SessionListRetry(..)
+            | ShellEvent::InitialSessionList(..)
+            | ShellEvent::SessionRefresh
+            | ShellEvent::SessionMutationFailed(..)
+            | ShellEvent::LocalSessionPinned { .. }
             | ShellEvent::LocalSessionClosed { .. }
             | ShellEvent::Sessions { .. }
             | ShellEvent::ToggleProjectCollapse { .. }
@@ -199,6 +195,7 @@ impl RootView {
             | ShellEvent::Commands { .. }
             | ShellEvent::Cz(CzEvent::StatusCounts { .. })
             | ShellEvent::Cz(CzEvent::StartUpdateInstall)
+            | ShellEvent::Cz(CzEvent::UpdateReady { .. })
             | ShellEvent::Cz(CzEvent::UpdateProgress { .. })
             | ShellEvent::Cz(CzEvent::UpdateInstallFailed { .. })
             | ShellEvent::Cz(CzEvent::GracefulQuit { .. })
@@ -244,6 +241,9 @@ impl RootView {
             | ShellEvent::Ed(EdEvent::TabPress { .. })
             | ShellEvent::ToolPress { .. }
             | ShellEvent::ShowTool { .. } => self.apply_misc(event, cx),
+        }
+        if self.ed.owners.changed {
+            self.checkpoint(cx);
         }
         needs_frame
     }

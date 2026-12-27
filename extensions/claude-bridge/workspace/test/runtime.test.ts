@@ -11,7 +11,7 @@ import { assertProcessStopped, deadline, externalMcp } from './fixtures/external
 import { assertTodoApproval } from './fixtures/runtime-todos.js'
 import { assertPermissionHook } from './fixtures/runtime-permission-hook.js'
 import { assertFileTools } from './fixtures/runtime-files.js'
-import { startRuntimeProcess } from './fixtures/runtime-process.js'
+import { assertConfigReplies, startRuntimeProcess } from './fixtures/runtime-process.js'
 import { assertTitleRegeneration, assertToolDeclaration, waitFrame as wait } from './fixtures/runtime-protocol.js'
 
 // Protocol peer only: the CLIENT, handlers, filesystem and socket routing are
@@ -83,18 +83,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     generation: 'runtime-fixture', ok: true, result: null })
   assert.equal((await invoke('get-cwd')).result, root)
   assert.equal((await invoke('get-config')).result.token, '[workspace credential]')
-  const configFile = path.join(root, 'storage', 'open-claude-bridge-config.json')
-  function assertCredentialPrivate() {
-    const stored = fs.readFileSync(configFile, 'utf8')
-    assert.equal(JSON.parse(stored).config.token, '')
-    assert.equal(stored.includes('synthetic-workspace-token'), false)
-    assert.equal(runtimeOutput().includes('synthetic-workspace-token'), false, 'Runtime output must omit the credential')
-  }
-  assertCredentialPrivate()
-  assert.equal((await invoke('set-config', [{ token: 'forged', serverUrl: 'ws://attacker.invalid', whisperModel: 'fixture' }])).ok, true)
-  assertCredentialPrivate()
-  const kept = (await invoke('get-config')).result
-  assert.deepEqual([kept.whisperModel, kept.serverUrl.includes('attacker'), kept.token], ['fixture', false, '[workspace credential]'])
+  const { configFile, assertCredentialPrivate } = await assertConfigReplies(root, runtimeOutput, invoke)
   assert.equal((await invoke('not:a:channel')).ok, false)
   assert.equal((await invoke('select-folder')).ok, false, 'missing browser services must reject explicitly')
   assert.equal((await invoke('bridge:server-fetch', ['http://attacker.invalid', '/api/tokens'])).ok, false)
@@ -102,6 +91,7 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
   assert.equal((await invoke('read-clipboard')).result, 'clipboard round trip')
   a.send(JSON.stringify({ kind: 'send', channel: 'layout:set', args: [{ filePanelVisible: true, sidebarWidth: 311 }] }))
   assert.equal((await invoke('layout:get')).result.sidebarWidth, 311)
+  assert.equal(JSON.parse(fs.readFileSync(configFile, 'utf8')).layout.sidebarWidth, 311)
   await invoke('base-prompt:set', ['Synthetic project instruction: preserve this.'])
   const created = await invoke('tab:create', [{ cwd: '', token: 'browser-cannot-replace-token', serverUrl: 'ws://attacker.invalid' }])
   assert.equal(created.ok, true)
@@ -322,6 +312,13 @@ test(`real BridgeHost pins identity, runs tools and ${lifecycle} cancels owned w
     assert.equal(framesA.slice(aLength).some(frame => frame.channel === 'workspace:snapshot-start' || frame.channel === 'jsonl-entries'), false,
       'A second page must not replay/reset the first page')
     assert.equal(framesC.some(frame => frame.channel === 'permission-request'), false, 'Resolved prompts must not return in a later page')
+    // A page that names what it waits for: its small frames share a message, and of
+    // the messages that are over it hears only of the one it still shows as waiting.
+    c.send(JSON.stringify({ kind: 'send', channel: 'workspace:sync', args: [{ syncId: 7, waiting: [[activeTab, 'dismissed-submission']] }] }))
+    const pack = await wait(framesC, eventsC, frame => frame.kind === 'pack' && frame.frames.some((each: any) => each.channel === 'workspace:snapshot-end'))
+    const told = pack.frames.filter((frame: any) => frame.channel === 'session:submission' && frame.args[1].id).map((frame: any) => frame.args[1].id)
+    assert.ok(told.includes('fallback-pending') && told.includes('dismissed-submission'), told.join())
+    assert.ok(!told.includes('offline-refusal') && !told.includes('live-refusal'), told.join())
     assert.equal(cancelled, false)
   }
   if (lifecycle === 'disconnect then shutdown' || lifecycle === 'tab close then shutdown') {

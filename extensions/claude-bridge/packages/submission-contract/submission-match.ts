@@ -1,4 +1,5 @@
 import { withoutBridgeContext } from './bridge-context.js'
+import { promptEnding, type EndedPrompt } from './prompt-ending.js'
 import { isMainTranscriptRow, mainPromptText, normalizePrompt as norm, type TranscriptScope } from './prompt-text.js'
 
 export interface LocalQueueItem {
@@ -61,8 +62,12 @@ function recordedCommand(text: string): string | undefined {
 /** Output of a local command: it follows the command, it never is one. */
 const COMMAND_OUTPUT = /^\s*<local-command-(?:stdout|stderr|caveat)>/i
 
+/** `ended`: the row does not confirm the send, it says the message was turned away. */
+export type QueueMatch = { item: LocalQueueItem; entry: QueueEntry; ended?: EndedPrompt }
+
 type QueueRow = {
   entry: QueueEntry
+  ended?: EndedPrompt | undefined
   ord: number
   ts: number
   position: number
@@ -95,12 +100,15 @@ function firstEligible(rows: QueueRow[], cursor: number, item: LocalQueueItem, u
 /** Match each main user row at most once, in both the desktop and headless host.
  * System notices and tool results cannot acknowledge a send.
  * A slash command is confirmed only by a row recording that same command, never
- * by position: an empty command-output row cannot acknowledge an arbitrary item. */
+ * by position: an empty command-output row cannot acknowledge an arbitrary item.
+ * The record of a prompt that was turned away takes its place in the same order,
+ * by the prompt it quotes: of two equal sends, one refused and one stored, each
+ * gets its own answer. A turned away prompt that stayed has a row of its own. */
 export function matchSubmissionQueue(
   items: readonly LocalQueueItem[],
   entries: readonly QueueEntry[],
   consumed?: Pick<ReadonlySet<string>, 'has'>,
-): Array<{ item: LocalQueueItem; entry: QueueEntry }> {
+): QueueMatch[] {
   if (!items.length) return []
   const oldest = items.reduce((min, item) => Math.min(min, item.afterOrd), Infinity)
   const rows = new Map<string, QueueRow[]>()
@@ -139,7 +147,11 @@ export function matchSubmissionQueue(
     let text: string
     let command: string | undefined
     let repeated: string | undefined
-    if (entry.type === 'attachment') {
+    const ended = promptEnding(entry)
+    if (ended) {
+      if (ended.kept || ended.prompt === undefined) continue
+      text = norm(ended.prompt)
+    } else if (entry.type === 'attachment') {
       const prompt = mainPromptText(entry)
       if (prompt === undefined) continue
       text = norm(prompt)
@@ -175,13 +187,13 @@ export function matchSubmissionQueue(
     const duplicate = repeated && textLengths.has(repeated.length) && rows.get(repeated)
     const image = !command && IMAGE_PLACEHOLDER.test(text)
     if (!exact && !echo && !duplicate && !image) continue
-    const row = { entry, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
+    const row = { entry, ended, position, ord, ts: entry.timestamp ? Date.parse(entry.timestamp) : NaN }
     exact?.push(row)
     if (echo) echo.push(row)
     if (duplicate && duplicate !== exact) duplicate.push(row)
     if (image) attachments.push(row)
   }
-  const matches: Array<{ item: LocalQueueItem; entry: QueueEntry }> = []
+  const matches: QueueMatch[] = []
   let cursor = 0
   const used = new Set<number>()
   const directMatches = new Map<LocalQueueItem, QueueRow>()
@@ -204,7 +216,7 @@ export function matchSubmissionQueue(
     if (!match && !item.uuid && attachments.length && attachmentOnly(item.content))
       match = firstEligible(attachments, cursor, item, used)
     if (match) {
-      matches.push({ item, entry: match.entry })
+      matches.push({ item, entry: match.entry, ...(match.ended ? { ended: match.ended } : {}) })
       used.add(match.position)
       if (!directMatches.has(item)) cursor = match.position + 1
     }

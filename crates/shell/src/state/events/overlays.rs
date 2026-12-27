@@ -113,7 +113,15 @@ impl RootView {
                     self.run_modal_action(modal, Some(value), cx);
                 }
             }
-            ShellEvent::CloseModal => self.modal = None,
+            ShellEvent::CloseModal => {
+                if let Some(modal) = self.modal.take()
+                    && let crate::ui::modal::ModalAction::RecoverOwner(id) = modal.action
+                {
+                    self.ask_discard_orphan(id);
+                } else {
+                    self.offer_orphan();
+                }
+            }
             ShellEvent::CloseToolPicker => {
                 self.tool_picker = None;
                 self.file_panel_menu = None;

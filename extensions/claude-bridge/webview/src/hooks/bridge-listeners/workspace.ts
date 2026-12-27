@@ -4,23 +4,28 @@ import { activeTabId } from '../../signals/tabs'
 import { showToast } from '../../signals/toasts'
 import { beginQuestionSnapshot, cardTab, endQuestionSnapshot, settleQuestion, QUESTION_KINDS } from '../../signals/widgets'
 import { returnTyped } from '../../lib/question-leave'
-import { clearJsonlEntries } from '../../signals/jsonl'
+import { replaceTranscript } from '../../signals/jsonl'
+import { endUnanswered } from '../../signals/transcript-replacement'
 import { sendToWorkspaceHost, vscodeApi } from '../../lib/webview-api'
 import type { ListenerPage } from './page'
 import { recoveryMessage, type WorkspaceRecovery } from './recovery-message'
 import { consolesMissed } from './terminal'
+import { storeRows } from './transcript'
 
 /** The browser workspace's snapshots, answers and files. */
-export function listenToWorkspace({ bridge }: ListenerPage): () => void {
+export function listenToWorkspace({ bridge, role }: ListenerPage): () => void {
   const browserWorkspace = !!vscodeApi.onHostMessage
 
   let shownRecovery = ''
+  let snapshotOf: string | undefined
 
   const unsubWorkspaceSnapshot = vscodeApi.onHostMessage?.((frame: unknown) => {
     const event = frame as { kind?: string; channel?: string; args?: unknown[] } | null
     if (event?.kind !== 'event') return
-    if (event.channel === 'workspace:snapshot-end')
+    if (event.channel === 'workspace:snapshot-end') {
+      if (snapshotOf) endUnanswered(snapshotOf)
       return endQuestionSnapshot(card => returnTyped(cardTab(card), card.type, card.requestId))
+    }
     if (event.channel !== 'workspace:snapshot-start') return
     beginQuestionSnapshot()
     // This page is new or its socket was lost: console output went by without it.
@@ -32,9 +37,13 @@ export function listenToWorkspace({ bridge }: ListenerPage): () => void {
       shownRecovery = message
       showToast({ type: 'error', title: 'Not everything was opened again', message, duration: 0 })
     }
-    if (typeof active === 'string') {
-      clearJsonlEntries(active)
-      activeTabId.value = active
+    snapshotOf = typeof active === 'string' ? active : undefined
+    if (snapshotOf) {
+      const tab = snapshotOf
+      // Also a chat whose own connection came back asks for a snapshot: its rows
+      // stay on the screen until the ones of the snapshot are here.
+      replaceTranscript(tab, rows => { if (rows.length) storeRows(role, tab, rows) }, true)
+      activeTabId.value = tab
     }
   }) ?? (() => {})
 

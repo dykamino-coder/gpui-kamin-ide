@@ -2,8 +2,10 @@
 // is a process of its own and reaches these over RPC.
 
 import { execFile } from "node:child_process"
-import { readFile, writeFile, readdir, stat, lstat, mkdir, rm, rmdir, rename, cp } from "node:fs/promises"
-import { dirname, join, normalize } from "node:path"
+import { randomUUID } from "node:crypto"
+import { readFile, open, unlink, link, mkdtemp, realpath, readlink, readdir, stat, lstat, mkdir, rm, rmdir, rename, cp } from "node:fs/promises"
+import { dirname, join, normalize, relative, resolve, sep } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
 
 const execFileAsync = promisify(execFile)
@@ -80,25 +82,81 @@ export async function trashPath(absPath: string): Promise<void> {
   })
 }
 
-/** Rename / move. Single atomic call when src and dst share the same
- *  device; node falls back to copy+delete otherwise.
- *
- *  `overwrite` (default true = прежнее поведение node-rename для файлов):
- *  false — семантика vscode `workspace.fs.rename`: существующая цель = EEXIST
- *  (раньше опция extension-моста тихо ТЕРЯЛАСЬ — ревью API-фиделити). true —
- *  цель сносится заранее: node-rename поверх существующей ПАПКИ падает сам. */
-export async function movePath(srcAbs: string, dstAbs: string, overwrite = true): Promise<void> {
-  await mkdir(dirname(dstAbs), { recursive: true })
-  const existing = await lstat(dstAbs).catch(() => null)
-  if (existing) {
-    if (!overwrite) {
-      throw Object.assign(new Error(`EEXIST: target exists, rename '${srcAbs}' -> '${dstAbs}'`), {
-        code: "EEXIST",
-      })
-    }
-    await deletePath(dstAbs, true)
+/** Keep a displaced directory in an exclusively owned sibling until commit. */
+async function replaceDirectory(src: string, dst: string): Promise<void> {
+  const stage = await mkdtemp(join(dirname(dst), ".kamin-replace-"))
+  const saved = join(stage, "original")
+  try {
+    await rename(dst, saved)
+  } catch (err) {
+    await rmdir(stage).catch(() => undefined)
+    throw err
   }
-  await rename(srcAbs, dstAbs)
+  try {
+    await rename(src, dst)
+  } catch (err) {
+    try {
+      // Do not replace a new occupant that arrived during publication.
+      const vacant = await lstat(dst).then(() => false, (failure: unknown) =>
+        (failure as NodeJS.ErrnoException).code === "ENOENT")
+      if (!vacant) throw new Error("destination occupied", { cause: err })
+      await rename(saved, dst)
+    } catch (rollbackError) {
+      const failure = new Error(`Rename failed. Recover the original from ${saved}`, { cause: err })
+      throw Object.assign(failure, { code: "ROLLBACK_FAILED", rollbackError })
+    }
+    await rmdir(stage).catch(() => undefined)
+    throw err
+  }
+  // The move has committed. A scanner holding the backup cannot undo it.
+  for (const ms of [0, ...RETRY_DELAYS_MS]) {
+    if (ms) await delay(ms)
+    try {
+      await rm(saved, { recursive: true, force: true })
+      await rmdir(stage)
+      return
+    } catch (err) { if ((err as NodeJS.ErrnoException).code === "ENOENT") return }
+  }
+  console.warn(`Move completed. Could not remove backup directory ${stage}`)
+}
+
+async function targetsDestination(src: string, dst: string): Promise<boolean> {
+  const linkText = await readlink(src)
+  const destination = await realpath(dst).catch(() => dst)
+  for (const parent of [dirname(src), dirname(dst)]) {
+    const path = resolve(parent, linkText)
+    const target = await realpath(path).catch(() => path)
+    if (relative(path, dst) === "" || relative(target, destination) === "") return true
+  }
+  return false
+}
+export async function movePath(srcAbs: string, dstAbs: string, overwrite = true): Promise<void> {
+  const src = resolve(srcAbs)
+  const dst = resolve(dstAbs)
+  const source = await lstat(src)
+  if (src === dst) return
+  const target = await lstat(dst).catch((err: unknown) => {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null
+    throw err
+  })
+  const same = target && source.ino !== 0 && source.dev === target.dev && source.ino === target.ino
+  if (target && !same && !overwrite) {
+    throw Object.assign(new Error(`EEXIST: target exists, rename '${src}' -> '${dst}'`), { code: "EEXIST" })
+  }
+  const key = (path: string) => process.platform === "win32" ? path.toLowerCase() : path
+  if (key(dst).startsWith(key(src) + sep) || key(src).startsWith(key(dst) + sep)) {
+    throw new Error("Cannot move a path into or over its own tree")
+  }
+  if (source.isSymbolicLink() && target && !same && await targetsDestination(src, dst)) {
+    throw new Error("Cannot replace a symbolic link's own target")
+  }
+  if (target?.isDirectory() && !same) {
+    if (!source.isDirectory() && !source.isSymbolicLink()) throw new Error("Cannot replace a directory with a file")
+    await replaceDirectory(src, dst)
+    return
+  }
+  await mkdir(dirname(dst), { recursive: true })
+  await rename(src, dst)
 }
 
 interface FileStatInfo {
@@ -124,12 +182,58 @@ export async function readBytes(absPath: string): Promise<Uint8Array> {
   return new Uint8Array(await readFile(absPath))
 }
 
-/** Raw bytes write — atomic (tmp + rename). */
-export async function writeBytes(absPath: string, data: Uint8Array): Promise<void> {
+// Windows scanners can briefly hold the destination without delete sharing.
+const FIRST_DELAY_MS = 10
+const SECOND_DELAY_MS = 30
+const LAST_DELAY_MS = 90
+const RETRY_DELAYS_MS = [FIRST_DELAY_MS, SECOND_DELAY_MS, LAST_DELAY_MS]
+async function publishFile(tmp: string, path: string): Promise<void> {
+  for (const ms of RETRY_DELAYS_MS) {
+    try { await rename(tmp, path); return }
+    catch (err) {
+      if (process.platform !== "win32" || (err as NodeJS.ErrnoException).code !== "EPERM") throw err
+      await delay(ms)
+    }
+  }
+  await rename(tmp, path)
+}
+
+async function writeExclusive(path: string, data: Uint8Array): Promise<void> {
+  const handle = await open(path, "wx")
+  try {
+    try {
+      await handle.writeFile(data)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+  } catch (err) {
+    await unlink(path).catch(() => undefined)
+    throw err
+  }
+}
+
+/** Publish by rename or exclusive link. FAT and some shares lack hard links. */
+export async function writeBytes(absPath: string, data: Uint8Array, overwrite = true): Promise<void> {
   await mkdir(dirname(absPath), { recursive: true })
-  const tmp = `${absPath}.tmp`
-  await writeFile(tmp, data)
-  await rename(tmp, absPath)
+  const tmp = join(dirname(absPath), `.kamin-${randomUUID()}.tmp`)
+  await writeExclusive(tmp, data)
+  try {
+    if (overwrite) {
+      await publishFile(tmp, absPath)
+      return
+    }
+    try { await link(tmp, absPath) }
+    catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (!["ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(code ?? "")) throw err
+      await writeExclusive(absPath, data)
+    }
+  } catch (err) {
+    await unlink(tmp).catch(() => undefined)
+    throw err
+  }
+  await unlink(tmp)
 }
 
 /** Create a directory (recursive) — `workspace.fs.createDirectory`. */

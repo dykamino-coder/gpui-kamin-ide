@@ -1,6 +1,7 @@
 // A list of marks the user gave connectors in Bridge, kept in its own state file.
 import { bridgeStatePath } from '../bridge-state'
-import { readJsonFile, writeFileDurably } from '../durable-file'
+import { enqueueState, jsonChunks, replaceFile } from '../../state-writer'
+import { readJsonFile } from '../durable-file'
 
 export class SavedKeys {
   private keys: Set<string> | undefined
@@ -23,15 +24,33 @@ export class SavedKeys {
     return this.list().has(key)
   }
 
-  set(key: string, on: boolean): void {
+  private batch?: Map<string, boolean>
+
+  /** Keep uncommitted approvals invisible to scans. Apply each batch to
+   * the last successful set, so a failure cannot leak into a later save. */
+  set(...changes: [string, boolean][]): Promise<void> {
     const keys = this.list()
-    if (keys.has(key) === on) return
-    if (on) keys.add(key)
-    else keys.delete(key)
-    try {
-      writeFileDurably(bridgeStatePath(this.file), JSON.stringify([...keys]))
-    } catch (error) {
-      console.error(`[MCP] ${this.file} could not be saved:`, error)
-    }
+    if (!this.batch && !this.saving && changes.every(([key, on]) => keys.has(key) === on)) return Promise.resolve()
+    const file = bridgeStatePath(this.file)
+    const batch = this.batch ??= new Map<string, boolean>()
+    for (const [key, on] of changes) batch.set(key, on)
+    return enqueueState(file, async () => {
+      this.batch = undefined
+      this.saving = true
+      try {
+        const next = new Set(keys)
+        for (const [key, on] of batch) {
+          if (on) next.add(key)
+          else next.delete(key)
+        }
+        await replaceFile(file, jsonChunks([...next]))
+        keys.clear()
+        for (const key of next) keys.add(key)
+      } catch (error) {
+        console.error(`[MCP] ${this.file} could not be saved:`, error)
+        throw error
+      } finally { this.saving = false }
+    }, batch)
   }
+  private saving = false
 }
