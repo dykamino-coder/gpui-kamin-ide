@@ -164,10 +164,13 @@ fn free_name(dst: PathBuf) -> PathBuf {
         .expect("a free name exists")
 }
 
-/// Вставка из файлового буфера: cut → rename (fallback copy+delete), copy →
-/// рекурсивная копия. Занятое имя не затирается: копия получает суффикс
-/// « copy», перенос отклоняется. Возвращает фактический dst (для undo-стека).
-pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<PathBuf> {
+/// A recycled source cannot be restored with a reverse rename.
+#[derive(Debug)]
+pub(crate) struct Paste {
+    pub path: PathBuf,
+    pub undoable: bool,
+}
+pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<Paste> {
     let src_p = Path::new(src);
     let name = src_p
         .file_name()
@@ -189,16 +192,26 @@ pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<
     if !is_cut {
         let dst = free_name(wanted);
         copy_recursive(src_p, &dst)?;
-        return Ok(dst);
+        return Ok(Paste {
+            path: dst,
+            undoable: true,
+        });
     }
     match rename_new(src_p, &wanted) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            cross_volume(src_p, &wanted, || {})?;
+            cross_volume(src_p, &wanted, || {}, cut::put)?;
+            return Ok(Paste {
+                path: wanted,
+                undoable: false,
+            });
         }
         Err(e) => return Err(e),
     }
-    Ok(wanted)
+    Ok(Paste {
+        path: wanted,
+        undoable: true,
+    })
 }
 mod cut;
 use cut::{copy_recursive, cross_volume};

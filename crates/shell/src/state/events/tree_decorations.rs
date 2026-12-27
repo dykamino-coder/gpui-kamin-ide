@@ -23,19 +23,23 @@ impl RootView {
         }
     }
 
-    /// Копия или перенос файлов в папку: в фоне, с undo на каждый путь.
+    /// Offer undo only for copies and moves reversible by rename.
     fn put_files(&self, sources: Vec<String>, target_dir: String, is_cut: bool) {
         let tx = self.tx.clone();
         let project = self.undo_project();
         std::thread::spawn(move || {
             for src in sources {
                 match fs_paste(&src, &target_dir, is_cut) {
-                    Ok(dst) => {
+                    Ok(paste) => {
+                        let dst = paste.path;
                         if is_cut {
                             let _ = tx.try_send(ShellEvent::Ed(EdEvent::PathMoved(
                                 src.clone(),
                                 dst.display().to_string(),
                             )));
+                        }
+                        if !paste.undoable {
+                            continue;
                         }
                         crate::file_undo::record(
                             &tx,

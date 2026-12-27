@@ -8,12 +8,6 @@ pub(crate) struct Info {
     pub links: u64,
 }
 
-impl Info {
-    #[cfg(windows)]
-    pub(crate) fn same_object(self, other: Self) -> bool {
-        self.device == other.device && self.index == other.index
-    }
-}
 #[cfg(unix)]
 pub(crate) fn info(file: &File) -> io::Result<Info> {
     use std::os::unix::fs::MetadataExt;

@@ -1,5 +1,17 @@
 //! Inject mutations at the copy/cleanup boundary without requiring a second drive.
-use super::cross_volume;
+use std::{io, path::Path};
+fn recycle(p: &Path) -> io::Result<()> {
+    fs::rename(p, p.with_file_name("bin"))
+}
+fn cross_volume(src: &Path, dst: &Path, copied: impl FnOnce()) -> io::Result<()> {
+    super::cross_volume(src, dst, copied, recycle)
+}
+
+#[cfg(windows)]
+#[path = "cut_races.rs"]
+mod races;
+#[cfg(windows)]
+pub(super) use races::exchange;
 use std::{fs, path::PathBuf};
 
 fn fixture(name: &str) -> (PathBuf, PathBuf) {
@@ -20,7 +32,7 @@ fn cross_volume_retains_new_and_modified_entries() {
     });
     assert_eq!(fs::read(src.join("changed")).unwrap(), b"revision");
     assert_eq!(fs::read(src.join("new")).unwrap(), b"new");
-    assert!(!src.join("same").exists());
+    assert!(src.join("same").exists());
     assert_eq!(fs::read(dst.join("same")).unwrap(), b"same");
     assert_eq!(fs::read(dst.join("changed")).unwrap(), b"original");
     assert!(result.unwrap_err().to_string().contains("kept"));
@@ -132,16 +144,7 @@ fn cut_review_copy_with_writer() {
         .open(&log)
         .unwrap();
     let pasted = super::fs_paste(log.to_str().unwrap(), dst.to_str().unwrap(), false).unwrap();
-    assert_eq!(fs::read(&pasted).unwrap(), b"line");
-}
-
-thread_local! {
-    static RACE:std::cell::Cell<bool>=const {std::cell::Cell::new(false)};
-}
-pub(super) fn after_publish(dst: &std::path::Path) {
-    if RACE.replace(false) {
-        fs::write(dst, b"BBBB").unwrap();
-    }
+    assert_eq!(fs::read(&pasted.path).unwrap(), b"line");
 }
 
 #[test]
@@ -156,17 +159,6 @@ fn cut_integrity_hard_link_siblings() {
     }
 }
 
-#[test]
-fn cut_integrity_edit_before_first_path_stamp() {
-    let (src, dst) = fixture("cut-early");
-    fs::write(src.join("edit"), b"AAAA").unwrap();
-    RACE.set(true);
-    let result = cross_volume(&src, &dst, || {});
-    assert_eq!(fs::read(dst.join("edit")).unwrap(), b"BBBB");
-    assert_eq!(fs::read(src.join("edit")).unwrap(), b"AAAA");
-    assert!(result.is_err());
-}
-
 #[cfg(windows)]
 #[test]
 fn cut_integrity_directory_stream() {
@@ -174,10 +166,9 @@ fn cut_integrity_directory_stream() {
     let stream = src.with_file_name("from:notes");
     fs::write(&stream, "notes").unwrap();
     fs::write(src.join("file"), "payload").unwrap();
-    let result = cross_volume(&src, &dst, || {});
-    assert_eq!(fs::read(stream).unwrap(), b"notes");
-    assert_eq!(fs::read(src.join("file")).unwrap(), b"payload");
-    assert!(result.is_err());
+    cross_volume(&src, &dst, || {}).unwrap();
+    assert_eq!(fs::read(src.with_file_name("bin:notes")).unwrap(), b"notes");
+    assert_eq!(fs::read(dst.join("file")).unwrap(), b"payload");
 }
 
 #[cfg(windows)]
@@ -187,7 +178,10 @@ fn cut_integrity_file_stream() {
     fs::write(src.join("item"), "item").unwrap();
     fs::write(src.join("item:notes"), "notes").unwrap();
     cross_volume(&src, &dst, || {}).unwrap();
-    assert_eq!(fs::read(dst.join("item:notes")).unwrap(), b"notes");
+    assert_eq!(
+        fs::read(src.with_file_name("bin/item:notes")).unwrap(),
+        b"notes"
+    );
     assert!(!src.exists());
 }
 
@@ -209,4 +203,24 @@ fn cut_integrity_restored_time_is_not_proof_of_equal_bytes() {
     assert!(result.is_err());
     assert_eq!(fs::read(src.join("item")).unwrap(), b"AAAA");
     assert_eq!(fs::read(dst.join("item")).unwrap(), b"BBBB");
+}
+
+#[test]
+fn cross_volume_refused_bin_keeps_both() {
+    let (src, dst) = fixture("no-bin");
+    fs::write(src.join("file"), "data").unwrap();
+    let err = super::cross_volume(
+        &src,
+        &dst,
+        || {},
+        |_| Err(io::ErrorKind::Unsupported.into()),
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "Copied. The original was kept because it cannot be moved to the Recycle Bin."
+    );
+    for p in [src, dst] {
+        assert_eq!(fs::read(p.join("file")).unwrap(), b"data");
+    }
 }

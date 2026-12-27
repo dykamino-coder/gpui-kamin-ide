@@ -1,139 +1,132 @@
-//! Cross-device moves copy the whole tree before retiring any source entry.
-//! The manifest contains only entries observed during this copy, never a fresh
-//! recursive listing for deletion. Directory removal succeeds only when empty.
-use std::{ffi::OsString, fs, io, path::Path};
-
+//! Recycle only after a complete copy and a second walk. A mismatch or
+//! unreadable item keeps the entire source. Later changes travel to the bin.
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, Read},
+    path::Path,
+};
+#[cfg(windows)]
+mod recycle;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-use windows as platform;
-#[cfg(unix)]
-mod unix;
-#[cfg(unix)]
-use unix as platform;
-
-use platform::{Guard, Stamp};
-
-struct Entry {
-    name: OsString,
-    source: Stamp,
-    copy: Stamp,
-    children: Vec<Entry>,
+pub(super) use recycle::put;
+#[cfg(not(windows))]
+pub(super) fn put(path: &Path) -> io::Result<()> {
+    trash::delete(path).map_err(io::Error::other)
 }
 
-pub(super) fn cross_volume(src: &Path, dst: &Path, copied: impl FnOnce()) -> io::Result<()> {
-    let tree = copy(src, dst, true, 0)?;
+pub(super) fn cross_volume(
+    src: &Path,
+    dst: &Path,
+    copied: impl FnOnce(),
+    bin: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    copy(src, dst, true, 0)?;
     copied();
-    tree.retire(src, dst).map_err(|error| {
+    verify(src, dst, 0).map_err(|e| {
         io::Error::other(format!(
-            "Copied to {}. New, changed or unverified items were kept at the source. {error}",
+            "Copied to {}. The original was kept because verification failed. {e}",
             dst.display()
         ))
+    })?;
+    bin(src).map_err(|_| {
+        io::Error::other(
+            "Copied. The original was kept because it cannot be moved to the Recycle Bin.",
+        )
     })
 }
 
 pub(super) fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    copy(src, dst, false, 0).map(drop)
+    copy(src, dst, false, 0)
 }
 
-fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<Entry> {
+fn copy(src: &Path, dst: &Path, cut: bool, depth: usize) -> io::Result<()> {
+    let meta = inspect(src, depth)?;
+    if meta.is_symlink() {
+        #[cfg(windows)]
+        return windows::link(src, dst);
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(fs::read_link(src)?, dst);
+    }
+    if meta.is_dir() {
+        #[cfg(windows)]
+        let _dir = windows::directory(dst)?;
+        #[cfg(unix)]
+        fs::create_dir(dst)?;
+        for child in fs::read_dir(src)? {
+            let child = child?;
+            copy(&child.path(), &dst.join(child.file_name()), cut, depth + 1)?;
+        }
+        return Ok(());
+    }
+    #[cfg(windows)]
+    if cut {
+        return windows::publish(src, dst);
+    }
+    super::copy_new(src, dst)
+}
+
+fn inspect(path: &Path, depth: usize) -> io::Result<fs::Metadata> {
     if depth > 256 {
         return Err(io::Error::other("Too many nested folders"));
     }
-    let original = if cut {
-        Guard::open(src, false)?
+    // Windows std recognizes name surrogates, including junctions, as symlinks.
+    let m = path.symlink_metadata()?;
+    if m.is_symlink() || m.is_dir() || m.is_file() {
+        Ok(m)
     } else {
-        Guard::shared(src)?
-    };
-    let source = original.stamp()?;
-    let mut children = Vec::new();
-    let copy = if source.link {
-        original.copy_link(dst)?;
-        let output = Guard::open(dst, false)?;
-        if fs::read_link(src)? != fs::read_link(dst)? {
-            return Err(changed(dst));
-        }
-        output.stamp()?
-    } else if source.directory {
-        if cut {
-            original.check_folder()?;
-        }
-        fs::create_dir(dst)?;
-        let output = Guard::destination_dir(dst)?;
-        let folder = output.stamp()?;
-        if !folder.directory || folder.link {
-            return Err(changed(dst));
-        }
-        for child in fs::read_dir(src)? {
-            let child = child?;
-            let entry = copy(&child.path(), &dst.join(child.file_name()), cut, depth + 1)?;
-            if cut {
-                children.push(entry);
-            }
-        }
-        if !folder.matches(&Guard::open(dst, false)?.stamp()?) {
-            return Err(changed(dst));
-        }
-        folder
-    } else if cut {
-        let published = original.publish(dst)?;
-        #[cfg(test)]
-        super::cut_tests::after_publish(dst);
-        published
-    } else {
-        super::copy_new(src, dst)?;
-        Guard::shared(dst)?.stamp()?
-    };
-    if source.link != copy.link
-        || source.directory != copy.directory
-        || (cut && !source.link && !source.directory && source.size != copy.size)
-    {
-        return Err(changed(dst));
+        Err(io::Error::other("Special files cannot be copied safely"))
     }
-    Ok(Entry {
-        name: src.file_name().unwrap_or_default().into(),
-        source,
-        copy,
-        children,
-    })
+}
+
+fn names(path: &Path) -> io::Result<Vec<OsString>> {
+    let mut names = fs::read_dir(path)?
+        .map(|item| item.map(|e| e.file_name()))
+        .collect::<io::Result<Vec<_>>>()?;
+    names.sort_unstable();
+    Ok(names)
 }
 
 fn changed(path: &Path) -> io::Error {
     io::Error::other(format!("{} changed during the move", path.display()))
 }
 
-impl Entry {
-    fn retire(&self, src: &Path, dst: &Path) -> io::Result<()> {
-        let source = Guard::open(src, true)?;
-        let copy = Guard::open(dst, false)?;
-        if !self.copy.matches(&copy.stamp()?) {
-            return Err(changed(dst));
-        }
-        let now = source.stamp()?;
-        // Removing an earlier sibling can change the link count and change time.
-        if !self.source.matches(&now) && !self.source.lost_link(&now) {
+fn verify(src: &Path, dst: &Path, depth: usize) -> io::Result<()> {
+    let a = inspect(src, depth)?;
+    let b = inspect(dst, depth)?;
+    if a.file_type() != b.file_type() {
+        return Err(changed(src));
+    }
+    if a.is_symlink() {
+        if fs::read_link(src)? != fs::read_link(dst)? {
             return Err(changed(src));
         }
-        if !now.directory && !now.link {
-            // Verify bytes once, as late as possible. Metadata alone can match
-            // on a coarse clock even if a same-size write raced publication.
-            source.verify(&copy)?;
-            if now != source.stamp()? || self.copy != copy.stamp()? {
+    } else if a.is_dir() {
+        let children = names(src)?;
+        if children != names(dst)? {
+            return Err(changed(src));
+        }
+        for name in children {
+            verify(&src.join(&name), &dst.join(&name), depth + 1)?;
+        }
+    } else {
+        if a.len() != b.len() {
+            return Err(changed(src));
+        }
+        let (mut input, mut output) = (fs::File::open(src)?, fs::File::open(dst)?);
+        let (mut left, mut right) = (vec![0; 65536], vec![0; 65536]);
+        loop {
+            let n = input.read(&mut left)?;
+            output.read_exact(&mut right[..n])?;
+            if left[..n] != right[..n] || (n == 0 && output.read(&mut right[..1])? != 0) {
                 return Err(changed(src));
             }
+            if n == 0 {
+                break;
+            }
         }
-        if now.directory && !now.link {
-            source.check_folder()?;
-        }
-        let mut result = Ok(());
-        for entry in &self.children {
-            let next = entry.retire(&src.join(&entry.name), &dst.join(&entry.name));
-            result = result.and(next);
-        }
-        result?;
-        if now.directory && !now.link {
-            source.check_folder()?;
-        }
-        source.remove(&now)
     }
+    Ok(())
 }
