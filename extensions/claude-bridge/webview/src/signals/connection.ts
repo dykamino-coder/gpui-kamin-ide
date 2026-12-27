@@ -8,6 +8,9 @@ import { signal } from '@preact/signals'
 // re-pulled via a replay.
 export const reconnectNonce = signal(0)
 
+// A native page starts attached. In the browser the workspace socket owns this state.
+export const workspaceOnline = signal(true)
+
 export const mcpLoading = signal(true)
 export const tabPromptReady = signal<Map<string, boolean>>(new Map())
 /** Per-tab timestamp of last input send — prevents prompt echo from re-enabling input */
