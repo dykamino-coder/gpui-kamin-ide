@@ -57098,6 +57098,9 @@ function mergeSegmentIndex(prev, index) {
     ...index
   };
 }
+function noSegmentIndex(beforeFirstTurn) {
+  return { boundaries: [], counts: [], ...beforeFirstTurn ? { toolUsage: [] } : {} };
+}
 
 // ../packages/client/host/reconnect-resync.ts
 var RECONNECT_RELOAD_GRACE_MS = 3e4;
@@ -61650,7 +61653,7 @@ var ChatHistoryStore = class {
     }
   }
   loadBoundaries() {
-    const index = this.lastSegmentIndex ?? { boundaries: [], counts: [] };
+    const index = this.lastSegmentIndex ?? noSegmentIndex(this.emptyBeforeFirstTurn(this.streams.snapshot().length));
     emitPageEvent(this.window.webContents, "jsonl:boundaries-result", this.tabId, index);
   }
   loadSegment(fromTs, toTs) {
@@ -63999,6 +64002,9 @@ function changeKeys(layout, keyFor) {
 }
 function forStorage(layout, chat) {
   return changeKeys(layout, (id) => {
+    if (typeof id !== "string") return;
+    if (id.startsWith("chat:")) return id;
+    if (id.startsWith("tab:")) return id.slice(4);
     const tab = chat(id);
     return tab?.conversationId ? "chat:" + tab.conversationId : tab?.id;
   });
@@ -64007,7 +64013,7 @@ function forTabs(layout, tabs2) {
   if (!layout.reading) return layout;
   const keys = /* @__PURE__ */ new Map();
   for (const tab of tabs2) {
-    keys.set(tab.id, tab.id);
+    if (!tab.conversationId) keys.set(tab.id, tab.id);
     if (tab.conversationId) keys.set("chat:" + tab.conversationId, tab.id);
   }
   return changeKeys(layout, (id) => keys.get(id));

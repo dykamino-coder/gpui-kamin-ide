@@ -174,3 +174,14 @@ test('a restarted desktop gets its own conversation under the new tab ID', () =>
   const tabs = [{ id: 'old', conversationId: 'other' }, { id: 'new', conversationId: 'kept' }]
   expect(forTabs(saved, tabs).reading).toEqual({ places: [['new', place]], steps: [[key('new'), true]] })
 })
+
+test('a reused tab receives neither temporary choices nor a delayed position owned by another chat', () => {
+  const place = { scrollTop: 81, atBottom: false }
+  const tab = { id: 'T', conversationId: 'B' }
+  const saved = forStorage({ reading: {
+    places: [['chat:A', place], ['tab:T', place]],
+    steps: [[JSON.stringify(['T', 'same', null]), true]],
+  } }, () => ({ id: 'T' }))
+  expect(forTabs(saved, [tab]).reading).toEqual({ places: [], steps: [] })
+  expect(forTabs(saved, [tab, { id: 'new', conversationId: 'A' }]).reading?.places).toEqual([['new', place]])
+})

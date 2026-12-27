@@ -68,6 +68,9 @@ function changeKeys(layout: LayoutState, keyFor: (id: string) => string | undefi
 
 export function forStorage(layout: LayoutState, chat: (id: string) => Chat | undefined): LayoutState {
   return changeKeys(layout, id => {
+    if (typeof id !== 'string') return
+    if (id.startsWith('chat:')) return id
+    if (id.startsWith('tab:')) return id.slice(4)
     const tab = chat(id)
     return tab?.conversationId ? 'chat:' + tab.conversationId : tab?.id
   })
@@ -77,7 +80,7 @@ export function forTabs(layout: LayoutState, tabs: readonly Chat[]): LayoutState
   if (!layout.reading) return layout
   const keys = new Map<string, string>()
   for (const tab of tabs) {
-    keys.set(tab.id, tab.id)
+    if (!tab.conversationId) keys.set(tab.id, tab.id)
     if (tab.conversationId) keys.set('chat:' + tab.conversationId, tab.id)
   }
   return changeKeys(layout, id => keys.get(id))

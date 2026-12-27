@@ -75,13 +75,13 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
     const stopReading = role === 'chat' ? bindReading(bridge) : undefined
     // Restore names before publishing the first tab. Older hosts still
     // deliver the layout separately, without delaying the rest of startup.
-    function hydrateLayout(l?: LayoutState): void {
+    function hydrateLayout(l?: LayoutState, owners?: TabInfo[]): void {
       if (typeof l?.filePanelVisible === 'boolean') filePanelVisible.value = l.filePanelVisible
       if (typeof l?.filePanelBottomVisible === 'boolean') filePanelBottomVisible.value = l.filePanelBottomVisible
       if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
         filePanelSplit.value = l.filePanelSplit
       hydrateTurnSteps(l?.turnSteps)
-      if (role === 'chat') restoreReading(l?.reading)
+      if (role === 'chat') restoreReading(l?.reading, owners)
       keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
     }
 
@@ -130,7 +130,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
           return ownErrors(bridge).getStartState!()
         })
         if (start.layout) {
-          hydrateLayout(start.layout)
+          hydrateLayout(start.layout, start.tabs)
           layoutRequested = true
         }
         config = start.config

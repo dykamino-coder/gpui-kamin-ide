@@ -12,6 +12,7 @@
 
 import type { LayoutState } from '@kamin/bridge-contracts/types'
 import type { ScrollAnchor } from '../components/jsonl-viewer/scroll-anchor'
+import { readingKey, type Owners } from './reading-key'
 import { vscodeApi } from '../lib/webview-api'
 
 export interface TabScroll {
@@ -39,7 +40,13 @@ function load(): Array<[string, TabScroll]> {
   )
 }
 
-export const tabScrollMemory = new Map<string, TabScroll>(load())
+// Readers ask by live tab. Iteration and persistence use the captured owner.
+class Places extends Map<string, TabScroll> {
+  override get(tab: string) { return super.get(readingKey(tab)) }
+  override has(tab: string) { return super.has(readingKey(tab)) }
+  override delete(tab: string) { return super.delete(readingKey(tab)) }
+}
+export const tabScrollMemory = new Places(load())
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -50,12 +57,14 @@ export function bindPlaces(write?: typeof writePlaces): void {
   writePlaces = write
 }
 
-export function restorePlaces(saved: NonNullable<LayoutState['reading']>['places']): void {
+export function restorePlaces(saved: NonNullable<LayoutState['reading']>['places'], owners?: Owners): void {
   if (!saved?.length) return
   // Native document state can be older than the place another window sent.
   const all = new Map(tabScrollMemory)
-  for (const [id, place] of saved)
+  for (const [tab, place] of saved) {
+    const id = readingKey(tab, owners)
     if ((place.changedAt ?? 0) >= (all.get(id)?.changedAt ?? 0)) all.set(id, place)
+  }
   tabScrollMemory.clear()
   const recent = [...all].sort((a, b) => (a[1].changedAt ?? 0) - (b[1].changedAt ?? 0))
   for (const [id, place] of recent.slice(-KEPT_TABS)) tabScrollMemory.set(id, place)
@@ -66,6 +75,7 @@ export function save(): void {
   clearTimeout(saveTimer)
   saveTimer = undefined
   const places = [...tabScrollMemory].filter(([id]) => dirty.has(id))
+    .map(([id, place]): [string, TabScroll] => [id.startsWith('chat:') ? id : 'tab:' + id, place])
   dirty.clear()
   if (places.length) writePlaces?.({ reading: { places } })
   try {
@@ -79,12 +89,14 @@ export function save(): void {
 
 /** Remember where the reader is in a tab; the newest place moves to the end. */
 export function rememberScroll(tabId: string, place: TabScroll): void {
-  if (!place.atBottom || !tabScrollMemory.get(tabId)?.atBottom) dirty.add(tabId)
+  const owner = readingKey(tabId)
+  if (!place.atBottom || !tabScrollMemory.get(tabId)?.atBottom) dirty.add(owner)
   tabScrollMemory.delete(tabId)
-  tabScrollMemory.set(tabId, { ...place, changedAt: Date.now() })
+  tabScrollMemory.set(owner, { ...place, changedAt: Date.now() })
   for (const oldest of tabScrollMemory.keys()) {
     if (tabScrollMemory.size <= KEPT_TABS) break
-    tabScrollMemory.delete(oldest)
+    dirty.delete(oldest)
+    Map.prototype.delete.call(tabScrollMemory, oldest)
   }
   saveTimer ??= setTimeout(save, SAVE_AFTER_MS)
 }

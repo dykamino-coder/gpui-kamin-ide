@@ -1,11 +1,12 @@
 import type { KaminBridgeApi, LayoutState } from '@kamin/bridge-contracts/types'
+import type { Owners } from './reading-key'
 import { bindPlaces, restorePlaces, save } from './scroll-memory'
 import { bindStepChoices, restoreSteps } from './turn-steps'
 
 /** The start reply precedes the first layout of the rows. */
-export function restoreReading(reading: LayoutState['reading']): void {
-  restoreSteps(reading?.steps)
-  restorePlaces(reading?.places)
+export function restoreReading(reading: LayoutState['reading'], owners?: Owners): void {
+  restoreSteps(reading?.steps, owners)
+  restorePlaces(reading?.places, owners)
 }
 
 export function bindReading(bridge: Pick<KaminBridgeApi, 'setLayout'>): () => void {
