@@ -215,7 +215,9 @@ impl RootView {
                                     el.child(div().text_color(rgba(p.accent_red)).child(message))
                                 })
                                 .when_some(t.exit, |el, code| {
-                                    el.child(crate::ui::term_exit::term_exit(code, p, &self.tx))
+                                    el.child(crate::ui::term_exit::term_exit(
+                                        t.id, code, p, &self.tx,
+                                    ))
                                 }),
                         ),
                 )

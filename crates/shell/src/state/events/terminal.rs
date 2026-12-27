@@ -35,7 +35,7 @@ impl RootView {
             ShellEvent::Term(TermEvent::TermExited { id, code, elapsed }) => {
                 self.terminal_exited(id, code, elapsed)
             }
-            ShellEvent::Term(TermEvent::TermRestart) => self.restart_terminal(),
+            ShellEvent::Term(TermEvent::TermRestart(id)) => self.restart_terminal_by_id(id),
             ShellEvent::Term(TermEvent::TermClipboard(text)) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
             }
@@ -85,11 +85,17 @@ impl RootView {
                     t.scroll(alacritty_terminal::grid::Scroll::Delta(n));
                 }
             }
-            ShellEvent::Term(TermEvent::TermSelect(i)) if i < self.term.terminals.len() => {
+            ShellEvent::Term(TermEvent::TermSelect(id)) => {
+                let Some(i) = self.terminal_index(id) else {
+                    return;
+                };
                 self.term.term_active = i;
                 self.term_find_recount(cx);
             }
-            ShellEvent::Term(TermEvent::TermClose(i)) => {
+            ShellEvent::Term(TermEvent::TermClose(id)) => {
+                let Some(i) = self.terminal_index(id) else {
+                    return;
+                };
                 self.close_terminal(i);
             }
             ShellEvent::Term(TermEvent::ToggleTermMenu) => {
@@ -98,6 +104,10 @@ impl RootView {
             // Сюда диспетчер чужого не пришлёт
             _ => {}
         }
+    }
+
+    fn terminal_index(&self, id: u64) -> Option<usize> {
+        tab_index(self.term.terminals.iter().map(|t| t.id), id)
     }
 
     fn close_terminal(&mut self, i: usize) {
@@ -115,7 +125,7 @@ impl RootView {
     /// иначе причина исчезла бы вместе с табом.
     fn terminal_exited(&mut self, id: u64, code: u32, elapsed: std::time::Duration) {
         const TOO_SOON: std::time::Duration = std::time::Duration::from_secs(2);
-        let Some(i) = self.term.terminals.iter().position(|t| t.id == id) else {
+        let Some(i) = self.terminal_index(id) else {
             return;
         };
         let term = &mut self.term.terminals[i];
@@ -126,7 +136,15 @@ impl RootView {
     }
 
     pub(crate) fn restart_terminal(&mut self) {
-        let i = self.term.term_active;
+        if let Some(term) = self.term.terminals.get(self.term.term_active) {
+            self.restart_terminal_by_id(term.id);
+        }
+    }
+
+    fn restart_terminal_by_id(&mut self, id: u64) {
+        let Some(i) = self.terminal_index(id) else {
+            return;
+        };
         let Some(old) = self
             .term
             .terminals
@@ -139,5 +157,28 @@ impl RootView {
             Ok(term) => self.term.terminals[i] = term,
             Err(e) => self.push_syslog("error", "terminal", &format!("spawn failed: {e}")),
         }
+    }
+}
+
+fn tab_index(mut ids: impl Iterator<Item = u64>, id: u64) -> Option<usize> {
+    ids.position(|candidate| candidate == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exit_before_close_cannot_retarget_the_neighbour() {
+        let mut tabs = vec![41, 42, 43];
+        let queued = TermEvent::TermClose(tabs[1]);
+        tabs.remove(0);
+        let TermEvent::TermClose(id) = queued else {
+            unreachable!()
+        };
+        let index = tab_index(tabs.iter().copied(), id).unwrap();
+        assert_eq!(tabs.remove(index), 42);
+        assert_eq!(tab_index(tabs.iter().copied(), id), None);
+        assert_eq!(tabs, [43]);
     }
 }
