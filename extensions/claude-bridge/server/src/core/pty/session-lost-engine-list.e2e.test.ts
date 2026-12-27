@@ -95,10 +95,12 @@ it.each(PAIRS)(
     const { id, log } = await lostList(next, last, tag, 'file')
     // Earlier ChatGPT rows keep a picture so, and the repair of a Claude transcript would rewrite them.
     const url = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=='
+    // Every row of the log names the row before it. One without a parent would be a rewind to the start.
+    const newest = JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)!) as { uuid: string }
     const picture = (role: 'user' | 'assistant') => ({
       type: role,
       uuid: `${role}-picture-${tag}`,
-      parentUuid: null,
+      parentUuid: role === 'user' ? newest.uuid : `user-picture-${tag}`,
       engine: 'codex',
       message: { role, content: [{ type: 'image', source: { type: 'url', url } }] },
     })
