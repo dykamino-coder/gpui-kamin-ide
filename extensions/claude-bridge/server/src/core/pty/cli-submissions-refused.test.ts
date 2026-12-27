@@ -75,14 +75,20 @@ it.each(['the record', 'the answer of the mod'])(
   },
 )
 
-it('waits for a hook longer than any silence limit', async () => {
+// While the hooks of an entered prompt run the CLI shows itself at work; not for one of the plugin's,
+// which goes past the person's draft.
+it.each([
+  ['entered', 'working'],
+  ["past the person's draft", 'idle'],
+] as const)('waits for a hook longer than any silence limit: %s', async (way, status) => {
   const f = await chat()
+  if (way !== 'entered') f.run('prompt.change', { text: 'mine', origin: { kind: 'keys' } })
   await f.send('slow', 'refuse me')
   for (let passed = 0; passed < 45; passed += 5) {
     f.pass(5000)
     await f.tick()
     expect(f.transport.healthy()).toBe(true)
-    f.control!.nativeStatus('idle')
+    f.control!.nativeStatus(status)
   }
   expect(f.states('slow').at(-1)).toBe('sending')
   await f.drop()

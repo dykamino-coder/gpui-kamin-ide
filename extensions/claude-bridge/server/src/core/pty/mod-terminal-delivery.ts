@@ -4,8 +4,9 @@ import { needsTerminalDelivery } from './terminal-delivery-policy'
 import { NOT_SHOWN } from './session-paste'
 import { getSessionInputSnapshot, sessionInputAllowed, submitCoordinatedText } from './session-input-coordinator'
 
-/** The messages of a CLI with the mod that go through its terminal: commands and
- *  mentions the CLI expands, and the first message after the CLI was stopped there. */
+/** The messages of a CLI with the mod that go through its terminal: every one the person enters.
+ *  Commands and mentions, which the CLI expands, are typed there; the mod itself puts the plain
+ *  ones into the composer (`filled`), and the terminal only presses Enter. */
 export function modTerminalDelivery(
   session: PtySession,
   blocked: () => boolean,
