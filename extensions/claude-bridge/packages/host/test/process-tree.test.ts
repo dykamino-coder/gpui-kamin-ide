@@ -1,14 +1,18 @@
 import { EventEmitter } from 'node:events'
 import { spawn as realSpawn } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { endProcessTree, endProcessTreeSync, TREE_KILL_DEADLINE_MS, type TreeRoot } from '../process-tree'
+import { endProcessTree, endProcessTreeSync, WINDOWS_TREE_DEADLINE_MS, type TreeRoot } from '../process-tree'
 
-type Killer = EventEmitter & { kill: ReturnType<typeof vi.fn>; args: string[] }
+type Killer = EventEmitter & { kill: ReturnType<typeof vi.fn>; args: string[]; stderr: EventEmitter }
 
 function double(behave: (killer: Killer) => void) {
   const killers: Killer[] = []
   const spawn = vi.fn((command: string, args: string[]) => {
-    const killer = Object.assign(new EventEmitter(), { kill: vi.fn(), args: [command, ...args] })
+    const killer = Object.assign(new EventEmitter(), {
+      kill: vi.fn(),
+      args: [command, ...args],
+      stderr: new EventEmitter(),
+    })
     killers.push(killer)
     queueMicrotask(() => behave(killer))
     return killer
@@ -16,15 +20,15 @@ function double(behave: (killer: Killer) => void) {
   return { spawn, killers }
 }
 
-function root(): TreeRoot & { kill: ReturnType<typeof vi.fn> } {
-  return { pid: 4242, exitCode: null, signalCode: null, kill: vi.fn(() => true) }
+function root(pid = 4242): TreeRoot & { kill: ReturnType<typeof vi.fn> } {
+  return { pid, exitCode: null, signalCode: null, kill: vi.fn(() => true) }
 }
 
 afterEach(() => vi.useRealTimers())
 
 describe('ending a process tree on Windows', () => {
   it('ends the tree with taskkill /T when it succeeds, and leaves the root to it', async () => {
-    const { spawn, killers } = double((k) => k.emit('exit', 0))
+    const { spawn, killers } = double((k) => k.emit('close', 0))
     const child = root()
     expect(await endProcessTree(child, { spawn, platform: 'win32' })).toEqual({ tree: true, via: 'tree' })
     expect(killers[0]!.args).toEqual(['taskkill', '/pid', '4242', '/T', '/F'])
@@ -36,7 +40,7 @@ describe('ending a process tree on Windows', () => {
     const { spawn, killers } = double(() => undefined)
     const child = root()
     const ended = endProcessTree(child, { spawn, platform: 'win32' })
-    await vi.advanceTimersByTimeAsync(TREE_KILL_DEADLINE_MS - 1)
+    await vi.advanceTimersByTimeAsync(WINDOWS_TREE_DEADLINE_MS - 1)
     expect(child.kill).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(await ended).toMatchObject({ tree: false, via: 'root', reason: expect.stringContaining('did not finish') })
@@ -44,8 +48,40 @@ describe('ending a process tree on Windows', () => {
     expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL')
   })
 
+  it('ends the trees asked for together in one run', async () => {
+    const { spawn, killers } = double((k) => k.emit('close', 0))
+    const ends = [1, 2, 3].map((pid) => endProcessTree(root(pid), { spawn, platform: 'win32' }))
+    expect(await Promise.all(ends)).toEqual(Array(3).fill({ tree: true, via: 'tree' }))
+    expect(killers.map(({ args }) => args)).toEqual([
+      ['taskkill', '/pid', '1', '/pid', '2', '/pid', '3', '/T', '/F'],
+    ])
+  })
+
+  it('ends only the root whose tree the shared run did not end', async () => {
+    const { spawn } = double((k) => {
+      k.stderr.emit('data', Buffer.from('ERROR: The process "22" not found.\r\n'))
+      k.emit('close', 128)
+    })
+    const roots = [root(11), root(22), root(33)]
+    const ends = await Promise.all(roots.map((each) => endProcessTree(each, { spawn, platform: 'win32' })))
+    expect(ends.map(({ tree }) => tree)).toEqual([true, false, true])
+    expect(roots.map(({ kill }) => kill.mock.calls.length)).toEqual([0, 1, 0])
+  })
+
+  it('a stop that gives up early leaves the run to the others', async () => {
+    vi.useFakeTimers()
+    const { spawn, killers } = double(() => undefined)
+    const early = endProcessTree(root(1), { spawn, platform: 'win32', deadlineMs: 10 })
+    const late = endProcessTree(root(2), { spawn, platform: 'win32' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(await early).toMatchObject({ tree: false, via: 'root' })
+    expect(killers[0]!.kill).not.toHaveBeenCalled()
+    killers[0]!.emit('close', 0)
+    expect(await late).toEqual({ tree: true, via: 'tree' })
+  })
+
   it('terminates the root when taskkill /T fails', async () => {
-    const { spawn } = double((k) => k.emit('exit', 1))
+    const { spawn } = double((k) => k.emit('close', 1))
     const child = root()
     expect(await endProcessTree(child, { spawn, platform: 'win32' })).toMatchObject({ tree: false, via: 'root' })
     expect(child.kill).toHaveBeenCalledOnce()
@@ -70,7 +106,7 @@ describe('ending a process tree on Windows', () => {
   })
 
   it('does not end a root that already exited', async () => {
-    const { spawn } = double((k) => k.emit('exit', 128))
+    const { spawn } = double((k) => k.emit('close', 128))
     const child = { ...root(), exitCode: 0 }
     await endProcessTree(child, { spawn, platform: 'win32' })
     expect(child.kill).not.toHaveBeenCalled()
@@ -88,7 +124,7 @@ describe('ending a process tree on Windows', () => {
       expect(spawnSync).toHaveBeenCalledWith(
         'taskkill',
         ['/pid', '4242', '/T', '/F'],
-        expect.objectContaining({ timeout: TREE_KILL_DEADLINE_MS }),
+        expect.objectContaining({ timeout: WINDOWS_TREE_DEADLINE_MS }),
       )
       expect(kill.mock.calls.some(([, signal]) => signal === 'SIGKILL')).toBe(!confirmed)
     } finally {
@@ -115,6 +151,15 @@ it.each([true, false])('checks POSIX group exit promptly and respects short dead
   } finally {
     kill.mockRestore()
   }
+})
+
+it.runIf(process.platform === 'win32')('ends six real trees asked for at once', { timeout: 30_000 }, async () => {
+  const roots = Array.from({ length: 6 }, () =>
+    realSpawn('cmd.exe', ['/d', '/c', 'ping -n 60 127.0.0.1 >nul'], { windowsHide: true, stdio: 'ignore' }),
+  )
+  await Promise.all(roots.map((child) => new Promise((r) => child.once('spawn', r))))
+  const ends = await Promise.all(roots.map((child) => endProcessTree(child)))
+  expect(ends).toEqual(Array(6).fill({ tree: true, via: 'tree' }))
 })
 
 describe.skipIf(process.platform === 'win32')('ending a process tree on POSIX', () => {
