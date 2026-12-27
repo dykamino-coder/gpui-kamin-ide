@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { flushRowReceipts } from './attachment-storage'
 import type { PtySession } from '../types/pty'
 import {
   attachmentDisplay,
@@ -22,7 +23,7 @@ function fixture() {
   return { session, journal, root, close: () => fs.rmSync(root, { recursive: true, force: true }) }
 }
 
-it('binds a terminal drop to the new bytes even if an older identical prompt is replayed beside it', () => {
+it('binds a terminal drop to the new bytes even if an older identical prompt is replayed beside it', async () => {
   const { session, root, journal, close } = fixture()
   try {
     const row = (uuid: string, _pos: number) => ({
@@ -53,11 +54,12 @@ it('binds a terminal drop to the new bytes even if an older identical prompt is 
         .attachmentKinds,
     ).toEqual(['folder'])
   } finally {
+    await flushRowReceipts(root)
     close()
   }
 })
 
-it('does not mark a mismatched draft or a typed upload reference as a drop', () => {
+it('does not mark a mismatched draft or a typed upload reference as a drop', async () => {
   const { session, root, close } = fixture()
   try {
     expect(attachmentDisplay(session, content + '-edited', draft)).toBeUndefined()
@@ -67,6 +69,7 @@ it('does not mark a mismatched draft or a typed upload reference as a drop', () 
       [],
     )
   } finally {
+    await flushRowReceipts(root)
     close()
   }
 })

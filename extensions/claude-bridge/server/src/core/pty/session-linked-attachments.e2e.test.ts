@@ -1,4 +1,4 @@
-import { chat, connect, ENGINES } from './session-three-engines.test-support'
+import { chat, connect, ENGINES, say, switchTo, type HostClient } from './session-three-engines.test-support'
 import { expect, it, vi } from 'vitest'
 import { text } from '../../../test-support/session-client'
 import { endTestSessions } from '../../../test-support/end-sessions'
@@ -67,3 +67,56 @@ it.each(ENGINES)(
   },
   90_000,
 )
+
+async function linkedChat() {
+  const client = await chat('codex', '')
+  client.send({
+    type: 'session:submitText',
+    data,
+    submissionId: 'linked',
+    submissionContext: { original: { text: prompt, attachments } },
+  })
+  await client.entry((row) => row.type === 'assistant', 30_000)
+  return client
+}
+
+async function reopened(client: HostClient, id: string) {
+  await endTestSessions()
+  client.close()
+  const reader = await connect()
+  reader.send({
+    type: 'session:resume',
+    token: 'tok-a',
+    protocolVersion: 1,
+    cwd: '',
+    conversationId: id,
+    startAsleep: true,
+    noSpawnOnNotFound: true,
+    history: { mode: 'paged' },
+  })
+  const row = await reader.entry((e) => e.type === 'user' && text(e) === data, 30_000)
+  expect(row.attachmentKinds).toEqual(['folder', 'file', 'file'])
+  await endTestSessions()
+  reader.close()
+}
+
+it('opens a fork with the same linked files as the original', async () => {
+  const writer = await linkedChat()
+  const { conversationId } = await writer.next((f) => f.type === 'session:conversation-id')
+  const from = writer.frames.length
+  await say(writer, '/branch', 'fork')
+  const fork = await writer.next(
+    (f) => f.type === 'session:conversation-id' && f.conversationId !== conversationId,
+    20_000,
+    from,
+  )
+  await reopened(writer, fork.conversationId)
+}, 90_000)
+
+it('keeps the initial segment attachments across an engine round trip', async () => {
+  const writer = await linkedChat()
+  await switchTo(writer, 'claude')
+  await switchTo(writer, 'codex')
+  const current = writer.frames.findLast((f) => f.type === 'session:conversation-id')!
+  await reopened(writer, current.conversationId)
+}, 90_000)

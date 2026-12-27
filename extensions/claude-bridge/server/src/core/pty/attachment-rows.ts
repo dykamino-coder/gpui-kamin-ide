@@ -1,5 +1,4 @@
 import fs from 'node:fs'
-import path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import {
@@ -15,9 +14,7 @@ import {
 } from '@kamin/bridge-submissions'
 import type { PtySession } from '../types/pty'
 import type { Tagged } from './jsonl-replay'
-import { hasManifest, manifestLayout } from '../conversation/manifest'
-import { warnLog } from '../logging'
-import { replaceFile } from '../utils/replace-file'
+import { receiptReader, saveRowReceipt } from './attachment-storage'
 import { restoreHistoryMessage } from './message-file'
 
 export interface AttachmentSend {
@@ -59,13 +56,7 @@ export function recordAttachmentRow(session: PtySession, send: AttachmentSend, u
   const display = send.attachmentDisplay
   if (!root || !display || display.uuid) return
   display.uuid = uuid
-  try {
-    const dir = path.join(root, '.bridge-attachment-rows')
-    fs.mkdirSync(dir, { recursive: true })
-    replaceFile(path.join(dir, name(uuid, send.text)), JSON.stringify(display.kinds))
-  } catch {
-    warnLog('Could not save the attachment display receipt')
-  }
+  saveRowReceipt(root, name(uuid, send.text), display.kinds)
 }
 
 /** Terminal delivery has no returned UUID. Use the same ordered prompt
@@ -103,37 +94,16 @@ export function recordTerminalAttachments(
   }
 }
 
-// Resolve the possible storage locations at most once per history batch.
-// A chat's first native segment can predate its shared directory.
-function directories(root: string): string[] {
-  const roots = [root]
-  if (hasManifest(root)) roots.push(...(manifestLayout(root)?.segments.map((s) => s.settingsDir) ?? []))
-  return [...new Set(roots)].map((dir) => path.join(dir, '.bridge-attachment-rows')).filter((dir) => fs.existsSync(dir))
-}
-
 export function promptProjection(root?: string) {
-  let locations: string[] | undefined
+  let lookup: ReturnType<typeof receiptReader> | undefined
   return (entry: JsonlEntry): JsonlEntry => {
     if (!root) return entry
     const row = restoreHistoryMessage(entry, root)
     if (!row.uuid) return row
     const prompt = mainPromptText(row)
     if (!prompt || !/[\\/]/.test(prompt)) return row
-    locations ??= directories(root)
-    if (!locations.length) return row
-    const file = name(row.uuid, prompt)
-    for (const dir of locations) {
-      try {
-        const receipt = path.join(dir, file)
-        const info = fs.statSync(receipt, { throwIfNoEntry: false })
-        if (!info?.isFile() || info.size > 1024) continue
-        const kinds: unknown = JSON.parse(fs.readFileSync(receipt, 'utf8'))
-        if (Array.isArray(kinds) && kinds.length <= 64 && kinds.every((k) => k === 'file' || k === 'folder'))
-          return { ...row, attachmentKinds: kinds }
-      } catch {
-        // An unavailable receipt must never hide the original text.
-      }
-    }
-    return row
+    lookup ??= receiptReader(root)
+    const kinds = lookup(name(row.uuid, prompt))
+    return kinds ? { ...row, attachmentKinds: kinds } : row
   }
 }
