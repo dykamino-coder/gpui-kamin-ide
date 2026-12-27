@@ -1,14 +1,7 @@
-import { lineEngine } from './line-engine.js'
-import { stripMcpPrefix } from './mcp-tool-name.js'
-import { isAssistantNotice } from './conversation-records.js'
-import type { JsonlEntry } from './transcript-model.js'
+import type { CachedSegmentIndex } from '@kamin/bridge-client/host'
+import { isAssistantNotice, lineEngine, stripMcpPrefix, type JsonlEntry } from '@kamin/bridge-client/transcript'
 
-export interface ToolUsage {
-  name: string
-  count: number
-  failed: number
-  lastTs: string
-}
+export type ToolUsage = NonNullable<CachedSegmentIndex['toolUsage']>[number]
 
 // The file cursor excludes replayed ranges. Only overlapping message parts,
 // recent repeated ids and results arriving separately need individual state.

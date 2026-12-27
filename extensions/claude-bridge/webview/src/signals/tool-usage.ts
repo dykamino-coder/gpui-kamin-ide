@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals'
-import { ToolUsageIndex, type ToolUsage, type JsonlEntry } from '@kamin/bridge-client/transcript'
+import type { JsonlEntry } from '@kamin/bridge-client/transcript'
+import { ToolUsageIndex, type ToolUsage } from '@kamin/bridge-contracts/tool-usage-index'
 
-export { TOOL_USAGE_SEEN_MAX, type ToolUsage } from '@kamin/bridge-client/transcript'
+export { TOOL_USAGE_SEEN_MAX } from '@kamin/bridge-contracts/tool-usage-index'
 
 // A complete snapshot replaces the window, never adds to it. Live growth is
 // announced by the same forward reader that indexed the file. Only a page

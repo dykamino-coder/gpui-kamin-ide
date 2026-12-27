@@ -1,11 +1,11 @@
 import { ConversationMessageCounter } from '@kamin/bridge-contracts/conversation-messages'
 import type { JsonlEntry, ContentBlock } from '@kamin/bridge-contracts/jsonl-types'
 import type { TaskHistory } from '@kamin/bridge-contracts/task-history-index'
+import type { ToolUsage } from '@kamin/bridge-contracts/tool-usage-index'
 import type { ChildAgentRecord } from './child-agent-index'
 import {
   NON_RENDERING_ENTRY_TYPES as NON_RENDERING,
   SYNTHETIC_USER_TEXTS as SYNTHETIC_TEXTS,
-  type ToolUsage,
 } from '@kamin/bridge-client/transcript'
 import { isVisibleAttachment } from '@kamin/bridge-client/chat-view'
 // The streaming builder lives beside; existing importers keep this path.

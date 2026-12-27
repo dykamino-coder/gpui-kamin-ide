@@ -21,7 +21,7 @@ import { touchTab } from '../../signals/jsonl-eviction'
 import { settleSegmentNav } from '../../signals/segment-nav'
 import { projectTabTasks } from '../../signals/jsonl-project'
 import { acceptToolUsage, recordToolUsage, resetToolUsage } from '../../signals/tool-usage'
-import type { ToolUsage } from '@kamin/bridge-client/transcript'
+import type { ToolUsage } from '@kamin/bridge-contracts/tool-usage-index'
 import { vscodeApi } from '../../lib/webview-api'
 import { timed } from '../../lib/chat-perf'
 

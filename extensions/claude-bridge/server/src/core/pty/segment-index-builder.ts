@@ -1,5 +1,6 @@
 import { TaskHistoryIndex } from '@kamin/bridge-contracts/task-history-index'
-import { AgentHistoryIndex, BranchSegments, ToolUsageIndex } from '@kamin/bridge-client/transcript'
+import { ToolUsageIndex } from '@kamin/bridge-contracts/tool-usage-index'
+import { AgentHistoryIndex, BranchSegments } from '@kamin/bridge-client/transcript'
 import type { ChildAgentIndex } from './child-agent-index'
 import { isPromptEntry, type SegmentIndex } from './segment-index'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'

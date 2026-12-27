@@ -50,7 +50,6 @@ export { projectAgentReplayRow, projectForTools } from './session/tools-projecti
 export { RESUME_NOT_FOUND, resumeNotFoundError } from './session/resume-not-found.js'
 export { STOPPED_CALL } from './session/stopped-call.js'
 export { recentToolUsage } from './session/recent-tool-usage.js'
-export { ToolUsageIndex, TOOL_USAGE_SEEN_MAX, type ToolUsage } from './session/tool-usage-index.js'
 export { activeBranchIds, branchView, type BranchRow, type BranchView } from './session/active-branch.js'
 export { BranchSegments } from './session/branch-segments.js'
 export { ConversationMessageCounter, countConversationMessages } from './session/conversation-messages.js'
