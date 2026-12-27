@@ -25,10 +25,12 @@ pub struct Modal {
 impl Modal {
     pub(crate) fn default_button(&self) -> &'static str {
         match self.action {
-            ModalAction::QuitWithoutSaving
+            ModalAction::WorkspaceEdit(..)
+            | ModalAction::QuitWithoutSaving
             | ModalAction::DiscardAndQuit(_)
             | ModalAction::DiscardOrphan(..)
             | ModalAction::DiscardEditorTabs(_)
+            | ModalAction::TerminalPaste(..)
             | ModalAction::OverwriteEditor { .. } => "modal-cancel",
             _ => "modal-confirm",
         }
@@ -40,6 +42,8 @@ impl Modal {
 pub enum ModalAction {
     /// Демо-модалка Design-панели — подтверждение без побочных эффектов.
     Noop,
+    WorkspaceEdit(u64, std::sync::Arc<super::modal::workspace::Question>),
+    TerminalPaste(u64, std::sync::Arc<str>),
     QuitWithoutSaving,
     /// Выйти, отбросив несохранённые правки редактора.
     DiscardAndQuit(std::sync::Arc<[(gpui::EntityId, u64)]>),

@@ -48,6 +48,22 @@ it('adds the rules for the touched file after the result, in the names of this e
   expect(read(undefined, 'Bash')).toEqual([])
 })
 
+it.each(['claude', 'codex'] as const)('includes rules with one visible Bash file on %s', (engine) => {
+  session.engine = engine
+  const run = (command: string, text = 'source') =>
+    (
+      withToolRules(
+        session,
+        { name: 'Bash', input: { command } },
+        { content: [{ type: 'text', text }] },
+      ) as typeof result
+    ).content
+  expect(run('cat src/a.ts')).toHaveLength(2)
+  expect(run('cat "src/a b.ts"')).toHaveLength(2)
+  expect(run('cat src/a.ts', '')).toHaveLength(1)
+  for (const cmd of ['cat src/a.ts | head', 'cat src/a.ts src/b.ts', 'cat src/a.ts > out', 'cat src/*.ts'])
+    expect(run(cmd)).toHaveLength(1)
+})
 it('gives a rule once in each model context', () => {
   expect(read('thread:0')).toHaveLength(1)
   expect(read('thread:0')).toEqual([])

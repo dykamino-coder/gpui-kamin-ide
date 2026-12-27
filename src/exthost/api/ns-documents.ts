@@ -9,6 +9,7 @@ import type { NsHooks } from "./ns-builders.js"
 import { mirroredPath, saveOwned } from "./owner-requests.js"
 import { EventEmitter } from "./shared.js"
 import { TextDocument } from "./text-document.js"
+import { pathOf } from "./workspace-resources.js"
 
 /** vscode.TextDocumentContentChangeEvent (B5b) — real incremental changes. */
 interface ContentChange {
@@ -69,7 +70,7 @@ export function buildDocuments(h: NsHooks) {
         const snap: HostDocument = { uri: uri.toString(), languageId: "plaintext", version: 1, content: "" }
         return new TextDocument(uri, () => snap)
       }
-      const path = mirroredPath(docHost, uri.fsPath)
+      const path = mirroredPath(docHost, pathOf(uri))
       if (docHost.get(path)) return docFor(path)
       // Not open in an editor — load from disk and register it in the mirror
       // so it appears in textDocuments and gets change/close events.

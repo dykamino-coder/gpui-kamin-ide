@@ -63,15 +63,7 @@ impl RootView {
                     .try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
             }
         } else if self.sov.fif_open {
-            if let Some(hit) = self.sov.fif_results.get(self.fif_active_idx()) {
-                let _ = self.tx.try_send(ShellEvent::Ed(EdEvent::OpenFileAt(
-                    hit.abs.clone(),
-                    hit.line,
-                )));
-                let _ = self
-                    .tx
-                    .try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
-            }
+            self.activate_find_hit(self.sov.fif_gen, self.fif_active_idx());
         } else if self.sov.quickopen_open {
             if let Some(hit) = self.sov.quickopen_results.get(self.qo_active_idx()) {
                 let _ = self

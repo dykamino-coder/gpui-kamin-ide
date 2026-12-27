@@ -40,7 +40,7 @@ type CliMod = Awaited<ReturnType<typeof createCliModTransport>>
 type UsageRecorder = ReturnType<typeof createProxyUsageRecorder>
 
 /** The person's skills, agents, CLAUDE.md and project files, as last synced. */
-async function applyUserData({ config, sessionId, settingsDir, signal }: EngineLaunch): Promise<void> {
+async function applyUserData({ config, sessionId, settingsDir, signal, pluginsLinked }: EngineLaunch): Promise<void> {
   const owner = config.bearerHash
   if (!owner) return
   await startupStep(signal, 'Syncing Claude settings', () =>
@@ -48,7 +48,12 @@ async function applyUserData({ config, sessionId, settingsDir, signal }: EngineL
       signal?.throwIfAborted()
       const reject = (source: string, error: unknown) => queueConfigurationNotice({ id: sessionId }, source, error)
       applySyncData(settingsDir, owner, config.cwd, reject)
-      await linkSessionPlugins(settingsDir, owner, config.cwd).catch((error) => reject('plugins', error))
+      try {
+        const generation = await linkSessionPlugins(settingsDir, owner, config.cwd)
+        pluginsLinked?.(generation)
+      } catch (error) {
+        reject('plugins', error)
+      }
     }),
   )
 }

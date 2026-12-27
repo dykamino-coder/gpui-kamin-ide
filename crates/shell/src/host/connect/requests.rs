@@ -14,6 +14,14 @@ pub(super) fn handler(req_tx: Sender<ShellEvent>, generation: u64) -> kamin_ws::
                 kamin_ws::HostReply::Later
             }
             "shell.showMessage" => {
+                if let Some(data) = params.get(3).and_then(|o| o.get("workspaceEdit")) {
+                    let ticket = deferred::defer(generation, req_id);
+                    let modal = crate::ui::modal::workspace::Question::modal(data, ticket);
+                    if !modal.is_some_and(|m| req_tx.try_send(ShellEvent::OpenModal(m)).is_ok()) {
+                        deferred::reply(ticket, Value::Null);
+                    }
+                    return kamin_ws::HostReply::Later;
+                }
                 // (severity, message, items?) → тост + system-лог.
                 // С items — sticky-тост с кнопками, ответ хосту отложен
                 // (клик по кнопке = выбранный item; dismiss = null).

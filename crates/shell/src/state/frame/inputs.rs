@@ -12,6 +12,7 @@ use gpui_component::input::{InputEvent, InputState};
 mod search;
 impl RootView {
     pub(crate) fn frame_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.advance_modals();
         if let Some(id) = self.renaming_session.clone() {
             if self.rename_input.is_none() {
                 let seed = self

@@ -223,8 +223,8 @@ export async function antigravityUserHooks(
       ? peekInstructionUpdate(session, typeof native.lastUserInput === 'string' ? native.lastUserInput : '')
       : null
   if (update) contexts.push(update.text)
-  if (nativeEvent === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
-    contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args))
+  if (event === 'PostToolUse' && rawName.startsWith('mcp_bridge_'))
+    contexts.push(...antigravityToolRules(session.settingsDir, session.cwd, bareName, call.args, native.result))
   for (const hook of listSession(session.id)) {
     if (!hook.antigravityHook || hook.event !== event) continue
     const toolEvent = event === 'PreToolUse' || event === 'PostToolUse' || event === 'PostToolUseFailure'

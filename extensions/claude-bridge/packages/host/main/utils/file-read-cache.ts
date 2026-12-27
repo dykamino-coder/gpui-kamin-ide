@@ -1,3 +1,4 @@
+import { fileVersion } from '../mcp/tools/file-versions'
 // File identity and change time also catch same-size replacements that preserve
 // mtime. Explicit invalidation still covers Bridge writes on coarse filesystems.
 import { MAX_READ_BYTES } from '../mcp/tools/fs-shared'
@@ -19,6 +20,7 @@ const MAX_DECODED_BYTES = 2 * MAX_CACHEABLE_FILE_BYTES
 
 /** File text without its BOM, plus what is needed to write it back unchanged. */
 export interface CachedText {
+  version?: string
   /** Decoded text; empty for a binary file. */
   content: string
   encoding: TextEncoding
@@ -110,11 +112,12 @@ export async function readTextCached(filePath: string, stat?: Stats, readBytes?:
 
 // Rendered notebooks share the LRU budget with plain files. Retain only the
 // returned text, never the parsed JSON graph or large embedded media.
-export async function readNotebookCached(file: string, stat: Stats, render: () => Promise<string>): Promise<string> {
-  return (await cachedRead(file, stat, { render })).content
+export async function readNotebookCached(file: string, stat: Stats, render: SourceRender): Promise<CachedText> {
+  return cachedRead(file, stat, { render })
 }
 
-type Source = { render: () => Promise<string> } | { readBytes?: ReadBytes }
+type SourceRender = () => Promise<{ text: string; version: string }>
+type Source = { render: SourceRender } | { readBytes?: ReadBytes }
 
 async function cachedRead(filePath: string, stat: Stats, source: Source): Promise<CachedText> {
   const rendered = 'render' in source
@@ -146,15 +149,18 @@ async function loadText(filePath: string, stat: Stats, source: Source): Promise<
   let binary = false
   let text = ''
   let encoding: TextEncoding = 'utf8'
-  if ('render' in source) text = await source.render()
+  let version: string | undefined
+  if ('render' in source) ({ text, version } = await source.render())
   else {
     const raw = await (source.readBytes ? source.readBytes(filePath, stat) : readSnapshot(filePath, stat))
+    version = fileVersion(raw)
     binary = looksBinary(raw, detectEncoding(raw))
     if (!binary) ({ text, encoding } = decodeText(raw))
   }
   return {
     rendered: 'render' in source,
     content: text,
+    version,
     encoding,
     binary,
     mtimeMs: stat.mtimeMs,

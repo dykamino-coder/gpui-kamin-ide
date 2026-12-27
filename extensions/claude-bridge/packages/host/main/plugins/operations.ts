@@ -68,7 +68,8 @@ export async function updatePlugin(id: string): Promise<boolean> {
   if (!market.ok && !market.lastUpdated) throw new Error(market.error ?? `The marketplace ${marketplace} was not updated.`)
   const published = await publishPlugin({ name, marketplace, preserveEnabled: true, unlessSame: true, ...await declaredFiles(name, marketplace) })
   if (published) await reviewPublication(published)
-  return place() !== before
+  // A repaired copy returns to the folder it had: its name is made of its contents.
+  return !!published || place() !== before
 }
 
 export async function uninstallPlugin(id: string, check?: PluginCheck): Promise<void> {
