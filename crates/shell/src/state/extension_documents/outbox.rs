@@ -146,7 +146,13 @@ impl Delivery {
                 }
             }
             Work::Close => {
-                self.documents.remove(&uri);
+                if self
+                    .documents
+                    .get(&uri)
+                    .is_some_and(|sent| sent.stamp.owner == owner)
+                {
+                    self.documents.remove(&uri);
+                }
                 let _ = client.request("kamin:doc:close", vec![json!(uri), json!(owner)]);
             }
             Work::Query(query) => {
