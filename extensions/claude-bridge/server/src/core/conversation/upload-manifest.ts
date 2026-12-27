@@ -9,6 +9,7 @@ const prefix = '<bridge-context>\nBridge uploads v1 '
 const suffix = '\n</bridge-context>'
 
 export interface UploadManifest {
+  cacheOwner?: string
   owner: string
   id: string
   attachments: Uploads
@@ -24,7 +25,7 @@ export function uploadContext(chat: string | undefined, root: string | undefined
 }
 
 // A new CLI may assign its first native ID only after writing its first row.
-function rootKey(root: string) {
+export function rootKey(root: string) {
   return 'root:' + createHash('sha256').update(root).digest('hex')
 }
 
@@ -38,6 +39,7 @@ export function promptManifest(entry: JsonlEntry, roots?: readonly string[]): Up
       const draft = parseNavigationDraft({ text: '', attachments })
       if (typeof owner === 'string' && typeof id === 'string' && id && draft?.attachments.length)
         return {
+          cacheOwner: owner,
           owner: entry.sessionId && roots?.some((root) => rootKey(root) === owner) ? entry.sessionId : owner,
           id,
           attachments: draft.attachments,

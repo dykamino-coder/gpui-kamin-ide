@@ -4,7 +4,7 @@ import { promptRefusal } from '@kamin/bridge-submissions'
 import { CodexUploads } from '../codex/prompt-input'
 import { classifyCodexError, describeCodexError, loginRequired } from '../codex/codex-errors'
 import { SteerRefused } from '../codex/steer-refusal'
-import { promptHookContext, withLeadingContextBlock } from '../engine/context-block'
+import { promptHookContext, withContextBlock, withLeadingContextBlock } from '../engine/context-block'
 import { runPromptSubmit } from '../hooks/bridge-lifecycle'
 import { codexChatCommand } from './codex-chat-commands'
 import { CodexHeldSubmissions, prepareHeld, settleHeld, type HeldSubmission } from './codex-held-submissions'
@@ -126,7 +126,12 @@ export class CodexInput {
         else this.chat.appendSystem(why, 'warning')
         return
       }
-      const prompt = hooks?.context.length ? withLeadingContextBlock(text, promptHookContext(hooks.context)) : text
+      // Keep all hidden blocks on one side so display stripping preserves the user's prompt.
+      const wrap =
+        original?.attachments.length && !text.startsWith('<!-- bridge-context ')
+          ? withContextBlock
+          : withLeadingContextBlock
+      const prompt = hooks?.context.length ? wrap(text, promptHookContext(hooks.context)) : text
       const input = original?.attachments.length
         ? this.uploads.prompt(prompt, original, workspaceAttachments(this.chat.session, submissionId), submissionId)
         : prompt

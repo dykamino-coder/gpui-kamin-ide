@@ -199,8 +199,9 @@ function submitExpanded(
         submissionId,
         submissionOriginal(session, submissionId)?.attachments,
       )
+    const wrap = invocation ? withLeadingContextBlock : withContextBlock
     return {
-      text: manifest ? withContextBlock(input, manifest) : input,
+      text: manifest ? wrap(input, manifest) : input,
       accepted: () => {
         if (!command) noteTextTaken(session, text)
         // Only accepted user input supplies a blank chat's fallback title.

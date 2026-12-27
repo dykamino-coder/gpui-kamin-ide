@@ -84,7 +84,7 @@ function rememberSubmissionAttachments(session: PtySession, entry: Entry): void 
   const { original, receipt } = entry
   if (!nativeId || !original?.attachments.length || entry.manifestSaved) return
   if (receipt?.state !== 'read' || receipt.rejected || !receipt.uuid) return
-  rememberAttachments(session.engine ?? LEGACY_AGENT_ENGINE, nativeId, receipt.uuid, original.attachments)
+  rememberAttachments(session.engine ?? LEGACY_AGENT_ENGINE, nativeId, receipt.uuid, original.attachments, receipt.id)
   entry.manifestSaved = true
 }
 

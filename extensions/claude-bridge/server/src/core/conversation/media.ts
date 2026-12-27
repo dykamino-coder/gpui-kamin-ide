@@ -197,23 +197,24 @@ export async function nativeMedia(
       result.push(item)
       continue
     }
-    const manifest =
-      item.uploads && [entry.sessionId, conversationId].includes(item.uploads.owner) ? item.uploads : undefined
     const engine = entry.engine ?? LEGACY_AGENT_ENGINE
-    const uploads = manifest
-      ? manifest.attachments
-      : entry.type === 'user' && entry.uuid
-        ? submittedAttachments(engine, entry.sessionId ?? '', entry.uuid, conversationId)
-        : []
+    const manifest =
+      item.uploads && [entry.sessionId, conversationId].includes(item.uploads.owner)
+        ? item.uploads
+        : entry.type === 'user' && entry.uuid
+          ? submittedAttachments(engine, entry.sessionId ?? '', entry.uuid, conversationId)
+          : undefined
+    const uploads = manifest?.attachments ?? []
     // The journal is immutable. Only rebuild messages whose media needs conversion.
     if (!uploads.length && !containsMedia(content)) {
       result.push(item)
       continue
     }
+    const id = manifest?.id
     const resolved = await blocks(
       content,
       uploads,
-      manifest ? (file) => uploadFile(engine, manifest.owner, manifest.id, file) : undefined,
+      manifest && id ? (file) => uploadFile(engine, manifest.cacheOwner ?? manifest.owner, id, file) : undefined,
     )
     result.push({ ...item, entry: { ...entry, message: { ...entry.message!, content: resolved } } })
   }

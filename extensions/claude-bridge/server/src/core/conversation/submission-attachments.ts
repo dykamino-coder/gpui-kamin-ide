@@ -18,11 +18,17 @@ export function uploadFile(engine: string, owner: string, id: string, file: stri
   return path.join(directory(engine + '\0' + owner), 'image-' + digest(JSON.stringify([id, file])) + '.json')
 }
 
-export function rememberAttachments(engine: string, nativeId: string, uuid: string, uploads: Uploads): void {
+export function rememberAttachments(
+  engine: string,
+  nativeId: string,
+  uuid: string,
+  uploads: Uploads,
+  id?: string,
+): void {
   if (!uuid || !uploads.length) return
   const file = path.join(directory(`${engine}\0${nativeId}`), receiptName(uuid))
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  replaceFile(file, JSON.stringify(uploads))
+  replaceFile(file, JSON.stringify({ id, attachments: uploads }))
 }
 
 /** The conversations are deleted; the files themselves go with their session directory. */
@@ -35,8 +41,13 @@ export function forgetAttachments(engines: Iterable<string>, ids: ReadonlySet<st
  * directories only for this batch, never cache permission to read a path. */
 export function attachmentLookup() {
   const directories = new Map<string, string | null>()
-  return (engine: string, nativeId: string, uuid: string, sharedId?: string): Uploads => {
-    if (!uuid) return []
+  return (
+    engine: string,
+    nativeId: string,
+    uuid: string,
+    sharedId?: string,
+  ): { owner: string; cacheOwner?: string; id?: string; attachments: Uploads } | undefined => {
+    if (!uuid) return
     let name: string | undefined
     // Older watchers replaced the journal id with this chat's public id.
     for (const id of sharedId && sharedId !== nativeId ? [nativeId, sharedId] : [nativeId]) {
@@ -52,16 +63,17 @@ export function attachmentLookup() {
       const file = path.join(dir, name)
       if (!fs.statSync(file, { throwIfNoEntry: false })) continue
       try {
-        const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-        return parseNavigationDraft({ text: '', attachments: value })?.attachments ?? []
+        const value = JSON.parse(fs.readFileSync(file, 'utf8'))
+        const draft = parseNavigationDraft({ text: '', attachments: value?.attachments })
+        if (draft)
+          return { owner: id, id: typeof value.id === 'string' ? value.id : undefined, attachments: draft.attachments }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
     }
-    return []
   }
 }
 
 export function submittedAttachments(engine: string, nativeId: string, uuid: string, sharedId?: string): Uploads {
-  return attachmentLookup()(engine, nativeId, uuid, sharedId)
+  return attachmentLookup()(engine, nativeId, uuid, sharedId)?.attachments ?? []
 }
