@@ -3,7 +3,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { fixture } from './cli-mod-module.test-support'
-import { NOT_SHOWN } from './input-transaction'
+import { NOT_SHOWN } from './session-paste'
 import { clearSessionInputState, setSessionPromptReady } from './session-input-coordinator'
 
 const sessions: PtySession[] = []
@@ -32,6 +32,7 @@ async function console_(text: string) {
     for (let at = 0; at < ms; at += 50) {
       if (at % 200 === 0) listeners.forEach((listener) => listener('*'))
       void f.tick() // an idle poll is held open
+      f.pass(50)
       await vi.advanceTimersByTimeAsync(50)
     }
   }
@@ -41,6 +42,7 @@ async function console_(text: string) {
   return {
     ...f,
     pass,
+    pastes: () => writes.filter((data) => data.startsWith('\x1b[200~')).length,
     keys: () => writes.filter((data) => data === '\r').length,
     shows: (shown: string, kind = 'engine') =>
       f.run('prompt.change', { text: shown, cursor: shown.length, origin: { kind } }),
@@ -78,4 +80,21 @@ it('gives the message back when the CLI never shows it', async () => {
   await f.shows('[Image #1] look')
   await f.pass(500)
   expect(f.keys()).toBe(0)
+})
+
+it('types the message once more after a dialog came before its Enter', async () => {
+  const f = await console_('look\n/work/a.png')
+  f.dialog(true)
+  await f.shows('[Image #1] look')
+  await f.pass(4000)
+  expect(f.keys()).toBe(0)
+  expect(f.last().state).not.toBe('cancelled')
+  f.dialog(false)
+  await f.pass(1000)
+  // The first one left the composer, or the message would hold both.
+  expect((await f.composer()).text).toBe('')
+  expect(f.pastes()).toBe(2)
+  await f.shows('[Image #2] look')
+  await f.pass(300)
+  expect(f.keys()).toBe(1)
 })

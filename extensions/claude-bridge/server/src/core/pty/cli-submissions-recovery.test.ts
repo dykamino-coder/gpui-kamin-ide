@@ -58,6 +58,8 @@ async function fixture(sessionId = 'recovery', busy = true) {
   const writes: string[] = [],
     frames: any[] = []
   let echo: ((data: string) => void) | undefined
+  let box = ''
+  let reported: Promise<unknown> = Promise.resolve()
   const session = {
     id: sessionId,
     state: 'running',
@@ -65,11 +67,14 @@ async function fixture(sessionId = 'recovery', busy = true) {
     lastActivityAt: new Date(),
     ws: { readyState: 1, bufferedAmount: 0, send: (frame: string) => frames.push(JSON.parse(frame)) },
     pty: {
-      // Enter: the CLI takes the text from its composer.
+      // The CLI shows a paste in its composer, and takes it from there at Enter.
       write: (data: string) => {
-        const text = writes.at(-1)?.slice(6, -6)
-        if (writes.push(data) && data === '\r')
+        writes.push(data)
+        const text = box
+        box = data.startsWith('\x1b[200~') ? data.slice(6, -6) : ''
+        if (data === '\r')
           void hooks.get('prompt.submit')!(engine, { text, origin: { kind: 'composer' } }, async () => ({}))
+        else if (box) hooks.get('prompt.change')!(engine, { text: box, origin: { kind: 'engine' } }, () => {})
       },
       onData: (cb: (data: string) => void) => {
         echo = cb
@@ -99,7 +104,7 @@ async function fixture(sessionId = 'recovery', busy = true) {
   const engine = {
     prompt: {
       fill: async () => ({ isFilled: true }),
-      read: async () => ({ text: '', cursor: 0 }),
+      read: async () => ({ text: box, cursor: 0 }),
       // A steer goes in through the CLI's own prompt submit (cli-mod input-delivery.js).
       submit: async ({ text }: { text: string }) => {
         steered.push(text)
@@ -119,7 +124,9 @@ async function fixture(sessionId = 'recovery', busy = true) {
         const lose = loss
         loss = undefined
         if (lose === 'request') throw new Error('lost request')
-        const response = await poll({ ...JSON.parse(options.body), instance: 'cli' }, new URL(url).pathname)
+        const answer = poll({ ...JSON.parse(options.body), instance: 'cli' }, new URL(url).pathname)
+        reported = answer
+        const response = await answer
         if (lose === 'response') throw new Error('lost response')
         return { ok: true, text: JSON.stringify(response) }
       },
@@ -138,9 +145,12 @@ async function fixture(sessionId = 'recovery', busy = true) {
     lose: (where: typeof loss) => {
       loss = where
     },
-    finish: () => {
+    finish: async () => {
       vi.advanceTimersByTime(50)
       echo?.('echo')
+      // The module's word that the text stands in the composer.
+      await new Promise((resolve) => setImmediate(resolve))
+      await reported
       vi.advanceTimersByTime(160)
     },
   }
@@ -254,7 +264,7 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     expect(safe).toEqual(['one', 'two'])
     outbox.end(safe, true)
     await old.tick() // A late acknowledgement cannot write into the retired PTY.
-    old.finish()
+    await old.finish()
     expect(old.writes).toEqual([])
     outbox.resume((text, id) => next.queue.submit(id, text))
     outbox.resume(() => {
@@ -263,14 +273,14 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     for (let i = 0; i < 2; i++) {
       await next.tick()
       await next.tick()
-      next.finish()
+      await next.finish()
       vi.advanceTimersByTime(100)
     }
     for (const id of safe) {
       next.queue.action(id, 'push')
       next.queue.submit(id, 'duplicate frame')
     }
-    next.finish()
+    await next.finish()
     expect(next.writes).toEqual(['\x15', '\x1b[200~first\x1b[201~', '\r', '\x15', '\x1b[200~second\x1b[201~', '\r'])
     expect(rows.every((row) => row.state === 'queued')).toBe(true)
   })
@@ -295,7 +305,8 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
     const { commands } = await f.poll()
     expect(commands).toEqual([{ id: 1, kind: 'arm', submissionId: 'message', text: 'continue this turn' }])
     await f.poll({ acks: [{ id: 1 }] })
-    f.finish()
+    await f.finish()
+    await f.poll({ acks: [{ stood: 'message' }] })
     expect(f.writes).toEqual(['\x15', '\x1b[200~continue this turn\x1b[201~', '\r'])
     expect(getSessionInputSnapshot(f.session)).toMatchObject({
       promptReady: false,
@@ -334,7 +345,7 @@ describe('submission delivery recovery through the real PTY coordinator', () => 
       expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'sending' })
       f.queue.submit('message', 'once')
       f.queue.action('message', 'push')
-      f.finish()
+      await f.finish()
       f.queue.replay()
       expect(reconnected.at(-1)).toMatchObject({ id: 'message', state: 'native' })
       vi.advanceTimersByTime(1000)

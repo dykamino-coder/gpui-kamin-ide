@@ -14,6 +14,8 @@ export abstract class CliModCommands {
   private unsent: { unsent?: string; untyped?: true } = {}
   terminalDelivery?: TerminalDelivery
   private readonly shown = new Map<string, () => void>()
+  /** The message whose text went to the composer, not yet its Enter. */
+  private pasted?: string
   promptWait?: (since: number) => string | undefined
   steerWait?: () => string | undefined
   abstract healthy(): boolean
@@ -107,11 +109,14 @@ export abstract class CliModCommands {
   }
 
   private entered = (submissionId: string) => (sent: boolean | 'waiting') => {
-    this.unsent = sent === true ? {} : { unsent: submissionId, ...(sent ? { untyped: true } : {}) }
+    const untyped = sent === 'waiting' && this.pasted !== submissionId
+    this.pasted = undefined
+    this.unsent = sent === true ? {} : { unsent: submissionId, ...(untyped ? { untyped } : {}) }
   }
 
   /** Told by the module when the typed message stands in the composer. */
   readonly shows = (submissionId: string) => (seen: () => void) => {
+    this.pasted = submissionId
     this.shown.set(submissionId, seen)
     return () => void this.shown.delete(submissionId)
   }

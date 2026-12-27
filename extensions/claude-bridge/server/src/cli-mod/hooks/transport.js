@@ -2,7 +2,7 @@
 // The session transport: prompts in, turn lifecycle out. Read receipts need no
 // handler here: the server finds each stored prompt row in the transcript, and a
 // handler on every transcript append would cost each tool call (session.append).
-import { createInputDelivery, enqueueInput, advanceInput, reportStood, stopInput } from './input-delivery.js'
+import { createInputDelivery, enqueueInput, advanceInput, stopInput } from './input-delivery.js'
 import { boxChanged } from './composer.js'
 import {
   answeredAt,
@@ -228,11 +228,8 @@ export function registerTransport(on, state) {
   on('prompt.change', ($, e, next) => {
     if (state.active) {
       boxChanged(state.inputDelivery.returned, e)
-      // The server waits for this one to press Enter.
-      if (state.inputDelivery.returned.stood) {
-        reportStood(state.inputDelivery, state)
-        void report($, state)
-      }
+      // The server waits for this one to press Enter. A dialog that has come meanwhile is told first.
+      if (state.inputDelivery.returned.stood) void tick($, state)
     }
     return next(e)
   })

@@ -1,4 +1,5 @@
 import type { InputState } from './cli-mod-transport'
+import type { WhenShown } from './session-paste'
 
 export type Command =
   | { id: number; kind: 'submit' | 'steer'; text: string; submissionId?: string }
@@ -86,8 +87,6 @@ export function promptCommand(
   return { command: { id, kind, text, ...(submissionId ? { submissionId } : {}) }, claimed: false, fallback, accepted }
 }
 
-/** Calls `seen` once the composer shows the typed text with its pictures; answers how to stop waiting. */
-export type WhenShown = (seen: () => void) => () => void
 export interface TerminalDelivery {
   needs(text: string): boolean
   /** `stopped`: the interrupted line is back in the composer. `why`: the reason nothing was sent. */

@@ -4,13 +4,8 @@ import type { SubmissionQueue } from './cli-submission-queue'
 import { accepted, deferred, dropped } from './cli-submission-outcomes'
 import { handedOff } from './cli-submission-rows'
 import { final, releasePrepared, type Submission } from './cli-submission-state'
-import { NOT_SHOWN } from './input-transaction'
-import {
-  getSessionInputSnapshot,
-  sessionInputAllowed,
-  submitCoordinatedText,
-  submitWithdrawableText,
-} from './session-input-coordinator'
+import { NOT_SHOWN } from './session-paste'
+import { getSessionInputSnapshot, sessionInputAllowed, submitCoordinatedText } from './session-input-coordinator'
 import { TERMINAL_COMMAND } from '../../shared/terminal-command'
 import type { InputSurface } from './terminal-input-screen'
 
@@ -96,11 +91,12 @@ function joinNativeQueue(queue: SubmissionQueue, item: Submission, command: bool
       return
     }
     let why: string | undefined
-    submitWithdrawableText(session, {
-      text: item.text,
-      written: (sent, boundary) => {
+    submitCoordinatedText(
+      session,
+      item.text,
+      (sent, boundary) => {
         if (final(item) || queue.retired) return
-        if (!sent) return why ? dropped(queue, item, why) : notTyped(queue, item)
+        if (!sent) return notTyped(queue, item, why)
         accepted(queue, item, false, boundary)
         if (!command) {
           item.state = 'native'
@@ -109,18 +105,19 @@ function joinNativeQueue(queue: SubmissionQueue, item: Submission, command: bool
         }
         queue.letGo(item)
       },
-      guard: () => !queue.dialogEpoch(),
-      whenShown: mod.shows?.(item.id),
-      unseen: () => (why = NOT_SHOWN),
-    })
+      undefined,
+      () => !queue.dialogEpoch(),
+      undefined,
+      { whenShown: mod.shows?.(item.id), notShown: () => (why = NOT_SHOWN) },
+    )
   }
   if (!mod.arm(item.id, armed, () => fallback(queue, item), item.text)) fallback(queue, item)
 }
 
 /** The terminal did not take the text: it waits for a prompt that does, or goes back. */
-function notTyped(queue: SubmissionQueue, item: Submission): void {
+function notTyped(queue: SubmissionQueue, item: Submission, why?: string): void {
   if (!sessionInputAllowed(queue.session)) deferred(queue, item)
-  else dropped(queue, item)
+  else dropped(queue, item, why)
 }
 
 function fallback(queue: SubmissionQueue, item: Submission): void {
