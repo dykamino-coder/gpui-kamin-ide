@@ -25,7 +25,7 @@ type Watch = other_systems::Watch;
 static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
 
 /// A save is several events. The watch itself gathers for up to 50 ms more.
-const QUIET: Duration = Duration::from_millis(250);
+const QUIET: Duration = Duration::from_millis(200);
 const MAX_BATCH: Duration = Duration::from_millis(1200);
 
 enum Heard {
