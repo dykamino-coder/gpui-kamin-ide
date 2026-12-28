@@ -173,14 +173,7 @@ impl RootView {
             if entry.draft.is_none() {
                 continue;
             }
-            if self.ed.editor_tabs.iter().any(|t| t.path == entry.path)
-                || self
-                    .ed
-                    .owners
-                    .pending
-                    .iter()
-                    .any(|r| r.owner == owner && r.entry.path == entry.path)
-            {
+            if self.ed.known_name(&owner, &entry.path).is_some() {
                 keep.push(entry);
             } else {
                 self.enqueue_open(owner.clone(), entry, None, true, true);

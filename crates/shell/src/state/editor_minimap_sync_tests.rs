@@ -20,6 +20,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
     });
     EditorTab {
         path: path.into(),
+        place: Default::default(),
         ticket: 0,
         input,
         minimap,

@@ -6,6 +6,7 @@ use gpui_component::input::EditorState as CodeEditorState;
 /// Таб редактора: файл + его code_editor-буфер.
 pub struct EditorTab {
     pub path: String,
+    pub(super) place: super::editor_names::Place,
     pub(crate) document_owner: String,
     pub(crate) ticket: u64,
     pub input: Entity<CodeEditorState>,

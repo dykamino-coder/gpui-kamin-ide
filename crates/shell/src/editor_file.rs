@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 mod commit;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const LIMIT: usize = 2_000_000;
 const MARKER: &str = "\n\n… (truncated)";
@@ -29,6 +29,13 @@ pub(crate) struct Document {
     pub text: String,
     /// Только полное чтение разрешает запись.
     pub base: Option<Revision>,
+    /// Where the path leads once its links are followed.
+    pub real: Option<PathBuf>,
+}
+
+/// Touches the disk: a network share can keep it waiting.
+pub(crate) fn real_name(path: impl AsRef<Path>) -> Option<PathBuf> {
+    path.as_ref().canonicalize().ok()
 }
 
 pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
@@ -36,7 +43,7 @@ pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
     if !path.as_ref().metadata()?.is_file() {
         return Err(io::Error::other("Expected a regular file"));
     }
-    let file = File::open(path)?;
+    let file = File::open(&path)?;
     let info = file.metadata()?;
     if !info.is_file() {
         return Err(io::Error::other("Expected a regular file"));
@@ -60,7 +67,11 @@ pub(crate) fn read(path: impl AsRef<Path>) -> io::Result<Document> {
     } else {
         Some(Revision::of(text.as_bytes()))
     };
-    Ok(Document { text, base })
+    Ok(Document {
+        text,
+        base,
+        real: real_name(path),
+    })
 }
 
 #[derive(Debug, PartialEq)]
