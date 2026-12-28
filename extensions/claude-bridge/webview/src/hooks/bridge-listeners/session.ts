@@ -23,7 +23,7 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
   // the tab so dropdowns show the session's actual settings.
   const unsubSessionRestarted = bridge.onSessionRestarted((tabId: string, data) => {
     if (isClosedTab(tabId)) return
-    if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
+    if (engineSwitchSettledBy(data, tabs.peek().find(t => t.id === tabId)?.engine)) endEngineSwitch(tabId)
     pickSettled(tabId)
     const entry = terminalRegistry.get(tabId)
     // A model changed in place does not restart the PTY: clearing would throw

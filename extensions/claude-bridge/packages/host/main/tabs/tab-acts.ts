@@ -69,7 +69,11 @@ export class TabActs {
   }
 
   changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void {
-    this.awake(tabId)?.changeModel(model, engine, shownTurn)
+    const chat = this.awake(tabId)
+    const before = chat?.goesTo()?.engine
+    chat?.changeModel(model, engine, shownTurn)
+    // Every page writes its messages for the picked engine from now on.
+    if (before !== chat?.goesTo()?.engine) this.open.tellListChanged()
   }
 
   /** An engine's model list belongs to the account, not to a chat: a chat

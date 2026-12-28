@@ -33,6 +33,7 @@ export function tabInfo(tab: Tab): TabInfo {
   // One atomic read: status/sessionId/retry metadata must describe the same
   // connection revision or a list snapshot can manufacture a hybrid state.
   const connection = tab.connection.getState()
+  const next = tab.connection.goesTo?.()
   return {
     id: tab.id,
     cwd: tab.config.cwd ?? '',
@@ -57,6 +58,7 @@ export function tabInfo(tab: Tab): TabInfo {
     dormant: tab.waits === 'dormant' || undefined,
     asks: tab.asks || undefined,
     engine: tab.connection.getEngine(),
+    goesTo: next && { engine: next.engine, model: next.model ?? undefined },
     workspacePermission: tab.connection.getWorkspacePermission(),
     permissionSelection: tab.connection.getPermissionSelection(),
     permissionPending: tab.connection.permissionPending?.() || undefined,

@@ -51,13 +51,20 @@ export function engineSwitchReached(tabId: string, step: EngineSwitchStep): void
   if (running && running.step !== step) put(tabId, { ...running, step })
 }
 
-/** What ends a running switch on the tab's session-restarted event: a restart (it committed) or a refusal. */
+/** What ends a running switch on the tab's session-restarted event: a restart (it committed) or a refusal.
+ *  A chat that says it is `on` the engine it had only opened: the pick is still on its way. */
 export function engineSwitchSettledBy(
-  data: { inPlace?: boolean; engineNotice?: string; sessionId?: string; leaving?: boolean } | undefined,
+  data: { inPlace?: boolean; engine?: string; engineNotice?: string; sessionId?: string; leaving?: boolean } | undefined,
+  on?: string,
 ): boolean {
   if (data?.leaving) return false // the chat opened, or was refused something, before it moved
-  return data?.inPlace !== true || (!!data.engineNotice && !data.sessionId)
+  if (data?.engineNotice && !data.sessionId) return true
+  return data?.inPlace !== true && (!data?.engine || data.engine !== on)
 }
+
+/** The engine a message written now is for: the picked one while the chat moves to it. */
+export const chatEngine = (tabId: string): AgentEngine | undefined =>
+  engineSwitchByTab.value.get(tabId)?.engine ?? tabs.value.find((tab) => tab.id === tabId)?.engine
 
 /** The switch committed or was refused (or the tab closed). */
 export function endEngineSwitch(tabId: string): void {

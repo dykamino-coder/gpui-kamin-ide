@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { setTimeout as pause } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
-import { conversationId, fixture, tab } from './fixtures/delivery.js'
+import { browser, conversationId, fixture, tab } from './fixtures/delivery.js'
 
 const TEXT = 'which berth did I tell you'
 
@@ -42,7 +42,34 @@ async function opening(t: TestContext) {
     await pause(300)
     assert.equal(await draft(), text)
   }
-  return { f, host, pick, submit, created, cut, moved, refused, settled, notices }
+  /** The page with its own queue: every frame reaches the queue first, then the page acts on it. */
+  const page = async (act: (channel: string, data: any, submit: () => void) => void) => {
+    let late = false
+    // `late`: the message is on its way to the host while the chat moves.
+    const box = browser(t, args => { if (late) sending = args; else host.send('pty-submit-text', ...args) })
+    let sending: unknown[] | undefined
+    const post = (channel: string, ...args: unknown[]) => { if (!box.remember(channel, args)) host.send(channel, ...args) }
+    const connect = async () => {
+      assert.ok(box.open('owner', () => {}))
+      box.heard('tab:list-changed', [await host.invoke('tab:list')])
+      box.heard('workspace:snapshot-end')
+    }
+    await connect()
+    host.page.on('message', raw => {
+      const frame = JSON.parse(raw.toString())
+      for (const part of frame.kind === 'pack' ? frame.frames : [frame]) {
+        if (part.kind !== 'event') continue
+        box.heard(part.channel, part.args)
+        act(part.channel, part.args[1], () => post('pty-submit-text', tab, TEXT, 'one'))
+      }
+    })
+    return { pick: () => post('change-model', tab, 'gpt-6.3-astra', 'codex'),
+      /** The page loses the host and finds it again. */
+      reconnect: async () => { box.stop(); await connect() },
+      sendLate: () => { late = true; post('pty-submit-text', tab, TEXT, 'one') },
+      arrive: () => host.send('pty-submit-text', ...sending!) }
+  }
+  return { f, host, pick, submit, page, created, cut, moved, refused, settled, notices }
 }
 
 const queued = (o: Awaited<ReturnType<typeof opening>>) => o.host.receipt('one', 'queued')
@@ -78,6 +105,52 @@ test('while the chat moves: accepting the message takes longer than the switch',
   assert.deepEqual(o.f.sent(), ['one'])
 })
 
+// Live: the page kept the message until the chat was drawn, and let it go on the
+// event of the move, before the tab list named the new engine.
+test('the page holds the message until the chat has moved', async t => {
+  const o = await opening(t)
+  let held = true
+  const page = await o.page((channel, data, submit) => {
+    if (!held || channel !== 'session-restarted' || data.leaving) return
+    held = false
+    submit()
+  })
+  page.pick()
+  await o.created()
+  await o.moved()
+  await o.f.wire('one')
+  await o.settled('')
+  assert.deepEqual(o.f.sent(), ['one'])
+  assert.equal(o.notices().length, 0)
+})
+
+// Live too: a connection is lost right after the pick and found again, the message is
+// written then, and the chat moves while the message is on its way to the host.
+for (const lost of ['the server', 'the page'])
+  test(`the pick, ${lost} is lost and found, then the message`, async t => {
+    const o = await opening(t)
+    const page = await o.page(() => {})
+    page.pick()
+    await o.created()
+    await o.f.frame('session:switch-engine')
+    if (lost === 'the page') await page.reconnect()
+    else {
+      o.cut()
+      await o.host.wait(r => r.channel === 'connection-state-changed' && r.args[1].status !== 'authenticated', 'the loss')
+    }
+    page.sendLate()
+    if (lost === 'the page') await o.moved()
+    else {
+      await o.created('codex', 'session3')
+      await o.host.wait(r => r.channel === 'session-restarted' && r.args[1].sessionId === 'session3', 'the chat is back')
+    }
+    page.arrive()
+    await o.f.wire('one')
+    await o.settled('')
+    assert.deepEqual(o.f.sent(), ['one'])
+    assert.equal(o.notices().length, 0)
+  })
+
 for (const moment of ['before the connection drops', 'after the connection drops'])
   for (const moved of [true, false])
     test(`a message ${moment} between the pick and its answer; the server ${moved ? 'moved' : 'did not move'} the chat`, async t => {
@@ -98,6 +171,24 @@ for (const moment of ['before the connection drops', 'after the connection drops
       assert.deepEqual(o.f.sent(), ['one'])
       assert.equal(o.notices().length, 0)
     })
+
+test('a pick whose answer is lost twice ends as a refused one', async t => {
+  const o = await opening(t)
+  o.pick()
+  await o.created()
+  await o.f.frame('session:switch-engine')
+  o.submit()
+  await queued(o)
+  for (const [picks, id] of [[2, 'session3'], [3, 'session4']] as const) {
+    o.cut()
+    await o.created('claude', id)
+    if (picks === 2) await o.f.frame('session:switch-engine', () => o.f.wires.filter(w => w.type === 'session:switch-engine').length === 2)
+  }
+  await o.host.wait(r => r.channel === 'session-restarted' && /connection was lost/.test(r.args[1].engineNotice), 'the refusal')
+  await o.settled(TEXT)
+  assert.deepEqual(o.f.sent(), [])
+  assert.equal(o.notices().length, 1)
+})
 
 for (const writing of [false, true])
   test('a refused pick gives the message back once and sends it to no engine' + (writing ? ', also while it is written down' : ''), async t => {

@@ -76,6 +76,8 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
           ...leaving,
         })
       }
+      // Asked twice over lost connections, and the chat has not moved: it is not asked again.
+      if (ctx.givesUpPick?.(engine)) switchRefused(ctx, 'the connection was lost before the server answered.')
       // Engine first: switching engines resets engine-owned permission/collaboration
       // state, so the new engine's values must be recorded after the engine update.
       ctx.noteSessionEngine?.(engine, msg.model)

@@ -44,6 +44,8 @@ export interface TabInfo extends PermissionState {
   model?: string // current model (opus, sonnet, haiku)
   /** The chat's agent (absent from older hosts → Claude). */
   engine?: AgentEngine
+  /** The person picked this engine, and the chat has not moved to it yet. */
+  goesTo?: { engine: AgentEngine; model?: string }
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume dedup)
   /** Older ids the server has explicitly continued in this open chat. */

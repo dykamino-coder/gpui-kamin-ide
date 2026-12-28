@@ -59490,6 +59490,7 @@ function sessionFrame(msg, ctx) {
           ...leaving
         });
       }
+      if (ctx.givesUpPick?.(engine)) switchRefused(ctx, "the connection was lost before the server answered.");
       ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
@@ -60488,6 +60489,7 @@ function createHandlerCtx(host) {
     },
     settleEngineSwitch: (ok) => engine.settleEngineSwitch(ok),
     leavesEngine: (value2) => engine.leaves(value2),
+    givesUpPick: (value2) => !!engine.sentPick?.repeated && engine.leaves(value2),
     pickGoesOn: () => core.pickGoesOn(),
     notifySessionInfo: (effort, model) => engine.noteSessionInfo(effort, model, frame),
     notifyActivity: (working, hookDriven) => {
@@ -73693,6 +73695,7 @@ var ConnectionManager = class extends SessionTab {
 var chatReaders = /* @__PURE__ */ new WeakMap();
 function tabInfo(tab) {
   const connection = tab.connection.getState();
+  const next = tab.connection.goesTo?.();
   return {
     id: tab.id,
     cwd: tab.config.cwd ?? "",
@@ -73717,6 +73720,7 @@ function tabInfo(tab) {
     dormant: tab.waits === "dormant" || void 0,
     asks: tab.asks || void 0,
     engine: tab.connection.getEngine(),
+    goesTo: next && { engine: next.engine, model: next.model ?? void 0 },
     workspacePermission: tab.connection.getWorkspacePermission(),
     permissionSelection: tab.connection.getPermissionSelection(),
     permissionPending: tab.connection.permissionPending?.() || void 0,
@@ -73895,7 +73899,10 @@ var TabActs = class {
     return this.awake(tabId)?.changeEffort(effort) ?? false;
   }
   changeModel(tabId, model, engine, shownTurn) {
-    this.awake(tabId)?.changeModel(model, engine, shownTurn);
+    const chat = this.awake(tabId);
+    const before = chat?.goesTo()?.engine;
+    chat?.changeModel(model, engine, shownTurn);
+    if (before !== chat?.goesTo()?.engine) this.open.tellListChanged();
   }
   /** An engine's model list belongs to the account, not to a chat: a chat
    *  without a socket (dormant) asks over another open chat. With none open,

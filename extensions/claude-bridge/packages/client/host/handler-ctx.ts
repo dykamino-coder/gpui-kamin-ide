@@ -92,6 +92,7 @@ export function createHandlerCtx(host: HandlerCtxHost): HandlerCtx {
     },
     settleEngineSwitch: (ok) => engine.settleEngineSwitch(ok),
     leavesEngine: (value) => engine.leaves(value),
+    givesUpPick: (value) => !!engine.sentPick?.repeated && engine.leaves(value),
     pickGoesOn: () => core.pickGoesOn(),
     notifySessionInfo: (effort, model) => engine.noteSessionInfo(effort, model, frame),
     notifyActivity: (working, hookDriven) => {

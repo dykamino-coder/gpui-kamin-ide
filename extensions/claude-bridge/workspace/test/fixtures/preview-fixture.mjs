@@ -11,7 +11,7 @@ import { WebSocketServer } from 'ws'
 
 const cleanups = new Map()
 
-export async function previewFixture(t, { sampleMemory = false, persistentAuth = false, conversations = false, holdSync = false, filePanel = false, terminals = false, prepare, onDelete, onHooks, onTranscripts, onAdmin, onSync, registry = false, httpProxy } = {}) {
+export async function previewFixture(t, { sampleMemory = false, persistentAuth = false, conversations = false, holdSync = false, filePanel = false, terminals = false, prepare, onDelete, onHooks, onTranscripts, onAdmin, onSync, registry = false, httpProxy, opening } = {}) {
   const base = process.env.BRIDGE_PREVIEW_ROOT || os.tmpdir()
   const root = await fs.mkdtemp(path.join(base, 'bridgeweb-acc-preview-'))
   const cleanup = []
@@ -61,13 +61,17 @@ export async function previewFixture(t, { sampleMemory = false, persistentAuth =
       if (['session:create', 'session:resume'].includes(frame.type)) {
         const conversationId = frame.conversationId || (conversations ? `00000000-0000-4000-8000-${String(++conversation).padStart(12, '0')}` : undefined)
         sessionId = conversationId || 'preview-session'
-        socket.send(JSON.stringify({ type: 'session:created', sessionId }))
-        if (conversations) {
+        const { delay = 0, ...fields } = opening?.() ?? {} // how the server opens the chat
+        const open = () => {
+          socket.send(JSON.stringify({ type: 'session:created', sessionId, ...fields }))
+          if (!conversations) return
           peers.set(conversationId, socket)
           events.emit('attached')
           socket.once('close', () => { if (peers.get(conversationId) === socket) peers.delete(conversationId) })
           socket.send(JSON.stringify({ type: 'session:conversation-id', conversationId }))
         }
+        if (delay) setTimeout(open, delay)
+        else open()
       }
       if (frame.type === 'mcp:response' || frame.type === 'mcp:denied') socket.send(JSON.stringify({ type: 'mcp:result-ack', sessionId, requestId: frame.requestId, accepted: true }))
     })

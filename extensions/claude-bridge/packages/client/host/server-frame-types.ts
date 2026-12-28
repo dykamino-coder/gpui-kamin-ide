@@ -102,6 +102,8 @@ export interface HandlerCtx {
   settleEngineSwitch?: (ok: boolean) => void
   /** The person picked another engine than this one, and the chat has not moved to it yet. */
   leavesEngine?: (engine?: AgentEngine) => boolean
+  /** The chat opened again on `engine`, and a pick already sent twice ends with it. */
+  givesUpPick?: (engine?: AgentEngine) => boolean
   /** After the end of a start or of the engine: the pick goes on without it, or ends with it (false). */
   pickGoesOn?: () => boolean
   /** The user's main agent arrived (agent:preferences). */

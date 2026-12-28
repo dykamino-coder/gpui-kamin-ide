@@ -15,6 +15,7 @@ vi.mock('./ws/kaminide-tab', () => ({
     dispose = vi.fn()
     submitText = vi.fn()
     changeModel = vi.fn()
+    goesTo = vi.fn((): { engine: 'codex'; model: string } | undefined => undefined)
     changeEffort = vi.fn()
     getSettingsDir = () => null
     // A socket carries it once the tab is attached (not dormant).
@@ -182,9 +183,14 @@ describe('restored tabs are dormant until the user acts', () => {
   it('a model or engine pick attaches it too, and the connection gets the pick', async () => {
     const { tabs } = manager()
     const id = tabs.resumeSession({ ...config, conversationId: 'stored' }, { dormant: true })
-    tabs.acts.changeModel(id, 'gpt-6.2-sol', 'codex', 'turn-1')
-    await flush()
     const connection = tabs.getConnection(id)!
+    vi.spyOn(connection, 'changeModel').mockImplementation(() => {
+      vi.spyOn(connection, 'goesTo').mockReturnValue({ engine: 'codex', model: 'gpt-6.2-sol' })
+    })
+    tabs.acts.changeModel(id, 'gpt-6.2-sol', 'codex', 'turn-1')
+    // The pages hear of the pick, and write their messages for it.
+    expect(tabs.listTabs()[0]).toMatchObject({ engine: 'claude', goesTo: { engine: 'codex', model: 'gpt-6.2-sol' } })
+    await flush()
     expect(connection.connect).toHaveBeenCalledTimes(1)
     expect(connection.changeModel).toHaveBeenCalledExactlyOnceWith('gpt-6.2-sol', 'codex', 'turn-1')
     expect(tabs.listTabs()[0].dormant).toBeUndefined()
