@@ -113,10 +113,14 @@ impl<I: Iterator<Item = File>> Files<I> {
         if let Some(rest) = &mut self.rest {
             return rest.by_ref().take(most).collect();
         }
-        let file = self.walk.next();
-        self.last = file.as_ref().map(|(path, _)| path.clone());
+        let Some(file) = self.walk.next() else {
+            // It gave them all: a list that comes now has nothing to add.
+            self.rest = Some(Vec::new().into_iter());
+            return Vec::new();
+        };
+        self.last = Some(file.0.clone());
         self.walked += 1;
-        file.into_iter().collect()
+        vec![file]
     }
 }
 
@@ -141,6 +145,19 @@ mod tests {
         send.send(list).unwrap();
         assert_eq!(files.next(2), ["a.txt", "b"].map(file));
         assert_eq!(files.next(9), ["b1", "c"].map(file));
+        assert!(files.next(9).is_empty());
+    }
+
+    #[test]
+    fn a_list_that_comes_after_the_walk_ended_adds_nothing() {
+        let all = ["a", "b"].map(|name| (PathBuf::from(name), false));
+        let (send, listed) = sync_channel(1);
+        let mut files = Files::new(all.clone().into_iter(), listed);
+        assert_eq!(files.next(9), all[..1]);
+        assert_eq!(files.next(9), all[1..]);
+        // Every reader asks once more after the last file.
+        assert!(files.next(9).is_empty());
+        send.send(all.to_vec()).unwrap();
         assert!(files.next(9).is_empty());
     }
 }
