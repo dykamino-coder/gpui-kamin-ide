@@ -42,9 +42,11 @@ const edit = async (session, file, text) => {
   await probe({ cmd: "emit", kind: "activateSession", id: session }); await wait(2500)
   await probe({ cmd: "emit", kind: "openFile", name: file }); await wait(2000)
   const { regions } = await probe({ cmd: "tree" }), box = regions["file-viewer-wrapper"]
-  await probe({ cmd: "click", x: box.x + 130, y: box.y + 45 }); await wait(500)
+  await probe({ cmd: "click", x: box.x + 80, y: box.y + 97 }); await wait(500)
   await key("ctrl-end"); await wait(300)
-  await probe({ cmd: "type", text }); await wait(1200)
+  await probe({ cmd: "type", text }); await wait(1500)
+  const mark = () => fs.readdirSync(join(process.env.LOCALAPPDATA, "kaminide-gpui-dev", "data")).filter(n => n.startsWith("editors")).some(n => fs.readFileSync(join(process.env.LOCALAPPDATA, "kaminide-gpui-dev", "data", n), "utf8").includes(text))
+  note("the edit is in the journal of drafts: " + text, await until(mark, 8000))
 }
 await shot("1-offered")
 await pill()
@@ -63,7 +65,7 @@ await key("ctrl-s"); await wait(300)
 const save = async (session, file, want) => {
   await probe({ cmd: "emit", kind: "activateSession", id: session }); await wait(2500)
   const { regions } = await probe({ cmd: "tree" }), box = regions["file-viewer-wrapper"]
-  await probe({ cmd: "click", x: box.x + 130, y: box.y + 45 }); await wait(400); await key("ctrl-s")
+  await probe({ cmd: "click", x: box.x + 80, y: box.y + 97 }); await wait(400); await key("ctrl-s")
   return until(() => read(file).includes(want), 8000)
 }
 const a = await save("ed-a1", fileA, "DRAFT-ALPHA"), b = await save("ed-b1", fileB, "DRAFT-BETA")
