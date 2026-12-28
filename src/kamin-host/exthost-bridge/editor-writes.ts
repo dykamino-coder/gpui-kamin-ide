@@ -2,16 +2,15 @@
 // selection, scrolling and colours. The text itself changes only as an edit of
 // the exact revision the extension saw; the rest is a request to the view.
 import { editOwned, mirroredPath, requestEditor } from "../../exthost/api/owner-requests.js"
+import { after, SnippetError, snippetInPlace } from "../../exthost/api/snippet-text.js"
 import type { DocumentHost, EditorHost, HostSelection, HostTextEdit } from "../../exthost/host-services.js"
 import * as editors from "../services/editors.js"
-import { plainSnippet } from "./snippet-text.js"
 
 const SHOW_TIMEOUT_MS = 10_000
 const VIEW = "kamin:editor:view"
 const CRLF = 2 // vscode.EndOfLine
 
 type Writes = Pick<EditorHost, "applyEdits" | "revealRange" | "showDocument" | "setDecorations" | "disposeDecorationType" | "insertSnippet" | "setSelections">
-type Point = HostSelection["active"]
 
 /** The file as the shell names it: Windows drive letters are capital there. */
 function shellPath(docs: DocumentHost, path: string): string {
@@ -32,15 +31,6 @@ function inFront(path: string): Promise<void> {
     const timer = setTimeout(() => { done(new Error(`The editor did not show ${path}`)) }, SHOW_TIMEOUT_MS)
     if (editors.getActiveEditor() === path) done()
   })
-}
-
-/** Where a text that starts at `from` ends. */
-function after(from: Point, text: string): Point {
-  const lines = text.split("\n")
-  const last = lines[lines.length - 1] ?? ""
-  return lines.length === 1
-    ? { line: from.line, character: from.character + last.length }
-    : { line: from.line + lines.length - 1, character: last.length }
 }
 
 export function editorWrites(docs: DocumentHost, stat: (path: string) => Promise<unknown>): Writes {
@@ -82,8 +72,14 @@ export function editorWrites(docs: DocumentHost, stat: (path: string) => Promise
       const backwards = a.line > b.line || (a.line === b.line && a.character > b.character)
       const [start, end] = backwards ? [b, a] : [a, b]
       const range = location ?? { startLine: start.line, startChar: start.character, endLine: end.line, endChar: end.character }
-      const indent = /^[ \t]*/.exec(doc.content.split("\n", range.startLine + 1)[range.startLine] ?? "")?.[0] ?? ""
-      const { text, stop } = plainSnippet(snippet, indent.slice(0, range.startChar))
+      let placed: ReturnType<typeof snippetInPlace>
+      try { placed = snippetInPlace(snippet, { path: uri, content: doc.content }, range) }
+      catch (err) {
+        if (!(err instanceof SnippetError)) throw err
+        console.warn(`The snippet was not inserted: ${err.message}`)
+        return false
+      }
+      const { text, stop } = placed
       if (!await applyEdits(uri, [{ range, text }])) return false
       const from = { line: range.startLine, character: range.startChar }
       setSelections(uri, [{ anchor: after(from, text.slice(0, stop[0])), active: after(from, text.slice(0, stop[1])) }])

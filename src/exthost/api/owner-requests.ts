@@ -2,6 +2,8 @@
 import { isAbsolute } from "node:path"
 import { URI } from "vscode-uri"
 import type { DocumentHost, HostDocument, HostTextEdit } from "../host-services.js"
+import { isSnippetEdit, type StoredEdit } from "./classes-edits.js"
+import { SnippetError, snippetInPlace, stopAfterEdits } from "./snippet-text.js"
 import { needsConfirmation, type Approve } from "./workspace-resources.js"
 
 // vscode-uri lowercases Windows drive letters. Keep the editor's actual key
@@ -44,31 +46,48 @@ export async function editOwned(host: DocumentHost, doc: HostDocument | undefine
 }
 
 interface Position { line: number; character: number }
-interface Edit { range: unknown; newText: string }
 
-function convert(edit: Edit) {
-  if (typeof edit.newText !== "string" || "newEol" in edit || "snippet" in edit) return
+interface Converted extends HostTextEdit { stop?: [number, number] }
+
+function convert(edit: StoredEdit, doc: HostDocument): Converted | undefined {
+  if (!isSnippetEdit(edit) && (typeof edit.newText !== "string" || "newEol" in edit || "snippet" in edit)) return
   const range = edit.range as { start?: Position; end?: Position } | undefined
   const a = range?.start
   const b = range?.end
   if (!a || !b || ![a.line, a.character, b.line, b.character].every(n => Number.isSafeInteger(n) && n >= 0)) return
   if (a.line > b.line || (a.line === b.line && a.character > b.character)) return
-  return {
-    range: { startLine: a.line, startChar: a.character, endLine: b.line, endChar: b.character },
-    text: edit.newText,
-  }
+  const place = { startLine: a.line, startChar: a.character, endLine: b.line, endChar: b.character }
+  if (!isSnippetEdit(edit)) return { range: place, text: edit.newText }
+  return { range: place, ...snippetInPlace(edit.snippet.value, { path: doc.uri, content: doc.content }, place, edit.keepWhitespace) }
 }
 
-export async function applyOwned(host: DocumentHost, entries: [unknown, Edit[]][], approve: Approve): Promise<boolean> {
+export async function applyOwned(host: DocumentHost, entries: [unknown, StoredEdit[]][], approve: Approve): Promise<boolean> {
   if (entries.length !== 1 || !entries[0]) return false
   const [target, batch] = entries[0]
   const uri = target instanceof URI ? target : URI.parse(String(target), true)
   if (uri.scheme !== "file") return false
   const path = mirroredPath(host, uri.fsPath)
-  const ref = revision(host.get(path))
-  if (ref?.uri !== path) return false
-  const edits = batch.map(convert)
-  if (edits.some(edit => !edit)) return false
+  const doc = host.get(path)
+  const ref = revision(doc)
+  if (!doc || ref?.uri !== path) return false
+  const converted: Converted[] = []
+  try {
+    for (const edit of batch) {
+      const one = convert(edit, doc)
+      if (!one) return false
+      converted.push(one)
+    }
+  } catch (err) {
+    if (!(err instanceof SnippetError)) throw err
+    console.warn(`WorkspaceEdit was not applied: ${err.message}`)
+    return false
+  }
+  const edits = converted.map(({ range, text }) => ({ range, text }))
   if (batch.some(needsConfirmation) && !await approve([{ path, action: "Edit" }])) return false
-  return !edits.length || await requestEditor(host, "kamin:editor:applyVersionedEdits", { ...ref, edits })
+  if (edits.length && !await requestEditor(host, "kamin:editor:applyVersionedEdits", { ...ref, edits })) return false
+  const snippet = converted.findIndex(({ stop }) => stop)
+  const stop = converted[snippet]?.stop
+  // The text is in place; whether its stop could be shown does not change that.
+  if (stop) await requestEditor(host, "kamin:editor:view", { do: "select", uri: path, selection: stopAfterEdits(edits, snippet, stop) })
+  return true
 }

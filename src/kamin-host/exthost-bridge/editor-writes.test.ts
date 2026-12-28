@@ -71,3 +71,11 @@ it("puts a snippet at the selection and selects its first stop", async () => {
     { do: "select", selection: { anchor: at(1, 6), active: at(1, 7) } },
   ])
 })
+
+it("does not insert a snippet it would have to leave text out of", async () => {
+  const warn = vi.spyOn(console, "warn").mockReturnValue()
+  expect(await writes.insertSnippet(PATH, "paste: $CLIPBOARD")).toBe(false)
+  expect(asked).toEqual([])
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("CLIPBOARD"))
+  warn.mockRestore()
+})
