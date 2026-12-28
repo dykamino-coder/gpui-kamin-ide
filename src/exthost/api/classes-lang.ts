@@ -91,15 +91,17 @@ export class CodeActionKind {
   static readonly SourceFixAll = new CodeActionKind("source.fixAll")
   static readonly Notebook = new CodeActionKind("notebook")
   constructor(public value: string) {}
-  append(v: string): CodeActionKind { return new CodeActionKind(`${this.value}.${v}`) }
-  intersects(other: CodeActionKind): boolean {
-    return this.value === other?.value || (other?.value ?? "").startsWith(`${this.value}.`)
+  append(v: string): CodeActionKind { return new CodeActionKind(this.value ? `${this.value}.${v}` : v) }
+  /** One of the two kinds is the other or lies under it. */
+  intersects(other: CodeActionKind): boolean { return this.contains(other) || other.contains(this) }
+  /** `other` is this kind or lies under it. The empty kind holds every kind. */
+  contains(other: CodeActionKind): boolean {
+    return this.value === "" || this.value === other.value || other.value.startsWith(`${this.value}.`)
   }
-  contains(other: CodeActionKind): boolean { return this.intersects(other) }
 }
 export class CodeLens {
-  isResolved = false
   constructor(public range: unknown, public command?: unknown) {}
+  get isResolved(): boolean { return !!this.command }
 }
 export class CallHierarchyItem {}
 export class CallHierarchyIncomingCall {}
