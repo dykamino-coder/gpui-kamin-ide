@@ -6,7 +6,10 @@ import { disposeWarmShells, takeWarmShell } from './warm-shell'
 const spawn = vi.hoisted(() => vi.fn())
 const runner = vi.hoisted(() => vi.fn<() => string | null>(() => null))
 vi.mock('node:child_process', () => ({ spawn }))
-vi.mock('./windows-job-runner', () => ({ windowsJobRunner: runner }))
+vi.mock('./windows-job-runner', () => ({
+  windowsJobRunner: runner,
+  bashMayStartAhead: () => process.platform !== 'win32' || runner() !== null,
+}))
 
 afterEach(() => {
   disposeWarmShells()
@@ -29,23 +32,12 @@ function waiting(kind: 'bash' | 'bash-hook' | 'powershell') {
   return child
 }
 
-it.runIf(process.platform === 'win32')('lets a starting Git Bash launcher deliver EOF to its child', () => {
-  vi.useFakeTimers()
-  const child = waiting('bash-hook')
-  disposeWarmShells()
-  expect(child.stdin.destroyed).toBe(true)
-  expect(child.kill).not.toHaveBeenCalled()
-  child.emit('exit', 0)
-  expect(vi.getTimerCount()).toBe(0)
-  expect(child.kill).not.toHaveBeenCalled()
-})
-
-it.runIf(process.platform === 'win32')('bounds cleanup if the launcher never consumes EOF', () => {
-  vi.useFakeTimers()
-  const child = waiting('bash')
-  disposeWarmShells()
-  vi.runAllTimers()
-  expect(child.kill).toHaveBeenCalledOnce()
+it.runIf(process.platform === 'win32')('starts no Git Bash ahead without the job that ends it with the host', () => {
+  waiting('bash')
+  waiting('bash-hook')
+  expect(spawn).not.toHaveBeenCalled()
+  waiting('powershell')
+  expect(spawn).toHaveBeenCalledOnce()
 })
 
 it('keeps immediate shutdown for jobs and Unix shells', () => {
@@ -58,6 +50,7 @@ it('keeps immediate shutdown for jobs and Unix shells', () => {
 })
 
 it('never assigns a shell with closed stdin to a hook using the same executable and environment', () => {
+  runner.mockReturnValue('kamin-jobrun.exe')
   const bash = waiting('bash')
   expect(takeWarmShell('key', 'bash', ['-c'], 'bash-hook', {})).toBeNull()
   expect(bash.stdin.destroyed).toBe(false)
