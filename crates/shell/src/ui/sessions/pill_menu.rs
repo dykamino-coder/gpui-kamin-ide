@@ -79,11 +79,9 @@ pub fn session_actions_pill(s: &Session, tx: &Sender<ShellEvent>, p: &Palette) -
                     .into(),
                     confirm_label: "Delete".into(),
                     danger: true,
-                    prompt: None,
-                    placeholder: None,
-                    validate: None,
-                    cancel_label: None,
-                    action: crate::ui::modal::ModalAction::DeleteSession(id.clone()),
+                    ..crate::ui::modal::Modal::of(crate::ui::modal::ModalAction::DeleteSession(
+                        id.clone(),
+                    ))
                 }));
             }
         },
@@ -191,35 +189,28 @@ pub fn project_actions_pill(
             move || crate::os_open::reveal_from(folder.clone(), &tx),
         ));
     }
-    pill.child(pill_btn(format!("pdel-{pid}"), TRASH, "Delete project + its sessions", Some(rgba(p.accent_red)), true, 14.0, p, {
+    pill.child(pill_btn(
+        format!("pdel-{pid}"),
+        TRASH,
+        "Delete project + its sessions",
+        Some(rgba(p.accent_red)),
+        true,
+        14.0,
+        p,
+        {
             let tx = tx.clone();
             let pid = pid.to_string();
             let name = name.to_string();
             move || {
-                let _ = tx.try_send(ShellEvent::OpenModal(crate::ui::modal::Modal {
-                    title: "Delete project?".into(),
-                    // Пустой проект — ОТДЕЛЬНЫЙ текст без «This cannot be
-                    // undone» (`sessions-ui.ts:28`)
-                    body: if count == 0 {
-                        format!("Empty project “{name}” will be removed.").into()
-                    } else {
-                        format!(
-                            "Project “{name}” and its {count} session{} will be removed. This cannot be undone.",
-                            if count == 1 { "" } else { "s" }
-                        )
-                        .into()
-                    },
-                    confirm_label: "Delete".into(),
-                    danger: true,
-                    prompt: None,
-                    placeholder: None,
-                    validate: None,
-                    cancel_label: None,
-                    action: crate::ui::modal::ModalAction::DeleteProject(pid.clone()),
-                }));
+                let _ = tx.try_send(ShellEvent::OpenModal(super::questions::delete_project(
+                    pid.clone(),
+                    &name,
+                    count,
+                )));
             }
-        }))
-        .into_any_element()
+        },
+    ))
+    .into_any_element()
 }
 
 fn action_caption(label: &'static str, sidebar_w: f32) -> SharedString {

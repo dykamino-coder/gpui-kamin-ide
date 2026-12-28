@@ -20,6 +20,7 @@ vi.mock('../../hooks/useBridge', () => ({ useBridge: () => bridge }))
 import { ModelDropdown } from './ModelDropdown'
 import { pickedEffortByTab } from '../../signals/ui'
 import { activeTabId, tabs } from '../../signals/tabs'
+import { pickSettled } from '../../signals/waiting-pick'
 import { currentEffort, currentModel } from '../../signals/ui'
 import { engineCatalogs, engines, receiveEngineModels } from '../../signals/agent'
 
@@ -52,6 +53,7 @@ const codexAutoModel: CodexModelInfo = {
 }
 
 function mount(tab: Partial<TabInfo>): void {
+  pickSettled('t1')
   tabs.value = [{ id: 't1', status: 'connected', ...tab } as TabInfo]
   activeTabId.value = 't1'
   act(() => render(<ModelDropdown />, root))

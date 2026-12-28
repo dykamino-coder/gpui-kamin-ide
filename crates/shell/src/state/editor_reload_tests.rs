@@ -253,13 +253,8 @@ fn watch_gap_retries_visible_queries_and_only_rechecks_clean_editors(cx: &mut Te
             r.sov.quickopen_open = true;
             r.sov.quickopen_input = Some(input);
             let before = (r.sov.fif_gen, r.sov.qo_gen);
-            let status = |folder: Option<String>| {
-                ShellEvent::Cz(CzEvent::IndexStatus(
-                    false,
-                    folder.as_ref().map(|_| 7),
-                    folder,
-                ))
-            };
+            let status =
+                |folder: Option<String>| ShellEvent::Cz(CzEvent::IndexStatus(false, folder));
             r.apply(status(None), cx);
             r.apply(status(Some("C:/old".into())), cx);
             assert_eq!((r.sov.fif_gen, r.sov.qo_gen), before);

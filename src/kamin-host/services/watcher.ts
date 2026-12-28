@@ -1,16 +1,13 @@
-// Filesystem watcher: ONE native recursive `fs.watch` on the workspace root.
+// Filesystem watcher: ONE recursive watch on the workspace root (watch-source.ts).
 //
-// A watch handle per file and directory is what a walking watcher plants: on a
-// real workspace a CPU profile showed 17.7 s of synchronous starts on the host's
-// event loop, and every webview RPC waited behind them. Events that the system
-// drops under load are covered by the tree reading on demand and by the index
-// rescanning on gaps.
+// Events that the system drops under load are covered by the tree reading on
+// demand and by the index rescanning on gaps.
 
-import * as nodeFs from "node:fs"
 import { join as joinPath } from "node:path"
 import { recoverIndex } from "./file-index.js"
 import { isProfileSizedRoot } from "./profile-root.js"
 import { WatchBatch, WatchReads, type IndexEvent } from "./watch-batch.js"
+import { openSource, type Source } from "./watch-source.js"
 
 export interface FsEvent {
   kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
@@ -20,28 +17,19 @@ export interface FsEvent {
 
 const GAP_QUIET_MS = 300
 const GAP_MAX_WAIT_MS = 3000
+const READY_WAIT_MS = 1000
 const DEBOUNCE_MS = 80                 // Rider-ish; balances ui freshness vs spam.
-// Match from the chosen project down. An ancestor such as .codex or
-// OneDrive must not disable every notification for an explicitly opened repo.
-const SKIP = [
-  /(^|[\\/])\./,
-  /(^|[\\/])(node_modules|dist|out|target|build|__pycache__)([\\/]|$)/,
-  /(^|[\\/])(AppData|Application Data|Local Settings|OneDrive|Dropbox|Google Drive)([\\/]|$)/i,
-  /(^|[\\/])(Start Menu|Recent|SendTo|Templates|NetHood|PrintHood|Cookies|\$Recycle\.Bin)([\\/]|$)/i,
-  /(^|[\\/])(Windows|Program Files( \(x86\))?|ProgramData)([\\/]|$)/i,
-  /(^|[\\/])NTUSER\.DAT/i,
-]
-
-function ignored(name: string): boolean {
-  return SKIP.some(re => re.test(name))
-}
 
 interface ActiveWatch {
-  watcher?: nodeFs.FSWatcher
+  watcher?: Source
   timer?: NodeJS.Timeout
   root: string
   reads: WatchReads
   queue: Promise<void>
+  /** See `watchWorkspace`. */
+  heard: Promise<void>
+  /** Whoever waits for `heard` waits no longer. */
+  letGo: () => void
   gapTimer?: NodeJS.Timeout
   gapDeadline?: NodeJS.Timeout
   recovering?: boolean
@@ -83,51 +71,73 @@ export function addEventSink(fn: SinkFn): () => void {
 }
 
 /** Start watching `root`. Replaces any existing watcher. Idempotent —
- *  calling with the same root no-ops. */
-export function watchWorkspace(root: string, delayMs = 0): void {
-  if (active?.root === root) return
-  stopWorkspaceWatch()
-  if (!isProfileSizedRoot(root)) startWatch(root, delayMs, 0)
+ *  calling with the same root no-ops. Settles when the index may be read: what
+ *  changes after that is heard, or the whole project is compared once more. */
+export function watchWorkspace(root: string, delayMs = 0): Promise<void> {
+  if (active?.root === root) return active.heard
+  // The old watch ends after the new one began: they share a process, which
+  // would otherwise end and start again.
+  const old = retire()
+  try {
+    return isProfileSizedRoot(root) ? Promise.resolve() : startWatch(root, delayMs, 0).heard
+  } finally { old?.close() }
 }
 
-function startWatch(root: string, delayMs: number, retries: number): void {
-  const owner: ActiveWatch = { root, retries, reads: new WatchReads(), queue: Promise.resolve() }
+function startWatch(root: string, delayMs: number, retries: number): ActiveWatch {
+  let settle: () => void = () => undefined
+  const heard = new Promise<void>(resolve => { settle = resolve })
+  // Nobody waits for a slow start. The index is read then, and compared after it.
+  let late = delayMs > 0 || retries > 0
+  const patience = setTimeout(() => { late = true; settle() }, late ? 0 : READY_WAIT_MS)
+  patience.unref()
+  const letGo = (): void => { clearTimeout(patience); settle() }
+  const owner: ActiveWatch = { root, retries, reads: new WatchReads(), queue: Promise.resolve(), heard, letGo }
   active = owner
   const start = (): void => {
     delete owner.timer
     if (active !== owner) return
-    try { owner.watcher = watchRecursive(owner) } catch (err) { onWatchError(owner, err) }
+    try { owner.watcher = open(owner) } catch (err) {
+      letGo()
+      onWatchError(owner, err)
+      return
+    }
+    void owner.watcher.ready.then(() => {
+      letGo()
+      if (late && active === owner) afterQuiet(owner)
+    })
   }
   if (delayMs === 0) start()
   else {
     owner.timer = setTimeout(start, delayMs)
     owner.timer.unref()
   }
+  return owner
 }
 
-export function stopWorkspaceWatch(): void {
+export function stopWorkspaceWatch(): void { retire()?.close() }
+
+/** Nothing of the active watch is heard any more. Its source is left to close. */
+function retire(): Source | undefined {
   const old = active
-  if (!old) return
+  if (!old) return undefined
   active = null
+  old.letGo()
   clearTimeout(old.timer)
   clearTimeout(old.gapTimer)
   clearTimeout(old.gapDeadline)
-  old.watcher?.close()
   pending = new WatchBatch()
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
+  return old.watcher
 }
 
-function watchRecursive(owner: ActiveWatch): nodeFs.FSWatcher {
-  const w = nodeFs.watch(owner.root, { recursive: true }, (kind, filename) => {
+function open(owner: ActiveWatch): Source {
+  return openSource(owner.root, (kind, name) => {
     if (active !== owner) return
-    if (filename && ignored(filename)) return
-    if (!filename || owner.gapTimer) afterQuiet(owner)
-    if (!filename) return
-    pending.push({ kind, path: joinPath(owner.root, filename) }, owner.reads, () => active === owner)
+    if (!name || owner.gapTimer) afterQuiet(owner)
+    if (!name) return
+    pending.push({ kind, path: joinPath(owner.root, name) }, owner.reads, () => active === owner)
     flushTimer ??= setTimeout(() => { flush(owner) }, DEBOUNCE_MS)
-  })
-  w.on("error", (err: unknown) => { onWatchError(owner, err) })
-  return w
+  }, (err) => { onWatchError(owner, err) })
 }
 
 function flush(owner: ActiveWatch): void {

@@ -55,7 +55,7 @@ impl RootView {
                                 .await;
                             let _ = this.update(cx, |this, _| {
                                 if this.sov.accepts_find(g) {
-                                    host_link::request_find_in_files(this.tx.clone(), q, g, None);
+                                    host_link::request_find_in_files(this.tx.clone(), q, g);
                                 }
                             });
                         })

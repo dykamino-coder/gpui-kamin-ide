@@ -101,14 +101,9 @@ fn exercise_move(cx: &mut TestAppContext, rename: bool) {
                         title: "Rename".into(),
                         body: String::new().into(),
                         confirm_label: "Rename".into(),
-                        cancel_label: None,
-                        danger: false,
-                        prompt: None,
-                        placeholder: None,
-                        validate: None,
-                        action: ModalAction::RenameFs {
+                        ..Modal::of(ModalAction::RenameFs {
                             path: path.display().to_string(),
-                        },
+                        })
                     },
                     Some("after.rs".into()),
                     cx,

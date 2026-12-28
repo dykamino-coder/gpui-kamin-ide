@@ -19,7 +19,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::RetryChatSwitch => "host/RetryChatSwitch",
         ShellEvent::ChipDragOver(..) => "host/ChipDragOver",
         ShellEvent::ChipPress(..) => "host/ChipPress",
-        ShellEvent::ChipRelease => "host/ChipRelease",
+        ShellEvent::PressReleased => "host/PressReleased",
         ShellEvent::CloseFindInFiles => "host/CloseFindInFiles",
         ShellEvent::CloseInputOverlays => "host/CloseInputOverlays",
         ShellEvent::CloseModal => "host/CloseModal",

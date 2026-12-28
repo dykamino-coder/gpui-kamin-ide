@@ -97,10 +97,7 @@ impl RootView {
                             confirm_label: confirm.into(),
                             cancel_label: Some("Keep editing".into()),
                             danger: true,
-                            prompt: None,
-                            placeholder: None,
-                            validate: None,
-                            action: ModalAction::OverwriteEditor { editor, disk },
+                            ..Modal::of(ModalAction::OverwriteEditor { editor, disk })
                         }));
                     }
                     Ok(Save::Conflict(_)) => {
@@ -117,11 +114,8 @@ impl RootView {
                             .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                                 id: "save-failed".into(),
                                 severity: "error".into(),
-                                title: None,
                                 message: format!("Save failed: {e}"),
-                                actions: Vec::new(),
-                                duration_ms: None,
-                                sticky: false,
+                                ..Default::default()
                             }));
                     }
                 }

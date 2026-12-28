@@ -85,11 +85,9 @@ impl RootView {
             .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                 id: "save-recovery-failed".into(),
                 severity: "error".into(),
-                title: None,
                 message: message.into(),
-                actions: vec![],
-                duration_ms: None,
                 sticky: true,
+                ..Default::default()
             }));
     }
 }

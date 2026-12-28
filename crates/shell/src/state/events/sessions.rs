@@ -108,15 +108,12 @@ impl RootView {
             ShellEvent::OpenRenamePresetPrompt(old) => {
                 self.present_modal(crate::ui::modal::Modal {
                     title: "Rename layout".into(),
-                    body: "".into(),
                     // `showPrompt({title, placeholder})` — кнопка всегда «OK»
-                    confirm_label: "OK".into(),
-                    danger: false,
                     prompt: Some(old.clone()),
                     placeholder: Some("Layout name".into()),
-                    validate: None,
-                    cancel_label: None,
-                    action: crate::ui::modal::ModalAction::RenamePreset { old },
+                    ..crate::ui::modal::Modal::of(crate::ui::modal::ModalAction::RenamePreset {
+                        old,
+                    })
                 });
             }
             ShellEvent::ToggleNewSessionMenu(x, y) => {
@@ -187,7 +184,7 @@ impl RootView {
                     cd.over = Some(id);
                 }
             }
-            ShellEvent::ChipRelease => self.commit_chip_drag(),
+            ShellEvent::PressReleased => self.release_press(),
             ShellEvent::HoverPill {
                 id,
                 source,

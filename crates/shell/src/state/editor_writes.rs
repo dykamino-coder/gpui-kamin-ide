@@ -73,11 +73,9 @@ impl RootView {
             .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                 id: WAIT_ID.into(),
                 severity: "info".into(),
-                title: None,
                 message: format!("Waiting to save {path} before closing…"),
-                actions: vec![],
-                duration_ms: None,
                 sticky: true,
+                ..Default::default()
             }));
     }
 

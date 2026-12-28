@@ -1,11 +1,11 @@
-//! `kamin-search [--idle-ms N]`: answers ripgrep command lines of the Bridge
-//! Grep and Glob tools with what ripgrep 15.2.0 would print, without starting
-//! a process per call.
+//! `kamin-search [--idle-ms N]`: answers ripgrep command lines with what
+//! ripgrep 15.2.0 would print, without starting a process per call.
 //!
 //! Protocol: one JSON object per line on stdin and stdout.
 //! - pass absolute search roots. Relative roots fall back to ripgrep in the caller's cwd.
 //! - request `{"id":1,"args":[…],"cwd":"…","timeoutMs":N,"maxBytes":N,"maxRecords":N}`;
 //! - opt in with `"progress":true` for occasional `{"id":1,"progress":true,"stdoutLen":0}` frames;
+//! - optional `"snippet":[before,after]` for matching lines: a JSON object a line (snippets.rs);
 //! - optional `"newest":N` for files-with-matches: when echoed, paths are newest first, NUL-delimited;
 //! - cancel `{"id":1,"cancel":true}`;
 //! - answer `{"id":1,"code":0,"stdoutLen":N,"stderr":"…","truncated":false,"timedOut":false}`
@@ -16,16 +16,28 @@
 //! The process ends when stdin closes (its parent is gone) or after the idle
 //! time without a request. Requests run on their own threads; cancel and the
 //! deadline are also checked while reading a file.
+//!
+//! `kamin-search --watch` is another process with its own protocol: see `watch`.
 
 mod args;
 mod config;
 mod newest;
 mod output;
+mod power;
 mod progress;
 mod reader;
 mod run;
 #[cfg(test)]
 mod run_diff_tests;
+mod snippets;
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "only Windows needs the watch, elsewhere it answers so"
+    )
+)]
+mod watch;
 
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -53,6 +65,7 @@ struct Request {
     max_bytes: Option<usize>,
     max_records: Option<usize>,
     newest: Option<usize>,
+    snippet: Option<(usize, usize)>,
 }
 
 type Running = Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>;
@@ -99,6 +112,7 @@ fn answer(req: &Request, cancelled: &AtomicBool) -> (serde_json::Value, Vec<u8>)
     if q.mode == args::Mode::FilesWithMatches && control.max_records == 0 {
         q.newest = req.newest.filter(|n| (1..=4096).contains(n));
     }
+    q.snippet = req.snippet.filter(|_| q.mode == args::Mode::Standard);
     match run::run(&q, &PathBuf::from(&req.cwd), &control) {
         Ok(o) => (
             serde_json::json!({
@@ -142,39 +156,11 @@ fn now_ms(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// Windows throttles a window-less process that runs in the background
-/// (EcoQoS): measured, a search in this long-lived process became 2–4 times
-/// slower than in a freshly started `rg.exe` within seconds of starting.
-/// Searches answer a waiting user, so this process opts out, as a foreground
-/// tool would be treated.
-#[cfg(windows)]
-fn opt_out_of_power_throttling() {
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
-        ProcessPowerThrottling, SetProcessInformation,
-    };
-    let state = PROCESS_POWER_THROTTLING_STATE {
-        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
-        StateMask: 0,
-    };
-    // SAFETY: the pointer and size describe state, which outlives the call.
-    let _ = unsafe {
-        SetProcessInformation(
-            GetCurrentProcess(),
-            ProcessPowerThrottling,
-            (&raw const state).cast(),
-            u32::try_from(std::mem::size_of_val(&state)).unwrap_or(0),
-        )
-    };
-}
-
-#[cfg(not(windows))]
-fn opt_out_of_power_throttling() {}
-
 fn main() {
-    opt_out_of_power_throttling();
+    if std::env::args().nth(1).as_deref() == Some("--watch") {
+        return watch::serve();
+    }
+    power::opt_out_of_power_throttling();
     let running: Running = Arc::new(Mutex::new(HashMap::new()));
     let start = Instant::now();
     let last = Arc::new(AtomicU64::new(0));

@@ -130,11 +130,9 @@ impl RootView {
                 .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                     id: "editor-move-conflict".into(),
                     severity: "warning".into(),
-                    title: None,
                     message,
-                    actions: vec![],
-                    duration_ms: None,
                     sticky: true,
+                    ..Default::default()
                 }));
         }
         let ed = &mut self.ed;

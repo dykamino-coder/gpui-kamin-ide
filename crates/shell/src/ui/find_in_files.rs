@@ -1,4 +1,4 @@
-//! Find in Files (Ctrl+Shift+F, FindInFiles 1:1): подстрочный поиск по индексу
+//! Find in Files (Ctrl+Shift+F, FindInFiles 1:1): поиск текста по файлам
 //! (kamin:index:findInFiles). Бокс w720 max-h 76vh, инпут (border-b) + status
 //! («Searching…»/«Type at least 2 chars»/«N hits») + список: заголовок (rel +
 //! :line мут) + сниппет (моно, совпадение подсвечено accent-orange 35%).
@@ -152,8 +152,6 @@ pub fn find_in_files(
 #[derive(Clone, serde::Deserialize)]
 pub struct Report {
     pub hits: Vec<TextHit>,
-    indexed: bool,
-    pending: Option<u64>,
     skipped: usize,
     limit: Limit,
 }
@@ -162,33 +160,22 @@ pub struct Report {
 #[serde(rename_all = "lowercase")]
 enum Limit {
     None,
-    Files,
     Hits,
+    Time,
     Cancelled,
 }
 
 impl Report {
-    pub(crate) fn pending_walk(&self) -> Option<u64> {
-        if self.indexed || matches!(self.limit, Limit::Cancelled) {
-            None
-        } else {
-            self.pending
-        }
-    }
-
     pub fn summary(&self) -> String {
         let mut notes = Vec::new();
-        if !self.indexed {
-            notes.push("index not ready".to_string());
-        }
         if self.skipped > 0 {
             let files = count(self.skipped, "file");
-            notes.push(format!("{files} skipped (size or read error)"));
+            notes.push(format!("{files} could not be read"));
         }
         match self.limit {
             Limit::None => {}
-            Limit::Files => notes.push("file limit reached".into()),
-            Limit::Hits => notes.push("hit limit reached".into()),
+            Limit::Hits => notes.push("there are more".into()),
+            Limit::Time => notes.push("the search took too long".into()),
             Limit::Cancelled => return "Search interrupted. Try again.".into(),
         }
         if notes.is_empty() {
@@ -212,16 +199,14 @@ mod tests {
         assert!(serde_json::from_str::<Report>("[]").is_err());
         let mut r = Report {
             hits: vec![],
-            indexed: true,
-            pending: None,
             skipped: 0,
             limit: Limit::None,
         };
         assert_eq!(r.summary(), "0 hits");
         r.skipped = 1;
-        assert!(r.summary().contains("1 file skipped"));
+        assert!(r.summary().contains("1 file could not be read"));
         r.skipped = 0;
-        r.limit = Limit::Files;
-        assert!(r.summary().contains("file limit"));
+        r.limit = Limit::Time;
+        assert!(r.summary().contains("too long"));
     }
 }

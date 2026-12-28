@@ -33,7 +33,7 @@ impl crate::root::RootView {
             | ShellEvent::CancelRename
             | ShellEvent::ChipPress { .. }
             | ShellEvent::ChipDragOver { .. }
-            | ShellEvent::ChipRelease
+            | ShellEvent::PressReleased
             | ShellEvent::ChatBound(_)
             | ShellEvent::SessionSelectSettled(..)
             | ShellEvent::RetryChatSwitch => self.apply_sessions(event, cx),
@@ -41,6 +41,7 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::FileMenuOpenIn { .. })
             | ShellEvent::Tree(TreeEvent::RefreshTreeHard)
             | ShellEvent::Tree(TreeEvent::RefreshTree)
+            | ShellEvent::Tree(TreeEvent::DiskChanged(_))
             | ShellEvent::Tree(TreeEvent::CollapseTree)
             | ShellEvent::Tree(TreeEvent::DirListing { .. })
             | ShellEvent::Tree(TreeEvent::ToggleDir { .. })

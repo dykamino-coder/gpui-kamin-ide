@@ -7,22 +7,16 @@ interface CollapsibleBlockProps {
   color: string
 }
 
+/** A block of context, closed at first. Open, it shows the whole text and scrolls. */
 export function CollapsibleBlock({ label, content, color }: CollapsibleBlockProps): JSX.Element {
   const [open, setOpen] = useState(false)
-  const truncated = content.slice(0, 1000) + (content.length > 1000 ? '\n... (truncated)' : '')
   return (
-    <div style={`margin-top:4px;padding-left:10px;`}>
-      <div
-        style={`font-size:var(--fs-xs);color:${color};cursor:pointer;opacity:0.7;`}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? '\u25BC' : '\u25B6'} {label}
-      </div>
-      {open && (
-        <div style="font-size:var(--fs-xs);color:var(--text-disabled);white-space:pre-wrap;max-height:150px;overflow-y:auto;margin-top:4px;">
-          {truncated}
-        </div>
-      )}
+    <div class="context-block">
+      <button class="service-data-toggle" type="button" aria-expanded={open} style={{ color }} onClick={() => setOpen(!open)}>
+        <i class={`fas fa-chevron-${open ? 'up' : 'down'}`} aria-hidden="true" />
+        {label}
+      </button>
+      {open && <div class="context-block-text" tabIndex={0} role="region" aria-label={label}>{content}</div>}
     </div>
   )
 }

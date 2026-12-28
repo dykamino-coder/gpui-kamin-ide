@@ -60,10 +60,7 @@ impl RootView {
             confirm_label: "Discard changes".into(),
             cancel_label: Some("Keep editing".into()),
             danger: true,
-            prompt: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::DiscardEditorTabs(closing.into()),
+            ..Modal::of(ModalAction::DiscardEditorTabs(closing.into()))
         }));
     }
 

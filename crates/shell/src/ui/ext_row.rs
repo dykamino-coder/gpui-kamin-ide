@@ -209,11 +209,9 @@ fn uninstall_question(id: &str, name: &str) -> crate::ui::modal::Modal {
         body: format!("Uninstall <b>{name}</b>?").into(),
         confirm_label: "Uninstall".into(),
         danger: true,
-        prompt: None,
-        cancel_label: None,
-        placeholder: None,
-        validate: None,
-        action: crate::ui::modal::ModalAction::UninstallExtension(id.to_owned()),
+        ..crate::ui::modal::Modal::of(crate::ui::modal::ModalAction::UninstallExtension(
+            id.to_owned(),
+        ))
     }
 }
 

@@ -81,6 +81,7 @@ impl Batch {
             replacement: None,
         };
         let tabs = match &action {
+            Action::View(_) => return None,
             Action::SaveAll => {
                 batch.skipped.extend(unopened(view).map(str::to_owned));
                 view.all_documents().filter(|t| t.dirty).collect::<Vec<_>>()

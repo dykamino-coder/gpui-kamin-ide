@@ -33,14 +33,9 @@ fn file_safety_2_save_in_flight_cannot_recreate_the_moved_name(cx: &mut TestAppC
                     title: "Rename".into(),
                     body: String::new().into(),
                     confirm_label: "Rename".into(),
-                    cancel_label: None,
-                    danger: false,
-                    prompt: None,
-                    placeholder: None,
-                    validate: None,
-                    action: ModalAction::RenameFs {
+                    ..Modal::of(ModalAction::RenameFs {
                         path: before.display().to_string(),
-                    },
+                    })
                 },
                 Some("after.txt".into()),
                 cx,

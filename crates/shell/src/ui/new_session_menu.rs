@@ -1,6 +1,5 @@
 //! Меню новой сессии с общей политикой размещения оболочки.
 use crate::host_link::ShellEvent;
-use crate::ui::shadows::dropdown;
 use crate::ui::{activate::Activate, focus_ring::FocusRing};
 use gpui::prelude::*;
 pub(crate) fn new_session_menu(
@@ -61,18 +60,7 @@ pub(crate) fn new_session_menu(
         .id("new-session-menu")
         .occlude()
         .map(|d| frame.apply(d, [0.0; 2]))
-        .flex()
-        .flex_col()
-        .p(gpui::px(kamin_metrics::SPACE_1))
-        .rounded(gpui::px(kamin_metrics::RADIUS_MD))
-        .bg(crate::colors::rgba(p.bg_surface))
-        .border_1()
-        .border_color({
-            let mut c = crate::colors::rgba(p.text_primary);
-            c.a = 0.06;
-            c
-        })
-        .shadow(dropdown())
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .child(item(
             "ns-folder",
             "\u{eaf7}", // codicon-folder-opened

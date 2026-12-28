@@ -4,18 +4,18 @@ import { LocalMetadata } from "../../../extensions/claude-bridge/packages/host/l
 import type { IndexedFile } from "./file-index.js"
 import { isProfileSizedRoot } from "./profile-root.js"
 
-const IGNORED_DIRS = new Set([
+export const IGNORED_DIRS = new Set([
   ".git", ".svn", ".hg", "node_modules", "dist", "out", "build",
   ".next", ".turbo", ".cache", "coverage", ".kaminide-index",
 ])
-const IGNORED_FILE_EXT = new Set([
+export const IGNORED_FILE_EXT = new Set([
   ".lock", ".log",
 ])
 // Корень размером с профиль пользователя: обход без границ занимал ~8 с CPU в
 // процессе хоста, и на это время вставали ВСЕ его ответы — «панелей нет»,
 // «0 active», данные страниц через десятки секунд (замер: 16 блоков цикла по
 // 400-670 мс подряд с 1.1 с до 8 с от старта).
-const PROFILE_DIRS = new Set([
+export const PROFILE_DIRS = new Set([
   "appdata", "application data", "start menu", "recent", "ntuser.dat",
   "$recycle.bin", "windows", "programdata", "onedrive", "dropbox",
   "google drive", "yandexdisk", "searches", "contacts", "links",

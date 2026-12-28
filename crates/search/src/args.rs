@@ -39,6 +39,8 @@ pub struct Query {
     pub after_context: usize,
     pub max_columns: Option<u64>,
     pub newest: Option<usize>,
+    /// Records of `snippets.rs`, with this many characters before and after a match.
+    pub snippet: Option<(usize, usize)>,
     pub threads: Option<usize>,
     /// `--no-config`: ripgrep would not read `RIPGREP_CONFIG_PATH`.
     pub no_config: bool,
@@ -71,6 +73,7 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
         after_context: 0,
         max_columns: None,
         newest: None,
+        snippet: None,
         threads: None,
         no_config: false,
     };

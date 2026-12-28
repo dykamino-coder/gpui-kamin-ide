@@ -39,12 +39,22 @@ pub(super) fn needs_frame(
                 // Перечитка листингов: только исходящие запросы, мутации
                 // придут отдельными DirListing.
                 | ShellEvent::Tree(TreeEvent::RefreshTree)
+                // The same, and the open files are named in an event of their own.
+                | ShellEvent::Tree(TreeEvent::DiskChanged(_))
         ),
     }
 }
 
 impl crate::root::RootView {
     pub(super) fn needs_event_frame(&self, event: &ShellEvent) -> bool {
+        match event {
+            // A tooltip reports itself each time it is drawn. A frame for a
+            // report that changes nothing would draw it again, without end.
+            ShellEvent::TooltipShow(text, ..) => return self.shows_new_tooltip(text),
+            ShellEvent::TooltipHide => return self.tooltip_live.is_some(),
+            ShellEvent::PressReleased => return self.pressed(),
+            _ => {}
+        }
         needs_frame(
             event,
             &self.webviews_alive,

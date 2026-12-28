@@ -13,19 +13,24 @@ use super::toast_stack::{pending_shell_reply, respond_to_host};
 use crate::root::RootView;
 
 impl RootView {
+    /// A press or a drag keeps tooltips away until the mouse moves on.
+    pub(super) fn shows_new_tooltip(&self, text: &str) -> bool {
+        self.popovers.tooltip_blocked_at.is_none()
+            && !crate::drag_flag::active()
+            && self
+                .tooltip_live
+                .as_ref()
+                .is_none_or(|(shown, _)| shown != text)
+    }
+
     /// Оверлеи: палитра, quick-open, quick-pick, модалки, тосты, тултипы.
     pub(crate) fn apply_overlays(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
             ShellEvent::TooltipShow(text, x, y) => {
-                if self.popovers.tooltip_blocked_at.is_some() || crate::drag_flag::active() {
-                    return; // драг ручки: тултипы молчат (мерцали под мышью)
-                }
-                let text = gpui::SharedString::from(text);
                 // Позиция фиксируется ПРИ ПОКАЗЕ (иначе бегает за мышью);
                 // повторные show того же текста позицию не двигают
-                let same = self.tooltip_live.as_ref().is_some_and(|(t, _)| *t == text);
-                if !same {
-                    self.tooltip_live = Some((text, (x, y)));
+                if self.shows_new_tooltip(&text) {
+                    self.tooltip_live = Some((text.into(), (x, y)));
                 }
             }
             ShellEvent::TooltipHide => {

@@ -6,7 +6,6 @@
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
-use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 use gpui::px;
 use kamin_metrics as m;
@@ -57,15 +56,8 @@ pub fn web_menu(
         .id("web-ctx-menu")
         .occlude()
         .map(|d| frame.apply(d, [0.0; 2]))
-        .flex()
-        .flex_col()
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(dropdown())
         .child(crate::probe::registry::probe_area("web-ctx-menu"));
 
     for (i, item) in menu.items.iter().enumerate() {
