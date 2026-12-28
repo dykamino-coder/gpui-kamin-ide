@@ -46,8 +46,6 @@ pub struct TreeState {
     pub expanded: BTreeSet<String>,
     /// Пути с запрошенным, но не пришедшим листингом → chevron-spinner.
     pub loading: BTreeSet<String>,
-    /// Хост индексирует воркспейс (kamin:index:status) — бейдж в хедере.
-    pub indexing: bool,
     /// Мультиселект: выбранные пути (клик = один, Ctrl+клик = toggle).
     pub selected: BTreeSet<String>,
     /// Якорь Shift-диапазона ( из `file-selection.ts`).

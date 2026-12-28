@@ -28,12 +28,7 @@ impl RootView {
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleQuickOpen, _, cx| {
-            this.sov.quickopen_open = !this.sov.quickopen_open;
-            if this.sov.quickopen_open {
-                host_link::request_find_file(this.tx.clone(), String::new(), this.sov.qo_gen);
-            } else {
-                this.sov.close_quick_open();
-            }
+            this.toggle_quick_open();
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleFindInFiles, _, cx| {

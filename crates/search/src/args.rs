@@ -25,6 +25,9 @@ pub struct Query {
     pub patterns: Vec<String>,
     pub paths: Vec<PathBuf>,
     pub globs: Vec<String>,
+    /// `--iglob`: as `globs`, whatever the case.
+    pub iglobs: Vec<String>,
+    pub max_depth: Option<usize>,
     pub types: Vec<String>,
     pub sort_path: bool,
     pub hidden: bool,
@@ -59,6 +62,8 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
         patterns: Vec::new(),
         paths: Vec::new(),
         globs: Vec::new(),
+        iglobs: Vec::new(),
+        max_depth: None,
         types: Vec::new(),
         sort_path: false,
         hidden: false,
@@ -110,6 +115,10 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
             "--glob" | "-g" => q
                 .globs
                 .push(it.next().ok_or("--glob needs a value")?.clone()),
+            "--iglob" => q
+                .iglobs
+                .push(it.next().ok_or("--iglob needs a value")?.clone()),
+            "--max-depth" | "-d" => q.max_depth = Some(number(a, it.next())?),
             "--type" | "-t" => q
                 .types
                 .push(it.next().ok_or("--type needs a value")?.clone()),

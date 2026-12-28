@@ -1,38 +1,29 @@
-// Keep the extension stream intact. Only the index can consume one change
-// per path between structural events, using the same metadata as the watcher.
-import { lstat, stat } from "node:fs/promises"
+// What a changed name means: the system tells only that something happened to it.
+import { stat } from "node:fs/promises"
 import { setTimeout as wait } from "node:timers/promises"
 import type { FsEvent } from "./watcher.js"
 
-export type IndexEvent = FsEvent & { file?: { size: number; mtimeMs: number } | null }
 interface Raw { path: string; kind: "change" | "rename" }
-interface Lookup { raw: Raw; events: IndexEvent[] }
+interface Lookup { raw: Raw; events: FsEvent[] }
 const CONCURRENCY = 8
 const RETRY_MS = 100
 
-async function classify({ kind, path }: Raw, current: () => boolean): Promise<IndexEvent[]> {
+async function classify({ kind, path }: Raw, current: () => boolean): Promise<FsEvent[]> {
   for (let attempt = 0; current(); attempt++) {
     try {
-      const info = await lstat(path)
-      // The extension watcher follows links. The index never indexes a link
-      // as a regular file, even if its target is a file.
-      const target = info.isSymbolicLink() ? await stat(path) : info
-      if (target.isDirectory()) return kind === "rename" ? [{ path, kind: "addDir" }] : []
-      const file = info.isFile() ? { size: info.size, mtimeMs: info.mtimeMs } : null
-      return [{ path, kind: kind === "rename" ? "add" : "change", file }]
+      const folder = (await stat(path)).isDirectory()
+      if (folder) return kind === "rename" ? [{ path, kind: "addDir" }] : []
+      return [{ path, kind: kind === "rename" ? "add" : "change" }]
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
       if (code === "ENOENT" || code === "ENOTDIR") {
         // A change may have been followed by removal before the batch ran.
-        if (kind === "change") return [{ path, kind, file: null }]
+        if (kind === "change") return [{ path, kind }]
         return [{ path, kind: "unlink" }, { path, kind: "unlinkDir" }]
       }
       console.warn("fs/watcher metadata unavailable", kind, path, code, attempt + 1)
-      if (attempt === 2) {
-        // Do not invent a deletion or stall unrelated paths indefinitely.
-        // Invalidate extension caches while keeping the last indexed row.
-        return [{ path, kind: "change" }]
-      }
+      // Do not invent a deletion or stall unrelated paths indefinitely.
+      if (attempt === 2) return [{ path, kind: "change" }]
       await wait(RETRY_MS * (attempt + 1))
     }
   }
@@ -68,7 +59,6 @@ export class WatchReads {
 export class WatchBatch {
   private readonly changes = new Map<string, Lookup>()
   private readonly stream: Lookup[] = []
-  private readonly unique: Lookup[] = []
   private readonly jobs: Promise<void>[] = []
 
   private startChanges(reads: WatchReads, current: () => boolean): void {
@@ -81,21 +71,15 @@ export class WatchBatch {
     let lookup = this.changes.get(raw.path)
     if (!lookup) {
       lookup = { raw, events: [] }
-      this.unique.push(lookup)
       if (raw.kind === "change") this.changes.set(raw.path, lookup)
       else this.jobs.push(reads.read(lookup, current))
     }
     this.stream.push(lookup)
   }
 
-  async resolve(reads: WatchReads, current: () => boolean) {
+  async resolve(reads: WatchReads, current: () => boolean): Promise<FsEvent[]> {
     this.startChanges(reads, current)
     await Promise.all(this.jobs)
-    const events: FsEvent[] = []
-    for (const lookup of this.stream) {
-      for (const { kind, path } of lookup.events) events.push({ kind, path })
-    }
-    const index = this.unique.flatMap(lookup => lookup.events.filter(e => e.kind !== "change" || e.file !== undefined))
-    return { events, index }
+    return this.stream.flatMap(lookup => lookup.events)
   }
 }

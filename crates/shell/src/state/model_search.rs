@@ -7,6 +7,26 @@
 use gpui::Entity;
 use gpui_component::input::InputState;
 
+/// How far the list of Quick Open is.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FileList {
+    #[default]
+    Asked,
+    Shown,
+    Failed,
+}
+
+impl FileList {
+    /// The words in place of an empty list.
+    pub(crate) fn says(self, query: &str) -> Option<&'static str> {
+        match self {
+            Self::Asked => Some("Searching…"),
+            Self::Shown => (!query.trim().is_empty()).then_some("No matches"),
+            Self::Failed => Some("Could not list the files of this project"),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct SearchOverlays {
     /// Quick Open открыт.
@@ -14,6 +34,7 @@ pub struct SearchOverlays {
     pub quickopen_input: Option<Entity<InputState>>,
     pub quickopen_sub: Option<gpui::Subscription>,
     pub quickopen_results: Vec<crate::ui::quick_open::FileHit>,
+    pub(crate) files: FileList,
     /// Поколения debounce-таймеров оверлеев: каждый Change инкрементит своё,
     /// отложенный запрос уходит только если поколение не сменилось.
     pub(crate) qo_gen: u64,
@@ -64,16 +85,6 @@ impl SearchOverlays {
         self.fif_busy = false;
     }
 
-    /// Files changed unseen: the shown query is searched once more.
-    pub(crate) fn find_again(&mut self) -> Option<String> {
-        if !self.fif_open || self.fif_query_len < 2 {
-            return None;
-        }
-        let query = self.query.clone();
-        self.begin_find(&query);
-        Some(query)
-    }
-
     pub(crate) fn begin_find(&mut self, query: &str) {
         let length = query.chars().count();
         if self.query != query {
@@ -100,15 +111,28 @@ impl SearchOverlays {
     }
 
     pub(crate) fn close_quick_open(&mut self) {
-        self.qo_gen = self.qo_gen.wrapping_add(1);
         self.quickopen_open = false;
         self.quickopen_input = None;
         self.quickopen_sub = None;
-        self.quickopen_results.clear();
-        self.qo_active = 0;
+        self.ask_files();
     }
 
-    pub(crate) fn install_files(&mut self, hits: Vec<crate::ui::quick_open::FileHit>) {
+    /// A new text: the old rows go at once, and an answer to an older text is late.
+    pub(crate) fn ask_files(&mut self) -> u64 {
+        self.qo_gen = self.qo_gen.wrapping_add(1);
+        self.quickopen_results.clear();
+        self.files = FileList::Asked;
+        self.qo_active = 0;
+        self.qo_gen
+    }
+
+    pub(crate) fn install_files(&mut self, hits: Option<Vec<crate::ui::quick_open::FileHit>>) {
+        self.files = if hits.is_some() {
+            FileList::Shown
+        } else {
+            FileList::Failed
+        };
+        let hits = hits.unwrap_or_default();
         if self.quickopen_results != hits {
             self.qo_gen = self.qo_gen.wrapping_add(1);
             self.qo_active = 0;

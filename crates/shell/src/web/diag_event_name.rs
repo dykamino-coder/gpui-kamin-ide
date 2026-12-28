@@ -139,7 +139,6 @@ fn cz_name(event: &CzEvent) -> &'static str {
         CzEvent::GracefulQuit { .. } => "host/Cz/GracefulQuit",
         CzEvent::IconThemeLoaded(..) => "host/Cz/IconThemeLoaded",
         CzEvent::IconThemesList(..) => "host/Cz/IconThemesList",
-        CzEvent::IndexStatus(..) => "host/Cz/IndexStatus",
         CzEvent::InstallVsixPrompt => "host/Cz/InstallVsixPrompt",
         CzEvent::KeybindingsList(..) => "host/Cz/KeybindingsList",
         CzEvent::OpenCustomizePanel(..) => "host/Cz/OpenCustomizePanel",

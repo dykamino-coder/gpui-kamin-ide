@@ -1,25 +1,55 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+// Quick Open: which files come first, and how long one list serves.
 import { join } from "node:path"
-import { afterEach, beforeEach, expect, it } from "vitest"
-import { clearIndex, ensureIndex, initIndexCacheDir } from "./file-index.js"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { findFile } from "./search.js"
+import { setWorkspaceFolderMirror } from "./workspace.js"
 
-let root: string
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "kamin-search-"))
-  initIndexCacheDir(root)
+const { projectFiles } = vi.hoisted(() => ({ projectFiles: vi.fn() }))
+vi.mock("./project-files.js", () => ({ projectFiles }))
+
+const names = async (query: string) => (await findFile(query)).map(file => file.rel)
+beforeEach(() => {
+  vi.useFakeTimers()
+  projectFiles.mockReset()
+  setWorkspaceFolderMirror("/w")
 })
 afterEach(async () => {
-  clearIndex()
-  await rm(root, { recursive: true, force: true })
+  setWorkspaceFolderMirror(null)
+  await findFile("")
+  vi.useRealTimers()
 })
 
-it("keeps stable index order on ties at the Quick Open cutoff", async () => {
-  const names = Array.from({ length: 90 }, (_, i) => `File${100 + i}.ts`)
-  await Promise.all([...names, "file.ts", "aFile.ts"].map(name => writeFile(join(root, name), "")))
-  const files = await ensureIndex(root)
-  const tied = files.filter(f => f.rel.startsWith("File")).map(f => f.rel)
-  expect(findFile(" FiLE ").map(f => f.rel)).toEqual(["file.ts", ...tied.slice(0, 49)])
-  expect(findFile(" ").map(f => f.rel)).toEqual(files.slice(0, 50).map(f => f.rel))
+it("keeps the order of the list on ties at the Quick Open cutoff", async () => {
+  const tied = Array.from({ length: 90 }, (_, i) => `File${100 + i}.ts`)
+  const files = ["aFile.ts", ...tied, "file.ts", "src/other.ts"]
+  projectFiles.mockResolvedValue(files)
+  expect(await names(" FiLE ")).toEqual(["file.ts", ...tied.slice(0, 49)])
+  expect(await names(" ")).toEqual(files.slice(0, 50))
+  expect(await findFile("src/")).toMatchObject([{ rel: "src/other.ts", abs: join("/w", "src/other.ts") }])
+})
+
+it("lists the files anew for every opened window and once for the texts typed into it", async () => {
+  projectFiles.mockResolvedValueOnce(["a.ts"]).mockResolvedValueOnce(["a.ts", "ab.ts"]).mockResolvedValue(["other.ts"])
+  expect(await names("")).toEqual(["a.ts"])
+  expect(await names("a")).toEqual(["a.ts"])
+  expect(projectFiles).toHaveBeenCalledExactlyOnceWith("/w", false)
+  await names("")
+  expect(await names("a")).toEqual(["a.ts", "ab.ts"])
+  setWorkspaceFolderMirror("/v")
+  expect(await names("o")).toEqual(["other.ts"])
+  expect(projectFiles).toHaveBeenLastCalledWith("/v", false)
+})
+
+it("drops the list after the window, and a list that failed at once", async () => {
+  projectFiles.mockRejectedValueOnce(new Error("not available")).mockResolvedValue(["a.ts"])
+  await expect(findFile("a")).rejects.toThrow("not available")
+  expect(await names("a")).toEqual(["a.ts"])
+  await vi.advanceTimersByTimeAsync(50_000)
+  await names("a")
+  await vi.advanceTimersByTimeAsync(50_000)
+  expect(projectFiles).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(vi.getTimerCount()).toBe(0)
+  await names("a")
+  expect(projectFiles).toHaveBeenCalledTimes(3)
 })

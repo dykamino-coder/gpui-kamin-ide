@@ -9,7 +9,6 @@ import { exthostMethods } from "./exthost-bridge/parent-methods.js"
 import { forkExtHost } from "./exthost-bridge/parent.js"
 import { EVT_FATAL, EVT_READY } from "./protocol.js"
 import type { RpcEndpoint } from "./rpc.js"
-import * as fileIndex from "./services/file-index.js"
 import * as fsIo from "./services/file-io.js"
 import { buildServiceMethods, disposeServices } from "./services/index.js"
 import * as sessions from "./services/sessions.js"
@@ -95,15 +94,6 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   const exthost = forkExtHost({
     dataDir, builtinDir, userExtDir, broadcast, request,
     fs: buildHostFs(broadcast, () => sessions.sessionsAvailable() ? sessions.getActiveSession()?.projectId : undefined),
-    // Await the index walk before returning: the child's `workspaceContains`
-    // activation pass calls this at boot, and a half-built (or empty, mid-walk)
-    // list would make extensions like rust-analyzer (workspaceContains:Cargo.toml)
-    // silently never activate. ensureIndex is idempotent — instant once built.
-    listFiles: async () => {
-      const root = workspace.getWorkspaceFolder().path
-      if (root) await fileIndex.ensureIndex(root)
-      return fileIndex.getIndex()
-    },
     workspace: {
       getFolderPath: () => workspace.getWorkspaceFolder().path,
       onChange: (fn) => workspace.onWorkspaceChange(fn),
@@ -118,7 +108,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
       update: (id, patch) => sessions.updateSession(id, patch),
       delete: (id) => { sessions.deleteSession(id) },
     },
-    watch: { subscribe: (fn) => { watcher.addEventSink(fn) } },
+    watch: { subscribe: watcher.addEventSink },
   })
 
   for (const [m, fn] of exthostMethods(exthost, userExtDir)) methods.set(m, fn)
@@ -128,12 +118,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   // блокируется защитным ПО (OpenProcess errno 87) — единственный
   // надёжный путь к ретейнерам прогретого процесса — изнутри.
   methods.set("kamin:diag:memory", async () => ({
-    host: {
-      pid: process.pid,
-      ...process.memoryUsage(),
-      // Главный подозреваемый в heap хоста — файловый индекс воркспейса.
-      filesIndexed: fileIndex.getIndex().length,
-    },
+    host: { pid: process.pid, ...process.memoryUsage() },
     exthost: await exthost.invoke("diag:memory").catch(() => null),
   }))
   methods.set("kamin:diag:heapSnapshot", async () => {

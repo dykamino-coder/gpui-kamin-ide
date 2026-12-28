@@ -8,7 +8,7 @@ use crate::events::CzEvent;
 use crate::events::EdEvent;
 use crate::events::TreeEvent;
 use crate::file_names::norm_path;
-use crate::host_link::{self, ShellEvent};
+use crate::host_link::ShellEvent;
 use crate::state::fs_ops::report_failure;
 use crate::ui::modal::{Modal, ModalAction};
 use gpui::Context;
@@ -142,14 +142,7 @@ impl RootView {
                     ..Modal::of(ModalAction::SaveLayoutPreset)
                 });
             }
-            ShellEvent::ToggleQuickOpen => {
-                self.sov.quickopen_open = !self.sov.quickopen_open;
-                if self.sov.quickopen_open {
-                    host_link::request_find_file(self.tx.clone(), String::new(), self.sov.qo_gen);
-                } else {
-                    self.sov.close_quick_open();
-                }
-            }
+            ShellEvent::ToggleQuickOpen => self.toggle_quick_open(),
             ShellEvent::CloseQuickOpen => {
                 self.sov.close_quick_open();
             }

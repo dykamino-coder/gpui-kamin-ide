@@ -22,7 +22,7 @@ import { buildSessionsHost, buildStorageHost, buildWorkspaceHost, type ChildDeps
 import { flushCompiledCode, keepCompiledCode } from "./compiled-code.js"
 import { dismissOnPeerDisconnect } from "./dismiss-on-disconnect.js"
 import {
-  CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS,
+  CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_STOP, CHILD_STOP_MS, CHILD_WATCHES,
   type ExtHostSeed,
   HOST_WEBVIEW_REJECTED, HOST_REQUEST_RENDERER, HOST_SEED,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
@@ -77,7 +77,11 @@ export async function runExtHostChild(endpoint: RpcEndpoint): Promise<void> {
   const deps: ChildDeps = {
     call,
     requestRenderer,
-    watchFiles: (fn) => { watchSinks.add(fn); return () => watchSinks.delete(fn) },
+    watchFiles: (fn) => {
+      if (!watchSinks.size) endpoint.emit(CHILD_WATCHES, true)
+      watchSinks.add(fn)
+      return () => { if (watchSinks.delete(fn) && !watchSinks.size) endpoint.emit(CHILD_WATCHES, false) }
+    },
     sessions: {
       snapshot: () => sessionsSnap,
       active: () => sessionsActive,

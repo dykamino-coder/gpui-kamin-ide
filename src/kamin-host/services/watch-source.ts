@@ -7,15 +7,13 @@
 // which this process wants.
 import * as nodeFs from "node:fs"
 import { treeWatcher, type TreeSaid, type TreeWatcher } from "../../../extensions/claude-bridge/packages/host/tree-watcher.js"
-import { IGNORED_DIRS } from "./index-walk.js"
+import { IGNORED_DIRS } from "./project-files.js"
 
 export interface Source {
   close(): void
-  /** Settles when every later change is reported, or when nobody will report any. */
-  ready: Promise<void>
 }
-/** A name in the root, or null when events were lost. */
-type Report = (kind: "rename" | "change", name: string | null) => void
+/** A name in the root. */
+type Report = (kind: "rename" | "change", name: string) => void
 type Failed = (err: unknown) => void
 
 // Matched from the chosen project down. An ancestor such as .codex or
@@ -44,32 +42,23 @@ export function openSource(root: string, report: Report, failed: Failed): Source
 
 function fromNode(root: string, report: Report, failed: Failed): Source {
   const watcher = nodeFs.watch(root, { recursive: true }, (kind, name) => {
-    if (!name || !ignored(name)) report(kind, name)
+    if (name && !ignored(name)) report(kind, name)
   })
   watcher.on("error", failed)
-  return { close: () => { watcher.close() }, ready: Promise.resolve() }
+  return watcher
 }
 
 function fromProcess(trees: TreeWatcher, root: string, report: Report, failed: Failed): Source {
-  let ready = false
-  let settle: () => void = () => undefined
-  const settled = new Promise<void>(resolve => { settle = resolve })
   const heard = (said: TreeSaid): void => {
     if (said.event === "changed") {
       said.paths?.forEach((path, i) => { report(said.kinds?.[i] === "r" ? "rename" : "change", path) })
     } else if (said.event === "failed") {
       console.warn("fs/watcher process gave up, watching in this one:", said.why)
       try { source = fromNode(root, report, failed) } catch (err) { failed(err) }
-      settle()
-    } else {
-      // A second "ready" is a new process: what happened meanwhile was not heard.
-      if (ready || said.event === "lost") report("change", null)
-      ready = true
-      settle()
     }
   }
-  let source: Pick<Source, "close"> = trees.watch(root, {
+  let source: Source = trees.watch(root, {
     names: [""], list: true, skip: SKIP, skipAnyCase: SKIP_ANY_CASE, skipStart: SKIP_START,
   }, heard)
-  return { close: () => { source.close() }, ready: settled }
+  return { close: () => { source.close() } }
 }

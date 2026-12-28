@@ -41,7 +41,7 @@ impl Render for Fixture {
                 0,
                 0,
                 false,
-                "query",
+                Some("No matches"),
                 &Default::default(),
                 &self.input,
                 vw,

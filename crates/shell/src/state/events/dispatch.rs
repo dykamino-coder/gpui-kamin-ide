@@ -50,7 +50,6 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::FileOpenFailed { .. }) => self.apply_tree_listing(event, cx),
             ShellEvent::Tree(TreeEvent::DecoSet { .. })
             | ShellEvent::Tree(TreeEvent::DecoInvalidate { .. })
-            | ShellEvent::Cz(CzEvent::IndexStatus { .. })
             | ShellEvent::Tree(TreeEvent::SelectTreeNode { .. })
             | ShellEvent::Ed(EdEvent::FsCut { .. })
             | ShellEvent::Ed(EdEvent::FsCopy { .. })

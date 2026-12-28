@@ -26,7 +26,7 @@ const noopDocs = { list: () => [], get: () => undefined, open: noop, onDidOpen: 
 function wsHost(over: Record<string, unknown>): Record<string, unknown> {
   return {
     getFolderPath: () => null, onDidChangeFolder: noopSub,
-    listFiles: () => Promise.resolve([]), watchFiles: noopSub,
+    watchFiles: noopSub,
     documents: noopDocs, fs: {},
     config: { registerDefaults: noop, getAll: () => ({}), inspect: () => ({}), update: () => Promise.resolve(), onDidChange: noopSub },
     ...over,

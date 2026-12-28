@@ -60,26 +60,16 @@ pub fn request_decorations(tx: Sender<ShellEvent>, paths: Vec<String>) {
     });
 }
 
-/// Фоновый нечёткий поиск файла (kamin:index:findFile) → QuickOpenResults.
+/// The files for the text typed into Quick Open.
 pub fn request_find_file(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
-        let Some(client) = client() else { return };
-        let Ok(v) = client.request("kamin:index:findFile", vec![serde_json::json!(query)]) else {
-            return;
-        };
-        let hits = v
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|h| {
-                        Some(crate::ui::quick_open::FileHit {
-                            rel: h.get("rel")?.as_str()?.to_string(),
-                            abs: h.get("abs")?.as_str()?.to_string(),
-                        })
-                    })
-                    .collect()
+        let hits = client()
+            .and_then(|client| {
+                client
+                    .request("kamin:index:findFile", vec![serde_json::json!(query)])
+                    .ok()
             })
-            .unwrap_or_default();
+            .and_then(|hits| serde_json::from_value(hits).ok());
         let _ = tx.try_send(ShellEvent::QuickOpenResults(generation, hits));
     });
 }

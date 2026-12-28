@@ -1,11 +1,15 @@
-// Quick Open (Ctrl+P) over the file index: a fuzzy match of the name with
-// simple position-aware scoring.
-import { getIndex, type IndexedFile } from "./file-index.js"
+// Quick Open (Ctrl+P): a fuzzy match of the name with simple position-aware
+// scoring over the files that `.gitignore` leaves.
+import { join } from "node:path"
+import { projectFiles } from "./project-files.js"
+import { getWorkspaceFolder } from "./workspace.js"
 
 const FIND_FILE_MAX = 50
 const SCORE_BASENAME_PREFIX = 1000
 const SCORE_BASENAME_CONTAINS = 500
 const SCORE_PATH_CONTAINS = 100
+/** The list serves the texts typed into one window, and is dropped after it. */
+const KEEP_MS = 60_000
 
 export interface FindFileHit {
   rel: string
@@ -14,19 +18,46 @@ export interface FindFileHit {
   score: number
 }
 
-export function findFile(query: string): FindFileHit[] {
-  const q = query.toLowerCase().trim()
-  if (q.length === 0) {
-    return getIndex().slice(0, FIND_FILE_MAX).map((f) => ({ rel: f.rel, abs: f.abs, score: 0 }))
+let listed: { root: string; files: Promise<string[]>; until: NodeJS.Timeout } | undefined
+
+function forget(): void {
+  clearTimeout(listed?.until)
+  listed = undefined
+}
+
+function filesOf(root: string, opened: boolean): Promise<string[]> {
+  if (listed && !opened && listed.root === root) {
+    listed.until.refresh()
+    return listed.files
   }
-  const hits: FindFileHit[] = []
-  for (const f of getIndex()) {
-    const score = scoreFile(f, q)
+  forget()
+  const files = projectFiles(root, false)
+  const now = listed = { root, files, until: setTimeout(forget, KEEP_MS).unref() }
+  files.catch(() => { if (listed === now) forget() })
+  return files
+}
+
+/** The best files for `query`. The window asks without a text when it opens. */
+export async function findFile(query: string): Promise<FindFileHit[]> {
+  const root = getWorkspaceFolder().path
+  if (!root) {
+    forget()
+    return []
+  }
+  const q = query.toLowerCase().trim()
+  return best(await filesOf(root, !q), q).map(({ rel, score }) => ({ rel, abs: join(root, rel), score }))
+}
+
+function best(files: readonly string[], q: string): { rel: string; score: number }[] {
+  if (!q) return files.slice(0, FIND_FILE_MAX).map(rel => ({ rel, score: 0 }))
+  const hits: { rel: string; score: number }[] = []
+  for (const rel of files) {
+    const score = scoreFile(rel.toLowerCase(), q)
     if (score <= 0) continue
     // Upper bound keeps earlier files first on exact ties. Avoid allocating
     // and sorting hundreds of thousands of discarded results per keypress.
-    const ahead = (hit: FindFileHit | undefined): boolean => !hit ||
-      score > hit.score || (score === hit.score && f.rel.length < hit.rel.length)
+    const ahead = (hit: { rel: string; score: number } | undefined): boolean => !hit ||
+      score > hit.score || (score === hit.score && rel.length < hit.rel.length)
     if (hits.length === FIND_FILE_MAX && !ahead(hits[FIND_FILE_MAX - 1])) continue
     let lo = 0
     let hi = hits.length
@@ -36,21 +67,15 @@ export function findFile(query: string): FindFileHit[] {
       else lo = mid + 1
     }
     if (hits.length === FIND_FILE_MAX) hits.pop()
-    hits.splice(lo, 0, { rel: f.rel, abs: f.abs, score })
+    hits.splice(lo, 0, { rel, score })
   }
   return hits
 }
 
-function scoreFile(f: IndexedFile, q: string): number {
-  const rel = f.rel.toLowerCase()
-  const base = baseOf(rel)
+function scoreFile(rel: string, q: string): number {
+  const base = rel.slice(rel.lastIndexOf("/") + 1)
   if (base.startsWith(q)) return SCORE_BASENAME_PREFIX - base.length
   if (base.includes(q)) return SCORE_BASENAME_CONTAINS - base.length
   if (rel.includes(q)) return SCORE_PATH_CONTAINS - rel.length
   return 0
-}
-
-function baseOf(rel: string): string {
-  const i = rel.lastIndexOf("/")
-  return i >= 0 ? rel.slice(i + 1) : rel
 }

@@ -1,21 +1,19 @@
 // Service registration for kamin-host — fills the method table of the shell's
-// WebSocket link and orchestrates the workspace lifecycle (watch + index
-// follow the open folder). Split from `kamin-host.ts` so the entry
+// WebSocket link and orchestrates the workspace lifecycle (the watch
+// follows the open folder). Split from `kamin-host.ts` so the entry
 // stays a thin boot file.
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, rm } from "node:fs"
 import { join } from "node:path"
 import { disposeWarmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { setStoreReporter } from "../store-recovery.js"
 import { initAppPrefs, getAppPrefs, setAppPrefs } from "./app-prefs.js"
-import * as fileIndex from "./file-index.js"
 import * as iconTheme from "./icon-theme.js"
 import * as search from "./search.js"
 import * as sessions from "./sessions.js"
 import { findInFiles } from "./text-search.js"
 import * as watcher from "./watcher.js"
-import { onWorkspaceChanged } from "./workspace-index.js"
 import * as workspace from "./workspace.js"
 
 export type Handler = (...params: unknown[]) => unknown
@@ -80,29 +78,17 @@ function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknow
 
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
-  fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
-  fileIndex.setRecoveryListener((recoveredRoot) => {
-    broadcast("kamin:index:status", { indexing: false, recoveredRoot })
-  })
+  // Up to 1.1.9 a list of every file was kept here, tens of megabytes of it.
+  rm(join(opts.cacheDir ?? opts.dataDir, ".kaminide-index"), { recursive: true, force: true }, () => undefined)
   setStoreReporter(broadcast)
   initAppPrefs(opts.dataDir, broadcast)
   const initial = workspace.initWorkspace(opts.dataDir, opts.legacyWorkspacePath, opts.openFolderPath)
-  watcher.addEventSink((_events, index) => {
-    // One rebuild per batch — a `rm -rf`-sized flood of unlink events used to
-    // trigger a full O(n) key rebuild PER event (O(n²)) and freeze the host.
-    void fileIndex.applyFsEventBatch(index)
-  })
-  // Prime watcher+index for a folder restored from disk, before the
-  // renderer's first Ctrl+P.
-  if (initial.path) void onWorkspaceChanged(initial.path)
+  watcher.watchWorkspace(initial.path)
 
   // Single chokepoint for changing the open folder: persist + broadcast +
-  // watch/index, no matter who triggered it (user picker, folder close, OR a
+  // watch, no matter who triggered it (user picker, folder close, OR a
   // session switch below). The broadcast goes FIRST so the renderer's tree
-  // re-roots instantly — the shell lists each folder itself and
-  // never needs the file index. Building the index (which backs only Ctrl+P /
-  // search / findFiles) is deferred to the background, so opening a session in
-  // a huge folder doesn't freeze the UI behind a full tree walk.
+  // re-roots instantly — the shell lists each folder itself.
   const applyWorkspaceFolder = (path: string | null): void => {
     // A session can point at a folder that was since deleted/moved. Without this,
     // setWorkspaceFolder's existsSync guard would silently KEEP the previous
@@ -112,15 +98,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     const target = path !== null && !existsSync(path) ? null : path
     const next = workspace.setWorkspaceFolder(target)
     broadcast("kamin:workspace:changed", next.path)
-    if (next.path) {
-      // Surface the background index build so the user sees Ctrl+P / search is
-      // still warming up (the renderer debounces, so a cached folder won't
-      // flash the indicator).
-      broadcast("kamin:index:status", { indexing: true })
-      void onWorkspaceChanged(next.path).finally(() => { broadcast("kamin:index:status", { indexing: false }) })
-    } else {
-      void onWorkspaceChanged(next.path)
-    }
+    watcher.watchWorkspace(next.path)
   }
 
   // Explorer "Open with KaminIDE" while the app was closed: a new session in that
@@ -142,7 +120,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
     else {
       const { path } = workspace.restoreWorkspace(opts.legacyWorkspacePath)
       broadcast("kamin:workspace:changed", path)
-      void onWorkspaceChanged(path)
+      watcher.watchWorkspace(path)
     }
   })
   let awaitingInitial = !sessions.sessionsAvailable()
@@ -203,7 +181,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 
   methods.set("kamin:iconTheme:load", (jsonPath) => iconTheme.loadIconThemeDoc(jsonPath as string))
 
-  methods.set("kamin:index:findFile", (q) => search.findFile(q as string))
+  methods.set("kamin:index:findFile", async (q) => await search.findFile(q as string))
   methods.set("kamin:index:findInFiles", async (q) => await findInFiles(q as string))
 
   return methods
@@ -212,6 +190,6 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 /** App-quit path. */
 export function disposeServices(): void {
   JsonStore.flushAllSync()
-  watcher.stopWorkspaceWatch()
+  watcher.watchWorkspace(null)
   disposeWarmSearch()
 }

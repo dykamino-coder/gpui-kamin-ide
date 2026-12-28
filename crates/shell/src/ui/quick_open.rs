@@ -1,5 +1,5 @@
-//! Quick Open (Ctrl+P, QuickOpen 1:1): нечёткий поиск файла по индексу
-//! воркспейса (kamin:index:findFile). Backdrop rgba(0,0,0,.35), бокс сверху
+//! Quick Open (Ctrl+P, QuickOpen 1:1): нечёткий поиск файла проекта
+//! (kamin:index:findFile). Backdrop rgba(0,0,0,.35), бокс сверху
 //! (pt 12vh, w min640), инпут (border-bottom) + список (name + path справа).
 //! Enter/клик → открыть файл (OpenFile + files-режим). Esc/бэкдроп закрывают.
 
@@ -20,7 +20,7 @@ use crate::ui::search_panel::{self, SearchPanel};
 pub(crate) const MAX_ROWS: usize = 50;
 
 /// Хит поиска файла (rel/abs).
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, serde::Deserialize)]
 pub struct FileHit {
     pub rel: String,
     pub abs: String,
@@ -86,16 +86,16 @@ pub(crate) fn hit_row(
         .into_any_element()
 }
 
+/// Рендер Quick Open. `input` — Entity<InputState> (в root.rs).
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
-/// Рендер Quick Open. `input` — Entity<InputState> (в root.rs).
 pub fn quick_open(
     results: &[FileHit],
     active: usize,
     generation: u64,
     light: bool,
-    // Текст запроса: пустой не показывает «No matches»
-    query: &str,
+    // What an empty list says.
+    none: Option<&'static str>,
     reveal: &RowReveal,
     input: &Entity<InputState>,
     viewport_w: f32,
@@ -110,7 +110,6 @@ pub fn quick_open(
 
     let rows = results.iter().take(MAX_ROWS).enumerate();
     let rows = rows.map(|(i, h)| hit_row(h, i, generation, i == active, light, reveal, tx, p));
-    let none = (!query.trim().is_empty()).then_some("No matches");
     SearchPanel {
         name: "ov-quickopen",
         width: 640.0,

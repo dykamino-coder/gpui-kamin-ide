@@ -100,33 +100,6 @@ impl RootView {
                 };
                 host_link::request_decorations(self.tx.clone(), paths);
             }
-            ShellEvent::Cz(CzEvent::IndexStatus(indexing, recovered)) => {
-                if let Some(folder) = &recovered {
-                    if !self
-                        .workspace
-                        .as_deref()
-                        .is_some_and(|root| crate::ui::file_list::same_path(root, folder))
-                    {
-                        return;
-                    }
-                    let paths = self.ed.all_tabs().map(|tab| tab.path.clone()).collect();
-                    self.apply_editor(ShellEvent::Ed(EdEvent::FilesChanged(paths)), cx);
-                }
-                if recovered.is_some()
-                    && let Some(query) = self.sov.find_again()
-                {
-                    host_link::request_find_in_files(self.tx.clone(), query, self.sov.fif_gen);
-                }
-                if recovered.is_some()
-                    && self.sov.quickopen_open
-                    && let Some(input) = &self.sov.quickopen_input
-                {
-                    let query = input.read(cx).value().to_string();
-                    self.sov.qo_gen = self.sov.qo_gen.wrapping_add(1);
-                    host_link::request_find_file(self.tx.clone(), query, self.sov.qo_gen);
-                }
-                self.tree_mut(cx, |tree| tree.indexing = indexing);
-            }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
                 if ctrl {
                     // Ctrl/Cmd — тоггл; кликнутый путь становится якорем

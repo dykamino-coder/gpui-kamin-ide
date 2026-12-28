@@ -212,7 +212,8 @@ pub enum ShellEvent {
     /// Результаты нечёткого поиска файла.
     /// With the generation of the query: an answer to an earlier one is dropped.
     ActivateQuickHit(u64, usize),
-    QuickOpenResults(u64, Vec<crate::ui::quick_open::FileHit>),
+    /// None: the files could not be listed.
+    QuickOpenResults(u64, Option<Vec<crate::ui::quick_open::FileHit>>),
     /// Тоггл Find in Files (Ctrl+Shift+F).
     ToggleFindInFiles,
     /// Закрыть Find in Files.

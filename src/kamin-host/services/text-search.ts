@@ -1,11 +1,9 @@
 // Find in Files (Ctrl+Shift+F). `kamin-search` reads every file of the open
-// folder, on all cores and in path order. It skips what the file index skips
-// and what `.gitignore` names. The index itself is not needed: a folder can be
-// searched while it is still being indexed.
+// folder, on all cores and in path order. It skips what the list of files skips
+// and what `.gitignore` names.
 import { relative } from "node:path"
 import { warmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
-import { IGNORED_DIRS, IGNORED_FILE_EXT, PROFILE_DIRS, toPosix } from "./index-walk.js"
-import { isProfileSizedRoot } from "./profile-root.js"
+import { scopeArgs, toPosix } from "./project-files.js"
 import { getWorkspaceFolder } from "./workspace.js"
 
 const MAX_HITS = 200
@@ -38,8 +36,7 @@ interface Found { path: string, line: number, start: number, end: number, text: 
 let running: AbortController | undefined
 
 function searchArgs(query: string, root: string): string[] {
-  const skipped = [...IGNORED_DIRS, ...[...IGNORED_FILE_EXT].map(ext => `*${ext}`), ...(isProfileSizedRoot(root) ? PROFILE_DIRS : [])]
-  return ["-n", "-i", "--sort", "path", "--hidden", "--no-config", ...skipped.flatMap(name => ["--glob", `!${name}`]),
+  return ["-n", "-i", "--sort", "path", "--hidden", "--no-config", ...scopeArgs(root),
     "-e", query.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "--", root]
 }
 
