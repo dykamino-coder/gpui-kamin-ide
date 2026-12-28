@@ -8,17 +8,15 @@ pub use crate::ui::fif_row::TextHit;
 use crate::ui::fif_row::hit_row;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, div, px};
-use gpui_component::Sizable as _;
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::InputState;
 use gpui_component::scroll::ScrollableElement as _;
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
-use crate::ui::picker_frame::{self, Style};
+use crate::ui::search_panel::SearchPanel;
 
-const BOX_W: f32 = 720.0;
 pub(crate) const MAX_ROWS: usize = 200;
 
 /// Рендер Find in Files. `input` — Entity<InputState> (в root.rs).
@@ -37,7 +35,6 @@ pub fn find_in_files(
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let tx_close = tx.clone();
     let accept = if !busy && active < results.len() {
         vec![ShellEvent::ActivateFindHit(generation, active)]
     } else {
@@ -61,92 +58,25 @@ pub fn find_in_files(
         list = list.child(hit_row(generation, i, h, i == active, reveal, tx, p));
     }
 
-    picker_frame::keys(
-        picker_frame::backdrop(Style::Soft),
-        tx,
-        ShellEvent::CloseFindInFiles,
+    let status = div()
+        .px(px(14.0))
+        .py(px(6.0))
+        .text_size(px(m::FS_XS))
+        .text_color(rgba(p.text_muted))
+        .child(status);
+    SearchPanel {
+        name: "ov-fif",
+        width: 720.0,
+        height: 0.76 * viewport_h,
+        top: 0.10,
+        close: ShellEvent::CloseFindInFiles,
         accept,
-    )
-    .flex()
-    .justify_center()
-    .items_start()
-    // 10vh реального вьюпорта БЕЗ клампа 600
-    .pt(px(0.10 * viewport_h))
-    // Клик мимо коробки: ловим на СВОЁМ абсолютном слое, а не на скриме
-    // (mouse-down скрима до него не доходил, баг найден юзером).
-    .child(
-        div()
-            .absolute()
-            .inset_0()
-            // Закрываем на ОТПУСКАНИИ и только если обе точки вне коробки
-            // — то же правило `target === currentTarget`, что у модалки.
-            // Коробка гасит своё mouse-down, поэтому «нажал внутри,
-            // отпустил снаружи» сюда не доходит вовсе
-            .on_mouse_up(
-                gpui::MouseButton::Left,
-                move |ev: &gpui::MouseUpEvent, _, _| {
-                    let inside = crate::probe::registry::bounds_of("fif-box").is_some_and(
-                        |[x, y, bw, bh]| {
-                            let (ux, uy) = (f32::from(ev.position.x), f32::from(ev.position.y));
-                            ux >= x && ux <= x + bw && uy >= y && uy <= y + bh
-                        },
-                    );
-                    if !inside {
-                        let _ = tx_close.try_send(ShellEvent::CloseFindInFiles);
-                    }
-                },
-            ),
-    )
-    .child(
-        picker_frame::panel(Style::Soft, p)
-            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            // Измеряемый бокс: без него закрытие по клику мимо
-            // невозможно проверить кадром (приём с модалки)
-            .child(crate::probe::registry::probe_area("fif-box"))
-            .id("findfiles-panel")
-            .map(|panel| {
-                picker_frame::placement(
-                    [viewport_w, viewport_h],
-                    BOX_W,
-                    0.76 * viewport_h,
-                    0.10 * viewport_h,
-                )
-                .apply(panel, [0.0; 2])
-            })
-            .child(crate::probe::registry::probe_area("ov-fif"))
-            .child(
-                div()
-                    .w_full()
-                    .px(px(14.0))
-                    .h(px(40.0))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(tint(rgba(p.bg_surface), 0.5))
-                    .child(
-                        Input::new(input)
-                            .appearance(false)
-                            // `--fs-md` 13 и НУЛЕВОЙ собственный бокс: свои
-                            // `px 8 / py 2 / h 24` Input ставит до
-                            // `refine_style`, отступы даёт ряд
-                            .with_size(gpui_component::Size::Size(px(m::FS_MD / 0.875)))
-                            .px_0()
-                            .py_0()
-                            .h_full(),
-                    ),
-            )
-            .child(
-                div()
-                    .px(px(14.0))
-                    .py(px(6.0))
-                    .text_size(px(m::FS_XS))
-                    .text_color(rgba(p.text_muted))
-                    .child(status),
-            )
-            .child(list),
-    )
-    .into_any_element()
+        input,
+        viewport: [viewport_w, viewport_h],
+        tx,
+        p,
+    }
+    .around([status.into_any_element(), list.into_any_element()])
 }
 
 #[derive(Clone, serde::Deserialize)]

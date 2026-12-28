@@ -1,6 +1,6 @@
 //! Строка результата поиска символов.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
@@ -48,24 +48,7 @@ pub(crate) fn symbol_row(
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // Тот же `QuickOpen.module.css`: в светлой теме активная строка залита
-    // `[data-theme=light] .itemActive` красит и текст: имя — accent-action-fg,
-    // путь — 80% от него (`QuickOpen.module.css:66-68,80-82`)
-    let (name_color, path_color) = if first && light {
-        (
-            rgba(p.accent_action_fg),
-            tint(rgba(p.accent_action_fg), 0.8),
-        )
-    } else {
-        (rgba(p.text_primary), rgba(p.text_muted))
-    };
-    let base = if first && light {
-        rgba(p.accent_primary)
-    } else if first {
-        tint(rgba(p.accent_primary), 0.14)
-    } else {
-        gpui::transparent_black().into()
-    };
+    let [base, name_color, path_color] = crate::ui::search_panel::row_colors(first, light, p);
     let tx = tx.clone();
     let uri = h.uri.clone();
     let line = h.line;

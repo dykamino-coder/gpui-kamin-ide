@@ -41,6 +41,7 @@ pub mod popover;
 pub mod problems_diag;
 pub mod rail;
 pub(crate) mod reload_notice;
+pub(crate) mod search_panel;
 pub mod slot_tabs;
 pub mod status;
 pub mod tabs;
