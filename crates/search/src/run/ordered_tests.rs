@@ -48,3 +48,47 @@ fn every_window_is_the_same_sorted_prefix_with_parallel_readers() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+/// Enough files for the list of the tree to take over from the walk in order.
+#[test]
+fn a_large_tree_is_searched_once_and_in_order() {
+    let root = std::env::temp_dir().join(format!("kamin-ordered-large-{}", std::process::id()));
+    let mut names = Vec::new();
+    for dir in 0..15 {
+        let dir = format!("d{dir}");
+        std::fs::create_dir_all(root.join(&dir)).unwrap();
+        for n in 0..50 {
+            let name = PathBuf::from(&dir).join(format!("f{n}"));
+            std::fs::write(root.join(&name), b"hit\n").unwrap();
+            names.push(name);
+        }
+        let beside = PathBuf::from(format!("{dir}.txt"));
+        std::fs::write(root.join(&beside), b"hit\n").unwrap();
+        names.push(beside);
+    }
+    std::fs::write(root.join(".ignore"), b"d7/\n").unwrap();
+    names.retain(|name| !name.starts_with("d7"));
+    names.sort_unstable();
+    let expected: String = names
+        .iter()
+        .map(|name| format!("{}:1\n", root.join(name).display()))
+        .collect();
+    let mut args: Vec<_> = ["--count", "--sort", "path", "-e", "hit", "--"]
+        .map(String::from)
+        .into();
+    args.push(root.to_string_lossy().into_owned());
+    let query = parse(&args).unwrap();
+    let flag = AtomicBool::new(false);
+    let control = Control {
+        cancelled: &flag,
+        progress: None,
+        deadline: None,
+        max_bytes: usize::MAX,
+        max_records: 0,
+    };
+    for _ in 0..5 {
+        let all = run(&query, &root, &control).unwrap();
+        assert_eq!(String::from_utf8_lossy(&all.stdout), expected);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
