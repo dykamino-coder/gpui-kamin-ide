@@ -1,4 +1,5 @@
 //! Executes a query in parallel and returns the collected file blocks in path order.
+mod files;
 mod ordered;
 use crate::args::{Mode, Query};
 use crate::config::{matcher, searcher, walk_builder};
