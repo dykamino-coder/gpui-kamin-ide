@@ -32,11 +32,12 @@ export function useReachedPlace({ bridge, tab, hasRows, archived, generation }: 
     // Rows from there on are held and it is not one of them: it is of another transcript.
     if (first <= from) return
     let page: ReturnType<typeof olderPageRequest> | undefined
+    const end = Math.min(before, first)
     let read: JsonlEntryData[] = []
     const failed = () => void giveUpPlace(tab)
-    const ask = (end: number) => {
+    const ask = (upTo: number) => {
       page = olderPageRequest(bridge, {
-        tab, before: end, failed,
+        tab, before: upTo, failed,
         // The reader who moved meanwhile has another place.
         current: () => placeOnTheWay(tab) && tabScrollMemory.get(tab) === saved && activeTabId.peek() === tab &&
           !archivedRange(tab) && generation === getJsonlGeneration(tab),
@@ -48,7 +49,8 @@ export function useReachedPlace({ bridge, tab, hasRows, archived, generation }: 
           batch(() => {
             prependJsonlEntries(tab, read)
             const rows = heldRows(tab)
-            const tail = rows.findIndex((row) => row._pos !== undefined && row._pos >= first)
+            // Older pages may have come meanwhile: the rows that follow are not always the first ones.
+            const tail = rows.findIndex((row) => row._pos !== undefined && row._pos >= end)
             if (tail > 0) continuesAfter(tab, rows.slice(0, tail), rows.slice(tail))
             receivedPlaces([tab])
           })
@@ -57,7 +59,7 @@ export function useReachedPlace({ bridge, tab, hasRows, archived, generation }: 
       page.send()
     }
     awaitPlace(tab)
-    ask(Math.min(before, first))
+    ask(end)
     return () => {
       page?.cancel()
       giveUpPlace(tab)

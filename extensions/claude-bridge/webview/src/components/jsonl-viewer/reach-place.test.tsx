@@ -5,7 +5,7 @@ import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
-import { appendJsonlEntries, clearJsonlEntries, getJsonlGeneration } from '../../signals/jsonl'
+import { appendJsonlEntries, clearJsonlEntries, getJsonlGeneration, prependJsonlEntries } from '../../signals/jsonl'
 import { withGaps } from '../../signals/history-gaps'
 import { heldRows } from '../../signals/jsonl-store'
 import { placeOnTheWay, restoredPlaces } from '../../signals/restored-places'
@@ -111,6 +111,15 @@ it('goes on to the row when a page ends below it', () => {
   it.reply()
   expect(it.asked).toEqual([5480, 5280, 5080])
   expect(drawn().slice(0, 1)).toEqual(['r488'])
+  it.end()
+})
+
+it('keeps the gap when an older page came while the place was read', () => {
+  const it = open(at(500, [5000, 5480]))
+  // A tall screen is filled from the end of the chat at the same time.
+  prependJsonlEntries(TAB, rows(700, 800))
+  it.reply()
+  expect(drawn().slice(199, 202)).toEqual(['r547', 'gap:5470', 'r700'])
   it.end()
 })
 
