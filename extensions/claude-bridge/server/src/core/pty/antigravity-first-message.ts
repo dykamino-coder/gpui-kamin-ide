@@ -13,7 +13,7 @@
 // The panel is closed only once it shows the loaded server: an Esc while it
 // still loads only cancels that step, the panel stays and takes the message
 // (live turn 12). The message goes on when agy's prompt footer is back.
-import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/antigravity-cli'
 import { warnLog } from '../logging'
 import { AGY_MCP_SERVER, type AntigravityChat } from './antigravity-chat'
 import {

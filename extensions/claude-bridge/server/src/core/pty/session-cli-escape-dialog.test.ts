@@ -22,6 +22,7 @@ function fixture() {
   const mod = {
     holdsWhileBusy: true,
     healthy: () => true,
+    whenEmpty: () => {},
     submit: vi.fn(() => true),
     withdrawSubmission: vi.fn(() => true),
     abort: vi.fn(() => true),
