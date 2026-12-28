@@ -5,6 +5,7 @@ import type { JsonlEntryData } from '../types/jsonl'
 import { dropRenderModelCache } from './render-models'
 import { stripBridgeContext } from '../utils/bridge-context'
 import { heldConversation } from './archived-view'
+import { markMissed, newRuns } from './history-gaps'
 import { trimHeavyToolResults } from './heavy-tool-result'
 import { transcriptDrops } from './jsonl-diagnostics'
 import { joinAnswers, mergeRows } from '@kamin/bridge-client/chat-view'
@@ -43,12 +44,14 @@ function chatRows(entries: readonly JsonlEntryData[]): JsonlEntryData[] {
 
 function merge(tabId: string, rows: readonly JsonlEntryData[], older: boolean): boolean {
   if (rows.length === 0) return false
+  const runs = older ? [] : newRuns(heldRows(tabId), rows)
   const merged = mergeRows(heldRows(tabId), rows, {
     seen: seenRows(tabId),
     older,
     onRepeat: (reason, e) => transcriptDrops.record(tabId, reason, e),
   })
   if (!merged) return false
+  markMissed(tabId, merged.rows, runs)
   showRows(tabId, merged.rows, merged.from, merged.prepended)
   enforceTabCap(tabId)
   restInBackground(tabId)

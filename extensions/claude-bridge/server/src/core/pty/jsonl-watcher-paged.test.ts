@@ -221,3 +221,40 @@ it('opens none of 300 subagent transcripts until selected and bounds the selecte
   w.selectSubagent(null)
   expect(partsOf(w).subagents.watchers.size).toBe(0)
 }, 30_000)
+
+it('says where its newest page starts, also when no row of the chat is in it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'paged-start-'))
+  dirs.push(dir)
+  const file = join(dir, 'conv.jsonl')
+  const own = `${JSON.stringify({ type: 'cost-state' })}\n`
+  const chat = Array.from({ length: 300 }, (_, i) => line(`m${i}`))
+  await writeFile(file, chat.join(''))
+  const entries: (JsonlEntry & { _pos?: number; _since?: number })[] = []
+  const done: JsonlStatus[] = []
+  const w = new JsonlWatcher(
+    Date.now(),
+    (rows) => {
+      entries.push(...rows)
+      return true
+    },
+    (s) => {
+      if (s.replayComplete) done.push(s)
+    },
+  )
+  watchers.push(w)
+  Object.assign(partsOf(w).at, { filePath: file })
+  w.replayAll({ mode: 'paged' })
+  await expect.poll(() => done.length).toBe(1)
+  expect(entries[0]).toMatchObject({ uuid: 'm100', _since: entries[0]!._pos })
+  expect(entries.filter((row) => row._since !== undefined)).toHaveLength(1)
+
+  entries.length = 0
+  await appendFile(file, own.repeat(250))
+  const start = Buffer.byteLength(chat.join('') + own.repeat(50))
+  w.replayAll({ mode: 'paged' })
+  await expect.poll(() => done.length).toBe(2)
+  await appendFile(file, line('next') + line('last'))
+  await expect.poll(() => entries.at(-1)?.uuid).toBe('last')
+  expect(entries.find((row) => row.uuid === 'next')?._since).toBe(start)
+  expect(entries.at(-1)?._since).toBeUndefined()
+})
