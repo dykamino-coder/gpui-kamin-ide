@@ -57,14 +57,17 @@ export const HOST_WEBVIEW_REJECTED = "host:webviewRejected"
 export const HOST_REQUEST_RENDERER = "host:requestRenderer"
 /** Raw fs op the parent owns (renderer shares it): (op, ...args). */
 export const HOST_FS = "host:fs"
-/** Workspace file index for `findFiles` — async, parent-owned. */
-export const HOST_LIST_FILES = "host:listFiles"
+/** Queries to the parent-owned file index: (op, argument). */
+export const HOST_FILES = "host:files"
 /** Sessions mutator the parent owns (renderer shares it): (op, ...args). */
 export const HOST_SESSION = "host:session"
 /** ops for the multiplexed HOST_FS channel (mirror of HostFs). */
 export type HostFsOp =
   | "stat" | "readFile" | "writeFile" | "readDirectory"
   | "createDirectory" | "delete" | "rename" | "copy"
+
+/** ops for HOST_FILES (WorkspaceHost). */
+export type HostFilesOp = "findFiles" | "containedPatterns"
 
 /** ops for the multiplexed HOST_SESSION channel (mirror of SessionsHost mutators). */
 export type HostSessionOp = "create" | "setActive" | "update" | "delete"

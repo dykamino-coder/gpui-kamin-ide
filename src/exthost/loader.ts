@@ -362,7 +362,7 @@ export class ExtensionLoader {
   /** Run the activation pass. `*` and `onStartupFinished` fire IMMEDIATELY and
    *  do NOT wait for the workspace listing: extensions that activate on those
    *  events (claude-bridge and its webview views among them) have nothing to do
-   *  with the file list, while `listFiles()` on a huge root (a home directory)
+   *  with the file list, while the index of a huge root (a home directory)
    *  can take minutes — that used to leave the Bridge panels stuck on their
    *  placeholders and the extension `idle` forever.
    *  `workspaceContains:<glob>` genuinely needs the listing, so it runs in the
@@ -372,9 +372,10 @@ export class ExtensionLoader {
   async activateStartup(): Promise<void> {
     await this.activation.activateStartup([])
     await this.activation.fireEvent("onStartupFinished")
-    void this.opts.workspaceHost
-      .listFiles()
-      .then((entries) => this.activation.activateStartup(entries.map((f) => f.rel)))
+    const patterns = this.activation.waitedPatterns()
+    if (patterns.length) void this.opts.workspaceHost
+      .containedPatterns(patterns)
+      .then((contained) => this.activation.activateStartup(contained))
       .catch(() => { /* listing is best-effort: it only gates workspaceContains */ })
   }
 }
