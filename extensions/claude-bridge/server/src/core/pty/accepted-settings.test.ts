@@ -21,7 +21,13 @@ vi.mock('../stats/database/lifecycle', async (orig) => ({
   ...(await orig<typeof import('../stats/database/lifecycle')>()),
   getDataDir: () => h.dir,
 }))
-vi.mock('./engine-drivers', () => ({ engineDriver: () => ({ changeSettings: h.change, resume: 'supported' }) }))
+vi.mock('./engine-drivers', () => ({
+  engineDriver: () => ({
+    changeSettings: h.change,
+    inPlace: { model: ['model', 'effort'], effort: ['effort'] },
+    resume: 'supported',
+  }),
+}))
 vi.mock('./session-manager', () => ({ getSession: (id: string) => sessions.get(id) }))
 vi.mock('./session-wire', async (orig) => ({
   ...(await orig<typeof import('./session-wire')>()),

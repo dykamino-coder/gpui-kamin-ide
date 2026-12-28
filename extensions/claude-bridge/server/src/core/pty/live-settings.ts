@@ -1,21 +1,24 @@
 import type { PtySession } from '../types/pty'
 import { noteSegmentModel } from '../conversation/running-segment'
 import { acceptedWrite } from '../utils/accepted-write'
+import { engineOrLegacy } from '../engine/engines'
 import { readEffortSelection, rememberEffortSelection } from './effort-selection'
+import { engineDriver } from './engine-drivers'
 import { readModelSelection, rememberModelSelection } from './model-selection'
 import { prepareModelNotices } from './model-switch-note'
 import { recordInPlaceModelSwitch } from './model-switch-record'
 
 export const unavailable = 'Cannot read chat settings. Check the disk and permissions, then retry.'
 
-/** Both selectors may also change the other value (model defaults, agy variants). */
+/** The choices this pick rewrites can be read and written. */
 export function canChangeSettings(session: PtySession, model: boolean): boolean {
   const id = session.cliConversationId
+  const choices = engineDriver(engineOrLegacy(session.engine)).inPlace?.[model ? 'model' : 'effort']
   // Restart-only paths prepare the combined tuple in restartWithSettings.
-  if (!id || (session.engine !== 'codex' && !(session.engine === 'antigravity' && !model))) return true
+  if (!id || !choices) return true
   try {
-    if (model || session.engine === 'antigravity') readModelSelection(id)
-    readEffortSelection(id)
+    if (choices.includes('model')) readModelSelection(id)
+    if (choices.includes('effort')) readEffortSelection(id)
     if (model) prepareModelNotices()
     return true
   } catch {

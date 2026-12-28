@@ -72,6 +72,7 @@ export const antigravityDriver: EngineDriver = {
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
+  inPlace: { effort: ['model', 'effort'] },
   typedSettings: {},
   fileCaller: antigravityFileCaller,
   settingsAtIdle: true,

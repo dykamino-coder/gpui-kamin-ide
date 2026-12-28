@@ -172,6 +172,8 @@ export interface EngineDriver {
   /** Picks during a turn replace one desired settings record. Resolve that
    * record through changeSettings and restart with it once the turn ends. */
   readonly settingsAtIdle?: boolean
+  /** The saved choices a pick rewrites when the running chat takes it; absent: a restart applies it. */
+  readonly inPlace?: Partial<Record<'model' | 'effort', readonly ('model' | 'effort')[]>>
   /** The CLI's own `/model <name>` and `/effort <level>` are picks of the chat's
    *  selector (typed-settings.ts). `modelAlias`: the model a name outside the
    *  catalog stands for; `autoEffort`: `/effort auto` is the model's default level. */

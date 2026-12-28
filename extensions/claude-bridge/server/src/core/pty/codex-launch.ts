@@ -135,6 +135,7 @@ export const codexDriver: EngineDriver = {
   // codex takes model and effort per turn on the same thread: both apply from
   // the next turn, never by a restart. An unsupported choice leaves a warning
   // in the chat and the session as it was.
+  inPlace: { model: ['model', 'effort'], effort: ['effort'] },
   async changeSettings(session, change) {
     const binding = codexBinding(session)
     if (!binding) return { kind: 'refused', reason: 'The ChatGPT session is not ready' }
