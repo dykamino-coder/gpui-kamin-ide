@@ -32,34 +32,27 @@ export const railSegments = computed<readonly DisplaySegment[]>(() => {
 
 interface Choice {
   tab: string | null
-  /** Groups the person opened. */
-  opened: ReadonlySet<string>
-  /** The group of the part being read, when the person closed it. */
-  closed: string | null
+  /** The group the person opened; null when they closed the open one. Without a
+   *  choice the group of the part being read is open. */
+  group?: string | null
 }
 
-/** Which groups are open: those the person opened, and the one with the part
- *  being read until they close it or read on in another. */
+/** Which group is open, one at a time: the one the person opened, else the one
+ *  with the part being read. Reading on in another group ends the choice. */
 export function useRailGroups(tab: string | null, reading: string | null) {
-  const [state, setState] = useState<Choice>({ tab, opened: new Set(), closed: null })
-  const choice = state.tab === tab ? state : { tab, opened: new Set<string>(), closed: null }
-  const isOpen = (key: string): boolean => choice.opened.has(key) || (key === reading && choice.closed !== key)
+  const [state, setState] = useState<Choice>({ tab })
+  const shown = state.tab === tab && state.group !== undefined ? state.group : reading
+  const isOpen = (key: string): boolean => key === shown
 
   // Read at the click: the marks keep one handler while the reader moves on.
-  const now = useRef(reading)
-  now.current = reading
-  const toggle = useCallback((key: string) => setState((prev) => {
-    const isRead = key === now.current
-    const { opened: before, closed } = prev.tab === tab ? prev : { opened: new Set<string>(), closed: null }
-    const opened = new Set(before)
-    const open = opened.delete(key) || (isRead && closed !== key)
-    if (!open) opened.add(key)
-    return { tab, opened, closed: !isRead ? closed : open ? key : null }
-  }), [tab])
+  const now = useRef(shown)
+  now.current = shown
+  const toggle = useCallback((key: string) => setState({ tab, group: key === now.current ? null : key }), [tab])
 
   useLayoutEffect(() => {
-    setState((prev) => prev.closed !== null && prev.closed !== reading ? { ...prev, closed: null } : prev)
-  }, [reading])
+    // Back at the newest part nothing else opens: an opened group stays for the look.
+    setState((prev) => prev.group === undefined || (reading === null && prev.group !== null) ? prev : { tab })
+  }, [reading, tab])
 
   return { isOpen, toggle }
 }
