@@ -187,7 +187,7 @@ impl RootView {
                     cd.over = Some(id);
                 }
             }
-            ShellEvent::ChipRelease => self.commit_chip_drag(),
+            ShellEvent::PressReleased => self.release_press(),
             ShellEvent::HoverPill {
                 id,
                 source,

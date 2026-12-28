@@ -103,7 +103,7 @@
 
 ## Очередь закрытия (по ценности)
 1. Reorder ✅ ВЕСЬ: файл-табы + чипы сессий (persist `sessionOrder`) + плитки внутри слота (ToolDragOverTab; move_activity insert-before → +1 при движении вправо, чтобы «src встал на место наведённого»). Всё verified live probe drag
-   - Механика: Press/DragOver события + move_item «src встаёт на место наведённого»; файл-табы: порог 4px в root mouse_move; чипы: started ставит ChipDragOver (курсор над чужим чипом), commit — ChipRelease с самого чипа
+   - Механика: Press/DragOver события + move_item «src встаёт на место наведённого»; файл-табы: порог 4px в root mouse_move; чипы: started ставит ChipDragOver (курсор над чужим чипом), commit — PressReleased с самого чипа
    - ⚠ ГОЧИ ТИТЛБАРА: (1) `.occlude()` элемента ОБРЕЗАЕТ bubble-диспатч до root — mouse-up/move на occlude-элементах root не видит, вешать обработчики НА элемент; (2) `window_control_area(Drag)` на титлбаре съедал mouse-UP всей зоны (down/move проходили) — УБРАН, драг окна = client-side start_window_move на bubble-клике (интерактивные дети обязаны stop_propagation на down)
    - Probe input: `{"cmd":"click","x","y"}` / `{"cmd":"drag","from":[x,y],"to":[x,y]}` (лог. px) — PostMessage WM_LBUTTON*/WM_MOUSEMOVE прямо в HWND. ⚠ SetCursorPos/SendInput НЕ работают (координатные пространства расходятся + foreground-ограничения)
 2. Тултипы auto-place ✅ gpui-нативно: у нижнего края flip НАД элементом, у правого — clamp (verified live probe hover «File encoding» в статус-баре). Кастомная overlay-механика НЕ нужна. Probe: `{"cmd":"hover","x","y"}`

@@ -33,7 +33,7 @@ impl crate::root::RootView {
             | ShellEvent::CancelRename
             | ShellEvent::ChipPress { .. }
             | ShellEvent::ChipDragOver { .. }
-            | ShellEvent::ChipRelease
+            | ShellEvent::PressReleased
             | ShellEvent::ChatBound(_)
             | ShellEvent::SessionSelectSettled(..)
             | ShellEvent::RetryChatSwitch => self.apply_sessions(event, cx),
