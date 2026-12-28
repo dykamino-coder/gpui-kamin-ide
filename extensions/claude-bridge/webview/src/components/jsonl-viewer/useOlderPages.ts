@@ -96,7 +96,12 @@ export function useOlderPages(opts: {
   }, [bridge])
 
   useEffect(() => {
-    edge.value = null
+    // A server that came back sends the same chat again. The row stays until the
+    // next request takes it over: without it the feed would jump for a moment.
+    const shown = edge.peek()?.page
+    edge.value = shown && shown.tab === tab && shown.segment === segment
+      ? { page: { ...shown, generation }, failed: false }
+      : null
     timedOut.current = cursor.current = null
     atStart.current = false
     setDeep(null)
@@ -120,7 +125,11 @@ export function useOlderPages(opts: {
     const store = getJsonlEntries(tab)
     const before = begin(tab)
     // A placeholder before replay has no cursor. It cannot prove the start of history.
-    if (typeof before !== 'number' || before <= 0) return
+    if (typeof before !== 'number') return
+    if (before <= 0) {
+      edge.value = null
+      return
+    }
     const page = { tab, before, generation: getJsonlGeneration(tab), segment: archivedRange(tab) }
     if (store.length >= SCROLL_UP_MAX || (store.length >= STORE_WINDOW && !fill)) setDeep(page)
     else request({ ...page, fill })
@@ -128,13 +137,14 @@ export function useOlderPages(opts: {
 
   const notice = edge.value
   const showing = notice?.page
-  const status = showing && showing.tab === tab && showing.segment === segment && showing.generation === generation
+  const status = showing && showing.tab === tab && showing.segment === segment
     ? {
         tab: showing.tab, failed: notice.failed,
         retry() {
-          if (edge.peek() !== notice) return
+          const before = begin(showing.tab)
+          if (edge.peek() !== notice || before === undefined) return
           pending.current?.cancel()
-          request({ ...showing, fill: showing.fill || chatAtBottom.peek() })
+          request({ ...showing, before, fill: showing.fill || chatAtBottom.peek() })
         },
       }
     : null

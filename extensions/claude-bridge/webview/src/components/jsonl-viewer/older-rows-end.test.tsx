@@ -6,7 +6,7 @@ import { settleSegmentNav } from '../../signals/segment-nav'
 import { render } from 'preact'
 import { act } from 'preact/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { appendJsonlEntries, forgetJsonlTab, replaceWindowWithSegment } from '../../signals/jsonl'
+import { appendJsonlEntries, clearJsonlEntries, forgetJsonlTab, replaceWindowWithSegment } from '../../signals/jsonl'
 import { workspaceOnline } from '../../signals/connection'
 import { tabScrollMemory } from '../../signals/scroll-memory'
 import { activeTabId, tabs } from '../../signals/tabs'
@@ -206,6 +206,38 @@ it.each(['workspace', 'server'])('recovers a pending request on %s reconnect bef
   reply({ nextPos: 0 })
   step(16_000)
   expect(marker()).toBeUndefined()
+})
+
+it.each(['loading', 'failed'])('keeps the %s row while a returned server sends the chat again', state => {
+  open()
+  moveUp()
+  if (state === 'failed') refuseTwice()
+  const shownRow = marker()
+  const asked = bridge.loadOlderPage.mock.calls.length
+  act(() => {
+    clearJsonlEntries(tab)
+    appendJsonlEntries(tab, Array.from({ length: 10 }, (_, i) => row(1117 + i)))
+  })
+  expect(marker()).toBe(shownRow)
+  expect(marker()?.getAttribute('role')).toBe('status')
+  expect(top()).toBe(0)
+  step()
+  expect(marker()).toBe(shownRow)
+  expect(bridge.loadOlderPage).toHaveBeenCalledTimes(asked + 1)
+  reply({ nextPos: 0 })
+  expect(marker()).toBeUndefined()
+})
+
+it('drops the row when the chat that was sent again starts at its beginning', () => {
+  open()
+  moveUp()
+  act(() => {
+    clearJsonlEntries(tab)
+    appendJsonlEntries(tab, Array.from({ length: 10 }, (_, i) => row(i)))
+  })
+  step()
+  expect(marker()).toBeUndefined()
+  expect(bridge.loadOlderPage).toHaveBeenCalledOnce()
 })
 
 it('keeps a detached page retryable after the resident store reaches its limit', () => {
