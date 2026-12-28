@@ -10,6 +10,9 @@ use crate::activity::PanelSlot;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 
+/// The side of the button.
+pub(crate) const EYE: f32 = 20.0;
+
 /// The eye itself. A shown panel offers "Hide panel" (closed eye), a hidden
 /// one "Show panel" (open eye); `on_click` sends the change.
 fn eye_button(
@@ -29,8 +32,7 @@ fn eye_button(
     };
     div()
         .id(id)
-        .w(px(20.0))
-        .h(px(20.0))
+        .size(px(EYE))
         .flex()
         .flex_shrink_0()
         .items_center()

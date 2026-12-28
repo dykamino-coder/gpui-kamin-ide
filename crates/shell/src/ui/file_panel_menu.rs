@@ -13,6 +13,7 @@ use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::{Activate, centre};
+use crate::ui::picker_hide::EYE;
 use crate::ui::tool_picker_items::{CHECK, PICKER_W};
 
 /// Probe region of the "⋯" button: the menu anchors to its rect.
@@ -62,13 +63,6 @@ pub(crate) fn file_panel_dots(open: bool, tx: &Sender<ShellEvent>, p: &Palette) 
         .into_any_element()
 }
 
-/// Menu geometry from its content, the same sums as the Tools picker:
-/// header ≈ 31.9, a codicon row = py 8×2 + max(16, FS_SM·1.169), gap 1.
-fn menu_height() -> f32 {
-    let row = m::SPACE_2 * 2.0 + 16.0_f32.max(m::FS_SM * 1.169);
-    31.9 + row * ROWS.len() as f32 + (ROWS.len() - 1) as f32
-}
-
 pub(crate) fn file_panel_menu(
     mode: &str,
     x: f32,
@@ -82,7 +76,10 @@ pub(crate) fn file_panel_menu(
         crate::probe::registry::bounds_of(ANCHOR).unwrap_or([x + PICKER_W / 2.0, y, 0.0, 0.0]);
     let frame = crate::ui::popover::placement::fit(
         anchor,
-        [PICKER_W, menu_height()],
+        [
+            PICKER_W,
+            crate::ui::popover::frame::menu_height(EYE, ROWS.len(), 16.0),
+        ],
         [vw, vh],
         crate::ui::popover::placement::Side::Below,
         6.0,
