@@ -59,7 +59,7 @@ pub(crate) fn hit_row(
     let found = match_range(&h.snippet, h.match_start, h.match_end);
     let mark = gpui::HighlightStyle {
         color: Some(rgba(p.text_primary).into()),
-        background_color: Some(tint(rgba(p.accent_orange), 0.35)),
+        background_color: Some(tint(rgba(p.accent_orange), 0.35).into()),
         ..Default::default()
     };
     let tx = tx.clone();
