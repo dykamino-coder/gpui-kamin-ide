@@ -1,0 +1,1 @@
+Tab stops: a shaper gives `\t` no stop, and DirectWrite draws no glyph for it, so its advance was lost and the text after a tab stood against the text before it. A line may be shaped with TabStops: the tab is shaped as a space and the glyphs after it move to the next multiple of the tab size from the start of the source line; the moved layout is cached under its stops.

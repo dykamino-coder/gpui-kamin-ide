@@ -16,13 +16,8 @@ import { classifyCodexError } from '../codex/codex-errors'
 import { codexRuntime, type CodexRuntime } from '../codex/codex-runtime'
 import { getDefaultEngine, setDefaultEngine } from '../engine/agent-preferences'
 import { engineAuthState, mainAgentRefusal, type ClaudeAuthMonitor, type EngineAuthState } from '../engine/engine-auth'
-import {
-  AGENT_ENGINES,
-  engineDescriptor,
-  isAgentEngineId,
-  type EngineChatTraits,
-  type EngineDescriptor,
-} from '../engine/engines'
+import type { EngineChatTraits, EngineDescriptor } from '../engine/engine-descriptor'
+import { AGENT_ENGINES, engineDescriptor, isAgentEngineId } from '../engine/engines'
 import { lastEngineModels, rememberEngineModels } from '../engine/model-names'
 import type { EngineModel, EngineModelCatalog } from './engine-driver'
 import { sendToClient } from './session-io'

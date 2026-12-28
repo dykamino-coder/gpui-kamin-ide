@@ -57,6 +57,13 @@ fn a_wide_character_takes_exactly_two_cells() {
 }
 
 #[test]
+fn a_tab_leads_to_the_next_eighth_cell() {
+    let row = first_row("ab\tc\t漢");
+    assert_eq!(row[0].text, "ab      c       ");
+    assert_eq!((row[1].col, row[1].text.as_str()), (16, "漢"));
+}
+
+#[test]
 fn a_combining_mark_stays_with_its_letter() {
     let row = first_row("e\u{301}x");
     assert_eq!((row[0].text.as_str(), row[0].alone), ("e\u{301}", true));

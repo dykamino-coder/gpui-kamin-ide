@@ -1,7 +1,7 @@
 // Whether agy came up for a chat. A start that asks for a sign-in, for an
 // answer in the terminal or that never ends is refused: the chat is told why,
 // gets its messages back, and agy is stopped.
-import { AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_STARTUP_TIMEOUT_MS } from '../engine/antigravity-cli'
 import { warnLog } from '../logging'
 import { registeredTimers } from '../utils/registered-timers'
 import type { AntigravityChat } from './antigravity-chat'

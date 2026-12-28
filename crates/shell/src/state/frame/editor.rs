@@ -73,6 +73,7 @@ impl RootView {
                 &document_owner,
                 self.ed.owners.sender.clone(),
             ));
+            let indent = self.ed.indentation.of_text(&path, &text);
             let text = gpui::SharedString::from(text);
             let mirror_src = text.clone();
             let input = cx.new(|cx| {
@@ -80,6 +81,7 @@ impl RootView {
                 // было, а его шевроны ложатся поверх нашего глиф-бара.
                 let mut st = CodeEditorState::new(window, cx)
                     .language(lang)
+                    .tab_size(indent)
                     .folding(false)
                     // Monaco оригинала: `scrollBeyondLastLine: false`
                     // (`MonacoEditor.tsx:185`). Иначе колесо уводит под
@@ -95,7 +97,7 @@ impl RootView {
             });
             // Зеркало минимапы — своё у каждого таба
             let minimap =
-                crate::state::editor_minimap_sync::new_mirror(lang, mirror_src, window, cx);
+                crate::state::editor_minimap_sync::new_mirror(lang, indent, mirror_src, window, cx);
             let sub = cx.subscribe(&input, move |this, input, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     let reload = this.ed.reload_suppress.remove(&input.entity_id());
@@ -148,6 +150,7 @@ impl RootView {
                     input,
                     minimap,
                     minimap_stale: false,
+                    indent,
                     reload_error: None,
                     dirty,
                     base,

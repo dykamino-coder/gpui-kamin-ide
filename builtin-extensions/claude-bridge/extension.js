@@ -79091,8 +79091,6 @@ var PluginRuntime = class {
 init_executor2();
 
 // ../packages/host/main/mcp/manager.ts
-var import_crypto10 = require("crypto");
-init_bridge_home();
 init_page_events();
 
 // ../packages/host/main/mcp/catalog-publication.ts
@@ -81820,6 +81818,200 @@ var ConnectorScan = class {
   }
 };
 
+// ../packages/host/main/mcp/connection-test.ts
+async function testConnection(deps, id) {
+  const waiting5 = deps.servers.get(id)?.config;
+  if (waiting5 && awaitsConsent(waiting5)) return { ok: false, tools: [], error: "Allow this server first." };
+  deps.clearLog();
+  deps.log("info", "[test] starting connection test");
+  try {
+    const current3 = deps.servers.get(id);
+    if (current3?.status === "connected") {
+      deps.log("info", "[test] ping existing connection");
+      await deps.ping();
+    } else {
+      await deps.connect();
+    }
+    const state = deps.servers.get(id);
+    const ok = state === current3 && state?.status === "connected";
+    if (ok) {
+      deps.log("info", `[test] ok \u2014 ${state?.tools.length ?? 0} tools discovered`);
+    } else {
+      deps.log("error", `[test] failed \u2014 ${state?.error || "unknown error"}`);
+    }
+    return { ok, tools: state?.tools ?? [], error: state?.error };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    deps.log("error", `[test] exception \u2014 ${msg}`);
+    return { ok: false, tools: [], error: msg };
+  }
+}
+
+// ../packages/host/main/mcp/connector-call.ts
+init_tool_result();
+async function callConnectorTool(ctx, found, input) {
+  const { id, state, raw } = found;
+  if (state.config.type === "http") return callHttpTool(ctx, id, raw, input);
+  if (state.config.type === "ws") return callWsTool(ctx, id, raw, input);
+  if (state.config.type !== "sse") return callStdioTool(ctx, id, raw, input);
+  const result = await sseJsonRpcRequest(ctx, id, {
+    jsonrpc: "2.0",
+    id: state.nextRequestId++,
+    method: "tools/call",
+    params: { name: raw, arguments: input }
+  });
+  return externalToolResult(result, state.toolSchemas.get(raw));
+}
+
+// ../packages/host/main/mcp/connector-changes.ts
+var import_crypto10 = require("crypto");
+init_bridge_home();
+init_oauth_store();
+var ConnectorChanges = class {
+  constructor(deps) {
+    this.deps = deps;
+  }
+  deps;
+  /** Save the resolved preset before launching it. Avoid replacing an existing
+   *  user connector when discovery and Add run concurrently. */
+  async addInstalledPreset(config) {
+    const name = config.name.trim();
+    const conflict2 = (other) => other.trim().toLowerCase() === name.toLowerCase();
+    await addConnector({ ...config, name }, (written2) => {
+      if (this.deps.disposed() || !name) throw new Error("Connector unavailable");
+      if (written2.some(conflict2) || [...this.deps.servers.values()].some((s) => conflict2(s.config.name)))
+        throw new Error("A connector with that name already exists");
+    });
+    return this.addServer({ ...config, name }, true);
+  }
+  /** Add a new external MCP server. Throws when it could not be saved. */
+  async addServer(config, saved = false) {
+    const fullConfig = {
+      ...config,
+      id: (0, import_crypto10.randomUUID)(),
+      autoDiscovered: config.autoDiscovered ?? true,
+      sourceType: config.sourceType ?? "user",
+      sourcePath: config.sourcePath ?? bridgeHome().connectors
+    };
+    if (!saved) await saveConnector(fullConfig, { create: true });
+    await this.deps.switchedOff.set(fullConfig, !fullConfig.enabled);
+    if (this.deps.disposed()) throw new Error("MCP manager is disposed");
+    return this.publishSaved(fullConfig, this.current(fullConfig));
+  }
+  // A scan can refresh or rediscover the connector during either file write.
+  current(config) {
+    const key2 = serverIdentity(config);
+    return [...this.deps.servers.values()].find((s) => serverIdentity(s.config) === key2);
+  }
+  publishSaved(next, found) {
+    const id = found?.config.id ?? next.id;
+    const enabled = !this.deps.switchedOff.has(next) && !awaitsConsent(next);
+    let state = found;
+    if (!state || mcpConnectionFingerprint(state.config) !== mcpConnectionFingerprint(next) || JSON.stringify(state.config.oauth) !== JSON.stringify(next.oauth)) {
+      if (state) this.deps.connections.disconnect(id);
+      state = newServerState({ ...next, id, enabled });
+      this.deps.servers.set(id, state);
+    } else state.config = { ...next, id, enabled };
+    if (enabled) void this.deps.connections.connect(id);
+    else this.deps.connections.disconnect(id);
+    this.deps.publication.notifyChanged();
+    return { ...state.config, status: state.status, tools: state.tools };
+  }
+  /** Remove a server */
+  async removeServer(id) {
+    const state = this.deps.servers.get(id);
+    if (!state) return;
+    const { url, name } = state.config;
+    if (isOwnConnector(state.config)) await removeConnector(name);
+    this.deps.connections.disconnect(id);
+    this.deps.servers.delete(id);
+    this.deps.lazy.forget(state.config);
+    const forgotten = this.deps.switchedOff.forget(state.config);
+    if (url) {
+      try {
+        await deleteTokens(url);
+      } catch (error) {
+        console.error(`[MCP OAuth] The sign-in of the removed connector "${name}" stays on disk:`, error);
+      }
+    }
+    this.deps.publication.notifyChanged();
+    this.deps.publication.offerNow();
+    await forgotten;
+  }
+  /** Only user connectors are editable. A rename keeps the source metadata. */
+  async updateServer(id, patch) {
+    const state = this.deps.servers.get(id);
+    if (!state) return null;
+    const prev = state.config;
+    if (prev.sourceType === "plugin" || prev.sourceType === "project") return null;
+    const oldName = prev.name;
+    const newName = patch.name ?? oldName;
+    if (newName !== oldName) {
+      for (const [otherId, s] of this.deps.servers) {
+        if (otherId !== id && s.config.name === newName) return null;
+      }
+    }
+    const next = {
+      ...prev,
+      ...patch,
+      id: prev.id,
+      sourceType: prev.sourceType,
+      sourcePath: prev.sourcePath,
+      autoDiscovered: prev.autoDiscovered
+    };
+    await saveConnector(next, { create: true, oldName });
+    await Promise.all([this.deps.switchedOff.forget(prev), this.deps.switchedOff.set(next, !next.enabled)]);
+    const current3 = this.current(next) ?? this.current(prev);
+    if (this.deps.disposed() || !current3 || !isOwnConnector(current3.config)) return null;
+    return this.publishSaved(next, current3);
+  }
+  /** Toggle server enabled/disabled */
+  async toggleServer(id, enabled) {
+    const config = this.deps.servers.get(id)?.config;
+    if (!config) return;
+    await Promise.all([enabled && this.deps.consent.allow(config), this.deps.switchedOff.set(config, !enabled)]);
+    const state = this.current(config);
+    if (this.deps.disposed() || !state || state.config.sourceType !== config.sourceType || state.config.consent?.key !== config.consent?.key || this.deps.switchedOff.has(state.config) === enabled) return;
+    state.config = { ...this.deps.consent.resolve(state.config), enabled };
+    if (state.config.consent) this.deps.askConsent();
+    if (enabled) await this.deps.connections.connect(state.config.id);
+    else this.deps.connections.disconnect(state.config.id);
+    this.deps.publication.notifyChanged();
+    this.deps.publication.offerNow();
+  }
+};
+
+// ../packages/host/main/mcp/connector-content.ts
+var ConnectorContent = class {
+  constructor(servers, request2) {
+    this.servers = servers;
+    this.request = request2;
+  }
+  servers;
+  request;
+  async readPublished(servers, uri, templateServerId, signal) {
+    if (templateServerId && servers.has(templateServerId)) return this.readResource(templateServerId, uri, signal);
+    const item2 = templateServerId ? void 0 : publishedResource(servers, uri);
+    if (!item2) throw new Error(`External MCP resource not found: ${uri}`);
+    return this.readResource(item2.serverId, item2.rawUri, signal);
+  }
+  async publishedPrompt(servers, name, args, signal) {
+    const item2 = publishedPrompt(servers, name);
+    if (!item2) throw new Error(`External MCP prompt not found: ${name}`);
+    return this.getPromptContent(item2.serverId, item2.rawName, args, signal);
+  }
+  async catalogRequest(id, method, params, signal) {
+    if (this.servers.get(id)?.status !== "connected") throw new Error("Server not connected");
+    return this.request(id, method, params, signal);
+  }
+  readResource(id, uri, signal) {
+    return this.catalogRequest(id, "resources/read", { uri }, signal);
+  }
+  getPromptContent(id, name, args, signal) {
+    return this.catalogRequest(id, "prompts/get", { name, ...args ? { arguments: args } : {} }, signal);
+  }
+};
+
 // ../packages/host/main/mcp/oauth-bridge.ts
 init_oauth_flow();
 init_oauth_resource();
@@ -81940,8 +82132,35 @@ async function migrateLegacyTokens(servers) {
   }
 }
 
-// ../packages/host/main/mcp/manager.ts
-init_oauth_store();
+// ../packages/host/main/mcp/server-info.ts
+function serverTools(s, cached3) {
+  if (cached3?.length) {
+    return {
+      onDemand: true,
+      tools: cached3.map((t) => t.name),
+      toolInfos: cached3.map(({ name, description }) => ({ name, description }))
+    };
+  }
+  return {
+    tools: s.tools,
+    toolInfos: s.tools.map((name) => ({ name, description: s.toolSchemas.get(name)?.description }))
+  };
+}
+function serverInfo(s, cached3) {
+  return {
+    ...s.config,
+    status: s.status,
+    ...serverTools(s, cached3),
+    resources: s.resources,
+    resourceTemplates: s.resourceTemplates,
+    prompts: s.prompts,
+    error: s.error,
+    warning: s.warning,
+    protocolVersion: s.protocolVersion,
+    revisionRefusal: s.revisionRefusal,
+    start: startReport(s, cached3?.length)
+  };
+}
 
 // ../packages/host/main/mcp/switched-off.ts
 var keyOf4 = ({ sourceType = "user", name, projectRoot }) => JSON.stringify([sourceType === "user" ? "claude-config" : sourceType, name, ...projectRoot ? [projectRoot] : []]);
@@ -82027,6 +82246,17 @@ var McpServerManager = class {
     },
     connect: (wanted) => this.connectEnabled(wanted)
   });
+  changes = new ConnectorChanges({
+    servers: this.servers,
+    connections: this.connections,
+    switchedOff: this.switchedOff,
+    consent: this.consent,
+    lazy: this.lazy,
+    publication: this.publication,
+    askConsent: () => this.askConsent(),
+    disposed: () => this.disposed
+  });
+  content = new ConnectorContent(this.servers, (id, method, params, signal) => this.rpcRequest(id, method, params, signal));
   migration = migrateLegacyConnectors();
   /** What the transports may use. Built anew for every use: `onToolsChanged`
    *  may be set after construction, and a call brings its own signal and chat. */
@@ -82113,48 +82343,16 @@ var McpServerManager = class {
   getExternalContentCatalog(folder) {
     return contentCatalog(this.views.visible(folder));
   }
-  async readCatalogResource(uri, templateServerId, signal, folder) {
-    const servers = this.views.visible(folder);
-    if (templateServerId && servers.has(templateServerId)) return this.readResource(templateServerId, uri, signal);
-    const item2 = templateServerId ? void 0 : publishedResource(servers, uri);
-    if (!item2) throw new Error(`External MCP resource not found: ${uri}`);
-    return this.readResource(item2.serverId, item2.rawUri, signal);
+  readCatalogResource(uri, templateServerId, signal, folder) {
+    return this.content.readPublished(this.views.visible(folder), uri, templateServerId, signal);
   }
-  async getCatalogPrompt(name, args, signal, folder) {
-    const item2 = publishedPrompt(this.views.visible(folder), name);
-    if (!item2) throw new Error(`External MCP prompt not found: ${name}`);
-    return this.getPromptContent(item2.serverId, item2.rawName, args, signal);
+  getCatalogPrompt(name, args, signal, folder) {
+    return this.content.publishedPrompt(this.views.visible(folder), name, args, signal);
   }
   // ─── Public API ───────────────────────────────────────
-  serverTools(s) {
-    const cached3 = this.lazy.of(s);
-    if (cached3?.length) {
-      return {
-        onDemand: true,
-        tools: cached3.map((t) => t.name),
-        toolInfos: cached3.map(({ name, description }) => ({ name, description }))
-      };
-    }
-    return {
-      tools: s.tools,
-      toolInfos: s.tools.map((name) => ({ name, description: s.toolSchemas.get(name)?.description }))
-    };
-  }
   /** Get all servers with their status */
   getServers() {
-    return Array.from(this.servers.values()).map((s) => ({
-      ...s.config,
-      status: s.status,
-      ...this.serverTools(s),
-      resources: s.resources,
-      resourceTemplates: s.resourceTemplates,
-      prompts: s.prompts,
-      error: s.error,
-      warning: s.warning,
-      protocolVersion: s.protocolVersion,
-      revisionRefusal: s.revisionRefusal,
-      start: startReport(s, this.lazy.of(s)?.length)
-    }));
+    return Array.from(this.servers.values(), (s) => serverInfo(s, this.lazy.of(s)));
   }
   /** Get the resources advertised by a connected server. */
   getResources(id) {
@@ -82168,152 +82366,38 @@ var McpServerManager = class {
   getPrompts(id) {
     return this.servers.get(id)?.prompts ?? [];
   }
-  async catalogRequest(id, method, params, signal) {
-    if (this.servers.get(id)?.status !== "connected") throw new Error("Server not connected");
-    return this.rpcRequest(id, method, params, signal);
-  }
   readResource(id, uri, signal) {
-    return this.catalogRequest(id, "resources/read", { uri }, signal);
+    return this.content.readResource(id, uri, signal);
   }
   getPromptContent(id, name, args, signal) {
-    return this.catalogRequest(id, "prompts/get", { name, ...args ? { arguments: args } : {} }, signal);
+    return this.content.getPromptContent(id, name, args, signal);
   }
-  /** Save the resolved preset before launching it. Avoid replacing an existing
-   *  user connector when discovery and Add run concurrently. */
-  async addInstalledPreset(config) {
-    const name = config.name.trim();
-    const conflict2 = (other) => other.trim().toLowerCase() === name.toLowerCase();
-    await addConnector({ ...config, name }, (written2) => {
-      if (this.disposed || !name) throw new Error("Connector unavailable");
-      if (written2.some(conflict2) || this.getServers().some((s) => conflict2(s.name)))
-        throw new Error("A connector with that name already exists");
-    });
-    return this.addServer({ ...config, name }, true);
+  /** Save the resolved preset before launching it. */
+  addInstalledPreset(config) {
+    return this.changes.addInstalledPreset(config);
   }
   /** Add a new external MCP server. Throws when it could not be saved. */
-  async addServer(config, saved = false) {
-    const fullConfig = {
-      ...config,
-      id: (0, import_crypto10.randomUUID)(),
-      autoDiscovered: config.autoDiscovered ?? true,
-      sourceType: config.sourceType ?? "user",
-      sourcePath: config.sourcePath ?? bridgeHome().connectors
-    };
-    if (!saved) await saveConnector(fullConfig, { create: true });
-    await this.switchedOff.set(fullConfig, !fullConfig.enabled);
-    if (this.disposed) throw new Error("MCP manager is disposed");
-    return this.publishSaved(fullConfig, this.current(fullConfig));
+  addServer(config) {
+    return this.changes.addServer(config);
   }
-  // A scan can refresh or rediscover the connector during either file write.
-  current(config) {
-    const key2 = serverIdentity(config);
-    return [...this.servers.values()].find((s) => serverIdentity(s.config) === key2);
+  removeServer(id) {
+    return this.changes.removeServer(id);
   }
-  publishSaved(next, found) {
-    const id = found?.config.id ?? next.id;
-    const enabled = !this.switchedOff.has(next) && !awaitsConsent(next);
-    let state = found;
-    if (!state || mcpConnectionFingerprint(state.config) !== mcpConnectionFingerprint(next) || JSON.stringify(state.config.oauth) !== JSON.stringify(next.oauth)) {
-      if (state) this.connections.disconnect(id);
-      state = newServerState({ ...next, id, enabled });
-      this.servers.set(id, state);
-    } else state.config = { ...next, id, enabled };
-    if (enabled) void this.connections.connect(id);
-    else this.connections.disconnect(id);
-    this.publication.notifyChanged();
-    return { ...state.config, status: state.status, tools: state.tools };
+  updateServer(id, patch) {
+    return this.changes.updateServer(id, patch);
   }
-  /** Remove a server */
-  async removeServer(id) {
-    const state = this.servers.get(id);
-    if (!state) return;
-    const { url, name } = state.config;
-    if (isOwnConnector(state.config)) await removeConnector(name);
-    this.connections.disconnect(id);
-    this.servers.delete(id);
-    this.lazy.forget(state.config);
-    const forgotten = this.switchedOff.forget(state.config);
-    if (url) {
-      try {
-        await deleteTokens(url);
-      } catch (error) {
-        console.error(`[MCP OAuth] The sign-in of the removed connector "${name}" stays on disk:`, error);
-      }
-    }
-    this.publication.notifyChanged();
-    this.publication.offerNow();
-    await forgotten;
+  toggleServer(id, enabled) {
+    return this.changes.toggleServer(id, enabled);
   }
-  /** Only user connectors are editable. A rename keeps the source metadata. */
-  async updateServer(id, patch) {
-    const state = this.servers.get(id);
-    if (!state) return null;
-    const prev = state.config;
-    if (prev.sourceType === "plugin" || prev.sourceType === "project") return null;
-    const oldName = prev.name;
-    const newName = patch.name ?? oldName;
-    if (newName !== oldName) {
-      for (const [otherId, s] of this.servers) {
-        if (otherId !== id && s.config.name === newName) return null;
-      }
-    }
-    const next = {
-      ...prev,
-      ...patch,
-      id: prev.id,
-      sourceType: prev.sourceType,
-      sourcePath: prev.sourcePath,
-      autoDiscovered: prev.autoDiscovered
-    };
-    await saveConnector(next, { create: true, oldName });
-    await Promise.all([this.switchedOff.forget(prev), this.switchedOff.set(next, !next.enabled)]);
-    const current3 = this.current(next) ?? this.current(prev);
-    if (this.disposed || !current3 || !isOwnConnector(current3.config)) return null;
-    return this.publishSaved(next, current3);
-  }
-  /** Toggle server enabled/disabled */
-  async toggleServer(id, enabled) {
-    const config = this.servers.get(id)?.config;
-    if (!config) return;
-    await Promise.all([enabled && this.consent.allow(config), this.switchedOff.set(config, !enabled)]);
-    const state = this.current(config);
-    if (this.disposed || !state || state.config.sourceType !== config.sourceType || state.config.consent?.key !== config.consent?.key || this.switchedOff.has(state.config) === enabled) return;
-    state.config = { ...this.consent.resolve(state.config), enabled };
-    if (state.config.consent) this.askConsent();
-    if (enabled) await this.connections.connect(state.config.id);
-    else this.connections.disconnect(state.config.id);
-    this.publication.notifyChanged();
-    this.publication.offerNow();
-  }
-  /** Test connection to a server. Clears the previous log so the user gets
-   *  a clean trace of THIS attempt (otherwise repeated Tests accumulate and
-   *  it's unclear which lines are fresh). */
-  async testServer(id) {
-    const waiting5 = this.servers.get(id)?.config;
-    if (waiting5 && awaitsConsent(waiting5)) return { ok: false, tools: [], error: "Allow this server first." };
-    this.clearTestLog(id);
-    this.appendLog(id, "info", "[test] starting connection test");
-    try {
-      const current3 = this.servers.get(id);
-      if (current3?.status === "connected") {
-        this.appendLog(id, "info", "[test] ping existing connection");
-        await this.rpcRequest(id, "ping", {});
-      } else {
-        await this.connections.connect(id);
-      }
-      const state = this.servers.get(id);
-      const ok = state === current3 && state?.status === "connected";
-      if (ok) {
-        this.appendLog(id, "info", `[test] ok \u2014 ${state?.tools.length ?? 0} tools discovered`);
-      } else {
-        this.appendLog(id, "error", `[test] failed \u2014 ${state?.error || "unknown error"}`);
-      }
-      return { ok, tools: state?.tools ?? [], error: state?.error };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.appendLog(id, "error", `[test] exception \u2014 ${msg}`);
-      return { ok: false, tools: [], error: msg };
-    }
+  /** Test connection to a server. */
+  testServer(id) {
+    return testConnection({
+      servers: this.servers,
+      connect: () => this.connections.connect(id),
+      ping: () => this.rpcRequest(id, "ping", {}),
+      clearLog: () => this.clearTestLog(id),
+      log: (level, msg) => this.appendLog(id, level, msg)
+    }, id);
   }
   /** The id of the connector that serves this tool name for a chat with this folder. */
   externalServerOf(toolName, folder) {
@@ -82333,17 +82417,7 @@ var McpServerManager = class {
     ctx.shutdownSignal?.throwIfAborted();
     if (!found || this.servers.get(found.id) !== found.state || found.state.status !== "connected" || !found.state.tools.includes(found.raw))
       return errorResult('No external server has tool "' + toolName + '"');
-    const { id, state, raw } = found;
-    if (state.config.type === "http") return callHttpTool(ctx, id, raw, input);
-    if (state.config.type === "ws") return callWsTool(ctx, id, raw, input);
-    if (state.config.type !== "sse") return callStdioTool(ctx, id, raw, input);
-    const result = await sseJsonRpcRequest(ctx, id, {
-      jsonrpc: "2.0",
-      id: state.nextRequestId++,
-      method: "tools/call",
-      params: { name: raw, arguments: input }
-    });
-    return externalToolResult(result, state.toolSchemas.get(raw));
+    return callConnectorTool(ctx, found, input);
   }
   /** Final shutdown. In-flight discovery/connection completion must not respawn. */
   dispose() {

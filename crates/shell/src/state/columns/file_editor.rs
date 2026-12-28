@@ -119,7 +119,10 @@ impl RootView {
                     &input,
                     apath,
                     self.ed.editor_tabs[active].base.is_none(),
-                    self.ed.editor_tabs[active].revision(),
+                    {
+                        let tab = &self.ed.editor_tabs[active];
+                        (tab.revision(), tab.indent)
+                    },
                     cx,
                     p,
                 )
