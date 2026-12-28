@@ -13,7 +13,7 @@ use sum_tree::{Bias, Dimensions, SumTree};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::input::{
-    Point as TreeSitterPoint, RopeExt,
+    Point as TreeSitterPoint, RopeExt, TabSize,
     layout::{LastLayout, WhitespaceIndicators},
 };
 
@@ -29,21 +29,31 @@ pub enum WrappingIndent {
 
 /// Choose Unicode line-break opportunities using the same shaped widths as
 /// painting. Oversized words fall back to complete graphemes, never UTF-8 bytes.
+///
+/// `measure` gives the width of a piece of `text` that begins at an advance from the start of
+/// `text`: the width of a tab depends on where it is.
 fn measured_wrap_boundaries(
     text: &str,
     width: Pixels,
     wrapping_indent: WrappingIndent,
-    mut measure: impl FnMut(&str) -> Pixels,
+    mut measure: impl FnMut(&str, Pixels) -> Pixels,
 ) -> Vec<gpui::Boundary> {
     let indent = if wrapping_indent == WrappingIndent::Same {
         text.chars()
-            .take_while(|&c| c == ' ')
+            .take_while(|&c| c == ' ' || c == '\t')
             .count()
             .min(gpui::LineWrapper::MAX_INDENT as usize)
     } else {
         0
     };
-    let indent_width = measure(&text[..indent]);
+    let mut next_indent = indent;
+    let mut indent_width = measure(&text[..indent], px(0.));
+    // Like VS Code, rows under a line indented past the viewport start flush left:
+    // reserving the indent would leave them no room for text.
+    if indent > 0 && indent_width + measure("  ", px(0.)) > width {
+        (next_indent, indent_width) = (0, px(0.));
+    }
+    let last_tab = text.rfind('\t');
     let ends: Vec<usize> = text
         .grapheme_indices(true)
         .map(|(ix, grapheme)| ix + grapheme.len())
@@ -55,6 +65,7 @@ fn measured_wrap_boundaries(
     let mut result = Vec::new();
     let mut first = 0;
     let mut start = 0;
+    let mut origin = px(0.);
     while first < ends.len() {
         let available = if start == 0 {
             width
@@ -66,7 +77,7 @@ fn measured_wrap_boundaries(
         let remaining = ends.len() - first;
         let mut low = 0;
         let mut high = 1;
-        while measure(&text[start..ends[first + high - 1]]) <= available {
+        while measure(&text[start..ends[first + high - 1]], origin) <= available {
             low = high;
             if high == remaining {
                 break;
@@ -75,7 +86,7 @@ fn measured_wrap_boundaries(
         }
         while low + 1 < high {
             let mid = (low + high) / 2;
-            if measure(&text[start..ends[first + mid - 1]]) <= available {
+            if measure(&text[start..ends[first + mid - 1]], origin) <= available {
                 low = mid;
             } else {
                 high = mid;
@@ -94,12 +105,28 @@ fn measured_wrap_boundaries(
             .unwrap_or(fitting_end);
         result.push(gpui::Boundary {
             ix: end,
-            next_indent: indent as u32,
+            next_indent: next_indent as u32,
         });
+        if last_tab.is_some_and(|tab| tab >= end) {
+            origin += measure(&text[start..end], origin);
+        }
         first = ends.partition_point(|&ix| ix <= end);
         start = end;
     }
     result
+}
+
+/// Columns a line takes in a fixed-width font: a tab reaches the next stop, characters from
+/// U+3000 on take two. It ranks the lines by width without shaping them.
+fn columns<'a>(chunks: impl Iterator<Item = &'a str>, tab: TabSize) -> usize {
+    chunks
+        .flat_map(str::bytes)
+        .fold(0, |columns, byte| match byte {
+            b'\t' => tab.next_stop(columns),
+            0x80..=0xBF => columns,
+            0xE3.. => columns + 2,
+            _ => columns + 1,
+        })
 }
 
 /// A line with soft wrapped lines info.
@@ -107,6 +134,8 @@ fn measured_wrap_boundaries(
 pub(crate) struct LineItem {
     /// The byte length of the line, without the end `\n`.
     len: usize,
+    /// See [`columns`].
+    columns: usize,
     /// Number of leading characters of the line reserved as indentation for continuation wrapped
     /// lines, when [`WrappingIndent::Same`] is used.
     ///
@@ -141,9 +170,9 @@ pub(crate) struct LineSummary {
     wrap_rows: usize,
     /// Sum of byte lengths of the buffer lines (without the trailing `\n`).
     bytes: usize,
-    /// Byte length of the longest line in this subtree.
-    max_line_len: usize,
-    /// Buffer row (relative to this subtree) of the first line achieving `max_line_len`.
+    /// Columns of the longest line in this subtree.
+    max_columns: usize,
+    /// Buffer row (relative to this subtree) of the first line achieving `max_columns`.
     longest_row: usize,
 }
 
@@ -155,16 +184,16 @@ impl sum_tree::Summary for LineSummary {
             buffer_rows: 0,
             wrap_rows: 0,
             bytes: 0,
-            max_line_len: 0,
+            max_columns: 0,
             longest_row: 0,
         }
     }
 
     fn add_summary(&mut self, other: &Self, _: &()) {
-        // Keep the leftmost row that achieves a strictly greater length
-        if other.max_line_len > self.max_line_len {
+        // Keep the leftmost row that achieves a strictly greater width
+        if other.max_columns > self.max_columns {
             self.longest_row = self.buffer_rows + other.longest_row;
-            self.max_line_len = other.max_line_len;
+            self.max_columns = other.max_columns;
         }
         self.buffer_rows += other.buffer_rows;
         self.wrap_rows += other.wrap_rows;
@@ -180,7 +209,7 @@ impl sum_tree::Item for LineItem {
             buffer_rows: 1,
             wrap_rows: self.lines_len(),
             bytes: self.len(),
-            max_line_len: self.len(),
+            max_columns: self.columns,
             longest_row: 0,
         }
     }
@@ -224,6 +253,7 @@ pub(crate) struct TextWrapper {
     /// If is none, it means the text is not wrapped
     wrap_width: Option<Pixels>,
     wrapping_indent: WrappingIndent,
+    tab: TabSize,
     /// The lines by split \n
     pub(crate) lines: SumTree<LineItem>,
 
@@ -240,6 +270,7 @@ impl TextWrapper {
             font_size,
             wrap_width,
             wrapping_indent: WrappingIndent::default(),
+            tab: TabSize::default(),
             lines: SumTree::new(&()),
             inline_metrics: Rc::from([]),
             _initialized: false,
@@ -269,7 +300,7 @@ impl TextWrapper {
         self.lines.summary().buffer_rows
     }
 
-    /// Get the 0-based row index of the longest line (by byte length).
+    /// Get the 0-based row index of the longest line (by columns).
     #[inline]
     pub(crate) fn longest_row(&self) -> usize {
         self.lines.summary().longest_row
@@ -334,6 +365,19 @@ impl TextWrapper {
         self.update_all(&self.text.clone(), cx);
     }
 
+    /// Set the size of a tab. Returns whether the rows were laid out again.
+    pub(crate) fn set_tab_size(&mut self, tab: TabSize, cx: &mut App) -> bool {
+        if tab == self.tab {
+            return false;
+        }
+
+        self.tab = tab;
+        if self._initialized {
+            self.update_all(&self.text.clone(), cx);
+        }
+        self._initialized
+    }
+
     pub(crate) fn set_font(&mut self, font: Font, font_size: Pixels, cx: &mut App) {
         if self.font.eq(&font) && self.font_size == font_size {
             return;
@@ -377,6 +421,8 @@ impl TextWrapper {
         let font = self.font.clone();
         let font_size = self.font_size;
         let wrapping_indent = self.wrapping_indent;
+        let space = text_system.layout_width(text_system.resolve_font(&font), font_size, ' ');
+        let tabs = self.tab.stops(space);
         self._update(
             changed_text,
             range,
@@ -405,34 +451,42 @@ impl TextWrapper {
                     offset = range.end;
                 }
                 if fragments.is_empty() {
+                    let measure = |text: &str, tabs| {
+                        let run = gpui::TextRun {
+                            len: text.len(),
+                            font: font.clone(),
+                            color: gpui::black(),
+                            background_color: None,
+                            // KaminIDE patch: поля строчного бокса вокруг фона прогона.
+                            font_size: None,
+                            background_pad: Default::default(),
+                            background_radius: Default::default(),
+                            background_line_gap: false,
+                            background_owner: 0,
+                            background_border: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        text_system
+                            .layout_line_tabbed(text, font_size, &[run], tabs)
+                            .width
+                    };
+                    // `WrappingIndent::None` wraps the rest of a line apart from its first row;
+                    // the tabs in it still count from the start of the line.
+                    let mut tabs = tabs;
+                    if line_str.contains('\t') {
+                        let row = changed_text.offset_to_point(line_start).row;
+                        let above = changed_text.line_start_offset(row)..line_start;
+                        if !above.is_empty() {
+                            let above = changed_text.slice(above).to_string();
+                            tabs = tabs.after(measure(&above, tabs));
+                        }
+                    }
                     return measured_wrap_boundaries(
                         line_str,
                         wrap_width,
                         wrapping_indent,
-                        |text| {
-                            text_system
-                                .layout_line(
-                                    text,
-                                    font_size,
-                                    &[gpui::TextRun {
-                                        len: text.len(),
-                                        font: font.clone(),
-                                        color: gpui::black(),
-                                        background_color: None,
-                                        // KaminIDE patch: поля строчного бокса вокруг фона прогона.
-                                        font_size: None,
-                                        background_pad: Default::default(),
-                                        background_radius: Default::default(),
-                                        background_line_gap: false,
-                                        background_owner: 0,
-                                        background_border: None,
-                                        underline: None,
-                                        strikethrough: None,
-                                    }],
-                                    None,
-                                )
-                                .width
-                        },
+                        |text, origin| measure(text, tabs.after(origin)),
                     );
                 }
                 if offset < line_str.len() {
@@ -600,6 +654,7 @@ impl TextWrapper {
 
             new_lines.push(LineItem {
                 len: line.len(),
+                columns: columns(line.chunks(), self.tab),
                 indent: indent_chars,
                 wrapped_lines,
             });
@@ -852,6 +907,20 @@ impl LineLayout {
     #[inline]
     pub(crate) fn len(&self) -> usize {
         self.len
+    }
+
+    /// The advance from the start of the source line to `offset`: over the rows above it and
+    /// along its own.
+    pub(crate) fn advance_to(&self, offset: usize) -> Pixels {
+        let (mut start, mut advance) = (0, px(0.));
+        for line in &self.wrapped_lines {
+            if offset <= start + line.len {
+                return advance + line.x_for_index(offset - start);
+            }
+            start += line.len;
+            advance += line.width;
+        }
+        advance
     }
 
     /// Get the position (x, y) for the given index in this line layout.
@@ -1211,7 +1280,7 @@ mod tests {
 
     #[test]
     fn measured_wrap_keeps_cjk_latin_boundary_stable_during_edits() {
-        let measure = |text: &str| {
+        let measure = |text: &str, _| {
             px(text
                 .chars()
                 .map(|c| if c.is_ascii() { 1. } else { 2. })
@@ -1246,7 +1315,7 @@ mod tests {
     #[test]
     fn measured_wrap_preserves_words_graphemes_and_indentation() {
         let wrap = |text: &str, width, indent| {
-            measured_wrap_boundaries(text, px(width), indent, |s| {
+            measured_wrap_boundaries(text, px(width), indent, |s, _| {
                 px(s.graphemes(true).count() as f32)
             })
             .into_iter()
@@ -1261,6 +1330,50 @@ mod tests {
         assert_eq!(wrap("abc", 0., WrappingIndent::None), vec![1, 2]);
         // Closing punctuation stays with the preceding Chinese character.
         assert_eq!(wrap("你好，世界", 2., WrappingIndent::None), vec![3, 9]);
+    }
+
+    /// Columns of a fixed-width font with a stop every four of them.
+    fn tabbed_width(text: &str, origin: Pixels) -> Pixels {
+        let start = origin.as_f32();
+        px(text.chars().fold(start, |x, c| match c {
+            '\t' => ((x / 4.).floor() + 1.) * 4.,
+            _ => x + 1.,
+        }) - start)
+    }
+
+    #[test]
+    fn measured_wrap_counts_tabs_from_the_start_of_the_line() {
+        let wrap = |text: &str, width, indent| {
+            measured_wrap_boundaries(text, px(width), indent, tabbed_width)
+                .into_iter()
+                .map(|b| (b.ix, b.next_indent))
+                .collect::<Vec<_>>()
+        };
+        // The tab takes four columns: "aaa " still fits after it, "bbb" does not.
+        assert_eq!(wrap("\taaa bbb", 8., WrappingIndent::None), [(5, 0)]);
+        // The rows below keep the indent the tab gives.
+        assert_eq!(
+            wrap("\taaa bbb ccc", 8., WrappingIndent::Same),
+            [(5, 1), (9, 1)]
+        );
+        // Column 6 begins the second row, so its tab ends at column 8 and is two wide.
+        assert_eq!(wrap("aaaaa b\tcccc", 7., WrappingIndent::None), [(6, 0)]);
+        // An indent that leaves no room for text is not repeated.
+        assert_eq!(wrap("\t\tab", 9., WrappingIndent::Same), [(3, 0)]);
+    }
+
+    #[test]
+    fn the_longest_row_is_the_widest_one() {
+        let longest = |text: &str| {
+            let mut wrapper = TextWrapper::new(test_font(), px(14.), None);
+            wrapper.tab.tab_size = 4;
+            let text = Rope::from(text);
+            wrapper._update(&text, &(0..text.len()), &text, &mut |_, _, _| vec![]);
+            wrapper.longest_row()
+        };
+        assert_eq!(longest("abcdefgh\n\t\t\tx"), 1);
+        assert_eq!(longest("abcdefgh\nприве"), 0);
+        assert_eq!(longest("abcdefg\n世界世界"), 1);
     }
 
     #[test]
@@ -1525,16 +1638,19 @@ mod tests {
             vec![
                 LineItem {
                     len: 2,
+                    columns: 2,
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..2],
                 },
                 LineItem {
                     len: 4,
+                    columns: 4,
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..2, 2..4],
                 },
                 LineItem {
                     len: 1,
+                    columns: 1,
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..1],
                 },
@@ -1696,11 +1812,13 @@ mod tests {
             vec![
                 LineItem {
                     len: Rope::from("first line").len(),
+                    columns: Rope::from("first line").len(),
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..10],
                 },
                 LineItem {
                     len: Rope::from("this one wraps").len(),
+                    columns: Rope::from("this one wraps").len(),
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..9, 9..14],
                 },
@@ -1753,24 +1871,28 @@ mod tests {
                 // range: 0..15
                 LineItem {
                     len: Rope::from("Hello, 世界!\r").len(),
+                    columns: 13,
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..15],
                 },
                 // range: 16..36
                 LineItem {
                     len: Rope::from("This is second line.\n").len(),
+                    columns: Rope::from("This is second line.\n").len(),
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..10, 10..20],
                 },
                 // range: 37..56
                 LineItem {
                     len: Rope::from("This is third line.\n").len(),
+                    columns: Rope::from("This is third line.\n").len(),
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..9, 9..15, 15..20],
                 },
                 // range: 57..79
                 LineItem {
                     len: Rope::from("这里是第 4 行。").len(),
+                    columns: Rope::from("这里是第 4 行。").len(),
                     indent: 0,
                     wrapped_lines: smallvec::smallvec![0..22],
                 },

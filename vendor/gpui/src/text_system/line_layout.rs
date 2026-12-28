@@ -12,7 +12,7 @@ use std::{
     },
 };
 
-use super::LineWrapper;
+use super::{LineWrapper, TabStops};
 
 /// A laid out and styled line of text
 #[derive(Default, Debug)]
@@ -834,6 +834,7 @@ impl LineLayoutCache {
             wrap_width,
             force_width: None,
             letter_spacing,
+            tabs: None,
         } as &dyn AsCacheKeyRef;
 
         let current_frame = self.current_frame.upgradable_read();
@@ -891,6 +892,7 @@ impl LineLayoutCache {
                 wrap_width,
                 force_width: None,
                 letter_spacing,
+                tabs: None,
             });
 
             let mut current_frame = self.current_frame.write();
@@ -939,6 +941,7 @@ impl LineLayoutCache {
             None,
             force_width,
             letter_spacing,
+            None,
             |text, platform| {
                 let mut layout = platform.layout_line(text, font_size, runs);
                 if let Some(force_width) = force_width {
@@ -971,6 +974,7 @@ impl LineLayoutCache {
         wrap_width: Option<Pixels>,
         force_width: Option<Pixels>,
         letter_spacing: Pixels,
+        tabs: Option<TabStops>,
         shape: impl FnOnce(&SharedString, &dyn PlatformTextSystem) -> LineLayout,
     ) -> Arc<LineLayout>
     where
@@ -985,6 +989,7 @@ impl LineLayoutCache {
             wrap_width,
             force_width,
             letter_spacing,
+            tabs,
         } as &dyn AsCacheKeyRef;
 
         let current_frame = self.current_frame.upgradable_read();
@@ -1034,6 +1039,7 @@ impl LineLayoutCache {
                 wrap_width,
                 force_width,
                 letter_spacing,
+                tabs,
             });
             let layout = Arc::new(layout);
             current_frame.lines.insert(key.clone(), layout.clone());
@@ -1288,6 +1294,8 @@ struct CacheKey {
     /// KaminIDE patch: трекинг (`letter-spacing`). В ключе ОБЯЗАТЕЛЕН — без
     /// него строка с другим трекингом придёт из кэша со старыми позициями.
     letter_spacing: Pixels,
+    /// KaminIDE patch: stops the tabs of the line were moved to.
+    tabs: Option<TabStops>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
@@ -1299,6 +1307,8 @@ struct CacheKeyRef<'a> {
     force_width: Option<Pixels>,
     /// KaminIDE patch: см. `CacheKey::letter_spacing`.
     letter_spacing: Pixels,
+    /// KaminIDE patch: stops the tabs of the line were moved to.
+    tabs: Option<TabStops>,
 }
 
 #[derive(Clone, Debug)]
@@ -1392,6 +1402,7 @@ impl AsCacheKeyRef for CacheKey {
             wrap_width: self.wrap_width,
             force_width: self.force_width,
             letter_spacing: self.letter_spacing,
+            tabs: self.tabs,
         }
     }
 }

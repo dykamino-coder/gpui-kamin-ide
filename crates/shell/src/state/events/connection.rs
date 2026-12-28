@@ -65,6 +65,9 @@ impl RootView {
                 self.ed.panels.apply(&channel, &value);
                 self.reseed_exthost_documents(cx);
             }
+            ShellEvent::HostEvent(channel, value) if channel == "kamin:editor:options" => {
+                self.apply_indentation(crate::indentation::Options::read(&value), cx);
+            }
             ShellEvent::HostEvent(channel, value) => {
                 self.ed.panels.apply(&channel, &value);
                 if matches!(
