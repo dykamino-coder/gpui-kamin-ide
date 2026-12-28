@@ -3,9 +3,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TreePoints } from './tree-points'
-import type { TreeEvent } from './tree-watcher'
+import type { TreeSaid } from '../../tree-watcher'
 
-interface Opened { root: string; names: string[]; tell: (event: TreeEvent, why?: string) => void; close: ReturnType<typeof vi.fn<() => void>> }
+interface Opened { root: string; names: string[]; tell: (said: TreeSaid) => void; close: ReturnType<typeof vi.fn<() => void>> }
 let base: string
 let opened: Opened[]
 let noticed: ReturnType<typeof vi.fn<() => void>>
@@ -17,11 +17,11 @@ beforeEach(async () => {
   opened = []
   noticed = vi.fn<() => void>()
   points = new TreePoints({
-    watch: (root, names, tell) => {
+    watch: (root, { names }, tell) => {
       const one: Opened = { root, names, tell, close: vi.fn<() => void>() }
       opened.push(one)
-      queueMicrotask(() => { tell('ready') })
-      return { ask: (next) => { one.names = next; queueMicrotask(() => { tell('ready') }) }, close: one.close }
+      queueMicrotask(() => { tell({ event: 'ready' }) })
+      return { ask: (next) => { one.names = next; queueMicrotask(() => { tell({ event: 'ready' }) }) }, close: one.close }
     },
   }, base, [SKILLS], noticed)
   await points.ready
@@ -58,13 +58,13 @@ it('watches a component that lies elsewhere for itself, as long as it is linked'
 
 it('looks again after a change, after lost events and after a new start of the process', () => {
   expect(noticed).not.toHaveBeenCalled()
-  for (const event of ['changed', 'lost', 'ready'] as const) opened[0]!.tell(event)
+  for (const event of ['changed', 'lost', 'ready'] as const) opened[0]!.tell({ event })
   expect(noticed).toHaveBeenCalledTimes(3)
 })
 
 it('says once that a folder cannot be watched and goes on without it', async () => {
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  opened[0]!.tell('failed', 'no such share')
+  opened[0]!.tell({ event: 'failed', why: 'no such share' })
   points.linked(path.join(base, 'shared'), '1', 'all')
   await points.looked()
   expect(warned.mock.calls).toEqual([[`[components] No watch on ${base}: no such share`]])

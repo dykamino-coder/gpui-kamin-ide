@@ -1,18 +1,23 @@
-//! `kamin-search --watch`: tells the Bridge host that something changed under
-//! the few folders it asks about, inside a project of any size.
+//! `kamin-search --watch`: tells a host process what changed in the folders it
+//! asks about, inside a project of any size.
 //!
 //! Windows does not rename or delete a folder while a folder inside it is held
 //! open, and a watch holds what it watches. So the watch lies on the project
-//! itself, which stays free, and hears every file a build writes. Node looks up
-//! the long name of each of them on its main thread; here they are only compared.
+//! itself, which stays free, and hears every file a build writes. Node spends
+//! its main thread on each of them; here most are dropped after a comparison.
 //!
 //! Protocol: one JSON object per line on stdin and stdout.
 //! - watch `{"watch":1,"root":"C:\\p","names":[".claude\\skills"],"skip":["node_modules"]}`:
-//!   `names` are paths in `root` ("" is all of it), `skip` are folders inside them.
-//!   The same id again replaces the names and keeps the watch;
+//!   `names` are paths in `root` ("" is all of it). Not reported is what lies in a folder of
+//!   `skip`, of `skipAnyCase`, or whose name begins with one of `skipStart` in any case.
+//!   The same id again replaces all this and keeps the watch;
 //! - `{"unwatch":1}`;
 //! - answer `{"watch":1,"event":"ready"}` once nothing can be missed, or `"failed"` with `"why"`;
-//! - then `"changed"`, or `"lost"` when the system dropped events: anything may have changed.
+//! - then `"changed"`, or `"lost"` when the system dropped events: anything may have changed;
+//! - with `"list":true` in the request `{"watch":1,"event":"changed","kinds":"rc","paths":["a","b"]}`
+//!   instead: for each path in the root `r` when it came, went or was renamed and `c` when
+//!   something in it changed, in the order of the system. A path is not repeated for a change
+//!   that follows another event of it in the same answer.
 //!
 //! No timer runs: an idle watch costs nothing. The process ends with its stdin.
 
@@ -20,9 +25,11 @@ mod filter;
 #[cfg(windows)]
 mod follow;
 #[cfg(windows)]
+mod names;
+#[cfg(windows)]
 mod reader;
 
-use filter::Filter;
+use filter::{Filter, Wanted};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
@@ -35,10 +42,8 @@ struct Command {
     unwatch: Option<u64>,
     #[serde(default)]
     root: PathBuf,
-    #[serde(default)]
-    names: Vec<String>,
-    #[serde(default)]
-    skip: Vec<String>,
+    #[serde(flatten)]
+    wanted: Wanted,
 }
 
 /// What a watch tells the host.
@@ -46,6 +51,8 @@ struct Command {
 pub enum Event<'a> {
     Ready,
     Changed,
+    /// The same with every path and whether it `moved`.
+    Paths(&'a [(String, bool)]),
     Lost,
     /// The watch is over.
     Failed(&'a str),
@@ -55,6 +62,12 @@ fn say(id: u64, event: Event<'_>) {
     let line = match event {
         Event::Ready => serde_json::json!({ "watch": id, "event": "ready" }),
         Event::Changed => serde_json::json!({ "watch": id, "event": "changed" }),
+        Event::Paths(list) => serde_json::json!({
+            "watch": id,
+            "event": "changed",
+            "kinds": list.iter().map(|(_, moved)| if *moved { 'r' } else { 'c' }).collect::<String>(),
+            "paths": list.iter().map(|(path, _)| path).collect::<Vec<_>>(),
+        }),
         Event::Lost => serde_json::json!({ "watch": id, "event": "lost" }),
         Event::Failed(why) => serde_json::json!({ "watch": id, "event": "failed", "why": why }),
     };
@@ -98,7 +111,7 @@ pub fn serve() {
             watches.remove(&id);
         }
         let Some(id) = command.watch else { continue };
-        let filter = Filter::new(&command.names, &command.skip);
+        let filter = Filter::new(&command.wanted);
         if let Some(watch) = watches.get(&id).filter(|w| w.root == command.root)
             && let Ok(mut current) = watch.filter.lock()
         {

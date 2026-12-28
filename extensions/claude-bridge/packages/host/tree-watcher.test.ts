@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { TreeWatcher, type TreeWatch } from './tree-watcher'
+import { TreeWatcher, type TreeSaid, type TreeWatch } from './tree-watcher'
 
 // A stand-in that speaks the protocol of `kamin-search --watch`. A root named `die` ends it.
 const STAND_IN = `
@@ -15,10 +15,10 @@ require('readline').createInterface({ input: process.stdin }).on('line', (line) 
 const open: TreeWatch[] = []
 const watcher = () => new TreeWatcher(process.execPath, ['-e', STAND_IN])
 const follow = (trees: TreeWatcher, root: string, names = ['skills']) => {
-  const heard = vi.fn<(event: string, why?: string) => void>()
-  const watch = trees.watch(root, names, heard)
+  const heard = vi.fn<(said: TreeSaid) => void>()
+  const watch = trees.watch(root, { names }, heard)
   open.push(watch)
-  return { watch, heard, events: () => heard.mock.calls.map(([event]) => event) }
+  return { watch, heard, events: () => heard.mock.calls.map(([said]) => said.event) }
 }
 const until = (check: () => void) => vi.waitFor(check, { timeout: 8000 })
 afterEach(() => { for (const watch of open.splice(0)) watch.close() })
@@ -55,13 +55,13 @@ it('gives up when the process ends again and again', async () => {
   const trees = watcher()
   const { heard, events } = follow(trees, 'die')
   await until(() => { expect(events()).toEqual(['failed']) })
-  expect(heard.mock.calls[0]![1]).toContain('ended (3)')
+  expect(heard.mock.calls[0]![0]).toMatchObject({ why: expect.stringContaining('ended (3)') })
   expect(trees.process).toBeNull()
 })
 
 it('tells of a root that cannot be watched and keeps no process for it', async () => {
   const trees = watcher()
   const { heard } = follow(trees, 'refused')
-  await until(() => { expect(heard).toHaveBeenCalledWith('failed', 'no such share') })
+  await until(() => { expect(heard).toHaveBeenCalledWith({ event: 'failed', why: 'no such share' }) })
   expect(trees.process).toBeNull()
 })

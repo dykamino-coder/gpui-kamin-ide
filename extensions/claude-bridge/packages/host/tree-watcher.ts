@@ -1,17 +1,36 @@
-// Client of `kamin-search --watch` (crates/search/src/watch.rs): one process for the host holds
-// one watch on each project and names no file, only that something changed under the names asked
-// about. It starts with the first watch and ends with the last one, or with this host.
+// Client of `kamin-search --watch` (crates/search/src/watch.rs): one process for this one holds a
+// watch on each root and tells what changed there, without what was asked to be left out. It
+// starts with the first watch and ends with the last one, or with this process.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { findWarmSearch } from '../mcp/tools/warm-search'
-import { SKIPPED_DIRECTORIES } from '../sync/component-resources'
+import { findWarmSearch } from './search-binary'
 
-/** `ready` comes again after the process had to be started anew: something may have been missed. */
-export type TreeEvent = 'ready' | 'changed' | 'lost' | 'failed'
-type Heard = (event: TreeEvent, why?: string) => void
+export interface TreeWanted {
+  /** Paths in the root, '' for all of it. */
+  names: string[]
+  /** Folders and files that are not reported, nor what is in them: by name, by name in any case,
+   *  by how the name begins in any case. */
+  skip?: string[]
+  skipAnyCase?: string[]
+  skipStart?: string[]
+  /** `changed` brings the paths. */
+  list?: boolean
+}
+
+export type TreeSaid =
+  /** Nothing is missed from now on. It comes again after the process had to be started anew: something may have been. */
+  | { event: 'ready' }
+  /** `kinds` has a letter for each path: `r` for one that came, went or was renamed, `c` for a changed one. */
+  | { event: 'changed'; kinds?: string; paths?: string[] }
+  /** The system dropped events: anything may have changed. */
+  | { event: 'lost' }
+  /** The watch is over. */
+  | { event: 'failed'; why: string }
+
+type Heard = (said: TreeSaid) => void
 export interface TreeWatch {
-  /** Paths in the root, '' for all of it. `ready` answers. */
+  /** Other names for the same root. `ready` answers. */
   ask(names: string[]): void
   close(): void
 }
@@ -21,21 +40,21 @@ const DEATH_WINDOW_MS = 60_000
 
 export class TreeWatcher {
   private child: ChildProcess | null = null
-  private readonly watches = new Map<number, { root: string; names: string[]; heard: Heard }>()
+  private readonly watches = new Map<number, { root: string; wanted: TreeWanted; heard: Heard }>()
   private nextId = 1
   private deaths: number[] = []
 
   constructor(private readonly binary: string, private readonly args: string[] = ['--watch']) {}
 
-  watch(root: string, names: string[], heard: Heard): TreeWatch {
+  watch(root: string, wanted: TreeWanted, heard: Heard): TreeWatch {
     const id = this.nextId++
-    const watch = { root, names, heard }
+    const watch = { root, wanted, heard }
     this.watches.set(id, watch)
     this.send(id)
     return {
       ask: (next) => {
         if (!this.watches.has(id)) return
-        watch.names = next
+        watch.wanted = { ...watch.wanted, names: next }
         this.send(id)
       },
       close: () => {
@@ -50,9 +69,9 @@ export class TreeWatcher {
   get process(): ChildProcess | null { return this.child }
 
   private send(id: number): void {
-    const { root, names } = this.watches.get(id)!
+    const { root, wanted } = this.watches.get(id)!
     this.child ??= this.start()
-    this.child.stdin?.write(`${JSON.stringify({ watch: id, root, names, skip: SKIPPED_DIRECTORIES })}\n`)
+    this.child.stdin?.write(`${JSON.stringify({ watch: id, root, ...wanted })}\n`)
   }
 
   /** It ends when its input does. */
@@ -79,10 +98,10 @@ export class TreeWatcher {
     child.stdin.on('error', () => { /* 'close' follows */ })
     createInterface({ input: child.stdout }).on('line', (line) => {
       if (this.child !== child) return
-      const said = JSON.parse(line) as { watch: number; event: TreeEvent; why?: string }
-      const watch = this.watches.get(said.watch)
-      if (said.event === 'failed') this.watches.delete(said.watch)
-      watch?.heard(said.event, said.why)
+      const { watch: id, ...said } = JSON.parse(line) as { watch: number } & TreeSaid
+      const watch = this.watches.get(id)
+      if (said.event === 'failed') this.watches.delete(id)
+      watch?.heard(said)
       if (!this.watches.size) this.end()
     })
     // The host's lifetime must not depend on this helper.
@@ -100,12 +119,12 @@ export class TreeWatcher {
     }
     const watches = [...this.watches.values()]
     this.watches.clear()
-    for (const { heard } of watches) heard('failed', why)
+    for (const { heard } of watches) heard({ event: 'failed', why })
   }
 }
 
 let shared: TreeWatcher | null | undefined
-/** The host's watcher, or null when the program does not come with one. */
+/** This process's watcher, or null when the program does not come with one. */
 export function treeWatcher(): TreeWatcher | null {
   if (shared === undefined) {
     const binary = findWarmSearch()

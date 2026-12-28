@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { skipComponentDirectory } from '../sync/component-resources'
 import { TreePoints } from './tree-points'
-import type { TreeWatcher } from './tree-watcher'
+import type { TreeWatcher } from '../../tree-watcher'
 import { SystemPoints, TREES, type Names, type WatchPoints } from './watch-points'
 
 const FOLDERS = ['skills', 'commands', 'agents']

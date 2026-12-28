@@ -1,16 +1,13 @@
-// Filesystem watcher: ONE native recursive `fs.watch` on the workspace root.
+// Filesystem watcher: ONE recursive watch on the workspace root (watch-source.ts).
 //
-// A watch handle per file and directory is what a walking watcher plants: on a
-// real workspace a CPU profile showed 17.7 s of synchronous starts on the host's
-// event loop, and every webview RPC waited behind them. Events that the system
-// drops under load are covered by the tree reading on demand and by the index
-// rescanning on gaps.
+// Events that the system drops under load are covered by the tree reading on
+// demand and by the index rescanning on gaps.
 
-import * as nodeFs from "node:fs"
 import { join as joinPath } from "node:path"
 import { recoverIndex } from "./file-index.js"
 import { isProfileSizedRoot } from "./profile-root.js"
 import { WatchBatch, WatchReads, type IndexEvent } from "./watch-batch.js"
+import { openSource, type Source } from "./watch-source.js"
 
 export interface FsEvent {
   kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
@@ -21,23 +18,9 @@ export interface FsEvent {
 const GAP_QUIET_MS = 300
 const GAP_MAX_WAIT_MS = 3000
 const DEBOUNCE_MS = 80                 // Rider-ish; balances ui freshness vs spam.
-// Match from the chosen project down. An ancestor such as .codex or
-// OneDrive must not disable every notification for an explicitly opened repo.
-const SKIP = [
-  /(^|[\\/])\./,
-  /(^|[\\/])(node_modules|dist|out|target|build|__pycache__)([\\/]|$)/,
-  /(^|[\\/])(AppData|Application Data|Local Settings|OneDrive|Dropbox|Google Drive)([\\/]|$)/i,
-  /(^|[\\/])(Start Menu|Recent|SendTo|Templates|NetHood|PrintHood|Cookies|\$Recycle\.Bin)([\\/]|$)/i,
-  /(^|[\\/])(Windows|Program Files( \(x86\))?|ProgramData)([\\/]|$)/i,
-  /(^|[\\/])NTUSER\.DAT/i,
-]
-
-function ignored(name: string): boolean {
-  return SKIP.some(re => re.test(name))
-}
 
 interface ActiveWatch {
-  watcher?: nodeFs.FSWatcher
+  watcher?: Source
   timer?: NodeJS.Timeout
   root: string
   reads: WatchReads
@@ -96,7 +79,7 @@ function startWatch(root: string, delayMs: number, retries: number): void {
   const start = (): void => {
     delete owner.timer
     if (active !== owner) return
-    try { owner.watcher = watchRecursive(owner) } catch (err) { onWatchError(owner, err) }
+    try { owner.watcher = open(owner) } catch (err) { onWatchError(owner, err) }
   }
   if (delayMs === 0) start()
   else {
@@ -117,17 +100,14 @@ export function stopWorkspaceWatch(): void {
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
 }
 
-function watchRecursive(owner: ActiveWatch): nodeFs.FSWatcher {
-  const w = nodeFs.watch(owner.root, { recursive: true }, (kind, filename) => {
+function open(owner: ActiveWatch): Source {
+  return openSource(owner.root, (kind, name) => {
     if (active !== owner) return
-    if (filename && ignored(filename)) return
-    if (!filename || owner.gapTimer) afterQuiet(owner)
-    if (!filename) return
-    pending.push({ kind, path: joinPath(owner.root, filename) }, owner.reads, () => active === owner)
+    if (!name || owner.gapTimer) afterQuiet(owner)
+    if (!name) return
+    pending.push({ kind, path: joinPath(owner.root, name) }, owner.reads, () => active === owner)
     flushTimer ??= setTimeout(() => { flush(owner) }, DEBOUNCE_MS)
-  })
-  w.on("error", (err: unknown) => { onWatchError(owner, err) })
-  return w
+  }, (err) => { onWatchError(owner, err) })
 }
 
 function flush(owner: ActiveWatch): void {

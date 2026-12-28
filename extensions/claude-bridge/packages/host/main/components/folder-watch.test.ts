@@ -2,9 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { findWarmSearch } from '../mcp/tools/warm-search'
+import { findWarmSearch } from '../../search-binary'
 import { FolderWatch } from './folder-watch'
-import { TreeWatcher } from './tree-watcher'
+import { TreeWatcher } from '../../tree-watcher'
 
 // Windows watches through the program's own process: KAMIN_SEARCH_PATH names a built one.
 const windows = process.platform === 'win32'
