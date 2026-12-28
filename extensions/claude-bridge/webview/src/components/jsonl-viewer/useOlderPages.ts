@@ -1,4 +1,5 @@
 import type { HistoryRange } from '@kamin/bridge-contracts/history-range'
+import { useSignal } from '@preact/signals'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
 import { clearTabLoad, failTabLoad, STALLED_REASON } from '../../signals/tab-load'
@@ -46,18 +47,30 @@ export function useOlderPages(opts: {
   const pending = useRef<ReturnType<typeof olderPageRequest> | null>(null)
   const cursor = useRef<number | null>(null)
   const atStart = useRef(false)
+  const edge = useSignal<{ page: PageRequest; failed: boolean } | null>(null)
   const timedOut = useRef<number | null>(null)
 
   const request = useCallback((asked: PageRequest) => {
     const { tab: id, before, fill } = asked
+    if (rows.drawn.current) edge.value = { page: asked, failed: false }
     const page = olderPageRequest(bridge, {
       tab: id, before, range: pageRange(asked.segment),
       current: () => id === activeTabId.peek() && asked.segment === archivedRange(id) &&
-        asked.generation === getJsonlGeneration(id) && !olderPageIsStale(chatAtBottom.peek(), fill),
+        asked.generation === getJsonlGeneration(id),
       failed(reason) {
+        if (rows.drawn.current) {
+          // The loader itself can make a short chat tall enough to stop the
+          // viewport check. Give its first silent fill the same second try.
+          if (fill && reason === 'timeout' && timedOut.current !== before) {
+            timedOut.current = before
+            return request(asked)
+          }
+          edge.value = { page: asked, failed: true }
+          return
+        }
         // A silent host gives an empty viewport another chance to fill. Two
         // unanswered requests or an exhausted retry must also offer an action.
-        if (!rows.drawn.current && (reason === 'unavailable' || timedOut.current === before))
+        if (reason === 'unavailable' || timedOut.current === before)
           failTabLoad(id, STALLED_REASON)
         if (reason === 'timeout') {
           timedOut.current = before
@@ -65,6 +78,8 @@ export function useOlderPages(opts: {
         }
       },
       received(reply) {
+        edge.value = null
+        if (olderPageIsStale(chatAtBottom.peek(), fill)) return
         timedOut.current = null
         clearTabLoad(id)
         cursor.current = reply.nextPos ?? null
@@ -81,6 +96,7 @@ export function useOlderPages(opts: {
   }, [bridge])
 
   useEffect(() => {
+    edge.value = null
     timedOut.current = cursor.current = null
     atStart.current = false
     setDeep(null)
@@ -100,7 +116,7 @@ export function useOlderPages(opts: {
     if (pending.current?.active()) return pending.current.send()
     // Rows already held come first: no request.
     if (rows.hidden.current > 0) return rows.growHeld(fill)
-    if (atStart.current || !tab || segmentNavByTab.peek().get(tab)?.status === 'loading') return
+    if (edge.peek()?.failed || atStart.current || !tab || segmentNavByTab.peek().get(tab)?.status === 'loading') return
     const store = getJsonlEntries(tab)
     const before = begin(tab)
     // A placeholder before replay has no cursor. It cannot prove the start of history.
@@ -110,7 +126,20 @@ export function useOlderPages(opts: {
     else request({ ...page, fill })
   }, [tab, request])
 
+  const notice = edge.value
+  const showing = notice?.page
+  const status = showing && showing.tab === tab && showing.segment === segment && showing.generation === generation
+    ? {
+        tab: showing.tab, failed: notice.failed,
+        retry() {
+          if (edge.peek() !== notice) return
+          pending.current?.cancel()
+          request({ ...showing, fill: showing.fill || chatAtBottom.peek() })
+        },
+      }
+    : null
   return {
+    status,
     /** Where the pages outside the store begin. */
     deep: deep && deep.tab === tab && deep.segment === segment && deep.generation === generation ? deep : null,
     dropDeep: () => setDeep(null),
@@ -121,6 +150,7 @@ export function useOlderPages(opts: {
     above: () => !!tab && !atStart.current && (begin(tab) ?? 0) > 0,
     /** The store let its older rows go: they are read from its first row again. */
     restart() {
+      edge.value = null
       atStart.current = false
       cursor.current = null
     },
