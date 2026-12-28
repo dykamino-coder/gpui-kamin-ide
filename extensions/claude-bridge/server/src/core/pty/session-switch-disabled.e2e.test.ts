@@ -71,7 +71,14 @@ it.each(cases)(
       const back = client.frames.filter((f) => f.id === id && f.state === 'cancelled')
       expect(back).toMatchObject([{ text: words, rejected: true }])
       expect(back[0]!.warning).toContain('is disabled by the administrator')
+      expect(back[0]!.warning).not.toContain('..')
     }
+    // The message brings the reason with it: it is not said a second time, nor for typing alone.
+    const asleep = () => client.frames.filter((f) => f.type === 'session:activity' && f.hibernation === 'asleep').length
+    const before = asleep()
+    client.send({ type: 'session:warm' })
+    await vi.waitFor(() => expect(asleep()).toBeGreaterThan(before), 20_000)
+    expect(client.frames.filter((f) => f.type === 'session:error' && f.error.includes('could not wake'))).toEqual([])
     expect((await import('./session-core')).getAllSessions()).toEqual([])
     expect(client.frames.filter((f) => f.type === 'session:exit' || f.fatal)).toEqual([])
 

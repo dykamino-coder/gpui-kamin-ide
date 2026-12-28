@@ -12,7 +12,7 @@ import type { SessionConfig } from '../types/pty'
 import { EngineConfigurationError } from './engine-driver'
 import { SessionAdmissionError } from './session-admission'
 import { conversationIdentityStamp } from './session-conversation-identity'
-import { sendConfigurationError } from './session-error'
+import { retryOpening, sendConfigurationError } from './session-error'
 import { mcpTasks } from './mcp-tasks'
 import { findSessionByConversation, followCompactLinks } from './session-manager'
 import { UnreadableManifestError } from '../conversation/manifest'
@@ -134,7 +134,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
             ctx.authenticatedSessionId = null
             throw error
           }
-          ctx.startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`
+          ctx.startLost = retryOpening('The chat could not start', error)
           ctx.returnHeldForStart(ctx.startLost)
           ctx.retireBinding('startup_unclaimed')
           throw error
@@ -207,11 +207,7 @@ export async function handleSessionResume(ctx: SocketContext, msg: SocketMessage
   } catch (error) {
     if (ctx.ownsStartup(operation)) {
       resumeEnd = 'auth_failed'
-      ctx.sendError(
-        ctx.ws,
-        storageFailure(error) ??
-          `Session startup failed: ${error instanceof Error ? error.message : String(error)}. Retry opening the chat.`,
-      )
+      ctx.sendError(ctx.ws, storageFailure(error) ?? retryOpening('Session startup failed', error))
     }
   } finally {
     releaseResumeLock()

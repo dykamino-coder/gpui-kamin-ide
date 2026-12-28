@@ -92,7 +92,8 @@ export async function createOpeningSession(
     if (!rests) opening?.stop()
     if (rests) {
       leaveAsleep(ctx, shown, resolved.userName)
-      sendActionError(ctx.ws, error.message)
+      // A message that waits comes back with the reason.
+      if (!ctx.heldForStart.size) sendActionError(ctx.ws, error.message)
     } else if (openGate) {
       // What waited for this start is answered, not left hanging.
       ctx.startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}`

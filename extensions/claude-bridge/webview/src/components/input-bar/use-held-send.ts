@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { rememberOriginal } from '../../lib/send-message'
 import { pendingAttachments } from '../../signals/ui'
@@ -22,7 +22,10 @@ export function sameDraft(a: WorkspaceDraft, b: WorkspaceDraft): boolean {
 
 export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
   field: { current: HTMLTextAreaElement | null }, deliver: (steer: boolean, original: HeldSend) => void) {
-  const [held, setHeld] = useState<HeldSend | null>(null)
+  const [held, show] = useState<HeldSend | null>(null)
+  // As of now, not as of the render: clearing a draft that is sent is no change of it.
+  const live = useRef<HeldSend | null>(null)
+  const setHeld = (item: HeldSend | null) => { live.current = item; show(item) }
   const attachments = pendingAttachments.value
   const current = () => ({ text: field.current?.value ?? '', attachments: pendingAttachments.peek() })
   const matches = (item: HeldSend) => sameDraft(item.draft, current())
@@ -31,7 +34,8 @@ export function useHeldSend(tabId: string | null, gate: SendGate, stop: boolean,
     if (message) showToast({ type: 'info', title: 'Message delivery', message })
   }
   function changed() {
-    if (held && held.tabId === tabId && !matches(held)) cancel('Draft changed. Press Send again to confirm.')
+    const item = live.current
+    if (item && item.tabId === tabId && !matches(item)) cancel('Draft changed. Press Send again to confirm.')
   }
   function hold(id: string, message: string, steer: boolean) {
     const draft = current()

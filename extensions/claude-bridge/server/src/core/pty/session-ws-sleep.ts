@@ -7,7 +7,7 @@ import { errorLog } from '../logging'
 import { lifecycleLog } from '../logging/lifecycle'
 import type { PtySession } from '../types/pty'
 import type { ClientToServerMsg } from '../types/ws'
-import { sendActionError } from './session-error'
+import { retryOpening, sendActionError } from './session-error'
 import { acquireWakeSlot, promoteWake, registerHibernationHandle, type WakeTicket } from './session-hibernation'
 import { sendToClient } from './session-io'
 import { getSession, hibernateSession } from './session-manager'
@@ -223,11 +223,14 @@ export class SocketSleep {
     const { id: sessionId } = sleeping.session
     const error = err instanceof Error ? err.message : String(err)
     errorLog('Session wake failed', { sessionId, error })
-    socket.startLost = `The chat could not wake: ${error}. Retry opening the chat.`
+    socket.startLost = retryOpening('The chat could not wake', err)
+    // A message that comes back brings the reason with it.
+    const told = socket.heldForStart.size > 0
     socket.returnHeldForStart(socket.startLost)
-    sendActionError(socket.ws, socket.startLost)
-    // It stays to be read, and to go on with another engine.
+    // It stays to be read, and to go on with another engine. What asked for the wake
+    // is refused with the reason; a warm-up asked for nothing.
     if (err instanceof EngineDisabledError) return this.show()
+    if (!told) sendActionError(socket.ws, socket.startLost)
     // A new CLI that did start ends with hooks of its own.
     if (created) sleeping.pendingEnd.cancel()
     else endUnlessContinued(sleeping)

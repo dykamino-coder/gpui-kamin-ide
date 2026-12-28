@@ -38,6 +38,7 @@ import { attachActiveFile, hostEditorSelection } from '../../signals/file-viewer
 import { tabPromptReady } from '../../signals/connection'
 import { boundTabId } from '../../signals/session-binding'
 import { tabActivity } from '../../signals/ui'
+import { toasts } from '../../signals/toasts'
 import { REPLAY_STALL_MS, setReplayProgress } from '../../signals/replay-progress'
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 
@@ -73,6 +74,7 @@ beforeEach(async () => {
   })
   f.sent.mockClear()
   f.warm.mockClear()
+  toasts.value = []
   id = 'held-send-' + ++serial
   tabs.value = [{ id, status: 'connected', engine: 'claude', dormant: true } as TabInfo]
   activeTabId.value = id
@@ -156,6 +158,9 @@ describe('Enter while the chat still loads', () => {
     expect(f.sent).toHaveBeenCalledOnce()
     expect(JSON.stringify(f.sent.mock.calls[0])).toContain('hello after restart')
     expect(notice()).toBeNull()
+    // Emptying the input it was sent from is no change of the held message.
+    expect(field().value).toBe('')
+    expect(toasts.peek()).toEqual([])
   })
 
   // Live after a restart: Enter came before the wake had connected the
