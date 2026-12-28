@@ -13,6 +13,7 @@ it.each([
   ["$1px ${2:wide}", "px wide", [0, 0]],
   ["${1|a\\,b,c|}", "a,b", [0, 3]],
   ["$name ${other}", "name other", [10, 10]],
+  ["$constructor", "constructor", [11, 11]],
   ["${CLIPBOARD:nothing}", "nothing", [7, 7]],
 ])("%s", (source, text, stop) => {
   expect(plainSnippet(source)).toEqual({ text, stop })
@@ -24,7 +25,7 @@ it("keeps the indent of the line it is put on", () => {
 
 it.each([
   ["$CLIPBOARD", "CLIPBOARD"],
-  ["${CURRENT_YEAR}", "CURRENT_YEAR"],
+  ["${CLIPBOARD}", "CLIPBOARD"],
   ["${TM_FILENAME/(.*)/${1:/upcase}/}", "TM_FILENAME"],
   ["${1/x/y/}", "1"],
 ])("says what it cannot write of %s", (source, name) => {
@@ -32,7 +33,7 @@ it.each([
 })
 
 it("knows the file, the line and what the snippet replaces", () => {
-  const file = { path: "/work/src/main.rs", content: "a\r\n  let b;\r\nc" }
+  const file = { path: "/work/src/main.rs", content: "a\r\n  let b;\r\nc", folder: null }
   const put = (source: string, endLine = 1, endChar = 7) =>
     snippetInPlace(source, file, { startLine: 1, startChar: 2, endLine, endChar }).text
   expect(put("try {\n\t$TM_SELECTED_TEXT\n}")).toBe("try {\n  \tlet b\n  }")

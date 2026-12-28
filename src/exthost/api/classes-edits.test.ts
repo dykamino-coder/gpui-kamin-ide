@@ -17,7 +17,7 @@ function editor(content = "one\n  two\nthree") {
   const asked = vi.fn((_method: string, _payload: unknown) => Promise.resolve(true))
   const get = (uri: string) => ({ uri, owner: "editor", complete: true, dirty: false, version: 2, languageId: "ts", content })
   const idle = () => undefined
-  const hooks = { workspaceHost: { fs: {}, getFolderPath: idle, onDidChangeFolder: idle, config: { onDidChange: idle },
+  const hooks = { workspaceHost: { fs: {}, getFolderPath: () => null, onDidChangeFolder: idle, config: { onDidChange: idle },
     documents: { get, requestEditor: asked } as unknown as DocumentHost } } as unknown as NsHooks
   return { asked, applyEdit: buildWorkspace(hooks, { list: () => [] } as unknown as DocumentsApi).applyEdit }
 }

@@ -49,7 +49,7 @@ interface Position { line: number; character: number }
 
 interface Converted extends HostTextEdit { stop?: [number, number] }
 
-function convert(edit: StoredEdit, doc: HostDocument): Converted | undefined {
+function convert(edit: StoredEdit, doc: HostDocument, folder: string | null): Converted | undefined {
   if (!isSnippetEdit(edit) && (typeof edit.newText !== "string" || "newEol" in edit || "snippet" in edit)) return
   const range = edit.range as { start?: Position; end?: Position } | undefined
   const a = range?.start
@@ -58,10 +58,12 @@ function convert(edit: StoredEdit, doc: HostDocument): Converted | undefined {
   if (a.line > b.line || (a.line === b.line && a.character > b.character)) return
   const place = { startLine: a.line, startChar: a.character, endLine: b.line, endChar: b.character }
   if (!isSnippetEdit(edit)) return { range: place, text: edit.newText }
-  return { range: place, ...snippetInPlace(edit.snippet.value, { path: doc.uri, content: doc.content }, place, edit.keepWhitespace) }
+  return { range: place, ...snippetInPlace(edit.snippet.value, { path: doc.uri, content: doc.content, folder }, place, edit.keepWhitespace) }
 }
 
-export async function applyOwned(host: DocumentHost, entries: [unknown, StoredEdit[]][], approve: Approve): Promise<boolean> {
+export async function applyOwned(
+  host: DocumentHost, entries: [unknown, StoredEdit[]][], approve: Approve, folder: string | null,
+): Promise<boolean> {
   if (entries.length !== 1 || !entries[0]) return false
   const [target, batch] = entries[0]
   const uri = target instanceof URI ? target : URI.parse(String(target), true)
@@ -73,7 +75,7 @@ export async function applyOwned(host: DocumentHost, entries: [unknown, StoredEd
   const converted: Converted[] = []
   try {
     for (const edit of batch) {
-      const one = convert(edit, doc)
+      const one = convert(edit, doc, folder)
       if (!one) return false
       converted.push(one)
     }

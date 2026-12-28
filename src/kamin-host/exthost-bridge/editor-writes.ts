@@ -33,7 +33,7 @@ function inFront(path: string): Promise<void> {
   })
 }
 
-export function editorWrites(docs: DocumentHost, stat: (path: string) => Promise<unknown>): Writes {
+export function editorWrites(docs: DocumentHost, stat: (path: string) => Promise<unknown>, folder: () => string | null): Writes {
   const view = (request: Record<string, unknown>) => requestEditor(docs, VIEW, request)
   const setSelections = (uri: string, selections: readonly HostSelection[]): void => {
     const [selection] = selections
@@ -73,7 +73,7 @@ export function editorWrites(docs: DocumentHost, stat: (path: string) => Promise
       const [start, end] = backwards ? [b, a] : [a, b]
       const range = location ?? { startLine: start.line, startChar: start.character, endLine: end.line, endChar: end.character }
       let placed: ReturnType<typeof snippetInPlace>
-      try { placed = snippetInPlace(snippet, { path: uri, content: doc.content }, range) }
+      try { placed = snippetInPlace(snippet, { path: uri, content: doc.content, folder: folder() }, range) }
       catch (err) {
         if (!(err instanceof SnippetError)) throw err
         console.warn(`The snippet was not inserted: ${err.message}`)

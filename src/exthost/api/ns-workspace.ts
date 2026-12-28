@@ -143,7 +143,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
             workspaceEdit: { extension, files },
           }) === "Apply"
         const entries = we.documentEdits?.() ?? we.entries()
-        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries, approve)
+        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries, approve, h.workspaceHost.getFolderPath())
         return !we.fileOps?.length || await applyResources(fsHost, we.fileOps, approve)
       } catch (err) { return editorFailure("WorkspaceEdit preflight", err) }
     },
