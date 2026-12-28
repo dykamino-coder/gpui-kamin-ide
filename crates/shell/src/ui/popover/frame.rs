@@ -82,7 +82,7 @@ pub fn toggle_row(
                 .border_color(rgba(p.accent_primary))
                 .child(codicon(CHECK, 12.0).text_color(rgba(p.accent_action_fg)));
         } else {
-            cb = cb.border_color(rgba(p.bg_overlay));
+            cb = cb.border_color(tint(rgba(p.text_muted), 0.6));
         }
         cb
     };
