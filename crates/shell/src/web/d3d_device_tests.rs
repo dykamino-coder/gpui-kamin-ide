@@ -62,8 +62,9 @@ fn getter(object: &IUnknown) -> IUnknown {
 fn same_device_getters_and_early_returns_balance_every_owned_reference() {
     let (device, refs) = object();
     let mut current = Current::default();
-    for _ in 0..1000 {
-        current.observe(getter(&device), || panic!("same generation cannot retire"));
+    for round in 0..1000 {
+        let new = current.observe(getter(&device), || panic!("same generation cannot retire"));
+        assert_eq!(new, round == 0);
         assert_eq!(refs.load(Ordering::SeqCst), 2);
         let early_return = || -> Option<()> {
             let _device = getter(&device);
@@ -86,13 +87,14 @@ fn replacement_retires_before_publish_and_snapshot_keeps_old_device_alive() {
     let (old, old_refs) = object();
     let (new, new_refs) = object();
     let mut current = Current::default();
-    current.observe(getter(&old), || panic!("initial generation"));
+    assert!(current.observe(getter(&old), || panic!("initial generation")));
     let in_flight = current.snapshot().unwrap();
     let mut retired = false;
-    current.observe(getter(&new), || {
+    let new_one = current.observe(getter(&new), || {
         retired = true;
         assert_eq!(old_refs.load(Ordering::SeqCst), 3);
     });
+    assert!(new_one);
     assert!(retired);
     assert!(!current.matches(&in_flight));
     assert!(current.matches(&new));

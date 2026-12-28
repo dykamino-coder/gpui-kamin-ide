@@ -25,7 +25,7 @@ test('shell session actions and dock commits survive another page and zero brows
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.ws-session-tabs [data-tab-id]').length === 2)
   await strip.locator(`[data-tab-id="${first}"]`).press('Enter')
-  await page.waitForFunction(id => window.kaminBridge.getActiveTab().then(active => active === id), first)
+  await waitForHost(page, 15000, async id => (await window.kaminBridge.getActiveTab()) === id, first)
 
   // Moving the console keeps the current chat listener/DOM instance alive.
   await page.evaluate(() => { window.__chatRoot = document.querySelector('.chat-panel') })
@@ -54,10 +54,10 @@ test('shell session actions and dock commits survive another page and zero brows
   assert.equal((await page.evaluate(() => window.kaminBridge.restoreTabsState())).find(t => t.id === first)?.pinned, true)
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0)
   await page.getByRole('tablist', { name: 'Open sessions', exact: true }).locator(`[data-tab-id="${first}"]`).getByRole('button', { name: 'Close tab', exact: true }).press('Space')
-  await page.waitForFunction(() => window.kaminBridge.listTabs().then(tabs => tabs.length === 1))
+  await waitForHost(page, 15000, async () => (await window.kaminBridge.listTabs()).length === 1)
   await page.evaluate(id => { window.__firstPinned = id }, first)
   await page.getByRole('tablist', { name: 'Open sessions', exact: true }).locator('.sleeping').click()
-  await page.waitForFunction(() => window.kaminBridge.listTabs().then(tabs => tabs.length === 2))
-  await page.waitForFunction(() => window.kaminBridge.restoreTabsState().then(tabs => tabs.some(t => t.id !== window.__firstPinned && t.pinned)))
+  await waitForHost(page, 15000, async () => (await window.kaminBridge.listTabs()).length === 2)
+  await waitForHost(page, 15000, async () => (await window.kaminBridge.restoreTabsState()).some(t => t.id !== window.__firstPinned && t.pinned))
   assert.equal(await page.getByRole('tablist', { name: 'Open sessions', exact: true }).locator('.sleeping').count(), 0)
 })
