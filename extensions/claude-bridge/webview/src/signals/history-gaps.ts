@@ -69,9 +69,8 @@ export function continuesAfter(tab: string, held: readonly Row[], tail: readonly
   const lower = last._posEnd ?? after + 1
   if (!Number.isSafeInteger(before) || before < lower) return false
   if (before > lower) {
-    const all = gaps.get(tab) ?? []
-    all.push({ tab, after, lower, before })
-    gaps.set(tab, all)
+    const others = (gaps.get(tab) ?? []).filter(gap => gap.after !== after)
+    gaps.set(tab, [...others, { tab, after, lower, before }].sort((a, b) => a.after - b.after))
   }
   return true
 }
@@ -108,23 +107,28 @@ export function passGap(gap: HistoryGap, after: number, lower: number): void {
   if (!all.length) gaps.delete(gap.tab)
 }
 
-/** Insert before grouping so a tool run or a fold cannot straddle unread rows. */
+/** Insert before grouping so a tool run or a fold cannot straddle unread rows.
+ *  The row before a gap may have become a part of an earlier one: the gap then
+ *  stands before the first row behind it. */
 export function withGaps(tab: string, rows: Row[]): Row[] {
   const all = gaps.get(tab)
   if (!all || !rows.length) return rows
   let i = 0
+  let last: number | undefined
   const result: Row[] = []
+  const mark = (gap: HistoryGap) => {
+    const marker = { type: 'history_gap', uuid: 'gap:' + gap.after }
+    markers.set(marker, gap)
+    result.push(marker)
+  }
   for (const row of rows) {
-    result.push(row)
-    if (row._pos === undefined) continue
-    while (all[i] && all[i]!.after < row._pos) i++
-    const gap = all[i]
-    if (gap && gap.after === row._pos) {
-      const marker = { type: 'history_gap', uuid: 'gap:' + gap.after }
-      markers.set(marker, gap)
-      result.push(marker)
-      i++
+    const pos = row._pos
+    if (pos !== undefined) {
+      for (; all[i] && all[i]!.after < pos; i++) if (last !== undefined) mark(all[i]!)
+      last = pos
     }
+    result.push(row)
+    if (all[i] && all[i]!.after === pos) mark(all[i++]!)
   }
   return result
 }

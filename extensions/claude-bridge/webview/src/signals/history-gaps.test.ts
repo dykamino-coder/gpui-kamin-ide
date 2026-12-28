@@ -34,3 +34,21 @@ it('keeps a reader near the ceiling and makes the released middle pageable', () 
   trimGaps(tab, tail)
   expect(breaks(held)).toEqual([])
 })
+
+it('shows every gap, whatever order they were found in', () => {
+  forgetHistory(tab)
+  const early = rows(0, 3), middle = rows(10, 3), late = rows(20, 3)
+  expect(continuesAfter(tab, middle, late)).toBe(true)
+  expect(continuesAfter(tab, early, middle)).toBe(true)
+  expect(breaks([...early, ...middle, ...late])).toHaveLength(2)
+})
+
+it('shows a gap whose last row became a part of an earlier one', () => {
+  forgetHistory(tab)
+  const early = rows(0, 3), late = rows(10, 3)
+  expect(continuesAfter(tab, early, late)).toBe(true)
+  const shown = withGaps(tab, [...early.slice(0, 2), ...late])
+  expect(shown.map(row => !!gapOf(row))).toEqual([false, false, true, false, false, false])
+  // The part of the chat behind the gap does not begin with it.
+  expect(breaks(late)).toEqual([])
+})
