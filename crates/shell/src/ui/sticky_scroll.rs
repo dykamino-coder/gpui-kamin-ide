@@ -84,19 +84,7 @@ pub fn sticky_overlay(
             c.a = 0.08;
             c
         })
-        .shadow(vec![gpui::BoxShadow {
-            color: gpui::Rgba {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 0.25,
-            }
-            .into(),
-            offset: gpui::point(px(0.), px(2.)),
-            blur_radius: px(6.),
-            spread_radius: px(0.),
-            inset: false,
-        }]);
+        .shadow(crate::ui::shadows::mini());
     let path = SharedString::from(path.to_owned());
     for (idx, text) in rows {
         let line_1based = (idx + 1) as u32;

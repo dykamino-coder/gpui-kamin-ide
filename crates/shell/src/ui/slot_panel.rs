@@ -14,7 +14,6 @@ use smol::channel::Sender;
 use crate::activity::{PanelSlot, PanelState};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::activate::{Activate, centre};
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::panel_placeholder::SlotIcon;
 
@@ -27,14 +26,8 @@ pub(crate) fn open_tool_btn(
 ) -> AnyElement {
     let base = tint(rgba(p.accent_primary), 0.16);
     let hover = tint(rgba(p.accent_primary), 0.26);
-    let tx = tx.clone();
     div()
         .id(SharedString::from(format!("opentool-{}", slot.as_str())))
-        // Тот же якорь: в пустом слоте пикер открывает именно пилюля
-        .relative()
-        .child(crate::probe::registry::probe_area(
-            crate::ui::tool_picker::picker_anchor_id(slot),
-        ))
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -47,25 +40,7 @@ pub(crate) fn open_tool_btn(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .on_keyboard_activate({
-            let tx = tx.clone();
-            move |_, _| {
-                let (x, y) = centre(crate::ui::tool_picker::picker_anchor_id(slot));
-                let _ = tx.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
-            }
-        })
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::OpenToolPicker(
-                    slot,
-                    f32::from(e.position.x),
-                    f32::from(e.position.y),
-                    up,
-                ));
-            },
-        )
+        .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
         .child("Open Tool")
         .child(crate::ui::icon::fa(FA_CHEVRON_DOWN, 10.0))
         .focus_ring(

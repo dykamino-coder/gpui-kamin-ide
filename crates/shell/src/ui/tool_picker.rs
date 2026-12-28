@@ -4,7 +4,7 @@
 //! Открывается «...»-кнопкой стрипа и «Open Tool»-пилюлей плейсхолдера.
 //! Рендер — overlay-слой; скрим-закрытие делает main.
 
-use crate::ui::activate::Activate;
+use crate::ui::activate::{Activate, centre};
 use crate::ui::focus_ring::FocusRing;
 pub use crate::ui::tool_picker_items::picker_anchor_id;
 
@@ -19,6 +19,29 @@ use smol::channel::Sender;
 use crate::activity::{ActivityModel, BUILTIN_ACTIVITIES, PanelSlot};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+
+/// Makes `button` open the menu of `slot`, beside itself when a key opens it.
+pub(crate) fn opener(
+    button: gpui::Stateful<gpui::Div>,
+    slot: PanelSlot,
+    up: bool,
+    tx: &Sender<ShellEvent>,
+) -> gpui::Stateful<gpui::Div> {
+    let anchor = picker_anchor_id(slot);
+    let (by_key, by_mouse) = (tx.clone(), tx.clone());
+    button
+        .relative()
+        .child(crate::probe::registry::probe_area(anchor))
+        .on_keyboard_activate(move |_, _| {
+            let (x, y) = centre(anchor);
+            let _ = by_key.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
+        })
+        .on_mouse_down(gpui::MouseButton::Left, move |e, _, cx| {
+            cx.stop_propagation();
+            let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
+            let _ = by_mouse.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
+        })
+}
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]

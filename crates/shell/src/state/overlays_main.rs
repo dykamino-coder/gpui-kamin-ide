@@ -100,19 +100,7 @@ impl RootView {
                             c.a = 0.5;
                             c
                         })
-                        .shadow(vec![gpui::BoxShadow {
-                            color: gpui::Rgba {
-                                r: 0.,
-                                g: 0.,
-                                b: 0.,
-                                a: 0.35,
-                            }
-                            .into(),
-                            offset: gpui::point(px(0.), px(4.)),
-                            blur_radius: px(14.),
-                            spread_radius: px(0.),
-                            inset: false,
-                        }])
+                        .shadow(crate::ui::shadows::dropdown())
                         .opacity(0.92)
                         // svg 18 (`DEFAULT_SIZE_PX`), codicon 16: `.ghost`
                         // правила для `.codicon` не задаёт

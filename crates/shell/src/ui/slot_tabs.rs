@@ -3,7 +3,7 @@
 use crate::activity::{PanelSlot, lookup_any};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::activate::{Activate, centre};
+use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -174,14 +174,8 @@ pub(crate) fn drop_placeholder(p: &Palette) -> AnyElement {
 /// «...» пикер-кнопка стрипа («Add or remove items»).
 pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     let hover_bg = tint(rgba(p.bg_surface), 0.5);
-    let tx = tx.clone();
     div()
         .id(SharedString::from(format!("dots-{}", slot.as_str())))
-        // Якорь пикера — рект самой кнопки
-        .relative()
-        .child(crate::probe::registry::probe_area(
-            crate::ui::tool_picker::picker_anchor_id(slot),
-        ))
         // `.picker` = 32×32 (высоту стрипа задаёт именно он: 4+32+4 = 40)
         .w(px(32.0))
         .h(px(32.0))
@@ -194,25 +188,7 @@ pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palet
         .group("strip-dots-group")
         .hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
         .tooltip(crate::ui::tooltip::tooltip("Add or remove items"))
-        .on_keyboard_activate({
-            let tx = tx.clone();
-            move |_, _| {
-                let (x, y) = centre(crate::ui::tool_picker::picker_anchor_id(slot));
-                let _ = tx.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
-            }
-        })
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::OpenToolPicker(
-                    slot,
-                    f32::from(e.position.x),
-                    f32::from(e.position.y),
-                    up,
-                ));
-            },
-        )
+        .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
         .child(
             crate::ui::icon::codicon(MORE, 18.0)
                 .text_color(rgba(p.text_muted))
