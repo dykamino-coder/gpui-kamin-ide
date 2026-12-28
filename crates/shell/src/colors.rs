@@ -23,13 +23,26 @@ pub fn rgba(c: Color) -> Rgba {
 /// `rgb()/rgba()` и базовые именованные. Браузер принимает всё это, поэтому
 /// статус-элемент красится и по `red`, и по `rgb(...)`.
 pub fn parse_css_color(s: &str, fallback: Rgba) -> Rgba {
+    css_color(s).unwrap_or(fallback)
+}
+
+/// The same for a colour that may be left out: `None` when it cannot be read.
+pub fn css_color(s: &str) -> Option<Rgba> {
     let t = s.trim().to_ascii_lowercase();
     if let Some(hex) = t.strip_prefix('#') {
-        if hex.len() == 3 {
-            let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
-            return parse_hex(&expanded, fallback);
-        }
-        return parse_hex(hex, fallback);
+        let full = match hex.len() {
+            3 | 4 => hex.chars().flat_map(|c| [c, c]).collect(),
+            _ => hex.to_owned(),
+        };
+        let digits = u32::from_str_radix(&full, 16).ok()?;
+        return match full.len() {
+            6 => Some(rgba(Color::hex(digits))),
+            8 => Some(tint(
+                rgba(Color::hex(digits >> 8)),
+                (digits & 0xff) as f32 / 255.0,
+            )),
+            _ => None,
+        };
     }
     if let Some(rest) = t
         .strip_prefix("rgba(")
@@ -46,14 +59,14 @@ pub fn parse_css_color(s: &str, fallback: Rgba) -> Rgba {
                 .get(3)
                 .and_then(|v| v.trim().parse::<f32>().ok())
                 .unwrap_or(1.0);
-            return Rgba {
+            return Some(Rgba {
                 r: ch(0),
                 g: ch(1),
                 b: ch(2),
                 a,
-            };
+            });
         }
-        return fallback;
+        return None;
     }
     let named: u32 = match t.as_str() {
         "red" => 0xff_0000,
@@ -76,9 +89,9 @@ pub fn parse_css_color(s: &str, fallback: Rgba) -> Rgba {
         "gray" | "grey" => 0x80_8080,
         "white" => 0xff_ffff,
         "black" => 0x00_0000,
-        _ => return fallback,
+        _ => return None,
     };
-    rgba(Color::hex(named))
+    Some(rgba(Color::hex(named)))
 }
 
 pub fn parse_hex(s: &str, fallback: Rgba) -> Rgba {

@@ -1,6 +1,6 @@
 //! Retry a contended lock off the UI thread and reconcile edits made meanwhile.
 use super::*;
-use crate::state::model::RootView;
+use crate::{file_names::same_path, state::model::RootView};
 use gpui::Context;
 impl Journal {
     pub(crate) fn start(tx: smol::channel::Sender<ShellEvent>, cx: &mut Context<RootView>) -> Self {
@@ -46,7 +46,7 @@ impl RootView {
                 }
             }
             for entry in restore.tabs {
-                if book.tabs.iter().any(|t| t.path == entry.path) {
+                if book.tabs.iter().any(|t| same_path(&t.path, &entry.path)) {
                     if entry.draft.is_some() {
                         conflicts.push(entry);
                     }

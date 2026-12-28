@@ -40,17 +40,10 @@ pub(crate) fn shell_menu(
         .id("term-shell-menu")
         .occlude()
         .map(|d| frame.apply(d, [0., 0.]))
-        .flex()
-        .flex_col()
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown())
         // `max-height: calc(100vh - 16px); overflow-y: auto`
-        .font_family(crate::root::UI_FONT);
+        .font_family(crate::ui::typo::UI_FONT);
     if crate::term::profiles().is_empty() {
         // `.menuEmpty` — 8/12, fs-sm, text-muted
         menu = menu.child(

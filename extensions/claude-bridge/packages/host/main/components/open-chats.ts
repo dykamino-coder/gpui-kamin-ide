@@ -8,6 +8,7 @@ import { syncProjectData, syncUserData } from '../sync/sync-client'
 import type { TabManager } from '../tab-manager'
 import type { Tab } from '../tabs/tab'
 import { FolderWatch } from './folder-watch'
+import { treeWatcher } from '../../tree-watcher'
 
 const HOME = ''
 /** Windows writes one folder in several ways. */
@@ -18,6 +19,12 @@ const same = (folder: string): string => {
 
 /** Follows the tabs until the returned call. A chat that is not started yet uploads its folders when it is. */
 export function publishChangedComponents(tabs: Pick<TabManager, 'listTabs' | 'getTab' | 'onDidChangeTabs'>): () => void {
+  const trees = process.platform === 'win32' ? treeWatcher() : undefined
+  if (trees === null) {
+    // The system's own watches would keep a project with an open chat from being renamed.
+    console.info('[components] kamin-search.exe is not here: open chats learn of new components when they are opened again')
+    return () => {}
+  }
   const watches = new Map<string, FolderWatch>()
 
   const started = (): Tab[] => tabs.listTabs().flatMap(({ id }) => {
@@ -43,11 +50,11 @@ export function publishChangedComponents(tabs: Pick<TabManager, 'listTabs' | 'ge
   const follow = (): void => {
     const wanted = new Map<string, () => FolderWatch>()
     for (const { config: { cwd } } of started()) {
-      wanted.set(HOME, () => new FolderWatch(bridgeHome().root, '', () => publish(HOME)))
+      wanted.set(HOME, () => new FolderWatch(bridgeHome().root, '', () => publish(HOME), trees))
       const dir = cwd && projectClaudeDir(cwd)
       if (!dir) continue
       const key = same(cwd)
-      wanted.set(key, () => new FolderWatch(path.dirname(dir), path.basename(dir), () => publish(key)))
+      wanted.set(key, () => new FolderWatch(path.dirname(dir), path.basename(dir), () => publish(key), trees))
     }
     for (const [key, watch] of watches) {
       if (wanted.has(key)) continue

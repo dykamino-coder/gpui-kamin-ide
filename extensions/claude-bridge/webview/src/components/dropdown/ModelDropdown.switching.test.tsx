@@ -32,6 +32,8 @@ import { activeTabId, tabs } from '../../signals/tabs'
 import { catalogsLoading, engineCatalogs, engines, receiveEngineModels } from '../../signals/agent'
 import { engineSwitchByTab, engineSwitchSettledBy, endEngineSwitch, installEngineSwitch, SWITCH_NO_ANSWER_MS } from '../../signals/engine-switch'
 import { toasts } from '../../signals/toasts'
+import { tabActivity } from '../../signals/ui'
+import { pickSettled, pickWaits } from '../../signals/waiting-pick'
 import { KNOWN_ENGINES, type TabInfo } from '@kamin/bridge-contracts/types'
 
 function render(): VNode<any> {
@@ -141,5 +143,44 @@ describe('engine switch feedback in the model selector', () => {
     vi.advanceTimersByTime(SWITCH_NO_ANSWER_MS)
     expect(engineSwitchByTab.value.has('t1')).toBe(false)
     expect(toasts.value.at(-1)).toMatchObject({ type: 'error', message: 'The switch to ChatGPT got no answer from the server.' })
+  })
+})
+
+describe('a model picked while the agent answers', () => {
+  const opus = { id: 'opus', model: 'claude-opus-5-6', displayName: 'Opus 5.6', description: '', isDefault: true, defaultReasoningEffort: 'high', reasoningEfforts: ['low', 'high'] }
+  const haiku = { ...opus, id: 'haiku', model: 'claude-haiku-5-5', displayName: 'Haiku 5.5', isDefault: false }
+  const chat = (over: Partial<TabInfo> = {}) => { tabs.value = [{ id: 't2', engine: 'claude', model: 'claude-opus-5-6', effort: 'high', status: 'connected', ...over } as unknown as TabInfo] }
+  const shown = () => { const { label, secondaryLabel } = trigger(render()); return [label, secondaryLabel] }
+  beforeEach(() => {
+    f.state = []
+    f.bridge.changeModel.mockReset()
+    engines.value = KNOWN_ENGINES
+    receiveEngineModels({ engine: 'claude', models: [opus, haiku] } as never)
+    chat()
+    activeTabId.value = 't2'
+    tabActivity.value = new Map([['t2', { rawTitle: '', isWorking: true }]])
+  })
+  afterEach(() => { pickSettled('t2'); tabActivity.value = new Map() })
+
+  it('is shown at once and says when it applies', () => {
+    expect(shown()).toEqual(['Opus 5.6', 'High'])
+    options(render()).find(option => option.name === 'Haiku 5.5')!.onClick()
+    expect(f.bridge.changeModel).toHaveBeenCalledOnce()
+    expect(shown()).toEqual(['Haiku 5.5', 'after this answer'])
+    pickWaits('t2', { effort: 'low' })
+    expect(shown()).toEqual(['Haiku 5.5', 'Low · after this answer'])
+    // The answer ended and the server changed both.
+    chat({ model: 'claude-haiku-5-5', effort: 'low' })
+    tabActivity.value = new Map()
+    expect(shown()).toEqual(['Haiku 5.5', 'Low'])
+  })
+
+  it('goes back when the server refuses it or the connection is lost', () => {
+    pickWaits('t2', { model: 'claude-haiku-5-5' })
+    pickSettled('t2')
+    expect(shown()).toEqual(['Opus 5.6', 'High'])
+    pickWaits('t2', { model: 'claude-haiku-5-5' })
+    chat({ status: 'disconnected' })
+    expect(shown()).toEqual(['Opus 5.6', 'High'])
   })
 })

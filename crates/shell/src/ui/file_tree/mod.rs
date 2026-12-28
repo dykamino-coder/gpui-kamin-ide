@@ -8,6 +8,7 @@
 //! Сборка панели целиком осталась в `ui::file_list`.
 
 pub mod drag;
+mod flash;
 pub mod header;
 pub mod model;
 pub mod root_row;

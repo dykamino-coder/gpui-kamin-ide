@@ -79,11 +79,8 @@ pub(crate) fn report_failure(
     let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
         id: format!("fs-{what}-{path}"),
         severity: "error".into(),
-        title: None,
         message,
-        actions: Vec::new(),
-        duration_ms: None,
-        sticky: false,
+        ..Default::default()
     }));
 }
 
@@ -122,12 +119,12 @@ fn same_entry(from: &Path, to: &Path) -> io::Result<bool> {
     Ok(true)
 }
 pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    match to.symlink_metadata() {
+    crate::disk_entry::when_free(|| match to.symlink_metadata() {
         Ok(_) if !same_entry(from, to)? => Err(taken(to)),
         Ok(_) => std::fs::rename(from, to),
         Err(e) if e.kind() == io::ErrorKind::NotFound => crate::disk_entry::move_new(from, to),
         Err(e) => Err(e),
-    }
+    })
 }
 
 /// Создать пустой файл или папку только на свободном имени.

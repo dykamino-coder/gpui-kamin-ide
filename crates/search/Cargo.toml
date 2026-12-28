@@ -23,12 +23,19 @@ grep-searcher = "=0.1.17"
 termcolor = "1.4.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+kamin-folder-watch.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_System_Threading"] }
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Threading",
+] }
 
 [lints]
 workspace = true

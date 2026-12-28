@@ -36,12 +36,13 @@ pub(crate) fn add_search(
     if r.sov.quickopen_open
         && let Some(input) = r.sov.quickopen_input.clone()
     {
+        let query = input.read(cx).value();
         layer = layer.child(crate::ui::quick_open::quick_open(
             &r.sov.quickopen_results,
             r.qo_active_idx(),
             r.sov.qo_gen,
             r.theme == kamin_theme::ThemeKind::Light,
-            input.read(cx).value().as_ref(),
+            r.sov.files.says(query.as_ref()),
             &r.sov.reveal,
             &input,
             vw,

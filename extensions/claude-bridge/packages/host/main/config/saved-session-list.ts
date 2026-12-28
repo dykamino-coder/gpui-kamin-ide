@@ -2,7 +2,6 @@
 // change of it is announced here, so a page never has to guess when to read it.
 import type { SavedSession } from '../../shared/types'
 
-const LIMIT = 50
 /** Older clients stored `messageCount: 0` in every entry; it never was a count. */
 const withoutCount = ({ messageCount: _, ...entry }: SavedSession & { messageCount?: unknown }): SavedSession => entry
 
@@ -36,7 +35,7 @@ export class SavedSessionList {
   /** `continues`: the identity of the same chat this entry takes over. */
   add(session: SavedSession, continues?: string): void {
     const others = this.own().filter(({ conversationId: id }) => id !== session.conversationId && id !== continues)
-    this.save([session, ...others].slice(0, LIMIT))
+    this.save([session, ...others])
   }
 
   remove(conversationId: string) {

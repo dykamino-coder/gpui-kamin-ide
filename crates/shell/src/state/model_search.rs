@@ -7,6 +7,26 @@
 use gpui::Entity;
 use gpui_component::input::InputState;
 
+/// How far the list of Quick Open is.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FileList {
+    #[default]
+    Asked,
+    Shown,
+    Failed,
+}
+
+impl FileList {
+    /// The words in place of an empty list.
+    pub(crate) fn says(self, query: &str) -> Option<&'static str> {
+        match self {
+            Self::Asked => Some("Searching…"),
+            Self::Shown => (!query.trim().is_empty()).then_some("No matches"),
+            Self::Failed => Some("Could not list the files of this project"),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct SearchOverlays {
     /// Quick Open открыт.
@@ -14,6 +34,7 @@ pub struct SearchOverlays {
     pub quickopen_input: Option<Entity<InputState>>,
     pub quickopen_sub: Option<gpui::Subscription>,
     pub quickopen_results: Vec<crate::ui::quick_open::FileHit>,
+    pub(crate) files: FileList,
     /// Поколения debounce-таймеров оверлеев: каждый Change инкрементит своё,
     /// отложенный запрос уходит только если поколение не сменилось.
     pub(crate) qo_gen: u64,
@@ -32,8 +53,6 @@ pub struct SearchOverlays {
     pub fif_results: Vec<crate::ui::find_in_files::TextHit>,
     pub fif_query_len: usize,
     query: String,
-    pub(crate) pending_walk: Option<u64>,
-    pub(crate) walked: Option<u64>,
     pub fif_busy: bool,
     pub fif_summary: String,
     /// Go to Symbol открыт.
@@ -61,30 +80,9 @@ impl SearchOverlays {
         self.fif_results.clear();
         self.fif_summary.clear();
         self.query.clear();
-        self.pending_walk = None;
         self.fif_query_len = 0;
         self.fif_active = 0;
         self.fif_busy = false;
-    }
-
-    pub(crate) fn index_walked(&mut self, id: u64, recovered: bool) {
-        self.walked = Some(id);
-        // A recovery also invalidates already complete or in-flight results.
-        if recovered && self.fif_open && self.fif_query_len >= 2 {
-            self.pending_walk = Some(id);
-        }
-    }
-
-    // Either the partial response or the walk notification can arrive first.
-    // A changed query, closed panel or consumed retry has no pending walk.
-    pub(crate) fn retry_after_walk(&mut self) -> Option<(String, u64)> {
-        let id = self.pending_walk?;
-        if self.walked != Some(id) || !self.fif_open {
-            return None;
-        }
-        let query = self.query.clone();
-        self.begin_find(&query);
-        Some((query, id))
     }
 
     pub(crate) fn begin_find(&mut self, query: &str) {
@@ -94,7 +92,6 @@ impl SearchOverlays {
             self.fif_active = 0;
             self.fif_results.clear();
         }
-        self.pending_walk = None;
         self.fif_gen = self.fif_gen.wrapping_add(1);
         self.fif_query_len = length;
         self.fif_summary.clear();
@@ -114,15 +111,28 @@ impl SearchOverlays {
     }
 
     pub(crate) fn close_quick_open(&mut self) {
-        self.qo_gen = self.qo_gen.wrapping_add(1);
         self.quickopen_open = false;
         self.quickopen_input = None;
         self.quickopen_sub = None;
-        self.quickopen_results.clear();
-        self.qo_active = 0;
+        self.ask_files();
     }
 
-    pub(crate) fn install_files(&mut self, hits: Vec<crate::ui::quick_open::FileHit>) {
+    /// A new text: the old rows go at once, and an answer to an older text is late.
+    pub(crate) fn ask_files(&mut self) -> u64 {
+        self.qo_gen = self.qo_gen.wrapping_add(1);
+        self.quickopen_results.clear();
+        self.files = FileList::Asked;
+        self.qo_active = 0;
+        self.qo_gen
+    }
+
+    pub(crate) fn install_files(&mut self, hits: Option<Vec<crate::ui::quick_open::FileHit>>) {
+        self.files = if hits.is_some() {
+            FileList::Shown
+        } else {
+            FileList::Failed
+        };
+        let hits = hits.unwrap_or_default();
         if self.quickopen_results != hits {
             self.qo_gen = self.qo_gen.wrapping_add(1);
             self.qo_active = 0;
@@ -141,55 +151,12 @@ impl SearchOverlays {
 }
 
 #[cfg(test)]
-#[path = "search_retry_tests.rs"]
-mod retry_tests;
+#[path = "search_rows_tests.rs"]
+mod rows_tests;
 
 #[cfg(test)]
 mod tests {
     use super::SearchOverlays;
-
-    #[test]
-    fn retry_once_after_matching_walk_in_either_order() {
-        for early in [true, false] {
-            let mut s = SearchOverlays::default();
-            s.toggle_find();
-            s.begin_find("alpha");
-            let old = s.fif_gen;
-            s.walked = Some(if early { 42 } else { 41 });
-            assert!(s.retry_after_walk().is_none());
-            s.fif_busy = false;
-            s.pending_walk = Some(42);
-            if !early {
-                assert!(s.retry_after_walk().is_none());
-                s.walked = Some(42);
-            }
-            assert_eq!(s.retry_after_walk(), Some(("alpha".into(), 42)));
-            assert!(!s.accepts_find(old));
-            assert!(s.accepts_find(s.fif_gen));
-            s.fif_busy = false;
-            assert!(s.retry_after_walk().is_none());
-        }
-    }
-
-    #[test]
-    fn changing_or_closing_the_query_drops_the_pending_walk() {
-        for close in [true, false] {
-            let mut s = SearchOverlays::default();
-            s.toggle_find();
-            s.begin_find("alpha");
-            s.fif_busy = false;
-            s.pending_walk = Some(42);
-            if close {
-                s.close_find();
-                s.toggle_find();
-            } else {
-                s.begin_find("beta");
-                s.fif_busy = false;
-            }
-            s.walked = Some(42);
-            assert!(s.retry_after_walk().is_none());
-        }
-    }
 
     #[test]
     fn typing_invalidates_rows_even_before_debounce() {

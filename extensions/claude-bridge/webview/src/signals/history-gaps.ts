@@ -65,14 +65,38 @@ export function continuesAfter(tab: string, held: readonly Row[], tail: readonly
   if (!last || last._pos === undefined) return false
   let before = Infinity
   for (const row of tail) if (row._pos !== undefined) before = Math.min(before, row._pos)
-  const after = last._pos
-  const lower = last._posEnd ?? after + 1
-  if (!Number.isSafeInteger(before) || before < lower) return false
-  if (before > lower) {
-    const others = (gaps.get(tab) ?? []).filter(gap => gap.after !== after)
-    gaps.set(tab, [...others, { tab, after, lower, before }].sort((a, b) => a.after - b.after))
-  }
+  if (!Number.isSafeInteger(before) || before < endOf(last)) return false
+  openGap(tab, last, before)
   return true
+}
+
+const endOf = (row: Row) => row._posEnd ?? row._pos! + 1
+
+/** The records from the end of the held `last` to `before` were never sent. */
+function openGap(tab: string, last: Row, before: number): void {
+  const after = last._pos!
+  const lower = endOf(last)
+  if (before <= lower) return
+  const others = (gaps.get(tab) ?? []).filter(gap => gap.after !== after)
+  gaps.set(tab, [...others, { tab, after, lower, before }].sort((a, b) => a.after - b.after))
+}
+
+/** The rows among `rows` a run of the transcript starts with and the tab has not. */
+export function newRuns(held: readonly Row[], rows: readonly Row[]): Row[] {
+  const starts = rows.filter(row => row._since !== undefined && row._pos !== undefined)
+  return starts.length ? starts.filter(row => !held.some(other => other._pos === row._pos)) : starts
+}
+
+/** A run does not always go on from the rows held before it: the connection was
+ *  away while more was written than the newest page of the server holds. */
+export function markMissed(tab: string, rows: readonly Row[], runs: readonly Row[]): void {
+  for (const run of runs) {
+    let last: Row | undefined
+    for (const row of rows) {
+      if (row._pos !== undefined && row._pos < run._pos! && row._pos > (last?._pos ?? -1)) last = row
+    }
+    if (last) openGap(tab, last, run._since!)
+  }
 }
 
 export function currentGap(gap: HistoryGap): boolean {

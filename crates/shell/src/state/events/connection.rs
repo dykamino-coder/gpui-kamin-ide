@@ -20,7 +20,10 @@ impl RootView {
     /// несохранённые правки, и расширение обязано видеть именно их.
     fn reseed_exthost_documents(&mut self, cx: &mut Context<Self>) {
         self.ed.owners.mirrors.clear();
+        self.ed.owners.focus = None;
+        self.forget_painted(cx);
         self.sync_documents(cx);
+        self.sync_focus(cx);
     }
 
     /// Связь с хостом: готовность, подключение и обрыв WS.
@@ -68,7 +71,11 @@ impl RootView {
                     channel.as_str(),
                     "kamin:webview:create" | "kamin:webview:reveal"
                 ) {
-                    self.layout.file_panel_visible = true;
+                    crate::layout_visibility::set_flags(
+                        &mut self.layout,
+                        crate::layout_visibility::FILE_CARD,
+                        true,
+                    );
                     self.layout.file_panel_mode = "editor".into();
                 }
                 cx.notify();

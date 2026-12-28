@@ -2,16 +2,20 @@
 //! connection, owner and buffer again before writing or applying edits.
 mod apply;
 mod batch;
+mod focus;
 mod mirror;
 mod outbox;
 mod protocol;
+mod view;
 use super::{editor_tab::EditorTab, model::RootView};
 use crate::host_link;
 use batch::Batch;
+pub(crate) use focus::Focus;
 use gpui::Context;
 pub(crate) use mirror::{Mirrors, owner};
 pub(crate) use outbox::Outbox;
 pub(crate) use protocol::Action;
+pub(crate) use view::Painted;
 
 pub(super) enum Reply {
     Host(u64, u64),
@@ -91,6 +95,14 @@ impl RootView {
         action: Action,
         cx: &mut Context<Self>,
     ) {
+        if let Action::View(request) = action {
+            let current = host_link::current_link().filter(|(g, _)| *g == generation);
+            if let Some((_, client)) = current {
+                let done = self.view_request(request, cx);
+                client.respond(id, Ok(done.into()));
+            }
+            return;
+        }
         self.submit_document(action, Reply::Host(generation, id), cx);
     }
 

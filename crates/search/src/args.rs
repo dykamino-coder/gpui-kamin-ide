@@ -25,6 +25,9 @@ pub struct Query {
     pub patterns: Vec<String>,
     pub paths: Vec<PathBuf>,
     pub globs: Vec<String>,
+    /// `--iglob`: as `globs`, whatever the case.
+    pub iglobs: Vec<String>,
+    pub max_depth: Option<usize>,
     pub types: Vec<String>,
     pub sort_path: bool,
     pub hidden: bool,
@@ -39,6 +42,8 @@ pub struct Query {
     pub after_context: usize,
     pub max_columns: Option<u64>,
     pub newest: Option<usize>,
+    /// Records of `snippets.rs`, with this many characters before and after a match.
+    pub snippet: Option<(usize, usize)>,
     pub threads: Option<usize>,
     /// `--no-config`: ripgrep would not read `RIPGREP_CONFIG_PATH`.
     pub no_config: bool,
@@ -57,6 +62,8 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
         patterns: Vec::new(),
         paths: Vec::new(),
         globs: Vec::new(),
+        iglobs: Vec::new(),
+        max_depth: None,
         types: Vec::new(),
         sort_path: false,
         hidden: false,
@@ -71,6 +78,7 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
         after_context: 0,
         max_columns: None,
         newest: None,
+        snippet: None,
         threads: None,
         no_config: false,
     };
@@ -107,6 +115,10 @@ pub fn parse(args: &[String]) -> Result<Query, String> {
             "--glob" | "-g" => q
                 .globs
                 .push(it.next().ok_or("--glob needs a value")?.clone()),
+            "--iglob" => q
+                .iglobs
+                .push(it.next().ok_or("--iglob needs a value")?.clone()),
+            "--max-depth" | "-d" => q.max_depth = Some(number(a, it.next())?),
             "--type" | "-t" => q
                 .types
                 .push(it.next().ok_or("--type needs a value")?.clone()),

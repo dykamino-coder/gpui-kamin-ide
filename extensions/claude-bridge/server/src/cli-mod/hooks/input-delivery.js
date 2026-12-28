@@ -114,6 +114,7 @@ export async function advanceInput($, delivery, state) {
     // A menu or a dialog over the composer hides no text that comes, but proves none erased.
     const watching = own && own.gone === undefined && (input.isFilled || own.shown === undefined)
     if (watching || (input.isFilled && places.length)) await ownDraft($, delivery)
+    if (state.composer && input.isFilled) state.composer = (await $.prompt.read()).text ? 'watched' : 'empty'
     stopOverdue(delivery.returned)
     for (const returned of delivery.returned.back.splice(0)) state.acks.push({ returned })
     // A local command (/compact) works without a turn while its composer still fills.

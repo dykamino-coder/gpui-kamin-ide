@@ -125,8 +125,11 @@ export function transcriptFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean
       const { compacted: _oneShot, replayProgress: _transient, ...cacheableStatus } = statusData
       // A reveal replays this cached lifecycle state after the cached rows.
       // Replacing it with index/progress metadata would strand the new renderer
-      // without the completion (or reset a replay still being assembled).
-      if (statusData.status !== 'watching' || replayComplete !== undefined) {
+      // without the completion (or reset a replay still being assembled). A server
+      // that only looks for the transcript, as after a reconnection, says nothing
+      // of its end either: kept, it held an empty chat behind the loading cover.
+      const looking = statusData.status === 'watching' || statusData.status === 'searching'
+      if (!looking || replayComplete !== undefined) {
         ctx.setCachedJsonlStatus(cacheableStatus)
       }
       const announce = () => emitPageEvent(ctx.window.webContents, 'jsonl-status', ctx.tabId,

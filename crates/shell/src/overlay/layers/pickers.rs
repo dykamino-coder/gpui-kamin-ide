@@ -9,6 +9,7 @@ use crate::ui::overlay_cover::OverlayLayer;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_pickers(
     mut layer: OverlayLayer,
+    view: gpui::Entity<RootView>,
     r: &RootView,
     p: &'static kamin_theme::Palette,
     tx: &smol::channel::Sender<ShellEvent>,
@@ -24,6 +25,7 @@ pub(crate) fn add_pickers(
             .map(|i| i.read(cx).value().to_string())
             .unwrap_or_default();
         layer = layer.child(crate::ui::quick_pick::quick_pick(
+            view,
             qp,
             r.qp_input.as_ref(),
             r.qp_input.as_ref().is_some_and(|inp| {
@@ -33,6 +35,7 @@ pub(crate) fn add_pickers(
             &r.sov.reveal,
             vw,
             vh,
+            window.scale_factor(),
             tx,
             p,
         ));

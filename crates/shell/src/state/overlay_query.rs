@@ -1,8 +1,17 @@
 //! Гейт палитры и активные индексы оверлеев поиска.
 
-use crate::host_link::{self};
+use crate::host_link;
 use crate::state::model::RootView;
 impl RootView {
+    pub(crate) fn toggle_quick_open(&mut self) {
+        if self.sov.quickopen_open {
+            self.sov.close_quick_open();
+        } else {
+            self.sov.quickopen_open = true;
+            host_link::request_find_file(self.tx.clone(), String::new(), self.sov.qo_gen);
+        }
+    }
+
     /// Гейт палитры на ТЕКУЩИХ ключах контекста.
     pub fn palette_gate(&self) -> std::collections::HashMap<String, bool> {
         crate::ui::command_palette::palette_gate(&self.palette_menu, &self.context_values())

@@ -23,6 +23,8 @@ export type Command =
   | { id: number; kind: 'fill'; submissionId: string }
 /** These parts of what the composer held are Bridge's: the module takes them out and does not answer. */
 export type Take = { id: 0; kind: 'take'; text: string; parts: [number, number][] }
+/** Say once when the composer holds no text. It has no ack: each poll tells what became of it. */
+export type ComposerQuestion = { id: 0; kind: 'composer' }
 export type Pending = {
   command: Command
   claimed: boolean

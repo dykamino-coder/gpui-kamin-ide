@@ -23,6 +23,8 @@ function snapshot(): EditorSelection | null {
   // meaningful path to hand the agent as editor-context.
   if (!ed || ed.document.uri.scheme !== "file") return null
   const s = ed.selection
+  // Lines selected from the keyboard end at the start of the next one: nothing of it is selected.
+  const last = s.end.character === 0 && s.end.line > s.start.line ? s.end.line - 1 : s.end.line
   const raw = ed.document.getText(s)
   const text = raw.length > MAX_SELECTION_TEXT ? `${raw.slice(0, MAX_SELECTION_TEXT)}\n… [truncated]` : raw
   return {
@@ -30,7 +32,7 @@ function snapshot(): EditorSelection | null {
     // VS Code positions are 0-based; the editor-context payload (per CLAUDE.md)
     // is 1-based inclusive line numbers.
     startLine: s.start.line + 1,
-    endLine: s.end.line + 1,
+    endLine: last + 1,
     text,
   }
 }

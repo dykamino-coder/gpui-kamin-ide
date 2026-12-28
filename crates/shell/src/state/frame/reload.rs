@@ -1,7 +1,9 @@
 //! At most two disk reads per root. Keep one pending retry per path.
 //! One read serves every clean tab of that path, in whichever session it is.
 use crate::editor_file::{Document, Revision};
-use crate::state::{editor_tab::EditorTab, input_value::set_editor_value_emit, model::RootView};
+use crate::state::{
+    editor_names::Place, editor_tab::EditorTab, input_value::set_editor_value_emit, model::RootView,
+};
 use gpui::{Context, EntityId, Window};
 use gpui_component::input::Rope;
 use ropey::extra::esoterica::ropes_are_instances;
@@ -159,6 +161,7 @@ impl RootView {
                 continue;
             };
             tab.base = doc.base;
+            tab.place = Place::new(&path, doc.real.clone());
             tab.eol = if doc.text.contains("\r\n") {
                 "CRLF"
             } else {

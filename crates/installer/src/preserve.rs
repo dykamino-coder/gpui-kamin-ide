@@ -24,8 +24,10 @@ pub fn reserved(name: &Path) -> bool {
 
 // Hold the checked file against writes and renames until removal by handle.
 // An unreadable file never qualifies for deletion.
-pub fn verified(path: &Path, expected: Option<&String>) -> Option<File> {
-    let expected = expected.filter(|h| !h.is_empty())?;
+pub fn verified(path: &Path, expected: &[&str]) -> Option<(File, String)> {
+    if expected.iter().all(|h| h.is_empty()) {
+        return None;
+    }
     let mut options = File::options();
     options.read(true);
     #[cfg(windows)]
@@ -46,9 +48,11 @@ pub fn verified(path: &Path, expected: Option<&String>) -> Option<File> {
     }
     let mut hash = Sha256::new();
     io::copy(&mut file, &mut hash).ok()?;
-    format!("{:x}", hash.finalize())
-        .eq_ignore_ascii_case(expected)
-        .then_some(file)
+    let digest = format!("{:x}", hash.finalize());
+    expected
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(&digest))
+        .then_some((file, digest))
 }
 
 fn directory(path: &Path) -> Result<bool> {

@@ -19,6 +19,7 @@
 | `probe` | протокол отладочного канала (сам канал — в `shell/src/probe`) |
 | `sidecar` | запуск и присмотр за процессом `kamin-host` |
 | `alloc` | политика арен mimalloc для `shell` и `engine-bench` |
+| `folder-watch` | изменения в папке любого размера на Windows, для `shell` и `kamin-search` |
 
 Всё, кроме `shell`, — маленькое и без зависимостей от интерфейса.
 

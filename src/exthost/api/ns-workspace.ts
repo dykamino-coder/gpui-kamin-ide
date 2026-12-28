@@ -120,7 +120,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
       return rel.startsWith("..") ? undefined : folder
     },
     updateWorkspaceFolders: () => true,
-    // findFiles (B1b): the host matches its file index. include/exclude are
+    // findFiles (B1b): the host lists and matches the files. include/exclude are
     // string globs or RelativePattern; matched against workspace-rel paths.
     findFiles: async (include: unknown, exclude?: unknown, maxResults?: number) => {
       const query = { include: patternOf(include), exclude: exclude == null ? null : patternOf(exclude), max: maxResults }

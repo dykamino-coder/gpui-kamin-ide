@@ -1,5 +1,6 @@
 import { storage } from '@bridge/storage'
 import { batch, signal, computed, effect } from '@preact/signals'
+import type { KaminBridgeApi } from '@kamin/bridge-contracts/types'
 import type { FilePanelSelection as SelectionInfo, FilePanelTab } from '@kamin/bridge-contracts/file-panel-state'
 import { removeTabValue } from './tab-value'
 import { activeTabId, tabs } from './tabs'
@@ -45,14 +46,21 @@ export const activeSelection = computed<SelectionInfo | null>(() => {
   return (id ? activeSelectionByTab.value.get(id) : null) ?? null
 })
 
-/** User toggle (per-app, persisted) — when ON, every chat message
+/** User toggle — when ON, every chat message
  *  automatically appends the active file's path + selected lines (or
- *  caret position) to the message body. Off by default. */
-const _initialAttach = storage.getItem('attach-active-file') === 'true'
-export const attachActiveFile = signal<boolean>(_initialAttach)
-export function setAttachActiveFile(on: boolean): void {
+ *  caret position) to the message body. Off by default. The host keeps it
+ *  with the layout: the state of this page belongs to one project. */
+export const attachActiveFile = signal<boolean>(false)
+let attachChosen = false
+export function setAttachActiveFile(on: boolean, bridge: Pick<KaminBridgeApi, 'setLayout'>): void {
+  attachChosen = true
   attachActiveFile.value = on
-  try { storage.setItem('attach-active-file', String(on)) } catch { /* noop */ }
+  bridge.setLayout({ attachActiveFile: on })
+}
+
+/** The host's value at start, unless the reader has chosen before it came. */
+export function hydrateAttachActiveFile(on: unknown): void {
+  if (typeof on === 'boolean' && !attachChosen) attachActiveFile.value = on
 }
 
 type FileViewMode = 'code' | 'preview'

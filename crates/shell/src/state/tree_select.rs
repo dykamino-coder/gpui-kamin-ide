@@ -102,24 +102,9 @@ impl RootView {
                 crate::host::rpc::fire("kamin:sessions:deleteProject", vec![serde_json::json!(id)]);
             }
             ModalAction::CreateEntry { dir, folder } => {
-                let Some(name) = input
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                else {
+                let Some(name) = typed(input).filter(|name| allowed(&tx, name)) else {
                     return;
                 };
-                if let Some(err) = file_name_error(&name) {
-                    let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                        id: "fs-name-invalid".into(),
-                        severity: "warning".into(),
-                        title: None,
-                        message: err.into(),
-                        actions: Vec::new(),
-                        duration_ms: None,
-                        sticky: false,
-                    }));
-                    return;
-                }
                 let project = self.undo_project();
                 std::thread::spawn(move || {
                     let path = std::path::Path::new(&dir).join(&name);
@@ -131,24 +116,9 @@ impl RootView {
                 });
             }
             ModalAction::RenameFs { path } => {
-                let Some(name) = input
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                else {
+                let Some(name) = typed(input).filter(|name| allowed(&tx, name)) else {
                     return;
                 };
-                if let Some(err) = file_name_error(&name) {
-                    let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
-                        id: "fs-name-invalid".into(),
-                        severity: "warning".into(),
-                        title: None,
-                        message: err.into(),
-                        actions: Vec::new(),
-                        duration_ms: None,
-                        sticky: false,
-                    }));
-                    return;
-                }
                 let project = self.undo_project();
                 std::thread::spawn(move || {
                     let src = std::path::PathBuf::from(&path);
@@ -177,10 +147,7 @@ impl RootView {
                 });
             }
             ModalAction::RenamePreset { old } => {
-                let Some(name) = input
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                else {
+                let Some(name) = typed(input) else {
                     return;
                 };
                 let mut presets = crate::layout_store::load_presets();
@@ -201,10 +168,7 @@ impl RootView {
                 let _ = tx.try_send(ShellEvent::OverwriteLayoutPreset(name));
             }
             ModalAction::SaveLayoutPreset => {
-                let Some(name) = input
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                else {
+                let Some(name) = typed(input) else {
                     return;
                 };
                 if let Ok(snapshot) = serde_json::to_value(&self.layout) {
@@ -240,4 +204,25 @@ impl RootView {
             }
         }
     }
+}
+
+/// Имя из поля модалки; пустое — отказ.
+fn typed(input: Option<String>) -> Option<String> {
+    input
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Годится ли имя файлу; негодное объясняет уведомление.
+fn allowed(tx: &smol::channel::Sender<ShellEvent>, name: &str) -> bool {
+    let Some(err) = file_name_error(name) else {
+        return true;
+    };
+    let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
+        id: "fs-name-invalid".into(),
+        severity: "warning".into(),
+        message: err.into(),
+        ..Default::default()
+    }));
+    false
 }

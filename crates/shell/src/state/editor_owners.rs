@@ -29,6 +29,9 @@ pub(super) struct Owners {
     pub journal: Journal,
     pub mirrors: super::extension_documents::Mirrors,
     pub sender: super::extension_documents::Outbox,
+    /// Outer `None`: this connection was told nothing yet.
+    pub focus: Option<Option<super::extension_documents::Focus>>,
+    pub painted: super::extension_documents::Painted,
     pub layouts: HashMap<String, LayoutSnapshot>,
     pub loaded: HashSet<String>,
     pub pending: Vec<Open>,
@@ -156,11 +159,15 @@ impl RootView {
     pub(super) fn enqueue_open(
         &mut self,
         owner: String,
-        entry: Entry,
+        mut entry: Entry,
         target: Option<(u32, u32)>,
         restore: bool,
         select: bool,
     ) {
+        // Saved tabs come back as they were, each with its own draft.
+        if !restore && let Some(known) = self.ed.known_name(&owner, &entry.path) {
+            entry.path = known;
+        }
         let state = &mut self.ed.owners;
         if select {
             for other in state.pending.iter_mut().filter(|r| r.owner == owner) {
@@ -182,6 +189,7 @@ impl RootView {
             Some(Ok(Document {
                 text: text.0.to_string(),
                 base: Some(*base),
+                real: None,
             }))
         } else {
             host_link::request_read_file(self.tx.clone(), entry.path.clone(), ticket);

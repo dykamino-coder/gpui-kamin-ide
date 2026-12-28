@@ -2,7 +2,7 @@
 import type { ChildProcess } from "node:child_process"
 import { endProcessTree } from "../../../extensions/claude-bridge/packages/host/process-tree.js"
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
-import type { HostFs, IndexedFileRef, WatchEvent } from "../../exthost/host-services.js"
+import type { HostFs, WatchEvent } from "../../exthost/host-services.js"
 import type { MessagePortLike } from "../port.js"
 import { SLOW_FRAME_MS, isRpcFrame } from "../protocol.js"
 import { RpcPeerDisconnectedError } from "../rpc.js"
@@ -27,7 +27,6 @@ export interface ParentDeps {
   /** ws.request — host→renderer request/response. */
   request: <T>(method: string, ...params: unknown[]) => Promise<T>
   fs: HostFs
-  listFiles: () => readonly IndexedFileRef[] | Promise<readonly IndexedFileRef[]>
   workspace: { getFolderPath: () => string | null; onChange: (fn: (p: string | null) => void) => void }
   sessions: {
     list: () => SessionsSnapshot | null
@@ -39,7 +38,7 @@ export interface ParentDeps {
     update: (id: string, patch: { name?: string; pinned?: boolean; metadata?: Record<string, unknown> }) => KaminSession | null
     delete: (id: string) => void
   }
-  watch: { subscribe: (fn: (events: readonly WatchEvent[]) => void) => void }
+  watch: { subscribe: (fn: (events: readonly WatchEvent[]) => void) => () => void }
 }
 
 export interface ExtHostHandle {

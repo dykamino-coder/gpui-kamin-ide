@@ -24,6 +24,8 @@ export function setActiveEditor(uri: string | null): void {
 
 /** Renderer's cursor/selection moved in `uri`. */
 export function setEditorSelections(uri: string, sels: HostSelection[]): void {
+  // The shell reports a selection an extension has set once more.
+  if (JSON.stringify(selections.get(uri)) === JSON.stringify(sels)) return
   selections.set(uri, sels)
   for (const fn of selectionListeners) fn(uri, sels)
 }

@@ -1,0 +1,28 @@
+// @vitest-environment jsdom
+// The switch is one for the application: the host keeps it, not the page of a project.
+import { render } from 'preact'
+import { act } from 'preact/test-utils'
+import { expect, it, vi } from 'vitest'
+
+const setLayout = vi.hoisted(() => vi.fn())
+vi.mock('../../hooks/useBridge', () => ({ useBridge: () => ({ setLayout }) }))
+
+import { attachActiveFile, hostEditorSelection, hydrateAttachActiveFile } from '../../signals/file-viewer'
+import { AttachActiveFileSwitch } from './AttachActiveFileSwitch'
+
+it('starts as the host kept it, and a choice made since is not taken back', () => {
+  const root = document.createElement('div')
+  hydrateAttachActiveFile(undefined)
+  expect(attachActiveFile.value).toBe(false)
+  hydrateAttachActiveFile(true)
+  expect(attachActiveFile.value).toBe(true)
+  hostEditorSelection.value = { path: 'C:\\p\\a.ts', startLine: 1, endLine: 1, text: '' }
+  act(() => render(<AttachActiveFileSwitch />, root))
+  const button = root.querySelector('button')!
+  expect(button.getAttribute('aria-pressed')).toBe('true')
+  act(() => button.click())
+  expect(setLayout).toHaveBeenCalledExactlyOnceWith({ attachActiveFile: false })
+  hydrateAttachActiveFile(true)
+  expect(attachActiveFile.value).toBe(false)
+  act(() => render(null, root))
+})

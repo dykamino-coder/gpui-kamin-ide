@@ -20,6 +20,7 @@ fn tab(path: &str, text: &str, cx: &mut VisualTestContext) -> EditorTab {
     });
     EditorTab {
         path: path.into(),
+        place: Default::default(),
         ticket: 0,
         input,
         minimap,
@@ -227,6 +228,8 @@ fn file_guard_switch_prevents_cross_project_undo(cx: &mut TestAppContext) {
 #[path = "editor_fallback_tests.rs"]
 mod fallback;
 
+#[path = "disk_change_tests.rs"]
+mod disk_change_tests;
 #[path = "editor_mirror_tests.rs"]
 mod mirror;
 #[path = "editor_reload_tests.rs"]

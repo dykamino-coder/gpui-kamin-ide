@@ -13,11 +13,8 @@ impl RootView {
                         return;
                     }
                     let q = entity.read(cx).value().to_string();
-                    this.sov.quickopen_results.clear();
-                    this.sov.qo_gen = this.sov.qo_gen.wrapping_add(1);
-                    this.sov.qo_active = 0;
+                    let g = this.sov.ask_files();
                     this.sov.reveal.request();
-                    let g = this.sov.qo_gen;
                     cx.spawn(async move |this, cx| {
                         cx.background_executor()
                             .timer(std::time::Duration::from_millis(QO_DEBOUNCE_MS))
@@ -55,7 +52,7 @@ impl RootView {
                                 .await;
                             let _ = this.update(cx, |this, _| {
                                 if this.sov.accepts_find(g) {
-                                    host_link::request_find_in_files(this.tx.clone(), q, g, None);
+                                    host_link::request_find_in_files(this.tx.clone(), q, g);
                                 }
                             });
                         })

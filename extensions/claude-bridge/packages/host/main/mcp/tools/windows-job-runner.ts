@@ -66,3 +66,11 @@ export function windowsJobRunner(): string | null {
   cached = findWindowsJobRunner({ ...here(), works })
   return cached
 }
+
+/** May a Bash be started before a command needs it? The launcher of Git Bash
+ *  creates the real shell suspended. A host that dies at that moment takes the
+ *  launcher with it, and the shell stays for ever, holding its folder. Only
+ *  the job of the runner ends both. */
+export function bashMayStartAhead(): boolean {
+  return process.platform !== 'win32' || windowsJobRunner() !== null
+}

@@ -185,6 +185,7 @@ pub fn launch(path: std::path::PathBuf, tx: Sender<ShellEvent>) {
                 match child.try_wait() {
                     Ok(Some(status)) if !status.success() => {
                         ulog(&format!("installer exited early: {status}"));
+                        crate::update_leftovers::discard(&path);
                         let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(format!(
                             "installer exited early: {status}"
                         ))));
@@ -204,6 +205,7 @@ pub fn launch(path: std::path::PathBuf, tx: Sender<ShellEvent>) {
             }
             Err(e) => {
                 ulog(&format!("spawn failed: {e}"));
+                crate::update_leftovers::discard(&path);
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(e.to_string())));
             }
         }

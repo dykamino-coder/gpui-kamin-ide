@@ -75,24 +75,28 @@ pub(super) fn install(path: &Path, bytes: &[u8], before: Option<(&File, &[u8])>)
     writer.sync_all()?;
     drop(writer);
     if let Some((old, original)) = before {
-        let current = File::open(&dest)?;
-        let mut check = Vec::with_capacity(original.len());
-        use std::io::Read as _;
-        let info = disk_entry::info(&current)?;
-        (&current)
-            .take(original.len() as u64 + 1)
-            .read_to_end(&mut check)?;
-        if check != original
-            || info.links != 1
-            || info != disk_entry::info(old)?
-            || path.canonicalize()? != dest
-        {
-            return Err(io::Error::other(
-                "File changed during save. Your edits are still in this tab.",
-            ));
-        }
-        drop(current);
-        if let Err(error) = replace(&stage.0, &dest) {
+        // The check goes with every try: the wait must not hide a foreign write.
+        let done = disk_entry::when_free(|| {
+            let current = File::open(&dest)?;
+            let mut check = Vec::with_capacity(original.len());
+            use std::io::Read as _;
+            let info = disk_entry::info(&current)?;
+            (&current)
+                .take(original.len() as u64 + 1)
+                .read_to_end(&mut check)?;
+            if check != original
+                || info.links != 1
+                || info != disk_entry::info(old)?
+                || path.canonicalize()? != dest
+            {
+                return Err(io::Error::other(
+                    "File changed during save. Your edits are still in this tab.",
+                ));
+            }
+            drop(current);
+            replace(&stage.0, &dest)
+        });
+        if let Err(error) = done {
             repair(&mut stage, &dest, error)?;
         }
     } else {

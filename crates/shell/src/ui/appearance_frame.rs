@@ -110,15 +110,9 @@ pub(crate) fn frame(
         // который шире main, — поповер уезжал за правый край и обрезался
         // (регрессия: левый край 1316.8 при окне 1400).
         // Правый край держим на правом крае триггера через известную ширину.
-        .flex()
-        .flex_col()
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .gap(px(m::SPACE_2))
         .p(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown())
         .child(header)
         .child(
             div()

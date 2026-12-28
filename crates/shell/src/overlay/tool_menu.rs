@@ -2,7 +2,6 @@
 
 use crate::host_link::ShellEvent;
 use crate::ui::popover::placement::{Side, fit};
-use crate::ui::shadows::dropdown;
 use gpui::prelude::*;
 
 /// RMB-меню таба тула: Hide (unpin) + Move to <слот> (все прочие слоты).
@@ -58,18 +57,8 @@ pub(super) fn tool_tab_menu(
     };
     let box_style = |d: gpui::Stateful<gpui::Div>| {
         d.occlude()
-            .flex()
-            .flex_col()
+            .map(|d| crate::ui::popover::frame::menu_box(d, p))
             .gap(px(1.0))
-            .p(px(m::SPACE_1))
-            .rounded(px(m::RADIUS_MD))
-            .bg(rgba(p.bg_surface))
-            .border_1()
-            .border_color(tint(rgba(p.text_primary), 0.06))
-            // `max-height: calc(100vh - 16px); max-width: calc(100vw - 16px)`
-            // `--shadow-dropdown` — как у всех прочих дропдаунов
-            // (единственное меню, где тени не было)
-            .shadow(dropdown())
     };
     let hover_bg = tint(rgba(p.text_primary), 0.10);
 

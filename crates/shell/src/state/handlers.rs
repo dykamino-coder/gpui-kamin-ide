@@ -28,12 +28,7 @@ impl RootView {
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleQuickOpen, _, cx| {
-            this.sov.quickopen_open = !this.sov.quickopen_open;
-            if this.sov.quickopen_open {
-                host_link::request_find_file(this.tx.clone(), String::new(), this.sov.qo_gen);
-            } else {
-                this.sov.close_quick_open();
-            }
+            this.toggle_quick_open();
             cx.notify();
         }))
         .on_action(cx.listener(|this, _: &ToggleFindInFiles, _, cx| {
@@ -67,7 +62,7 @@ impl RootView {
             crate::web::frame_rhythm::input("input/key");
         }))
         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-            if this.tree_key(ev, window, cx) {
+            if this.tree_key(ev, window, cx) || this.contributed_tree_key(ev, window, cx) {
                 cx.stop_propagation();
                 return;
             }

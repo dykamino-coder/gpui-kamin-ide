@@ -122,6 +122,34 @@ it.each([201, 1000, 5000])('keeps the middle reader through %i missed records', 
   expect(root.querySelector('[data-row-key="u195"]')).toBeTruthy()
 })
 
+it.each([false, true])('marks what the host missed while its own server was away (a snapshot follows: %s)', follows => {
+  open()
+  // The host found its server again: its newest page comes as rows, without a snapshot.
+  const [first, ...rest] = rows(600, 200)
+  act(() => send('jsonl-entries', tab, [{ ...first, _since: 60000 }, ...rest]))
+  act(() => { vi.advanceTimersByTime(50) })
+  if (follows) snapshot(600, 200)
+  expect(getJsonlEntries(tab).map(row => row.uuid)).toEqual([...rows(100, 100), ...rows(600, 200)].map(row => row.uuid))
+  expect(root.querySelector('[data-row-key="u150"]')?.getBoundingClientRect().top).toBe(-7)
+  approach()
+  reply(600, 400)
+  reply(400, 200)
+  expect(gapRow()).toBeNull()
+  expect(getJsonlEntries(tab).map(row => row.uuid)).toEqual(rows(100, 700).map(row => row.uuid))
+})
+
+it('marks nothing where the newest page goes on from the held rows', () => {
+  open()
+  act(() => send('jsonl-entries', tab, rows(200, 200).map((row, i) => i ? row : { ...row, _since: 20000 })))
+  act(() => {
+    panel.scrollTop = 95 * 80 + 7
+    panel.dispatchEvent(new Event('scroll'))
+  })
+  act(() => { vi.advanceTimersByTime(50) })
+  expect(root.textContent).not.toContain('missing messages')
+  expect(host.load).not.toHaveBeenCalled()
+})
+
 function approach() {
   act(() => {
     panel.scrollTop = 95 * 80 + 7

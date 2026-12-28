@@ -1,8 +1,9 @@
 import type { JsonlEntry, JsonlStatus } from '@kamin/bridge-contracts/jsonl-types'
 import { registeredTimers } from '../utils/registered-timers'
+import { isChatStoredEntry } from '@kamin/bridge-client/transcript'
 import { deliverBatch } from './jsonl-delivery'
 import { TAIL_BATCH_BYTES } from './jsonl-live-tail'
-import type { SendOutcome } from './jsonl-replay'
+import type { SendOutcome, Tagged } from './jsonl-replay'
 import { RowsAhead } from './jsonl-rows-ahead'
 import { lastRecord } from './transcript-touch'
 import type { WatchedTranscript } from './watched-transcript'
@@ -44,6 +45,7 @@ export class TranscriptOutput {
   readonly status: (status: JsonlStatus) => void
   readonly writable?: () => boolean
   private readonly ahead: RowsAhead
+  private runStart: number | undefined
 
   constructor(
     private readonly at: WatchedTranscript,
@@ -55,19 +57,30 @@ export class TranscriptOutput {
     this.ahead = new RowsAhead(TAIL_BATCH_BYTES, host.passing, (startedAt) => at.readTo(startedAt))
   }
 
+  /** The next record of the chat says that nothing lies between `pos` and it. A
+   *  client that holds less than that knows by it which records it missed.
+   *  Undefined: the records go on from the ones the client has. */
+  startRun(pos: number | undefined): void {
+    this.runStart = pos
+  }
+
   async deliver(entries: JsonlEntry[], replay: boolean, live: () => boolean): Promise<boolean> {
     // Account for source records once, even if a large frame needs splitting.
     if (entries.length) this.host.passing(entries)
     this.at.lastShown = lastRecord(entries) ?? this.at.lastShown
     this.ahead.passed(this.at.generation, entries)
+    const first = this.runStart === undefined ? undefined : (entries.find(isChatStoredEntry) as Tagged | undefined)
+    if (first) first._since = this.runStart
     try {
-      return await deliverBatch(entries, {
+      const sent = await deliverBatch(entries, {
         send: (batch) => this.send(batch, replay),
         writable: this.writable,
         live,
         waiting: () => void (this.host.rowsWanted() && this.ahead.read(this.at.filePath, live)),
         delay,
       })
+      if (first && sent) this.runStart = undefined
+      return sent
     } finally {
       this.ahead.close()
     }

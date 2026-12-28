@@ -94,6 +94,11 @@ pub fn focused_id() -> Option<String> {
     FRAME.lock().unwrap().1.clone()
 }
 
+/// The same at the moment of a key press: several presses fit between frames.
+pub(crate) fn focused_now(window: &Window, cx: &App) -> Option<String> {
+    registry::focused(window, cx)
+}
+
 /// Хэндл живого элемента для подписки на фокус его поддерева.
 pub(crate) fn handle(id: &str) -> Option<gpui::FocusHandle> {
     registry::lookup(id)

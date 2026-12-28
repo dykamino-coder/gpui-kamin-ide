@@ -11,6 +11,8 @@ pub enum TreeEvent {
     ToggleDir(String),
     /// Тулбар дерева: перечитать листинги (root + раскрытые).
     RefreshTree,
+    /// What changed in the project on disk (`fs_watch`).
+    DiskChanged(std::sync::Arc<crate::fs_watch::DiskChanges>),
     /// Тулбар дерева: свернуть все папки (корень остаётся).
     CollapseTree,
     /// Батч file-decorations: (path, dto|null) из kamin:fileDecoration:get.

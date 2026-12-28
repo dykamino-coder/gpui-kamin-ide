@@ -135,7 +135,7 @@ impl Receipt {
             if let Ok(Some(file)) = existing(&self.root, rel)
                 && file.is_file()
             {
-                if let Some(checked) = crate::preserve::verified(&file, Some(hash)) {
+                if let Some((checked, _)) = crate::preserve::verified(&file, &[hash]) {
                     if crate::preserve::remove(checked, &file).is_err() {
                         keep.files.insert(rel.clone(), hash.clone());
                     }

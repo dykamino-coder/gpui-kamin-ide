@@ -3,7 +3,6 @@
 use crate::colors::rgba;
 use crate::probe::registry::probe_area;
 use crate::ui::activate::Activate;
-use crate::ui::file_tree::model::TreeState;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -73,14 +72,13 @@ pub(crate) fn tool_btn(
     .into_any_element()
 }
 /// FileTreeHeader 1:1: титул (uppercase, тултип = полный путь; «PROJECT» без
-/// воркспейса), бейдж Indexing и три кнопки. Кнопки блокируются ровно как в
+/// воркспейса) и три кнопки. Кнопки блокируются ровно как в
 /// оригинале: Locate — без воркспейса или без выделения, Collapse/Refresh —
 /// без воркспейса. Collapse — ТУМБЛЕР: глиф и подпись меняются по
 /// `treeAllCollapsed` (`FileTreeHeader.tsx:22-76`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tree_header(
     workspace: Option<&str>,
-    tree: &TreeState,
     all_collapsed: bool,
     // Есть ли активный файл редактора: от него зависит Locate
     // (`!selectedFile.value` оригинала, а не выделение дерева)
@@ -143,29 +141,6 @@ pub(crate) fn tree_header(
         .py(px(m::SPACE_2))
         .flex_shrink_0()
         .child(title_el)
-        .when(tree.indexing, |h| {
-            h.child(
-                div()
-                    .id("file-tree-indexing")
-                    .flex()
-                    .items_center()
-                    .gap(px(m::SPACE_1))
-                    .flex_shrink_0()
-                    .text_size(px(m::FS_XS))
-                    .text_color(rgba(p.text_muted))
-                    .opacity(0.85)
-                    .tooltip(crate::ui::tooltip::tooltip(
-                        "Building the search index (Ctrl+P)…",
-                    ))
-                    // `codicon-loading codicon-modifier-spin`: глиф крутится
-                    .child(crate::ui::icon::spinner(
-                        "tree-indexing-spin",
-                        12.0,
-                        rgba(p.text_muted),
-                    ))
-                    .child("Indexing…"),
-            )
-        })
         .child(
             div()
                 .flex()

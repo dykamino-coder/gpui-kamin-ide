@@ -80,7 +80,8 @@ export function batchBackward(idx: RecordIndex, to: number, limit: number): numb
   return from
 }
 
-export type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number; _ord?: number }
+/** `_since`: no record of the chat lies between this byte and the record. */
+export type Tagged = JsonlEntry & { _pos?: number; _posEnd?: number; _ord?: number; _since?: number }
 
 // Monotonic base for reverse-replay `_ord` tags. Process-global (not
 // per-watcher) so ords stay unique across compaction file-switches AND
@@ -172,6 +173,7 @@ export function oversizedStub(e: Tagged, bytes: number): Tagged {
     _pos: e._pos,
     _posEnd: e._posEnd,
     _ord: e._ord,
+    _since: e._since,
     _oversized: bytes,
   } as unknown as Tagged
 }

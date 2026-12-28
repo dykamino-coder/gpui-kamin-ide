@@ -169,6 +169,8 @@ fn junction_never_grants_ownership() {
     fs::remove_dir(saved(a.path(), "runtime")).unwrap();
 }
 
+#[path = "duplicate_tests.rs"]
+mod duplicate_tests;
 #[path = "preservation_tests.rs"]
 mod preservation_tests;
 

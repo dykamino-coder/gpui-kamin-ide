@@ -58,7 +58,7 @@ impl RootView {
             .left_0()
             .w(gpui::px(vw))
             .h(gpui::px(vh))
-            .font(crate::state::consts::ui_font())
+            .font(crate::ui::typo::ui_font())
             .text_color(crate::colors::rgba(p.text_primary))
             .line_height(gpui::relative(1.169));
         // Каждый оверлей слоя закрывает страницу под собой (`ui::overlay_cover`).
@@ -71,8 +71,10 @@ impl RootView {
         layer = crate::overlay::layers::menus_context::add_menus_context(
             layer, self, p, &tx, vw, vh, window,
         );
-        layer =
-            crate::overlay::layers::pickers::add_pickers(layer, self, p, &tx, vw, vh, window, cx);
+        let view = cx.entity();
+        layer = crate::overlay::layers::pickers::add_pickers(
+            layer, view, self, p, &tx, vw, vh, window, cx,
+        );
         let modal_data = self.modal.clone();
         layer = self.add_modal(layer, modal_data, p, &tx, modal_age_ms, window, cx);
         // Живой тултип — ПОСЛЕДНИМ: подсказки элементов внутри поповеров/меню

@@ -6,6 +6,7 @@ import {
   settleAcks,
   typing,
   type Command,
+  type ComposerQuestion,
   type Pending,
   type Take,
   type TerminalDelivery,
@@ -33,6 +34,7 @@ export abstract class CliModCommands {
   /** `rejected`: the CLI's own answer; otherwise nothing more is known of the message. */
   onUncertain: (submissionId?: string, rejected?: true) => void = () => {}
   private parts: Take[] = []
+  private onEmpty?: () => void
   /** The message goes through the composer, in this form. */
   onTyped: (submissionId: string, text: string) => void = () => {}
   promptWait?: (since: number) => string | undefined
@@ -41,8 +43,23 @@ export abstract class CliModCommands {
   /** Something waits for the module. */
   protected abstract wake(): void
 
-  protected takeCommands(): (Command | Take)[] {
-    const commands: (Command | Take)[] = this.parts.splice(0)
+  /** Calls back once, when the CLI's composer holds no text (composer-view.ts). */
+  whenEmpty(then: () => void): void {
+    this.onEmpty = then
+    this.wake()
+  }
+
+  /** What a request says of that question; true while the module looks. */
+  protected composerReport(state: unknown): boolean {
+    const then = state === 'empty' ? this.onEmpty : undefined
+    if (then) this.onEmpty = undefined
+    then?.()
+    return state === 'watched'
+  }
+
+  protected takeCommands(watched = false): (Command | Take | ComposerQuestion)[] {
+    const commands: (Command | Take | ComposerQuestion)[] = this.parts.splice(0)
+    if (this.onEmpty && !watched) commands.push({ id: 0, kind: 'composer' })
     for (const pending of this.pending.values()) {
       // Same-instance recovery repeats IDs, not deliveries: the module keeps
       // pending jobs and completed receipts. Arms can also repair a lost poll.
