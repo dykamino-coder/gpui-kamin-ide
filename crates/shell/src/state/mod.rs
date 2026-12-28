@@ -30,6 +30,8 @@ pub mod model_term;
 pub mod overlay_query;
 pub mod overlay_stack;
 pub mod overlays_main;
+#[cfg(test)]
+mod pointer_tests;
 pub mod popovers;
 pub(crate) mod session_delete;
 #[cfg(test)]
@@ -61,6 +63,7 @@ mod loader_cover;
 mod loader_schedule;
 mod loader_tick;
 mod quit;
+mod release;
 pub(crate) mod rename_transition;
 mod reveal_slot;
 pub(crate) mod session_select;
