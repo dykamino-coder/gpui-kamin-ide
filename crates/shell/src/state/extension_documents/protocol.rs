@@ -30,10 +30,14 @@ pub(crate) enum Action {
     Save(Target),
     SaveAll,
     Apply(Target, Vec<Edit>),
+    View(super::view::View),
 }
 impl Action {
     pub(crate) fn parse(method: &str, params: &[Value]) -> Option<Self> {
         let [arg] = params else { return None };
+        if method == "kamin:editor:view" {
+            return serde_json::from_value(arg.clone()).ok().map(Self::View);
+        }
         let mut obj = arg.as_object()?.clone();
         if method == "kamin:editor:saveAll" {
             // Every shell tab is file-backed.

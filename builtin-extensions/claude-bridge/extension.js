@@ -82798,6 +82798,7 @@ function snapshot() {
   const ed = vscode7.window.activeTextEditor;
   if (!ed || ed.document.uri.scheme !== "file") return null;
   const s = ed.selection;
+  const last = s.end.character === 0 && s.end.line > s.start.line ? s.end.line - 1 : s.end.line;
   const raw = ed.document.getText(s);
   const text8 = raw.length > MAX_SELECTION_TEXT ? `${raw.slice(0, MAX_SELECTION_TEXT)}
 \u2026 [truncated]` : raw;
@@ -82806,7 +82807,7 @@ function snapshot() {
     // VS Code positions are 0-based; the editor-context payload (per CLAUDE.md)
     // is 1-based inclusive line numbers.
     startLine: s.start.line + 1,
-    endLine: s.end.line + 1,
+    endLine: last + 1,
     text: text8
   };
 }

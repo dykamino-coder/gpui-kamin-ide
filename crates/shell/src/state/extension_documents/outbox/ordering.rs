@@ -85,6 +85,41 @@ fn extension_documents_silent_hover_does_not_block_second_document() {
 }
 
 #[test]
+fn the_front_file_follows_its_document_and_only_the_last_one_waits() {
+    use crate::state::extension_documents::focus::Front;
+    let (client, server) = fixture(|ws| {
+        let first = read(ws, "kamin:doc:open");
+        // Everything below is queued while the host keeps this open waiting.
+        std::thread::sleep(Duration::from_millis(300));
+        answer(ws, first, true);
+        for method in [
+            "kamin:editor:selections",
+            "kamin:editor:active",
+            "kamin:doc:save",
+            "kamin:editor:selections",
+            "kamin:doc:save",
+            "kamin:editor:active",
+        ] {
+            let id = read(ws, method);
+            answer(ws, id, true);
+        }
+        0
+    });
+    let sender = Outbox::default();
+    let front = || Work::Focus(Some(Front::fixture("A")));
+    sender.send(&client, "A", "owner", open());
+    for _ in 0..3 {
+        sender.send(&client, "", "", front());
+    }
+    sender.send(&client, "A", "owner", Work::Save(1));
+    // The same file is in front already: only its selection is news.
+    sender.send(&client, "", "", front());
+    sender.send(&client, "A", "owner", Work::Save(1));
+    sender.send(&client, "", "", Work::Focus(None));
+    server.join().unwrap();
+}
+
+#[test]
 fn extension_documents_retry_failed_publication_without_typing() {
     let (client, server) = fixture(|ws| {
         let first = read(ws, "kamin:doc:open");

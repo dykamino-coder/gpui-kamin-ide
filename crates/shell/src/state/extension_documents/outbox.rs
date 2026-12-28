@@ -1,6 +1,6 @@
 //! One worker for the editor set. Only unsent opens for the same URI and
 //! owner can replace each other. Saves, closes and language queries are barriers.
-use super::mirror::Stamp;
+use super::{focus::Front, mirror::Stamp};
 use gpui_component::input::Rope;
 use kamin_ws::WsClient;
 use serde_json::{Value, json};
@@ -10,7 +10,9 @@ use std::{
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 
+mod delivered;
 mod query;
+use delivered::Delivered;
 use query::{Language, Query};
 pub(super) enum Work {
     Open {
@@ -19,6 +21,8 @@ pub(super) enum Work {
     },
     Save(u64),
     Close,
+    /// The editor in front and what is selected in it.
+    Focus(Option<Front>),
     Query(Language),
     Reply {
         id: u64,
@@ -85,6 +89,14 @@ impl Outbox {
             last.work = work;
             return;
         }
+        if matches!(work, Work::Focus(_))
+            && let Some(last) = jobs.back_mut()
+            && Arc::ptr_eq(client, &last.client)
+            && matches!(last.work, Work::Focus(_))
+        {
+            last.work = work;
+            return;
+        }
         jobs.push_back(Job {
             client: client.clone(),
             uri: uri.into(),
@@ -117,13 +129,7 @@ impl Worker {
 struct Delivery {
     connection: Weak<WsClient>,
     documents: HashMap<String, Delivered>,
-}
-struct Delivered {
-    stamp: Stamp,
-    text: Rope,
-    writable: Option<bool>,
-    acknowledged: bool,
-    saved: bool,
+    front: Option<String>,
 }
 impl Delivery {
     fn run(
@@ -138,6 +144,7 @@ impl Delivery {
         let connection = Arc::downgrade(&client);
         if !self.connection.ptr_eq(&connection) {
             self.documents.clear();
+            self.front = None;
             self.connection = connection;
         }
         match work {
@@ -211,6 +218,7 @@ impl Delivery {
                 }
                 let _ = client.request("kamin:doc:close", vec![json!(uri), json!(owner)]);
             }
+            Work::Focus(front) => super::focus::deliver(&client, front, &mut self.front),
             Work::Query(query) => {
                 if let Some(sent) = self.documents.get_mut(&uri)
                     && sent.stamp.owner == owner
@@ -224,27 +232,5 @@ impl Delivery {
     }
 }
 
-impl Delivered {
-    fn publish(&mut self, client: &WsClient, uri: &str, retry: bool) -> bool {
-        if self.acknowledged {
-            return true;
-        }
-        let attempt = || {
-            let doc = json!({
-                "uri":uri,
-                "version":self.stamp.version,
-                "languageId":crate::file_names::editor_lang(uri),
-                "dirty":self.stamp.dirty,
-                "complete":self.writable.unwrap_or(false),
-                "content":self.text.to_string(),
-            });
-            client
-                .request("kamin:doc:open", vec![doc, json!(self.stamp.owner)])
-                .is_ok_and(|value| !matches!(value, Value::Bool(false)))
-        };
-        self.acknowledged = attempt() || (retry && attempt());
-        self.acknowledged
-    }
-}
 #[cfg(test)]
 mod tests;
