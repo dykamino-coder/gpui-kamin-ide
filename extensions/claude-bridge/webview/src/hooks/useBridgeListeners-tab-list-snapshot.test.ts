@@ -63,6 +63,16 @@ it('takes the whole tab list from the host when it starts, whatever events it mi
   expect(ids()).toEqual(['a', 'b', 'c'])
 })
 
+it('takes the list of a restarted host, which numbers from the start, and no late list of the old one', async () => {
+  const { emit } = listen({ revision: 0, tabs: [] })
+  await settle()
+  emit('onTabListChanged', [tab('a')], 40, 100)
+  emit('onTabListChanged', [tab('a'), tab('new')], 1, 200)
+  expect(ids()).toEqual(['a', 'new'])
+  emit('onTabListChanged', [tab('a')], 41, 100)
+  expect(ids()).toEqual(['a', 'new'])
+})
+
 it('a host without the versioned snapshot still gives its list', async () => {
   listen({ revision: 0, tabs: [tab('a'), tab('b')] }, false)
   await settle()

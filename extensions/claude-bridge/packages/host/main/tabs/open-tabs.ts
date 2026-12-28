@@ -2,7 +2,7 @@
 import type { BrowserWindow } from '@kaminide/host-compat'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import type { TabInfo } from '../../shared/types'
-import { hostGeneration } from '../host-generation'
+import { hostOrder } from '../host-generation'
 import { tabInfo, type Tab } from './tab'
 
 export class OpenTabs {
@@ -15,7 +15,7 @@ export class OpenTabs {
   // here because the extension consumes host activeChange events in order, so seq
   // order == intent order regardless of how the IPC frames race downstream.
   private switchSeq = 0
-  private readonly generation = hostGeneration()
+  private readonly generation = hostOrder()
   /** Numbers every list a view is sent: a view takes the newest one, whether
    *  it came as a change event or as the snapshot it asked for. */
   private listRevision = 0
@@ -74,14 +74,14 @@ export class OpenTabs {
   }
 
   /** The whole list with its revision (tab:list-snapshot). */
-  snapshot(): { revision: number; tabs: TabInfo[] } {
-    return { revision: this.listRevision, tabs: this.list() }
+  snapshot(): { revision: number; generation: number; tabs: TabInfo[] } {
+    return { revision: this.listRevision, generation: this.generation, tabs: this.list() }
   }
 
   tellListChanged(): void {
     this.announce()
     this.listRevision++
     if (this.window.isDestroyed()) return
-    emitPageEvent(this.window.webContents, 'tab:list-changed', this.list(), this.listRevision)
+    emitPageEvent(this.window.webContents, 'tab:list-changed', this.list(), this.listRevision, this.generation)
   }
 }

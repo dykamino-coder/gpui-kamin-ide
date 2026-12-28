@@ -19782,14 +19782,14 @@ var init_plugin_monitors = __esm({
       async start(context3) {
         this.context = context3;
         await this.stopping;
-        const started2 = [];
-        if (this.context !== context3) return started2;
+        const started3 = [];
+        if (this.context !== context3) return started3;
         for (const plugin of await listEnabledInstalledPlugins()) {
           const declared4 = await declaredBy(plugin);
           if (this.context !== context3) break;
-          for (const monitor of declared4) if (monitor.when === "always") started2.push(...this.launch(plugin, monitor, context3));
+          for (const monitor of declared4) if (monitor.when === "always") started3.push(...this.launch(plugin, monitor, context3));
         }
-        return started2;
+        return started3;
       }
       async trigger(command, payload, sourcePluginId) {
         const { context: context3 } = this;
@@ -21527,12 +21527,12 @@ function shellWords(segment3, dialect) {
   let value2 = "";
   let quote = null;
   let depth = 0;
-  let started2 = false;
+  let started3 = false;
   const push = () => {
-    if (started2) words.push({ raw, value: value2 });
+    if (started3) words.push({ raw, value: value2 });
     raw = "";
     value2 = "";
-    started2 = false;
+    started3 = false;
   };
   for (let i = 0; i < segment3.length; i++) {
     const ch = segment3[i];
@@ -21541,7 +21541,7 @@ function shellWords(segment3, dialect) {
       const literal = dialect === "bash" && quote === '"' && !'$`"\\\n'.includes(next);
       raw += ch + next;
       value2 += literal ? ch + next : next;
-      started2 = true;
+      started3 = true;
       i++;
       continue;
     }
@@ -21554,7 +21554,7 @@ function shellWords(segment3, dialect) {
     if (ch === "'" || ch === '"') {
       quote = ch;
       raw += ch;
-      started2 = true;
+      started3 = true;
       continue;
     }
     if (ch === "(" || ch === "{") depth++;
@@ -21563,12 +21563,12 @@ function shellWords(segment3, dialect) {
       push();
       continue;
     }
-    if (depth === 0 && (ch === "<" || ch === ">") && started2 && !/^(?:\d+|&|\*)$/.test(raw) && !/[<>]$/.test(raw)) {
+    if (depth === 0 && (ch === "<" || ch === ">") && started3 && !/^(?:\d+|&|\*)$/.test(raw) && !/[<>]$/.test(raw)) {
       push();
     }
     raw += ch;
     value2 += ch;
-    started2 = true;
+    started3 = true;
   }
   push();
   return words;
@@ -23068,13 +23068,13 @@ function notebookPage(view, input, byteLimit) {
   let more = false;
   outer: for (const cell of view.cells) {
     const title = Buffer.byteLength(JSON.stringify(cell.title)) + 6;
-    let started2 = false;
+    let started3 = false;
     for (const row2 of cellRows(cell)) {
       if (++n < first) continue;
       const size = typeof row2 === "string" ? 0 : Buffer.byteLength(JSON.stringify(row2)) + 1;
       const omit = size > 0 && header + title + size + 128 > budget;
       const pictureBytes = omit ? 0 : size;
-      const cost = (started2 ? 0 : title) + (typeof row2 === "string" ? Buffer.byteLength(JSON.stringify(row2)) + 2 : 128);
+      const cost = (started3 ? 0 : title) + (typeof row2 === "string" ? Buffer.byteLength(JSON.stringify(row2)) + 2 : 128);
       const full = bytes + cost > 48e4 || bytes + cost + images + pictureBytes > budget;
       if (full && n === first) throw new RangeError("Notebook row exceeds the reply size limit.");
       if (n >= first + limit || full) {
@@ -23083,8 +23083,8 @@ function notebookPage(view, input, byteLimit) {
       }
       bytes += cost;
       images += pictureBytes;
-      if (!started2) lines2.push(cell.title);
-      started2 = true;
+      if (!started3) lines2.push(cell.title);
+      started3 = true;
       if (typeof row2 === "string") lines2.push(row2);
       else {
         flush();
@@ -23093,7 +23093,7 @@ function notebookPage(view, input, byteLimit) {
         );
       }
     }
-    if (started2) lines2.push("");
+    if (started3) lines2.push("");
   }
   if (more) lines2.push(`[Partial notebook. Continue with Read offset=${n}.]`);
   else if (first > 1 && first > n) throw new RangeError(`End of notebook: ${n} rows. Use a smaller offset.`);
@@ -57369,11 +57369,11 @@ var SessionIdleTracker = class {
   /** What the transcript says of the turns. A message that waited for the stop
    *  begins its turn with no idle between; the message of the stopped turn can
    *  come later than the person's Stop, but not later than the written one. */
-  read({ stopped, started: started2, finished: finished3 }) {
+  read({ stopped, started: started3, finished: finished3 }) {
     if (stopped) this.stopped();
     else if (finished3 && this.stop?.typed) this.stop = null;
     if (stopped && this.stop) this.stop.written = true;
-    if (started2 && (this.stop?.written || this.stop?.idle)) this.stop = null;
+    if (started3 && (this.stop?.written || this.stop?.idle)) this.stop = null;
   }
   /** Call on every socket (re)open — starts a window during which an idle
    *  transition won't fire a toast (covers the attach-replay blip). */
@@ -57981,13 +57981,13 @@ function checkTaskChanges(ctx, call, requestId, ids, createdIds = []) {
   const signal = call.controller?.signal;
   const cancelled = "Task check cancelled";
   if (signal?.aborted || ctx.pendingMcpCalls.get(requestId) !== call) return Promise.resolve(cancelled);
-  const started2 = performance.now();
+  const started3 = performance.now();
   return new Promise((resolve2) => {
     const abort = () => finish(false, cancelled);
     const timer = setTimeout(() => finish(false, "Task hook timed out"), 15e3);
     const finish = (allowed, reason2) => {
       if (call.finishTaskHook !== finish) return;
-      call.taskHookMs = performance.now() - started2;
+      call.taskHookMs = performance.now() - started3;
       delete call.finishTaskHook;
       signal?.removeEventListener("abort", abort);
       clearTimeout(timer);
@@ -58116,7 +58116,7 @@ async function runPostToolHooks(run2, hooks, call, result) {
       ...call.cwd && !hook.payload.cwd ? { cwd: call.cwd } : {},
       ...failed2 ? { error: current3 } : { tool_response: current3 }
     };
-    const started2 = Date.now();
+    const started3 = Date.now();
     let outcome;
     try {
       outcome = await run2({
@@ -58143,7 +58143,7 @@ async function runPostToolHooks(run2, hooks, call, result) {
       hookId: hook.hookId,
       outcome: outcome.outcome,
       exitCode: outcome.exitCode,
-      durationMs: outcome.durationMs ?? Date.now() - started2,
+      durationMs: outcome.durationMs ?? Date.now() - started3,
       ...decision.failed && outcome.outcome === "success" && outcome.exitCode === 0 ? { invalid: true } : {}
     });
     decisions.push({ decision, required: hook.required });
@@ -62450,7 +62450,7 @@ var TabStart = class {
     }
     const host = catalog?.current;
     const cold = history.cachedJsonlEntries.length === 0;
-    const resume = stored && !(cold && tab.connection.generation > 1);
+    const resume = stored && !(cold && tab.ports.respawned);
     const cursor = resume ? await history.getMirrorCursor() : null;
     const needsPage = cold && cursor && needsReplayPage(await history.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? []);
     if (!this.live(sock)) return;
@@ -72829,6 +72829,16 @@ var SessionTodos = class _SessionTodos {
   }
 };
 
+// ../packages/host/main/host-generation.ts
+function hostGeneration() {
+  const value2 = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
+  return Number.isSafeInteger(value2) && value2 >= 0 ? value2 : 0;
+}
+var started2 = Date.now();
+function hostOrder() {
+  return process.env.KAMIN_EXTHOST_GENERATION === void 0 ? started2 : hostGeneration();
+}
+
 // ../packages/host/main/mcp/permission-manager.ts
 init_client_tools();
 var NATIVE_CATEGORIES = {
@@ -73044,8 +73054,6 @@ function relayToTab(tabId, question, signal) {
 }
 
 // ../packages/host/main/ws/kaminide-tab.ts
-var parsedGeneration = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
-var GENERATION = Number.isSafeInteger(parsedGeneration) && parsedGeneration >= 0 ? parsedGeneration : 0;
 async function runHook(msg, cwd, tabId) {
   let verifiedPluginRoot;
   if (msg.codexToolHook) {
@@ -73062,7 +73070,8 @@ async function runHook(msg, cwd, tabId) {
 var kaminTabPorts = {
   socket: sessionSocket,
   opened: relayQuestions2,
-  generation: GENERATION,
+  generation: hostOrder(),
+  respawned: hostGeneration() > 1,
   recordIdentity: recordConversationIdentity,
   notices: {
     offerChoice: offerResumeChoice,
@@ -73174,14 +73183,6 @@ function newTab(host, config, opts, tabId, resume) {
 
 // ../packages/host/main/tabs/open-tabs.ts
 init_page_events();
-
-// ../packages/host/main/host-generation.ts
-function hostGeneration() {
-  const value2 = Number.parseInt(process.env.KAMIN_EXTHOST_GENERATION ?? "0", 10);
-  return Number.isSafeInteger(value2) && value2 >= 0 ? value2 : 0;
-}
-
-// ../packages/host/main/tabs/open-tabs.ts
 var OpenTabs = class {
   constructor(window10) {
     this.window = window10;
@@ -73196,7 +73197,7 @@ var OpenTabs = class {
   // here because the extension consumes host activeChange events in order, so seq
   // order == intent order regardless of how the IPC frames race downstream.
   switchSeq = 0;
-  generation = hostGeneration();
+  generation = hostOrder();
   /** Numbers every list a view is sent: a view takes the newest one, whether
    *  it came as a change event or as the snapshot it asked for. */
   listRevision = 0;
@@ -73247,13 +73248,13 @@ var OpenTabs = class {
   }
   /** The whole list with its revision (tab:list-snapshot). */
   snapshot() {
-    return { revision: this.listRevision, tabs: this.list() };
+    return { revision: this.listRevision, generation: this.generation, tabs: this.list() };
   }
   tellListChanged() {
     this.announce();
     this.listRevision++;
     if (this.window.isDestroyed()) return;
-    emitPageEvent(this.window.webContents, "tab:list-changed", this.list(), this.listRevision);
+    emitPageEvent(this.window.webContents, "tab:list-changed", this.list(), this.listRevision, this.generation);
   }
 };
 
@@ -77179,7 +77180,7 @@ function catchUp(host, views, parts, sink) {
   const send = sink ?? host.catchUpSink(views, parts.bracket?.syncId);
   const list2 = parts.list || parts.bracket ? tabs2.tabListSnapshot() : void 0;
   if (parts.bracket) send("workspace:snapshot-start", list2.tabs, tabs2.activeSwitch().tabId, parts.bracket.recovery);
-  if (list2) send("tab:list-changed", list2.tabs, list2.revision);
+  if (list2) send("tab:list-changed", list2.tabs, list2.revision, list2.generation);
   if (parts.switched) {
     const { tabId, seq, generation: generation3 } = tabs2.activeSwitch();
     send("tab:switched", tabId, seq, generation3);
@@ -77475,8 +77476,8 @@ var InvokeDiagnostics = class {
     const state = this.state(view);
     const documentRef = ref("document", generation3);
     state.documentRef = documentRef;
-    const started2 = Date.now();
-    const record7 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started2);
+    const started3 = Date.now();
+    const record7 = (stage) => this.record(state, documentRef, channel, id, stage, Date.now() - started3);
     record7("host-received");
     return {
       handler: (outcome) => record7(`handler-${outcome}`),
@@ -78097,10 +78098,10 @@ var ViewTransport = class {
    *  page left without its frames is explained by the log (10.12: a reloaded
    *  chat stayed on "Restoring your session..." with 20 refusals and no reason). */
   async post(view, frame, post2, parts) {
-    const started2 = Date.now();
+    const started3 = Date.now();
     const accepted = await view.postMessage(post2);
     if (!accepted) {
-      const waitMs = Date.now() - started2;
+      const waitMs = Date.now() - started3;
       try {
         transportLog.warn(`[bridge] post refused ${JSON.stringify({
           role: this.views.get(view)?.role,
@@ -81942,7 +81943,7 @@ var McpServerManager = class {
 
 // ../packages/host/main/mcp/startup.ts
 function mcpStartup(initialize) {
-  let started2 = false;
+  let started3 = false;
   let disposed = false;
   let release;
   const admission = new Promise((resolve2) => {
@@ -81955,8 +81956,8 @@ function mcpStartup(initialize) {
     release();
   }
   function start() {
-    if (started2 || disposed) return;
-    started2 = true;
+    if (started3 || disposed) return;
+    started3 = true;
     clearTimeout(fallback);
     deadline2 = setTimeout(finish, 1500);
     void initialize().then(finish, finish);

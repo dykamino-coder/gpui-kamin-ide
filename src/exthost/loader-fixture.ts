@@ -22,7 +22,8 @@ function stubWorkspaceHost(): WorkspaceHost {
   return {
     getFolderPath: () => null,
     onDidChangeFolder: noop,
-    listFiles: () => Promise.resolve([]),
+    findFiles: () => Promise.resolve([]),
+    containedPatterns: () => Promise.resolve([]),
     watchFiles: noop,
     fs: {
       stat: () => Promise.reject(new Error("unused")),

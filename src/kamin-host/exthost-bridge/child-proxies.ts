@@ -13,7 +13,7 @@ import { recycler } from "../services/recycle.js"
 import { sealSecret, type SecretRelay, unsealSecret } from "../services/secret-crypto.js"
 import * as storage from "../services/storage.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "../services/workspace.js"
-import { HOST_FS, HOST_LIST_FILES, HOST_SESSION } from "./protocol.js"
+import { HOST_FILES, HOST_FS, HOST_SESSION } from "./protocol.js"
 
 /** Capabilities the child orchestrator threads into the proxies. */
 export interface ChildDeps {
@@ -58,7 +58,8 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       rename: (src, dst, overwrite) => mutate("rename", src, dst, overwrite),
       copy: (src, dst, overwrite) => mutate("copy", src, dst, overwrite),
     },
-    listFiles: () => call(HOST_LIST_FILES),
+    findFiles: (query) => call(HOST_FILES, "findFiles", query),
+    containedPatterns: (patterns) => call(HOST_FILES, "containedPatterns", patterns),
     watchFiles: (fn) => deps.watchFiles(fn),
     config: {
       registerDefaults: (values) => { config.registerConfigDefaults(values) },

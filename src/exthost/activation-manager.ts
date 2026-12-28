@@ -8,13 +8,11 @@
 // (at startup) and `onCommand:<id>` (via the registry's missing-command hook).
 // `onLanguage` / `onView` / `onUri` / `onWebviewPanel` / … are matched by the
 // same `fireEvent` path the moment their subsystems (B5–B7) start firing them.
-import { minimatch } from "minimatch"
 import { slowActivationStatus, type SlowActivationReport } from "./activation-status.js"
 import type { StatusBar } from "./api/status-bar.js"
 
 const STAR = "*"
 const WORKSPACE_CONTAINS = "workspaceContains:"
-const GLOB_CHARS = ["*", "?", "[", "]", "{", "}"]
 // VS Code caps a single activate() at 10s then proceeds; we mirror that so one
 // hanging extension can't block startup against the cold-start budget. The
 // activation itself is never stopped; past the limit it is reported (H23).
@@ -78,12 +76,17 @@ export class ActivationManager {
     void settled.then(() => { if (this.retired.get(id) === settled) this.retired.delete(id) })
   }
 
-  /** Activate `*` extensions and any `workspaceContains:<glob|path>` matched
-   *  against the workspace file list (workspace-relative POSIX paths).
+  /** The `workspaceContains:` patterns that extensions still wait for. */
+  waitedPatterns(): string[] {
+    return [...new Set(this.waiting().flatMap(patternsOf))]
+  }
+
+  /** Activate `*` extensions and those that wait for one of the `contained`
+   *  `workspaceContains:` patterns.
    *  `onStartupFinished` is intentionally NOT handled here — the loader fires
    *  it separately AFTER this settles, matching VS Code's ordering. */
-  async activateStartup(workspaceFiles: readonly string[]): Promise<void> {
-    const ready = this.waiting().filter((e) => matchesStartup(e.events, workspaceFiles))
+  async activateStartup(contained: readonly string[]): Promise<void> {
+    const ready = this.waiting().filter((e) => e.events.includes(STAR) || patternsOf(e).some((p) => contained.includes(p)))
     // Parallel (like VS Code) — a slow/hanging activate must not block the others.
     await Promise.all(ready.map((ext) => this.run(ext.id)))
   }
@@ -157,24 +160,5 @@ function withTimeout(p: Promise<void>, ms: number, onTimeout: () => void): Promi
   return Promise.race([p.finally(() => { clearTimeout(timer) }), t])
 }
 
-function matchesStartup(events: readonly string[], files: readonly string[]): boolean {
-  for (const e of events) {
-    if (e === STAR) return true
-    if (e.startsWith(WORKSPACE_CONTAINS) && workspaceContainsMatch(e.slice(WORKSPACE_CONTAINS.length), files)) {
-      return true
-    }
-  }
-  return false
-}
-
-/** `workspaceContains:` takes a glob OR a bare relative path. VS Code globs
- *  patterns with metacharacters and otherwise checks for plain path existence;
- *  we mirror that against the indexed file list (a bare dir matches anything
- *  under it). Note: paths the index excludes (e.g. `.git`) can't match — a
- *  known approximation of VS Code's direct filesystem probe. */
-function workspaceContainsMatch(pattern: string, files: readonly string[]): boolean {
-  if (GLOB_CHARS.some((c) => pattern.includes(c))) {
-    return files.some((f) => minimatch(f, pattern, { dot: true }))
-  }
-  return files.some((f) => f === pattern || f.startsWith(`${pattern}/`))
-}
+const patternsOf = ({ events }: ActivatableExtension): string[] =>
+  events.filter((e) => e.startsWith(WORKSPACE_CONTAINS)).map((e) => e.slice(WORKSPACE_CONTAINS.length))
