@@ -8,6 +8,7 @@ use crate::ui::contributed_tree::BASE_INDENT_PX;
 use crate::ui::contributed_tree::CIRCLE_OUTLINE;
 use crate::ui::contributed_tree::FOLDER;
 use crate::ui::contributed_tree::{CHECK, INDENT_PX};
+use crate::ui::ctree::lines::LINE_H;
 use crate::ui::ctree::types::{CHECKED, NONE, TreeNodeDto, UNCHECKED};
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
@@ -21,13 +22,14 @@ pub(crate) fn indent(depth: f32) -> f32 {
     depth * INDENT_PX + BASE_INDENT_PX
 }
 /// `.loading` / `.emptyChild`: fs-xs, text-muted, py 2 + отступ уровня.
-pub(crate) fn muted_line(text: String, depth: f32, p: &Palette) -> AnyElement {
+pub(crate) fn muted_line(text: &'static str, depth: f32, p: &Palette) -> AnyElement {
     div()
+        .h(px(LINE_H))
         .pl(px(indent(depth)))
         .py(px(2.0))
         .text_size(px(m::FS_XS))
         .text_color(rgba(p.text_muted))
-        .child(SharedString::from(text))
+        .child(text)
         .into_any_element()
 }
 /// Иконка узла: ThemeIcon → codicon; resourceUri → иконка файла/папки;

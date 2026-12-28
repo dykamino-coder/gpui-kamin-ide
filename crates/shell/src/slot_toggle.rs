@@ -1,7 +1,7 @@
 //! The eye button of a panel: one click hides a shown panel, the next shows it.
 
 use crate::activity::PanelSlot;
-use crate::layout_visibility::{hide_flag, set_flags, slot_flags};
+use crate::layout_visibility::{FILE_CARD, file_card_shown, set_flags, slot_flags};
 use kamin_model::LayoutSnapshot;
 
 /// Whether the slot's card is on screen: every flag it needs is on.
@@ -19,10 +19,22 @@ pub(crate) fn slot_shown(l: &LayoutSnapshot, slot: PanelSlot) -> bool {
 /// Hide a shown panel (the flag of its Layout menu entry) or show a hidden one
 /// together with its parent panel. Returns the layout patch to persist.
 pub(crate) fn toggle_slot(l: &mut LayoutSnapshot, slot: PanelSlot) -> Option<serde_json::Value> {
-    if slot_shown(l, slot) {
-        set_flags(l, &[hide_flag(slot)?], false)
+    let shown = slot_shown(l, slot);
+    toggle(l, shown, slot_flags(slot))
+}
+
+/// The same for the file block; Center Bottom under it stays as it is.
+pub(crate) fn toggle_file_card(l: &mut LayoutSnapshot) -> Option<serde_json::Value> {
+    let shown = file_card_shown(l);
+    toggle(l, shown, FILE_CARD)
+}
+
+/// The last flag is the card's own one, those before it are its parents'.
+fn toggle(l: &mut LayoutSnapshot, shown: bool, flags: &[&str]) -> Option<serde_json::Value> {
+    if shown {
+        set_flags(l, &flags[flags.len() - 1..], false)
     } else {
-        set_flags(l, slot_flags(slot), true)
+        set_flags(l, flags, true)
     }
 }
 
@@ -31,10 +43,11 @@ mod tests {
     use super::*;
     use crate::layout_visibility::flag_mut;
 
-    const KEYS: [&str; 8] = [
+    const KEYS: [&str; 9] = [
         "main",
         "mainBottom",
         "file",
+        "fileTop",
         "fileBottom",
         "right",
         "rightTop",
@@ -84,6 +97,23 @@ mod tests {
             patch,
             serde_json::json!({"rightPanelVisible": true, "rightPanelBottomVisible": true})
         );
+    }
+
+    #[test]
+    fn the_file_block_and_the_block_under_it_hide_independently() {
+        let mut l = layout(u32::MAX);
+        assert_eq!(
+            toggle_file_card(&mut l),
+            Some(serde_json::json!({"filePanelTopVisible": false}))
+        );
+        assert!(slot_shown(&l, PanelSlot::CentralBottom));
+        toggle_slot(&mut l, PanelSlot::CentralBottom).unwrap();
+        assert!(!slot_shown(&l, PanelSlot::CentralBottom));
+        // Bringing the bottom back does not bring the file block along.
+        toggle_slot(&mut l, PanelSlot::CentralBottom).unwrap();
+        assert!(slot_shown(&l, PanelSlot::CentralBottom) && !file_card_shown(&l));
+        toggle_file_card(&mut l).unwrap();
+        assert_eq!(l, layout(u32::MAX));
     }
 
     #[test]

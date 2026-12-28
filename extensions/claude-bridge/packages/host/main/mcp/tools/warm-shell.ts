@@ -8,7 +8,7 @@
 // start; only the start-up time moves off the critical path.
 import { spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
-import { windowsJobRunner } from './windows-job-runner'
+import { bashMayStartAhead, windowsJobRunner } from './windows-job-runner'
 import { bufferedOutputRunner, POWERSHELL_OUTPUT_SETUP } from './powershell-output'
 
 /** A started shell has not proven anything until it is used, so it is kept
@@ -86,26 +86,14 @@ function startWaiting(shell: string, flags: string[], kind: WarmKind, env: NodeJ
 function discard(entry: Waiting): void {
   clearTimeout(entry.timer)
   if (waiting.get(entry.key) === entry) waiting.delete(entry.key)
-  const { child, kind } = entry
+  const { child } = entry
   child.stdin?.destroy()
   if (child.exitCode !== null || child.signalCode !== null) return
-  const terminate = () => {
-    try {
-      child.kill()
-    } catch {
-      /* already gone */
-    }
+  try {
+    child.kill()
+  } catch {
+    /* already gone */
   }
-  if (process.platform === 'win32' && kind !== 'powershell' && !windowsJobRunner()) {
-    // Git Bash's launcher creates a suspended child before resuming it.
-    // Killing the launcher mid-start can orphan that child with inherited
-    // handles. The waiting script exits on EOF, before executing any input.
-    const fallback = setTimeout(terminate, 2000)
-    fallback.unref()
-    child.once('exit', () => clearTimeout(fallback))
-    return
-  }
-  terminate()
 }
 
 /** Takes the waiting shell for `key` (null if none or it died) and starts the
@@ -139,6 +127,7 @@ export function takeWarmShell(
 }
 
 function startStandby(key: string, shell: string, flags: string[], kind: WarmKind, env: NodeJS.ProcessEnv): void {
+  if (kind !== 'powershell' && !bashMayStartAhead()) return
   // Speculative startup must never lose the shell already acquired by this call.
   let child: ChildProcess
   try {

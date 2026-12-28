@@ -7,6 +7,8 @@ export interface WarmSearchOptions {
   maxRecords?: number
   /** Opt in to NUL-delimited newest-first file paths (includes offset and lookahead). */
   newest?: number
+  /** Answer with a JSON object a line: a matching line, with this many characters around its match. */
+  snippet?: readonly [before: number, after: number]
   signal?: AbortSignal
   onProgress?: () => void
 }

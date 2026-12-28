@@ -1,7 +1,7 @@
 //! A mirror is a read model. Only its current editor can commit a revision.
 import { isAbsolute } from "node:path"
 import { URI } from "vscode-uri"
-import type { DocumentHost, HostDocument } from "../host-services.js"
+import type { DocumentHost, HostDocument, HostTextEdit } from "../host-services.js"
 import { needsConfirmation, type Approve } from "./workspace-resources.js"
 
 // vscode-uri lowercases Windows drive letters. Keep the editor's actual key
@@ -35,6 +35,12 @@ export function editorFailure(method: string, err: unknown): false {
 export async function saveOwned(host: DocumentHost, doc: HostDocument | undefined): Promise<boolean> {
   const ref = revision(doc)
   return !!ref && await requestEditor(host, "kamin:editor:save", ref)
+}
+
+/** Edits of the revision the extension saw. */
+export async function editOwned(host: DocumentHost, doc: HostDocument | undefined, edits: readonly HostTextEdit[]): Promise<boolean> {
+  const ref = revision(doc)
+  return !!ref && (!edits.length || await requestEditor(host, "kamin:editor:applyVersionedEdits", { ...ref, edits }))
 }
 
 interface Position { line: number; character: number }

@@ -48,6 +48,7 @@ export async function openPage(
   // A detached session needs counters even if delivery stays blocked.
   if (output.writable && !output.writable()) void index.rebuild()
   if (incremental && resume && stat.size - cursor.pos <= HISTORY_PAGE_BYTES) {
+    output.startRun(undefined)
     const end = await streamFrom(output, filePath, cursor.pos, live)
     if (!live()) return false
     at.lastOffset = end
@@ -66,6 +67,7 @@ export async function openPage(
     // A mismatching mirror remains visible until its replacement is ready.
     if ((cursor && !resume) || at.replaceOnPage) output.status({ status: 'watching', filePath, compacted: true })
     at.replaceOnPage = false
+    output.startRun(page.nextPos)
     if (!(await output.deliver(page.records, true, live))) return false
     if (!live()) return false
     at.lastOffset = page.endPos

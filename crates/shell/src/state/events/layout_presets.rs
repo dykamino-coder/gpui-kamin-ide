@@ -117,6 +117,10 @@ impl RootView {
                 let patch = crate::slot_toggle::toggle_slot(&mut self.layout, slot);
                 self.persist_layout_patch(patch);
             }
+            ShellEvent::ToggleFileCard => {
+                let patch = crate::slot_toggle::toggle_file_card(&mut self.layout);
+                self.persist_layout_patch(patch);
+            }
             ShellEvent::ApplyLayoutPreset(name) => {
                 let presets = crate::layout_store::load_presets();
                 if let Some(pr) = presets.iter().find(|p| p.name == name) {
@@ -124,10 +128,11 @@ impl RootView {
                     // все вне-схемные ключи (открытые файлы, тему, раскладку
                     // тулов, порядок чипов) одним кликом (аудит персиста, P0).
                     let mut patch = pr.snapshot.clone();
-                    // A preset saved before the right top card had its own
-                    // flag shows that card, in the file as on screen.
+                    // A preset saved before a top card had its own flag
+                    // shows that card, in the file as on screen.
                     if let Some(obj) = patch.as_object_mut() {
                         obj.entry("rightPanelTopVisible").or_insert(true.into());
+                        obj.entry("filePanelTopVisible").or_insert(true.into());
                     }
                     crate::layout_store::save_patch(patch.clone());
                     if let Ok(snap) = serde_json::from_value::<kamin_model::LayoutSnapshot>(patch) {

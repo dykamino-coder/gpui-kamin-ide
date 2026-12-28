@@ -52,7 +52,6 @@ pub fn file_tree(
     // титул «PROJECT», кнопки disabled (`FileTreeHeader.tsx:22-76`).
     let header = tree_header(
         workspace,
-        tree,
         all_collapsed,
         has_editor_file,
         p,

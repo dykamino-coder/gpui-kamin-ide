@@ -38,6 +38,7 @@ function chat(engine: 'claude' | 'antigravity' = 'claude') {
   const mod = {
     holdsWhileBusy: true,
     healthy: () => true,
+    whenEmpty: () => {},
     submit: vi.fn(() => true),
     steer: vi.fn(() => true),
     withdrawSubmission: () => false,

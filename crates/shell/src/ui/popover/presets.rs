@@ -216,10 +216,6 @@ fn ask(
         body: body.into(),
         confirm_label: confirm.into(),
         danger: true,
-        prompt: None,
-        placeholder: None,
-        validate: None,
-        cancel_label: None,
-        action,
+        ..Modal::of(action)
     })
 }

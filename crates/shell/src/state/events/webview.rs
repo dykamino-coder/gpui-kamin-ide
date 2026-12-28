@@ -111,11 +111,9 @@ impl RootView {
                 .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                     id: "web-restart".into(),
                     severity: "warning".into(),
-                    title: None,
                     message,
                     actions: vec!["Dismiss".into()],
-                    duration_ms: None,
-                    sticky: false,
+                    ..Default::default()
                 }));
         }
         cx.notify();

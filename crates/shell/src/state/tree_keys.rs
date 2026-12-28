@@ -6,6 +6,8 @@ use crate::state::model::RootView;
 use crate::ui::{file_list::same_path, fmenu::prompts, focus_ring};
 use gpui::Window;
 
+mod contributed;
+
 impl RootView {
     fn selected_row(&self, window: &Window, cx: &gpui::App) -> Option<String> {
         if self.renaming_session.is_some()

@@ -2843,15 +2843,17 @@ impl Interactivity {
             }
         }
 
+        // KaminIDE patch: before the clip of the children, which leaves the border
+        // out: the border is part of the box for the mouse.
+        let hitbox = if self.should_insert_hitbox(&style, window, cx) {
+            // KaminIDE patch: a retained record notes the hover it paints
+            // over this hitbox (`Window::retained_hovers`).
+            let hover = self.rare().is_some_and(|rare| rare.hover_style.is_some());
+            Some(window.insert_hitbox_with(bounds, self.hitbox_behavior, hover))
+        } else {
+            None
+        };
         window.with_child_style(&style, bounds, |window| {
-            let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                // KaminIDE patch: a retained record notes the hover it paints
-                // over this hitbox (`Window::retained_hovers`).
-                let hover = self.rare().is_some_and(|rare| rare.hover_style.is_some());
-                Some(window.insert_hitbox_with(bounds, self.hitbox_behavior, hover))
-            } else {
-                None
-            };
             let scroll_offset = self.clamp_scroll_position(bounds, &style, window, cx);
             f(&style, scroll_offset, hitbox, window, cx)
         })
@@ -5117,6 +5119,10 @@ impl ScrollHandle {
         self.0.borrow().child_bounds.len()
     }
 }
+
+#[cfg(test)]
+#[path = "border_hit_tests.rs"]
+mod border_hit_tests;
 
 #[cfg(test)]
 mod tests {

@@ -61,6 +61,8 @@ impl RootView {
                 let _ = self
                     .tx
                     .try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
+                self.sov.ws_open = false;
+                self.close_ws();
             }
         } else if self.sov.fif_open {
             self.activate_find_hit(self.sov.fif_gen, self.fif_active_idx());
@@ -85,5 +87,52 @@ impl RootView {
             return;
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::workspace_symbols::SymbolHit;
+    use gpui::{AppContext as _, TestAppContext, VisualTestContext};
+
+    struct Blank;
+    impl gpui::Render for Blank {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+            gpui::Empty
+        }
+    }
+
+    #[gpui::test]
+    fn enter_opens_the_symbol_and_closes_the_search(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let (tx, rx) = smol::channel::unbounded();
+        let root = cx.new(|cx| RootView::initial_state(tx, cx));
+        let w = cx.add_window(|_, _| Blank);
+        let mut cx = VisualTestContext::from_window(*w, cx);
+        let mut enter = |hits: Vec<SymbolHit>| {
+            cx.update(|window, cx| {
+                root.update(cx, |r, cx| {
+                    r.sov.ws_open = true;
+                    r.sov.ws_results = hits;
+                    r.press_enter(&PressEnter, window, cx);
+                    (r.sov.ws_open, r.sov.ws_results.len())
+                })
+            })
+        };
+        // Nothing to open yet: the search stays for the next letter.
+        assert_eq!(enter(vec![]), (true, 0));
+        assert!(rx.try_recv().is_err());
+        let hit = SymbolHit {
+            name: "apple".into(),
+            kind: 11,
+            container: None,
+            uri: "a.txt".into(),
+            line: Some(2),
+        };
+        assert_eq!(enter(vec![hit]), (false, 0));
+        assert!(
+            matches!(rx.try_recv(), Ok(ShellEvent::Ed(EdEvent::OpenFileAt(path, 2))) if path == "a.txt")
+        );
     }
 }

@@ -3,7 +3,7 @@ import type * as nodeFs from "node:fs"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { isProfileSizedRoot } from "./profile-root.js"
-import { addEventSink, type FsEvent, stopWorkspaceWatch, watchWorkspace } from "./watcher.js"
+import { addEventSink, type FsEvent, watchWorkspace } from "./watcher.js"
 
 type Listener = (event: "rename" | "change", name: string | null) => void
 const mocks = vi.hoisted(() => ({ watch: vi.fn() }))
@@ -18,7 +18,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   unsubscribe()
-  stopWorkspaceWatch()
+  watchWorkspace(null)
   vi.useRealTimers()
   vi.unstubAllEnvs()
   vi.clearAllMocks()
@@ -42,18 +42,18 @@ function start(root: string) {
   return { source, report: (event: "rename" | "change", name: string) => { report?.(event, name) } }
 }
 
-it("retires the previous watcher immediately and drops delayed starts and stale events", async () => {
+it("retires the previous watcher immediately and drops its restart and stale events", async () => {
   const root = join(process.cwd(), "project")
   const old = start(root)
   expect(mocks.watch).toHaveBeenCalledExactlyOnceWith(root, { recursive: true }, expect.any(Function))
   old.report("rename", "a.ts")
   old.source.emit("error", Object.assign(new Error("watch lost"), { code: "ENOSPC" }))
-  watchWorkspace(join(root, "second"), 4000)
+  start(join(root, "second"))
   expect(old.source.close).toHaveBeenCalledOnce()
   old.report("rename", "b.ts")
-  stopWorkspaceWatch()
+  watchWorkspace(null)
   await vi.advanceTimersByTimeAsync(10_000)
-  expect(mocks.watch).toHaveBeenCalledOnce()
+  expect(mocks.watch).toHaveBeenCalledTimes(2)
   expect(batches).toEqual([])
   expect(vi.getTimerCount()).toBe(0)
 })
@@ -74,5 +74,18 @@ it("skips vendor folders inside the project, whatever folder the project itself 
   for (const name of [...gone, join("a", "node_modules"), join("node_modules", "pkg"), ".git"]) report("rename", name)
   await vi.advanceTimersByTimeAsync(100)
   await vi.waitFor(() => { expect(batches).toHaveLength(1); })
-  expect(batches).toEqual([gone.flatMap(name => ["unlink", "unlinkDir"].map(kind => ({ kind, path: join(root, name) })))])
+  expect(batches).toEqual([gone.map(name => ({ kind: "unlink", path: join(root, name) }))])
+})
+
+it("watches only while somebody listens", () => {
+  unsubscribe()
+  const { source } = start(join(process.cwd(), "project"))
+  expect(mocks.watch).not.toHaveBeenCalled()
+  const first = addEventSink(() => undefined)
+  unsubscribe = addEventSink(() => undefined)
+  expect(mocks.watch).toHaveBeenCalledOnce()
+  first()
+  expect(source.close).not.toHaveBeenCalled()
+  unsubscribe()
+  expect(source.close).toHaveBeenCalledOnce()
 })

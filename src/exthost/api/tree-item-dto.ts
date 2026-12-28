@@ -77,12 +77,17 @@ function readCheckbox(v: unknown): { state: number; tooltip?: string } | undefin
   return undefined
 }
 
+/** The text of the row: the label, else the name of the file it stands for. */
+export function itemLabel(item: TreeItemLike): string {
+  return readText(item.label) ?? resourceString(item.resourceUri)?.split(/[\\/]/).pop() ?? ""
+}
+
 export function toDto(item: TreeItemLike, handle: string): TreeNodeDto {
   const icon = readIcon(item.iconPath)
   const resourceUri = resourceString(item.resourceUri)
   const dto: TreeNodeDto = {
     handle,
-    label: readText(item.label) ?? (resourceUri ? resourceUri.split(/[\\/]/).pop() ?? "" : ""),
+    label: itemLabel(item),
     collapsibleState: typeof item.collapsibleState === "number" ? item.collapsibleState : 0,
   }
   const description = asString(item.description)

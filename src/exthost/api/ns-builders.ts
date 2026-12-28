@@ -58,7 +58,9 @@ const DECO_STRING_FIELDS = ["backgroundColor", "border", "borderRadius", "color"
 /** Map vscode DecorationRenderOptions → the string-only DTO the renderer turns
  *  into a CSS class. ThemeColor objects (non-string colors) are dropped. */
 function toDecoOptions(o: unknown): DecorationRenderOptionsDto {
-  const opt = (o ?? {}) as Record<string, unknown>
+  const given = (o ?? {}) as Record<string, unknown>
+  // `activeColorTheme` is dark, so its overrides apply.
+  const opt = { ...given, ...(given.dark as Record<string, unknown> | undefined) }
   const out: DecorationRenderOptionsDto = {}
   if (typeof opt.isWholeLine === "boolean") out.isWholeLine = opt.isWholeLine
   if (typeof opt.overviewRulerLane === "number") out.overviewRulerLane = opt.overviewRulerLane
@@ -218,7 +220,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
       const name = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? p
       return Promise.resolve({ uri: Uri.file(p), name, index: 0 })
     },
-    showTextDocument: (target: unknown) => editors.showTextDocument(target),
+    showTextDocument: editors.showTextDocument,
     createOutputChannel: (name: string) => createOutputChannel(h.emitOutputEvent, extId, name),
     // Overloads: (id, alignment?, priority?) | (alignment?, priority?).
     createStatusBarItem: (a?: unknown, b?: unknown, c?: unknown) => {

@@ -32,11 +32,10 @@ impl Question {
             .into(),
             confirm_label: "Apply".into(),
             danger: true,
-            prompt: None,
-            cancel_label: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::WorkspaceEdit(ticket, std::sync::Arc::new(question)),
+            ..Modal::of(ModalAction::WorkspaceEdit(
+                ticket,
+                std::sync::Arc::new(question),
+            ))
         })
     }
 

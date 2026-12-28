@@ -133,19 +133,7 @@ pub(crate) fn pill_wrap(id: String, p: &Palette) -> gpui::Stateful<gpui::Div> {
         .bg(rgba(p.bg_surface))
         .border_1()
         .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(vec![gpui::BoxShadow {
-            color: gpui::Rgba {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 0.35,
-            }
-            .into(),
-            offset: gpui::point(px(0.), px(4.)),
-            blur_radius: px(16.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
+        .shadow(crate::ui::shadows::dropdown())
 }
 /// Пилюля в overlay: absolute на якоре строки (справа от сайдбара).
 pub fn overlay_pill(

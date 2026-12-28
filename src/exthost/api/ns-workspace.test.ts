@@ -7,8 +7,8 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { URI } from "vscode-uri"
 import * as fsIo from "../../kamin-host/services/file-io.js"
-import { containedPatterns, findFiles } from "../../kamin-host/services/find-files.js"
-import type { IndexedFileRef, WatchEvent, WorkspaceHost } from "../host-services.js"
+import { matchFiles } from "../../kamin-host/services/find-files.js"
+import type { WatchEvent, WorkspaceHost } from "../host-services.js"
 import { WorkspaceEdit } from "./classes-core.js"
 import type { NsHooks } from "./ns-builders.js"
 import { buildDocuments } from "./ns-documents.js"
@@ -22,14 +22,14 @@ interface Harness {
   emitFolderChange: (path: string | null) => void
 }
 
-function makeWorkspace(folderPath: string | null, files: IndexedFileRef[] = []): Harness {
+function makeWorkspace(folderPath: string | null, files: string[] = []): Harness {
   const watchSinks = new Set<(e: readonly WatchEvent[]) => void>()
   const folderSinks = new Set<(p: string | null) => void>()
   const workspaceHost: WorkspaceHost = {
     getFolderPath: () => folderPath,
     onDidChangeFolder: (fn) => { folderSinks.add(fn); return () => folderSinks.delete(fn) },
-    findFiles: (query) => findFiles(files, query),
-    containedPatterns: (patterns) => containedPatterns(files, patterns),
+    findFiles: async (query) => (await matchFiles(files, query)).map(rel => join(folderPath ?? "", rel)),
+    containedPatterns: () => Promise.resolve([]),
     watchFiles: (fn) => { watchSinks.add(fn); return () => watchSinks.delete(fn) },
     fs: {
       stat: (p) => fsIo.statPath(p),
@@ -137,17 +137,13 @@ describe("workspace.fs (B1)", () => {
 })
 
 describe("findFiles (B1b)", () => {
-  const files = [
-    { rel: "src/a.ts", abs: join(root || "/x", "src", "a.ts") },
-    { rel: "src/b.js", abs: join(root || "/x", "src", "b.js") },
-    { rel: "node_modules/x/c.ts", abs: join(root || "/x", "node_modules", "x", "c.ts") },
-  ]
+  const files = ["src/a.ts", "src/b.js", "node_modules/x/c.ts"]
 
   it("glob-matches the include pattern", async () => {
     const { ws } = makeWorkspace(root, files)
     const hits = await ws.findFiles("**/*.ts")
     expect(hits).toHaveLength(2)
-    expect(hits.map((u) => u.fsPath)).toContain(files[0]?.abs)
+    expect(hits.map((u) => u.fsPath)).toContain(URI.file(join(root, "src", "a.ts")).fsPath)
   })
 
   it("honours exclude + maxResults", async () => {

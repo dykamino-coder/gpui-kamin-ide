@@ -11,6 +11,8 @@ vi.mock('./folder-watch', () => ({
     constructor(readonly base: string, readonly inside: string, readonly changed: () => void) { opened.push(this) }
   },
 }))
+const helper = vi.hoisted(() => ({ trees: {} as object | null }))
+vi.mock('../../tree-watcher', () => ({ treeWatcher: () => helper.trees }))
 vi.mock('../sync/sync-client', () => ({ syncUserData, syncProjectData, resetSyncTimers: vi.fn() }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: vi.fn() }, shell: {} }))
 import { publishChangedComponents } from './open-chats'
@@ -24,15 +26,17 @@ const chat = (id: string, cwd?: string, more: Partial<Row> = {}): Row =>
 const open = () => opened.filter(({ close }) => !close.mock.calls.length)
 const show = (...next: Row[]) => { rows = next; tell() }
 
+const start = () => publishChangedComponents({
+  listTabs: () => rows as never,
+  getTab: (id: string) => rows.find((row) => row.id === id) as never,
+  onDidChangeTabs: (listener) => { tell = listener; return () => { tell = () => {} } },
+})
+
 beforeEach(() => {
   opened.length = 0
   vi.clearAllMocks()
   rows = []
-  stop = publishChangedComponents({
-    listTabs: () => rows as never,
-    getTab: (id: string) => rows.find((row) => row.id === id) as never,
-    onDidChangeTabs: (listener) => { tell = listener; return () => { tell = () => {} } },
-  })
+  stop = start()
 })
 afterEach(() => { stop() })
 
@@ -77,4 +81,16 @@ it('ends with the host', () => {
   show(chat('1', '/work/a'))
   stop()
   expect(open()).toHaveLength(0)
+})
+
+it.runIf(process.platform === 'win32')('says so and watches nothing on Windows without the watching process', () => {
+  const said = vi.spyOn(console, 'info').mockImplementation(() => {})
+  stop()
+  helper.trees = null
+  stop = start()
+  helper.trees = {}
+  show(chat('1', '/work/a'))
+  expect(opened).toHaveLength(0)
+  expect(said).toHaveBeenCalledOnce()
+  said.mockRestore()
 })

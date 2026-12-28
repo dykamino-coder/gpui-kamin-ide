@@ -95,6 +95,8 @@ export interface LayoutState {
   filePanelSplit?: number
   /** How a turn's intermediate steps show (signals/turn-steps.ts). */
   turnSteps?: 'folded' | 'expanded'
+  /** Messages carry the open file and the selected lines. */
+  attachActiveFile?: boolean
   engineModelNames?: Partial<Record<AgentEngine, readonly Pick<CodexModelInfo, 'id' | 'model' | 'displayName' | 'efforts'>[]>>
 }
 

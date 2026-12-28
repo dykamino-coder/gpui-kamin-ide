@@ -2,8 +2,8 @@ import { useEffect } from 'preact/hooks'
 
 import type { KaminBridgeApi, LayoutState, PersistedTabState, TabInfo } from '@kamin/bridge-contracts/types'
 
-import { tabJsonlLive } from '../signals/agents'
-import { tabNeedsRefill } from '../signals/jsonl'
+import { subagentTileState, tabJsonlLive } from '../signals/agents'
+import { jsonlEntriesByTab, tabNeedsRefill } from '../signals/jsonl'
 import { isClosedTab } from '../signals/tab-connection-reconcile'
 import { activeTabId, tabs, applyTabSwitch } from '../signals/tabs'
 import {
@@ -16,11 +16,11 @@ import {
 } from '../signals/ui'
 import { askReading, bindReading, dropReplies, takeReading, watchReading, type ReadingAsk } from '../signals/reading'
 import { hydrateTurnSteps } from '../signals/turn-steps'
+import { hydrateAttachActiveFile } from '../signals/file-viewer'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
 import { setFrameRetentionProvider } from '../lib/host-ready'
-import { jsonlEntriesByTab } from '../signals/jsonl'
 import { mergeInitialTabSnapshot } from '../signals/tab-connection-reconcile'
 import { snd } from '../lib/bridge-transport'
 import { SEND } from '@kamin/bridge-contracts/page-channels'
@@ -28,7 +28,6 @@ import { readWithRetry, ReadTimeoutError } from '../lib/read-with-retry'
 import { noteStartReplay, takeStartState } from '../lib/start-state'
 import { firstScreenShown } from '../lib/first-screen'
 import { buildRendererIncidentSample, countAgentRetention } from '../lib/renderer-incident-sample'
-import { subagentTileState } from '../signals/agents'
 import { ownErrors } from '../lib/own-errors'
 
 const INCIDENT_SAMPLE_INTERVAL_MS = 15_000
@@ -82,6 +81,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
         filePanelSplit.value = l.filePanelSplit
       hydrateTurnSteps(l?.turnSteps, ask.since)
+      hydrateAttachActiveFile(l?.attachActiveFile)
       if (role === 'chat') takeReading(ask, l?.reading, owners)
       keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
     }

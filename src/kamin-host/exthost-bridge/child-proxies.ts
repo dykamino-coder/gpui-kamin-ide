@@ -2,7 +2,7 @@
 // fs/compute services that only back extensions (config, storage, documents,
 // editors) IN-PROCESS, exactly as the in-process host did — so those wire
 // straight to the service modules. The shared, parent-owned surfaces (raw fs,
-// the file index, sessions, the renderer link) cross the fork boundary as RPC.
+// the files of the project, sessions, the renderer link) cross the fork boundary as RPC.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { SessionsHost, StorageHost, WatchEvent, WorkspaceHost } from "../../exthost/host-services.js"
 import * as config from "../services/config.js"
@@ -13,6 +13,7 @@ import { recycler } from "../services/recycle.js"
 import { sealSecret, type SecretRelay, unsealSecret } from "../services/secret-crypto.js"
 import * as storage from "../services/storage.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "../services/workspace.js"
+import { editorWrites } from "./editor-writes.js"
 import { HOST_FILES, HOST_FS, HOST_SESSION } from "./protocol.js"
 
 /** Capabilities the child orchestrator threads into the proxies. */
@@ -38,6 +39,16 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
     if (action !== "copy") storage.checkStoragePath(path)
     if (action === "rename" || action === "copy") storage.checkStoragePath(args[0] as string)
     await call(HOST_FS, action, path, ...args)
+  }
+  const docs: WorkspaceHost["documents"] = {
+    requestEditor: (method, payload) => requestRenderer(method, payload),
+    list: () => documents.listDocs(),
+    get: (uri) => documents.getDoc(uri),
+    open: (doc) => { documents.openFromDisk(doc) },
+    onDidOpen: (fn) => documents.onDocOpen(fn),
+    onDidChange: (fn) => documents.onDocChange(fn),
+    onDidClose: (fn) => documents.onDocClose(fn),
+    onDidSave: (fn) => documents.onDocSave(fn),
   }
   return {
     getFolderPath: () => getWorkspaceFolder().path,
@@ -68,28 +79,13 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       update: (key, value, target) => config.updateConfig(key, value, target),
       onDidChange: (fn) => config.onConfigChange(fn),
     },
-    documents: {
-      requestEditor: (method, payload) => requestRenderer(method, payload),
-      list: () => documents.listDocs(),
-      get: (uri) => documents.getDoc(uri),
-      open: (doc) => { documents.openFromDisk(doc) },
-      onDidOpen: (fn) => documents.onDocOpen(fn),
-      onDidChange: (fn) => documents.onDocChange(fn),
-      onDidClose: (fn) => documents.onDocClose(fn),
-      onDidSave: (fn) => documents.onDocSave(fn),
-    },
+    documents: docs,
     editors: {
       getActive: () => editors.getActiveEditor(),
       getSelections: (uri) => editors.getEditorSelections(uri),
       onDidChangeActive: (fn) => editors.onActiveEditorChange(fn),
       onDidChangeSelection: (fn) => editors.onEditorSelectionChange(fn),
-      applyEdits: (uri, edits, eol) => requestRenderer<boolean>("kamin:editor:applyEdits", uri, edits, eol),
-      revealRange: (uri, range, revealType) => requestRenderer<undefined>("kamin:editor:revealRange", uri, range, revealType),
-      showDocument: (uri) => requestRenderer<undefined>("kamin:editor:show", uri),
-      setDecorations: (uri, key, options, items) => { void requestRenderer("kamin:editor:setDecorations", uri, key, options, items) },
-      disposeDecorationType: (key) => { void requestRenderer("kamin:editor:disposeDecorationType", key) },
-      insertSnippet: (uri, snippet, location) => requestRenderer<boolean>("kamin:editor:insertSnippet", uri, snippet, location),
-      setSelections: (uri, selections) => { void requestRenderer("kamin:editor:setSelections", uri, selections) },
+      ...editorWrites(docs, (path) => call(HOST_FS, "stat", path)),
     },
   }
 }

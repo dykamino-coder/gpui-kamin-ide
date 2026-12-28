@@ -38,6 +38,7 @@ function chat(steersQueue = true) {
     holdsWhileBusy: true,
     steersQueue,
     healthy: () => true,
+    whenEmpty: () => {},
     submit: vi.fn(() => true),
     steer,
     withdrawSubmission: () => false,

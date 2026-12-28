@@ -211,6 +211,7 @@ describe('driver-declared information commands from chat', () => {
       const mod = {
         holdsWhileBusy: true,
         healthy: () => true,
+        whenEmpty: () => {},
         submit: vi.fn(() => true),
         abort: vi.fn(() => true),
       } as unknown as CliModTransport

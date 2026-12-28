@@ -14,7 +14,13 @@ function fixture() {
     pty: { write() {}, onData: () => ({ dispose() {} }) },
     ws: { readyState: 1, bufferedAmount: 0, send: (frame: string) => sent.push(JSON.parse(frame)) },
   } as unknown as PtySession
-  const mod = { healthy: () => true, onTurn() {}, onUnavailable() {}, onUncertain() {} } as unknown as CliModTransport
+  const mod = {
+    healthy: () => true,
+    whenEmpty: () => {},
+    onTurn() {},
+    onUnavailable() {},
+    onUncertain() {},
+  } as unknown as CliModTransport
   const control = new SessionCliControl(session, mod)
   const shown = () => {
     const { isWorking, waiting } = sent.filter((frame) => frame.type === 'session:activity').at(-1)!

@@ -1,12 +1,14 @@
 # Build from the repository root, using workspace/containerignore (see README).
-# Only crates/search is present. Cargo prunes unrelated IDE packages from
-# the workspace lock. Refuse any new registry checksum before compilation.
+# Only crates/search and the crate it is built from are present. The profiles and
+# patches of the IDE are cut off, and Cargo prunes its packages from the lock. Refuse any new registry checksum before compilation.
 FROM docker.io/library/rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS search
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY crates/search/Cargo.toml crates/search/
 COPY crates/search/src/ crates/search/src/
-RUN sed -i '/^\[workspace.dependencies\]/,$d' Cargo.toml \
+COPY crates/folder-watch/Cargo.toml crates/folder-watch/
+COPY crates/folder-watch/src/ crates/folder-watch/src/
+RUN sed -i '/^\[profile.release\]/,$d' Cargo.toml \
     && cp Cargo.lock original.lock \
     && cargo fetch \
     && awk '/^checksum = / { if (NR == FNR) seen[$3]=1; else if (!($3 in seen)) exit 1 }' original.lock Cargo.lock \

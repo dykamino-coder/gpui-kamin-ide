@@ -17,7 +17,7 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 // documents, editors) RUN IN THE CHILD. Their one coupling to the host (config
 // + storage follow the open folder) is a single string, supplied by the
 // workspace-folder mirror. The parent keeps what the renderer also needs (fs
-// ops, file index, sessions, real workspace persistence, PTY); the child reaches
+// ops, file queries, sessions, real workspace persistence, PTY); the child reaches
 // those over RPC. Mirrored shared state: workspace folder, sessions, fs-watch.
 
 /** The argv flag the parent forks the child with (`--role=exthost`). */
@@ -34,6 +34,8 @@ export const CHILD_INVOKE = "exthost:invoke"
 export const CHILD_READY = "exthost:ready"
 export const CHILD_STOP = "exthost:stop"
 export const CHILD_RESTART = "exthost:restart"
+/** Whether any extension listens to file events (boolean). */
+export const CHILD_WATCHES = "exthost:watches"
 export const CHILD_STOP_MS = 6_000
 export const HOST_STOP_MS = 7_000
 
@@ -57,7 +59,7 @@ export const HOST_WEBVIEW_REJECTED = "host:webviewRejected"
 export const HOST_REQUEST_RENDERER = "host:requestRenderer"
 /** Raw fs op the parent owns (renderer shares it): (op, ...args). */
 export const HOST_FS = "host:fs"
-/** Queries to the parent-owned file index: (op, argument). */
+/** Queries over the files of the open folder: (op, argument). */
 export const HOST_FILES = "host:files"
 /** Sessions mutator the parent owns (renderer shares it): (op, ...args). */
 export const HOST_SESSION = "host:session"

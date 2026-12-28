@@ -95,7 +95,8 @@ impl Install {
             hash.update(&buf[..n]);
         }
         tmp.flush()?;
-        let previous = crate::previous::Previous::take(&self.plan, name)?;
+        let digest = format!("{:x}", hash.finalize());
+        let previous = crate::previous::Previous::take(&self.plan, name, &digest)?;
         let mut pending = Some(tmp);
         let result = crate::recovery::retry(
             || -> Result<()> {
@@ -111,19 +112,19 @@ impl Install {
             if result.is_err() {
                 old.restore(&dest)?;
             } else {
-                old.finish(&mut self.next, self.plan.files.get(name))?;
+                old.finish(&mut self.next)?;
             }
         }
         result?;
-        self.next
-            .files
-            .insert(name.into(), format!("{:x}", hash.finalize()));
+        self.next.files.insert(name.into(), digest);
         Ok(())
     }
     pub fn finish(mut self, mut register: impl FnMut(&str) -> Result<()>) -> Result<()> {
         ensure!(self.plan.planned.is_empty(), "Truncated setup");
         self.plan.retire(&mut self.next)?;
         save(&mut self.next, &mut register)?;
-        register(self.next.binding.as_deref().context("Missing digest")?)
+        register(self.next.binding.as_deref().context("Missing digest")?)?;
+        crate::duplicates::clear(&self.next);
+        Ok(())
     }
 }

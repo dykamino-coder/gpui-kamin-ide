@@ -55,11 +55,8 @@ impl RootView {
                         .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "update-unsaved".into(),
                             severity: "warning".into(),
-                            title: None,
                             message: format!("Save “{name}” first, then update KaminIDE."),
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
+                            ..Default::default()
                         }));
                 } else if self.update_progress.is_none()
                     && let Some(info) = self.update_available.clone()
@@ -86,6 +83,7 @@ impl RootView {
                     self.ed.owners.installer = Some(path);
                     self.save_and_quit(true, cx);
                 } else {
+                    crate::update_leftovers::discard(&path);
                     let _ = self
                         .tx
                         .try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(
@@ -101,11 +99,10 @@ impl RootView {
                     .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                         id: "update-failed".into(),
                         severity: "error".into(),
-                        title: None,
                         message: format!("Update failed: {err}"),
                         actions: vec!["Dismiss".into()],
-                        duration_ms: None,
                         sticky: true,
+                        ..Default::default()
                     }));
             }
             ShellEvent::SetThemeChoice(choice) => {

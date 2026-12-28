@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ADMIN_ENGINES, type EngineDescriptor } from '../../engine/engines'
+import type { EngineDescriptor } from '../../engine/engine-descriptor'
+import { ADMIN_ENGINES } from '../../engine/engines'
 import { consoleShell, launchEngineCommand } from '../../engine/admin-commands'
 import { registerEngineAccountRoutes } from './engine-account'
 

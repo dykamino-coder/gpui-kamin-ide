@@ -6,6 +6,10 @@
 !crates/search/Cargo.toml
 !crates/search/src
 !crates/search/src/**
+!crates/folder-watch
+!crates/folder-watch/Cargo.toml
+!crates/folder-watch/src
+!crates/folder-watch/src/**
 !package.json
 !package-lock.json
 !builtin-extensions/claude-bridge/package.json

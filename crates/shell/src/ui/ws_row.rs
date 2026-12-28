@@ -1,13 +1,11 @@
 //! Строка результата поиска символов.
 
-use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
+use crate::ui::pick_row::{Place, name_and_place, pick_row};
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
+use gpui::{AnyElement, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
@@ -48,94 +46,39 @@ pub(crate) fn symbol_row(
     tx: &smol::channel::Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // Тот же `QuickOpen.module.css`: в светлой теме активная строка залита
-    // `[data-theme=light] .itemActive` красит и текст: имя — accent-action-fg,
-    // путь — 80% от него (`QuickOpen.module.css:66-68,80-82`)
-    let (name_color, path_color) = if first && light {
-        (
-            rgba(p.accent_action_fg),
-            tint(rgba(p.accent_action_fg), 0.8),
-        )
-    } else {
-        (rgba(p.text_primary), rgba(p.text_muted))
-    };
-    let base = if first && light {
-        rgba(p.accent_primary)
-    } else if first {
-        tint(rgba(p.accent_primary), 0.14)
-    } else {
-        gpui::transparent_black().into()
-    };
-    let tx = tx.clone();
-    let uri = h.uri.clone();
-    let line = h.line;
+    let [base, name_color, path_color] = crate::ui::search_panel::row_colors(first, light, p);
+    let (uri, line) = (h.uri.clone(), h.line);
     let path_label = match &h.container {
         Some(c) if !c.is_empty() => format!("{c} · {}", basename(&h.uri)),
         _ => basename(&h.uri),
     };
-    // Отдельный Tab-стоп поддерживает активацию без поля поиска.
-    div()
-        .id(SharedString::from(format!("ws-{}-{}", h.uri, h.name)))
-        .focus_ring(
-            &format!("ws-{}-{}", h.uri, h.name),
-            4.0,
-            rgba(p.accent_primary),
-        )
-        .relative()
-        .when(first, |row| row.child(reveal.marker()))
-        .flex()
-        .items_baseline()
-        .gap(px(m::SPACE_2))
-        .px(px(14.0))
-        .py(px(6.0))
-        .bg(base)
-        .cursor_pointer()
-        .on_mouse_move({
-            let tx = tx.clone();
-            move |_, _, _| {
-                // `onMouseEnter` оригинала: подсвечена ровно ОДНА строка —
-                // наведение ПЕРЕНОСИТ активную, а не красит вторую поверх
-                let _ = tx.try_send(ShellEvent::OverlayRowHover("ws", row_index));
-            }
-        })
-        .on_press(move |_, _| {
-            // reveal: с диапазоном → прыжок к строке символа
-            let _ = tx.try_send(match line {
-                Some(l) => ShellEvent::Ed(EdEvent::OpenFileAt(uri.clone(), l)),
-                None => ShellEvent::Ed(EdEvent::OpenFile(uri.clone())),
-            });
-            let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
-            let _ = tx.try_send(ShellEvent::CloseWorkspaceSymbols);
-        })
-        .child(
-            // Цвет наследуется от строки: у активной в СВЕТЛОЙ теме это
-            // accent-action-fg (`[data-theme=light] .itemActive`), иначе
-            // text-primary. Класса-кегля у
-            // `<span class="codicon codicon-symbol-…">` нет вовсе →
-            // вендорная база 16
-            codicon(kind_glyph(h.kind), 16.0)
-                .flex_shrink_0()
-                .text_color(name_color),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(m::FS_SM))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(name_color)
-                .child(h.name.clone()),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .text_size(px(m::FS_XS))
-                .text_color(path_color)
-                .text_right()
-                .child(path_label),
-        )
-        .into_any_element()
+    let at = Place {
+        list: "ws",
+        index: row_index,
+        active: first,
+        reveal,
+    };
+    pick_row(at, &format!("{}-{}", h.uri, h.name), tx, p, move |tx| {
+        let open = match line {
+            Some(l) => EdEvent::OpenFileAt(uri.clone(), l),
+            None => EdEvent::OpenFile(uri.clone()),
+        };
+        let _ = tx.try_send(ShellEvent::Ed(open));
+        let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
+        let _ = tx.try_send(ShellEvent::CloseWorkspaceSymbols);
+    })
+    .items_baseline()
+    .gap(px(m::SPACE_2))
+    .bg(base)
+    .child(
+        codicon(kind_glyph(h.kind), 16.0)
+            .flex_shrink_0()
+            .text_color(name_color),
+    )
+    .children(name_and_place(
+        h.name.clone(),
+        path_label,
+        [name_color, path_color],
+    ))
+    .into_any_element()
 }

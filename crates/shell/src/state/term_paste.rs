@@ -27,11 +27,7 @@ impl RootView {
             body: preview(&text).into(),
             confirm_label: "Paste anyway".into(),
             danger: true,
-            prompt: None,
-            cancel_label: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::TerminalPaste(id, text.into()),
+            ..Modal::of(ModalAction::TerminalPaste(id, text.into()))
         }));
     }
 

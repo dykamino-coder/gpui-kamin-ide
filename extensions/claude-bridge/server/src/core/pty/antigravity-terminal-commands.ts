@@ -1,7 +1,7 @@
 // The chat's commands that agy runs in its own terminal: /rewind and /resume in
 // their panels, /clear and /compact. What agy did is read from its log and
 // screen, and settles the command's receipt.
-import { AGY_PROMPT_READY } from '../engine/engines'
+import { AGY_PROMPT_READY } from '../engine/antigravity-cli'
 import type { AntigravityChat } from './antigravity-chat'
 import type { AntigravityConversation } from './antigravity-conversation'
 import { AntigravityNavigation, type NavigationOutcome } from './antigravity-navigation'

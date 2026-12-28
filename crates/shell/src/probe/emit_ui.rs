@@ -47,11 +47,7 @@ pub(crate) fn emit_session(
                 .into(),
             confirm_label: "Delete".into(),
             danger: true,
-            prompt: None,
-            placeholder: None,
-            validate: None,
-            cancel_label: None,
-            action: ModalAction::DeleteSession(sid),
+            ..Modal::of(ModalAction::DeleteSession(sid))
         }),
         "rename" => ShellEvent::BeginRename(sid),
         "hoverPill" => {

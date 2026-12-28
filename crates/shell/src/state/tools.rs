@@ -64,6 +64,25 @@ impl RootView {
         self.save_activity();
     }
 
+    /// The list of sessions, in the sidebar or in another slot.
+    pub(crate) fn sessions_body(&self, window: &gpui::Window, p: &Palette) -> AnyElement {
+        sessions_sidebar(
+            self.visible_list(),
+            &self.expanded_projects,
+            self.renaming_session
+                .as_deref()
+                .zip(self.rename_input.as_ref()),
+            self.hover_pill.as_deref(),
+            crate::ui::sessions_list::ListView {
+                message: self.list_message(),
+                scroll: &self.sessions_scroll,
+                height: window.viewport_size().height.into(),
+            },
+            &self.tx,
+            p,
+        )
+    }
+
     pub(crate) fn tool_body(
         &mut self,
         slot: crate::activity::PanelSlot,
@@ -104,21 +123,7 @@ impl RootView {
             }
             "tree" => self.file_tree_body(slot.as_str(), cx),
             "terminal" => return self.terminal_tool_body(p, cx),
-            "projects" => sessions_sidebar(
-                self.visible_list(),
-                &self.expanded_projects,
-                self.renaming_session
-                    .as_deref()
-                    .zip(self.rename_input.as_ref()),
-                self.hover_pill.as_deref(),
-                crate::ui::sessions_list::ListView {
-                    message: self.list_message(),
-                    scroll: &self.sessions_scroll,
-                    height: window.viewport_size().height.into(),
-                },
-                &self.tx,
-                p,
-            ),
+            "projects" => self.sessions_body(window, p),
             "extensions" => crate::ui::extensions_panel::extensions_panel(
                 self.cz.extensions.as_ref(),
                 &self.cz.ext_icons,

@@ -1,6 +1,5 @@
 // B3 — the activation engine: who activates at startup vs. on a fired event.
 import { describe, expect, it, vi } from "vitest"
-import { containedPatterns } from "../kamin-host/services/find-files.js"
 import { ActivationManager, type ActivatableExtension } from "./activation-manager.js"
 
 function ext(id: string, events: string[], spy = vi.fn().mockResolvedValue(undefined), deps: string[] = []): ActivatableExtension {
@@ -35,11 +34,11 @@ describe("activateStartup (B3)", () => {
     m.register(ext("bareDir", ["workspaceContains:.vscode"], bareDir))
     m.register(ext("bareFile", ["workspaceContains:Cargo.toml"], bareFile))
     m.register(ext("miss", ["workspaceContains:**/*.bar"], miss))
-    const files = ["src/a.foo", ".vscode/settings.json", "Cargo.toml"].map((rel) => ({ rel, abs: `/${rel}` }))
-    await m.activateStartup(await containedPatterns(files, m.waitedPatterns()))
+    expect(m.waitedPatterns().sort()).toEqual(["**/*.bar", "**/*.foo", ".vscode", "Cargo.toml"])
+    await m.activateStartup(["**/*.foo", ".vscode", "Cargo.toml"])
     expect(glob).toHaveBeenCalledOnce()
-    expect(bareDir).toHaveBeenCalledOnce() // matches .vscode/ (dir prefix)
-    expect(bareFile).toHaveBeenCalledOnce() // exact path
+    expect(bareDir).toHaveBeenCalledOnce()
+    expect(bareFile).toHaveBeenCalledOnce()
     expect(miss).not.toHaveBeenCalled()
   })
 })

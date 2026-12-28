@@ -100,32 +100,6 @@ impl RootView {
                 };
                 host_link::request_decorations(self.tx.clone(), paths);
             }
-            ShellEvent::Cz(CzEvent::IndexStatus(indexing, walked, recovered)) => {
-                if let Some(folder) = &recovered {
-                    if !self
-                        .workspace
-                        .as_deref()
-                        .is_some_and(|root| crate::ui::file_list::same_path(root, folder))
-                    {
-                        return;
-                    }
-                    let paths = self.ed.all_tabs().map(|tab| tab.path.clone()).collect();
-                    self.apply_editor(ShellEvent::Ed(EdEvent::FilesChanged(paths)), cx);
-                }
-                if let Some(id) = walked {
-                    self.sov.index_walked(id, recovered.is_some());
-                    self.retry_indexed_search();
-                    if recovered.is_some()
-                        && self.sov.quickopen_open
-                        && let Some(input) = &self.sov.quickopen_input
-                    {
-                        let query = input.read(cx).value().to_string();
-                        self.sov.qo_gen = self.sov.qo_gen.wrapping_add(1);
-                        host_link::request_find_file(self.tx.clone(), query, self.sov.qo_gen);
-                    }
-                }
-                self.tree_mut(cx, |tree| tree.indexing = indexing);
-            }
             ShellEvent::Tree(TreeEvent::SelectTreeNode(path, ctrl, shift)) => {
                 if ctrl {
                     // Ctrl/Cmd — тоггл; кликнутый путь становится якорем
@@ -172,11 +146,8 @@ impl RootView {
                         .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "paste-empty".into(),
                             severity: "info".into(),
-                            title: None,
                             message: "Clipboard is empty".into(),
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
+                            ..Default::default()
                         }));
                     return;
                 }
@@ -204,11 +175,7 @@ impl RootView {
                 parent,
                 nodes,
             }) => {
-                self.trees
-                    .entry(view)
-                    .or_default()
-                    .levels
-                    .insert(parent, Some(nodes));
+                self.trees.entry(view).or_default().set_level(parent, nodes);
             }
             ShellEvent::Tree(TreeEvent::TreeMetaSet { view, meta }) => {
                 self.trees.entry(view).or_default().meta = meta;
@@ -218,9 +185,9 @@ impl RootView {
                 if let Some(st) = self.trees.get(&view) {
                     // Старое содержимое остаётся на экране до прихода нового —
                     // оригинал не сбрасывает состояние уровня
-                    let parents: Vec<String> = st.levels.keys().cloned().collect();
-                    for parent in parents {
-                        host_link::request_tree_children(self.tx.clone(), view.clone(), parent);
+                    for parent in st.parents() {
+                        let (tx, parent) = (self.tx.clone(), parent.clone());
+                        host_link::request_tree_children(tx, view.clone(), parent);
                     }
                 }
             }

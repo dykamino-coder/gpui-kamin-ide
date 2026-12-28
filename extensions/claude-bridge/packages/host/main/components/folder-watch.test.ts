@@ -1,8 +1,16 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { findWarmSearch } from '../../search-binary'
 import { FolderWatch } from './folder-watch'
+import { TreeWatcher } from '../../tree-watcher'
+
+// Windows watches through the program's own process: KAMIN_SEARCH_PATH names a built one.
+const windows = process.platform === 'win32'
+const binary = windows ? findWarmSearch() : null
+const trees = binary ? new TreeWatcher(binary) : undefined
+const it = windows && !binary ? test.skip : test
 
 let root: string
 let project: string
@@ -30,7 +38,7 @@ const put = (file: string, text = 'x') => {
 /** Watches, once what was there before is an old story. */
 async function watch(base = project, inside = '.claude'): Promise<void> {
   await pause(60)
-  watches.push(new FolderWatch(base, inside, changed))
+  watches.push(new FolderWatch(base, inside, changed, trees))
   await pause(250)
   expect(changed).not.toHaveBeenCalled()
 }
@@ -131,7 +139,7 @@ it('is silent and holds nothing once closed', async () => {
   expect(changed).not.toHaveBeenCalled()
 })
 
-it('tries a folder that cannot be watched once, not on every change', async () => {
+test.skipIf(windows)('tries a folder that cannot be watched once, not on every change', async () => {
   put('.claude/skills/tidy/SKILL.md')
   const real = fs.watch
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -144,4 +152,40 @@ it('tries a folder that cannot be watched once, not on every change', async () =
   await told(1)
   expect(refused.mock.calls.filter(([dir]) => String(dir).endsWith('skills'))).toHaveLength(1)
   expect(warned).toHaveBeenCalledOnce()
+})
+
+test.runIf(binary)('leaves a project with an open chat free to be renamed and deleted', async () => {
+  put('.claude/skills/tidy/SKILL.md')
+  const shared = path.join(project, 'shared', 'kit')
+  fs.mkdirSync(shared, { recursive: true })
+  fs.writeFileSync(path.join(shared, 'SKILL.md'), 'x')
+  fs.symlinkSync(shared, path.join(project, '.claude', 'skills', 'kit'), 'junction')
+  await watch()
+  fs.writeFileSync(path.join(shared, 'SKILL.md'), 'linked from the project itself')
+  await told(1)
+  const claude = path.join(project, '.claude')
+  fs.renameSync(claude, `${claude}-off`)
+  await told(2)
+  fs.renameSync(`${claude}-off`, claude)
+  await told(3)
+  fs.renameSync(project, `${project}-moved`)
+  await told(4)
+  fs.renameSync(`${project}-moved`, project)
+  await told(5)
+  put('.claude/skills/tidy/SKILL.md', 'the project is back')
+  await told(6)
+  fs.rmSync(project, { recursive: true })
+  expect(fs.existsSync(project)).toBe(false)
+  await told(7)
+})
+
+test.runIf(binary)('ends the process with the last watch', async () => {
+  await watch()
+  await watch(root, '')
+  const child = trees!.process!
+  watches[0]!.close()
+  await pause(200)
+  expect(child.exitCode).toBeNull()
+  watches[1]!.close()
+  await vi.waitFor(() => { expect(child.exitCode).toBe(0) }, { timeout: 5000 })
 })

@@ -46,6 +46,25 @@ pub(crate) fn norm_path(s: &str) -> String {
     s.replace('/', "\\").replace("\\.\\", "\\").to_lowercase()
 }
 
+/// Сравнение путей без учёта регистра и вида слэшей: пути дерева строятся
+/// из листингов хоста, пути табов редактора приходят из его ответов, и
+/// регистр диска у них может отличаться — сравнение «как есть» рвало
+/// выделение.
+pub fn same_path(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.is_ascii() && b.is_ascii() {
+        return a.len() == b.len()
+            && a.bytes().zip(b.bytes()).all(|(left, right)| {
+                left.eq_ignore_ascii_case(&right)
+                    || matches!((left, right), (b'/', b'\\') | (b'\\', b'/'))
+            });
+    }
+    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
+    norm(a) == norm(b)
+}
+
 /// Абсолютный путь БЕЗ обращения к диску. `canonicalize` превращал сетевую
 /// папку и подключённый диск в `\\?\UNC\…` (дерево не открывалось) и ждал
 /// недоступный сервер в UI-потоке.

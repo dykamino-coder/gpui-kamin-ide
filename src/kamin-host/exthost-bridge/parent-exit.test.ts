@@ -31,7 +31,7 @@ class FakeChild extends EventEmitter {
 
 const listen = vi.fn()
 const deps = {
-  dataDir: "", builtinDir: "", userExtDir: "", broadcast: vi.fn(), request: vi.fn(), fs: {}, listFiles: () => [],
+  dataDir: "", builtinDir: "", userExtDir: "", broadcast: vi.fn(), request: vi.fn(), fs: {},
   workspace: { getFolderPath: () => null, onChange: listen },
   sessions: { list: vi.fn(), getActive: () => null, onChange: listen, onActiveChange: listen },
   watch: { subscribe: listen },

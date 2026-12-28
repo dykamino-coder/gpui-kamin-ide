@@ -7,8 +7,8 @@
 //! перетаскиваются, только когда вью зарегистрировала контроллер
 //! (`kamin:tree:dnd`), хост получает `handleDrag`/`handleDrop`.
 
-use crate::ui::ctree::level::level;
 pub use crate::ui::ctree::model::TreeDragGhost;
+use crate::ui::ctree::row::{TreeLook, line};
 pub use crate::ui::ctree::types::{TreeMeta, TreeNodeDto, TreeViewState};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -26,8 +26,6 @@ pub(crate) const CHECK: &str = "\u{eab2}";
 pub(crate) const CIRCLE_OUTLINE: &str = "\u{eabc}";
 pub(crate) const FOLDER: &str = "\u{ea83}";
 
-/// Кап детей на уровень (TREE_CHILD_CAP оригинала).
-pub(crate) const TREE_CHILD_CAP: usize = 100;
 /// `indentPx(depth) = depth*12 + 8`.
 pub(crate) const INDENT_PX: f32 = 12.0;
 pub(crate) const BASE_INDENT_PX: f32 = 8.0;
@@ -46,49 +44,21 @@ impl gpui::Render for TreeDragGhost {
     }
 }
 
-/// Тело tree-вью: message-баннер + скролл-тело с уровнями.
+/// Тело tree-вью: message-баннер + строки, из которых строятся только видимые.
 pub fn tree_view_body(
     view: &str,
-    st: Option<&TreeViewState>,
+    st: &mut TreeViewState,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> AnyElement {
-    let empty = TreeViewState::default();
-    let st = st.unwrap_or(&empty);
-    let mut rows: Vec<AnyElement> = Vec::new();
-    // `scrollIntoView({block:"nearest"})` одноразового reveal: индекс строки
-    // считаем при сборке, скроллим после — если узел уже отрисован
-    let reveal = st.reveal.borrow().clone();
-    let mut reveal_ix = None;
-    level(
-        &mut rows,
-        view,
-        st,
-        "",
-        0.0,
-        tx,
+    let lines = st.lines();
+    let look = TreeLook {
+        view: view.to_string(),
+        selected: st.selected.clone(),
+        dnd: st.dnd,
+        tx: tx.clone(),
         p,
-        reveal.as_deref(),
-        &mut reveal_ix,
-    );
-    if let Some(ix) = reveal_ix
-        && let Some(item) = st.rows.bounds_for_item(ix)
-    {
-        // `scrollIntoView({ block: "nearest" })`: двигаем минимально — только
-        // если строка вышла за край. Bounds прошлого кадра: пока их нет,
-        // reveal остаётся взведённым и применится следующим кадром.
-        let view = st.scroll.bounds();
-        let (top, bottom) = (item.origin.y, item.origin.y + item.size.height);
-        let (vtop, vbottom) = (view.origin.y, view.origin.y + view.size.height);
-        let mut off = st.scroll.offset();
-        if bottom > vbottom {
-            off.y -= bottom - vbottom;
-        } else if top < vtop {
-            off.y += vtop - top;
-        }
-        st.scroll.set_offset(off);
-        st.reveal.replace(None);
-    }
+    };
     let mut root = div().flex_1().flex().flex_col().min_h(px(0.));
     if let Some(msg) = &st.meta.message {
         // инлайн-стиль оригинала: padding 4/8, fs-sm, opacity .75
@@ -101,28 +71,25 @@ pub fn tree_view_body(
                 .child(SharedString::from(msg.clone())),
         );
     }
+    let id = SharedString::from(format!("tvrows:{view}"));
+    let list = gpui::uniform_list(id, lines.len(), move |range, _, _| {
+        // Ширина тела вью прошлого кадра — бюджет усечения меток
+        let width = crate::probe::registry::bounds_of(&look.view).map_or(240.0, |[_, _, w, _]| w);
+        let build = |at: usize| line(&lines[at], &look, width);
+        range.map(build).collect::<Vec<_>>()
+    })
+    .size_full()
+    .pt(px(m::SPACE_1))
+    .track_scroll(&st.scroll);
     root.child(
         // `.body`: flex 1, overflow auto, padding 4 6 8, fs-sm
         div()
-            .id(SharedString::from(format!("tvbody:{view}")))
+            .relative()
             .flex_1()
             .min_h(px(0.))
-            // Видимый ползунок, как у файлового дерева: в оригинале оба тела
-            // получают один и тот же вебкитовский thumb
-            .overflow_y_scrollbar_with(&st.scroll)
-            .pt(px(m::SPACE_1))
             .text_size(px(m::FS_SM))
-            .child(
-                // Список строк отдельным элементом: с него снимаем bounds
-                // строк для reveal (см. `TreeViewState::rows`)
-                div()
-                    .id(SharedString::from(format!("tvrows:{view}")))
-                    .flex()
-                    .flex_col()
-                    .w_full()
-                    .track_scroll(&st.rows)
-                    .children(rows),
-            ),
+            .child(list)
+            .vertical_scrollbar(&st.scroll),
     )
     .into_any_element()
 }

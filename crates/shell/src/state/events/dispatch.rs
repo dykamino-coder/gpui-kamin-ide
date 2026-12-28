@@ -41,6 +41,7 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::FileMenuOpenIn { .. })
             | ShellEvent::Tree(TreeEvent::RefreshTreeHard)
             | ShellEvent::Tree(TreeEvent::RefreshTree)
+            | ShellEvent::Tree(TreeEvent::DiskChanged(_))
             | ShellEvent::Tree(TreeEvent::CollapseTree)
             | ShellEvent::Tree(TreeEvent::DirListing { .. })
             | ShellEvent::Tree(TreeEvent::ToggleDir { .. })
@@ -49,7 +50,6 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::FileOpenFailed { .. }) => self.apply_tree_listing(event, cx),
             ShellEvent::Tree(TreeEvent::DecoSet { .. })
             | ShellEvent::Tree(TreeEvent::DecoInvalidate { .. })
-            | ShellEvent::Cz(CzEvent::IndexStatus { .. })
             | ShellEvent::Tree(TreeEvent::SelectTreeNode { .. })
             | ShellEvent::Ed(EdEvent::FsCut { .. })
             | ShellEvent::Ed(EdEvent::FsCopy { .. })
@@ -171,6 +171,7 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::TabDragOver { .. })
             | ShellEvent::ToggleLayoutFlag { .. }
             | ShellEvent::ToggleSlotPanel { .. }
+            | ShellEvent::ToggleFileCard
             | ShellEvent::ApplyLayoutPreset { .. }
             | ShellEvent::DeleteLayoutPreset { .. }
             | ShellEvent::SetDefaultLayoutPreset { .. }

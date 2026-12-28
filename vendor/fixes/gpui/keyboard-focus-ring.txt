@@ -1,0 +1,1 @@
+INC-2026-0355: Window::show_focus draws the :focus-visible ring for a key other than Tab that moves the focus, as the arrows do in a tree. A mouse press hides it as before.

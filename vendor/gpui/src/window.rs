@@ -2900,6 +2900,11 @@ impl Window {
         self.focus_visible
     }
 
+    /// KaminIDE patch: a key other than Tab moves the focus, so the ring is drawn.
+    pub fn show_focus(&mut self) {
+        self.focus_visible = true;
+    }
+
     /// Move focus to next tab stop.
     pub fn focus_next(&mut self, cx: &mut App) {
         if !self.focus_enabled {

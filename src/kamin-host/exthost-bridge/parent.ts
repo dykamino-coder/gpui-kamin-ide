@@ -11,7 +11,7 @@ import { containedPatterns, findFiles } from "../services/find-files.js"
 import { serveBroadcast } from "./broadcast.js"
 import { childPort, killProcessTree, type ParentDeps, type ExtHostHandle } from "./child-port.js"
 import {
-  CHILD_INVOKE, CHILD_READY, CHILD_RESTART,
+  CHILD_INVOKE, CHILD_READY, CHILD_RESTART, CHILD_WATCHES,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
   type ExtHostSeed, type HostFilesOp, type HostFsOp, type HostSessionOp,
   HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
@@ -124,8 +124,8 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
     ep.handle(HOST_SEED, () => seed())
     ep.handle(HOST_FS, (op, ...a) => onFs(op as HostFsOp, a))
     ep.handle(HOST_FILES, async (op, asked) => op === ("findFiles" satisfies HostFilesOp)
-      ? await findFiles(await deps.listFiles(), asked as FileQuery)
-      : await containedPatterns(await deps.listFiles(), asked as string[]))
+      ? await findFiles(deps.workspace.getFolderPath(), asked as FileQuery)
+      : await containedPatterns(deps.workspace.getFolderPath(), asked as string[]))
     ep.handle(HOST_SESSION, (op, ...a) => onSession(op as HostSessionOp, a))
     ep.handle(HOST_REQUEST_RENDERER, (method, params) => deps.request(method as string, ...(params as unknown[])))
     serveBroadcast(ep, deps.broadcast)
@@ -133,6 +133,8 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       if (channel === HOST_BROADCAST) {
         const b = payload as { channel: string; payload: unknown }
         if (deps.broadcast(b.channel, b.payload) === false && b.channel === "kamin:webview:post") ep.emit(HOST_WEBVIEW_REJECTED, b.payload)
+      } else if (channel === CHILD_WATCHES && endpoint === ep) {
+        watchFor(payload as boolean)
       } else if (channel === CHILD_RESTART && endpoint === ep) {
         void stop()
       } else if (channel === CHILD_READY && !stopping) {
@@ -149,6 +151,12 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   }
 
   const pushMirror = (channel: string, payload: unknown): void => { endpoint?.emit(channel, payload) }
+  let unwatch: (() => void) | undefined
+  /** The folder is watched only while an extension of the running child listens. */
+  const watchFor = (wanted: boolean): void => {
+    unwatch?.()
+    unwatch = wanted ? deps.watch.subscribe((events) => { pushMirror(MIRROR_WATCH, events) }) : undefined
+  }
 
   // Persist the child's stdout/stderr (extension activation stacks, console.*)
   // to a log file, like VS Code's extension-host log — the GUI shell swallows
@@ -201,6 +209,7 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
       // (whose guarded post drops the frame, hanging the promise forever).
       endpoint?.failAll("exthost child exited")
       endpoint = null
+      watchFor(false)
       ready = false // next generation must re-signal CHILD_READY before invokes fire
       // Reap any language servers this generation forked before respawning, so
       // crash-loops don't stack generations of gopls/rust-analyzer.
@@ -233,7 +242,6 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   deps.workspace.onChange((p) => { pushMirror(MIRROR_WORKSPACE, p) })
   deps.sessions.onChange((s) => { pushMirror(MIRROR_SESSIONS, s) })
   deps.sessions.onActiveChange((s) => { pushMirror(MIRROR_SESSIONS_ACTIVE, s) })
-  deps.watch.subscribe((b) => { pushMirror(MIRROR_WATCH, b) })
 
   spawn()
 

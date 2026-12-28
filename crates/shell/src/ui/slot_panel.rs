@@ -3,8 +3,9 @@
 //! либо плейсхолдер с «Open Tool ▾» (открывает тот же пикер).
 //! Тело активного тула строит вызывающий (root.rs) — сюда приходит готовым.
 
+use crate::ui::activity::tile::drop_placeholder;
 use crate::ui::slot_tabs::FA_CHEVRON_DOWN;
-use crate::ui::slot_tabs::{dots, drop_placeholder, tab};
+use crate::ui::slot_tabs::{dots, tab};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -14,7 +15,6 @@ use smol::channel::Sender;
 use crate::activity::{PanelSlot, PanelState};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::activate::{Activate, centre};
 use crate::ui::focus_ring::FocusRing;
 use crate::ui::panel_placeholder::SlotIcon;
 
@@ -27,14 +27,8 @@ pub(crate) fn open_tool_btn(
 ) -> AnyElement {
     let base = tint(rgba(p.accent_primary), 0.16);
     let hover = tint(rgba(p.accent_primary), 0.26);
-    let tx = tx.clone();
     div()
         .id(SharedString::from(format!("opentool-{}", slot.as_str())))
-        // Тот же якорь: в пустом слоте пикер открывает именно пилюля
-        .relative()
-        .child(crate::probe::registry::probe_area(
-            crate::ui::tool_picker::picker_anchor_id(slot),
-        ))
         .flex()
         .items_center()
         .gap(px(m::SPACE_2))
@@ -47,25 +41,7 @@ pub(crate) fn open_tool_btn(
         .text_color(rgba(p.text_primary))
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .on_keyboard_activate({
-            let tx = tx.clone();
-            move |_, _| {
-                let (x, y) = centre(crate::ui::tool_picker::picker_anchor_id(slot));
-                let _ = tx.try_send(ShellEvent::OpenToolPicker(slot, x, y, up));
-            }
-        })
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::OpenToolPicker(
-                    slot,
-                    f32::from(e.position.x),
-                    f32::from(e.position.y),
-                    up,
-                ));
-            },
-        )
+        .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
         .child("Open Tool")
         .child(crate::ui::icon::fa(FA_CHEVRON_DOWN, 10.0))
         .focus_ring(
@@ -118,7 +94,7 @@ pub fn slot_panel(
             .overflow_x_scroll();
         for (i, id) in state.pinned.iter().enumerate() {
             if drag_over == Some(i) {
-                tabs = tabs.child(drop_placeholder(p));
+                tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
             }
             tabs = tabs.child(tab(
                 slot,
@@ -132,7 +108,7 @@ pub fn slot_panel(
         }
         // Вставка в КОНЕЦ (overIndex == pinned.len())
         if drag_over == Some(state.pinned.len()) {
-            tabs = tabs.child(drop_placeholder(p));
+            tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
         }
         bar = bar.child(tabs).child(dots(slot, picker_up, tx, p));
         col = col.child(bar);

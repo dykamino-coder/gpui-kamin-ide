@@ -59,24 +59,16 @@ export interface HostFs {
 
 /** One filesystem change, as the host watcher reports it. */
 export interface WatchEvent {
-  kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
+  kind: "add" | "change" | "unlink" | "addDir"
   /** Absolute path. */
   path: string
 }
 
-/** A workspace-relative file the index knows about (for findFiles). */
 /** Globs against paths relative to the open folder. */
 export interface FileQuery {
   include: string
   exclude?: string | null | undefined
   max?: number | undefined
-}
-
-export interface IndexedFileRef {
-  /** POSIX, workspace-relative — matched against the glob. */
-  rel: string
-  /** Absolute OS path. */
-  abs: string
 }
 
 /** Per-layer values for one dotted config key (`inspect`). */
@@ -243,8 +235,8 @@ export interface WorkspaceHost {
   /** Notify on open-folder change → `onDidChangeWorkspaceFolders` (B1b). */
   onDidChangeFolder(listener: (path: string | null) => void): () => void
   fs: HostFs
-  /** Absolute paths of the indexed files that match (B1b). The index lives in the
-   *  parent process: it answers the query, the list itself stays there. */
+  /** Absolute paths of the files that match (B1b). The parent process lists and
+   *  matches them: only the answer comes here. */
   findFiles(query: FileQuery): Promise<string[]>
   /** Which of these `workspaceContains:` patterns the open folder has. */
   containedPatterns(patterns: readonly string[]): Promise<string[]>
