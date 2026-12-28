@@ -30,7 +30,8 @@ export interface ScrollSample {
   historyEnd: string | null
 }
 
-export type ScrollReader = (sample: ScrollSample | null, pinned: boolean) => void
+/** Answers with the place to hold and to remember, when it is not the row of the sample. */
+export type ScrollReader = (sample: ScrollSample | null, pinned: boolean) => ScrollAnchor | void
 
 const BELOW = 3
 
@@ -111,6 +112,14 @@ export function drawnPlace(container: Rows, anchor: ScrollAnchor): { row: RowEl;
     if (at !== undefined) return { row: rows[at]!, offset, rows, at }
   }
   return null
+}
+
+/** The place of a reader who has a break in the history at the top of the screen and
+ *  came to it from below: what he reads is the row under the break. The records that
+ *  come go between the two, above him. */
+export function underBreak({ below, span }: ScrollAnchor): ScrollAnchor | undefined {
+  const [next, ...rest] = below ?? []
+  return next && { ...next, below: rest, ...(span && { span }) }
 }
 
 /** Gives the rows of a screen with `rows[at]` at `offset` their real heights in

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { gapOf } from '../../signals/history-gaps'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { captureAnchor, drawnPlace, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader } from './scroll-anchor'
+import { captureAnchor, drawnPlace, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader, underBreak } from './scroll-anchor'
 
 export const readingSegment = signal<{ tab: string; toTs: string } | null>(null)
 const ESTIMATE = 80
@@ -126,17 +126,21 @@ export function useHistoryWindow(
         return
       }
       const hit = sample && sample.anchor.offset < host.clientHeight ? sample : null
+      let under: ScrollAnchor | undefined
       if (hit?.index != null && rows[hit.index] && gapOf(rows[hit.index]!)) {
-        readingGap.current = { scope, key: hit.anchor.key, index: hit.index }
+        // A break is read from the side the reader comes from; from the end when nothing says it.
+        const last = placeIn(rows, anchor.current ?? tabScrollMemory.get(tab)?.anchor)
+        if (!last || rows.findIndex(row => rowKey(row) === last) > hit.index) under = underBreak(hit.anchor)
+        if (!under) readingGap.current = { scope, key: hit.anchor.key, index: hit.index }
       }
-      anchor.current = hit?.anchor ?? null
-      anchorRow.current = hit && new WeakRef(hit.row)
+      anchor.current = under ?? hit?.anchor ?? null
+      anchorRow.current = hit && !under ? new WeakRef(hit.row) : null
       if (hit?.historyEnd != null && readingSegment.peek()?.toTs !== hit.historyEnd)
         readingSegment.value = { tab, toTs: hit.historyEnd }
       // Detached archive pages have their own window. Their rows have no
       // live index, so keep the live window parked while reading them.
-      if (cap <= limit || (hit && hit.index == null)) return
-      let i = hit?.index ?? -1
+      if (cap <= limit || (hit && hit.index == null)) return under
+      let i = hit?.index == null ? -1 : hit.index + Number(!!under)
       if (i < 0) {
         const top = host.getBoundingClientRect().top
         // A scrollbar jump can land completely in a spacer.
@@ -145,7 +149,7 @@ export function useHistoryWindow(
         if (first && first.getBoundingClientRect().bottom > top)
           i = Number(first.dataset.windowStart) - Math.ceil((first.getBoundingClientRect().bottom - top) / ESTIMATE)
         else if (last) i = end + Math.floor((top - last.getBoundingClientRect().top) / ESTIMATE)
-        else return
+        else return under
         landing.current = true
       }
       i = Math.max(0, Math.min(rows.length - 1, i))
@@ -155,6 +159,7 @@ export function useHistoryWindow(
         (target !== end && (target === rows.length || i <= rows.length - cap + overscan(limit)))
       )
         setCursor({ scope, key: rowKey(rows[i]), index: i })
+      return under
     }
     return () => {
       // The chat comes back at its saved place. The last one in the live rows can be another:
@@ -190,8 +195,8 @@ export function useHistoryWindow(
       landing.current = false
       const hit = captureAnchor(host, el)
       if (hit && hit.anchor.offset < host.clientHeight) {
-        rememberScroll(tab, { scrollTop: host.scrollTop, atBottom: false, anchor: hit.anchor })
-        reader.current?.(hit, false)
+        const place = reader.current?.(hit, false) ?? hit.anchor
+        rememberScroll(tab, { scrollTop: host.scrollTop, atBottom: false, anchor: place })
       } else recoverTop()
       return
     }
