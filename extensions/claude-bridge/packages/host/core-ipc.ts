@@ -6,7 +6,7 @@
 // the external-MCP-server manager, a later phase).
 import * as vscode from "vscode"
 import { confirmConversation } from './main/resume-identity'
-import { rememberPermission, savedChat } from './main/config/saved-chat'
+import { rememberOpened, rememberPermission, savedChat } from './main/config/saved-chat'
 import { humanWindow } from './human-window'
 import fs from "fs"
 import { folderReceiver } from './folder-receiver'
@@ -157,6 +157,12 @@ export function registerCoreIpc(context: vscode.ExtensionContext, configStore: P
 /** Slimmed setup-connection-callbacks: saved-session persistence.
  *  External-MCP-tool registration is deferred to a later phase. */
 export function wireConnectionCallbacks(tabManager: TabManager, configStore: ConfigStore): void {
+  const created = tabManager.onTabCreated
+  tabManager.onTabCreated = (tab) => {
+    rememberOpened(configStore, tab)
+    created?.(tab)
+  }
+
   tabManager.hooks.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model)
   }

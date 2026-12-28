@@ -17,7 +17,7 @@ export async function startRuntimeProcess(root: string, tmp: string, home: strin
     env: { PATH: mode === 'slow-search' ? tmp : process.env.PATH, PATHEXT: process.env.PATHEXT, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec,
       ProgramFiles: process.env.ProgramFiles, CLAUDE_CODE_GIT_BASH_PATH: process.env.CLAUDE_CODE_GIT_BASH_PATH,
       ...homeEnvironment(home), ...fixtureTemp(tmp),
-      KAMIN_SEARCH_PATH: searchPath, KAMIN_JOBRUN_EXE: jobRunner,
+      KAMIN_SEARCH_PATH: searchPath, KAMIN_JOBRUN_EXE: jobRunner ?? process.env.KAMIN_JOBRUN_EXE,
       KAMIN_CACHE_DIR: path.join(root, 'cache'), KAMIN_DISABLE_EXTERNAL_MCP: '1' },
   })
   // Keep output private; assertion messages never dump runtime logs/credentials.
