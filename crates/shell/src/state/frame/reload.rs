@@ -75,6 +75,12 @@ impl Target {
 }
 
 impl RootView {
+    /// One more frame, asked for while this one is drawn: GPUI drops a
+    /// `notify` made before the drawing ends.
+    pub(super) fn request_frame(&self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.defer_in(window, |_, _, cx| cx.notify());
+    }
+
     pub(crate) fn frame_editor_reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.saving_for_quit.is_some() || self.pending_quit {
             return;
@@ -83,7 +89,7 @@ impl RootView {
             self.ed.reloads.busy.remove(&reply.request.path);
             self.apply_reload(reply, window, cx);
             if !self.ed.reloads.ready.is_empty() {
-                cx.notify();
+                self.request_frame(window, cx);
             }
         }
 
@@ -121,9 +127,7 @@ impl RootView {
                         );
                     }
                     view.ed.reloads.ready.push_back(reply);
-                    if view.ed.reloads.ready.len() == 1 {
-                        cx.notify();
-                    }
+                    cx.notify();
                 });
             })
             .detach();

@@ -30,7 +30,7 @@ impl RootView {
             return;
         };
         if let Some(mut request) = self.ed.owners.take(&owner) {
-            cx.notify();
+            self.request_frame(window, cx);
             let ticket = request.ticket;
             self.ed.owners.changed |= !request.restore;
             let path = request.entry.path;
