@@ -198,25 +198,8 @@ pub(crate) fn root_row(
         // подсвечивает строку
         let row = match &tree.flash {
             Some((fp, seq)) if same_path(fp, root) => {
-                use gpui::AnimationExt as _;
-                row.relative().child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .rounded(px(m::RADIUS_XS))
-                        .with_animation(
-                            SharedString::from(format!("tree-flash-root-{seq}")),
-                            gpui::Animation::new(std::time::Duration::from_millis(900)),
-                            move |d, delta| {
-                                let mut c = accent;
-                                c.a = 0.40 * (1.0 - delta);
-                                d.bg(c)
-                            },
-                        ),
-                )
+                row.relative()
+                    .child(super::flash::flash("tree-flash-root", *seq, p))
             }
             _ => row,
         };

@@ -9,6 +9,11 @@ use gpui::{SharedString, Window, px};
 
 /// Ширина строки UI-шрифтом (шейпер) — та же метрика, что у рендера.
 pub fn measure(text: &str, size: f32, window: &mut Window) -> f32 {
+    measure_as(text, size, gpui::FontWeight::MEDIUM, window)
+}
+
+/// То же для другого начертания.
+pub fn measure_as(text: &str, size: f32, weight: gpui::FontWeight, window: &mut Window) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
@@ -18,7 +23,7 @@ pub fn measure(text: &str, size: f32, window: &mut Window) -> f32 {
             family: crate::root::UI_FONT.into(),
             features: gpui::FontFeatures::default(),
             fallbacks: None,
-            weight: gpui::FontWeight::MEDIUM,
+            weight,
             style: gpui::FontStyle::Normal,
             // Ширина начертания у шрифтов оболочки обычная.
             stretch: gpui::FontStretch::Normal,

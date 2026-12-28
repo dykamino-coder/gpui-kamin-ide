@@ -100,34 +100,7 @@ pub fn tooltip_box_at(
 }
 
 fn half_width(text: &SharedString, window: &mut Window) -> f32 {
-    let run = gpui::TextRun {
-        len: text.len(),
-        font: gpui::Font {
-            family: crate::root::UI_FONT.into(),
-            features: gpui::FontFeatures::default(),
-            fallbacks: None,
-            weight: gpui::FontWeight::NORMAL,
-            style: gpui::FontStyle::Normal,
-            stretch: gpui::FontStretch::Normal,
-        },
-        color: gpui::black(),
-        background_color: None,
-        // Поля строчного бокса вокруг фона прогона: здесь их нет.
-        font_size: None,
-        background_pad: Default::default(),
-        background_radius: Default::default(),
-        background_line_gap: false,
-        background_owner: 0,
-        background_border: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let w = f32::from(
-        window
-            .text_system()
-            .shape_line(text.clone(), px(m::FS_XS), &[run], None)
-            .width,
-    );
+    let w = crate::ui::text_fit::measure_as(text, m::FS_XS, gpui::FontWeight::NORMAL, window);
     (w.min(640.0) + 2.0 * m::SPACE_2) / 2.0
 }
 

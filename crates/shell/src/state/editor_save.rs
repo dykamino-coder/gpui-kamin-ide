@@ -127,11 +127,8 @@ impl RootView {
             let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                 id: "fs-undo".into(),
                 severity: severity.into(),
-                title: None,
                 message,
-                actions: Vec::new(),
-                duration_ms: None,
-                sticky: false,
+                ..Default::default()
             }));
             let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
         });

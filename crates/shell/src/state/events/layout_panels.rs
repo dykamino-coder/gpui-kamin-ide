@@ -152,15 +152,12 @@ impl RootView {
                         let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "preset-import".into(),
                             severity: if n > 0 { "success" } else { "warning" }.into(),
-                            title: None,
                             message: if n > 0 {
                                 format!("Imported {n} layout(s)")
                             } else {
                                 "No layouts found in file".into()
                             },
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
+                            ..Default::default()
                         }));
                     }
                 })
@@ -198,11 +195,8 @@ impl RootView {
                 let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                     id: toast_id.into(),
                     severity: if ok { "success" } else { "error" }.into(),
-                    title: None,
                     message: if ok { success } else { "Export failed" }.into(),
-                    actions: Vec::new(),
-                    duration_ms: None,
-                    sticky: false,
+                    ..Default::default()
                 }));
             }
         })

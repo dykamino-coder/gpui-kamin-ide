@@ -55,11 +55,8 @@ impl RootView {
                         .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "update-unsaved".into(),
                             severity: "warning".into(),
-                            title: None,
                             message: format!("Save “{name}” first, then update KaminIDE."),
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
+                            ..Default::default()
                         }));
                 } else if self.update_progress.is_none()
                     && let Some(info) = self.update_available.clone()
@@ -101,11 +98,10 @@ impl RootView {
                     .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                         id: "update-failed".into(),
                         severity: "error".into(),
-                        title: None,
                         message: format!("Update failed: {err}"),
                         actions: vec!["Dismiss".into()],
-                        duration_ms: None,
                         sticky: true,
+                        ..Default::default()
                     }));
             }
             ShellEvent::SetThemeChoice(choice) => {

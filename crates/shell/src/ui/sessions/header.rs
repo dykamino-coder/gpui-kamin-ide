@@ -88,27 +88,11 @@ pub(crate) fn project_header(
             let name = name.to_string();
             move |_e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::OpenModal(crate::ui::modal::Modal {
-                    title: "Delete project?".into(),
-                    // Пустой проект — ОТДЕЛЬНЫЙ текст без «This cannot be
-                    // undone» (`sessions-ui.ts:28`)
-                    body: if count == 0 {
-                        format!("Empty project “{name}” will be removed.").into()
-                    } else {
-                        format!(
-                            "Project “{name}” and its {count} session{} will be removed. This cannot be undone.",
-                            if count == 1 { "" } else { "s" }
-                        )
-                        .into()
-                    },
-                    confirm_label: "Delete".into(),
-                    danger: true,
-                    prompt: None,
-                    placeholder: None,
-                    validate: None,
-                    cancel_label: None,
-                    action: crate::ui::modal::ModalAction::DeleteProject(pid.clone()),
-                }));
+                let _ = tx.try_send(ShellEvent::OpenModal(super::questions::delete_project(
+                    pid.clone(),
+                    &name,
+                    count,
+                )));
             }
         })
         .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| {

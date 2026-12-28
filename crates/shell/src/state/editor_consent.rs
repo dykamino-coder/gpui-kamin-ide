@@ -93,11 +93,8 @@ impl RootView {
                 .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                     id: "restored-editors".into(),
                     severity: "info".into(),
-                    title: None,
                     message,
-                    actions: Vec::new(),
-                    duration_ms: None,
-                    sticky: false,
+                    ..Default::default()
                 }));
         }
     }
@@ -131,11 +128,7 @@ impl RootView {
             body: body.into(),
             confirm_label: "Open recovered files".into(),
             cancel_label: Some("Other options".into()),
-            danger: false,
-            prompt: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::RecoverOwner(id),
+            ..Modal::of(ModalAction::RecoverOwner(id))
         }));
     }
     pub(super) fn ask_discard_orphan(&self, id: String) {
@@ -153,10 +146,7 @@ impl RootView {
             confirm_label: "Discard edits".into(),
             cancel_label: Some("Keep for later".into()),
             danger: true,
-            prompt: None,
-            placeholder: None,
-            validate: None,
-            action: ModalAction::DiscardOrphan(id, self.ed.owners.generation),
+            ..Modal::of(ModalAction::DiscardOrphan(id, self.ed.owners.generation))
         }));
     }
     pub(super) fn discard_orphan(&mut self, id: String, generation: u64) {

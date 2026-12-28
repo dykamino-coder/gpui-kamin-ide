@@ -121,11 +121,9 @@ impl RootView {
             .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                 id: "delete-unsaved".into(),
                 severity: "warning".into(),
-                title: None,
                 message,
-                actions: vec![],
-                duration_ms: None,
                 sticky: true,
+                ..Default::default()
             }));
         false
     }

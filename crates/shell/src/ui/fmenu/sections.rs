@@ -2,7 +2,6 @@
 
 use crate::events::EdEvent;
 use crate::events::ShellEvent;
-use crate::file_names::file_name_error;
 pub(crate) use crate::ui::fmenu::contrib::contributed_items;
 use crate::ui::fmenu::items::{
     FA_COPY, FA_CUT, FA_LINK, FA_NEW_FILE, FA_NEW_FOLDER, FA_PASTE, FA_PEN, FA_ROUTE, FA_TRASH,
@@ -10,7 +9,6 @@ use crate::ui::fmenu::items::{
 };
 use crate::ui::fmenu::model::FileMenu;
 use crate::ui::fmenu::prompts;
-use crate::ui::modal::{Modal, ModalAction};
 use gpui::prelude::*;
 use kamin_theme::Palette;
 use smol::channel::Sender;
@@ -34,22 +32,10 @@ pub(crate) fn builtin_items(
                 let tx = tx.clone();
                 move || {
                     let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                    let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                        title: "New File".into(),
-                        body: "".into(),
-                        // `showPrompt` оригинала: кнопка всегда «OK»,
-                        // плейсхолдер «name», валидатор — `nameError`
-                        confirm_label: "OK".into(),
-                        danger: false,
-                        prompt: Some(String::new()),
-                        placeholder: Some("name".into()),
-                        validate: Some(file_name_error),
-                        cancel_label: None,
-                        action: ModalAction::CreateEntry {
-                            dir: dir_nf.clone(),
-                            folder: false,
-                        },
-                    }));
+                    let _ = tx.try_send(ShellEvent::OpenModal(super::prompts::create(
+                        dir_nf.clone(),
+                        false,
+                    )));
                 }
             }))
             .child(item(
@@ -62,20 +48,10 @@ pub(crate) fn builtin_items(
                     let tx = tx.clone();
                     move || {
                         let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                        let _ = tx.try_send(ShellEvent::OpenModal(Modal {
-                            title: "New Folder".into(),
-                            body: "".into(),
-                            confirm_label: "OK".into(),
-                            danger: false,
-                            prompt: Some(String::new()),
-                            placeholder: Some("name".into()),
-                            validate: Some(file_name_error),
-                            cancel_label: None,
-                            action: ModalAction::CreateEntry {
-                                dir: dir_nd.clone(),
-                                folder: true,
-                            },
-                        }));
+                        let _ = tx.try_send(ShellEvent::OpenModal(super::prompts::create(
+                            dir_nd.clone(),
+                            true,
+                        )));
                     }
                 },
             ))

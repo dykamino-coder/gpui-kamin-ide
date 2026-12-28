@@ -1,6 +1,5 @@
 //! Каскад «Open In ▸»: отдельный бокс справа от меню (влево при нехватке).
 
-use crate::colors::{rgba, tint};
 use crate::events::EdEvent;
 use crate::events::ShellEvent;
 use crate::ui::fmenu::items::{FA_FOLDER_OPEN, FA_TERMINAL, FA_WINDOW, SUB_W, item};
@@ -8,7 +7,6 @@ use crate::ui::fmenu::model::FileMenu;
 use crate::ui::popover::placement::{Side, fit};
 use gpui::prelude::*;
 use gpui::{div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
@@ -65,15 +63,8 @@ pub(crate) fn open_in(
             .child(crate::probe::registry::probe_area("file-submenu"))
             // `.menu { max-width: calc(100vw − 16px); overflow-y: auto }` —
             // длинный каскад скроллится, а не режется
-            .flex()
-            .flex_col()
-            .gap(px(1.0))
-            .p(px(m::SPACE_1))
-            .rounded(px(m::RADIUS_MD))
-            .bg(rgba(p.bg_surface))
-            .border_1()
-            .border_color(tint(rgba(p.text_primary), 0.06))
-            .shadow(crate::ui::shadows::dropdown());
+            .map(|d| crate::ui::popover::frame::menu_box(d, p))
+            .gap(px(1.0));
         sub = sub.child(item(
             "fm-oi-reveal",
             FA_FOLDER_OPEN,

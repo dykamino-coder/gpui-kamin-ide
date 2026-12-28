@@ -2,17 +2,23 @@
 use crate::file_names::{base_name, file_name_error, is_reserved_name};
 use crate::ui::modal::{Modal, ModalAction};
 
+/// `showPrompt` оригинала: кнопка «OK», плейсхолдер «name», проверка имени.
+pub(crate) fn create(dir: String, folder: bool) -> Modal {
+    Modal {
+        title: if folder { "New Folder" } else { "New File" }.into(),
+        prompt: Some(String::new()),
+        placeholder: Some("name".into()),
+        validate: Some(file_name_error),
+        ..Modal::of(ModalAction::CreateEntry { dir, folder })
+    }
+}
+
 pub(crate) fn rename(path: String) -> Modal {
     Modal {
         title: "Rename".into(),
-        body: "".into(),
-        confirm_label: "OK".into(),
-        danger: false,
         prompt: Some(base_name(&path)),
-        placeholder: None,
         validate: Some(file_name_error),
-        cancel_label: None,
-        action: ModalAction::RenameFs { path },
+        ..Modal::of(ModalAction::RenameFs { path })
     }
 }
 
@@ -48,10 +54,6 @@ pub(crate) fn delete(path: String, is_dir: bool, multi: Vec<String>) -> Modal {
         body: body.into(),
         confirm_label: label.into(),
         danger: true,
-        prompt: None,
-        placeholder: None,
-        validate: None,
-        cancel_label: None,
-        action,
+        ..Modal::of(action)
     }
 }

@@ -101,15 +101,12 @@ pub(crate) fn emit(req: &Value) -> Value {
                     .unwrap_or(0)
             ),
             severity: "info".into(),
-            title: None,
             message: if name.is_empty() {
                 "Probe internal toast".into()
             } else {
                 name
             },
-            duration_ms: None,
-            sticky: false,
-            actions: Vec::new(),
+            ..Default::default()
         }),
         // {"cmd":"emit","kind":"applyPreset","name":"<имя пресета>"}
         "applyPreset" => ShellEvent::ApplyLayoutPreset(name),

@@ -126,10 +126,9 @@ Your sessions are re-imported into KaminIDE first, so nothing is lost."
                                 confirm_label: "Remove it".into(),
                                 cancel_label: Some("Keep it".into()),
                                 danger: true,
-                                prompt: None,
-                                placeholder: None,
-                                validate: None,
-                                action: crate::ui::modal::ModalAction::RemoveLegacyBridge,
+                                ..crate::ui::modal::Modal::of(
+                                    crate::ui::modal::ModalAction::RemoveLegacyBridge,
+                                )
                             }));
                         })
                         .child(if busy {
