@@ -151,6 +151,52 @@ fn unchanged_preview_keeps_scroll_and_read_only_base(cx: &mut TestAppContext) {
     }
 }
 
+/// Draws the root's frame work inside a real frame of the window.
+struct Drawn(Entity<RootView>);
+
+impl gpui::Render for Drawn {
+    fn render(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        self.0.update(cx, |r, cx| r.frame_editor_reload(window, cx));
+        gpui::div()
+    }
+}
+
+#[gpui::test]
+fn files_read_together_all_reach_the_screen_without_another_event(cx: &mut TestAppContext) {
+    let cx = window(cx);
+    let (root, first) = fixture(cx, "together-reload");
+    let second = format!("{first}-2");
+    let other = tab(&second, "original", cx);
+    root.update(cx, |r, _| {
+        r.ed.pending_reload.push(second.clone());
+        r.ed.editor_tabs.push(other);
+    });
+    for path in [&first, &second] {
+        std::fs::write(path, "changed").unwrap();
+    }
+    // Both reads are over before the next frame: it takes one of them.
+    frame(&root, cx);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.replace_root(cx, |_, _| Drawn(root.clone()));
+    });
+    cx.run_until_parked();
+    root.update(cx, |r, cx| {
+        for tab in &r.ed.editor_tabs {
+            assert_eq!(
+                tab.input.read(cx).text().to_string(),
+                "changed",
+                "{}",
+                tab.path
+            );
+        }
+    });
+}
+
 #[gpui::test]
 fn editor_perf_reload(cx: &mut TestAppContext) {
     let cx = window(cx);
