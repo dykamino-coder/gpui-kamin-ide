@@ -193,6 +193,16 @@ impl Retained {
 }
 
 impl TaffyLayoutEngine {
+    /// The parent `node` has in this pass. A claimed node keeps the link to its
+    /// parent of the previous pass, by which that parent is claimed next
+    /// (`claim_parent`). A node laid out as a root is never adopted again, so its
+    /// link leads into a tree this pass did not request: its geometry is that of
+    /// an earlier frame, and its nodes may be recycled for other elements.
+    pub(super) fn parent_in_pass(&self, node: NodeId) -> Option<NodeId> {
+        let parent = self.taffy.parent(node)?;
+        (self.retained.prev_pass == 0 || self.retained.live.contains(&parent)).then_some(parent)
+    }
+
     /// The previous node that a parent request with `style` and `children`
     /// claims, if any.
     pub(super) fn claim_parent(

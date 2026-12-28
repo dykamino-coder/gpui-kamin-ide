@@ -113,6 +113,17 @@ pub(crate) fn nudge(id: &str) {
     });
 }
 
+/// Every page sends its picture again.
+pub(super) fn ask_for_frames() {
+    for id in super::browsers::ids() {
+        super::input::on_browser(&id, |host| {
+            host.invalidate(PaintElementType::from(
+                cef::sys::cef_paint_element_type_t::PET_VIEW,
+            ));
+        });
+    }
+}
+
 /// Вью, которым CEF ещё не сказали новый размер, и когда сказали в прошлый раз.
 static PENDING: LazyLock<Mutex<HashMap<String, (bool, std::time::Instant)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));

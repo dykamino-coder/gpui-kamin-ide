@@ -11,7 +11,7 @@ impl TaffyLayoutEngine {
         child: LayoutId,
         scale_factor: f32,
     ) -> Option<(Edges<Pixels>, Edges<Pixels>)> {
-        let parent = self.taffy.parent(child.into())?;
+        let parent = self.parent_in_pass(child.into())?;
         let layout = self.taffy.layout(parent).ok()?;
         let logical = |r: TaffyRect<f32>| Edges {
             top: Pixels(r.top / scale_factor),
