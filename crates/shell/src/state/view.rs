@@ -7,8 +7,8 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::state::consts::ui_font;
 use crate::state::model::RootView;
+use crate::ui::typo::ui_font;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Render, Window, div};
 

@@ -2,7 +2,7 @@
 //! sidebar/file/main/right) + статус-бар 24px.
 //! Каждый регион трекается probe_area → kamin-probe tree/metric.
 
-pub(crate) use crate::state::consts::{SUB_CLOSE_DELAY_MS, TERM_CELL_H, TERM_CELL_W, UI_FONT};
+pub(crate) use crate::state::consts::{SUB_CLOSE_DELAY_MS, TERM_CELL_H, TERM_CELL_W};
 pub use crate::state::drag::{ChipDrag, DragState, TabDrag, ToolDrag};
 pub use crate::state::model::RootView;
 pub(crate) use crate::ui::webview_body::webview_body_dyn;

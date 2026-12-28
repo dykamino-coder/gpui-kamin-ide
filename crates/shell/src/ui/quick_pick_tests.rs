@@ -17,7 +17,7 @@ impl Render for Fixture {
         let p = kamin_theme::ThemeKind::Dark.palette();
         let root = div()
             .size_full()
-            .font(crate::state::consts::ui_font())
+            .font(crate::ui::typo::ui_font())
             .line_height(gpui::relative(1.169));
         root.child(quick_pick(
             cx.entity(),

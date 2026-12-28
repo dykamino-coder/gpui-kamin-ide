@@ -58,7 +58,7 @@ impl RootView {
             .left_0()
             .w(gpui::px(vw))
             .h(gpui::px(vh))
-            .font(crate::state::consts::ui_font())
+            .font(crate::ui::typo::ui_font())
             .text_color(crate::colors::rgba(p.text_primary))
             .line_height(gpui::relative(1.169));
         // Каждый оверлей слоя закрывает страницу под собой (`ui::overlay_cover`).
