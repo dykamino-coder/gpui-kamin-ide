@@ -4,6 +4,7 @@
 // stays a thin boot file.
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { disposeWarmSearch } from "../../../extensions/claude-bridge/packages/host/main/mcp/tools/warm-search"
 import { JsonStore } from "../json-store.js"
 import { HOST_WORKSPACE_SET } from "../protocol.js"
 import { setStoreReporter } from "../store-recovery.js"
@@ -12,6 +13,7 @@ import * as fileIndex from "./file-index.js"
 import * as iconTheme from "./icon-theme.js"
 import * as search from "./search.js"
 import * as sessions from "./sessions.js"
+import { findInFiles } from "./text-search.js"
 import * as watcher from "./watcher.js"
 import * as workspace from "./workspace.js"
 
@@ -91,8 +93,8 @@ function sessionWrite(id: unknown, reply: unknown, write: () => unknown): unknow
 export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handler> {
   const { broadcast } = opts
   fileIndex.initIndexCacheDir(opts.cacheDir ?? opts.dataDir)
-  fileIndex.setWalkListener((walked, recoveredRoot) => {
-    broadcast("kamin:index:status", { indexing: false, walked, recoveredRoot })
+  fileIndex.setRecoveryListener((recoveredRoot) => {
+    broadcast("kamin:index:status", { indexing: false, recoveredRoot })
   })
   setStoreReporter(broadcast)
   initAppPrefs(opts.dataDir, broadcast)
@@ -214,7 +216,7 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
   methods.set("kamin:iconTheme:load", (jsonPath) => iconTheme.loadIconThemeDoc(jsonPath as string))
 
   methods.set("kamin:index:findFile", (q) => search.findFile(q as string))
-  methods.set("kamin:index:findInFiles", async (q, walked) => await search.textSearch(q as string, typeof walked === "number" ? walked : undefined))
+  methods.set("kamin:index:findInFiles", async (q) => await findInFiles(q as string))
 
   return methods
 }
@@ -223,4 +225,5 @@ export function buildServiceMethods(opts: ServiceBootOptions): Map<string, Handl
 export function disposeServices(): void {
   JsonStore.flushAllSync()
   watcher.stopWorkspaceWatch()
+  disposeWarmSearch()
 }

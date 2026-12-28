@@ -7,19 +7,11 @@ use serde_json::Value;
 use smol::channel::Sender;
 
 /// Фоновый текстовый поиск (kamin:index:findInFiles) → FindInFilesResults.
-pub fn request_find_in_files(
-    tx: Sender<ShellEvent>,
-    query: String,
-    generation: u64,
-    walk: Option<u64>,
-) {
+pub fn request_find_in_files(tx: Sender<ShellEvent>, query: String, generation: u64) {
     std::thread::spawn(move || {
         let response = client().and_then(|client| {
             client
-                .request(
-                    "kamin:index:findInFiles",
-                    vec![serde_json::json!(query), serde_json::json!(walk)],
-                )
+                .request("kamin:index:findInFiles", vec![serde_json::json!(query)])
                 .ok()
         });
         let report = response.and_then(|value| serde_json::from_value(value).ok());

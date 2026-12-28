@@ -6,9 +6,9 @@ import type * as asyncFs from "node:fs/promises"
 import { join } from "node:path"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { testDirectories } from "../test-directories.js"
-import { applyFsEventBatch, clearIndex, ensureIndex, getIndex, initIndexCacheDir, setWalkListener } from "./file-index.js"
+import { applyFsEventBatch, clearIndex, ensureIndex, getIndex, initIndexCacheDir, setRecoveryListener } from "./file-index.js"
 import type * as indexWalk from "./index-walk.js"
-import { findFile, textSearch } from "./search.js"
+import { findFile } from "./search.js"
 import { addEventSink, type FsEvent, stopWorkspaceWatch, watchWorkspace } from "./watcher.js"
 
 const mocks = vi.hoisted(() => ({ watch: vi.fn(), list: vi.fn(), walk: vi.fn(), sync: vi.fn(), read: vi.fn() }))
@@ -31,7 +31,6 @@ let root: string
 let report: (event: string, name: string | null) => void
 let events: FsEvent[]
 let recoveries: string[]
-let generation: number | undefined
 let unsubscribe: () => void
 beforeEach(async () => {
   root = tmp()
@@ -47,11 +46,7 @@ beforeEach(async () => {
   })
   events = []
   recoveries = []
-  generation = undefined
-  setWalkListener((walked, folder) => {
-    generation = walked
-    if (folder) recoveries.push(folder)
-  })
+  setRecoveryListener((folder) => { recoveries.push(folder) })
   unsubscribe = addEventSink((batch, index) => {
     events.push(...batch)
     void applyFsEventBatch(index)
@@ -59,7 +54,7 @@ beforeEach(async () => {
   watchWorkspace(root)
 })
 afterEach(() => {
-  setWalkListener(undefined)
+  setRecoveryListener(undefined)
   unsubscribe()
   stopWorkspaceWatch()
   clearIndex()
@@ -132,8 +127,6 @@ it("reconciles lost adds, changes and removals in one walk after a nameless burs
   expect(getIndex()[0]?.size).toBe(15)
   expect(recoveries).toEqual([root])
   expect(findFile("new.ts")).toHaveLength(1)
-  expect(generation).toBeDefined()
-  expect((await textSearch("needle", generation)).hits).toHaveLength(1)
   expect(mocks.walk).toHaveBeenCalledOnce()
   expect(events).toEqual(expect.arrayContaining([
     { kind: "add", path: join(root, "new.ts") },

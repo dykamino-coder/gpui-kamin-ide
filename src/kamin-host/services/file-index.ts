@@ -1,5 +1,5 @@
 // In-memory index of every file in the open workspace folder.
-// Powers Quick Open (Ctrl+P), Find in Files (Ctrl+Shift+F) and the
+// Powers Quick Open (Ctrl+P) and the
 // File Tree's flat scopes. Persistent cache lives under the LOCAL app data dir
 // (rebuildable + tens of MB, so it must not ride the roaming profile):
 // `<cacheDir>/.kaminide-index/<hash>/files.tsv`.
@@ -31,18 +31,10 @@ const rows = new IndexRows()
 let initial: Promise<readonly IndexedFile[]> | null = null
 let refresh: Promise<void> | null = null
 let indexGeneration = 0
-let indexed = false
-let walkedListener: ((generation: number, recoveredRoot?: string) => void) | undefined
+let onRecovery: ((root: string) => void) | undefined
 
-export function setWalkListener(listener: typeof walkedListener): void { walkedListener = listener }
-
-export function pendingWalk(): number | undefined {
-  return !indexed && (initial || refresh) ? indexGeneration : undefined
-}
-
-export function hasWalkedIndex(): boolean { return indexed }
-
-export function getIndexGeneration(): number { return indexGeneration }
+/** Called when a walk replaced changes that the watcher had lost. */
+export function setRecoveryListener(listener: typeof onRecovery): void { onRecovery = listener }
 
 /** Returns a hot snapshot the renderer can iterate. Same object the
  *  search functions walk — callers must NOT mutate. */
@@ -90,9 +82,7 @@ async function loadIndex(root: string, gen: number): Promise<readonly IndexedFil
 async function rebuild(root: string, gen: number): Promise<void> {
   const walked = await walk(root, () => gen === indexGeneration)
   if (gen !== indexGeneration) return
-  indexed = true
   rows.replace(walked)
-  walkedListener?.(gen)
   await saveCache(root, walked, () => gen === indexGeneration).catch(() => { /* non-fatal */ })
   if (gen === indexGeneration && walked.length >= LARGE_WALK) fullGcAfterWalk()
 }
@@ -119,7 +109,6 @@ function fullGcAfterWalk(): void {
 
 /** Reset index when the user closes the workspace folder. */
 export function clearIndex(): void {
-  indexed = false
   indexGeneration++
   initial = null
   refresh = null
@@ -163,9 +152,8 @@ export async function recoverIndex(folder: string, active: () => boolean): Promi
     await saveCache(root, next, valid).catch(() => { /* The disk cache is optional. */ })
     if (!valid()) return
     recovered = changedFiles(rows.byRel(), next)
-    indexed = true
     rows.replace(next)
-    walkedListener?.(indexGeneration, root)
+    onRecovery?.(root)
   })
   return recovered
 }

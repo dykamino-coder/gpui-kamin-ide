@@ -251,3 +251,6 @@ mod binary_tests;
 
 #[cfg(test)]
 mod ordered_tests;
+
+#[cfg(test)]
+mod snippet_tests;
