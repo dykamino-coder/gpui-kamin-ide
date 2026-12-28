@@ -3,13 +3,23 @@
 // type hierarchy, colors. These are what LSP-bridging extensions
 // (ms-python, redhat.java, golang.Go, ruby-lsp) extend.
 
+import { Location, Range } from "./classes-geometry.js"
+
 export class DocumentLink { constructor(public range: unknown, public target?: unknown) {} }
 export class DocumentSymbol {
   children: DocumentSymbol[] = []
   constructor(public name: string, public detail: string, public kind: number, public range: unknown, public selectionRange: unknown) {}
 }
 export class SymbolInformation {
-  constructor(public name: string, public kind: number, public containerName: string, public location: unknown) {}
+  containerName: string | undefined
+  location: unknown
+  /** Also takes the older `(name, kind, range, uri, containerName)`. */
+  constructor(public name: string, public kind: number, rangeOrContainer: unknown, locationOrUri?: unknown, containerName?: string) {
+    this.containerName = typeof rangeOrContainer === "string" ? rangeOrContainer : containerName
+    this.location = Range.isRange(rangeOrContainer) && !(locationOrUri instanceof Location)
+      ? new Location(locationOrUri, rangeOrContainer)
+      : locationOrUri
+  }
 }
 export class CompletionItem { constructor(public label: unknown, public kind?: number) {} }
 export class CompletionList<T = unknown> {

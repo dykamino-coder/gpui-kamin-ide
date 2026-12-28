@@ -1,104 +1,10 @@
+import { type PositionLike, Range } from "./classes-geometry.js"
 import { Disposable, EventEmitter, type EventSignature } from "./shared.js"
-// Core data classes — geometry (Range, Position, Selection, Location),
-// theming (Theme*), trees, transfers, edits, errors. These appear in
-// nearly every extension's require-time evaluation.
+export * from "./classes-geometry.js"
+// Core data classes — geometry (classes-geometry.ts), theming (Theme*), trees,
+// transfers, edits, errors. These appear in nearly every extension's
+// require-time evaluation.
 
-// Real geometry (B5). Position/Range/Selection match the d.ts maths so
-// formatters, linters and selection-aware extensions compute correctly.
-export class Position {
-  /** Type guard for position-LIKE values — providers often return plain
-   *  `{ line, character }` literals rather than Position instances. */
-  static isPosition(o: unknown): o is Position {
-    if (!o || typeof o !== "object") return false
-    const p = o as { line?: unknown; character?: unknown }
-    return typeof p.line === "number" && typeof p.character === "number"
-  }
-  /** Normalize a Position or position-like into a real Position. */
-  static of(o: Position | { line: number; character: number }): Position {
-    return o instanceof Position ? o : new Position(o.line, o.character)
-  }
-  constructor(public readonly line: number, public readonly character: number) {
-    // VS Code contract: coordinates are non-negative; a silently-negative
-    // Position corrupts Monaco coords far from the cause.
-    if (line < 0) throw new Error("Position.line must be non-negative")
-    if (character < 0) throw new Error("Position.character must be non-negative")
-  }
-  isBefore(o: Position): boolean { return this.line < o.line || (this.line === o.line && this.character < o.character) }
-  isBeforeOrEqual(o: Position): boolean { return this.isBefore(o) || this.isEqual(o) }
-  isAfter(o: Position): boolean { return !this.isBeforeOrEqual(o) }
-  isAfterOrEqual(o: Position): boolean { return !this.isBefore(o) }
-  isEqual(o: Position): boolean { return this.line === o.line && this.character === o.character }
-  compareTo(o: Position): number { return this.isBefore(o) ? -1 : this.isAfter(o) ? 1 : 0 }
-  translate(lineDelta?: number | { lineDelta?: number; characterDelta?: number }, characterDelta?: number): Position {
-    if (typeof lineDelta === "object") {
-      return new Position(this.line + (lineDelta.lineDelta ?? 0), this.character + (lineDelta.characterDelta ?? 0))
-    }
-    return new Position(this.line + (lineDelta ?? 0), this.character + (characterDelta ?? 0))
-  }
-  with(line?: number | { line?: number; character?: number }, character?: number): Position {
-    if (typeof line === "object") {
-      return new Position(line.line ?? this.line, line.character ?? this.character)
-    }
-    return new Position(line ?? this.line, character ?? this.character)
-  }
-}
-
-export class Range {
-  static isRange(o: unknown): o is Range {
-    if (o instanceof Range) return true
-    if (!o || typeof o !== "object") return false
-    const r = o as { start?: unknown; end?: unknown }
-    return Position.isPosition(r.start) && Position.isPosition(r.end)
-  }
-  static of(o: Range | { start: Position; end: Position }): Range {
-    return o instanceof Range ? o : new Range(Position.of(o.start), Position.of(o.end))
-  }
-  readonly start: Position
-  readonly end: Position
-  constructor(start: Position | number, startCharacter: Position | number, endLine?: number, endCharacter?: number) {
-    // Two forms: (Position-like, Position-like) or (sl, sc, el, ec). Accept
-    // position-LIKE objects (not just instances) so provider literals work.
-    const a = typeof start === "number" ? new Position(start, startCharacter as number) : Position.of(start)
-    const b = typeof start === "number" ? new Position(endLine ?? 0, endCharacter ?? 0) : Position.of(startCharacter as Position)
-    // VS Code normalizes so `start` is the earlier position.
-    if (a.isBeforeOrEqual(b)) { this.start = a; this.end = b } else { this.start = b; this.end = a }
-  }
-  get isEmpty(): boolean { return this.start.isEqual(this.end) }
-  get isSingleLine(): boolean { return this.start.line === this.end.line }
-  contains(posOrRange: Position | Range): boolean {
-    if (posOrRange instanceof Range) return this.contains(posOrRange.start) && this.contains(posOrRange.end)
-    return posOrRange.isAfterOrEqual(this.start) && posOrRange.isBeforeOrEqual(this.end)
-  }
-  isEqual(o: Range): boolean { return this.start.isEqual(o.start) && this.end.isEqual(o.end) }
-  intersection(o: Range): Range | undefined {
-    const start = this.start.isAfter(o.start) ? this.start : o.start
-    const end = this.end.isBefore(o.end) ? this.end : o.end
-    return start.isAfter(end) ? undefined : new Range(start, end)
-  }
-  union(o: Range): Range {
-    const start = this.start.isBefore(o.start) ? this.start : o.start
-    const end = this.end.isAfter(o.end) ? this.end : o.end
-    return new Range(start, end)
-  }
-  with(start?: Position | { start?: Position; end?: Position }, end?: Position): Range {
-    if (start instanceof Position || start === undefined) return new Range(start ?? this.start, end ?? this.end)
-    return new Range(start.start ?? this.start, start.end ?? this.end)
-  }
-}
-
-export class Selection extends Range {
-  readonly anchor: Position
-  readonly active: Position
-  constructor(anchor: Position | number, active: Position | number, activeLine?: number, activeCharacter?: number) {
-    const a = anchor instanceof Position ? anchor : new Position(anchor, active as number)
-    const b = active instanceof Position ? active : new Position(activeLine ?? 0, activeCharacter ?? 0)
-    super(a, b)
-    this.anchor = a
-    this.active = b
-  }
-  get isReversed(): boolean { return this.active.isBefore(this.anchor) }
-}
-export class Location { constructor(public uri: unknown, public range: unknown) {} }
 export class LocationLink {}
 export class MarkdownString {
   isTrusted = false
@@ -164,8 +70,8 @@ export class WorkspaceEdit {
   replace(uri: unknown, range: unknown, newText: string, metadata?: unknown): void {
     this.bucket(uri).edits.push({ range, newText, ...(metadata ? { metadata } : {}) })
   }
-  insert(uri: unknown, position: unknown, newText: string, metadata?: unknown): void {
-    this.replace(uri, { start: position, end: position }, newText, metadata)
+  insert(uri: unknown, position: PositionLike, newText: string, metadata?: unknown): void {
+    this.replace(uri, Range.at(position), newText, metadata)
   }
   delete(uri: unknown, range: unknown, metadata?: unknown): void { this.replace(uri, range, "", metadata) }
   has(uri: unknown): boolean { return this.textEdits.has(this.keyOf(uri)) }
@@ -181,9 +87,9 @@ export class WorkspaceEdit {
 
 class TextEditCtor { constructor(public range: unknown, public newText: string) {} }
 export const TextEdit = Object.assign(TextEditCtor, {
-  replace: (range: unknown, newText: string) => ({ range, newText }),
-  insert: (position: unknown, newText: string) => ({ range: { start: position, end: position }, newText }),
-  delete: (range: unknown) => ({ range, newText: "" }),
+  replace: (range: unknown, newText: string) => new TextEditCtor(range, newText),
+  insert: (position: PositionLike, newText: string) => new TextEditCtor(Range.at(position), newText),
+  delete: (range: unknown) => new TextEditCtor(range, ""),
   setEndOfLine: (eol: number) => ({ newEol: eol }),
 })
 export type TextEdit = TextEditCtor
