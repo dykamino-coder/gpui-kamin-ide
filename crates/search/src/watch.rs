@@ -21,15 +21,7 @@
 //!
 //! No timer runs: an idle watch costs nothing. The process ends with its stdin.
 
-mod filter;
-#[cfg(windows)]
-mod follow;
-#[cfg(windows)]
-mod names;
-#[cfg(windows)]
-mod reader;
-
-use filter::{Filter, Wanted};
+use kamin_folder_watch::{Event, Filter, Wanted};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{BufRead as _, Write as _};
@@ -44,18 +36,6 @@ struct Command {
     root: PathBuf,
     #[serde(flatten)]
     wanted: Wanted,
-}
-
-/// What a watch tells the host.
-#[derive(Clone, Copy)]
-pub enum Event<'a> {
-    Ready,
-    Changed,
-    /// The same with every path and whether it `moved`.
-    Paths(&'a [(String, bool)]),
-    Lost,
-    /// The watch is over.
-    Failed(&'a str),
 }
 
 fn say(id: u64, event: Event<'_>) {
@@ -81,13 +61,14 @@ struct Watch {
     filter: Arc<Mutex<Filter>>,
     /// Ends the watch when dropped.
     #[cfg(windows)]
-    _thread: follow::Thread,
+    _thread: kamin_folder_watch::Thread,
 }
 
 #[cfg(windows)]
 fn open(id: u64, root: &Path, filter: Filter) -> Result<Watch, String> {
     let filter = Arc::new(Mutex::new(filter));
-    let thread = follow::start(root.to_owned(), filter.clone(), move |event| say(id, event))?;
+    let thread =
+        kamin_folder_watch::start(root.to_owned(), filter.clone(), move |event| say(id, event))?;
     Ok(Watch {
         root: root.to_owned(),
         filter,

@@ -243,8 +243,11 @@ fn lists_every_path_once_in_the_order_of_the_system() {
             ..Wanted::default()
         },
     );
-    let heard = || {
-        let mut all = watched.heard.recv_timeout(SOON).unwrap();
+    let heard = |last: &str| {
+        let mut all = String::new();
+        while !all.contains(last) {
+            all += &watched.heard.recv_timeout(SOON).expect(&all);
+        }
         while let Ok(more) = watched.heard.recv_timeout(SILENCE) {
             all += &more;
         }
@@ -261,12 +264,12 @@ fn lists_every_path_once_in_the_order_of_the_system() {
     fs::rename(place.at("p\\old.ts"), place.at("p\\new.ts")).unwrap();
     fs::remove_file(place.at("p\\new.ts")).unwrap();
     drop(still);
-    let all = heard();
+    let all = heard("+new.ts +new.ts");
     assert_eq!(all.matches("src-of-it.ts").count(), 1, "{all}");
     assert!(all.contains("+old.ts +new.ts +new.ts"), "{all}");
     assert!(!all.contains("target"), "{all}");
     place.put("p\\src-of-it.ts");
-    let again = heard();
+    let again = heard("src-of-it.ts");
     assert!(
         again
             .split_whitespace()

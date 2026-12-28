@@ -1,10 +1,10 @@
 //! Follows one root through its whole life: it may not exist yet, be renamed,
 //! deleted, made again, or be a link that comes to point elsewhere.
 
-use super::Event;
-use super::filter::{Filter, Wanted};
-use super::names::{long_name, without_repeats};
-use super::reader::{Batch, Reader, event, raw};
+use crate::Event;
+use crate::filter::{Filter, Wanted};
+use crate::names::{long_name, without_repeats};
+use crate::reader::{Batch, Reader, event, raw};
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::io::OwnedHandle;
@@ -178,7 +178,7 @@ impl<Tell: Fn(Event<'_>)> Root<Tell> {
                     .filter(|(name, moved)| filter.wants(name, *moved));
                 let list = without_repeats(changes);
                 if !list.is_empty() {
-                    (self.tell)(Event::Paths(&list));
+                    (self.tell)(Event::Paths(list));
                 }
             }
         }

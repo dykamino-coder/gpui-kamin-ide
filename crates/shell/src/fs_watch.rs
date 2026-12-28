@@ -1,148 +1,130 @@
-//! Watcher воркспейса (chokidar-аналог оригинала): notify (ReadDirectoryChangesW)
-//! рекурсивно на root; события дебаунсятся 300ms → RefreshTree (перечитка
-//! root + раскрытых) + FilesChanged(пути) — reload чистых открытых табов.
-//! Смена воркспейса пересоздаёт watcher (старый дропается).
+//! Follows the open project on disk for the tree and the open files.
+//!
+//! A build writes thousands of files the panel does not show. The watch
+//! gathers them by folder on its own thread, and the state is told only of
+//! folders and names (`DiskChanges`): it looks up what it shows among them.
 
-use crate::events::EdEvent;
+mod changes;
+#[cfg(not(windows))]
+mod other_systems;
+
+pub use changes::DiskChanges;
+
 use crate::events::TreeEvent;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use crate::host_link::ShellEvent;
+use smol::channel::Sender;
 use std::sync::Mutex;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-use notify::{RecursiveMode, Watcher};
-use smol::channel::Sender;
+#[cfg(windows)]
+type Watch = kamin_folder_watch::Thread;
+#[cfg(not(windows))]
+type Watch = other_systems::Watch;
 
-use crate::host_link::ShellEvent;
+static WATCH: Mutex<Option<Watch>> = Mutex::new(None);
 
-static WATCHER: Mutex<Option<notify::RecommendedWatcher>> = Mutex::new(None);
-
-const QUIET: Duration = Duration::from_millis(300);
+/// A save is several events. The watch itself gathers for up to 50 ms more.
+const QUIET: Duration = Duration::from_millis(250);
 const MAX_BATCH: Duration = Duration::from_millis(1200);
 
-#[derive(Default)]
-struct PendingPaths {
-    // true: путь изменился в последние QUIET перед очередным обновлением.
-    recent: BTreeMap<Box<str>, bool>,
+enum Heard {
+    /// Names in the root and whether each came, went or was renamed.
+    Names(Vec<(String, bool)>),
+    /// Anything may have changed.
+    Everything,
 }
 
-impl PendingPaths {
-    fn record(&mut self, paths: Vec<PathBuf>, now: Instant, deadline: Instant) {
-        let recent = now + QUIET > deadline;
-        for path in paths {
-            let text = path
-                .into_os_string()
-                .into_string()
-                .unwrap_or_else(|path| path.to_string_lossy().into_owned());
-            self.recent.insert(text.into_boxed_str(), recent);
-        }
-    }
-
-    fn take_quiet(&mut self) -> Vec<String> {
-        // Перенесённые пути успеют остыть к следующему сроку, если не придут снова.
-        self.recent
-            .extract_if(.., |_, recent| !std::mem::take(recent))
-            .map(|(path, _)| path.into_string())
-            .collect()
-    }
-
-    fn finish(self) -> Vec<String> {
-        self.recent
-            .into_keys()
-            .map(|path| path.into_string())
-            .collect()
-    }
-}
-
-fn debounce(rx: Receiver<Vec<PathBuf>>, mut flush: impl FnMut(Vec<String>)) {
+fn gather(rx: Receiver<Heard>, root: &str, mut flush: impl FnMut(DiskChanges)) {
+    let mut changes = DiskChanges::new(root);
     while let Ok(first) = rx.recv() {
         let mut last = Instant::now();
-        let mut next_flush = last + MAX_BATCH;
-        let mut paths = PendingPaths::default();
-        paths.record(first, last, next_flush);
+        let mut look = last + MAX_BATCH;
+        record(&mut changes, first, false);
         loop {
-            let deadline = next_flush.min(last + QUIET);
+            let deadline = look.min(last + QUIET);
             match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                Ok(batch) => {
+                Ok(heard) => {
                     last = Instant::now();
-                    paths.record(batch, last, next_flush);
+                    record(&mut changes, heard, last + QUIET > look);
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
-                Err(RecvTimeoutError::Timeout) if Instant::now() >= last + QUIET => {
-                    flush(paths.finish());
-                    break;
-                }
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= last + QUIET => break,
                 Err(RecvTimeoutError::Timeout) => {}
             }
             let now = Instant::now();
-            if now >= next_flush {
-                flush(paths.take_quiet());
-                next_flush = now + MAX_BATCH;
+            if now >= look {
+                flush(changes.take_quiet());
+                look = now + MAX_BATCH;
+            }
+        }
+        // It is quiet now, so nothing has to wait.
+        flush(std::mem::replace(&mut changes, DiskChanges::new(root)));
+    }
+}
+
+fn record(changes: &mut DiskChanges, heard: Heard, recent: bool) {
+    match heard {
+        Heard::Everything => changes.everything(),
+        Heard::Names(names) => {
+            for (name, moved) in names {
+                changes.record(&name, moved, recent);
             }
         }
     }
 }
 
-/// Следить за `root`; None — остановить.
+/// Follow `root` instead of the project before; `None` follows nothing.
 pub fn watch(root: Option<String>, tx: Sender<ShellEvent>) {
-    let mut guard = WATCHER.lock().unwrap();
-    *guard = None; // дроп старого (смена сессии/воркспейса)
+    let mut guard = WATCH.lock().unwrap();
+    *guard = None;
     let Some(root) = root else { return };
-
-    // Обход и доставка накопленных путей идут вне потока notify.
-    let (dtx, drx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("kamin-fswatch-debounce".into())
+    let (heard, rx) = channel();
+    let name = root.clone();
+    let gathering = std::thread::Builder::new()
+        .name("kamin-fswatch".into())
         .spawn(move || {
-            debounce(drx, |paths| {
-                if !paths.is_empty() {
-                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::FilesChanged(paths)));
+            gather(rx, &name, |changes| {
+                if !changes.is_empty() {
+                    let event = TreeEvent::DiskChanged(changes.into());
+                    let _ = tx.try_send(ShellEvent::Tree(event));
                 }
-                let _ = tx.try_send(ShellEvent::Tree(TreeEvent::RefreshTree));
             });
-        })
-        .ok();
+        });
+    match gathering
+        .map_err(|e| e.to_string())
+        .and_then(|_| open(&root, heard))
+    {
+        Ok(watch) => *guard = Some(watch),
+        Err(e) => eprintln!("fs watch {root}: {e}"),
+    }
+}
 
-    let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if let Ok(ev) = res {
-            let _ = dtx.send(ev.paths);
-        }
+#[cfg(windows)]
+fn open(root: &str, heard: std::sync::mpsc::Sender<Heard>) -> Result<Watch, String> {
+    use kamin_folder_watch::{Event, Filter, Wanted, start};
+    let all = Filter::new(&Wanted {
+        names: vec![String::new()],
+        list: true,
+        ..Wanted::default()
     });
-    match watcher {
-        Ok(mut w) => {
-            if let Err(e) = w.watch(std::path::Path::new(&root), RecursiveMode::Recursive) {
-                eprintln!("fs watch {root}: {e}");
-                return;
-            }
-            *guard = Some(w);
-        }
-        Err(e) => eprintln!("fs watcher create: {e}"),
-    }
+    let name = root.to_owned();
+    let all = std::sync::Arc::new(Mutex::new(all));
+    start(root.into(), all, move |event| {
+        let _ = heard.send(match event {
+            Event::Paths(names) => Heard::Names(names),
+            // What the panel read before `Ready` may be older than the watch.
+            Event::Ready | Event::Changed | Event::Lost => Heard::Everything,
+            Event::Failed(why) => return eprintln!("fs watch {name}: {why}"),
+        });
+    })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn periodic_flush_keeps_recent_writes_and_delivers_quiet_paths_once() {
-        let first = Instant::now();
-        let deadline = first + MAX_BATCH;
-        let mut paths = PendingPaths::default();
-        paths.record(
-            vec!["old-name".into(), "new-name".into(), "busy".into()],
-            first,
-            deadline,
-        );
-        paths.record(vec!["busy".into()], deadline, deadline);
-        assert_eq!(paths.take_quiet(), ["new-name", "old-name"]);
-        paths.record(
-            vec!["busy".into()],
-            deadline + MAX_BATCH - QUIET,
-            deadline + MAX_BATCH,
-        );
-        assert_eq!(paths.take_quiet(), ["busy"]);
-        assert!(paths.finish().is_empty());
-    }
+#[cfg(not(windows))]
+fn open(root: &str, heard: std::sync::mpsc::Sender<Heard>) -> Result<Watch, String> {
+    other_systems::open(root, heard).map_err(|e| e.to_string())
 }
+
+#[cfg(all(test, windows))]
+#[path = "fs_watch/tests.rs"]
+mod tests;

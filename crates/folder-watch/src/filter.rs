@@ -2,7 +2,7 @@
 
 use serde::Deserialize;
 
-/// What a host asks for: see the protocol in `watch`.
+/// What a host asks for: see the protocol of `kamin-search --watch`.
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Wanted {

@@ -49,7 +49,6 @@ png = "0.18"
 # window_handle() для wry build_as_child (вебвью-оверлей)
 raw-window-handle = "0.6"
 serde = { workspace = true, features = ["derive"] }
-notify = "8.2.0"
 portable-pty = "0.9.0"
 alacritty_terminal = "0.26.0"
 trash = "5.2.6"
@@ -59,6 +58,9 @@ regex = "1.13.1"
 rfd = "0.17.2"
 arboard = "3.6.1"
 open = "5.4.0"
+
+[target.'cfg(not(windows))'.dependencies]
+notify = "8.2.0"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }
@@ -70,6 +72,7 @@ xattr = "1.6"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+kamin-folder-watch.workspace = true
 gpui-windows = { package = "gpui-pre-windows", version = "=0.3.8", default-features = false }
 # Visual hosting: CompositionController поверх dcomp-underlay
 windows-core = "0.62"

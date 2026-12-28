@@ -130,6 +130,7 @@ impl RootView {
                     host_link::request_list_dir(self.tx.clone(), dir.clone());
                 }
             }
+            ShellEvent::Tree(TreeEvent::DiskChanged(changes)) => self.disk_changed(&changes, cx),
             ShellEvent::Tree(TreeEvent::CollapseTree) => {
                 // Кнопка — ТУМБЛЕР (`toggleCollapseAll`): свернуть всё, кроме
                 // корня, либо раскрыть. Раскрытие каскадное: разворачиваем

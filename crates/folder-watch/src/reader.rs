@@ -140,6 +140,7 @@ impl Reader {
             unsafe { std::slice::from_raw_parts(self.done.as_ptr().cast::<u8>(), BUFFER_BYTES) };
         Ok(Batch::Changes(Changes {
             rest: all.get(..bytes as usize),
+            last: &[],
         }))
     }
 }
@@ -163,26 +164,34 @@ impl Drop for Reader {
     }
 }
 
-/// The records of one read: the name and whether it came or went.
+/// The records of one read: the name and whether it came or went. A write is
+/// several records in a row, of which the first says all: the rest are left out.
 pub struct Changes<'a> {
     rest: Option<&'a [u8]>,
+    last: &'a [u8],
 }
 
 impl Iterator for Changes<'_> {
     type Item = (String, bool);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let record = self.rest.take()?;
-        let word = |at: usize| Some(u32::from_ne_bytes(record.get(at..at + 4)?.try_into().ok()?));
-        let (next, action, length) = (word(0)? as usize, word(4)?, word(8)? as usize);
-        let units = record
-            .get(RECORD_HEAD..RECORD_HEAD + length)?
-            .chunks_exact(2)
-            .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]));
-        let name = char::decode_utf16(units)
-            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect();
-        self.rest = if next == 0 { None } else { record.get(next..) };
-        Some((name, action != FILE_ACTION_MODIFIED.0))
+        loop {
+            let record = self.rest.take()?;
+            let word =
+                |at: usize| Some(u32::from_ne_bytes(record.get(at..at + 4)?.try_into().ok()?));
+            let (next, action, length) = (word(0)? as usize, word(4)?, word(8)? as usize);
+            let name = record.get(RECORD_HEAD..RECORD_HEAD + length)?;
+            self.rest = if next == 0 { None } else { record.get(next..) };
+            let moved = action != FILE_ACTION_MODIFIED.0;
+            if !moved && name == self.last {
+                continue;
+            }
+            self.last = name;
+            let units: Vec<u16> = name
+                .chunks_exact(2)
+                .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
+                .collect();
+            return Some((String::from_utf16_lossy(&units), moved));
+        }
     }
 }
