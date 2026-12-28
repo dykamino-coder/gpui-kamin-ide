@@ -63,11 +63,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download $env:INSTALLER_SOURCE --name "kaminide-installer-validation-$env:SMOKE_SHA" --dir (Join-Path $env:RUNNER_TEMP 'pkg')
+          if ($env:INSTALLER_SOURCE -eq 'kaminide-v1.1.9') {
+            foreach ($v in '1.1.6', '1.1.8', '1.1.9') { gh release download "kaminide-v$v" --pattern "KaminIDE_${v}_x64-setup.exe" --dir (Join-Path $env:RUNNER_TEMP 'pkg') }
+          } else {
+            gh run download $env:INSTALLER_SOURCE --name "kaminide-installer-validation-$env:SMOKE_SHA" --dir (Join-Path $env:RUNNER_TEMP 'pkg')
+          }
           if ($LASTEXITCODE) { throw 'download failed' }
       - name: Cut and paste between volumes
         working-directory: .native-smoke-harness
-        run: ./scripts/ci/live-cut/run.ps1
+        run: if ($env:INSTALLER_SOURCE -eq 'kaminide-v1.1.9') { ./scripts/ci/live-cut/upd.ps1 } else { ./scripts/ci/live-cut/run.ps1 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
