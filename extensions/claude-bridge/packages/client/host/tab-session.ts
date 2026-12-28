@@ -186,12 +186,12 @@ export class TabSession<S extends TabSocket = TabSocket> {
   /** A message of the user. None waits for, or is refused by, component publication
    *  (main's contract for every engine): expansion uses the server's current snapshot,
    *  and a slash message only refreshes it in the background for later commands. */
-  submitText(text: string, submissionId?: string, original?: unknown): boolean {
+  submitText(text: string, submissionId?: string, original?: unknown, journaled = false): boolean {
     if (/^\s*\//.test(text))
       void this.ports.refreshComponents(this.config).catch((error) =>
         console.warn(`[sync] Background component publication failed: ${error instanceof Error ? error.message : String(error)}`),
       )
-    return this.core.desk.submit(text, submissionId, original)
+    return this.core.desk.submit(text, submissionId, original, journaled)
   }
 
   /** The todo list of the session that ended stays with it. */

@@ -56,7 +56,7 @@ export function sessionHelp(commands: SlashCommand[]): string {
     '',
     'Chat keys',
     'Enter — send; Shift+Enter — new line',
-    '↑ / ↓ — select a command; Tab / Enter — insert the selected command',
+    '↑ / ↓ — select a command; Tab / Enter — insert the selected command; Enter sends a name typed in full',
     'Esc — close the command menu',
     '',
     'Source: conversation command menu (CLI commands and installed user commands).',

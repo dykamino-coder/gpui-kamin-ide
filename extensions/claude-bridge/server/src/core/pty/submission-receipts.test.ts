@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { SubmissionState } from '@kamin/bridge-submissions'
+import { receiptWindow } from './receipt-window'
 import {
   beginSubmissionDelivery,
   dismissSubmissionReceipt,
+  forgetQueueReceipt,
   publishSubmission,
   registerSubmission,
   replaySubmissionReceipt,
@@ -41,6 +43,20 @@ function context() {
 }
 
 describe('common submission receipts', () => {
+  it('changes the inventory generation on eviction, explicit loss or session replacement', () => {
+    const { session, publish } = fixture()
+    const initial = receiptWindow(session)
+    for (let i = 0; i < 256; i++) publish('cancelled', { id: String(i) })
+    expect(receiptWindow(session)).toBe(initial)
+    publish('queued', { id: 'next' })
+    expect(replaySubmissionReceipt(session, '0')).toBe(false)
+    const afterEviction = receiptWindow(session)
+    expect(afterEviction).not.toBe(initial)
+    forgetQueueReceipt(session, 'next')
+    expect(receiptWindow(session)).not.toBe(afterEviction)
+    expect(receiptWindow(fixture().session)).not.toBe(initial)
+  })
+
   it.each(['claude', 'codex', 'antigravity'])('keeps Dismiss terminal on %s without a queue', (engine) => {
     const f = fixture(engine)
     f.publish('uncertain', { warning: 'Not signed in' })

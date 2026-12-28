@@ -46,6 +46,9 @@ export interface TabInfo extends PermissionState {
   engine?: AgentEngine
   sessionTitle?: string // auto-generated topic ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume dedup)
+  /** Older ids the server has explicitly continued in this open chat. */
+  chatKey?: string
+  continuedFrom?: string[]
   sessionId?: string // server-side PTY session ID
   settingsDir?: string // server-side settings directory path
   pinned?: boolean // user-pinned tab (persisted per-token)
@@ -78,7 +81,8 @@ export interface LayoutState {
       changedAt?: number
       scrollTop: number
       atBottom: boolean
-      anchor?: (ReadingRow & { below?: ReadingRow[] }) | null
+      /** `span`: from the row's position in the transcript to that of a row a screen below. */
+      anchor?: (ReadingRow & { below?: ReadingRow[]; span?: [from: number, before: number] }) | null
     }][]
     steps?: [string, boolean][]
   }

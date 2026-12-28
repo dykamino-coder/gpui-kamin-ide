@@ -1,6 +1,6 @@
 // The ChatGPT side of each session that has one.
 import type { PtySession } from '../types/pty'
-import { loadCodexChoice, writeCodexChoice, type CodexChoice } from './codex-choice'
+import { loadCodexChoice, patchCodexChoice, type CodexChoice } from './codex-choice'
 import type { CodexSessionBinding } from './codex-session-binding'
 
 const codexBindings = new WeakMap<PtySession, CodexSessionBinding>()
@@ -19,16 +19,26 @@ export function codexBinding(session: PtySession): CodexSessionBinding | undefin
 // the active thread ahead of its persisted model or mode.
 export const choiceUnavailable = 'Cannot read ChatGPT settings. Check the disk and permissions, then retry.'
 
-export function saveCodexChoice(session: PtySession, change: CodexChoice, apply?: () => boolean): boolean {
+export function prepareCodexChoice(session: PtySession, change: CodexChoice): (() => void) | undefined {
   const threadId = codexBindings.get(session)?.agent.conversationId()
-  if (!threadId) return apply?.() ?? true
-  let saved
+  if (!threadId) return () => {}
+  const { settingsDir } = session
   try {
-    saved = loadCodexChoice(session.settingsDir, threadId)
+    loadCodexChoice(settingsDir, threadId)
   } catch {
-    return false
+    return
   }
-  if (apply && !apply()) return false
-  writeCodexChoice(session.settingsDir, threadId, { ...saved, ...change })
+  return () => patchCodexChoice(settingsDir, threadId, change)
+}
+
+export function saveCodexChoice(
+  session: PtySession,
+  change: CodexChoice,
+  apply?: () => boolean,
+): boolean | 'unsupported' {
+  const commit = prepareCodexChoice(session, change)
+  if (!commit) return false
+  if (apply && !apply()) return 'unsupported'
+  commit()
   return true
 }

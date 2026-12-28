@@ -5,7 +5,7 @@ import type { ConnectionConfig } from '../../shared/types'
 import { rememberResume } from '../resume-identity'
 import { ConnectionManager } from '../ws/kaminide-tab'
 import { syncConfiguration } from './attach'
-import type { Tab } from './tab'
+import { chatReaders, type Tab } from './tab'
 
 export type ResumeConfig = ConnectionConfig & { conversationId: string; sessionLabel?: string }
 
@@ -29,6 +29,8 @@ export function newTab(
   connection.prepareHookSnapshot = () => syncConfiguration(config, false)
   const tab: Tab = {
     id: tabId,
+    restoredKey: (opts.restored as { chatKey?: string } | undefined)?.chatKey,
+    chatRecord: () => chatReaders.get(host.hooks)?.(tabId),
     config,
     connection,
     label: host.label,

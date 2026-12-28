@@ -6,6 +6,61 @@ vi.mock('@kaminide/host-compat', () => ({ ipcMain: ipc }))
 
 import { pageHostOf, settle, submissionsFor } from './bridge-host.test-support'
 
+it('reconstructs the approval and mode from the first durable write on a replacement tab', async () => {
+  const { submitCard, restoreCard } = await import('./chat-questions')
+  const beforePlan = { workspace: 'ask' }
+  const connection = { getConversationId: () => 'chat', getPermissionSelection: () => ({ beforePlan }),
+    finishPlanMode: vi.fn(), selectPermissionMode: vi.fn(() => true) }
+  const tabs = { getConnection: () => connection } as never
+  const records: import('./submission-state').SubmissionState[] = []
+  const open = () => submissionsFor(() => {}, undefined, {
+    storage: { load: () => records[0] ?? { submissions: [], consumedRows: [] },
+      save: state => { records.push(structuredClone(state)) } },
+    delivery: {
+      target: () => ({ engine: 'original', cwd: '/work', conversation: 'chat', session: undefined }),
+      send: vi.fn(() => true), wake: vi.fn(), restore: vi.fn(() => true), rescue: () => 'other', steer: vi.fn(),
+    },
+  })
+  const first = await open()
+  await submitCard(tabs, first, 'tab', 'approved', 'plan-old', vi.fn(), 'ask')
+  const second = await open()
+  second.restore(new Set(['tab']))
+  expect(restoreCard(tabs, second, 'tab', 'plan-other')).toBe(false)
+  expect(restoreCard(tabs, second, 'tab', 'plan-old')).toBe(true)
+  expect(connection.selectPermissionMode).toHaveBeenCalledWith('ask')
+  expect(second.snapshot({ receipts: 'tab' })).toHaveLength(1)
+  await first.flush()
+  await second.flush()
+})
+
+it('keeps a card addressed to the chat and engine at admission when the tab changes during the write', async () => {
+  const { submitCard } = await import('./chat-questions')
+  const tabs = { getConnection: () => ({ getConversationId: () => 'chat' }) } as never
+  const initial = { engine: 'original', cwd: '/work', conversation: 'chat' }
+  let target = initial
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const saved: import('./submission-state').SubmissionState[] = []
+  const send = vi.fn(() => true)
+  const wake = vi.fn()
+  const ledger = await submissionsFor(() => {}, undefined, {
+    storage: { load: () => ({ submissions: [], consumedRows: [] }), save: state => {
+      saved.push(structuredClone(state))
+      return gate
+    } },
+    delivery: { target: () => ({ ...target, session: undefined }), send, wake,
+      restore: vi.fn(() => true), rescue: () => 'rescued', steer: vi.fn() },
+  })
+  const pending = submitCard(tabs, ledger, 'tab', 'blue', 'ask-old')
+  target = { ...initial, engine: 'next', conversation: 'different' }
+  release()
+  expect(await pending).toBe(true)
+  expect(saved[0]?.submissions[0]?.delivery).toMatchObject({ ...initial, card: { key: 'ask-old' } })
+  expect(wake).not.toHaveBeenCalledWith('tab')
+  expect(send).not.toHaveBeenCalled()
+  await ledger.flush()
+})
+
 async function chatHost() {
   const { host, attach, file } = pageHostOf({
     tabs: { getConnection: (id: string) => (id === 'tab' ? { replayJsonlToRenderer() {} } : undefined) },
@@ -21,6 +76,35 @@ async function chatHost() {
   }
   return { host, view: view as never, seen, say, questions, reload }
 }
+
+it('distinguishes a durable duplicate from an answer whose write has not finished', async () => {
+  const { submitCard } = await import('./chat-questions')
+  const tabs = { getConnection: () => ({ getConversationId: () => 'chat' }) } as never
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const accepted = vi.fn()
+  const send = vi.fn(() => true)
+  const save = vi.fn(() => gate)
+  const ledger = await submissionsFor(() => {}, undefined, {
+    storage: { load: () => ({ submissions: [], consumedRows: [] }), save },
+    delivery: {
+      target: () => ({ engine: 'original', cwd: '/work', conversation: 'chat', session: undefined }),
+      send, wake: vi.fn(), restore: vi.fn(() => true), rescue: () => 'other', steer: vi.fn(),
+    },
+  })
+  const submit = (text = 'blue') => submitCard(tabs, ledger, 'tab', text, 'ask-old', accepted)
+  const first = submit()
+  expect(await submit()).toBe(false)
+  expect(accepted).not.toHaveBeenCalled()
+  release()
+  expect(await first).toBe(true)
+  expect(await submit()).toBe(true)
+  expect(await submit('red')).toBe(false)
+  expect(accepted).toHaveBeenCalledTimes(1)
+  expect(send).not.toHaveBeenCalled()
+  expect(ledger.snapshot({ receipts: 'tab' })).toHaveLength(1)
+  await ledger.flush()
+})
 
 it('a reloaded chat gets back every question still waiting for its answer', async () => {
   const f = await chatHost()

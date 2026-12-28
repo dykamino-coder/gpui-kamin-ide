@@ -251,7 +251,7 @@ export class TabManager {
     return this.open.list()
   }
 
-  tabListSnapshot(): { revision: number; tabs: TabInfo[] } {
+  tabListSnapshot(): { revision: number; generation: number; tabs: TabInfo[] } {
     return this.open.snapshot()
   }
 

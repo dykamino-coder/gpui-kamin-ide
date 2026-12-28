@@ -2,6 +2,7 @@ import { sessionClosing } from '../hooks/session-end'
 import { debugLog } from '../logging'
 import { interruptClaudeTurn } from './claude-turn'
 import { replayConsole } from './console-replay'
+import { cancelPreparation } from './submission-expansion'
 import { cancelEndedSessionTasks } from './mcp-tasks'
 import { returnSessionQueue, sessionCliControl } from './session-cli-control'
 import { acknowledgeConversationIdentity } from './session-conversation-identity'
@@ -115,6 +116,7 @@ export async function handleSessionSubmissionAction(
 ): Promise<void> {
   if (typeof msg.id !== 'string') return
   const session = ctx.authenticatedSessionId ? getSession(ctx.authenticatedSessionId) : undefined
+  if (session && msg.action === 'cancel' && cancelPreparation(session, msg.id)) return
   // Every action is answered: it runs (the queue publishes the outcome) or it is refused with the reason.
   const control = session && sessionCliControl(session)
   const refused = control

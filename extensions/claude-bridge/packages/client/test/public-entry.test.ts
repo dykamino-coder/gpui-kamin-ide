@@ -136,6 +136,7 @@ const TRANSCRIPT = [
   'activeBranchIds',
   'BranchRow',
   'BranchSegments',
+  'rewoundFrom',
   'branchView',
   'BranchView',
   'TranscriptUserRow',
@@ -405,6 +406,7 @@ it('exports the portable composer contract from ./composer', () => {
     'modelOption', 'modelOptions', 'modelsOf', 'pickedModel', 'planModelSelection', 'selectedOption', 'ModelOption', 'ModelSelection',
     'AUTO_EFFORT', 'EFFORT_OPTIONS', 'effortMenuOptions', 'effortShown', 'levelOption', 'reportedEffortOptions', 'variantEffortOf',
     'EffortOption',
+    'commandList', 'enterInCommands', 'moveInCommands', 'CommandEnter', 'CommandList',
   ].sort())
 })
 

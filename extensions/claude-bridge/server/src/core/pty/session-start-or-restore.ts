@@ -14,7 +14,7 @@ export async function startOrRestore(
   start: (settings: RestartSettings) => Promise<PtySession>,
   settings: RestartSettings,
   previous: RestartSettings,
-  undo: () => void = () => {},
+  undo: () => void | Promise<void> = () => {},
   record?: () => Promise<void>,
 ): Promise<PtySession> {
   try {
@@ -22,7 +22,7 @@ export async function startOrRestore(
     return await start(settings)
   } catch (error) {
     try {
-      undo()
+      await undo()
     } catch (rollback) {
       warnLog('Restart: could not restore settings', { error: String(rollback) })
     }

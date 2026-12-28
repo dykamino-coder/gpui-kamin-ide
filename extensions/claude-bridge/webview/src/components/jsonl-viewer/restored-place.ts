@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
-import { restoredPlaces } from '../../signals/restored-places'
+import { giveUpPlace, placeOnTheWay, restoredPlaces } from '../../signals/restored-places'
 import { tabScrollMemory, type TabScroll } from '../../signals/scroll-memory'
 import { restoreAnchor } from './scroll-anchor'
 
@@ -54,7 +54,7 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
       chat.placed(el.scrollTop)
       // Rows that come below the reader's one change nothing for him.
       const now = left ? el.scrollTop : el.scrollHeight
-      if (now !== last) calm = 0
+      if (now !== last || placeOnTheWay(tab)) calm = 0
       last = now
     }
     const release = () => {
@@ -64,6 +64,7 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
     }
     const end = () => {
       release()
+      giveUpPlace(tab)
       const el = chat.host()
       if (left && el) chat.pin(el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_PX)
       chat.settled()
@@ -77,7 +78,7 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
       frame = requestAnimationFrame(() => {
         frame = 0
         // A reader who scrolls away ends it at once.
-        if (++calm < CALM_FRAMES && (left || chat.pinned())) return wait()
+        if ((++calm < CALM_FRAMES || placeOnTheWay(tab)) && (left || chat.pinned())) return wait()
         end()
       })
     }

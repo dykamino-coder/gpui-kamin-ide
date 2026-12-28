@@ -58,7 +58,7 @@ export function hasPromptAttachment(text: string): boolean {
 }
 
 /** Joiners and variation selectors: the Claude CLI keeps or drops one by the letters around it. */
-const JOINERS = /[\u200c\u200d\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
+export const JOINERS = /[\u200c\u200d\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu
 
 /** What the person wrote of a prompt, as far as the CLI keeps it. A tag of a paste that was in the
  * text itself comes back escaped. */

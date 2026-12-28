@@ -177,6 +177,10 @@ export function wireConnectionCallbacks(tabManager: TabManager, configStore: Con
   tabManager.hooks.onConversationId = (tabId, conversationId, continues) => {
     const tab = tabManager.getTab(tabId)
     if (!tab) return
+    if (tab.conversationId !== conversationId || !conversationId) {
+      tab.predecessor = conversationId && continues === tab.conversationId ? continues : undefined
+      tab.restoredKey = conversationId ? undefined : 'conversation-' + randomUUID()
+    }
     confirmConversation(tab, conversationId)
     if (conversationId === null) {
       tab.sessionTitle = undefined

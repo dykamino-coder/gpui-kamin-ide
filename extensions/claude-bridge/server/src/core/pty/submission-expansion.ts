@@ -1,57 +1,123 @@
 import type { PtySession } from '../types/pty'
-import { deliveredInvocation, type ComponentInvocation } from './user-components'
-import { workspaceAttachments } from './conversation-media'
-import { submissionUploads, publishSubmission, replaySubmissionReceipt } from './submission-receipts'
+import { publishSubmission } from './submission-receipts'
 
-/** A pending hook and the first prompt share the same ordered submission queue. */
+/** Ownership lasts until synchronous transfer to the engine's queue. A continuation
+ * captures the entry itself: a new queue cannot revive a cancelled operation. */
+const queues = new WeakMap<PtySession, Map<string | symbol, Preparation>>()
 export const deliveryGates = new WeakMap<PtySession, Promise<void>>()
 
-export function expandForDelivery(
+export class Preparation {
+  private readonly engine: PtySession['engine']
+  constructor(
+    readonly session: PtySession,
+    readonly text: string,
+    readonly id: string | undefined,
+    private readonly key: string | symbol,
+    private readonly items: Map<string | symbol, Preparation>,
+    private readonly start: (entry: Preparation) => void,
+  ) {
+    this.engine = session.engine
+  }
+
+  owns(): boolean {
+    return this.items.get(this.key) === this
+  }
+
+  run(): void {
+    if (!this.owns()) return
+    const gate = deliveryGates.get(this.session)
+    if (gate) {
+      void gate.then(
+        () => this.run(),
+        (error) => {
+          if (this.owns()) returnPreparing(this.session, error)
+        },
+      )
+      return
+    }
+    try {
+      this.start(this)
+    } catch (error) {
+      this.fail(error)
+    }
+  }
+
+  finish(action: () => void): void {
+    if (!this.owns()) return
+    const head = this.items.values().next().value === this
+    this.items.delete(this.key)
+    const next = head ? this.items.values().next().value : undefined
+    try {
+      if (this.engine !== this.session.engine) this.reject('Engine changed while checking the command. Please retry.')
+      else action()
+    } catch (error) {
+      this.reject(error)
+    } finally {
+      next?.run()
+    }
+  }
+
+  fail(error: unknown): void {
+    this.finish(() => this.reject(error))
+  }
+
+  reject(error: unknown): void {
+    if (!this.id) return
+    publishSubmission(this.session, {
+      id: this.id,
+      text: this.text,
+      state: 'cancelled',
+      rejected: true,
+      cancelable: false,
+      createdAt: Date.now(),
+      warning: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+export function cancelPreparation(session: PtySession, id: string): boolean {
+  const entry = queues.get(session)?.get(id)
+  if (!entry) return false
+  entry.fail('Not sent: returned to the composer.')
+  return true
+}
+
+export function preparing(session: PtySession, id: string): boolean {
+  return queues.get(session)?.has(id) ?? false
+}
+
+export function prepareInOrder(
   session: PtySession,
   text: string,
-  submissionId: string | undefined,
-  deliver: (invocation: ComponentInvocation | undefined) => void,
-): void {
-  const reject = (error: unknown) => {
-    if (submissionId)
-      publishSubmission(session, {
-        type: 'session:submission',
-        sessionId: session.id,
-        id: submissionId,
-        text,
-        state: 'cancelled',
-        rejected: true,
-        cancelable: false,
-        createdAt: Date.now(),
-        warning: error instanceof Error ? error.message : String(error),
-      })
+  id: string | undefined,
+  start: (entry: Preparation) => void,
+) {
+  let items = queues.get(session)
+  if (!items) queues.set(session, (items = new Map()))
+  const key = id || Symbol()
+  if (items.has(key)) return
+  const entry = new Preparation(session, text, id, key, items, start)
+  items.set(key, entry)
+  if (items.size === 1) entry.run()
+}
+
+export function returnPreparing(
+  session: PtySession,
+  error: unknown = 'Not sent: returned to the composer by Escape.',
+  scope: 'identified' | 'all' = 'all',
+): string[] {
+  const items = queues.get(session)
+  if (!items?.size) return []
+  const head = items.values().next().value
+  const rows: Preparation[] = []
+  for (const [key, row] of items) {
+    // Escape cannot return an anonymous send to its composer, so it keeps its place and runs once.
+    if (scope === 'identified' && !row.id) continue
+    items.delete(key)
+    rows.push(row)
   }
-  let invocation: ComponentInvocation | Promise<ComponentInvocation | undefined> | undefined
-  try {
-    const images = submissionId && submissionUploads(session, submissionId)?.prepare(workspaceAttachments(session))
-    invocation = images ? images.then(() => deliveredInvocation(session, text)) : deliveredInvocation(session, text)
-  } catch (error) {
-    return reject(error)
-  }
-  if (invocation instanceof Promise) {
-    const engine = session.engine
-    const pending = invocation
-      .then((value) => {
-        deliveryGates.delete(session)
-        if (submissionId && replaySubmissionReceipt(session, submissionId)) return
-        if (session.engine !== engine) return reject('Engine changed while checking the command. Please retry.')
-        deliver(value)
-      })
-      .catch((error) => {
-        if (deliveryGates.get(session) === pending) deliveryGates.delete(session)
-        reject(error)
-      })
-    deliveryGates.set(session, pending)
-    return
-  }
-  try {
-    deliver(invocation)
-  } catch (error) {
-    reject(error)
-  }
+  const next = items.values().next().value
+  for (const row of rows) row.reject(error)
+  if (next !== head) next?.run()
+  return rows.flatMap(({ id }) => (id ? [id] : []))
 }

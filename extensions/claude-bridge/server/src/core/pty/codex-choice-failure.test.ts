@@ -6,7 +6,8 @@ import { expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import { bindCodex } from './codex-bindings'
 import type { CodexSessionBinding } from './codex-session-binding'
-import { choiceFile } from './codex-choice'
+import { nextTurnContext } from './codex-session-context'
+import { choiceFile, loadCodexChoice } from './codex-choice'
 import { codexDriver } from './codex-launch'
 
 vi.mock('../codex/codex-runtime', () => ({ codexRuntime: () => ({ models: { known: () => undefined } }) }))
@@ -41,5 +42,37 @@ it('refuses a live model change before altering Codex on a failed preference rea
   } finally {
     vi.restoreAllMocks()
     fs.rmSync(settingsDir, { recursive: true, force: true })
+  }
+})
+
+it('a failed context write retries on fresh choices, never replays a turn', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'context-'))
+  try {
+    const session = { settingsDir: dir } as PtySession
+    const agent = { conversationId: () => 't' }
+    vi.useFakeTimers()
+    const file = choiceFile(dir, 't')
+    fs.writeFileSync(file, '{"model":"old"}')
+    const context = nextTurnContext(
+      session,
+      Object.assign(agent, { model: 'old', reasoningEffort: 'high' }) as never,
+      {} as never,
+      'context',
+    )
+    vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw new Error('EIO')
+    })
+    context!.delivered()
+    fs.writeFileSync(file, '{"model":"later","collaborationMode":"plan"}')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(loadCodexChoice(dir, 't')).toMatchObject({
+      model: 'later',
+      collaborationMode: 'plan',
+      context: expect.anything(),
+    })
+  } finally {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })

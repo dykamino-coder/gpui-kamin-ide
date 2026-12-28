@@ -1,4 +1,5 @@
 import type { BranchRow } from './active-branch.js'
+import { rewoundFrom } from './rewind-row.js'
 import { ConversationMessageCounter } from './conversation-messages.js'
 import { isMainChatUserEntry, isSubagentRecord, userText } from './transcript-roles.js'
 
@@ -29,6 +30,7 @@ interface Point {
  * `/rewind` writes nothing itself. What follows it goes to the end of the file
  * and names an older row, one that another message was already sent after: the
  * next message as its parent, a compaction as the end of what it summarised.
+ * Where Bridge's module runs, a notice follows at once (rewind-row.ts).
  * The file only grows, so all that was written from that other message up to the
  * new row was left, compactions included.
  *
@@ -76,6 +78,13 @@ export class BranchSegments {
   }
 
   private follow(row: BranchRow, uuid: string, at: number, end: number): void {
+    const from = rewoundFrom(row)
+    if (from !== undefined) {
+      // The CLI's own link is wrong after a rewind to the start (withRewinds).
+      const point = [...this.points.values()].find(({ message }) => message === from) ??
+        this.returned(row.parentUuid ?? START, at)?.point
+      return point && this.rewind(point, at, uuid)
+    }
     const parent = row.parentUuid === null ? START : row.parentUuid
     if (parent !== undefined) {
       const back = this.returned(parent, at)

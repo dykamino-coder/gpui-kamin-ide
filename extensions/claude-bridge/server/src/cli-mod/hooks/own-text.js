@@ -87,6 +87,16 @@ export function mayShow(sent, seen, fold = true) {
   return [sent, sent.trim()].some((text) => text.split(/\r\n?|\n/).length === rows)
 }
 
+const CUT = /\[\.\.\.Truncated text #\d+ \+\d+ lines\.\.\.\]/
+
+/** The CLI shows only the two ends of a very long text, with its mark between them.
+ * @param {string} text @param {string} seen */
+export function cutShort(text, seen) {
+  const mark = CUT.exec(seen)
+  if (!mark || seen.length >= text.length) return false
+  return text.startsWith(seen.slice(0, mark.index)) && text.endsWith(seen.slice(mark.index + mark[0].length))
+}
+
 /** The last rows of `box`, as many as `rows` has, and where they begin.
  * @param {string} box @param {string} rows */
 export function lastRows(box, rows) {

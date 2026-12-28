@@ -21,10 +21,14 @@ export interface HookTab {
 export class TabHooks<Tab extends HookTab = HookTab> {
   /** The registered engines as the server last described them (agent:preferences). */
   engines: readonly AgentEngineInfo[] = KNOWN_ENGINES
+  /** A host-generated message follows the same journal as a page submission. */
+  submitMessage?: (tab: string, text: string, id: string, accepted?: () => void, mode?: string) => Promise<boolean>
   onWorkspacePermission: ((tabId: string, mode: WorkspacePermissionMode) => void) | null = null
   onSessionInfo: ((tabId: string, effort?: string | null, model?: string | null) => void) | null = null
   // The server told this tab the user's main agent (agent:preferences).
   onAgentPreferences: ((tabId: string, engine: AgentEngine) => void) | null = null
+  /** An explicit close can ask for proof that the terminal never took queued ids. */
+  closingQueue?: (tab: string, session: string) => ((ids: readonly string[]) => void) | undefined
   // Optional callback when session title arrives from server
   onSessionTitle: ((tabId: string, title: string) => void) | null = null
   // When conversationId is discovered (session saving); `continues`: the identity of this chat it takes over
@@ -76,6 +80,8 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // A tab off screen reconnected to a server that no longer runs its session.
   // The tab closed its socket: the host marks it dormant until the user acts in it.
   onNotRunning: ((tabId: string) => void) | null = null
+  /** The host still holds a message of this chat, or waits to hear what became of one: it must connect. */
+  messageWaits?: (tabId: string) => boolean
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
   // A card of the chat waits for the person, who does not see it; false: no more.
   onAsking: ((tabId: string, asks: boolean) => void) | null = null

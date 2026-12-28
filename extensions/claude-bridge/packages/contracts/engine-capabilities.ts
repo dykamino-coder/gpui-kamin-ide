@@ -104,7 +104,7 @@ const CLAUDE: EngineCapabilities = {
   fileRules: 'tool-result',
   // `/reload-skills` after the turn (claude-driver.ts); plugins are arguments of its launch,
   // their hooks are in a file it watches (claude-client-hooks.ts).
-  extensionPickup: { plugin: 'after-turn', skill: 'after-turn', command: 'after-turn', agent: 'unverified', hook: 'at-once' },
+  extensionPickup: { plugin: 'after-turn', skill: 'after-turn', command: 'after-turn', agent: 'after-turn', hook: 'at-once' },
   network: {
     trust: 'node',
     caEnv: ['NODE_EXTRA_CA_CERTS'],

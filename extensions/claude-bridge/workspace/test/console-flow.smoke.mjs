@@ -99,7 +99,8 @@ test('console waits for both views until the lagging browser closes', { timeout:
       await save.click({ timeout: 3000 })
     }
     await request()
-    await fast.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 3000 })
+    // The renaming message still waits in the chat and has a Cancel of its own.
+    await fast.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 3000 })
     await request()
     const [download] = await Promise.all([
       fast.waitForEvent('download', { timeout: 4000 }),

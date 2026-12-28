@@ -17,6 +17,9 @@ export interface ScrollAnchor extends ScrollPlace {
   /** The next rows. A folded turn is named by its first step: an older page that
    *  brings an earlier one renames it, and these still tell where the reader was. */
   below?: ScrollPlace[]
+  /** Where the row is in the transcript, and where one a screen below it is: a
+   *  chat that opens without them reads this part of its history (reach-place.ts). */
+  span?: [from: number, before: number]
 }
 
 /** Only anchor is persisted. The other fields describe this DOM projection. */
@@ -53,6 +56,15 @@ export type RowEl = {
 type Host = { getBoundingClientRect(): Box }
 type Rows = { querySelectorAll(selector: string): ArrayLike<RowEl> }
 
+/** The store does not hold a row of ArchivePages. Its page says where it is, up to the end of the
+ *  page after it. */
+function pageSpan(row: RowEl): ScrollAnchor['span'] {
+  const page = (row as Partial<Element>).closest?.('[data-from]')
+  if (!page) return undefined
+  const end = page.nextElementSibling ?? page
+  return [Number(page.getAttribute('data-from')), Number(end.getAttribute('data-cursor'))]
+}
+
 /** The first drawn row that reaches below the viewport top. Rows are in
  *  document order, so their positions are monotonic: a binary search reads
  *  O(log n) boxes per scroll event, not every row. */
@@ -80,8 +92,9 @@ export function captureAnchor(host: Host, container: Rows): ScrollSample | null 
   const [first, ...below] = places
   if (!first || row.getAttribute(ROW_KEY_ATTR) !== first.key) return null
   const index = row.getAttribute('data-history-index')
+  const span = pageSpan(row)
   return {
-    anchor: { ...first, below },
+    anchor: { ...first, below, ...(span && { span }) },
     row,
     index: index === null ? null : Number(index),
     historyEnd: row.getAttribute('data-history-end'),
@@ -138,6 +151,22 @@ export function storedIndex(entries: ReadonlyArray<unknown>, key: string): numbe
     if (rowKey(entries[i]) === stored || (entries[i] as Keyed).message?.id === stored) return i
   }
   return -1
+}
+
+/** Stored rows that fill a screen below the reader's one. */
+const SCREEN_ROWS = 48
+
+/** The part of the transcript that holds the row and a screen below it. */
+export function anchorSpan(entries: ReadonlyArray<unknown>, key: string): [from: number, before: number] | undefined {
+  const rows = entries as readonly { _pos?: number; _posEnd?: number }[]
+  const at = storedIndex(entries, key)
+  const from = rows[at]?._pos
+  if (from === undefined) return
+  for (let i = Math.min(at + SCREEN_ROWS, rows.length - 1); i > at; i--) {
+    const before = rows[i]!._pos
+    if (before !== undefined && before > from) return [from, before]
+  }
+  return [from, rows[at]!._posEnd ?? from + 1]
 }
 
 /** A render cap that draws the anchored row and a viewport's worth above it.

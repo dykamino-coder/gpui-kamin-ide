@@ -25,6 +25,7 @@ export type ReceiptFrame = SubmissionReceipt
 
 /** The owner's side of the desk. Callbacks are looked up at each call. */
 export interface DeskHost {
+  destination?(): { session: string; conversation: string }
   /** Publish one row to the views. */
   emit(update: SubmissionUpdate): void
   /** A refused message: keep its draft for a composer. `drafts` are candidates, best first. */
@@ -46,6 +47,9 @@ export interface DeskHost {
 }
 
 export class SubmissionDesk {
+  private window?: { session: string; generation: string } | undefined
+  // Only the journal may replay these IDs. Retain the original for live refusals.
+  private originals = new Map<string, unknown>()
   readonly outbox: ReconnectOutbox
 
   constructor(private readonly host: DeskHost, readonly handoff = new SubmissionLedger((update) => host.emit(update))) {
@@ -59,14 +63,15 @@ export class SubmissionDesk {
 
   /** Send one message, hold it for its reconnecting conversation, or return it.
    *  False when it was returned (or the desk is closed). */
-  submit(text: string, id?: string, original?: unknown): boolean {
+  submit(text: string, id?: string, original?: unknown, journaled = false): boolean {
     if (this.host.closed()) return false
     const reject = (): void => this.refuse(id ?? newId(), text, RECONNECTING_REFUSAL, original)
     if (this.host.refusing()) {
       reject()
       return false
     }
-    if (!this.host.ready()) {
+    if (!this.host.ready() || (!journaled && this.handoff.awaitingInventory)) {
+      if (journaled) return false
       // The chat's own conversation is reconnecting (server restart, network):
       // the message waits for it, visibly, and goes out once it is back.
       const conversationId = this.host.holdFor()
@@ -89,7 +94,12 @@ export class SubmissionDesk {
       else reject()
       return false
     }
-    if (id) this.handoff.remember(id, text, original)
+    if (id && journaled) this.originals.set(id, original)
+    else if (id) {
+      const route = this.host.destination?.()
+      const window = this.window?.session === route?.session ? this.window?.generation : undefined
+      this.handoff.remember(id, text, original, route && { ...route, window })
+    }
     return true
   }
 
@@ -116,6 +126,7 @@ export class SubmissionDesk {
 
   /** The session is back: send what waited, in order, into `conversationId` only. */
   flush(conversationId: string | null): void {
+    if (this.handoff.awaitingInventory) return
     for (const held of this.outbox.take()) {
       if (conversationId !== null && conversationId === held.conversationId) {
         this.host.resubmit(held.text, held.id, held.original)
@@ -124,11 +135,11 @@ export class SubmissionDesk {
     }
   }
 
-  /** A socket was confirmed: re-send what an earlier socket may have lost (same
-   *  session) or mark it uncertain (another session), then deliver handed-off messages. */
+  /** Only an explicit handoff permits immediate transfer to a new socket. */
   reattach(sameSession: boolean): void {
     const resend = (text: string, id: string, original?: unknown) => this.host.resubmit(text, id, original)
-    this.handoff.reattached(sameSession, resend)
+    this.window = undefined
+    this.handoff.reattached(sameSession)
     this.handoff.resume(resend)
   }
 
@@ -157,9 +168,21 @@ export class SubmissionDesk {
   /** A server receipt: keep a live refusal's draft before anything forgets it,
    *  record the state, and return the frame as views should see it. */
   receipt<R extends ReceiptFrame>(msg: R): R {
+    if (msg.receiptWindow && msg.sessionId)
+      this.window = { session: msg.sessionId, generation: msg.receiptWindow }
+    if (msg.known) {
+      const destination = this.host.destination?.()
+      const waiting = this.handoff.awaitingInventory
+      this.handoff.inventory(msg, destination, (text, id, original) => this.host.resubmit(text, id, original))
+      if (waiting) this.flush(destination?.conversation ?? null)
+      const known = new Set(msg.known)
+      for (const id of this.originals.keys()) if (!known.has(id)) this.originals.delete(id)
+    }
     if (msg.rejected && !msg.snapshot && !msg.actionRejected && msg.id)
-      this.host.keep(msg.id, String(msg.text ?? ''), [msg.restore, this.handoff.original(msg.id)])
-    if (!msg.actionRejected) this.handoff.receive(msg)
+      this.host.keep(msg.id, String(msg.text ?? ''), [msg.restore, this.originals.get(msg.id) ?? this.handoff.original(msg.id)])
+    if (this.originals.has(msg.id)) {
+      if (msg.committed || ['read', 'cancelled', 'fallback'].includes(msg.state ?? '')) this.originals.delete(msg.id)
+    } else if (!msg.actionRejected) this.handoff.receive(msg)
     let view: R = { ...msg, retryable: false }
     if (view.known) view = { ...view, known: [...new Set([...view.known, ...this.handoff.tracked()])] }
     return view

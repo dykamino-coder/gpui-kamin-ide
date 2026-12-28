@@ -11,7 +11,7 @@ function host(sent: Array<[string, ...unknown[]]>, replayed: string[]): CatchUpH
   }
   return {
     getTabManager: () => ({
-      tabListSnapshot: () => ({ tabs: [{ id: 'tab-1' }], revision: 4 }),
+      tabListSnapshot: () => ({ tabs: [{ id: 'tab-1' }], revision: 4, generation: 2 }),
       activeSwitch: () => ({ tabId: 'tab-1', seq: 7, generation: 2 }),
       getConnection: () => connection,
     }) as never,
@@ -52,7 +52,7 @@ describe('catchUp', () => {
     const replayed: string[] = []
     catchUp(host(sent, replayed), [{}], { list: true, switched: true, delivery: true, transcript: { tabId: 'tab-1', source: 'replay' } })
     expect(replayed).toEqual(['replay'])
-    expect(sent).toEqual([['tab:list-changed', [{ id: 'tab-1' }], 4], ['tab:switched', 'tab-1', 7, 2],
+    expect(sent).toEqual([['tab:list-changed', [{ id: 'tab-1' }], 4, 2], ['tab:switched', 'tab-1', 7, 2],
       ['jsonl-entries', 'tab-1', [{ uuid: 'r' }]], ['workspace:submission:state', 's']])
   })
 })

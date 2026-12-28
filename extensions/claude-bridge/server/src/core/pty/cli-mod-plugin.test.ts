@@ -21,6 +21,7 @@ const TRANSPORT_EVENTS = [
   'command.run',
   'prompt.change',
   'prompt.submit',
+  'session.load',
   'session.start',
   'turn.start',
   'turn.complete',
@@ -68,6 +69,7 @@ describe('CLI mod entries', () => {
       'hooks/returned-text.js',
       'hooks/composer.js',
       'hooks/own-text.js',
+      'hooks/rewind.js',
       'hooks/version.js',
     ])
       expect(fs.readFileSync(path.join(root, file), 'utf8')).toBe(

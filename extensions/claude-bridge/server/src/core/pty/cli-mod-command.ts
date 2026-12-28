@@ -8,7 +8,7 @@ export type Command =
   | { id: number; kind: 'stop'; submissionId: string }
   /** `text`: what will be typed once the composer is free, so that the module knows it when it comes back;
    * `unsent`: the submission whose text before got no Enter, so that the CLI never takes it, and
-   * `untyped`: nor was it typed. */
+   * `untyped`: nor was it typed; `exact`: the prompt that goes out for it. */
   | {
       id: number
       kind: 'arm'
@@ -17,7 +17,10 @@ export type Command =
       text?: string
       unsent?: string
       untyped?: true
+      exact?: string
     }
+  /** The module puts the armed text into the composer itself. */
+  | { id: number; kind: 'fill'; submissionId: string }
 /** These parts of what the composer held are Bridge's: the module takes them out and does not answer. */
 export type Take = { id: 0; kind: 'take'; text: string; parts: [number, number][] }
 export type Pending = {
@@ -30,6 +33,8 @@ export type Pending = {
   stopped?: () => void
   /** The CLI's word: the prompt starts no turn, now or later, and no record will say so. */
   dropped?: () => void
+  /** The composer holds a text of the person's: the message goes past it. */
+  draft?: () => void
   progressAt?: number
   waiting?: boolean
 }
@@ -65,12 +70,14 @@ export function settleAcks(
 ): void {
   for (const ack of Array.isArray(acks) ? acks.slice(0, 128) : []) {
     if (typeof ack.returned === 'string') returned(ack.returned)
+    if (typeof ack.refused === 'string') uncertain(ack.refused)
     if (typeof ack.stood === 'string') stood(ack.stood)
     const item = pending.get(ack.id)
     if (!item?.claimed) continue
     pending.delete(ack.id)
     if (!ack.rejected) item.accepted?.()
     else if (item.command.kind === 'abort' || item.command.kind === 'stop') item.fallback()
+    else if (ack.draft && item.draft) item.draft()
     else if (ack.stopped && item.stopped) item.stopped()
     else if (ack.untaken && item.dropped) item.dropped()
     else uncertain(item.command.submissionId)
@@ -91,12 +98,14 @@ export function promptCommand(
 
 export interface TerminalDelivery {
   needs(text: string): boolean
-  /** `stopped`: the interrupted line is back in the composer. `why`: the reason nothing was sent. */
+  /** `stopped`: the interrupted line is back in the composer; `filled`: waiting for `shown` puts the text there.
+   * `why`: the reason nothing was sent. */
   send(
     text: string,
     done: (sent: boolean | 'waiting', why?: string) => void,
     shown?: WhenShown,
     stopped?: boolean,
+    filled?: boolean,
   ): void
 }
 
@@ -111,6 +120,7 @@ export function typing(
   entered: (sent: boolean | 'waiting') => void,
   shown: WhenShown,
   stopped?: boolean,
+  filled?: boolean,
 ): () => void {
   return () =>
     terminal.send(
@@ -123,5 +133,6 @@ export function typing(
       },
       shown,
       stopped,
+      filled,
     )
 }

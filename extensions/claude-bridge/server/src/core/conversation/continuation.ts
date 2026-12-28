@@ -18,6 +18,9 @@ import type { LogItem } from './log-read'
 import { MediaUnavailable } from './media'
 export type { ContinuationContext, NativeDeliveryTimings, NativeSession } from './continuation-context'
 
+/** A locked store cannot safely start an alternative delivery of the same turns. */
+export class NativeStoreBusy extends Error {}
+
 /** Why a native session was not brought up to date natively (a fixed code:
  *  it goes to the lifecycle log; details go to the warning log). */
 export type ContinuationFallback =
@@ -134,7 +137,7 @@ export async function syncNative(
   try {
     return await write.call(continuation, target, items, context)
   } catch (err) {
-    if (transactional || err instanceof MediaUnavailable) throw err
+    if (transactional || err instanceof NativeStoreBusy || err instanceof MediaUnavailable) throw err
     return { kind: 'fallback', reason: 'native_sync_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }
@@ -150,7 +153,7 @@ export async function seedNative(
   try {
     return await continuation.seed(target, items, context)
   } catch (err) {
-    if (err instanceof MediaUnavailable) throw err
+    if (err instanceof NativeStoreBusy || err instanceof MediaUnavailable) throw err
     return { kind: 'fallback', reason: 'native_seed_failed', detail: err instanceof Error ? err.message : String(err) }
   }
 }

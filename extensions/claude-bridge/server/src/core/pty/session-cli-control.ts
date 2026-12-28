@@ -2,6 +2,7 @@ import { bindModReadiness } from './cli-mod-readiness'
 import { ChatReadiness } from './chat-readiness'
 import { bindSessionInputReadiness } from './session-input-guard'
 import type { CliControlOptions } from './cli-control-options'
+import { publishReceiptWindow, receiptWindow } from './receipt-window'
 import { submissionReceiptIds } from './submission-receipts'
 import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
@@ -36,8 +37,8 @@ import { notWaiting } from './submission-cut-in'
 import { TurnInterrupt } from './turn-interrupt'
 import { TurnPairing } from './turn-pairing'
 export { sessionCliControl, returnSessionQueue } from './cli-control-registry'
+import { returnPreparing } from './submission-expansion'
 export { needsTerminalDelivery } from './terminal-delivery-policy'
-
 export class SessionCliControl {
   readonly parser: ProgramStatusParser
   private osc: ProgramStatus | undefined
@@ -279,6 +280,7 @@ export class SessionCliControl {
       sessionId: this.session.id,
       id: '',
       capable: (this.mod ? hasMod : !!this.submissions) && (this.submissions?.capable ?? true),
+      receiptWindow: receiptWindow(this.session),
     })
     if (!hasMod && this.osc === undefined) return
     const [screen, turnOpen, startRefused] = [this.inputScreen?.current.kind, this.modTurnWorking(), this.startRefused]
@@ -304,14 +306,11 @@ export class SessionCliControl {
     // Reattach publishes the shared receipt registry once, after control state.
     // Queue and terminal lifecycles already write their live outcomes there.
     const localIds = replayLocalCommands(this.session)
-    // After a server or CLI restart the client may still show receipts this
-    // process never saw; list what is tracked so it can stop waiting for them.
-    sendToClient(this.session.ws, {
-      type: 'session:submission',
-      sessionId: this.session.id,
-      id: '',
-      known: [...new Set([...(this.submissions?.ids() ?? []), ...localIds, ...submissionReceiptIds(this.session)])],
-    })
+    publishReceiptWindow(this.session, [
+      ...(this.submissions?.ids() ?? []),
+      ...localIds,
+      ...submissionReceiptIds(this.session),
+    ])
   }
 
   rawInput(data: string): void {
@@ -325,11 +324,11 @@ export class SessionCliControl {
     this.submissions?.rawInput(data)
   }
 
-  /** Escape addressed to this session, from the chat or from its console. A
-   *  dialog or picker open in the console owns a console Escape. */
+  /** A console dialog or picker owns a console Escape. Otherwise return this session's queue. */
   returnQueue(fromConsole: boolean, warning?: string): string[] {
     if (fromConsole && (this.osc === 'blocked' || sessionInputPanelOpen(this.session))) return []
-    return this.submissions?.returnQueued(warning) ?? []
+    const returned = this.submissions?.returnQueued(warning) ?? []
+    return [...returned, ...returnPreparing(this.session, warning, this.startRefused ? 'all' : 'identified')]
   }
 
   output(): void {

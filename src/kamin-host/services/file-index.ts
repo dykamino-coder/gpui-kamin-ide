@@ -9,6 +9,7 @@ import * as v8 from "node:v8"
 import { runInNewContext } from "node:vm"
 import { CACHE_FILE, cacheDirFor, loadCache, saveCache } from "./index-cache.js"
 import { changedFiles } from "./index-changes.js"
+import { IndexRows } from "./index-rows.js"
 import { indexable, inspectFile, toPosix, walk } from "./index-walk.js"
 import type { IndexEvent } from "./watch-batch.js"
 import type { FsEvent } from "./watcher.js"
@@ -26,8 +27,7 @@ export interface IndexedFile {
 
 const LARGE_WALK = 10_000
 let currentRoot: string | null = null
-let files: IndexedFile[] = []
-const byRel = new Map<string, number>() // rel → array index
+const rows = new IndexRows()
 let initial: Promise<readonly IndexedFile[]> | null = null
 let refresh: Promise<void> | null = null
 let indexGeneration = 0
@@ -47,7 +47,7 @@ export function getIndexGeneration(): number { return indexGeneration }
 /** Returns a hot snapshot the renderer can iterate. Same object the
  *  search functions walk — callers must NOT mutate. */
 export function getIndex(): readonly IndexedFile[] {
-  return files
+  return rows.all()
 }
 
 /** Build / load index for a workspace root. Tries cache first, falls
@@ -55,7 +55,7 @@ export function getIndex(): readonly IndexedFile[] {
 export async function ensureIndex(root: string): Promise<readonly IndexedFile[]> {
   if (currentRoot === root) {
     if (initial) return await initial
-    if (files.length || refresh) return files
+    if (getIndex().length || refresh) return getIndex()
   }
   clearIndex()
   currentRoot = root
@@ -70,33 +70,28 @@ async function loadIndex(root: string, gen: number): Promise<readonly IndexedFil
   // A newer ensureIndex (user switched folder mid-walk) took over — don't clobber
   // its index with this stale root's result, or Ctrl+P/search would serve the
   // wrong project until the folder changes again.
-  if (gen !== indexGeneration) return files
+  if (gen !== indexGeneration) return getIndex()
   if (cache) {
-    files = cache
-    // Only applyBatch uses byRel, and it waits for refresh. Avoid building
-    // a second temporary map of all cached paths on the startup path.
+    rows.replace(cache)
     // The on-disk cache is a snapshot from a prior launch — files added/deleted
     // while the app was closed are stale (deleted files linger in Ctrl+P; new
     // files never appear + can't trigger workspaceContains activation). Refresh
     // from a real walk in the BACKGROUND so results are instant AND converge to
     // truth without blocking this call.
-    refresh = rebuild(root, gen).catch(() => {
-      if (gen === indexGeneration) rebuildKey()
-    }).finally(() => {
+    refresh = rebuild(root, gen).catch(() => { /* the cached files stay */ }).finally(() => {
       if (gen === indexGeneration) refresh = null
     })
-    return files
+    return getIndex()
   }
   await rebuild(root, gen)
-  return files
+  return getIndex()
 }
 
 async function rebuild(root: string, gen: number): Promise<void> {
   const walked = await walk(root, () => gen === indexGeneration)
   if (gen !== indexGeneration) return
   indexed = true
-  files = walked
-  rebuildKey()
+  rows.replace(walked)
   walkedListener?.(gen)
   await saveCache(root, walked, () => gen === indexGeneration).catch(() => { /* non-fatal */ })
   if (gen === indexGeneration && walked.length >= LARGE_WALK) fullGcAfterWalk()
@@ -130,8 +125,7 @@ export function clearIndex(): void {
   refresh = null
   indexQueue = Promise.resolve()
   currentRoot = null
-  files = []
-  byRel.clear()
+  rows.replace([])
 }
 
 // Serialize batches after the initial scan and any background cache refresh.
@@ -164,14 +158,13 @@ export async function recoverIndex(folder: string, active: () => boolean): Promi
   await enqueue(async (root, current) => {
     const valid = () => current() && active()
     if (root !== folder || !valid()) return
-    const next = await walk(root, valid, root, files)
+    const next = await walk(root, valid, root, getIndex())
     if (!valid()) return
     await saveCache(root, next, valid).catch(() => { /* The disk cache is optional. */ })
     if (!valid()) return
-    recovered = changedFiles(files, byRel, next)
+    recovered = changedFiles(rows.byRel(), next)
     indexed = true
-    files = next
-    rebuildKey()
+    rows.replace(next)
     walkedListener?.(indexGeneration, root)
   })
   return recovered
@@ -210,31 +203,14 @@ async function applyBatch(root: string, batch: readonly IndexEvent[], current: (
   }
   if (!current()) return
   if (deletion) {
-    files = files.filter(f => intent.get(f.rel)?.file !== null && !removed(f.rel, dirs))
-    rebuildKey()
+    // Each lost file is reported as a folder too. Only a folder the index knows needs the pass.
+    if ([...dirs.keys()].some(dir => rows.isFolder(dir))) {
+      for (const { rel } of getIndex()) if (removed(rel, dirs)) rows.delete(rel)
+    }
+    for (const [rel, { file }] of intent) if (!file) rows.delete(rel)
   }
   for (const { file, order } of intent.values()) {
-    if (file && !removed(file.rel, dirs, order)) upsert(file)
-  }
-}
-
-// ─── Mutation helpers ───────────────────────────────────────────────
-
-function rebuildKey(): void {
-  byRel.clear()
-  for (let i = 0; i < files.length; i += 1) {
-    const f = files[i]
-    if (f) byRel.set(f.rel, i)
-  }
-}
-
-function upsert(f: IndexedFile): void {
-  const idx = byRel.get(f.rel)
-  if (idx !== undefined) {
-    files[idx] = f
-  } else {
-    byRel.set(f.rel, files.length)
-    files.push(f)
+    if (file && !removed(file.rel, dirs, order)) rows.set(file)
   }
 }
 

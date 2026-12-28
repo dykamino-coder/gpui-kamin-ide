@@ -152,8 +152,8 @@ export function listenToTabs({ bridge, panel }: ListenerPage, { cancelPrompt, fo
     restLeftTabs()
   })
 
-  const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[], revision?: number) => {
-    if (tabList.accept(revision)) applyTabList(newTabs)
+  const unsubTabListChanged = bridge.onTabListChanged((newTabs: TabInfo[], revision?: number, generation?: number) => {
+    if (tabList.accept(revision, generation)) applyTabList(newTabs)
   })
 
   // Connection state

@@ -93,6 +93,7 @@ it('a silent link with a message in flight is dropped within the dead window and
   expect(net.latest().last('session:ping')).toBeDefined()
   net.latest().frame({ type: 'session:pong' })
   net.latest().frame({ type: 'session:created', sessionId: 's1' })
+  net.latest().frame({ type: 'session:submission', sessionId: 's1', id: '', known: [], receiptWindow: 'first' })
   const id = chat.submit('in flight')!
   const first = net.latest()
   expect(first.last('session:submitText')).toMatchObject({ submissionId: id })
@@ -109,6 +110,8 @@ it('a silent link with a message in flight is dropped within the dead window and
   second.open()
   expect(second.last('session:resume')).toMatchObject({ conversationId: 'c' })
   second.frame({ type: 'session:created', sessionId: 's1' })
+  expect(second.last('session:submitText')).toBeUndefined()
+  second.frame({ type: 'session:submission', sessionId: 's1', id: '', known: [], receiptWindow: 'first' })
   expect(second.sent.filter((frame) => frame.type === 'session:submitText')).toEqual([
     expect.objectContaining({ submissionId: id, data: 'in flight' }),
   ])

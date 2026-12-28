@@ -42,6 +42,13 @@ beforeEach(() => {
 })
 
 describe('sendMessageToTab', () => {
+  it('keeps a refused post out of the queue when the editor retains its draft', () => {
+    const bridge = fakeBridge()
+    vi.mocked(bridge.submitText).mockImplementationOnce(() => { throw new Error('Storage full') })
+    expect(() => sendMessageToTab(bridge, 'tab-1', 'retained')).toThrow('Storage full')
+    expect(submissions.value.get('tab-1')?.some(item => item.state === 'queued')).toBe(false)
+    expect(mocked.tabPromptReady.value.get('tab-1')).toBe(true)
+  })
   it('does not duplicate attachment previews in the wire original', () => {
     const bridge = fakeBridge()
     rememberOriginal('tab-1', 'wire', { text: 'original', attachments: [
@@ -127,6 +134,7 @@ describe('sendMessageToTab', () => {
     vscodeApi.onHostMessage = () => () => {}
     const bridge = fakeBridge()
     sendMessageToTab(bridge, 'tab-1', 'survives browser close')
+    expect(submissions.value.get('tab-1')?.at(-1)?.actions).toContain('cancel')
     expect(bridge.submitText).toHaveBeenCalledWith('tab-1', 'survives browser close', expect.any(String), undefined)
     expect(mocked.enqueueLocal).not.toHaveBeenCalled()
     delete vscodeApi.onHostMessage

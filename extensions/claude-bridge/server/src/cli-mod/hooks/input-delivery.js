@@ -32,6 +32,9 @@ const STOPPED = /session was stopped and nobody has sent input since/
 const UNTAKEN =
   /^the (?:turn was interrupted while the prompt was checked|prompt was removed from the queue before it ran)$/
 
+/** A plain prompt need not wait for the composer that the person writes in: the plugin can submit it. */
+const DRAFT = 'draft'
+
 /** @param {string} [drop] why the CLI did not take the prompt
  * @param {string} [returned] the message this answer gives back: the server may have closed the command */
 function finish(delivery, state, id, rejected = false, drop = '', returned = undefined) {
@@ -40,6 +43,7 @@ function finish(delivery, state, id, rejected = false, drop = '', returned = und
     ...(rejected ? { rejected: true } : {}),
     ...(STOPPED.test(drop) ? { stopped: true } : {}),
     ...(UNTAKEN.test(drop) ? { untaken: true } : {}),
+    ...(drop === DRAFT ? { draft: true } : {}),
     ...(returned ? { returned } : {}),
   }
   delivery.inFlight.delete(id)
@@ -166,7 +170,11 @@ export async function advanceInput($, delivery, state) {
           job.waitingAt = now
           return
         }
-        if (await ownDraft($, delivery, job.command)) return waits(delivery, state, id, job, 'draft', now)
+        if (await ownDraft($, delivery, job.command)) {
+          if (job.command.exact === undefined) return waits(delivery, state, id, job, 'draft', now)
+          delivery.jobs.delete(id)
+          return finish(delivery, state, id, true, DRAFT)
+        }
       }
       if (!joins) state.inputEvents.push({ id, state: 'ready', sequence: delivery.sequence })
       if (job.command.kind === 'arm') {

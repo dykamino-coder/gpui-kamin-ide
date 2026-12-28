@@ -47,7 +47,7 @@ test('crashed host restores uncertain and committed receipts to fresh pages with
   // Crash only after observing the durable commitment, with zero browser pages.
   const persistedDeadline = Date.now() + 15000
   for (;;) {
-    const journal = JSON.parse(await fs.readFile(`${fixture.root}/storage/workspace-submissions.json`, 'utf8'))
+    const journal = JSON.parse(await fs.readFile(`${fixture.root}/storage/workspace-submissions-v2.json`, 'utf8'))
     if (journal.submissions.some(item => item.receipt.id === 'committed-restart' && item.receipt.committed)) break
     assert.ok(Date.now() < persistedDeadline, 'Zero-page UUID commitment was not persisted')
     await sleep(50)
@@ -118,7 +118,7 @@ for (const blockJournal of [false, true]) test('a refused draft survives host de
   assert.equal(await save(fresh, { text: busy.text, attachments: [] }), true)
   // The isolated host rejects the ledger rename regardless of temp name.
   // Its old receipt must still be pending on disk.
-  const journal = fixture.root + '/storage/workspace-submissions.json'
+  const journal = fixture.root + '/storage/workspace-submissions-v2.json'
   if (blockJournal) await fs.mkdir(journal + '.block-rename')
   await button(fresh).first().click()
   await button(fresh).nth(1).waitFor({ state: 'hidden' })

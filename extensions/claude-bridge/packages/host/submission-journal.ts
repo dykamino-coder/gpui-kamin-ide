@@ -1,14 +1,28 @@
+import { ChatRecords } from './chat-records.js'
 import type { WorkspaceDraft } from '@kamin/bridge-contracts/workspace-draft'
 import { flushStateWrites } from './state-writer.js'
 import { TranscriptClaims } from '@kamin/bridge-client/transcript'
 import { endSubmission, type SubmissionUpdate } from '@kamin/bridge-submissions'
 import { PendingReturns, type Returned } from './draft-recovery.js'
-import type { SubmissionStorage } from './submission-state.js'
-import { SubmissionWindow, type Held, type Receipt, type WindowLimits } from './submission-window.js'
+import { durable, observation, owner, Reservations } from './submission-lifetime.js'
+import { deliveryKey, type Delivery, type DurableSubmission, type SubmissionStorage } from './submission-state.js'
+import { SubmissionWindow, type Address, type Held, type SentDraft, type Receipt, type WindowLimits } from './submission-window.js'
 
 /** Receipt status changes are written together: one write per burst. */
 export const PERSIST_DELAY_MS = 200
 const RETRY_DELAY_MS = 1_000
+
+export type Target = Address & Pick<Delivery, 'model' | 'effort'> & { session: string | undefined; continuedFrom?: string[] }
+export interface DeliveryPort {
+  draftOwner?(tab: string): string
+  target(tab: string): Target | undefined
+  wake(tab: string): void
+  notice?(tab: string, text: string, selection?: Partial<Target>): void
+  send(tab: string, text: string, id: string, source?: SentDraft): boolean
+  steer(tab: string, id: string): void
+  restore(tab: string, items: SentDraft[], ids: string[]): boolean | Promise<boolean>
+  rescue(pick: Pick<Target, 'cwd' | 'engine' | 'model' | 'effort'>): string
+}
 
 export type Publish = (channel: string, ...args: unknown[]) => void
 
@@ -20,8 +34,56 @@ export function consumeCommitted(receipt: Receipt): void {
 /** The submissions a host holds, the transcript rows they own and the drafts
  *  waiting to go back, with their one durable copy. */
 export class SubmissionJournal {
-  /** By tab and id; its accept budget counts unfinished ones only. */
+  delivery?: import('./host-delivery.js').HostDelivery
   readonly submissions: SubmissionWindow
+  readonly reservations = new Reservations()
+  readonly chats = new ChatRecords(() => { if (this.history) this.persist() })
+  history?: () => string[]
+  get parked() { return this.submissions.parked }
+
+  hasRoom(bytes: number) {
+    return this.submissions.hasRoom(bytes + this.reservations.bytes, this.reservations.size)
+  }
+
+  detach(held: Held) {
+    this.submissions.park(held)
+    this.persist()
+  }
+
+  leave(tab: string) { this.reservations.leave(tab) }
+
+  prior(tab: string, id: string, address: unknown, digest: string): string | undefined {
+    const held = this.submissions.get(tab, id)
+    const key = this.delivery?.key(tab, address as Address | undefined)
+    const pending = this.reservations.prior(tab, key, id)
+    if (pending) return pending
+    if (held?.digest === digest &&
+        (!held.delivery || (this.delivery?.current(tab, held.delivery) && key === this.delivery.key(tab)))) {
+      this.announce(tab, held.receipt)
+      return digest
+    }
+    const old = address as Address | undefined
+    const settled = this.submissions.settled(key ?? tab, id) ??
+      (old?.conversation ? this.submissions.settled(deliveryKey({ ...old, chatKey: undefined }), id) : undefined)
+    if (settled && settled[2] === digest && key === this.delivery?.key(tab)) {
+      // Only committed messages had address-keyed barriers in the older format.
+      const outcome = settled[3] ?? (key ? 'committed' : 'uncertain')
+      this.announce(tab, outcome === 'committed' ? { id, state: 'read', committed: true } : { id, state: outcome })
+    }
+    if (key && !settled)
+      for (const item of this.parked) if (owner(item) === key && item.receipt.id === id) {
+        if (digest === item.digest && key === this.delivery?.key(tab)) this.announce(tab, item.receipt)
+        return item.digest
+      }
+    return settled?.[2] ?? this.submissions.identity(tab, id)
+  }
+
+  disconnect(): void {
+    this.reservations.leave()
+    this.submissions.clear(!!this.delivery)
+    this.persist()
+  }
+
   readonly rows = new TranscriptClaims()
   readonly returns: PendingReturns
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -30,19 +92,24 @@ export class SubmissionJournal {
   constructor(readonly publish: Publish, private storage: SubmissionStorage | undefined,
     limits: WindowLimits, returned?: Returned) {
     this.returns = new PendingReturns(returned)
-    // A native UUID still owns its transcript row after the receipt is evicted.
-    // Keep that evidence in the same bounded, durable ledger as text matches.
+    // Transcript claims survive eviction of the receipt.
     this.submissions = new SubmissionWindow(limits, (tabId, uuid) => {
       this.rows.remember(tabId, [{ entry: { type: 'user', uuid } }])
     })
   }
 
   load(): ReturnType<SubmissionStorage['load']> | undefined {
-    return this.storage?.load()
+    const state = this.storage?.load()
+    this.chats.load(state?.chats)
+    return state
   }
 
   receipts(tabId: string): SubmissionUpdate[] {
     return this.submissions.of(tabId).map(held => held.receipt)
+  }
+
+  private announce(tab: string, receipt: SubmissionUpdate) {
+    this.publish('session:submission', tab, receipt)
   }
 
   /** A receipt changed in place: recount its window place, then tell every view. */
@@ -50,7 +117,7 @@ export class SubmissionJournal {
     consumeCommitted(held.receipt)
     this.submissions.update(held, held.receipt)
     this.persist()
-    if (!this.writing.has(held.receipt)) this.publish('session:submission', held.tabId, held.receipt)
+    this.announce(held.tabId, held.receipt)
   }
 
   // The broadcast re-enters the ledger synchronously. If it needs to write a
@@ -70,36 +137,29 @@ export class SubmissionJournal {
     else finish()
   }
 
-  /** Return the unsent draft without retaining a receipt. */
   refuse(args: unknown[], warning: string): void {
     const tabId = args[0] as string, id = args[2] as string
     this.publishReturn(tabId, endSubmission({ id, text: args[1] as string },
       { end: 'returned', warning, restore: args[3] && typeof args[3] === 'object' ? args[3] as WorkspaceDraft : undefined }), () => {
       const echoed = this.submissions.get(tabId, id)
-      if (echoed?.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed)
+      if (echoed && observation(echoed) && echoed.receipt.rejected && !echoed.receipt.kept) this.submissions.remove(echoed)
     })
   }
 
-  /** No model read it: its draft goes back to its owner, once, and the message
-   *  leaves the journal. The draft is on disk with a mark of this message before
-   *  any view hears of it. The caller commits: until that write is done, the mark
-   *  keeps a restart from returning the message again. */
+  /** The draft marker precedes notification and prevents a second return after restart. */
   giveBack(held: Held, warning: string): void {
     this.publishReturn(held.tabId, endSubmission({ id: held.id, text: held.receipt.text },
       { end: 'returned', warning, restore: held.source }), () => {
-      if (!held.receipt.kept) this.submissions.retire(held)
+      this.submissions.retire(held)
     })
   }
 
-  /** Retry one failed batch while idle. Explicit flush still retries on shutdown. */
   persist(retry = false): void {
     if (!this.storage || this.timer) return
     this.timer = setTimeout(() => this.commit(!retry), retry ? RETRY_DELAY_MS : PERSIST_DELAY_MS)
     this.timer.unref?.()
   }
 
-  /** Written at once; a failed write is repeated. It can also fail for the one
-   *  before it in the queue (submission-state.ts). */
   commit(again = true): void {
     const settle = (ok: boolean) => { if (!ok && again) this.persist(true) }
     const saved = this.save()
@@ -108,23 +168,28 @@ export class SubmissionJournal {
   }
 
   private pending?: Promise<boolean>
-  readonly writing = new Set<SubmissionUpdate>()
-
-  accept(held: Held, publish: () => void, refused: () => void): boolean | Promise<boolean> {
-    const { tabId, receipt } = held
-    this.writing.add(receipt)
+  accept(row: DurableSubmission, address: unknown, refused: () => void, card?: Delivery['card']): boolean | Promise<boolean> {
+    this.delivery?.address(row, address as Address | undefined)
+    if (card && row.delivery) row.delivery.card = card
+    const { tabId, receipt } = row
+    const release = this.reservations.begin(row)
     const finish = (ok: boolean) => {
-      this.writing.delete(receipt)
-      if (this.submissions.get(tabId, receipt.id) !== held) return false
+      const left = release()
       if (!ok) {
-        this.submissions.remove(held)
-        refused()
+        if (!left) refused()
         return false
       }
-      publish()
+      if (left) {
+        if (row.delivery) row.delivery.returning = true
+        this.submissions.park(row)
+        this.persist()
+      } else {
+        this.submissions.add(tabId, receipt.id, receipt, row.digest, row.bytes, row.draft, row.source, row.delivery)
+        if (!row.delivery || this.delivery?.belongs(tabId, row.delivery)) this.announce(tabId, receipt)
+      }
       return true
     }
-    const saved = this.save()
+    const saved = this.write()
     return typeof saved === 'boolean' ? finish(saved) : saved.then(finish)
   }
 
@@ -137,18 +202,22 @@ export class SubmissionJournal {
     const flush = async () => {
       const first = this.flush()
       if (!await flushStateWrites(Math.max(0, end - performance.now())) || await first === false) return false
-      return performance.now() < end && this.flush()
+      // Nothing left to write is a finished save.
+      return performance.now() < end && await this.flush() !== false
     }
     try { return await Promise.race([flush(), deadline]) } finally { clearTimeout(timer) }
   }
 
   flush() {
-    if (this.timer || this.storageFailed) return this.save()
+    if (this.timer || this.storageFailed || this.chats.dirty) return this.save()
     return this.pending
   }
 
-  /** A failed write retains pending returns until the next successful write. */
   save(): boolean | Promise<boolean> {
+    return this.reservations.busy?.then(() => this.save()) ?? this.write()
+  }
+
+  private write(): boolean | Promise<boolean> {
     clearTimeout(this.timer)
     this.timer = undefined
     if (!this.storage) return true
@@ -169,12 +238,15 @@ export class SubmissionJournal {
       return true
     }
     try {
-      const submissions = [...this.submissions.all()].filter(held => held.digest !== undefined).map(held =>
-        ({ tabId: held.tabId, digest: held.digest!, bytes: held.bytes, receipt: held.receipt as SubmissionUpdate & { text: string },
-          ...(held.draft ? { draft: held.draft } : {}), ...(held.source ? { source: held.source } : {}) }))
-      const commit = this.storage.save({ submissions, consumedRows: this.rows.snapshot(), settled: this.submissions.droppedIdentities() })
-      if (!commit) return saved()
-      return this.pending = commit.then(saved, failed)
+      const submissions = [...this.submissions.all()].filter(h => h.digest !== undefined).map(durable)
+      submissions.push(...this.parked, ...this.reservations.items())
+      const settled = this.submissions.droppedIdentities()
+      const refs = new Set([...settled.map(s => s[0]), ...submissions.map(owner)])
+      const catalog = this.chats.snapshot(refs, this.history?.())
+      const commit = this.storage.save({ chats: catalog.rows, submissions, consumedRows: this.rows.snapshot(), settled })
+      const done = () => { catalog.saved(); return saved() }
+      if (!commit) return done()
+      return this.pending = commit.then(done, failed)
     } catch { return failed() }
   }
 }

@@ -72,6 +72,7 @@ export class SubmissionUploads {
     for (const file of this.files)
       if (!this.cancelled && isPromptImage(file)) {
         const data = await read(file.path)
+        if (this.cancelled) return
         await saveMedia(this.location(file), data)
       }
   }

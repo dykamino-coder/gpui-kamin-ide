@@ -17,6 +17,7 @@ import {
   turnEnded,
   turnStarted,
 } from './returned-text.js'
+import { firstDropped, storeRewind } from './rewind.js'
 import { CLI_MOD_VERSION } from './version.js'
 import { moduleRequest, STOPPED_BEFORE_RUN } from './protocol.js'
 /** @typedef {import('./exchange.js').State} State */
@@ -85,8 +86,16 @@ export function registerTransport(on, state) {
     noteSent(returned, delivered)
     void $.clock.now().then((now) => hooksStarted(delivered, now))
     try {
-      const result = await answerOrStop(returned, delivered, () => next(e), STOPPED_BEFORE_RUN)
-      promptAnswered(delivered, result?.drop !== undefined)
+      const result = await answerOrStop(
+        returned,
+        delivered,
+        () => next(delivered.exact === undefined || delivered.exact === e.text ? e : { ...e, text: delivered.exact }),
+        STOPPED_BEFORE_RUN,
+      )
+      const dropped = result?.drop !== undefined
+      // The CLI's record of a refusal does not quote a text that was changed here.
+      if (dropped && delivered.exact !== undefined) state.acks.push({ refused: delivered.submission })
+      promptAnswered(delivered, dropped)
       void $.clock.now().then((now) => answeredAt(delivered, now))
       return result
     } catch (error) {
@@ -103,6 +112,12 @@ export function registerTransport(on, state) {
       if (state.inputDelivery.returned.stood) void tick($, state)
     }
     return next(e)
+  })
+  on('session.load', async ($, e, next) => {
+    const from = state.active ? await firstDropped($, e) : undefined
+    const result = await next(e)
+    if (from !== undefined && result?.id === e.id) await storeRewind($, from)
+    return result
   })
   on('turn.start', ($, e, next) => {
     if (!e.agentId) {

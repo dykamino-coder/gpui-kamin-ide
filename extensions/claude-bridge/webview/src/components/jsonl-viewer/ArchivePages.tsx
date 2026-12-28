@@ -197,6 +197,7 @@ export function ArchivePages({ tab, before, range }: Props) {
         <div
           key={page.before}
           data-cursor={page.before}
+          data-from={page.entries && page.older}
           data-loaded={page.entries ? 'yes' : undefined}
           data-failed={page.failed ? 'yes' : undefined}
           style={page.ready || page.failed ? undefined : reserved(page)}

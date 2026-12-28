@@ -168,6 +168,7 @@ describe('BR-04 native child respawn', () => {
       'tab:list-changed',
       expect.arrayContaining([expect.objectContaining({ id: selected, status: 'connecting' })]),
       expect.any(Number),
+      2, // the child's generation: a page that stayed takes this list after the dead child's
     )
     expect(second.tm.getConnection(selected)!.replayJsonlToRenderer).toHaveBeenCalledTimes(1)
     // ...and the question cards still waiting for an answer.

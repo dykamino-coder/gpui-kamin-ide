@@ -30,6 +30,7 @@ import { useHistoryProjection } from './history-projection'
 import { useHistoryWindow } from './history-window'
 import { ImageProgress } from './ImageProgress'
 import { ChatRowCache } from './prepare-chat-window'
+import { useReachedPlace } from './reach-place'
 import { useRowWindow, useWindowOfTab } from './row-window'
 import { useShrinkWindow } from './shrink-window'
 import { useChatScrollPin } from './useChatScrollPin'
@@ -68,6 +69,8 @@ export function JsonlViewer(): JSX.Element {
   const generation = currentTabId ? getJsonlGeneration(currentTabId) : 0
   const older = useOlderPages({ bridge, tab: currentTabId, segment, generation, window: rows })
   const { onNearTop } = older
+  const hasRows = currentEntries.some((row) => row._pos !== undefined)
+  useReachedPlace({ bridge, tab: currentTabId, hasRows, archived: !!segment, generation })
 
   // Back at the bottom the cold pages go; useRestingTail bounds the live store.
   const atBottom = chatAtBottom.value
@@ -105,7 +108,7 @@ export function JsonlViewer(): JSX.Element {
     const host = containerRef.current?.closest('.chat-panel')
     if (host && !chatAtBottom.peek() && shortAbove(host.scrollTop, host.clientHeight)) onNearTop()
   }, [rows.cap])
-  useWindowOfTab(rows, currentTabId)
+  useWindowOfTab(rows, currentTabId, held > 0)
   useEffect(() => rowCacheRef.current.clear(), [currentTabId])
   const [replayingTab, setReplayingTab] = useShownChat(bridge, currentTabId, onScreen.length, !!missing, generation)
 

@@ -49,8 +49,11 @@ export interface SessionTabPorts<S extends TabSocket = TabSocket, Skills extends
   socket: SocketFactory<S>
   /** A new session socket of `tabId` opened (the host's relays watch it). */
   opened?(socket: S, tabId: string): void
-  /** The host process generation; replacement tabs of one process order after it. */
+  /** Grows with every start of the host process: a page that outlived the old process
+   *  takes the tabs of the new one. Replacement tabs of one process order after it. */
   generation: number
+  /** This process replaced one that ended while its pages stayed. */
+  respawned?: boolean
   /** Every identity decision, for the host's incident log. */
   recordIdentity?(tabId: string, entry: IdentityRecord): void
   notices: TabNotices
