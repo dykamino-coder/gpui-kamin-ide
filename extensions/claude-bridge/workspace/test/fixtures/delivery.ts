@@ -96,16 +96,25 @@ export async function fixture(t: TestContext) {
       await waitFrame(signals, events, m => m === 'armed', 'arm disk barrier')
       return () => waitFrame(signals, events, m => m === 'saved', 'disk barrier')
     }
+    /** The next write of messages: waits for it to begin, and lets it end. */
+    async function hold() {
+      const signals: unknown[] = []
+      child.on('message', m => { signals.push(m); events.emit('frame') })
+      child.send('hold-ledger')
+      await waitFrame(signals, events, m => m === 'ledger-armed', 'arm the held write')
+      return { began: () => waitFrame(signals, events, m => m === 'ledger-held', 'held write'), end: () => { child.send('go-on') } }
+    }
     const reattached = () => wait(f => f.channel === 'session:submission' && f.args[1].known &&
       f.args[1].known.includes('inventory-barrier'), 'inventory after reconnect')
     function legacy() {
       resume.peer.send(JSON.stringify({ type: 'session:created', sessionId: 'session' }))
       resume.peer.send(JSON.stringify({ type: 'session:conversation-id', conversationId: resume.conversationId }))
     }
-    return { page, legacy, peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, invoke, wait, conversation: resume.conversationId }
+    return { page, legacy, peer: resume.peer, frames, reattached, message, receipt, kill, connect, reply, send, pause, hold, invoke, wait, conversation: resume.conversationId }
   }
   const ledger = () => JSON.parse(fs.readFileSync(path.join(storage, 'workspace-submissions-v2.json'), 'utf8')).submissions
-  return { root, start, sent, wire,
+  return { root, start, sent, wire, wires,
+    frame: (type: string, is = (_: any) => true) => waitFrame(wires, events, f => f.type === type && is(f), type),
     end: () => waitFrame(wires, events, frame => frame.type === 'session:end', 'session end'),
     async committed() {
       const deadline = AbortSignal.timeout(5000)

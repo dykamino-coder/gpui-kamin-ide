@@ -5,7 +5,7 @@ import { receiveAgentPreferences, receiveEngineAccount, receiveEngineModels, rec
 import { endEngineSwitch, engineSwitchSettledBy } from '../../signals/engine-switch'
 import { sessionSettings } from '@kamin/bridge-contracts/session-settings'
 import { LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
-import { tabs } from '../../signals/tabs'
+import { activeTabId, tabs } from '../../signals/tabs'
 import { recordEngineSwitch } from '../../signals/open-timeline'
 import { pickedEffortByTab } from '../../signals/ui'
 import { pickSettled } from '../../signals/waiting-pick'
@@ -34,7 +34,8 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
     if (data?.inPlace !== true) forgetActivitySource(tabId)
     if (data?.inPlace !== true) recordEngineSwitch(tabId, data?.engineSwitch)
     // Every panel hears this; only the chat panel tells the user once.
-    if (data?.engineNotice && role === 'chat') showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })
+    const saidThere = data?.returns && activeTabId.peek() === tabId
+    if (data?.engineNotice && role === 'chat' && !saidThere) showToast({ type: 'info', title: 'Agent', message: data.engineNotice, engine: data.engine })
     if (data && (data.effort || data.model || data.engine)) {
       const cur = tabs.value.find(t => t.id === tabId)
       if (cur && data.engine && (cur.engine ?? LEGACY_ENGINE) !== data.engine) {

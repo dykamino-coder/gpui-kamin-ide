@@ -14,6 +14,8 @@ export interface SessionRestarted {
   leaving?: boolean
   engineSwitch?: import('./engine-switch-timing.js').EngineSwitchTiming
   engineNotice?: string
+  /** Messages come back to the chat's input with `engineNotice`: the open chat says it there. */
+  returns?: boolean
 }
 
 export interface EngineSwitchProgress {

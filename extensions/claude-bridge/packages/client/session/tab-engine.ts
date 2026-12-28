@@ -35,6 +35,8 @@ export interface EngineHost {
   basePrompt(): string | undefined
   entries(): SentRecord[]
   infoChanged(effort?: string | null, model?: string | null): void
+  picked(): void
+  settled(): void
   /** Opens the chat now, without a start of its engine. */
   openAsleep(): void
   /** The same for a look at `engine`'s models; false when the chat stays closed. */
@@ -93,6 +95,7 @@ export class TabEngine implements StartFields {
       : { type: 'session:change-model', ...common })
     if (!sent) {
       this.unsentPick = pick
+      this.host.picked()
       if (this.leaves()) this.host.openAsleep()
       return
     }
@@ -104,6 +107,7 @@ export class TabEngine implements StartFields {
       this.host.config = { ...this.host.config, engine }
     }
     this.chosenModel = model
+    this.host.picked()
   }
 
   updateBasePrompt(): void {
@@ -139,16 +143,19 @@ export class TabEngine implements StartFields {
     return !!this.unsentPick
   }
 
-  getEngine(): AgentEngine {
-    return this.engine ?? this.host.legacyEngine
+  getEngine(): AgentEngine { return this.engine ?? this.host.legacyEngine }
+
+  /** The engine a pick takes the chat to, until the chat is on it. */
+  goesTo(): { engine: AgentEngine; model: string | null } | undefined {
+    const pick = this.unsentPick ?? this.sentPick
+    const engine = pick?.picked ?? (this.host.authenticated() ? undefined : this.host.config.engine) // which a new chat starts on
+    return engine && engine !== this.getEngine() ? { engine, model: pick?.model ?? this.chosenModel } : undefined
   }
 
   hasConsole(): boolean {
     const id = this.getEngine()
-    return (
-      (this.host.engines().find((info) => info.id === id)?.hasConsole ??
-        this.host.knownEngines.find((info) => info.id === id)?.hasConsole) === true
-    )
+    return (this.host.engines().find(info => info.id === id)?.hasConsole
+      ?? this.host.knownEngines.find(info => info.id === id)?.hasConsole) === true
   }
 
   engineModes(): AgentEngineInfo['modes'] {
@@ -157,9 +164,7 @@ export class TabEngine implements StartFields {
       ?? this.host.knownEngines.find(info => info.id === id)?.modes ?? 'session'
   }
 
-  requestCodexModels(): void {
-    this.host.port.send({ type: 'codex:models' })
-  }
+  requestCodexModels(): void { this.host.port.send({ type: 'codex:models' }) }
 
   requestEngineModels(engine: AgentEngine, preferences = false, hold = false): boolean {
     const sent = this.host.port.send({
@@ -172,9 +177,7 @@ export class TabEngine implements StartFields {
     return sent
   }
 
-  setDefaultEngine(engine: AgentEngine): void {
-    this.host.port.send({ type: 'agent:set-default-engine', engine })
-  }
+  setDefaultEngine(engine: AgentEngine): void { this.host.port.send({ type: 'agent:set-default-engine', engine }) }
 
   noteSessionEngine(engine: AgentEngine | undefined, model: string | null | undefined): void {
     const requested = this.host.config.engine
@@ -199,15 +202,14 @@ export class TabEngine implements StartFields {
     const lists = [...this.heldModelLists]
     this.heldModelLists.clear()
     for (const [id, preferences] of lists) this.requestEngineModels(id, preferences)
-    // A reconnect before the first turn creates another empty session.
-    // Keep a confirmed launch pick, without overwriting a later menu choice.
+    // A reconnect before the first turn creates another empty session: a confirmed launch pick stays, unless a later one.
     if (sameEngine && !this.host.conversationId() && model === this.pendingModel) this.chosenModel ??= model
     this.pendingModel = null
     const pick = this.unsentPick
     this.unsentPick = null
-    if (!pick) return
-    const otherEngine = !!pick.picked && pick.picked !== this.getEngine()
-    if (otherEngine || (sameEngine && model !== pick.model)) this.pick(pick)
+    const otherEngine = !!pick?.picked && pick.picked !== this.getEngine()
+    if (pick && (otherEngine || (sameEngine && model !== pick.model))) this.pick(pick)
+    if (!this.goesTo()) this.host.settled()
   }
 
   getLastModel(): string | null {
@@ -218,12 +220,10 @@ export class TabEngine implements StartFields {
     // What claude-bridge.getSessionInfo answers (commands for tests).
     if (effort) this.lastEffort = effort
     else if (effort === null) {
-      // The model runs without a level: a reconnect must not ask for the old one.
-      this.lastEffort = null
+      this.lastEffort = null // The model runs without a level: a reconnect must not ask for the old one.
       this.host.config = { ...this.host.config, effort: undefined }
     }
-    // The server queues changes at its CLI startup gate. Send before
-    // notifyAuthenticated drains the user's first message into that gate.
+    // Before notifyAuthenticated drains the first message into the server's startup gate.
     if (this.unsentEffort && (frame.type === 'session:created' || frame.type === 'session:started')) {
       if (this.unsentEffort === effort) this.unsentEffort = undefined
       else this.changeEffort(this.unsentEffort)

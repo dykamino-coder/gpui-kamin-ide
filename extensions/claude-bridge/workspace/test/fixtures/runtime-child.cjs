@@ -32,6 +32,20 @@ process.on('message', message => {
     process.send('armed')
     return
   }
+  // The next write of messages takes until the test lets it go.
+  if (message === 'hold-ledger') {
+    let messages = messagesOnDisk()
+    disk.rename = async (from, to) => {
+      await rename(from, to)
+      if (to !== ledger() || messages === (messages = messagesOnDisk())) return
+      disk.rename = rename
+      const release = require('node:events').once(process, 'message')
+      process.send('ledger-held')
+      await release
+    }
+    process.send('ledger-armed')
+    return
+  }
   if (message === 'fail-membership') {
     disk.rename = async (from, to) => {
       if (to.endsWith('workspace-sessions.json')) throw new Error('disk full')
