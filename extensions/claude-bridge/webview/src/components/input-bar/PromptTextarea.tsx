@@ -23,7 +23,7 @@ export function getPlaceholder(
     return 'Session limit reached. You can draft a message while waiting.'
   }
   if (mcp) return 'Loading MCP tools...'
-  if (connStatus === 'disconnected' || connStatus === 'error') return 'Disconnected — waiting for bridge...'
+  if (connStatus === 'disconnected' || connStatus === 'error') return 'Disconnected. Reconnect the chat to send.'
   if (connStatus === 'connecting') return 'Connecting to bridge...'
   if (!promptReady) return 'Claude is working...'
   return 'Type your message... (Enter to send, Shift+Enter for new line)'

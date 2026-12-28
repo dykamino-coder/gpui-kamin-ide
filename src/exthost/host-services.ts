@@ -65,6 +65,13 @@ export interface WatchEvent {
 }
 
 /** A workspace-relative file the index knows about (for findFiles). */
+/** Globs against paths relative to the open folder. */
+export interface FileQuery {
+  include: string
+  exclude?: string | null | undefined
+  max?: number | undefined
+}
+
 export interface IndexedFileRef {
   /** POSIX, workspace-relative — matched against the glob. */
   rel: string
@@ -236,9 +243,11 @@ export interface WorkspaceHost {
   /** Notify on open-folder change → `onDidChangeWorkspaceFolders` (B1b). */
   onDidChangeFolder(listener: (path: string | null) => void): () => void
   fs: HostFs
-  /** Snapshot of indexed files for `findFiles` glob matching (B1b). Async: the
-   *  file index lives in the parent process, reached over RPC from the child. */
-  listFiles(): Promise<readonly IndexedFileRef[]>
+  /** Absolute paths of the indexed files that match (B1b). The index lives in the
+   *  parent process: it answers the query, the list itself stays there. */
+  findFiles(query: FileQuery): Promise<string[]>
+  /** Which of these `workspaceContains:` patterns the open folder has. */
+  containedPatterns(patterns: readonly string[]): Promise<string[]>
   /** Subscribe to fs-event batches for `createFileSystemWatcher` (B1b). */
   watchFiles(listener: (events: readonly WatchEvent[]) => void): () => void
   /** Configuration layers backing `getConfiguration` (B2). */

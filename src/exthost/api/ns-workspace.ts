@@ -2,7 +2,7 @@
 // under the 250-LOC ceiling. Folder + fs + findFiles + watchers are bridged
 // to the host services via the injected `WorkspaceHost` (host-services.ts).
 import { basename, relative } from "node:path"
-import { minimatch } from "minimatch"
+import { Minimatch } from "minimatch"
 import { URI } from "vscode-uri"
 import type { WorkspaceTarget } from "../api-kaminide.js"
 import type { HostFileType } from "../host-services.js"
@@ -29,10 +29,6 @@ function patternOf(p: unknown): string {
   if (typeof p === "string") return p
   if (p && typeof p === "object" && "pattern" in p) return String((p).pattern)
   return "**/*"
-}
-
-function globMatch(rel: string, pattern: string): boolean {
-  return minimatch(rel, pattern, { dot: true, nocase: process.platform === "win32" })
 }
 
 /** Workspace-relative POSIX path, or null if `abs` is outside `root`. */
@@ -124,19 +120,11 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
       return rel.startsWith("..") ? undefined : folder
     },
     updateWorkspaceFolders: () => true,
-    // findFiles (B1b): glob-match the host file index. include/exclude are
+    // findFiles (B1b): the host matches its file index. include/exclude are
     // string globs or RelativePattern; matched against workspace-rel paths.
     findFiles: async (include: unknown, exclude?: unknown, maxResults?: number) => {
-      const inc = patternOf(include)
-      const exc = exclude == null ? null : patternOf(exclude)
-      const out: URI[] = []
-      for (const f of await h.workspaceHost.listFiles()) {
-        if (!globMatch(f.rel, inc)) continue
-        if (exc && globMatch(f.rel, exc)) continue
-        out.push(URI.file(f.abs))
-        if (maxResults && out.length >= maxResults) break
-      }
-      return out
+      const query = { include: patternOf(include), exclude: exclude == null ? null : patternOf(exclude), max: maxResults }
+      return (await h.workspaceHost.findFiles(query)).map((path) => URI.file(path))
     },
     saveAll: (includeUntitled = false) =>
       requestEditor(h.workspaceHost.documents, "kamin:editor:saveAll", { includeUntitled }),
@@ -167,7 +155,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
       ignoreChange?: boolean,
       ignoreDelete?: boolean,
     ) => {
-      const pattern = patternOf(globPattern)
+      const pattern = new Minimatch(patternOf(globPattern), { dot: true, nocase: process.platform === "win32" })
       const onDidCreate = new EventEmitter<URI>()
       const onDidChange = new EventEmitter<URI>()
       const onDidDelete = new EventEmitter<URI>()
@@ -176,7 +164,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
         if (!root) return
         for (const ev of events) {
           const rel = relPosix(root, ev.path)
-          if (rel === null || !globMatch(rel, pattern)) continue
+          if (rel === null || !pattern.match(rel)) continue
           const uri = URI.file(ev.path)
           if (ev.kind === "add" || ev.kind === "addDir") { if (!ignoreCreate) onDidCreate.fire(uri) }
           else if (ev.kind === "change") { if (!ignoreChange) onDidChange.fire(uri) }
