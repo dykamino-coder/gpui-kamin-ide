@@ -169,11 +169,8 @@ fn lost_events_are_told_as_lost() {
         place.put(&format!("p\\target\\an-object-file-with-a-long-name-{i}.o"));
     }
     drop(still);
-    let mut events = Vec::new();
-    while let Ok(event) = watched.heard.recv_timeout(SILENCE) {
-        events.push(event);
-    }
-    assert!(events.contains(&"lost".to_owned()), "{events:?}");
+    while watched.heard.recv_timeout(SOON).expect("lost is told") != "lost" {}
+    watched.settle();
     // And it goes on.
     place.put("p\\.claude\\skills\\new\\SKILL.md");
     watched.hears();
