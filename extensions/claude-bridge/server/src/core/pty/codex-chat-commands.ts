@@ -6,6 +6,7 @@ import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
 import { choiceFile } from './codex-choice'
 import { codexModelCommand } from './codex-model-command'
+import { choiceUnavailable } from './codex-bindings'
 import { chooseCollaboration } from './codex-plan-offer'
 import type { CodexSessionBinding } from './codex-session-binding'
 import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
@@ -97,7 +98,9 @@ async function resume(binding: CodexSessionBinding, args: string): Promise<strin
 /** `/plan [request]`: Plan collaboration mode (collaborationMode/list names
  *  it); with a request, the request goes to the thread in that mode. */
 async function plan(binding: CodexSessionBinding, args: string, submissionId: string | undefined) {
-  if (!chooseCollaboration(binding.session, binding.agent, 'plan'))
+  const selected = chooseCollaboration(binding.session, binding.agent, 'plan')
+  if (selected === false) return choiceUnavailable
+  if (selected === 'unsupported')
     return 'This ChatGPT server offers no Plan mode (collaborationMode/list does not name it).'
   const request = args.trim()
   if (request) await binding.agent.send(request, submissionId, () => binding.turnContext())

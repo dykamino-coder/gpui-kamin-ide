@@ -1,19 +1,16 @@
+import { canChangeSettings, rememberApplied, unavailable } from './live-settings'
 import { sendFrameNow } from './session-wire'
 import { WebSocket as WS } from 'ws'
-import { noteSegmentModel } from '../conversation/running-segment'
 import { engineOrLegacy } from '../engine/engines'
 import { debugLog, errorLog } from '../logging'
 import type { PtySession } from '../types/pty'
 import { bridgeWrite } from './bridge-command-journal'
 import { publishClaudePermissions } from './claude-permissions'
 import { deferSettings } from './deferred-settings'
-import { rememberEffortSelection } from './effort-selection'
 import { type SettingsOutcome } from './engine-driver'
 import { engineDriver } from './engine-drivers'
 import { applyBasePromptUpdate } from './instruction-note'
 import { isSafeModelId } from './live-switch'
-import { rememberModelSelection } from './model-selection'
-import { recordInPlaceModelSwitch } from './model-switch-record'
 import { sessionWork } from './session-work'
 import { sendActionError } from './session-error'
 import { getSession, restartWithSettings, writeInput } from './session-manager'
@@ -47,8 +44,9 @@ export async function handleSessionChangeEffort(
     refuse(`Unsupported effort level: ${String(value).slice(0, 32)}`)
     return
   }
-  if (msg.type === 'session:change-model' && typeof msg.basePrompt === 'string') {
-    applyBasePromptUpdate(session, msg.basePrompt)
+  if (!canChangeSettings(session, isModel)) {
+    refuse(unavailable)
+    return
   }
   const sessionId = ctx.authenticatedSessionId
   const before = { model: session.model, effort: session.effort }
@@ -59,19 +57,12 @@ export async function handleSessionChangeEffort(
       refuse(outcome.reason)
       return
     }
+    if (msg.type === 'session:change-model' && typeof msg.basePrompt === 'string') {
+      applyBasePromptUpdate(session, msg.basePrompt)
+    }
     if (outcome.kind === 'applied') {
       typed?.('now')
-      const conversationId = session.cliConversationId
-      if (conversationId && session.effort && session.effort !== before.effort)
-        rememberEffortSelection(conversationId, session.effort)
-      if (session.model && session.model !== before.model) {
-        if (conversationId) rememberModelSelection(conversationId, session.model)
-        if (isModel) {
-          await recordInPlaceModelSwitch(session, before.model ?? null, session.model)
-        } else if (session.conversation) {
-          noteSegmentModel(session.conversation, session.model)
-        }
-      }
+      await rememberApplied(session, before, isModel)
       sendFrameNow(ctx.ws, {
         type: 'session:model-changed',
         sessionId,

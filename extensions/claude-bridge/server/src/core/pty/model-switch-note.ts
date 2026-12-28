@@ -9,6 +9,7 @@ import path from 'node:path'
 import type { PtySession } from '../types/pty'
 import { CONTEXT_TAG } from '../engine/context-block'
 import { getDataDir } from '../stats/database/lifecycle'
+import { acceptedWrite } from '../utils/accepted-write'
 import { readJsonStore, writeJsonStore } from '../utils/json-store'
 import { heldNoticesOf } from './claude-held-notices'
 
@@ -44,13 +45,17 @@ export function resetModelSwitchNoteCacheForTests(): void {
   cachedPath = null
 }
 
+export function prepareModelNotices(): void {
+  getStore()
+}
+
 function writeStore(store: Store): void {
   const file = storePath()
   cachedStore = store
   cachedPath = file
   const keys = Object.keys(store)
   if (keys.length > MAX_ENTRIES) for (const k of keys.slice(0, keys.length - MAX_ENTRIES)) delete store[k]
-  writeJsonStore(file, store)
+  void acceptedWrite(file, () => writeJsonStore(file, store))
 }
 
 /** Queue a synthetic switch notice for the live CLI's next user message. */
