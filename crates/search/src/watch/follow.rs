@@ -9,7 +9,6 @@ use std::io;
 use std::os::windows::io::OwnedHandle;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
     FILE_NOTIFY_CHANGE_ATTRIBUTES, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME,
@@ -26,19 +25,14 @@ const FAILURES_ALLOWED: u32 = 3;
 /// the next ones for this long, or each of them would wake the process.
 const GATHER_MS: u32 = 50;
 
-/// A running watch; dropping it stops it and lets go of the folders.
-pub struct Thread {
-    stop: Arc<OwnedHandle>,
-    thread: Option<JoinHandle<()>>,
-}
+/// A running watch; dropping it stops it. The thread lets go of the folders at
+/// once and is not waited for: a server that is away can hold it for long.
+pub struct Thread(Arc<OwnedHandle>);
 
 impl Drop for Thread {
     fn drop(&mut self) {
         // SAFETY: the event handle is owned by `self`.
-        let _ = unsafe { SetEvent(raw(&self.stop)) };
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        let _ = unsafe { SetEvent(raw(&self.0)) };
     }
 }
 
@@ -83,7 +77,7 @@ pub fn start(
     }
     let stop = Arc::new(event(true).map_err(|e| e.to_string())?);
     let stopped = stop.clone();
-    let thread = std::thread::Builder::new()
+    std::thread::Builder::new()
         .name("watch".into())
         .stack_size(256 * 1024)
         .spawn(move || {
@@ -107,10 +101,7 @@ pub fn start(
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(Thread {
-        stop,
-        thread: Some(thread),
-    })
+    Ok(Thread(stop))
 }
 
 impl<Tell: Fn(Event<'_>)> Root<Tell> {

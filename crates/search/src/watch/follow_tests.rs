@@ -194,7 +194,11 @@ fn a_stopped_watch_holds_nothing() {
     let place = Place::new("stopped");
     place.put("p\\.claude\\skills\\tidy\\SKILL.md");
     drop(watch(&place.at("p")));
-    fs::rename(&place.0, place.0.with_extension("moved")).unwrap();
+    let started = std::time::Instant::now();
+    while let Err(e) = fs::rename(&place.0, place.0.with_extension("moved")) {
+        assert!(started.elapsed() < SOON, "{e}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     fs::rename(place.0.with_extension("moved"), &place.0).unwrap();
 }
 
