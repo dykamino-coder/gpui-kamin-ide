@@ -140,6 +140,21 @@ none is known. An engine that reports no level shows `lastPicked`, else High.
 opens a chat or is remembered for the next one. `pickedModel` keeps the chat's
 level when the new model has a variant for it.
 
+## The list of commands
+
+`commandList(typed, commands, before)` gives the commands that fit the text of
+the field, or null when it is not a command. `moveInCommands` is an arrow key.
+`enterInCommands` says what Enter does: a name typed in full is sent, a part of
+one or a row chosen with the arrow keys is completed.
+
+```ts
+import { commandList, enterInCommands, moveInCommands } from '@kamin/bridge-client/composer'
+
+let list = commandList(field.value, commands)     // on input
+if (list && key === 'ArrowDown') list = moveInCommands(list, 1)
+const enter = list && enterInCommands(list)       // { act: 'send' } or { act: 'complete', name }
+```
+
 ## Installing
 
 The package is distributed only as an asset of each GitHub Release of this

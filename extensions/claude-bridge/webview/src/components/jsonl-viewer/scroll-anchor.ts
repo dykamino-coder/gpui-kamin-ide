@@ -56,6 +56,15 @@ export type RowEl = {
 type Host = { getBoundingClientRect(): Box }
 type Rows = { querySelectorAll(selector: string): ArrayLike<RowEl> }
 
+/** The store does not hold a row of ArchivePages. Its page says where it is, up to the end of the
+ *  page after it. */
+function pageSpan(row: RowEl): ScrollAnchor['span'] {
+  const page = (row as Partial<Element>).closest?.('[data-from]')
+  if (!page) return undefined
+  const end = page.nextElementSibling ?? page
+  return [Number(page.getAttribute('data-from')), Number(end.getAttribute('data-cursor'))]
+}
+
 /** The first drawn row that reaches below the viewport top. Rows are in
  *  document order, so their positions are monotonic: a binary search reads
  *  O(log n) boxes per scroll event, not every row. */
@@ -83,8 +92,9 @@ export function captureAnchor(host: Host, container: Rows): ScrollSample | null 
   const [first, ...below] = places
   if (!first || row.getAttribute(ROW_KEY_ATTR) !== first.key) return null
   const index = row.getAttribute('data-history-index')
+  const span = pageSpan(row)
   return {
-    anchor: { ...first, below },
+    anchor: { ...first, below, ...(span && { span }) },
     row,
     index: index === null ? null : Number(index),
     historyEnd: row.getAttribute('data-history-end'),
