@@ -1,8 +1,16 @@
 import type { PtySession } from '../types/pty'
 import type { CliModTransport } from './cli-mod-transport'
+import { setComposerQuestion } from './composer-view'
 import { needsTerminalDelivery } from './terminal-delivery-policy'
 import { NOT_SHOWN } from './session-paste'
 import { getSessionInputSnapshot, sessionInputAllowed, submitCoordinatedText } from './session-input-coordinator'
+
+/** Joins the terminal of a CLI that has the mod to it: what is typed there goes by the mod's leave,
+ *  and the mod says when the composer is empty. */
+export function bindModTerminal(session: PtySession, mod: CliModTransport, blocked: () => boolean): void {
+  mod.terminalDelivery = modTerminalDelivery(session, blocked)
+  setComposerQuestion(session, (then) => mod.whenEmpty(then))
+}
 
 /** The messages of a CLI with the mod that go through its terminal: every one the person enters.
  *  Commands and mentions, which the CLI expands, are typed there; the mod itself puts the plain

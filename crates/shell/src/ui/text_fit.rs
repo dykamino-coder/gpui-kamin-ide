@@ -20,7 +20,7 @@ pub fn measure_as(text: &str, size: f32, weight: gpui::FontWeight, window: &mut 
     let run = gpui::TextRun {
         len: text.len(),
         font: gpui::Font {
-            family: crate::root::UI_FONT.into(),
+            family: crate::ui::typo::UI_FONT.into(),
             features: gpui::FontFeatures::default(),
             fallbacks: None,
             weight,

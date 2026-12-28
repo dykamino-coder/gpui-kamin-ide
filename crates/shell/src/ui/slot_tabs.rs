@@ -3,7 +3,7 @@
 use crate::activity::{PanelSlot, lookup_any};
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
+use crate::ui::activity::gestures::tool_gestures;
 use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -39,9 +39,6 @@ pub(crate) fn tab(
     // `.tabDragging { opacity: .3 }` — исходный таб гаснет на время драга
     let drag_dim = is_dragging;
     let hover_bg = tint(rgba(p.bg_surface), 0.5);
-    let tx_press = tx.clone();
-    let tx_over = tx.clone();
-    let id_owned = id.to_string();
     let mut t = div()
         .id(SharedString::from(format!("st-{}-{id}", slot.as_str())))
         .flex()
@@ -63,57 +60,11 @@ pub(crate) fn tab(
         .when(!active, |t| {
             t.hover(move |s| s.bg(hover_bg).text_color(rgba(p.text_primary)))
         })
-        .on_keyboard_activate({
-            let (tx, id) = (tx.clone(), id.to_string());
-            move |_, _| {
-                let _ = tx.try_send(ShellEvent::ShowTool(slot, id.clone()));
-            }
-        })
-        .on_mouse_down(
-            gpui::MouseButton::Left,
-            move |e: &gpui::MouseDownEvent, _, _| {
-                // Press → возможный dnd; отпускание без движения = активация
-                let _ = tx_press.try_send(ShellEvent::ToolPress(
-                    slot,
-                    id_owned.clone(),
-                    f32::from(e.position.x),
-                    f32::from(e.position.y),
-                ));
-            },
-        )
         // Регион таба — опора позиционного индекса (ширина у табов разная,
         // равномерным шагом её не вычислить)
         .child(crate::probe::registry::probe_area(strip_tab_key(
             slot, index,
         )))
-        // Зажатая ЛКМ над табом → индекс вставки: ЛЕВАЯ половина = «перед»,
-        // правая = «после» (`activity-dnd.ts:41-46` сравнивает clientX с
-        // серединой бокса). Раньше слался голый `index`, и вставка в правую
-        // половину была недостижима.
-        .on_mouse_move(move |e: &gpui::MouseMoveEvent, _, _| {
-            if e.pressed_button != Some(gpui::MouseButton::Left) {
-                return;
-            }
-            let after = crate::probe::registry::bounds_of(strip_tab_key(slot, index))
-                .map(|[bx, _, bw, _]| f32::from(e.position.x) > bx + bw / 2.0)
-                .unwrap_or(false);
-            let idx = if after { index + 1 } else { index };
-            let _ = tx_over.try_send(ShellEvent::ToolDragOverTab(slot, idx));
-        })
-        // RMB → меню Hide / Move to ▸
-        .on_mouse_down(gpui::MouseButton::Right, {
-            let tx = tx.clone();
-            let id = id.to_string();
-            move |e: &gpui::MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::OpenToolTabMenu(
-                    slot,
-                    id.clone(),
-                    f32::from(e.position.x),
-                    f32::from(e.position.y),
-                ));
-            }
-        })
         .child({
             // Иконка тула в табе (оригинал BottomTabBar): phosphor-ассет
             // или codicon по имени из registry
@@ -151,25 +102,16 @@ pub(crate) fn tab(
     if drag_dim {
         t = t.opacity(0.3);
     }
+    let t = tool_gestures(t, slot, id, index, tx, move |at| {
+        crate::probe::registry::bounds_of(strip_tab_key(slot, index))
+            .is_some_and(|[left, _, width, _]| f32::from(at.x) > left + width / 2.0)
+    });
     t.focus_ring(
         &format!("st:{}:{id}", slot.as_str()),
         m::RADIUS_SM,
         rgba(p.accent_primary),
     )
     .into_any_element()
-}
-/// `.dropPlaceholder` стрипа: 36×24, r-sm, 1px dashed accent 70%, фон 14%.
-pub(crate) fn drop_placeholder(p: &Palette) -> AnyElement {
-    div()
-        .flex_shrink_0()
-        .w(px(36.0))
-        .h(px(24.0))
-        .rounded(px(m::RADIUS_SM))
-        .border_1()
-        .border_dashed()
-        .border_color(tint(rgba(p.accent_primary), 0.7))
-        .bg(tint(rgba(p.accent_primary), 0.14))
-        .into_any_element()
 }
 /// «...» пикер-кнопка стрипа («Add or remove items»).
 pub(crate) fn dots(slot: PanelSlot, up: bool, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {

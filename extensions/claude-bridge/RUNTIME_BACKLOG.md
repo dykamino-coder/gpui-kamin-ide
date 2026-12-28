@@ -1,4 +1,14 @@
 # Runtime backlog: что осталось и как продолжать
+
+## KaminIDE 1.1.9 / Bridge 6.3.286 delivery — 2026-12-28
+
+Release commit `67a8fa9cb`, published in [kaminide-v1.1.9](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.9). The candidate started eight times of eight with its chat loaded.
+
+- Closed by this release: [0253](runtime-issues/INC-2026-0253.md), [0280](runtime-issues/INC-2026-0280.md), [0304](runtime-issues/INC-2026-0304.md), [0318](runtime-issues/INC-2026-0318.md), [0322](runtime-issues/INC-2026-0322.md), [0328](runtime-issues/INC-2026-0328.md), [0334](runtime-issues/INC-2026-0334.md), [0346](runtime-issues/INC-2026-0346.md), [0347](runtime-issues/INC-2026-0347.md), [0348](runtime-issues/INC-2026-0348.md), [0350](runtime-issues/INC-2026-0350.md), [0351](runtime-issues/INC-2026-0351.md), [0358](runtime-issues/INC-2026-0358.md), [0359](runtime-issues/INC-2026-0359.md).
+- Published, but a check is missing, named in each card: [0281](runtime-issues/INC-2026-0281.md), [0289](runtime-issues/INC-2026-0289.md), [0323](runtime-issues/INC-2026-0323.md), [0337](runtime-issues/INC-2026-0337.md), [0343](runtime-issues/INC-2026-0343.md), [0349](runtime-issues/INC-2026-0349.md).
+- Accepted for the next release in [#2556](https://github.com/dykamino-coder/gpui-kamin-ide/pull/2556): [0352](runtime-issues/INC-2026-0352.md), [0353](runtime-issues/INC-2026-0353.md), [0354](runtime-issues/INC-2026-0354.md), [0356](runtime-issues/INC-2026-0356.md), [0357](runtime-issues/INC-2026-0357.md), [0360](runtime-issues/INC-2026-0360.md), [0298](runtime-issues/INC-2026-0298.md), [0355](runtime-issues/INC-2026-0355.md).
+- Not checked live: Antigravity, which has no sign-in on the test server, and what needs a turn of ChatGPT before 2027-01-03.
+
 ## KaminIDE 1.1.8 / Bridge 6.3.285 delivery — 2026-12-28
 
 Release commit `c28988b8f`, published in [kaminide-v1.1.8](https://github.com/dykamino-coder/gpui-kamin-ide/releases/tag/kaminide-v1.1.8). The candidate started eight times of eight with its chat loaded.
@@ -13,8 +23,6 @@ Release commit `c28988b8f`, published in [kaminide-v1.1.8](https://github.com/dy
 - [INC-0337](runtime-issues/INC-2026-0337.md) Verify Enter and reload while a returned message or another page’s draft awaits a choice.
 
 - [INC-2026-0340](runtime-issues/INC-2026-0340.md) — Cancel can lose a waiting message during CLI startup. The stand owner will verify draft recovery after a model change.
-- [INC-2026-0323](runtime-issues/INC-2026-0323.md) — yield immediately when Antigravity import metadata is busy. In the 1.1.9 branch.
-- [INC-2026-0322](runtime-issues/INC-2026-0322.md) — publish completed SQLite migrations. In the 1.1.9 branch.
 
 ## ChatGPT verification — 2026-12-27
 

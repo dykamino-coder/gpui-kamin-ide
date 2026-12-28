@@ -43,7 +43,7 @@ pub struct RootView {
     /// Сплит правой колонки (0.55 default; НЕ персистится — как в оригинале)
     pub right_split: f32,
     pub drag: Option<DragState>,
-    pub hovered_handle: Option<&'static str>,
+    pub hovered_handle: Option<crate::root::DragKind>,
     /// Раскрытые группы проектов (projectId). Свёрнутая (по умолчанию)
     /// группа показывает только активные сессии, раскрытая — все.
     pub expanded_projects: std::collections::HashSet<String>,

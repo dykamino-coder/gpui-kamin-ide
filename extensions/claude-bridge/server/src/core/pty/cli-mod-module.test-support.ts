@@ -148,6 +148,8 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
       return hooks.get(name)!(engine, event, next as () => void)
     },
     composer: () => engine.prompt.read(),
+    /** Text the CLI reports no change for, as with Backspace. */
+    compose: (text: string) => void (box = text),
     dialog: (value: boolean) => {
       dialog = value
     },

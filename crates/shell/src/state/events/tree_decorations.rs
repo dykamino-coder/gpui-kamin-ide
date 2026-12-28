@@ -175,11 +175,7 @@ impl RootView {
                 parent,
                 nodes,
             }) => {
-                self.trees
-                    .entry(view)
-                    .or_default()
-                    .levels
-                    .insert(parent, Some(nodes));
+                self.trees.entry(view).or_default().set_level(parent, nodes);
             }
             ShellEvent::Tree(TreeEvent::TreeMetaSet { view, meta }) => {
                 self.trees.entry(view).or_default().meta = meta;
@@ -189,9 +185,9 @@ impl RootView {
                 if let Some(st) = self.trees.get(&view) {
                     // Старое содержимое остаётся на экране до прихода нового —
                     // оригинал не сбрасывает состояние уровня
-                    let parents: Vec<String> = st.levels.keys().cloned().collect();
-                    for parent in parents {
-                        host_link::request_tree_children(self.tx.clone(), view.clone(), parent);
+                    for parent in st.parents() {
+                        let (tx, parent) = (self.tx.clone(), parent.clone());
+                        host_link::request_tree_children(tx, view.clone(), parent);
                     }
                 }
             }

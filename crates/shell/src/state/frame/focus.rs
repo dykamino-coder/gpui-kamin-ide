@@ -1,7 +1,7 @@
 //! Фокус кадра: шаг табуляции, замер строки для probe, кольца фокуса.
 
-use crate::state::consts::UI_FONT;
 use crate::state::model::RootView;
+use crate::ui::typo::UI_FONT;
 use gpui::{Context, Window, px};
 
 /// Клавиши окна принадлежат корню: он в фокусе на старте и получает их, пока

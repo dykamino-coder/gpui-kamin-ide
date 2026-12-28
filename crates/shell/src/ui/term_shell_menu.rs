@@ -43,7 +43,7 @@ pub(crate) fn shell_menu(
         .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .gap(px(1.0))
         // `max-height: calc(100vh - 16px); overflow-y: auto`
-        .font_family(crate::root::UI_FONT);
+        .font_family(crate::ui::typo::UI_FONT);
     if crate::term::profiles().is_empty() {
         // `.menuEmpty` — 8/12, fs-sm, text-muted
         menu = menu.child(

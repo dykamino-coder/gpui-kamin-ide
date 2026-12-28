@@ -12,6 +12,24 @@ use crate::state::fs_ops::report_failure;
 use crate::root::RootView;
 
 impl RootView {
+    /// A node of a contributed tree is expanded or collapsed: by a click, a
+    /// key or the extension.
+    pub(in crate::state) fn expand_tree_node(&mut self, view: &str, handle: &str, expanded: bool) {
+        let tree = self.trees.entry(view.to_string()).or_default();
+        tree.set_expanded(handle, expanded);
+        host_link::report_tree(
+            "kamin:tree:reportExpansion",
+            vec![
+                serde_json::json!(view),
+                serde_json::json!(handle),
+                serde_json::json!(expanded),
+            ],
+        );
+        if expanded && tree.ask_level(handle) {
+            host_link::request_tree_children(self.tx.clone(), view.into(), handle.into());
+        }
+    }
+
     /// Дерево файлов: клик и reveal, перетаскивание узлов, чекбоксы.
     pub(crate) fn apply_tree_interaction(&mut self, event: ShellEvent) {
         match event {
@@ -22,26 +40,10 @@ impl RootView {
                 expanded,
                 command,
             }) => {
-                let st = self.trees.entry(view.clone()).or_default();
                 if expandable {
-                    st.expanded.insert(handle.clone(), expanded);
-                    host_link::report_tree(
-                        "kamin:tree:reportExpansion",
-                        vec![
-                            serde_json::json!(view),
-                            serde_json::json!(handle),
-                            serde_json::json!(expanded),
-                        ],
-                    );
-                    if expanded && !st.levels.contains_key(&handle) {
-                        st.levels.insert(handle.clone(), None);
-                        host_link::request_tree_children(
-                            self.tx.clone(),
-                            view.clone(),
-                            handle.clone(),
-                        );
-                    }
+                    self.expand_tree_node(&view, &handle, expanded);
                 }
+                let st = self.trees.entry(view.clone()).or_default();
                 st.selected = Some(handle.clone());
                 host_link::report_tree(
                     "kamin:tree:reportSelection",
@@ -71,34 +73,20 @@ impl RootView {
                 // узел просто не отрисуется (`tree-views.ts:52`)
                 let mut pending = false;
                 for h in &expand_path {
-                    st.expanded.insert(h.clone(), true);
-                    if !st.levels.contains_key(h) {
-                        st.levels.insert(h.clone(), None);
+                    st.set_expanded(h, true);
+                    if st.ask_level(h) {
                         host_link::request_tree_children(tx.clone(), view.clone(), h.clone());
                     }
-                    if st.levels.get(h).is_none_or(Option::is_none) {
-                        pending = true;
-                    }
+                    pending |= !st.level_loaded(h);
                 }
                 if select {
                     st.selected = Some(handle.clone());
                 }
-                if expand && !st.expanded.get(&handle).copied().unwrap_or(false) {
-                    st.expanded.insert(handle.clone(), true);
-                    if !st.levels.contains_key(&handle) {
-                        st.levels.insert(handle.clone(), None);
-                        host_link::request_tree_children(tx.clone(), view.clone(), handle.clone());
-                    }
-                    host_link::report_tree(
-                        "kamin:tree:reportExpansion",
-                        vec![
-                            serde_json::json!(view),
-                            serde_json::json!(handle),
-                            serde_json::json!(true),
-                        ],
-                    );
+                let expand_it = expand && !st.was_expanded(&handle);
+                st.reveal(handle.clone());
+                if expand_it {
+                    self.expand_tree_node(&view, &handle, true);
                 }
-                st.reveal.replace(Some(handle.clone()));
                 // Уровни ещё едут — повторим, когда придут (оригинал получает
                 // это бесплатно: эффект строки срабатывает после монтирования)
                 if pending && tries < 20 {

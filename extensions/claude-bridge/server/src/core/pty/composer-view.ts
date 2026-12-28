@@ -6,12 +6,20 @@ import { observeSubmissionSurface } from './submission-hold-log'
 import type { InputSurface } from './terminal-input-screen'
 import { TypedKeys } from './typed-keys'
 
-const { setTimeout } = registeredTimers('core.pty.composer-view')
+const { clearTimeout, setTimeout } = registeredTimers('core.pty.composer-view')
 
 /** A key reaches the CLI's screen a moment after it was written: a frame
  *  painted in between still shows the composer before that key. The empty
  *  composer must still be the latest frame this long after the key. */
 const DRAFT_ECHO_SETTLE_MS = 150
+
+type Question = (then: () => void) => void
+const questions = new WeakMap<PtySession, Question>()
+
+/** The CLI can say what is in its composer: `ask` calls back once when it holds no text. */
+export function setComposerQuestion(session: PtySession, ask: Question): void {
+  questions.set(session, ask)
+}
 
 interface ComposerHost {
   /** Bridge is writing: what the composer shows is not the person's. */
@@ -23,6 +31,7 @@ interface ComposerHost {
 export class ComposerView {
   surface?: InputSurface
   private readonly keys = new TypedKeys()
+  private asking?: ReturnType<typeof setTimeout>
 
   constructor(
     private readonly session: PtySession,
@@ -65,6 +74,7 @@ export class ComposerView {
     if (this.panelOpen) keys.draft = draft
     // A console that keeps no typed text (ChatGPT's thread log) has no draft.
     if ((session.pty as { holdsTypedInput?: boolean }).holdsTypedInput === false) keys.draft = false
+    this.askWhenEmpty()
     return entered
   }
 
@@ -89,6 +99,24 @@ export class ComposerView {
     const wait = keysAt + DRAFT_ECHO_SETTLE_MS - Date.now()
     if (wait <= 0) settle()
     else setTimeout(settle, wait).unref?.()
+  }
+
+  /** The CLI knows how the text left its composer; the keys and a partly painted screen do not.
+   *  It is asked after the echo of the last key: what it said before is of a composer without it. */
+  private askWhenEmpty(): void {
+    clearTimeout(this.asking)
+    const { keys } = this
+    const ask = questions.get(this.session)
+    if (!ask || !keys.draft) return
+    const keysAt = keys.lastAt
+    const told = () => {
+      if (keys.lastAt !== keysAt || !keys.draft) return
+      if (keys.pasting || this.host.writing()) return this.askWhenEmpty()
+      keys.emptied()
+      this.host.draftGone()
+    }
+    this.asking = setTimeout(() => ask(told), DRAFT_ECHO_SETTLE_MS)
+    this.asking.unref?.()
   }
 
   private showsEmpty(): boolean {

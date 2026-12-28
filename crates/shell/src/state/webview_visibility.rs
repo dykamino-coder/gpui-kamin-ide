@@ -9,6 +9,7 @@ pub(super) struct Layout {
     pub main: bool,
     pub main_bottom: bool,
     pub file: bool,
+    pub file_top: bool,
     pub file_bottom: bool,
     pub right: bool,
     pub right_top: bool,
@@ -18,6 +19,11 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    /// The file block: the editor, the panels of extensions, the browser.
+    pub(super) fn shows_file_card(&self) -> bool {
+        self.file && self.file_top
+    }
+
     pub(super) fn renders(&self, slot: &str) -> bool {
         match slot {
             "sidebar" => self.sidebar,
@@ -62,7 +68,7 @@ impl Slots {
                 visible.extend(views);
             }
         }
-        if browser && layout.file && layout.has_open {
+        if browser && layout.shows_file_card() && layout.has_open {
             if customize {
                 retained.push("browser".to_string());
             } else {

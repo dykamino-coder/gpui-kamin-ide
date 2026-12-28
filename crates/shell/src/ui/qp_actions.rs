@@ -2,7 +2,7 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::qp_state::QuickPickState;
+use crate::ui::qp_state::{QuickPickState, marked};
 use gpui::prelude::*;
 use gpui::{SharedString, div, px};
 use kamin_metrics as m;
@@ -17,11 +17,7 @@ pub(crate) fn actions(
     p: &'static Palette,
 ) -> gpui::Div {
     let tx_ok = tx.clone();
-    let checked: Vec<usize> = {
-        let mut v: Vec<usize> = st.checked.iter().copied().collect();
-        v.sort_unstable();
-        v
-    };
+    let checked = st.checked.clone();
     let tx_cancel = tx.clone();
     let count = checked.len();
     // `.actions`: justify-end, gap 8, 8/12, border-top bg-surface 60%
@@ -76,8 +72,8 @@ pub(crate) fn actions(
                 .hover(move |s| s.bg(rgba(p.accent_action_hover)))
                 .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
                     cx.stop_propagation();
-                    let _ =
-                        tx_ok.try_send(ShellEvent::QuickPickResolve(req_id, Some(checked.clone())));
+                    let answer = Some(marked(&checked));
+                    let _ = tx_ok.try_send(ShellEvent::QuickPickResolve(req_id, answer));
                 })
                 // `OK (N)` — счётчик выбранных пунктов
                 // Счётчик печатается ВСЕГДА, включая «OK (0)»

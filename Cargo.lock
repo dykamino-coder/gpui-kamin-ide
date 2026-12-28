@@ -1770,7 +1770,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine-bench"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "encoding_rs",
  "futures",
@@ -3898,14 +3898,14 @@ dependencies = [
 
 [[package]]
 name = "kamin-alloc"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "mimalloc",
 ]
 
 [[package]]
 name = "kamin-crash"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "windows 0.62.2",
 ]
@@ -3920,15 +3920,15 @@ dependencies = [
 
 [[package]]
 name = "kamin-font-facts"
-version = "1.1.8"
+version = "1.1.9"
 
 [[package]]
 name = "kamin-heap"
-version = "1.1.8"
+version = "1.1.9"
 
 [[package]]
 name = "kamin-html"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "encoding_rs",
  "foldhash 0.2.0",
@@ -3977,7 +3977,7 @@ dependencies = [
 
 [[package]]
 name = "kamin-layout"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "foldhash 0.2.0",
  "gpui-pre",
@@ -4002,11 +4002,11 @@ dependencies = [
 
 [[package]]
 name = "kamin-metrics"
-version = "1.1.8"
+version = "1.1.9"
 
 [[package]]
 name = "kamin-model"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -4014,7 +4014,7 @@ dependencies = [
 
 [[package]]
 name = "kamin-probe"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -4022,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "kamin-search"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "encoding_rs_io",
  "globset",
@@ -4041,7 +4041,7 @@ dependencies = [
 
 [[package]]
 name = "kamin-sidecar"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -4050,7 +4050,7 @@ dependencies = [
 
 [[package]]
 name = "kamin-style"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "encoding_rs",
  "gpui-pre",
@@ -4072,15 +4072,15 @@ dependencies = [
 
 [[package]]
 name = "kamin-test-pub"
-version = "1.1.8"
+version = "1.1.9"
 
 [[package]]
 name = "kamin-theme"
-version = "1.1.8"
+version = "1.1.9"
 
 [[package]]
 name = "kamin-ws"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -4090,7 +4090,7 @@ dependencies = [
 
 [[package]]
 name = "kaminide-gpui"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -4142,7 +4142,7 @@ dependencies = [
 
 [[package]]
 name = "kaminide-setup"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "anyhow",
  "gpui-pre",
@@ -4159,7 +4159,7 @@ dependencies = [
 
 [[package]]
 name = "kaminide-web-helper"
-version = "1.1.8"
+version = "1.1.9"
 dependencies = [
  "cef",
  "kamin-crash",

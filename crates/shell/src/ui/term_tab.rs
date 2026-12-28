@@ -45,7 +45,7 @@ pub(crate) fn term_tab<E: gpui::ParentElement>(
         .text_size(px(m::FS_LABEL))
         .letter_spacing(px(m::FS_LABEL * 0.02))
         .font_weight(gpui::FontWeight::MEDIUM)
-        .font_family(crate::root::UI_FONT)
+        .font_family(crate::ui::typo::UI_FONT)
         .text_color(rgba(p.text_secondary))
         .whitespace_nowrap()
         .cursor_pointer()

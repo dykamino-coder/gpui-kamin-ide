@@ -7,8 +7,8 @@
 use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
-use crate::state::consts::ui_font;
 use crate::state::model::RootView;
+use crate::ui::typo::ui_font;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Render, Window, div};
 
@@ -94,94 +94,29 @@ impl Render for RootView {
             // поповер живёт только на `:hover` (баг найден юзером)
             .when(self.hover_pill.is_some(), |root| {
                 let tx = self.tx.clone();
-                root.child(
-                    gpui::canvas(
-                        |_, _, _| {},
-                        move |_, (), window, _| {
-                            window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, _| {
-                                if phase == gpui::DispatchPhase::Capture {
-                                    let _ = tx.try_send(ShellEvent::DismissHoverPill);
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0(),
-                )
+                root.child(before_all(move |_: &gpui::MouseDownEvent| {
+                    let _ = tx.try_send(ShellEvent::DismissHoverPill);
+                }))
             })
             // Меню веб-страницы: ЛЮБОЕ нажатие закрывает (клик по пункту
             // успевает отправить свою команду в bubble-фазе того же клика).
             .when(self.web_menu.is_some(), |root| {
                 let tx = self.tx.clone();
-                root.child(
-                    gpui::canvas(
-                        |_, _, _| {},
-                        move |_, (), window, _| {
-                            window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, _| {
-                                if phase == gpui::DispatchPhase::Capture {
-                                    let _ = tx.try_send(ShellEvent::WebMenu(None));
-                                }
-                            });
-                        },
-                    )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0(),
-                )
+                root.child(before_all(move |_: &gpui::MouseDownEvent| {
+                    let _ = tx.try_send(ShellEvent::WebMenu(None));
+                }))
             })
             .when(self.file_menu.is_some(), |root| {
                 let tx = self.tx.clone();
-                root.child(
-                    gpui::canvas(
-                        |_, _, _| {},
-                        // ТОЛЬКО из paint: `on_mouse_event` в prepaint паникует
-                        // («this method can only be called during paint»)
-                        move |_, (), window, _| {
-                            window.on_mouse_event(
-                                move |_: &gpui::ScrollWheelEvent, phase, _, _| {
-                                    if phase == gpui::DispatchPhase::Capture {
-                                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                                    }
-                                },
-                            );
-                        },
-                    )
-                    // Нулевой канвас gpui не красит — даём ему абсолютный бокс
-                    // на всё окно, как `probe_area`
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0(),
-                )
+                root.child(before_all(move |_: &gpui::ScrollWheelEvent| {
+                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
+                }))
             })
             // Клик мимо веб-вью гасит фокус страницы: без этого каретка в
             // чате/консоли мигала и ловила ввод после ухода в наш интерфейс.
-            .child(
-                gpui::canvas(
-                    |_, _, _| {},
-                    |_, (), window, _| {
-                        window.on_mouse_event(move |ev: &gpui::MouseDownEvent, phase, _, _| {
-                            if phase == gpui::DispatchPhase::Capture {
-                                crate::web::blur_if_outside(
-                                    f32::from(ev.position.x),
-                                    f32::from(ev.position.y),
-                                );
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .bottom_0(),
-            )
+            .child(before_all(|e: &gpui::MouseDownEvent| {
+                crate::web::blur_if_outside(e.position.x.into(), e.position.y.into());
+            }))
             // ↑/↓ в инпут-оверлеях перехватываем в ФАЗЕ CAPTURE: фокус
             // держит `Input` оверлея, и его собственная обработка стрелок
             // (движение каретки) съедает клавишу раньше корневых биндингов.
@@ -243,4 +178,21 @@ impl Render for RootView {
         crate::web::draw_took(_draw_started.elapsed().as_micros() as u32);
         root
     }
+}
+
+/// Hears an event of the whole window before any element does. GPUI takes
+/// such a listener only while it paints, and paints nothing without a size.
+fn before_all<E: gpui::MouseEvent>(heard: impl Fn(&E) + 'static) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, (), window, _| {
+            window.on_mouse_event(move |event: &E, phase, _, _| {
+                if phase == gpui::DispatchPhase::Capture {
+                    heard(event);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
