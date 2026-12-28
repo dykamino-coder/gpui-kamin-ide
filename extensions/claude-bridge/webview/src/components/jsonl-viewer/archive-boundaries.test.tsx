@@ -23,6 +23,7 @@ vi.mock('../../hooks/useBridge', () => {
 
 import { showSystemLines } from '../../signals/turn-steps'
 import { ArchivePages } from './ArchivePages'
+import { captureAnchor } from './scroll-anchor'
 import { JsonlViewer } from './JsonlViewer'
 import { activeTabId, tabs } from '../../signals/tabs'
 import { jsonlEntriesByTab } from '../../signals/jsonl'
@@ -111,6 +112,17 @@ it('fills a shorter offline reload back to the original lower boundary without o
   expect(bridgeMock.loadOlderPage).toHaveBeenLastCalledWith(TAB, 400, expect.any(Number), undefined)
   answer(400, [user(200, 'earlier'), user(300, 'middle')])
   for (const text of ['earlier', 'middle', 'latest']) expect(root.textContent!.split(text)).toHaveLength(2)
+})
+
+it('says where a row outside the store is, so that the chat can open at it again', () => {
+  const visit = archive()
+  answer(500, [user(300, 'middle'), user(400, 'latest')])
+  visit(300)
+  answer(300, [user(200, 'earlier')])
+  const at = (top: number) => captureAnchor({ getBoundingClientRect: () => ({ top, bottom: 100 }) }, root)?.anchor
+  expect(at(-1)).toMatchObject({ key: 'row-200', span: [200, 500] })
+  visit(300, false)
+  expect(at(-1)).toMatchObject({ key: 'row-300', span: [300, 500] })
 })
 
 it('keeps a visible retry at the original spacer when a gap cannot be read', () => {

@@ -687,7 +687,7 @@
   }
  },
  "client": {
-  "packed": 200704,
+  "packed": 201728,
   "jsGzip": 91136,
   "modules": {
    "dist/chat-view.js": 79671,
