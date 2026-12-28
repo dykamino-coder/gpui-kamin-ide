@@ -11,6 +11,7 @@ import { HistoryPageStatus } from './HistoryPageStatus'
 import styles from './JsonlViewer.module.css'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { ArchiveContent } from './ArchiveContent'
+import { closeSeams } from './page-seams'
 
 type Page = {
   before: number
@@ -199,6 +200,7 @@ export function ArchivePages({ tab, before, range }: Props) {
     const first = root.current?.firstElementChild
     if (first) watcher.current?.observe(first)
   }, [pages.length])
+  useLayoutEffect(() => closeSeams(root.current!), [pages])
   useLayoutEffect(() => {
     const previous = arrival.current
     if (!previous || !pages.some((page) => page.before === previous.cursor && page.ready)) return

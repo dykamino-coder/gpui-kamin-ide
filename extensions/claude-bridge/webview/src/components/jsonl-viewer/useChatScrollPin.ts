@@ -122,8 +122,8 @@ export function useChatScrollPin(
         const sample = !stickRef.current && rows ? captureAnchor(h, rows) : null
         // Following a growing tail isn't a reading choice. Only the transition
         // back to the bottom can supersede a place still arriving from the host.
-        if (!following) rememberScroll(id, { scrollTop: top, atBottom: stickRef.current, anchor: sample?.anchor ?? null })
-        reader.current?.(sample, stickRef.current)
+        const anchor = reader.current?.(sample, stickRef.current) ?? sample?.anchor ?? null
+        if (!following) rememberScroll(id, { scrollTop: top, atBottom: stickRef.current, anchor })
       }
     }
     // At zero, the browser cannot scroll further. Re-sample after a prepend:
