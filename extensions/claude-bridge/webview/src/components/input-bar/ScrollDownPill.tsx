@@ -41,7 +41,7 @@ export function ScrollDownPill(): JSX.Element | null {
         onMouseEnter={(e) => { const b = e.currentTarget as HTMLButtonElement; b.style.background = 'var(--tint-overlay-strong)'; b.style.opacity = '1' }}
         onMouseLeave={(e) => { const b = e.currentTarget as HTMLButtonElement; b.style.background = 'var(--tint-surface-medium)'; b.style.opacity = '0.75' }}
       >
-        <i class="fas fa-arrow-down" style="font-size:10px" />
+        <i class="fas fa-arrow-down" style="font-size:13px" />
         Scroll down
       </button>
     </div>

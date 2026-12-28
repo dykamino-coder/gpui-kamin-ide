@@ -136,7 +136,7 @@ export function ModelsView({ models, timeseries, onHover }: ModelsViewProps): JS
             <span style="color:var(--text-muted);font-variant-numeric:tabular-nums">
               {compactNumber(m.in)} in · {compactNumber(m.out)} out
             </span>
-            <span style="color:var(--text-primary);font-weight:700;min-width:50px;text-align:right;font-variant-numeric:tabular-nums">
+            <span style="color:var(--text-primary);font-weight:600;min-width:50px;text-align:right;font-variant-numeric:tabular-nums">
               {m.pct.toFixed(1)}%
             </span>
           </div>

@@ -116,7 +116,7 @@ export function LibraryHooks(): JSX.Element {
       {loadError && <PanelError message={loadError} kept onRetry={() => { void refreshAll() }} />}
       <div style="display:flex;flex-direction:column;gap:var(--space-3)">
         {templates.map(t => (
-          <div key={t.id} style="background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:6px">
+          <div key={t.id} style="background:var(--bg-mantle);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:6px">
             <div style="display:flex;align-items:flex-start;gap:var(--space-2);flex-wrap:wrap">
               <div style="flex:1;min-width:0">
                 <div style="font-weight:600;color:var(--text-primary);font-size:var(--fs-md)">{t.title}</div>
@@ -179,7 +179,7 @@ export function LogPane(): JSX.Element {
   }
   return (
     <div style="flex:1;display:flex;flex-direction:column;min-height:0">
-      <div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--bg-surface);font-size:var(--fs-sm);color:var(--text-muted);flex-shrink:0">
+      <div style="display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);font-size:var(--fs-sm);color:var(--text-muted);flex-shrink:0">
         <span>{entries.length} entries</span>
         <button type="button" onClick={refresh}
           style="background:transparent;border:none;color:var(--accent-primary);cursor:pointer;padding:2px 6px"
@@ -223,7 +223,7 @@ function LogRow({ entry }: { entry: LogEntry }): JSX.Element {
       <span style="color:var(--text-muted)">{new Date(entry.ts).toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
       <EventChip event={entry.event} />
       <SourceChip source={entry.source} />
-      <span style={`color:${c};font-weight:700`}>{entry.outcome}</span>
+      <span style={`color:${c};font-weight:600`}>{entry.outcome}</span>
       <span style={`color:${c}`}>exit {entry.exitCode}</span>
       <span style="color:var(--text-secondary);overflow-wrap:anywhere">
         {matchDescription(entry.event, entry.matcher)} · {entry.durationMs}ms

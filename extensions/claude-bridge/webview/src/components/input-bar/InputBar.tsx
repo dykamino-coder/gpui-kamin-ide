@@ -343,35 +343,35 @@ export function InputBar({ children }: { children?: ComponentChildren } = {}): J
             ))}
           </div>
         )}
-        <div class="input-textarea-row">
+        <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
+        <div class="composer-actions">
           <AttachButton />
           <VoiceButton voiceState={voiceState} onToggle={voiceHandlers.toggle} />
-          <PromptTextarea textareaRef={textareaRef} onInput={handleInput} onKeyDown={handleKeyDown} onPaste={onPaste} />
           {!atSessionLimit && (
-            <SendButton
-              mode={sendMode}
-              hint={sendHint(isBusy, canSteer)}
-              queueCount={qCount}
-              disabled={sendMode !== 'stop' && currentOperations.length > 0}
-              onClick={() => handleButtonClick()}
-            />
+            <>
+              <InputControls
+                steer={
+                  canSteer
+                    ? {
+                        ready: sendMode === 'send' && currentOperations.length === 0,
+                        run: () => {
+                          handleButtonClick(true)
+                          textareaRef.current?.focus()
+                        },
+                      }
+                    : undefined
+                }
+              />
+              <SendButton
+                mode={sendMode}
+                hint={sendHint(isBusy, canSteer)}
+                queueCount={qCount}
+                disabled={sendMode !== 'stop' && currentOperations.length > 0}
+                onClick={() => handleButtonClick()}
+              />
+            </>
           )}
         </div>
-        {!atSessionLimit && (
-          <InputControls
-            steer={
-              canSteer
-                ? {
-                    ready: sendMode === 'send' && currentOperations.length === 0,
-                    run: () => {
-                      handleButtonClick(true)
-                      textareaRef.current?.focus()
-                    },
-                  }
-                : undefined
-            }
-          />
-        )}
       </div>
       {!atSessionLimit && <UsageLimitsRow />}
       <SlashAutocomplete

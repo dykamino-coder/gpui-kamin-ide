@@ -11,8 +11,8 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 
 impl RootView {
-    /// The left side of the window, on the picture: the strip of tools, the
-    /// sidebar and its handle.
+    /// The left side of the window, on the picture: the strip of tools and the
+    /// sidebar.
     pub(crate) fn left_side(
         &mut self,
         window: &mut Window,
@@ -63,8 +63,8 @@ impl RootView {
             // Files, pages and terminals are read: they stand on a panel.
             div()
                 .size_full()
-                .p(px(m::SPACE_2))
-                .child(crate::ui::card::card(p, body))
+                .p(px(m::gap()))
+                .child(crate::ui::card::side_card(p, body))
                 .into_any_element()
         };
         side.child(
@@ -77,23 +77,23 @@ impl RootView {
                     sidebar_w, body, &self.tx, glass,
                 )),
         )
-        .child(self.splitter(DragKind::Sidebar, cx))
         .into_any_element()
     }
 
-    /// The panels: [chat][file][right] with handles in the gaps, then the strip
-    /// of the right tools. Arguments are the built columns.
+    /// The handle of the sidebar, for all that is right of it.
+    pub(crate) fn sidebar_handle(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let shown = self.layout.sidebar_visible || self.cz.customize_open;
+        shown.then(|| self.splitter(DragKind::Sidebar, cx))
+    }
+
+    /// The panels: [chat][file][right], then the strip of the right tools. Arguments are the built columns.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn body_row(
         &mut self,
-        window: &mut Window,
         p: &'static Palette,
         main_wrap: AnyElement,
-        main_file_handle: AnyElement,
         file_wrap: AnyElement,
-        file_right_handle: AnyElement,
         right_wrap: AnyElement,
-        right_fills: bool,
         log_filter_focused: bool,
         design_input_focused: bool,
         no_sessions: bool,
@@ -104,25 +104,14 @@ impl RootView {
             .flex_1()
             .min_h(px(0.))
             .flex()
-            .py(px(m::GAP))
+            .py(px(m::gap()))
             // The other half of each gap is the margin of the panel
-            .pl(px(m::GAP / 2.0))
+            .pl(px(m::gap() / 2.0))
             // `.body { overflow: hidden }`: horizontal
             // column overflow is clipped by the frame (review round 13)
             .overflow_hidden()
             .child(probe_area("body"))
-            .map(|body| {
-                self.with_customize_area(
-                    body,
-                    p,
-                    log_filter_focused,
-                    design_input_focused,
-                    [
-                        window.viewport_size().width.into(),
-                        window.viewport_size().height.into(),
-                    ],
-                )
-            })
+            .map(|body| self.with_customize_area(body, p, log_filter_focused, design_input_focused))
             .when(!self.cz.customize_open, {
                 // Panels follow the layout toggles (Layout panels popover);
                 // welcome lives inside the main card (chat without a session)
@@ -133,20 +122,14 @@ impl RootView {
                 );
                 // Without the strip the last panel stands beside the window's edge.
                 let rail = if no_sessions {
-                    div().w(px(m::GAP / 2.0)).into_any_element()
+                    div().w(px(m::gap() / 2.0)).into_any_element()
                 } else {
                     self.right_rail(p)
                 };
                 move |body| {
                     body.when(mv, |b| b.child(main_wrap))
-                        .when(fv, |b| b.child(main_file_handle).child(file_wrap))
-                        // `{!fill && <div className={resizeHandle}…>}`
-                        // (`RightPanel.tsx:113`): in fill mode there is nothing
-                        // to drag, so the handle is not rendered (review round 26)
-                        .when(rv, |b| {
-                            b.when(!right_fills, |b| b.child(file_right_handle))
-                                .child(right_wrap)
-                        })
+                        .when(fv, |b| b.child(file_wrap))
+                        .when(rv, |b| b.child(right_wrap))
                         .child(rail)
                 }
             })

@@ -29,7 +29,7 @@
   color: var(--text-muted);
   font-size: var(--fs-xs);
   background: var(--bg-mantle);
-  border: 1px dashed var(--bg-surface);
+  border: 1px dashed var(--ring-soft);
   border-radius: var(--radius-sm);
 }
 
@@ -47,7 +47,7 @@
   gap: 6px;
   padding: 4px 10px;
   background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-lg);
   font-size: var(--fs-xs);
   color: var(--text-primary);
@@ -80,7 +80,7 @@
 
 .detailHeader {
   background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
   font-size: var(--fs-xs);
@@ -96,7 +96,6 @@
 .monitorMeta {
   color: var(--text-muted);
   font-size: var(--fs-xs);
-  text-transform: uppercase;
   letter-spacing: 0.3px;
   margin-bottom: 6px;
 }
@@ -108,7 +107,7 @@
 }
 
 .monitorCmd code {
-  font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--accent-teal);
   background: var(--bg-sidebar);
@@ -123,10 +122,10 @@
   min-height: 0;
   overflow-y: auto;
   background: var(--bg-sidebar);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   padding: 6px 0;
-  font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   line-height: 1.45;
 }
@@ -153,7 +152,6 @@
 
 .ts { color: var(--text-disabled); }
 .stream {
-  text-transform: uppercase;
   font-size: var(--fs-xs);
   letter-spacing: 0.3px;
   padding-top: 1px;

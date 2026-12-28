@@ -3,6 +3,7 @@ import { useState, useEffect } from 'preact/hooks'
 import { useBridge } from '../../hooks/useBridge'
 import { hasToken, sidebarMode, activeCustomizePanel } from '../../signals/ui'
 import { ownErrors } from '../../lib/own-errors'
+import { Button } from '../ui/Button'
 
 /**
  * First-run gate. Default UX: the token name is auto-filled from the current
@@ -114,22 +115,17 @@ export function NoTokenGateModal(): JSX.Element | null {
     } finally { setBusy(false) }
   }
 
-  const overlayStyle = 'position:fixed;top:32px;left:0;right:0;bottom:0;background:var(--tint-overlay-heavy);backdrop-filter:blur(8px);z-index:9999;display:flex;align-items:center;justify-content:center;'
-  const cardStyle = 'background:var(--bg-primary);border:1px solid var(--bg-overlay);border-radius:var(--radius-lg);padding:32px;width:480px;max-width:92vw;box-shadow:var(--shadow-modal);'
-  const labelStyle = 'font-size:var(--fs-xs);color:var(--text-secondary);display:block;margin-bottom:6px;letter-spacing:0.3px;'
-  const inputStyle = 'width:100%;padding:12px 14px;background:var(--bg-mantle);border:1px solid var(--control-border);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box;'
-  const primaryBtn = 'padding:12px 18px;background:var(--accent-green);color:var(--bg-primary);border:none;border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);font-weight:600;'
-  const secondaryBtn = 'padding:12px 18px;background:transparent;border:1px solid var(--control-border);color:var(--text-primary);border-radius:var(--radius-md);cursor:pointer;font-size:var(--fs-sm);'
-  const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:var(--fs-sm);text-decoration:underline;'
+  const overlayStyle = 'position:fixed;inset:0;background:var(--bg-primary);z-index:9999;display:flex;align-items:center;justify-content:center;'
+  const cardStyle = 'padding:32px;width:440px;max-width:92vw;'
+  const labelStyle = 'font-size:13px;font-weight:500;color:var(--text-secondary);display:block;margin-bottom:6px;'
+  const inputStyle = 'width:100%;height:38px;padding:0 12px;background:var(--bg-raised);border:1px solid var(--control-border);border-radius:10px;color:var(--text-primary);font-size:13.5px;outline:none;box-sizing:border-box;'
+  const linkStyle = 'background:none;border:none;padding:0;color:var(--accent-primary);cursor:pointer;font-size:13px;'
 
   return (
     <div style={overlayStyle}>
       <div style={cardStyle}>
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
-          <i class="fas fa-shield-halved" style="color:var(--accent-green);font-size:22px" />
-          <div style="font-size: var(--fs-lg);font-weight:700;color:var(--text-primary)">Set up your bridge token</div>
-        </div>
-        <div style="color:var(--text-muted);font-size:var(--fs-sm);margin-bottom:20px;line-height:1.5">
+        <h1 style="margin:0 0 6px;font-size:26px;font-weight:600;letter-spacing:-.024em;color:var(--text-primary)">Set up your bridge token</h1>
+        <div style="color:var(--text-secondary);font-size:14.5px;margin-bottom:22px;line-height:1.5">
           A token will be created on the server with your machine name. No manual input needed.
         </div>
 
@@ -143,7 +139,7 @@ export function NoTokenGateModal(): JSX.Element | null {
             style={inputStyle}
           />
           {canonicalUrl && canonicalUrl !== serverUrl && (
-            <div style="font-size:var(--fs-code);color:var(--text-muted);margin-top:4px;font-family:ui-monospace,Consolas,monospace">
+            <div style="font-size:var(--fs-code);color:var(--text-muted);margin-top:4px;font-family:var(--font-mono)">
               → {canonicalUrl}
             </div>
           )}
@@ -153,23 +149,14 @@ export function NoTokenGateModal(): JSX.Element | null {
           <>
             <div style="margin-bottom:18px">
               <label style={labelStyle}>Token name (auto from this machine)</label>
-              <div style={`${inputStyle}display:flex;align-items:center;font-family:ui-monospace,Consolas,monospace;color:var(--accent-green)`}>
+              <div style={`${inputStyle}display:flex;align-items:center;font-family:var(--font-mono);font-size:12.8px`}>
                 {machineId || '…'}
               </div>
             </div>
             <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center">
-              <button
-                style={primaryBtn}
-                onClick={handleCreate}
-                disabled={busy || !machineId}
-              >
-                {busy ? 'Creating…' : (
-                  <>
-                    <i class="fas fa-wand-magic-sparkles" style="margin-right:6px" />
-                    Create token & continue
-                  </>
-                )}
-              </button>
+              <Button variant="primary" onClick={() => void handleCreate()} disabled={busy || !machineId}>
+                {busy ? 'Creating…' : 'Create token & continue'}
+              </Button>
             </div>
             <div style="margin-top:14px;text-align:right">
               <button style={linkStyle} onClick={() => { setPasteMode(true); setError(null) }}>
@@ -186,16 +173,16 @@ export function NoTokenGateModal(): JSX.Element | null {
               onKeyDown={(e) => { if (e.key === 'Enter') handleSavePaste() }}
               placeholder="ocb_..." autoFocus style={inputStyle} />
             <div style="display:flex;gap:10px;margin-top:16px;justify-content:flex-end">
-              <button style={secondaryBtn} onClick={() => { setPasteMode(false); setError(null) }} disabled={busy}>Back</button>
-              <button style={primaryBtn} onClick={handleSavePaste} disabled={busy || !token.trim()}>
+              <Button variant="secondary" onClick={() => { setPasteMode(false); setError(null) }} disabled={busy}>Back</Button>
+              <Button variant="primary" onClick={() => void handleSavePaste()} disabled={busy || !token.trim()}>
                 {busy ? 'Saving…' : 'Save & Continue'}
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {error && (
-          <div style="margin-top:14px;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--accent-red);background:var(--bg-tint-red);color:var(--accent-red);font-size:var(--fs-sm);display:flex;align-items:center;gap:8px">
+          <div style="margin-top:14px;padding:10px 12px;border-radius:var(--radius-md);background:var(--tint-red-soft-2);color:var(--accent-red);font-size:var(--fs-sm);display:flex;align-items:center;gap:8px">
             <i class="fas fa-circle-xmark" />
             <span>{error}</span>
           </div>

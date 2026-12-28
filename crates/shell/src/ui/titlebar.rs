@@ -68,7 +68,7 @@ pub fn titlebar(
         .relative()
         .flex_shrink_0()
         .h(px(m::TITLEBAR_HEIGHT))
-        .ml(px(m::GAP))
+        .ml(px(m::gap()))
         .pl(px(10.0))
         .pr(px(m::SPACE_2))
         .flex()

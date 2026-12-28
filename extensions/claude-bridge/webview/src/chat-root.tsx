@@ -11,7 +11,6 @@ import './theme/webview-overrides.css'
 import './theme/kamin-bridge.css'
 import './bridge-shim'
 import { applyInitialTheme } from './theme/apply-theme'
-import { installHljsThemeSwapper } from './theme/highlight-theme'
 import { notifyHostReady } from './lib/host-ready'
 import { installExternalLinkHandler } from './lib/external-links'
 import { ChatRoot } from './roots/ChatRoot'
@@ -29,7 +28,6 @@ holdUntilFirstScreen(window.kaminBridge as unknown as Record<string, unknown>, [
 // Drafts live on the host, not in this document: closing the panel keeps them.
 connectDrafts()
 applyInitialTheme()
-installHljsThemeSwapper()
 installExternalLinkHandler()
 // `window.bridgeCmd` — scripted access to the same functions the buttons call.
 // Installed after `./bridge-shim`, which populates `window.kaminBridge`.

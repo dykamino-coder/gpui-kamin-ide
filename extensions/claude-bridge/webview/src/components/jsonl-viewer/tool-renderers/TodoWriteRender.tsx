@@ -8,12 +8,12 @@ export function TodoWriteRender({ input }: { input: { todos?: unknown } }): JSX.
   const { completed, inProgress } = todoCounts(todos)
 
   return (
-    <div style="padding:6px 0">
-      <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 6px">
-        <i class="fas fa-list-check" style="margin-right:6px;color:var(--accent-purple)" />
+    <div style="padding:8px 14px">
+      <div style="font-size:12.3px;color:var(--text-muted);padding:2px 0 6px">
+        <i class="fas fa-list-check" style="margin-right:7px;font-size:14px" />
         Plan · {completed}/{todos.length} done{inProgress > 0 ? ` · ${inProgress} in progress` : ''}
       </div>
-      <div style="display:flex;flex-direction:column;gap:3px">
+      <div style="display:flex;flex-direction:column;gap:1px">
         {todos.map((t, i) => <TodoRow key={i} todo={t} />)}
       </div>
     </div>
@@ -26,9 +26,9 @@ function TodoRow({ todo }: { todo: TodoItem }): JSX.Element {
   const textColor = todo.status === 'pending' ? 'var(--text-subtext)' : STATUS_STYLES[todo.status].text
 
   return (
-    <div style="display:flex;align-items:flex-start;gap:8px;padding:4px 6px;border-radius:var(--radius-xs);background:var(--tint-surface-soft)">
-      <i class={icon} style={`color:${accent};font-size:13px;margin-top:2px;flex-shrink:0`} />
-      <span style={`font-size:var(--fs-sm);color:${textColor};line-height:1.45;${strike ? 'text-decoration:line-through;text-decoration-color:var(--tint-green-border)' : ''}`}>
+    <div style="display:flex;align-items:flex-start;gap:10px;padding:5px 0">
+      <i class={icon} style={`color:${accent};font-size:15px;margin-top:2px;flex-shrink:0`} />
+      <span style={`font-size:13.5px;color:${textColor};line-height:1.45;${strike ? 'text-decoration:line-through;text-decoration-color:var(--tint-green-border)' : ''}`}>
         {label || <span style="color:var(--text-disabled);font-style:italic">(no description)</span>}
       </span>
     </div>

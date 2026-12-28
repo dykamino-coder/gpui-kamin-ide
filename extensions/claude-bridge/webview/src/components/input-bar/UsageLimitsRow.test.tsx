@@ -41,7 +41,7 @@ describe('status row under the chat input', () => {
   })
 
   it('reserves its height before any usage arrives, so late data cannot move the input', () => {
-    expect(ROW_HEIGHT).toBe(23)
+    expect(ROW_HEIGHT).toBe(27)
     show('claude')
     const before = row().getAttribute('style')!
     expect(before.replace(/\s+/g, '')).toContain(`min-height:${ROW_HEIGHT}px`)

@@ -119,7 +119,7 @@ pub fn status_bar(
         .relative()
         .flex_shrink_0()
         .h(px(m::STATUS_BAR_HEIGHT))
-        .ml(px(m::GAP))
+        .ml(px(m::gap()))
         .flex()
         .items_center()
         .px(px(18.0 - SIDE))

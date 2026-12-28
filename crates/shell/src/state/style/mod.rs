@@ -61,6 +61,14 @@ pub(super) fn kind_of(dark: bool) -> ThemeKind {
     }
 }
 
+const JOINED: &str = "joinedPanels";
+
+pub(super) fn set_islands(on: bool) {
+    kamin_metrics::set_islands(on);
+    crate::layout_store::save_patch(serde_json::json!({ JOINED: !on }));
+    kamin_theme::bump_generation();
+}
+
 fn saved(key: &str) -> Option<String> {
     Some(crate::layout_store::load_raw_key(key)?.as_str()?.into())
 }
@@ -81,6 +89,8 @@ impl Style {
         if icons.is_some() {
             icon_theme::set_active(Icons::Outline);
         }
+        let joined = crate::layout_store::load_raw_key(JOINED).and_then(|on| on.as_bool());
+        kamin_metrics::set_islands(!joined.unwrap_or(false));
         let themes = skins::all();
         let samples = (themes.iter())
             .filter_map(|theme| Some((theme.id.clone(), own_sample(theme)?)))

@@ -3,9 +3,9 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
-  padding: 6px 12px;
+  padding: 9px 13px;
   border: 1px solid var(--tint-red-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--tint-red-soft-2);
   color: var(--text-primary);
   font-size: var(--fs-sm);
@@ -28,7 +28,7 @@
   white-space: pre-wrap;
 }
 .turn-error-title {
-  font-weight: 600;
+  font-weight: 560;
   margin-right: var(--space-2);
 }
 .turn-error-reset,
@@ -38,10 +38,11 @@
 }
 .turn-error-action {
   display: block;
-  margin-top: var(--space-1);
-  padding: 2px 10px;
-  border: 1px solid var(--bg-overlay);
-  border-radius: var(--radius-sm);
+  margin-top: var(--space-2);
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
   background: var(--bg-surface);
   color: var(--text-primary);
   font: inherit;

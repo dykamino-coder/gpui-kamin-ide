@@ -46,7 +46,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
         // arguments are a block of their own below the name: they can be a
         // paragraph long and do not fit on one line with it.
         <div style="margin-bottom:4px">
-          <span style="color:var(--accent-green);font-family:'Cascadia Code','Fira Code',monospace;font-weight:600;white-space:nowrap;flex-shrink:0">
+          <span style="color:var(--accent-green);font-family:var(--font-mono);font-weight:600;white-space:nowrap;flex-shrink:0">
             {cmdName}
           </span>
           {cmdArgs && (
@@ -141,7 +141,7 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
       case 'teammate_terminated':
         return (
           <div style="font-size:var(--fs-xs);color:var(--text-muted);">
-            <i class="fas fa-stop" style="color:var(--accent-yellow);font-size:10px" />{' '}
+            <i class="fas fa-stop" style="color:var(--accent-yellow);font-size:13px" />{' '}
             {parsed.message || `${id} terminated`}
           </div>
         )
@@ -150,7 +150,7 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
         const from = parsed.from || id
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-green);">
-            <i class="fas fa-circle-check" style="color:var(--accent-green);font-size:10px" />{' '}
+            <i class="fas fa-circle-check" style="color:var(--accent-green);font-size:13px" />{' '}
             <strong>{from}</strong> approved shutdown
           </div>
         )
@@ -158,7 +158,7 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
       case 'shutdown_request':
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-yellow);">
-            <i class="fas fa-triangle-exclamation" style="color:var(--accent-yellow);font-size:10px" />{' '}
+            <i class="fas fa-triangle-exclamation" style="color:var(--accent-yellow);font-size:13px" />{' '}
             Shutdown requested{parsed.reason ? ': ' + parsed.reason : ''}
           </div>
         )
@@ -167,7 +167,7 @@ export function TeammateMessageCard({ id, color, body, parsed }: TeammateMessage
         const reason = parsed.idleReason || 'idle'
         return (
           <div style="font-size:var(--fs-sm);color:var(--accent-teal);">
-            <i class="fas fa-circle" style="color:var(--accent-teal);font-size:8px" />{' '}
+            <i class="fas fa-circle" style="color:var(--accent-teal);font-size:11px" />{' '}
             <strong>{from}</strong> — {reason}
             {parsed.summary && (
               <div style="margin-top:2px;color:var(--text-subtext);font-size:var(--fs-xs)">{String(parsed.summary)}</div>

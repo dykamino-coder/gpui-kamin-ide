@@ -33,36 +33,45 @@ impl RootView {
                         .w_full()
                         .child(gap_wrap(chat_content)),
                 )
-                .child(self.splitter(DragKind::MainBottom, cx))
-                .child(div().flex_1().min_h(px(0.)).min_w(px(0.)).child(gap_wrap({
-                    let slot = crate::activity::PanelSlot::MainBottom;
-                    let body = self.tool_body(slot, p, window, cx);
-                    crate::ui::card::card(
-                        p,
-                        div()
-                            .id("main-bottom")
-                            .relative()
-                            .size_full()
-                            .child(probe_area("main-bottom"))
-                            .children(
-                                self.card_drop_hint_top(crate::activity::PanelSlot::MainBottom, p),
-                            )
-                            .child(crate::ui::slot_panel::slot_panel(
-                                slot,
-                                self.activity.state(slot),
-                                "Left Bottom",
-                                crate::ui::panel_placeholder::SlotIcon::MainBottom,
-                                true, // нижняя панель → пикер вверх
-                                self.tool_drag_over_index(slot),
-                                self.tool_dragging_in(slot),
-                                body,
-                                &self.tx,
+                .child(
+                    div()
+                        .relative()
+                        .mt(px(kamin_metrics::gap()))
+                        .flex_1()
+                        .min_h(px(0.))
+                        .min_w(px(0.))
+                        .child(gap_wrap({
+                            let slot = crate::activity::PanelSlot::MainBottom;
+                            let body = self.tool_body(slot, p, window, cx);
+                            crate::ui::card::card(
                                 p,
-                            ))
-                            .into_any_element(),
-                    )
-                    .into_any_element()
-                })))
+                                div()
+                                    .id("main-bottom")
+                                    .relative()
+                                    .size_full()
+                                    .child(probe_area("main-bottom"))
+                                    .children(self.card_drop_hint_top(
+                                        crate::activity::PanelSlot::MainBottom,
+                                        p,
+                                    ))
+                                    .child(crate::ui::slot_panel::slot_panel(
+                                        slot,
+                                        self.activity.state(slot),
+                                        "Left Bottom",
+                                        crate::ui::panel_placeholder::SlotIcon::MainBottom,
+                                        true, // нижняя панель → пикер вверх
+                                        self.tool_drag_over_index(slot),
+                                        self.tool_dragging_in(slot),
+                                        body,
+                                        &self.tx,
+                                        p,
+                                    ))
+                                    .into_any_element(),
+                            )
+                            .into_any_element()
+                        }))
+                        .child(self.splitter(DragKind::MainBottom, cx)),
+                )
                 .into_any_element()
         } else {
             gap_wrap(chat_content)

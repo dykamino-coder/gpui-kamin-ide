@@ -56,3 +56,38 @@ fn a_plane_painting_nothing_neither_composites_nor_splits_another(cx: &mut TestA
         })
         .unwrap();
 }
+
+/// A group is as large as the blurred shadow in it, not as its rectangle: the
+/// tail was cut off along straight lines.
+#[gpui::test]
+fn a_shadow_is_covered_with_its_blurred_tail(cx: &mut TestAppContext) {
+    let cx = cx.add_empty_window();
+    let shadow = |inset| crate::BoxShadow {
+        color: crate::black(),
+        offset: point(px(0.), px(8.)),
+        blur_radius: px(10.),
+        spread_radius: px(0.),
+        inset,
+    };
+    let ink = |inset, cx: &mut crate::VisualTestContext| {
+        let ink = std::rc::Rc::new(std::cell::Cell::new(None));
+        let found = ink.clone();
+        cx.draw(Point::default(), size(px(200.), px(200.)), move |_, _| {
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    let at = Bounds::new(point(px(60.), px(60.)), size(px(80.), px(40.)));
+                    let shadows = [shadow(inset)];
+                    window.paint_drop_shadows(at, Default::default(), &shadows);
+                    window.paint_inset_shadows(at, Default::default(), &shadows);
+                    let scale = window.scale_factor();
+                    let ink = ink_bounds(&window.next_frame.scene, TransformationMatrix::unit());
+                    found.set(ink.map(|(x0, y0, x1, y1)| [x0, y0, x1, y1].map(|v| v / scale)));
+                },
+            )
+        });
+        ink.get()
+    };
+    assert_eq!(ink(false, cx), Some([30., 38., 170., 138.]));
+    assert_eq!(ink(true, cx), Some([60., 60., 140., 100.]));
+}

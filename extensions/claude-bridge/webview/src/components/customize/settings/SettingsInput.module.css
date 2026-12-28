@@ -6,11 +6,12 @@
 }
 
 .input {
-  background: var(--bg-surface);
-  border: 1px solid var(--control-border);
+  height: 34px;
+  background: var(--bg-raised);
+  border: 1px solid var(--ring-soft);
   color: var(--text-primary);
-  padding: 6px 10px;
-  border-radius: var(--radius-xs);
+  padding: 0 11px;
+  border-radius: 10px;
   width: 100%;
   margin: 4px 0 10px 0;
   font-size: var(--fs-sm);

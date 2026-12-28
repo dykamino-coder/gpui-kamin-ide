@@ -64,11 +64,8 @@ impl Render for RootView {
         // условно показывает либо колонки, либо welcome на всю область.
         let crate::state::columns::wraps::Wraps {
             main_wrap,
-            main_file_handle,
             file_wrap,
-            file_right_handle,
             right_wrap,
-            right_fills,
         } = self.column_wraps(
             cx,
             main_column,
@@ -78,16 +75,13 @@ impl Render for RootView {
             right_w,
         );
         let left = self.left_side(window, cx, p, sidebar_w);
+        let sidebar_handle = self.sidebar_handle(cx);
         let top = self.top_strip(p, window, viewport_w);
         let body = self.body_row(
-            window,
             p,
             main_wrap,
-            main_file_handle,
             file_wrap,
-            file_right_handle,
             right_wrap,
-            right_fills,
             log_filter_focused,
             design_input_focused,
             no_sessions,
@@ -170,17 +164,20 @@ impl Render for RootView {
             .child(left)
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_w(gpui::px(0.))
                     .h_full()
                     .flex()
                     .flex_col()
+                    .children(crate::ui::card::sheet(p))
                     .child(top)
                     .child(body)
-                    .child(status),
+                    .child(status)
+                    .children(sidebar_handle),
             )
             // Скрим под инпутными оверлеями затемняет фон только в main.
-            .map(|root| self.with_main_overlays(root, p))
+            .map(|root| self.with_main_overlays(root))
             // Весь стек оверлеев (тултипы/меню/пикеры/модалки) — слоем
             // ЭТОГО окна, второго окна больше нет.
             .child(self.overlay_stack(window, cx));

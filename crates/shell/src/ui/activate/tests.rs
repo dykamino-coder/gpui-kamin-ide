@@ -23,19 +23,26 @@ impl Render for Buttons {
         let root = self.root.clone();
         div()
             .size_full()
+            .flex()
+            .flex_col()
             .key_context("Root")
             .on_action(move |_: &PressEnter, _, cx| {
                 root.set(root.get() + 1);
                 cx.propagate();
             })
-            .child(div().debug_selector(|| "button".to_string()).child(button(
-                "tested-button",
-                "Action",
-                Kind::Main,
-                self.disabled,
-                p,
-                move |_, _| calls.set(calls.get() + 1),
-            )))
+            .child(
+                div()
+                    .self_start()
+                    .debug_selector(|| "button".to_string())
+                    .child(button(
+                        "tested-button",
+                        "Action",
+                        Kind::Main,
+                        self.disabled,
+                        p,
+                        move |_, _| calls.set(calls.get() + 1),
+                    )),
+            )
             .child(button(
                 "next-button",
                 "Next",
@@ -129,19 +136,25 @@ fn disabled_hover_does_not_paint_feedback(cx: &mut TestAppContext) {
 fn assert_hover_feedback(cx: &mut TestAppContext, disabled: bool) {
     let (_, _, cx) = fixture(cx, disabled);
     let bounds = cx.debug_bounds("button").unwrap();
-    cx.simulate_event(gpui::MouseMoveEvent {
-        position: bounds.center(),
-        ..Default::default()
-    });
-    draw(cx);
-    cx.update(|window, _| {
-        let blue = gpui::blue();
-        let hovered = window
-            .painted_quads()
-            .iter()
-            .any(|quad| quad.background.as_solid() == Some(blue));
-        assert_eq!(hovered, !disabled, "disabled={disabled}");
-    });
+    let grounds = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.update(|window, _| {
+            (window.painted_quads().iter())
+                .map(|quad| quad.background.as_solid())
+                .collect::<Vec<_>>()
+        })
+    };
+    let point_at = |cx: &mut VisualTestContext, position| {
+        cx.simulate_event(gpui::MouseMoveEvent {
+            position,
+            ..Default::default()
+        });
+    };
+    // The pointer of a new window stands at its corner, where the button is.
+    point_at(cx, bounds.bottom_right() * 4.0);
+    let before = grounds(cx);
+    point_at(cx, bounds.center());
+    assert_eq!(grounds(cx) != before, !disabled, "disabled={disabled}");
 }
 
 #[gpui::test]

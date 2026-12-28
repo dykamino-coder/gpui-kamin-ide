@@ -15,7 +15,8 @@ macro_rules! small {
 }
 
 const FILES: [(&str, &[u8]); BUILT_IN.len()] = small![
-    "lake", "ridge", "peak", "city", "dune", "fog", "meadow", "bay"
+    "lake", "ridge", "peak", "city", "dune", "haze", "wave", "bay", "fog", "meadow", "lilac",
+    "dusk", "ember", "frost"
 ];
 
 static MADE: LazyLock<Vec<(&str, Arc<RenderImage>)>> = LazyLock::new(|| {

@@ -13,7 +13,6 @@ impl RootView {
         p: &'static Palette,
         log_filter_focused: bool,
         design_input_focused: bool,
-        viewport: [f32; 2],
     ) -> E
     where
         E: gpui::ParentElement + gpui::Styled + gpui::prelude::Element,
@@ -26,7 +25,7 @@ impl RootView {
                     .flex_1()
                     .min_w(px(0.))
                     .h_full()
-                    .pr(px(kamin_metrics::GAP / 2.0))
+                    .pr(px(kamin_metrics::gap() / 2.0))
                     .child(gap_wrap(crate::ui::card::card(
                         p,
                         if self.cz.customize_panel == "contrib"
@@ -93,7 +92,7 @@ impl RootView {
                                     // страницы срезались прямыми).
                                     .child(crate::web::web_view(
                                         contrib_id,
-                                        gpui::Corners::all(px(kamin_metrics::RADIUS_PANEL_BODY)),
+                                        gpui::Corners::all(px(kamin_metrics::panel_body_radius())),
                                     ))
                                     .into_any_element()
                             } else {

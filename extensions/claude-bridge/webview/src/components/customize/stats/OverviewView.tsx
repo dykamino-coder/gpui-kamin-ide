@@ -63,9 +63,9 @@ function intensityClass(count: number, max: number): number {
 
 function Metric({ label, value }: { label: string; value: string }): JSX.Element {
   return (
-    <div style="background:var(--bg-base);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);padding:10px 12px">
+    <div style="background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:10px 12px">
       <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-bottom:2px">{label}</div>
-      <div style="font-size:16px;font-weight:700;color:var(--text-primary)">{value}</div>
+      <div style="font-size:16px;font-weight:600;color:var(--text-primary)">{value}</div>
     </div>
   )
 }
@@ -136,7 +136,7 @@ export function OverviewView({ data, local, weeks, onHover }: {
       </div>
 
       {comparisonMul > 0 && (
-        <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--bg-surface);font-size:var(--fs-xs);color:var(--text-muted)">
+        <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:var(--fs-xs);color:var(--text-muted)">
           You've used {comparisonMul >= 1
             ? `~${comparisonMul.toFixed(comparisonMul >= 10 ? 0 : 1)}× more tokens than ${comparison.name}`
             : `about ${(comparisonMul * 100).toFixed(0)}% of ${comparison.name}`}.

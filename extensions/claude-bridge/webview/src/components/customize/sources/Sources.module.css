@@ -50,7 +50,6 @@
   color: var(--text-secondary);
   font-size: var(--fs-xs);
   font-weight: 600;
-  text-transform: uppercase;
   letter-spacing: 0.5px;
   cursor: pointer;
 }
@@ -135,7 +134,7 @@
 .warning > i { margin-top: 2px; color: var(--accent-orange); }
 .warning > i + * { max-width: calc(100% - 24px); }
 .left { align-items: center; margin-bottom: 14px; }
-.done, .note { border: 1px solid var(--bg-surface); background: var(--bg-mantle); }
+.done, .note { border: 1px solid var(--ring-soft); background: var(--bg-mantle); }
 .done > i, .note > i { margin-top: 2px; }
 .done > i { color: var(--accent-green); }
 .buttons { display: flex; gap: 8px; margin-left: auto; }

@@ -7,7 +7,7 @@
   margin: 4px auto;
   padding: 8px 12px;
   box-sizing: border-box;
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--ring);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   background: var(--bg-primary);
@@ -17,10 +17,16 @@
   flex: 1 1 240px;
 }
 .notice button {
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg-surface);
   color: var(--text-primary);
-  background: var(--bg-secondary);
-  border: 1px solid var(--bg-overlay);
-  border-radius: var(--radius-sm);
-  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
+}
+.notice button:not(:disabled):hover {
+  background: var(--bg-overlay);
 }

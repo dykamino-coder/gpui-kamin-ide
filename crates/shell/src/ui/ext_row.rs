@@ -5,6 +5,7 @@ use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
+use crate::ui::popover::button::{Kind, button};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -77,36 +78,15 @@ pub(crate) fn ext_row(
     p: &Palette,
 ) -> AnyElement {
     let hover_bg = tint(rgba(p.bg_surface), 0.6);
-    // .toggle: Enable/Disable-кнопка (не switch-пилюля)
     let toggle_btn = {
         let tx = tx.clone();
         let ext_id = e.id.clone();
         let on = e.enabled;
-        div()
-            .id(SharedString::from(format!("extt-{}", e.id)))
-            .focus_ring(&format!("extt-{}", e.id), 4.0, rgba(p.accent_primary))
-            .flex_shrink_0()
-            .px(px(10.0))
-            .py(px(2.0))
-            .rounded(px(m::RADIUS_SM))
-            .border_1()
-            .border_color(tint(rgba(p.text_muted), 0.3))
-            .bg(rgba(p.bg_surface))
-            .text_size(px(m::FS_XS))
-            .text_color(rgba(p.text_primary))
-            .cursor_pointer()
-            .hover({
-                let hb = rgba(p.bg_overlay);
-                move |s| s.bg(hb)
-            })
-            .on_press(move |_, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleExtension(
-                    ext_id.clone(),
-                    !on,
-                )));
-            })
-            .child(if e.enabled { "Disable" } else { "Enable" })
+        let label = if on { "Disable" } else { "Enable" };
+        button(format!("extt-{}", e.id), label, Kind::Quiet, false, p, move |_, cx| {
+            cx.stop_propagation();
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleExtension(ext_id.clone(), !on)));
+        })
     };
     let mut row = div()
         .flex()
@@ -173,8 +153,8 @@ pub(crate) fn ext_row(
                         div()
                             .id(SharedString::from(format!("extu-{}", e.id)))
                             .focus_ring(&format!("extu-{}", e.id), 4.0, rgba(p.accent_primary))
-                            .w(px(24.0))
-                            .h(px(22.0))
+                            .w(px(30.0))
+                            .h(px(30.0))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -215,7 +195,7 @@ fn uninstall_question(id: &str, name: &str) -> crate::ui::modal::Modal {
     }
 }
 
-/// .groupHeader: uppercase fs-xs 600 muted, «Title — N».
+/// The name of a group and how many it has.
 pub(crate) fn group_header(title: &str, n: usize, p: &Palette) -> AnyElement {
     div()
         .px(px(m::SPACE_2))
@@ -225,6 +205,6 @@ pub(crate) fn group_header(title: &str, n: usize, p: &Palette) -> AnyElement {
         .letter_spacing(px(m::FS_XS * 0.04))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgba(p.text_muted))
-        .child(format!("{} — {}", title.to_uppercase(), n))
+        .child(format!("{title} · {n}"))
         .into_any_element()
 }

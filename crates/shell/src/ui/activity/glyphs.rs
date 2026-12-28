@@ -1,5 +1,6 @@
 //! Глифы активности: phosphor/codicon и подписи.
 
+use crate::ui::motion::turn::swapping;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, px, svg};
 
@@ -51,13 +52,17 @@ pub fn tool_glyph_group_hover(
     hover: gpui::Rgba,
 ) -> AnyElement {
     if let Some(path) = line_icon(icon) {
-        return svg()
+        let glyph = svg()
             .path(SharedString::from(path))
             .w(px(svg_px))
             .h(px(svg_px))
             .text_color(color)
-            .group_hover(group, move |s| s.text_color(hover))
-            .into_any_element();
+            .group_hover(group, move |s| s.text_color(hover));
+        // The moon and the sun stand in one tile.
+        return match icon {
+            "moon" | "sun" => swapping("sky", usize::from(icon == "sun"), glyph).into_any_element(),
+            _ => glyph.into_any_element(),
+        };
     }
     if icon.starts_with("file:")
         || icon.starts_with('/')

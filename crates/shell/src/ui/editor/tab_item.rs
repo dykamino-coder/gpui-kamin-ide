@@ -79,7 +79,7 @@ pub(crate) fn tab_item(
         })
         .when(*pinned, |t| t.child(pane::pinned(p)))
         .child(
-            crate::icon_theme::file_img(&name)
+            crate::icon_theme::file_img(&name, p)
                 .flex_shrink_0()
                 .size(px(16.0)),
         )

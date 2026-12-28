@@ -143,7 +143,7 @@ function TeamGroup({ team, tree, nested, seen }: { team: TeamView; tree: Branch;
   return (
     <div class={styles.teamGroup}>
       <div class={styles.teamHeader} title={team.description || team.name}>
-        <i class="fas fa-users" style="font-size:11px;flex-shrink:0" aria-hidden="true" />
+        <i class="fas fa-users" style="font-size:14px;flex-shrink:0" aria-hidden="true" />
         <span class={styles.teamName}>{team.name}</span>
         <span class={`${styles.badge} ${team.status === 'disbanded' ? styles.disbanded : ''}`}>{badge}</span>
       </div>

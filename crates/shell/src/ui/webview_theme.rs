@@ -9,6 +9,8 @@ use std::sync::{LazyLock, Mutex};
 
 use kamin_theme::{Color, Palette};
 
+mod page;
+
 /// Сырые `colors` активной contributed-темы (ключ VS Code → значение).
 /// Оригинал (contributed-theme.ts::applyVars) пробрасывает В ВЕБВЬЮ ВСЮ
 /// colors-семью как `--vscode-<key dot→dash>` ПОВЕРХ дефолтов — вебвью моста
@@ -199,6 +201,7 @@ fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>)
     // с нативным меню, и чтобы не менять `--bg-surface` прочих потребителей.
     vars.push(("--kamin-menu-background".into(), hx(p.bg_surface)));
     vars.push(("--kamin-menu-border".into(), ra(p.text_primary, 0.06)));
+    vars.extend(page::page_colours(p));
     // Токены xterm/Monaco моста — читаются страницами как есть
     vars.push(("--editor-bg".into(), hx(p.editor_bg)));
     vars.push(("--editor-fg".into(), hx(p.editor_fg)));

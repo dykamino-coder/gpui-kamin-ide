@@ -68,7 +68,6 @@ export function ToolGroupEntry({ entry, toolResults }: ToolGroupEntryProps): JSX
         expanded={expanded}
         onToggle={() => { setExpanded(!expanded) }}
         timestamp={lastTs}
-        accent={accent}
       />
       {expanded && (
         <div class="tool-group-body">

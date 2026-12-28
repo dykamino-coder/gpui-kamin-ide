@@ -8,7 +8,7 @@ use crate::ui::picker_frame::{self, Picker};
 use crate::ui::popover::menu::Menu;
 use crate::ui::row_reveal::RowReveal;
 use gpui::prelude::*;
-use gpui::{AnyElement, Entity};
+use gpui::{AnyElement, Entity, px};
 use gpui_component::input::InputState;
 use kamin_theme::Palette;
 use smol::channel::Sender;
@@ -24,10 +24,13 @@ pub struct FileHit {
 
 fn hit_row(at: Place, h: &FileHit, generation: u64, tx: &Sender<ShellEvent>) -> AnyElement {
     let (list, index) = (at.list, at.index);
+    let name = basename(&h.rel);
+    let icon = crate::icon_theme::file_img(&name, list.p);
     pick_row(at, &h.abs, tx, move |tx| {
         let _ = tx.try_send(ShellEvent::ActivateQuickHit(generation, index));
     })
-    .children(name_and_place(basename(&h.rel), dirname(&h.rel), list))
+    .child(icon.flex_shrink_0().size(px(16.0)))
+    .children(name_and_place(name, dirname(&h.rel), list))
     .into_any_element()
 }
 

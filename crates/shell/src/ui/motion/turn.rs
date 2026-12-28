@@ -1,43 +1,17 @@
-//! A sheet turns to another of its pages: the new one comes in from the side it
-//! lies on. Like an opening window it is one kept group while it moves
-//! (`Window::paint_live_group`) and an ordinary element at rest.
+//! Something that shows one of several things and moves when it shows another:
+//! the pages of a sheet, the arrow of a folder, an icon. Like an opening window
+//! it is one kept group while it moves (`Window::paint_live_group`) and an
+//! ordinary element at rest.
 
+use super::way::{Moving, Step, Way};
 use super::{Clock, bloom, next_frame};
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, ElementId, GlobalElementId, InspectorElementId, LayoutId,
-    LiveEffect, LiveSample, Pixels, Point, ScaledPixels, TransformationMatrix, Window, div, point,
-    px,
+    Pixels, Window, div, px,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-
-/// From how far it comes, and for how long.
-const WAY: f32 = 18.0;
-const SECONDS: f32 = 0.19;
-
-struct State {
-    page: usize,
-    /// From 0 to 1; at 1 it stands.
-    done: f32,
-    side: f32,
-    clock: Clock,
-    at: Bounds<Pixels>,
-    scale: f32,
-}
-
-type Shared = Rc<RefCell<State>>;
-
-impl State {
-    fn moves(&self) -> bool {
-        self.done < 1.0
-    }
-
-    /// What is left of the way.
-    fn left(&self) -> f32 {
-        (1.0 - self.done).powi(3)
-    }
-}
 
 /// `page` is the number of what `content` shows: a larger one lies to the right.
 pub(crate) fn turning(
@@ -46,10 +20,24 @@ pub(crate) fn turning(
     radius: f32,
     content: impl IntoElement,
 ) -> Turning {
+    turn(id, page, Way::Page { radius }, content)
+}
+
+/// The arrow of something that is open or folded.
+pub(crate) fn folding(id: &'static str, open: bool, arrow: impl IntoElement) -> Turning {
+    turn(id, usize::from(open), Way::Fold, arrow)
+}
+
+/// An icon that changes to another one.
+pub(crate) fn swapping(id: &'static str, which: usize, icon: impl IntoElement) -> Turning {
+    turn(id, which, Way::Swap, icon)
+}
+
+fn turn(id: &'static str, page: usize, way: Way, content: impl IntoElement) -> Turning {
     Turning {
         id,
         page,
-        radius,
+        way,
         content: Some(content.into_any_element()),
     }
 }
@@ -57,12 +45,53 @@ pub(crate) fn turning(
 pub(crate) struct Turning {
     id: &'static str,
     page: usize,
-    radius: f32,
+    way: Way,
     content: Option<AnyElement>,
 }
 
+#[derive(Clone)]
+struct State {
+    page: Rc<Cell<usize>>,
+    clock: Rc<RefCell<Clock>>,
+    step: Rc<RefCell<Step>>,
+}
+
+impl State {
+    fn new(page: usize, way: Way) -> Self {
+        let step = Step {
+            way,
+            done: 1.0,
+            side: 0.0,
+            at: Bounds::default(),
+            scale: 1.0,
+        };
+        Self {
+            page: Rc::new(Cell::new(page)),
+            clock: Rc::default(),
+            step: Rc::new(RefCell::new(step)),
+        }
+    }
+
+    fn moves(&self) -> bool {
+        self.step.borrow().done < 1.0
+    }
+
+    fn show(&self, page: usize) {
+        let before = self.page.replace(page);
+        if before == page {
+            return;
+        }
+        self.clock.borrow_mut().stop();
+        // A window that is opening shows it with everything else.
+        let still = super::at_once() || bloom::is_inside();
+        let mut step = self.step.borrow_mut();
+        step.side = if page > before { 1.0 } else { -1.0 };
+        step.done = if still { 1.0 } else { 0.0 };
+    }
+}
+
 pub(crate) struct Shown {
-    state: Shared,
+    state: State,
     content: AnyElement,
     /// Only while it moves.
     motor: Option<AnyElement>,
@@ -95,31 +124,12 @@ impl gpui::Element for Turning {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Shown) {
-        let page = self.page;
         let state = window.with_element_state(id.expect("has an id"), |state, _| {
-            let state: Shared = state.unwrap_or_else(|| {
-                Rc::new(RefCell::new(State {
-                    page,
-                    done: 1.0,
-                    side: 0.0,
-                    clock: Clock::default(),
-                    at: Bounds::default(),
-                    scale: 1.0,
-                }))
-            });
+            let state: State = state.unwrap_or_else(|| State::new(self.page, self.way));
             (state.clone(), state)
         });
-        let mut held = state.borrow_mut();
-        if held.page != page {
-            held.side = if page > held.page { 1.0 } else { -1.0 };
-            held.page = page;
-            held.clock.stop();
-            // A window that is opening shows it with everything else.
-            let still = super::at_once() || bloom::is_inside();
-            held.done = if still { 1.0 } else { 0.0 };
-        }
-        let moves = held.moves();
-        drop(held);
+        state.show(self.page);
+        let moves = state.moves();
         let mut content = self.content.take().expect("laid out once");
         let mut motor = moves.then(|| {
             let state = state.clone();
@@ -160,8 +170,8 @@ impl gpui::Element for Turning {
         cx: &mut App,
     ) {
         {
-            let mut state = shown.state.borrow_mut();
-            (state.at, state.scale) = (at, window.scale_factor());
+            let mut step = shown.state.step.borrow_mut();
+            (step.at, step.scale) = (at, window.scale_factor());
         }
         if let Some(motor) = &mut shown.motor {
             motor.prepaint(window, cx);
@@ -183,58 +193,23 @@ impl gpui::Element for Turning {
         let Some(motor) = &mut shown.motor else {
             return shown.content.paint(window, cx);
         };
-        let effect = Moving {
-            state: shown.state.clone(),
-            radius: self.radius,
-        };
+        let effect = Moving(shown.state.step.clone());
         window.paint_live_group(Rc::new(effect), |window| shown.content.paint(window, cx));
         motor.paint(window, cx);
     }
 }
 
-struct Moving {
-    state: Shared,
-    radius: f32,
-}
-
-impl LiveEffect for Moving {
-    fn sample(&self, _: &App) -> LiveSample {
-        let state = self.state.borrow();
-        let left = state.left();
-        let mut transform = TransformationMatrix::unit();
-        transform.translation = [WAY * state.side * left * state.scale, 0.0];
-        LiveSample {
-            opacity: 1.0 - left,
-            transform,
-            running: false,
-        }
-    }
-
-    fn reach(&self, ink: Bounds<ScaledPixels>) -> Option<Bounds<ScaledPixels>> {
-        let way: Point<ScaledPixels> = point(px(WAY), px(0.0)).scale(self.state.borrow().scale);
-        let moved = |by: Point<ScaledPixels>| Bounds::new(ink.origin + by, ink.size);
-        let back = point(ScaledPixels(-way.x.0), way.y);
-        Some(moved(way).union(&moved(back)))
-    }
-
-    fn clip(&self) -> Option<(Bounds<ScaledPixels>, ScaledPixels)> {
-        let state = self.state.borrow();
-        let radius = px(self.radius).scale(state.scale);
-        Some((state.at.scale(state.scale), radius))
-    }
-}
-
 struct Motor {
-    state: Shared,
+    state: State,
 }
 
 impl Render for Motor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut state = self.state.borrow_mut();
-        if state.moves() {
-            let dt = state.clock.tick();
-            state.done = (state.done + dt / SECONDS).min(1.0);
-            if state.moves() {
+        if self.state.moves() {
+            let dt = self.state.clock.borrow_mut().tick();
+            let mut step = self.state.step.borrow_mut();
+            step.done = (step.done + dt / step.way.seconds()).min(1.0);
+            if step.done < 1.0 {
                 next_frame(window, cx);
             } else {
                 // It is painted once more, as itself.

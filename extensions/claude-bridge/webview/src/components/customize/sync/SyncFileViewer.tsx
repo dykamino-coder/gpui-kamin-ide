@@ -24,9 +24,9 @@ export function SyncFileViewer({ selected, fileData, fileLoading, fileError }: P
   const isMarkdown = selected.absPath.toLowerCase().endsWith('.md')
   return (
     <>
-      <div style="padding:8px 12px;border-bottom:1px solid var(--bg-surface);display:flex;align-items:center;gap:8px">
-        <i class="fas fa-file-lines" style="color:var(--accent-primary);font-size:11px" />
-        <span style="color:var(--text-primary);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title={selected.absPath}>
+      <div style="padding:8px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px">
+        <i class="fas fa-file-lines" style="color:var(--accent-primary);font-size:14px" />
+        <span style="color:var(--text-primary);font-size:var(--fs-code);font-family:var(--font-mono);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title={selected.absPath}>
           {selected.label}
         </span>
         {fileData && (
@@ -45,7 +45,7 @@ export function SyncFileViewer({ selected, fileData, fileLoading, fileError }: P
             dangerouslySetInnerHTML={{ __html: renderMarkdown(fileData.content, { document: true }) }}
           />
         ) : fileData && (
-          <pre style="margin:0;color:var(--text-primary);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word">{fileData.content}</pre>
+          <pre style="margin:0;color:var(--text-primary);font-size:var(--fs-code);font-family:var(--font-mono);white-space:pre-wrap;word-break:break-word">{fileData.content}</pre>
         )}
       </div>
     </>

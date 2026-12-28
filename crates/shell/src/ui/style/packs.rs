@@ -30,7 +30,7 @@ fn card(pack: &IconPack, view: &View, pen: Pen) -> AnyElement {
     let g = &pen.p.glass;
     let fill = rgba(g.fill);
     let icons = if pack.path.is_empty() {
-        sample_imgs(&pack.id, g.ink_2)
+        sample_imgs(&pack.id, g.ink)
     } else {
         let paths = view.pack_samples.get(&pack.id).cloned();
         paths

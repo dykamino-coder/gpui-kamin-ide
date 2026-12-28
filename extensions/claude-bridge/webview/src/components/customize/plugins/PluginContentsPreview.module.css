@@ -10,24 +10,23 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: transparent;
-  border: 1px solid var(--control-border);
-  color: var(--text-secondary);
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  font-size: var(--fs-sm);
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 
 .toggle:hover {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border-color: var(--bg-overlay);
+  background: var(--bg-overlay);
 }
 
 .toggle > i {
-  font-size: 9px;
+  font-size: 12px;
   width: 9px;
 }
 
@@ -37,7 +36,7 @@
   gap: 10px;
   padding: 10px 12px;
   background: var(--bg-sidebar);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
 }
 
@@ -65,7 +64,6 @@
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .itemList {

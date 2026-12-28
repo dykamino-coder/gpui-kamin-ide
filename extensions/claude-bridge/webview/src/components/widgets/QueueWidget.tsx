@@ -80,11 +80,11 @@ export function QueueWidget(): JSX.Element | null {
         <span class="widget-type-badge">{queue.length} pending</span>
         {working && (
           <button
-            style="margin-left:auto;background:none;border:1px solid var(--bg-overlay);color:var(--text-secondary);cursor:pointer;font-size:var(--fs-xs);padding:2px 8px;border-radius:var(--radius-xs);display:inline-flex;align-items:center;gap:5px"
+            style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary);margin-left:auto;display:inline-flex;align-items:center;gap:5px"
             data-tooltip="Stop the current turn and send the queued messages right away"
             onClick={pushThrough}
           >
-            <i class="fas fa-forward" style="font-size:10px" />
+            <i class="fas fa-forward" style="font-size:13px" />
             Send now
           </button>
         )}
@@ -93,12 +93,12 @@ export function QueueWidget(): JSX.Element | null {
         {queue.map((item, i) => (
           <div
             key={item.id}
-            style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)"
+            style="display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)"
           >
             <span style="color:var(--text-disabled);font-size:var(--fs-xs);flex-shrink:0;margin-top:2px">#{i + 1}</span>
             <span style="flex:1;display:flex;flex-direction:column;gap:4px;min-width:0">
               <span style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap;word-break:break-word;max-height:60px;overflow:hidden">
-                {hasPromptAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:10px" />}
+                {hasPromptAttachment(item.content) && <i class="fas fa-paperclip" style="color:var(--text-disabled);margin-right:4px;font-size:13px" />}
                 {rowText(item.content)}
               </span>
               {item.hostOwned && tabId && <HostReceipt tabId={tabId} id={item.id} />}

@@ -142,7 +142,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
         )}
         {sortedGroups.map(([gkey, g]) => (
           <div key={gkey}>
-            <div style="font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">
+            <div style="font-size:var(--fs-xs);letter-spacing:0.5px;color:var(--text-disabled);padding:12px 16px 4px">
               {g.title}
             </div>
             {g.items.map(({ fh, idx }) => {
@@ -188,7 +188,7 @@ function SessionHooks({ sessionId, folder }: { sessionId?: string; folder?: stri
               }}
             />
             {showTest && (
-              <div style="margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--bg-surface)">
+              <div style="margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--line)">
                 <HookTestRunner
                   event={selected.event}
                   matcher={selected.matcher}

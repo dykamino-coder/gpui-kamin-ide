@@ -3,6 +3,7 @@ import { useMemo, useState } from 'preact/hooks'
 import { useBridge } from '../../../hooks/useBridge'
 import { activeTabId } from '../../../signals/tabs'
 import { copyWithFeedback } from '../../../lib/clipboard'
+import styles from './ToolCard.module.css'
 
 interface BashInput {
   command?: string
@@ -38,31 +39,18 @@ export function BashToolRender({ input }: { input: BashInput }): JSX.Element {
   }
 
   return (
-    <div style="padding:6px 0">
-      {input.description && (
-        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 6px;font-style:italic">
-          # {input.description}
-        </div>
-      )}
-      <pre style="margin:0;padding:8px 12px;background:var(--bg-sidebar);color:var(--accent-green);font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;border:1px solid var(--bg-surface);border-radius:var(--radius-xs);overflow-x:auto">
-        <span style="color:var(--text-muted);user-select:none;margin-right:8px">$</span>
-        {command}
-      </pre>
-      <div style="display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap">
+    <div>
+      {input.description && <div class={styles.note}>{input.description}</div>}
+      <div class={styles.card}>
+        <pre class={styles.text}><span class={styles.prompt}>$</span>{command}</pre>
+      </div>
+      <div class={styles.actions}>
         <BlockAction icon="fa-copy" label="Copy" onClick={copyCommand} disabled={!command} />
         <BlockAction icon="fa-rotate-right" label="Re-run" onClick={reRun} disabled={!command} title="Send the same command to the active session" />
         <BlockAction icon="fa-angles-down" label="Use as input" onClick={useAsInput} disabled={!command} title="Paste this command into the input bar as a code block" />
-        <span style="flex:1" />
-        {input.timeout !== undefined && (
-          <span style="font-size:var(--fs-xs);color:var(--text-muted)">
-            <i class="fas fa-clock" style="margin-right:4px" />
-            {Math.round(input.timeout / 1000)}s
-          </span>
-        )}
-        {input.run_in_background && (
-          <span style="font-size:var(--fs-xs);color:var(--accent-primary)">
-            <i class="fas fa-forward" style="margin-right:4px" />
-            background
+        {(input.timeout !== undefined || input.run_in_background) && (
+          <span class={styles.side}>
+            {[input.run_in_background && 'in the background', input.timeout !== undefined && `limit ${Math.round(input.timeout / 1000)} s`].filter(Boolean).join(' · ')}
           </span>
         )}
       </div>
@@ -113,32 +101,25 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
   }
 
   return (
-    <div>
+    <div class={styles.result}>
       {hiddenChars > 0 && (
-        <div style="font-size:var(--fs-xs);color:var(--text-muted);padding:2px 2px 4px;font-style:italic">
+        <div class={styles.note}>
           Output truncated — showing last {Math.round(renderText.length / 1000)}KB of {Math.round(text.length / 1000)}KB. Use Copy / Save for the full output.
         </div>
       )}
-      <pre
-        style={`margin:0;padding:8px 12px;background:var(--bg-sidebar);color:${isError ? 'var(--accent-red)' : 'var(--text-primary)'};font-family:var(--font-mono);font-size:var(--fs-code);line-height:1.5;white-space:pre-wrap;word-break:break-word;max-height:${shouldFold ? '480px' : 'none'};overflow:auto;border-radius:var(--radius-xs);border:1px solid ${isError ? 'var(--tint-red-border)' : 'var(--bg-surface)'}`}
-      >
-        {segments.map((seg, i) => (
-          <span key={i} style={seg.kind === 'stderr' ? 'color:var(--accent-red)' : undefined}>
-            {seg.text}
-          </span>
-        ))}
-      </pre>
-      <div style="display:flex;gap:6px;margin-top:4px;align-items:center;flex-wrap:wrap">
+      <div class={styles.card}>
+        <pre class={`${styles.text} ${isError ? styles.failed : ''} ${shouldFold ? styles.folded : ''}`}>
+          {segments.map((seg, i) => (
+            <span key={i} class={seg.kind === 'stderr' ? styles.stderr : undefined}>{seg.text}</span>
+          ))}
+        </pre>
+      </div>
+      <div class={styles.actions}>
         <BlockAction icon="fa-copy" label="Copy output" onClick={copyOutput} disabled={!text} />
         <BlockAction icon="fa-share-nodes" label="Share" onClick={shareAsMarkdown} disabled={!text} title="Copy as markdown for paste into chat / docs" />
         <BlockAction icon="fa-angles-down" label="Use as input" onClick={useOutputAsInput} disabled={!text} title="Paste this output into the input bar (last 2000 chars)" />
-        <span style="flex:1" />
         {totalLines > RESULT_PREVIEW_LINES && (
-          <button
-            onClick={() => setExpanded(!expanded)}
-            type="button"
-            style="background:transparent;border:1px solid var(--bg-overlay);color:var(--text-secondary);padding:4px 10px;border-radius:var(--radius-xs);cursor:pointer;font-size:var(--fs-xs)"
-          >
+          <button class={styles.action} onClick={() => setExpanded(!expanded)} type="button">
             {expanded ? 'Collapse' : `Show all ${totalLines} lines`}
           </button>
         )}
@@ -147,40 +128,13 @@ export function BashResultRender({ text, isError }: { text: string; isError: boo
   )
 }
 
-/** Compact icon+label button for the block-action toolbar. Kept inline so
- *  the renderer file stays self-contained — no shared "Button" needed. */
-function BlockAction({
-  icon, label, onClick, disabled, title,
-}: {
+/** One action under a card: its icon and its name. */
+function BlockAction({ icon, label, onClick, disabled, title }: {
   icon: string; label: string; onClick: () => void; disabled?: boolean; title?: string
 }): JSX.Element {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      title={title ?? label}
-      style={`
-        display:inline-flex;align-items:center;gap:5px;
-        padding:4px 8px;border-radius:var(--radius-xs);
-        background:transparent;border:1px solid var(--bg-surface);
-        color:${disabled ? 'var(--bg-overlay)' : 'var(--text-secondary)'};
-        font-size:var(--fs-xs);cursor:${disabled ? 'default' : 'pointer'};
-        transition:background 0.12s,color 0.12s,border-color 0.12s;
-      `}
-      onMouseEnter={(e) => {
-        if (disabled) return
-        e.currentTarget.style.background = 'var(--bg-primary)'
-        e.currentTarget.style.color = 'var(--text-primary)'
-        e.currentTarget.style.borderColor = 'var(--bg-overlay)'
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.background = 'transparent'
-        e.currentTarget.style.color = disabled ? 'var(--bg-overlay)' : 'var(--text-secondary)'
-        e.currentTarget.style.borderColor = 'var(--bg-surface)'
-      }}
-    >
-      <i class={`fas ${icon}`} style="font-size:10px" />
+    <button type="button" class={styles.action} onClick={onClick} disabled={disabled} title={title ?? label}>
+      <i class={`fas ${icon}`} />
       {label}
     </button>
   )

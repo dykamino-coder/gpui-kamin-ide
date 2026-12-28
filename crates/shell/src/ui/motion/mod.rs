@@ -9,6 +9,7 @@ pub(crate) mod knob;
 mod spring;
 mod track;
 pub(crate) mod turn;
+mod way;
 
 use gpui::{Context, Rgba, Window};
 use std::time::Instant;

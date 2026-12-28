@@ -29,7 +29,7 @@ pub fn ratio_from_width(width_px: f32, viewport_w: f32) -> f32 {
 pub fn max_growth_width(viewport_w: f32, occupied_px: f32) -> f32 {
     // The right rail is a part of the saved width of the right panel; each of
     // the three panels beside the centre has a gap.
-    let chrome = crate::LEFT_RAIL_WIDTH + 3.0 * crate::GAP;
+    let chrome = crate::LEFT_RAIL_WIDTH + 3.0 * crate::gap();
     (viewport_w - chrome - occupied_px - crate::PANEL_MIN_SIZE)
         .max(crate::PANEL_MIN_SIZE)
         .round()

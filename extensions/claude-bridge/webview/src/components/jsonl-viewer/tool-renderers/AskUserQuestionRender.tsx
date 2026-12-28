@@ -18,25 +18,25 @@ export function AskUserQuestionRender({ input }: { input: any }): JSX.Element {
   return (
     <div style="display:flex;flex-direction:column;gap:8px;white-space:normal">
       {questions.map((q, qi) => (
-        <div key={qi} style="border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:8px 10px">
+        <div key={qi} style="border:1px solid var(--ring-soft);background:var(--bg-sidebar);border-radius:var(--radius-md);padding:12px 14px">
           <div style="display:flex;align-items:baseline;gap:6px;margin-bottom:4px">
             {q.header && (
-              <span style="padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600;text-transform:uppercase;letter-spacing:0.03em;flex-shrink:0">
+              <span style="padding:1px 7px;border-radius:6px;background:var(--bg-surface);color:var(--text-secondary);font-size:12px;font-weight:500;flex-shrink:0">
                 {q.header}
               </span>
             )}
             {q.multiSelect && (
-              <span style="color:var(--text-muted);font-size:var(--fs-xs);flex-shrink:0">multi-select</span>
+              <span style="color:var(--text-muted);font-size:var(--fs-xs);flex-shrink:0">several can be chosen</span>
             )}
           </div>
-          {q.question && <div style="white-space:pre-wrap;margin-bottom:6px">{q.question}</div>}
+          {q.question && <div style="white-space:pre-wrap;margin-bottom:8px;font-size:13.5px;font-weight:500">{q.question}</div>}
           {Array.isArray(q.options) && q.options.length > 0 && (
             <div style="display:flex;flex-direction:column;gap:4px">
               {q.options.map((o, oi) => (
-                <div key={oi} style="padding:4px 8px;border-radius:var(--radius-xs);background:var(--bg-tint-weak, rgba(255,255,255,0.04))">
-                  <div style="font-weight:600;font-size:var(--fs-sm)">{o.label ?? ''}</div>
+                <div key={oi} style="padding:8px 12px;border-radius:10px;background:var(--bg-raised)">
+                  <div style="font-size:13.5px">{o.label ?? ''}</div>
                   {o.description && (
-                    <div style="color:var(--text-muted);font-size:var(--fs-xs);white-space:pre-wrap">{o.description}</div>
+                    <div style="color:var(--text-muted);font-size:12.3px;white-space:pre-wrap">{o.description}</div>
                   )}
                 </div>
               ))}

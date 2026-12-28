@@ -67,7 +67,7 @@ export function MessageActions({
         title={copied ? 'Copied!' : 'Copy message'}
         onClick={handleCopy}
       >
-        <i class={copied ? 'fas fa-check' : 'fas fa-copy'} style="font-size:11px" />
+        <i class={copied ? 'fas fa-check' : 'fas fa-copy'} />
       </button>
       <button
         type="button"
@@ -75,7 +75,7 @@ export function MessageActions({
         title={savedTo !== null ? `Saved${savedTo ? ` to ${savedTo}` : ''}` : 'Save as file…'}
         onClick={handleSave}
       >
-        <i class={savedTo !== null ? 'fas fa-check' : 'fas fa-floppy-disk'} style="font-size:11px" />
+        <i class={savedTo !== null ? 'fas fa-check' : 'fas fa-floppy-disk'} />
       </button>
     </span>
   )

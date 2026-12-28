@@ -30,7 +30,7 @@ impl DragKind {
 }
 
 impl RootView {
-    /// The handle that `kind` drags.
+    /// The handle that `kind` drags, for the panel after it.
     pub(crate) fn splitter(&self, kind: DragKind, cx: &mut Context<Self>) -> AnyElement {
         let (id, columns) = (kind.handle_id(), kind.between_columns());
         let (show, dragging) = (self.handle_show(kind), self.drag.is_some());
@@ -44,16 +44,19 @@ impl RootView {
                 cx.notify();
             }
         });
+        // Where the middle of the gap is, seen from the panel after it: the gap
+        // beside the sidebar is all on its right, a column holds half of its
+        // own, and a lower panel stands below its gap.
+        let middle = match kind {
+            DragKind::Sidebar => m::gap() / 2.0,
+            DragKind::MainFile | DragKind::FileRight => 0.0,
+            _ => -m::gap() / 2.0,
+        };
+        let from = middle - m::HANDLE / 2.0;
         if columns {
-            // The gap beside the sidebar is all on its right.
-            let from = if kind == DragKind::Sidebar {
-                0.0
-            } else {
-                -m::GAP / 2.0
-            };
             return v_handle(id, show, dragging, from, down, hover);
         }
-        h_handle(id, show, dragging, down, hover)
+        h_handle(id, show, dragging, from, down, hover)
     }
 
     /// Remembers the hover of the handle. `true`: the look changed.

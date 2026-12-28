@@ -31,12 +31,7 @@ export function FormSelect({ value, options, onChange }: Props): JSX.Element {
       trigger={
         <button
           type="button"
-          style="
-            width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
-            background:var(--bg-base);border:1px solid var(--control-border);
-            border-radius:var(--radius-sm);color:var(--text-primary);
-            padding:6px 10px;font-size:var(--fs-base);cursor:pointer;
-          "
+          style="height:30px;padding:0 13px;border:0;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-raised);color:var(--text-primary);width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)"
         >
           <span style="display:inline-flex;align-items:center;gap:8px;flex:1;min-width:0;text-align:left">
             {current?.icon && <i class={`fas ${current.icon}`} style="color:var(--text-secondary);font-size:var(--fs-sm)" />}

@@ -109,7 +109,7 @@ impl RootView {
             .round()
             .max(m::BOTTOM_PANE_MIN_HEIGHT)
             .min(
-                (m::body_height(viewport_h) - m::GAP - m::BOTTOM_PANE_MIN_HEIGHT)
+                (m::body_height(viewport_h) - m::gap() - m::BOTTOM_PANE_MIN_HEIGHT)
                     .max(m::BOTTOM_PANE_MIN_HEIGHT),
             );
 

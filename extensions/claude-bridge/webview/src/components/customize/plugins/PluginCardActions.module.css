@@ -8,21 +8,20 @@
 }
 
 .btn {
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
-  font-size: var(--fs-sm);
+  white-space: nowrap;
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  border: 1px solid var(--control-border);
-  background: transparent;
-  color: var(--text-secondary);
-  transition: all 0.15s;
-  white-space: nowrap;
 }
 
 .btn:hover {
-  background: var(--bg-surface);
-  color: var(--text-primary);
+  background: var(--bg-overlay);
 }
 
 .btn:disabled {

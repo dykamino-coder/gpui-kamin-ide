@@ -10,9 +10,6 @@ pub const CHROME_MINIMIZE: &str = "\u{eaba}";
 pub const CHROME_RESTORE: &str = "\u{eabb}";
 pub const CHEVRON_RIGHT: &str = "\u{eab6}";
 pub const CHEVRON_DOWN: &str = "\u{eab4}";
-pub const ADD: &str = "\u{ea60}";
-// delete — подключается с ConfirmModal (деструктив требует подтверждения)
-pub const SEARCH: &str = "\u{ea6d}";
 
 // FontAwesome 7 Free (тот же woff2, что шипит kamin-ide);
 // solid = weight 900 внутри WWS-семейства DirectWrite
@@ -126,6 +123,15 @@ fn decode_data_uri(uri: &str) -> Option<std::sync::Arc<gpui::Image>> {
     Some(std::sync::Arc::new(gpui::Image::from_bytes(format, bytes)))
 }
 
+/// An outline icon of the interface: a file of `assets/icons/ui`. It takes the
+/// colour of `text_color` and nothing from its parent.
+pub(crate) fn ui_icon(name: &str, side: f32) -> gpui::Svg {
+    gpui::svg()
+        .path(gpui::SharedString::from(format!("icons/ui/{name}.svg")))
+        .flex_shrink_0()
+        .size(gpui::px(side))
+}
+
 #[cfg(test)]
 mod tests {
     use super::data_uri_image;
@@ -141,13 +147,4 @@ mod tests {
         assert!(data_uri_image("data:image/png,raw").is_none());
         assert!(data_uri_image("extensions").is_none());
     }
-}
-
-/// An outline icon of the interface: a file of `assets/icons/ui`. It takes the
-/// colour of `text_color` and nothing from its parent.
-pub(crate) fn ui_icon(name: &str, side: f32) -> gpui::Svg {
-    gpui::svg()
-        .path(gpui::SharedString::from(format!("icons/ui/{name}.svg")))
-        .flex_shrink_0()
-        .size(gpui::px(side))
 }

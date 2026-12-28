@@ -1,8 +1,8 @@
 .panel {
   flex: 1;
   overflow-y: auto;
-  padding: 20px;
-  max-width: 800px;
+  padding: 22px 24px;
+  max-width: 740px;
   width: 100%;
   margin: 0 auto;
   box-sizing: border-box;

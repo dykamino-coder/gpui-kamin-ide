@@ -11,11 +11,12 @@ use crate::ui::focus_ring::FocusRing;
 use crate::ui::icon::codicon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
+use kamin_theme::Palette;
 use smol::channel::Sender;
 
 /// Иконка узла: ThemeIcon → codicon; resourceUri → иконка файла/папки;
 /// иначе generic circle-outline/folder. Бокс 16×16.
-pub(crate) fn node_icon(node: &TreeNodeDto, expanded: bool) -> AnyElement {
+pub(crate) fn node_icon(node: &TreeNodeDto, expanded: bool, p: &Palette) -> AnyElement {
     if let Some(name) = &node.codicon {
         // `.icon` задаёт только БОКС 16×16, кегль глифа наследуется от строки
         // (`--fs-sm` 12). Неизвестный ThemeIcon — пустой бокс, как несуществующий
@@ -29,9 +30,9 @@ pub(crate) fn node_icon(node: &TreeNodeDto, expanded: bool) -> AnyElement {
     if let Some(uri) = &node.resource_uri {
         let base = uri.rsplit(['/', '\\']).next().unwrap_or("").to_string();
         let img = if node.collapsible == NONE {
-            crate::icon_theme::file_img(&base)
+            crate::icon_theme::file_img(&base, p)
         } else {
-            crate::icon_theme::folder_img(&base, expanded, false)
+            crate::icon_theme::folder_img(&base, expanded, false, p)
         };
         return img
             .flex_shrink_0()

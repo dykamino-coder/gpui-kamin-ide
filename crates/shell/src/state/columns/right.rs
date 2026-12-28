@@ -46,7 +46,7 @@ impl RootView {
                 div()
                     .map(|d| {
                         if both {
-                            d.h(px((split * (col_h - m::GAP)).max(0.0)))
+                            d.h(px((split * (col_h - m::gap())).max(0.0)))
                         } else {
                             d.flex_1().min_h(px(0.))
                         }
@@ -55,17 +55,19 @@ impl RootView {
                     .child(gap_wrap(card)),
             );
         }
-        if both {
-            right_col = right_col.child(self.splitter(DragKind::RightSplit, cx));
-        }
         if bottom_on {
             let card = self.right_card(PanelSlot::RightBottom, p, window, cx);
             right_col = right_col.child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h(px(0.))
                     .min_w(px(0.))
-                    .child(gap_wrap(card)),
+                    .child(gap_wrap(card))
+                    .when(both, |el| {
+                        el.mt(px(m::gap()))
+                            .child(self.splitter(DragKind::RightSplit, cx))
+                    }),
             );
         }
         right_col.into_any_element()

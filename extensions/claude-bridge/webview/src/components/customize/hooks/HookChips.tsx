@@ -32,7 +32,7 @@ export function EventChip({ event }: { event: string }): JSX.Element {
   }
   const c = colorMap[event] ?? 'var(--accent-primary)'
   return (
-    <span style={`font-size:var(--fs-xs);padding:1px 8px;border-radius:999px;background:color-mix(in srgb, ${c} 14%, transparent);color:${c};font-weight:700;letter-spacing:0.02em`}>
+    <span style={`font-size:var(--fs-xs);padding:1px 8px;border-radius:999px;background:color-mix(in srgb, ${c} 14%, transparent);color:${c};font-weight:600;letter-spacing:0.02em`}>
       {event}
     </span>
   )
@@ -56,7 +56,7 @@ export function HostChip({ host }: { host: 'local' | 'server' | 'http' | 'auto' 
   }
   const c = conf[host] ?? conf.auto!
   return (
-    <span data-tooltip={c.tooltip} style={`display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:color-mix(in srgb, ${c.color} 14%, transparent);color:${c.color};font-weight:700`}>
+    <span data-tooltip={c.tooltip} style={`display:inline-flex;align-items:center;gap:4px;font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:color-mix(in srgb, ${c.color} 14%, transparent);color:${c.color};font-weight:600`}>
       <i class={`fas ${c.icon}`} /> {c.label}
     </span>
   )
@@ -81,7 +81,7 @@ export function SourceChip({ source }: { source: { kind: string; pluginId?: stri
 
 export function CategoryChip({ category }: { category: string }): JSX.Element {
   return (
-    <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-muted-medium);color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.04em">
+    <span style="font-size:var(--fs-xs);padding:1px 6px;border-radius:999px;background:var(--tint-muted-medium);color:var(--text-muted);font-weight:600;letter-spacing:0.04em">
       {category}
     </span>
   )

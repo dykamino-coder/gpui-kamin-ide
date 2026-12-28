@@ -1,6 +1,6 @@
 .card {
   background: var(--bg-primary);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   overflow: hidden;
   display: flex;

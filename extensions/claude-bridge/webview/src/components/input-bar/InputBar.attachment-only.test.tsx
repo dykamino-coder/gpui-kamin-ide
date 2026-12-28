@@ -51,7 +51,7 @@ const key = async (init: KeyboardEventInit) => {
     field().dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
   })
 }
-const sendButton = () => root.querySelector<HTMLButtonElement>('.input-textarea-row button:last-of-type')!
+const sendButton = () => root.querySelector<HTMLButtonElement>('.send-btn')!
 
 async function mount(engine: string, busy: boolean, attachments: (typeof IMAGE)[]): Promise<void> {
   id = 'attachment-only-' + ++serial

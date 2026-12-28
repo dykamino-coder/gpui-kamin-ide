@@ -45,7 +45,7 @@ pub(crate) fn overflow(
                 let (name, tx, path) = (base_name(path), tx.clone(), path.clone());
                 let id = SharedString::from(format!("ftov-{i}"));
                 let mut row = super::tab_overflow_chrome::item(list, id, &name, active == Some(i))
-                    .face(crate::icon_theme::file_img(&name).size(px(16.0)));
+                    .face(crate::icon_theme::file_img(&name, list.p).size(px(16.0)));
                 if *pinned {
                     row = row.tail(crate::ui::pane::pinned(list.p));
                 }

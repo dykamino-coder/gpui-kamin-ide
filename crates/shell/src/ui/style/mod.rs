@@ -90,7 +90,7 @@ pub(crate) fn style_window(view: &View, tx: &Sender<ShellEvent>) -> AnyElement {
 
 fn first_page(view: &View, pen: Pen) -> gpui::Div {
     let count = view.themes.len();
-    let label = heading("THEME", pen).when(count > view.recent.len(), |row| {
+    let label = heading("Theme", pen).when(count > view.recent.len(), |row| {
         row.child(all_button(count, pen))
     });
     let recent = (view.recent.iter())
@@ -105,12 +105,13 @@ fn first_page(view: &View, pen: Pen) -> gpui::Div {
         .overflow_y_scroll()
         .child(label)
         .child(cards::grid().children(recent))
-        .child(heading("FILE ICONS", pen))
+        .child(heading("File icons", pen))
         .child(packs::packs(view, pen))
         .child(more("More themes and icons in Extensions", pen))
-        .child(heading("BACKGROUND", pen))
+        .child(heading("Background", pen))
         .child(background::photos(view, pen))
-        .children(background::sliders(view, pen));
+        .children(background::sliders(view, pen))
+        .child(background::panels(pen));
     let top = head("Style", pen.p)
         .child(system_button(view, pen))
         .child(close(pen));
@@ -133,7 +134,7 @@ fn all_themes(view: &View, pen: Pen) -> gpui::Div {
             })
             .collect()
     };
-    let groups = [("DARK", found(true)), ("LIGHT", found(false))];
+    let groups = [("Dark", found(true)), ("Light", found(false))];
     let nothing = groups.iter().all(|(_, themes)| themes.is_empty());
     let list = div()
         .id("style-all")

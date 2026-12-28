@@ -10,7 +10,7 @@ export const NOTICE_MS = 8000
 
 /** Use chat theme tokens for workspace dialogs and notices. */
 const EFFECT_STYLE = `
-dialog.browser-effect{background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--bg-surface);
+dialog.browser-effect{background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--ring-soft);
 border-radius:var(--radius-sm);box-shadow:var(--shadow-toast,var(--shadow-dropdown));
 padding:10px 12px;font:inherit;font-size:var(--fs-sm,12px);max-width:min(420px,calc(100vw - 32px));box-sizing:border-box}
 dialog.browser-effect[open]{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -18,7 +18,7 @@ dialog.browser-effect::backdrop{background:rgba(0,0,0,.45)}
 dialog.browser-effect p{flex:1 1 100%;margin:0;line-height:1.45;overflow-wrap:anywhere}
 dialog.browser-effect.browser-notice p{flex:1 1 0;min-width:0}
 dialog.browser-effect input{flex:1 1 100%;min-width:0;font:inherit;color:var(--text-primary);background:var(--bg-mantle);
-border:1px solid var(--bg-surface);border-radius:var(--radius-xs,4px);padding:4px 8px}
+border:1px solid var(--ring-soft);border-radius:var(--radius-xs,4px);padding:4px 8px}
 dialog.browser-effect a{color:var(--accent-blue);overflow-wrap:anywhere}
 dialog.browser-effect button{font:inherit;color:var(--text-primary);background:var(--bg-surface);border:1px solid transparent;
 border-radius:var(--radius-xs,4px);padding:3px 10px;cursor:pointer}

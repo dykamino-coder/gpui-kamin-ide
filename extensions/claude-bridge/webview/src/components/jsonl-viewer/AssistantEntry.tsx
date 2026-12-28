@@ -16,6 +16,7 @@ import { renderContentBlocks } from './ContentBlocks'
 import { MessageActions } from './MessageActions'
 import { streamingView } from '../../utils/bridge-context'
 import { EngineIcon } from '../common/EngineIcon'
+import { engineInfo } from '../../signals/agent'
 import { NavigationPanel } from './NavigationPanel'
 import { TurnErrorNotice } from './TurnErrorNotice'
 
@@ -102,7 +103,8 @@ export function AssistantEntry({ entry: row, toolResults }: AssistantEntryProps)
       <div class="entry-header assistant-caption">
         <span class="entry-role" style={`color:${roleColor}`}>
           <span class="entry-role-label" data-tooltip={modelName}>
-            <span class="assistant-author-icon"><EngineIcon engine={engine} size={14} /></span>
+            <span class="assistant-author-icon"><EngineIcon engine={engine} size={15} /></span>
+            {!entry.localCommand && engine && <span class="assistant-name">{engineInfo(engine).name}</span>}
             {entry.localCommand && <span class="assistant-local-title">{entry.localResponseTitle ?? 'CLI · Local command'}</span>}
           </span>
           {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}

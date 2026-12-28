@@ -72,7 +72,7 @@ impl RootView {
             .relative()
             .child(probe_area("file-viewer-wrapper"))
             .bg(rgba(p.editor_bg))
-            .rounded_b(px(m::RADIUS_PANEL_BODY))
+            .rounded_b(px(m::panel_body_radius()))
             .overflow_hidden()
             .child(self.file_editor_body(&input, path, readonly, source, cx, p))
             .into_any_element()

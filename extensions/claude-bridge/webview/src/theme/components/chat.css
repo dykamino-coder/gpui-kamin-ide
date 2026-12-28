@@ -5,10 +5,10 @@
   position: fixed;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--fs-sm);
-  font-weight: 400;
-  padding: 4px 8px;
-  border-radius: var(--radius-xs);
+  font-size: 12.5px;
+  font-weight: 450;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
   width: max-content;
   max-width: min(420px, calc(100vw - 8px));
   max-height: calc(100vh - 8px);
@@ -19,7 +19,7 @@
   left: 0;
   top: 0;
   z-index: var(--z-toast);
-  border: 1px solid var(--bg-overlay);
+  border: 1px solid var(--ring-soft);
   box-shadow: var(--shadow-mini);
 }
 
@@ -31,35 +31,17 @@ body {
 }
 #app { display: flex; flex-direction: row; flex: 1; overflow: hidden; }
 
-/* ─── Scrollbar (Catppuccin Mocha) ───────────── */
-::-webkit-scrollbar { width: 7px; height: 7px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb {
-  background: var(--bg-overlay);
-  border-radius: var(--radius-xs);
-}
-::-webkit-scrollbar-thumb:hover { background: var(--text-disabled); }
-::-webkit-scrollbar-corner { background: transparent; }
 /* xterm 5 terminals (Terminal tab, file panel) draw their own VS Code-style
    scrollbar div instead of a native one; round its thumb like the rest. */
 .xterm .xterm-scrollable-element > .scrollbar > .slider {
   border-radius: 999px;
 }
 
-/* Also style textarea scrollbar */
-#prompt-input::-webkit-scrollbar { width: 5px; }
-#prompt-input::-webkit-scrollbar-track { background: transparent; }
-#prompt-input::-webkit-scrollbar-thumb {
-  background: var(--bg-overlay);
-  border-radius: var(--radius-xs);
-}
-#prompt-input::-webkit-scrollbar-thumb:hover { background: var(--text-disabled); }
-
 /* Input row */
 .settings-item {
   padding: 10px 12px;
   background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   margin-bottom: 6px;
   display: flex;
@@ -111,13 +93,15 @@ body {
 }
 .header-btn-group .header-btn {
   border: none;
-  border-radius: var(--radius-md);
-  width: 26px;
-  height: 26px;
+  border-radius: 9px;
+  width: 30px;
+  height: 30px;
   padding: 0;
+  font-size: 15px;
+  color: var(--text-secondary);
   background: transparent;
 }
-.header-btn-group .header-btn:hover { background: var(--bg-surface); }
+.header-btn-group .header-btn:hover { background: var(--bg-raised); color: var(--text-primary); }
 
 /* ─── Content Area (split panel) ──────────────── */
 .content-area {

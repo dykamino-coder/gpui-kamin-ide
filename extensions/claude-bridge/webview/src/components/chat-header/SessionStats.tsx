@@ -136,30 +136,30 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
     // Pills for the row under the chat input (UsageLimitsRow): context meter +
     // tokens, cost, and Compact once the context is in the warn band. The row
     // drops the meters (`meters=false`) when the pills do not fit on one line.
-    const meterColor = band === 'ok' ? 'var(--accent-green)' : barColor
+    const meterColor = band === 'ok' ? 'var(--accent-primary)' : barColor
     const costText = costSettling ? '…' : cost.text
     return (
       <>
         <span data-tooltip={contextTooltip} title={contextTooltip} style={CHIP_STYLE}>
-          <span style={CHIP_LABEL_STYLE}>ctx</span>
+          <span style={CHIP_LABEL_STYLE}>Context</span>
           {meters && (s.pct !== null || switching) && (
             <span aria-hidden="true" style={METER_TRACK_STYLE}>
               <span style={meterFillStyle(s.pct ?? 0, meterColor)} />
             </span>
           )}
-          {switching && <span aria-hidden="true" style="visibility:hidden;font-weight:600">0%</span>}
+          {switching && <span aria-hidden="true" style="visibility:hidden;font-weight:500">0%</span>}
           {s.pct !== null && (
-            <span style={`color:${meters ? pctColor : meterColor};font-weight:600`}>{approximate ? '≈' : ''}{s.pct}%</span>
+            <span style={`color:${pctColor};font-weight:500`}>{approximate ? '≈' : ''}{s.pct}%</span>
           )}
-          <span style="color:var(--text-disabled)">{contextText}</span>
+          <span>{contextText}</span>
         </span>
         <span
           data-tooltip={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
           title={costSettling ? 'Session cost finalises once history finishes loading' : cost.tooltip}
-          style={`${CHIP_STYLE}max-width:100%;height:auto;min-height:18px;padding-top:3px;padding-bottom:3px`}
+          style={`${CHIP_STYLE}max-width:100%;height:auto;min-height:18px`}
         >
           {costSettling
-            ? <span style="color:var(--text-disabled);font-weight:600">{costText}</span>
+            ? <span>{costText}</span>
             : <CostAmounts parts={cost.parts} agents={cost.agents} />}
         </span>
         {band !== 'ok' && (
@@ -167,9 +167,9 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
             onClick={sendCompact}
             type="button"
             title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-            style={`${CHIP_STYLE}cursor:pointer;font:inherit;font-size:var(--fs-xs);font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:${barColor};border-color:color-mix(in srgb, ${barColor} 60%, transparent);background:color-mix(in srgb, ${barColor} 12%, transparent)`}
+            style={`${CHIP_STYLE}padding:0 7px;border:0;border-radius:6px;cursor:pointer;font:inherit;font-weight:500;color:${barColor};background:color-mix(in srgb, ${barColor} 12%, transparent)`}
           >
-            <i class="fas fa-compress" style="font-size:9px" />
+            <i class="fas fa-compress" style="font-size:14px" />
             Compact
           </button>
         )}
@@ -200,9 +200,9 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
           onClick={sendCompact}
           type="button"
           title="Compact now with a hand-off summary (steers /compact so a fresh agent can continue) — before auto-compact kicks in"
-          style={`background:transparent;border:1px solid ${barColor};color:${barColor};padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer;font-weight:600;letter-spacing:0.02em;text-transform:uppercase`}
+          style={`background:transparent;border:1px solid ${barColor};color:${barColor};padding:2px 8px;border-radius:var(--radius-xs);font-size:var(--fs-xs);cursor:pointer;font-weight:600;letter-spacing:0.02em;`}
         >
-          <i class="fas fa-compress" style="margin-right:4px;font-size:10px" />
+          <i class="fas fa-compress" style="margin-right:4px;font-size:13px" />
           Compact
         </button>
       )}
@@ -214,14 +214,14 @@ export function SessionStats({ variant = 'strip', meters = true }: { variant?: '
  *  Tabular digits and a minimum width per amount keep the chip from
  *  shifting while a sum grows. */
 export function CostAmounts({ parts, agents }: { parts: CostPart[]; agents?: string }): JSX.Element {
-  if (!parts.length) return <span data-cost-empty style="color:var(--text-disabled);font-weight:600">{NO_COST_DATA}</span>
+  if (!parts.length) return <span data-cost-empty>{NO_COST_DATA}</span>
   return (
     <span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-variant-numeric:tabular-nums;min-width:0">
       {parts.map((p, i) => (
         <span key={`${p.engine}-${i}`} data-cost-engine={p.engine} style="display:inline-flex;align-items:center;gap:3px">
           {i > 0 && <span style="color:var(--text-disabled)">·</span>}
-          <EngineIcon engine={p.engine} size={9} />
-          <span style="min-width:4ch;color:var(--text-secondary);font-weight:600">{p.text}</span>
+          <EngineIcon engine={p.engine} size={12} />
+          <span style="min-width:4ch;color:var(--text-secondary);font-weight:500">{p.text}</span>
         </span>
       ))}
       {agents && <span data-cost-agents style="color:var(--text-muted);white-space:nowrap">agents {agents}</span>}

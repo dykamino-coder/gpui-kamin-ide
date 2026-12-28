@@ -1,22 +1,18 @@
-// Shared look of the pills in the row under the chat input (limits, context,
-// cost): one rounded chip per value, a thin meter coloured by level.
+// Shared look of the values in the row under the chat input (limits, context,
+// cost): a word, a thin meter coloured by level, the number.
 
-/** Chip height, px; the row reserves it before any chip arrives. */
+/** The height of one value, px; the row reserves it before any value arrives. */
 export const CHIP_HEIGHT = 18
 
 export const CHIP_STYLE = `
-  display:inline-flex;align-items:center;gap:6px;min-width:0;flex:none;
-  height:${CHIP_HEIGHT}px;padding:0 8px;border-radius:999px;box-sizing:border-box;
-  background:color-mix(in srgb, var(--bg-overlay) 55%, transparent);
-  border:1px solid color-mix(in srgb, var(--text-muted) 16%, transparent);
+  display:inline-flex;align-items:center;gap:7px;min-width:0;flex:none;
+  height:${CHIP_HEIGHT}px;box-sizing:border-box;
 `
 
-export const CHIP_LABEL_STYLE =
-  'color:var(--text-muted);letter-spacing:0.04em;text-transform:uppercase;font-size:var(--fs-xs)'
+export const CHIP_LABEL_STYLE = 'color:var(--text-muted)'
 
 export const METER_TRACK_STYLE =
-  'position:relative;width:34px;height:4px;flex:none;border-radius:2px;overflow:hidden;' +
-  'background:color-mix(in srgb, var(--text-muted) 22%, transparent)'
+  'position:relative;width:44px;height:4px;flex:none;border-radius:2px;overflow:hidden;background:var(--bg-surface)'
 
 export function meterFillStyle(percent: number, color: string): string {
   const fill = Math.max(0, Math.min(100, percent))

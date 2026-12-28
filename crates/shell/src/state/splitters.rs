@@ -120,7 +120,7 @@ impl RootView {
                 let vh = self.main_viewport.1.max(1.0);
                 let d = (y - start).round();
                 let max_bottom =
-                    (body_h - m::GAP - m::BOTTOM_PANE_MIN_HEIGHT).max(m::BOTTOM_PANE_MIN_HEIGHT);
+                    (body_h - m::gap() - m::BOTTOM_PANE_MIN_HEIGHT).max(m::BOTTOM_PANE_MIN_HEIGHT);
                 let px_bottom =
                     ((init.0 * vh).round() - d).clamp(m::BOTTOM_PANE_MIN_HEIGHT, max_bottom);
                 self.layout.file_panel_bottom_height_ratio =
@@ -135,7 +135,7 @@ impl RootView {
             }
             DragKind::RightSplit => {
                 // As the column is drawn (`right.rs`): the handle is not shared.
-                let h = (body_h - m::GAP).max(1.0);
+                let h = (body_h - m::gap()).max(1.0);
                 let d = (y - start).round();
                 let px_top = (init.0 * h).round() + d;
                 self.right_split =

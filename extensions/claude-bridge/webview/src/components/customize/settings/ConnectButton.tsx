@@ -158,7 +158,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
 
       {showCreateModal && (
         <div style="position:fixed;inset:0;background:var(--overlay-deep);z-index:10000;display:flex;align-items:center;justify-content:center" onClick={(e) => { if (e.target === e.currentTarget) setShowCreateModal(false) }}>
-          <div style="background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-md);padding:24px;width:380px;box-shadow:var(--shadow-modal)">
+          <div style="background:var(--bg-primary);border:1px solid var(--ring-soft);border-radius:var(--radius-md);padding:24px;width:380px;box-shadow:var(--shadow-modal)">
             <div style="font-size:16px;font-weight:600;color:var(--text-primary);margin-bottom:16px;display:flex;align-items:center;gap:10px">
               <i class="fas fa-key" style="color:var(--accent-green)" /> Create API Token
             </div>
@@ -170,7 +170,7 @@ export function ConnectButton({ serverUrl, token, onTokenChange, whisperUrl, whi
               onKeyDown={(e) => { if (e.key === 'Enter') handleCreateToken() }}
               placeholder="e.g. my-kaminide-client"
               autoFocus
-              style="width:100%;padding:10px 12px;background:var(--bg-mantle);border:1px solid var(--control-border);border-radius:var(--radius-sm);color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
+              style="width:100%;padding:10px 12px;background:var(--bg-raised);border:1px solid var(--control-border);border-radius:10px;color:var(--text-primary);font-size: var(--fs-md);outline:none;box-sizing:border-box"
             />
             <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
               <Button onClick={() => setShowCreateModal(false)}>Cancel</Button>

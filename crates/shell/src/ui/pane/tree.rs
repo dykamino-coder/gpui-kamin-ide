@@ -3,6 +3,7 @@
 use crate::colors::rgba;
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::{Axis, Ground, Strip};
+use crate::ui::motion::turn::folding;
 use gpui::prelude::*;
 use gpui::{AnyElement, Div, SharedString, Stateful, div, px};
 use kamin_metrics as m;
@@ -107,11 +108,14 @@ impl Lead {
 
 pub(crate) fn lead(lead: Lead, p: &Palette) -> AnyElement {
     let ink = rgba(p.text_muted);
-    let arrow = |name| ui_icon(name, CHEVRON).text_color(ink).into_any_element();
+    let arrow = |open, name| {
+        let icon = ui_icon(name, CHEVRON).text_color(ink);
+        folding("arrow", open, icon).into_any_element()
+    };
     match lead {
         Lead::None => div().flex_shrink_0().size(px(CHEVRON)).into_any_element(),
-        Lead::Folded => arrow("chevron-right"),
-        Lead::Open => arrow("chevron-down"),
+        Lead::Folded => arrow(false, "chevron-right"),
+        Lead::Open => arrow(true, "chevron-down"),
         Lead::Loading(id) => div()
             .flex_shrink_0()
             .size(px(CHEVRON))

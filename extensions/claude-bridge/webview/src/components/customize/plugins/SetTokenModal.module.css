@@ -10,7 +10,7 @@
 
 .dialog {
   background: var(--bg-primary);
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-md);
   width: 480px;
   max-width: calc(100vw - 40px);
@@ -25,7 +25,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--bg-surface);
+  border-bottom: 1px solid var(--line);
 }
 
 .header h3 {
@@ -97,41 +97,44 @@
   align-items: center;
   gap: 8px;
   padding: 12px 18px;
-  border-top: 1px solid var(--bg-surface);
+  border-top: 1px solid var(--line);
   background: var(--bg-mantle);
 }
 
 .spacer { flex: 1; }
 
 .cancelBtn, .saveBtn, .dangerBtn {
-  padding: 8px 14px;
-  border-radius: var(--radius-xs);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  border: 1px solid var(--control-border);
-  background: transparent;
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg-surface);
   color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
 }
 
-.cancelBtn:hover:not(:disabled) { background: var(--bg-surface); }
+.cancelBtn:hover:not(:disabled) {
+  background: var(--bg-overlay);
+}
 
 .saveBtn {
   background: var(--accent-action);
   color: var(--accent-action-fg);
-  border-color: transparent;
-  font-weight: 500;
 }
 
-.saveBtn:hover:not(:disabled) { opacity: 0.9; }
+.saveBtn:hover:not(:disabled) {
+  background: var(--accent-action-hover);
+}
 
 .dangerBtn {
+  background: color-mix(in srgb, var(--accent-red) 14%, transparent);
   color: var(--accent-red);
-  border-color: var(--control-border);
 }
 
 .dangerBtn:hover:not(:disabled) {
-  background: var(--tint-red-soft);
-  border-color: var(--accent-red);
+  background: color-mix(in srgb, var(--accent-red) 22%, transparent);
 }
 
 .cancelBtn:disabled, .saveBtn:disabled, .dangerBtn:disabled {

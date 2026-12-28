@@ -29,8 +29,6 @@ const TITLE_LINES: usize = 2;
 
 pub use super::toast_timer::ToastTimer;
 
-pub(crate) const WARNING: &str = "\u{ea6c}";
-
 /// Тост (аналог Notification) в стеке RootView.
 #[derive(Clone, Default)]
 pub struct Toast {

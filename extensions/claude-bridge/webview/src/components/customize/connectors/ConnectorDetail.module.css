@@ -68,7 +68,6 @@
 
 .section h3 {
   font-size: var(--fs-xs);
-  text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--text-muted);
   margin-bottom: 8px;

@@ -4,8 +4,7 @@ use crate::host_link::ShellEvent;
 use gpui::prelude::*;
 use gpui::{AnyElement, IntoElement, div, px};
 use kamin_theme::Palette;
-/// Гап-обёртка колонки/карты: 4px ТОЛЬКО по горизонтали → 8px между
-/// соседями, 4px у краёв окна (эмуляция `.body { gap: 8px; padding: 0 4px }`).
+/// Гап-обёртка колонки/карты: половина зазора ТОЛЬКО по горизонтали.
 /// Вертикального паддинга у оригинала НЕТ: карты вплотную к титлбару и
 /// статус-бару, шов между стопками закрывает ручка.
 /// min 0 — иначе min-content контента (длинные имена) распирает flex-item
@@ -16,14 +15,14 @@ pub(crate) fn gap_wrap(el: impl IntoElement) -> AnyElement {
         .min_w(px(0.))
         .min_h(px(0.))
         .overflow_hidden()
-        .px(px(4.0))
+        .px(px(kamin_metrics::gap() / 2.0))
         .child(el)
         .into_any_element()
 }
 
 /// The corners of what fills a panel under its head.
 pub(crate) fn under_head() -> gpui::Corners<gpui::Pixels> {
-    let round = px(kamin_metrics::RADIUS_PANEL_BODY);
+    let round = px(kamin_metrics::panel_body_radius());
     gpui::Corners {
         bottom_left: round,
         bottom_right: round,
@@ -36,7 +35,7 @@ pub(crate) fn panel_overlay() -> gpui::Div {
     div()
         .absolute()
         .inset_0()
-        .rounded_b(px(kamin_metrics::RADIUS_PANEL_BODY))
+        .rounded_b(px(kamin_metrics::panel_body_radius()))
 }
 
 pub fn webview_body_dyn(

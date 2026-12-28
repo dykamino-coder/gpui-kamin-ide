@@ -36,7 +36,7 @@ export function StatusRow({ status, label, empty, tip, children }: StatusRowProp
         </div>
         {children}
       </div>
-      <span style={`font-size:var(--fs-xs);color:${style.accent};font-weight:700;letter-spacing:0.04em;margin-top:4px;flex-shrink:0;text-transform:uppercase`}>
+      <span style={`font-size:var(--fs-xs);color:${style.accent};font-weight:600;letter-spacing:0.04em;margin-top:4px;flex-shrink:0;`}>
         {style.label}
       </span>
     </div>

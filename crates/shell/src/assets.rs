@@ -2,6 +2,7 @@
 //! сгенерированы в assets/icons/*.svg). gpui svg() красит currentColor
 //! через .text_color() — как <ToolIcon> в kamin-ide.
 
+use crate::ui::icons::{CAT_ICONS, UI_ICONS};
 use std::borrow::Cow;
 
 use anyhow::Result;
@@ -29,67 +30,6 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("kaminoid"),
     icon!("shield-dark"),
     icon!("shield-light"),
-    icon!("ui/arrow-left"),
-    icon!("ui/arrow-right"),
-    icon!("ui/arrow-up"),
-    icon!("ui/blocks"),
-    icon!("ui/bot"),
-    icon!("ui/bug"),
-    icon!("ui/check"),
-    icon!("ui/chevron-down"),
-    icon!("ui/chevron-left"),
-    icon!("ui/chevron-right"),
-    icon!("ui/chevron-up"),
-    icon!("ui/chevrons-down-up"),
-    icon!("ui/chevrons-up-down"),
-    icon!("ui/circle"),
-    icon!("ui/circle-check"),
-    icon!("ui/circle-dot"),
-    icon!("ui/circle-slash"),
-    icon!("ui/circle-x"),
-    icon!("ui/triangle-alert"),
-    icon!("ui/contrast"),
-    icon!("ui/copy"),
-    icon!("ui/download"),
-    icon!("ui/ellipsis"),
-    icon!("ui/eye"),
-    icon!("ui/file-code"),
-    icon!("ui/file-json"),
-    icon!("ui/file-pen-line"),
-    icon!("ui/file-text"),
-    icon!("ui/folder"),
-    icon!("ui/folder-open"),
-    icon!("ui/folder-tree"),
-    icon!("ui/globe"),
-    icon!("ui/image-plus"),
-    icon!("ui/layout-panel-left"),
-    icon!("ui/list-todo"),
-    icon!("ui/list-tree"),
-    icon!("ui/list-x"),
-    icon!("ui/message-square"),
-    icon!("ui/message-square-full"),
-    icon!("ui/minus"),
-    icon!("ui/moon"),
-    icon!("ui/palette"),
-    icon!("ui/panel-left"),
-    icon!("ui/panel-right"),
-    icon!("ui/paperclip"),
-    icon!("ui/pin"),
-    icon!("ui/plus"),
-    icon!("ui/power"),
-    icon!("ui/rotate-cw"),
-    icon!("ui/search"),
-    icon!("ui/settings-2"),
-    icon!("ui/shield"),
-    icon!("ui/square"),
-    icon!("ui/square-pen"),
-    icon!("ui/square-terminal"),
-    icon!("ui/sun"),
-    icon!("ui/terminal"),
-    icon!("ui/trash-2"),
-    icon!("ui/unplug"),
-    icon!("ui/wrench"),
-    icon!("ui/x"),
     icon!("panel-slot-main"),
     icon!("panel-slot-main-bottom"),
     icon!("panel-slot-center"),
@@ -110,19 +50,19 @@ const ICONS: &[(&str, &[u8])] = &[
     icon!("case-sensitive"),
 ];
 
+fn all() -> impl Iterator<Item = &'static (&'static str, &'static [u8])> {
+    ICONS.iter().chain(UI_ICONS).chain(CAT_ICONS)
+}
+
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(ICONS
-            .iter()
-            .chain(crate::ui::icons::CAT_ICONS.iter())
+        Ok(all()
             .find(|(p, _)| *p == path)
             .map(|(_, bytes)| Cow::Borrowed(*bytes)))
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<SharedString>> {
-        Ok(ICONS
-            .iter()
-            .chain(crate::ui::icons::CAT_ICONS.iter())
+        Ok(all()
             .filter(|(p, _)| p.starts_with(prefix))
             .map(|(p, _)| SharedString::from(*p))
             .collect())

@@ -1,6 +1,6 @@
 .card {
-  background: var(--bg-mantle);
-  border: 1px solid var(--bg-surface);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-md);
   padding: 16px;
   cursor: default;
@@ -63,14 +63,15 @@
 .openMarketplaceBtn,
 .uninstallBtn {
   flex: 1 1 auto;
+  min-height: 30px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  border: 1px solid var(--bg-overlay);
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
-  font-size: var(--fs-sm);
+  border: 0;
+  border-radius: 9px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -79,13 +80,10 @@
 
 .openMarketplaceBtn:hover {
   background: var(--bg-overlay);
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
 }
 
 .uninstallBtn:hover:not(:disabled) {
-  background: var(--bg-overlay);
-  border-color: var(--accent-red);
+  background: color-mix(in srgb, var(--accent-red) 14%, transparent);
   color: var(--accent-red);
 }
 
@@ -98,21 +96,19 @@
   display: flex;
   align-items: center;
   width: 100%;
-  background: var(--tint-primary-soft);
-  border: 1px solid var(--tint-primary-border);
-  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  border: 0;
+  border-radius: 9px;
   padding: 8px 10px;
-  color: var(--accent-primary);
-  font-size: var(--fs-sm);
+  color: var(--text-primary);
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s, border-color 0.15s;
 }
 
 .subMarketplaceToggle:hover {
-  background: var(--tint-primary-medium);
-  border-color: var(--tint-primary-border-strong);
+  background: var(--bg-surface);
 }
 
 .subPluginsPanel {

@@ -90,7 +90,7 @@ export function HookDetail({ fh, editable, showTest, onToggleTest, onEdit, onDel
           margin:0;background:var(--bg-base);border-radius:var(--radius-sm);
           padding:var(--space-3);font-family:var(--font-mono);font-size:var(--fs-sm);
           color:var(--text-primary);white-space:pre-wrap;word-break:break-word;
-          border:1px solid var(--bg-surface);
+          border:1px solid var(--ring-soft);
         ">{summary}</pre>
       </div>
 

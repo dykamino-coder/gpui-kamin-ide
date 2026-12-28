@@ -16,8 +16,8 @@ div:has(> .jsonl-entry.assistant-message),
 .jsonl-entry.assistant-message > .assistant-caption {
   padding: 0;
   margin-bottom: 4px;
-  min-height: 22px;
-  line-height: 22px;
+  min-height: 26px;
+  line-height: 26px;
   gap: 4px;
   overflow: visible;
 }
@@ -41,8 +41,12 @@ div:has(> .jsonl-entry.assistant-message),
   padding-left: 0;
   gap: 2px;
 }
-.assistant-message .assistant-local-title {
-  margin-right: 6px;
+.assistant-message .assistant-local-title,
+.assistant-message .assistant-name {
+  margin-right: 8px;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 560;
 }
 .assistant-message > .assistant-terminal {
   align-self: flex-start;
@@ -53,13 +57,15 @@ div:has(> .jsonl-entry.assistant-message),
 .assistant-message > .block-text {
   padding: 0;
 }
-/* Centred on the meta line, whatever the panel width. */
+/* As high as the meta line: its first line of text stands beside it. */
 .assistant-message .assistant-author-icon {
   position: absolute;
-  top: 4px;
+  top: 0;
   left: 0;
-  display: inline-flex;
-  justify-content: center;
-  width: calc(var(--chat-gutter) - 6px);
-  height: 14px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--bg-raised);
 }

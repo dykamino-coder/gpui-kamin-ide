@@ -110,7 +110,7 @@ export function ConnectorDetail({ server, onRemoved, onEdit }: Props): JSX.Eleme
             title="Show in Explorer"
             onClick={() => void openFolder(bridge, server.sourcePath!)}
           >
-            <i class="fas fa-external-link-alt" style="margin-right:4px;font-size:9px;" />
+            <i class="fas fa-external-link-alt" style="margin-right:4px;font-size:12px;" />
             {server.sourcePath}
           </div>
         )}

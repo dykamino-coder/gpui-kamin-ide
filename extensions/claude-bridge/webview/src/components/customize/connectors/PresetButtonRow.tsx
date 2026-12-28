@@ -14,7 +14,7 @@ export function PresetButtonRow({ presets, onApply }: Props): JSX.Element | null
   if (presets.length === 0) return null
   return (
     <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <span style="font-size:var(--fs-xs);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px">Presets:</span>
+      <span style="font-size:var(--fs-xs);color:var(--text-muted);letter-spacing:0.5px">Presets:</span>
       {presets.map(p => (
         <button
           key={p.key}

@@ -37,7 +37,7 @@ export function ChatHeaderStrip(): JSX.Element | null {
       //  2) plan progress, centered (context/cost moved under the input).
       // Splitting the chrome from the telemetry keeps the strip readable when the
       // chat panel is narrow, where a single row used to overflow/clip.
-      style="flex-direction:column;align-items:stretch;gap:5px;padding:6px 12px"
+      style="flex-direction:column;align-items:stretch;gap:5px;padding:8px 10px 8px 16px"
     >
       <div style="display:flex;align-items:center;gap:var(--space-2);min-width:0">
         <ConnectionStatusBadge

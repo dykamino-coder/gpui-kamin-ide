@@ -56,7 +56,7 @@ export function useTerminal(tabId: string): TerminalRefs {
     const terminal = new Terminal({
       // Match KaminIDE's native terminal (TerminalSession): --font-mono @ 13px.
       fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim()
-        || "'Cascadia Code', 'Fira Code', 'JetBrains Mono', 'Consolas', monospace",
+        || "var(--font-mono)",
       fontSize: 13,
       lineHeight: 1.2,
       cursorBlink: true,

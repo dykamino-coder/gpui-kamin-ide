@@ -14,28 +14,28 @@ export function AgentToolRender({ input }: { input: any }): JSX.Element {
     return <>{JSON.stringify(input, null, 2)}</>
   }
   return (
-    <div style="white-space:normal;display:flex;flex-direction:column;gap:6px">
+    <div style="white-space:normal;display:flex;flex-direction:column;gap:6px;padding:10px 14px">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <i class="fas fa-robot" style="color:var(--accent-purple);font-size:11px" />
-        {name && <span style="font-weight:600;font-size:var(--fs-sm)">{name}</span>}
+        <i class="fas fa-robot" style="color:var(--text-muted);font-size:15px" />
+        {name && <span style="font-weight:500;font-size:13.5px">{name}</span>}
         {subagentType && (
-          <span style="padding:1px 6px;border-radius:var(--radius-xs);background:var(--tint-purple-medium);color:var(--accent-purple);font-size:var(--fs-xs);font-weight:600;text-transform:uppercase;letter-spacing:0.03em">
+          <span style="padding:1px 7px;border-radius:6px;background:var(--bg-surface);color:var(--text-secondary);font-size:12px;font-weight:500;flex-shrink:0">
             {subagentType}
           </span>
         )}
       </div>
-      {description && <div style="color:var(--text-secondary);font-size:var(--fs-xs)">{description}</div>}
+      {description && <div style="color:var(--text-secondary);font-size:13px">{description}</div>}
       {prompt && (
         <div>
           <span
             onClick={(e) => { e.stopPropagation(); setPromptOpen(!promptOpen) }}
-            style="cursor:pointer;color:var(--text-muted);font-size:var(--fs-xs);user-select:none"
+            style="cursor:pointer;color:var(--text-muted);font-size:12.3px;user-select:none"
           >
-            <i class={`fas fa-chevron-${promptOpen ? 'down' : 'right'}`} style="font-size:9px;margin-right:4px" />
+            <i class={`fas fa-chevron-${promptOpen ? 'down' : 'right'}`} style="font-size:12px;margin-right:4px" />
             prompt · {prompt.length} chars
           </span>
           {promptOpen && (
-            <div style="white-space:pre-wrap;font-size:var(--fs-xs);color:var(--text-secondary);margin-top:4px;max-height:300px;overflow-y:auto;background:var(--overlay-soft);border-radius:var(--radius-sm);padding:6px 8px">
+            <div style="white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--text-secondary);margin-top:6px;max-height:300px;overflow-y:auto;border:1px solid var(--ring-soft);background:var(--bg-sidebar);border-radius:var(--radius-md);padding:10px 14px">
               {prompt}
             </div>
           )}

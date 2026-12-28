@@ -169,7 +169,7 @@ impl RootView {
                                 .text_size(px(crate::ui::term_canvas::FONT_SIZE))
                                 .line_height(px(TERM_CELL_H))
                                 .text_color(rgba(p.editor_fg))
-                                .rounded_b(px(m::RADIUS_PANEL_BODY))
+                                .rounded_b(px(m::panel_body_radius()))
                                 .overflow_hidden()
                                 .pt(px(m::SPACE_3))
                                 .pr(px(22.0))

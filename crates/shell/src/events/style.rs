@@ -27,6 +27,8 @@ pub enum StyleEvent {
     /// Another picture behind the window. `true`: it stays, `false`: the
     /// person still moves the slider.
     Picture(Look, bool),
+    /// The panels stand as islands (`true`) or are joined.
+    Islands(bool),
     PictureReady(Option<Arc<gpui::RenderImage>>),
     AskOwnPhoto,
     /// A photo of the person was read: its path, a small copy, whether to show
@@ -49,6 +51,7 @@ impl StyleEvent {
             Self::ThemeSample(..) => "host/Style/ThemeSample",
             Self::IconsSample(..) => "host/Style/IconsSample",
             Self::Picture(..) => "host/Style/Picture",
+            Self::Islands(..) => "host/Style/Islands",
             Self::PictureReady(..) => "host/Style/PictureReady",
             Self::AskOwnPhoto => "host/Style/AskOwnPhoto",
             Self::OwnPhoto(..) => "host/Style/OwnPhoto",

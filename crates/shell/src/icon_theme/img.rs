@@ -2,6 +2,7 @@
 
 use crate::icon_theme::IconTheme;
 use crate::theme::catalog::IconPack;
+use kamin_theme::{Color, Palette};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -47,7 +48,7 @@ pub(crate) fn own_packs() -> Vec<IconPack> {
 }
 
 /// The icons on the card of a set of the program. `ink`: of the card.
-pub(crate) fn sample_imgs(id: &str, ink: kamin_theme::Color) -> Vec<gpui::Img> {
+pub(crate) fn sample_imgs(id: &str, ink: Color) -> Vec<gpui::Img> {
     let [folder, files @ ..] = SAMPLE;
     if id == OUTLINE {
         return std::iter::once("icons/ui/folder.svg")
@@ -56,8 +57,8 @@ pub(crate) fn sample_imgs(id: &str, ink: kamin_theme::Color) -> Vec<gpui::Img> {
             .collect();
     }
     let icons = Icons::Catppuccin;
-    std::iter::once(icons.folder(folder, false, false))
-        .chain(files.map(|name| icons.file(name)))
+    std::iter::once(icons.folder(folder, false, false, ink))
+        .chain(files.map(|name| icons.file(name, ink)))
         .collect()
 }
 
@@ -84,7 +85,7 @@ fn outline_of(name: &str) -> &'static str {
     }
 }
 
-fn outline_img(asset: &'static str, ink: kamin_theme::Color) -> gpui::Img {
+fn outline_img(asset: &'static str, ink: Color) -> gpui::Img {
     let [r, g, b] = [ink.r, ink.g, ink.b].map(|v| (v * 255.0).round() as u8);
     let ink = format!("#{r:02x}{g:02x}{b:02x}");
     let load = || {
@@ -99,8 +100,7 @@ fn outline_img(asset: &'static str, ink: kamin_theme::Color) -> gpui::Img {
 }
 
 impl Icons {
-    fn file(&self, name: &str) -> gpui::Img {
-        let ink = kamin_theme::current_palette().text_muted;
+    fn file(&self, name: &str, ink: Color) -> gpui::Img {
         let hit = match self {
             Self::Outline => return outline_img(outline_of(name), ink),
             Self::Catppuccin => None,
@@ -112,8 +112,7 @@ impl Icons {
         }
     }
 
-    fn folder(&self, name: &str, open: bool, is_root: bool) -> gpui::Img {
-        let ink = kamin_theme::current_palette().text_muted;
+    fn folder(&self, name: &str, open: bool, is_root: bool, ink: Color) -> gpui::Img {
         let hit = match self {
             Self::Outline if open => return outline_img("icons/ui/folder-open.svg", ink),
             Self::Outline => return outline_img("icons/ui/folder.svg", ink),
@@ -165,11 +164,11 @@ fn asset_img(asset: &'static str) -> gpui::Img {
     }
     gpui::img(gpui::SharedString::from(asset))
 }
-/// The icon of a file in the set the person chose.
-pub fn file_img(name: &str) -> gpui::Img {
-    active().file(name)
+/// The icon of a file in the set the person chose. `p`: of what it stands on.
+pub fn file_img(name: &str, p: &Palette) -> gpui::Img {
+    active().file(name, p.text_secondary)
 }
 /// The same for a folder. `is_root`: the folder of the project.
-pub fn folder_img(name: &str, open: bool, is_root: bool) -> gpui::Img {
-    active().folder(name, open, is_root)
+pub fn folder_img(name: &str, open: bool, is_root: bool, p: &Palette) -> gpui::Img {
+    active().folder(name, open, is_root, p.text_secondary)
 }

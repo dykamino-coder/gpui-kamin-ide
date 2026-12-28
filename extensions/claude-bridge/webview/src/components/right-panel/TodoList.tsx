@@ -14,7 +14,7 @@ export function TodoList(): JSX.Element {
 
   return (
     <div style="display:flex;flex-direction:column;height:100%">
-      <header style="padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--bg-surface);font-size:var(--fs-sm);color:var(--text-secondary);display:flex;align-items:center;gap:var(--space-2);flex-shrink:0">
+      <header style="padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--line);font-size:var(--fs-sm);color:var(--text-secondary);display:flex;align-items:center;gap:var(--space-2);flex-shrink:0">
         <i class={snap.allDone ? 'fas fa-check-double' : 'fas fa-list-ul'} style={`color:${snap.allDone ? 'var(--accent-green)' : 'var(--accent-primary)'};font-size:var(--fs-base)`} />
         <span style="font-weight:600">
           {snap.completed}/{snap.total}

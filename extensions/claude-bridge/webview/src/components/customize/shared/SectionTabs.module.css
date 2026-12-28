@@ -1,12 +1,11 @@
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   padding: 3px;
-  background: var(--bg-mantle);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  border-radius: 11px;
 }
 
 .tab {
@@ -14,27 +13,27 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 7px 12px;
+  height: 30px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 9px;
   color: var(--text-secondary);
   background: transparent;
   cursor: pointer;
-  font-size: var(--fs-sm);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .tab:hover {
-  background: var(--tint-muted-soft);
   color: var(--text-primary);
 }
 
 .tab[aria-pressed="true"] {
   color: var(--text-primary);
-  background: var(--bg-surface);
+  background: var(--bg-overlay);
 }
 
 .tab:focus-visible {
-  outline: 2px solid var(--accent-action);
+  outline: 2px solid var(--accent-primary);
   outline-offset: 1px;
 }

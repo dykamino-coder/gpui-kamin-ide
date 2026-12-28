@@ -55,3 +55,29 @@ fn a_window_from_a_corner_grows_from_that_corner() {
     assert_eq!(seen.right(), state.at.right());
     assert!(seen.top() > state.at.top() && seen.left() > state.at.left());
 }
+
+#[test]
+fn its_shadow_lies_around_what_is_seen() {
+    let bloom = Bloom::new(16.0);
+    *bloom.state.borrow_mut() = opening(0.5);
+    let shadow = Shown {
+        bloom: bloom.clone(),
+        part: Part::Shadow,
+    };
+    let state = bloom.state.borrow();
+    let at = state.at.scale(1.0);
+    let map = shadow.transform();
+    let seen = state.placed(state.seen(), state.grown());
+    for (corner, place) in [
+        (at.origin, seen.origin),
+        (at.bottom_right(), seen.bottom_right()),
+    ] {
+        let x = corner.x.0 * map.rotation_scale[0][0] + map.translation[0];
+        let y = corner.y.0 * map.rotation_scale[1][1] + map.translation[1];
+        assert!((x - place.x.0).abs() < 0.01 && (y - place.y.0).abs() < 0.01);
+    }
+    // The blurred margin is never cut.
+    let ink = at.dilate(ScaledPixels(60.0));
+    let covers = shadow.reach(ink).expect("a bounded place");
+    assert!(covers.left() <= ink.left() && covers.bottom() >= ink.bottom());
+}

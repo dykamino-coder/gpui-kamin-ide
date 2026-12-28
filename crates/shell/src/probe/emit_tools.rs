@@ -108,6 +108,10 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
         "allThemes" => ShellEvent::Style(StyleEvent::AllThemes(
             req.get("dir").and_then(Value::as_bool).unwrap_or(true),
         )),
+        // {"cmd":"emit","kind":"islands","dir":false} joins the panels.
+        "islands" => ShellEvent::Style(StyleEvent::Islands(
+            req.get("dir").and_then(Value::as_bool).unwrap_or(true),
+        )),
         "picture" => {
             let part = |key: &str, other: f32| {
                 (req.get(key).and_then(Value::as_f64)).map_or(other, |v| v as f32)

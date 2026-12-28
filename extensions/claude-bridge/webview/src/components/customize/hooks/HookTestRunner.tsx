@@ -163,7 +163,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
         <button
           type="button"
           onClick={regenSample}
-          style="padding:4px 10px;background:transparent;border:1px solid var(--control-border);border-radius:var(--radius-sm);color:var(--text-secondary);cursor:pointer;font-size:var(--fs-xs)"
+          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary)"
         >
           <i class="fas fa-rotate" /> Regenerate sample
         </button>
@@ -178,8 +178,8 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
           onInput={(e) => setPayloadText(e.currentTarget.value)}
           spellcheck={false}
           style="
-            width:100%;min-height:220px;background:var(--bg-base);
-            border:1px solid var(--control-border);border-radius:var(--radius-sm);
+            width:100%;min-height:220px;background:var(--bg-raised);
+            border:1px solid var(--control-border);border-radius:10px;
             color:var(--text-primary);padding:var(--space-2) var(--space-3);
             font-family:var(--font-mono);font-size:var(--fs-sm);resize:vertical;
           "
@@ -224,7 +224,7 @@ export function HookTestRunner({ event, matcher, handler, asModal, onClose }: Pr
               <div style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600;margin-bottom:4px">
                 <i class={`fas ${decision.decision === 'deny' || decision.decision === 'block' ? 'fa-ban' : 'fa-check'}`}
                    style={`color:${decision.decision === 'deny' || decision.decision === 'block' ? 'var(--accent-red)' : 'var(--accent-green)'}`} />
-                <span style="text-transform:uppercase;letter-spacing:0.04em">decision: {decision.decision || 'parsed'}</span>
+                <span style="letter-spacing:0.04em">decision: {decision.decision || 'parsed'}</span>
               </div>
               {decision.message && <div style="font-size:var(--fs-sm);color:var(--text-primary);white-space:pre-wrap">{decision.message}</div>}
               {decision.reason && <div style="font-size:var(--fs-sm);color:var(--text-secondary);white-space:pre-wrap;margin-top:4px">Reason: {decision.reason}</div>}

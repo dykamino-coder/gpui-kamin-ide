@@ -6,8 +6,10 @@ use crate::colors::rgba;
 use crate::events::StyleEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
-use crate::ui::focus_ring::focusable;
+use crate::ui::focus_ring::{FocusRing, focusable};
 use crate::ui::icon::ui_icon;
+use crate::ui::motion::glide::Strip;
+use crate::ui::pane;
 use crate::ui::slider::slider;
 use gpui::prelude::*;
 use gpui::{AnyElement, ObjectFit, RenderImage, SharedString, div, img, px};
@@ -147,6 +149,25 @@ pub(super) fn sliders(view: &View, pen: Pen) -> [gpui::Div; 2] {
         )
     };
     [blur.mt(px(8.0)), depth]
+}
+
+/// Joined | Islands.
+pub(super) fn panels(pen: Pen) -> impl IntoElement {
+    const WAYS: Strip = pane::switch_strip("style-panels");
+    let islands = kamin_metrics::islands();
+    let item = |id: &'static str, text: &'static str, on: bool| {
+        let act = pen.styles(StyleEvent::Islands(id == "panels-islands"));
+        pane::switch_item(WAYS, id, text, on, pen.p)
+            .flex_1()
+            .justify_center()
+            .focus_ring(id, 7.0, rgba(pen.p.accent_primary))
+            .on_press(act)
+    };
+    let switch = pane::switch(WAYS, pen.p)
+        .child(item("panels-joined", "Joined", !islands))
+        .child(item("panels-islands", "Islands", islands))
+        .child(WAYS.layer());
+    row("Panels", switch.into_any_element(), pen)
 }
 
 fn changes(pen: Pen) -> impl Fn(Look, bool) + 'static {

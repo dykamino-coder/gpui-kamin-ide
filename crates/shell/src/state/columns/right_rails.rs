@@ -28,7 +28,7 @@ impl RootView {
             .relative()
             .flex_shrink_0()
             // Half of the gap is the margin of the panel beside it
-            .ml(px(m::GAP / 2.0))
+            .ml(px(m::gap() / 2.0))
             .w(px(m::RIGHT_RAIL_WIDTH))
             .h_full()
             .flex()

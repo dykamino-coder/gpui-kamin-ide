@@ -11,12 +11,10 @@ import './theme/webview-overrides.css'
 import './theme/kamin-bridge.css'
 import './bridge-shim'
 import { applyInitialTheme } from './theme/apply-theme'
-import { installHljsThemeSwapper } from './theme/highlight-theme'
 import { notifyHostReady } from './lib/host-ready'
 import { ToolsRoot } from './roots/ToolsRoot'
 
 applyInitialTheme()
-installHljsThemeSwapper()
 
 const root = document.getElementById('root') ?? (() => {
   const d = document.createElement('div'); d.id = 'root'; document.body.appendChild(d); return d

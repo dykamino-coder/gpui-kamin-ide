@@ -27,17 +27,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: var(--space-1) var(--space-2);
+  height: 30px;
+  padding: 0 9px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: 9px;
   background: transparent;
   color: var(--text-muted);
-  font-size: var(--fs-sm);
+  font-size: 13px;
   cursor: pointer;
 }
 
 .steer:hover:not(:disabled) {
-  background: var(--tint-muted-medium);
+  background: var(--bg-surface);
   color: var(--text-primary);
 }
 
@@ -57,7 +58,6 @@
 }
 
 @container composer (max-width: 260px) {
-  .controls:global(#input-controls) { padding-inline: 4px; gap: 2px; }
   .controls:global(#input-controls) :global(.perm-trigger) { padding-inline: 2px; }
   .controls > :last-child { max-width: 68%; }
 }

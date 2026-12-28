@@ -1,6 +1,6 @@
 /* Browser equivalent of GPUI webview_theme.rs palette injection. */
 :root {
-  --vscode-font-family: 'Bricolage Grotesque',system-ui,sans-serif;
+  --vscode-font-family: 'Geist',system-ui,sans-serif;
   --vscode-font-size: 14px;
   --font-mono: 'JetBrains Mono',Consolas,monospace;
 }

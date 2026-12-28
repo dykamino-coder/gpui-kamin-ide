@@ -40,7 +40,8 @@
     --rail-above: 24px;
     --rail-below: 0px;
   }
-}.rail button {
+}
+.rail button {
   display: flex;
   align-items: center;
   width: 25px;
@@ -63,11 +64,8 @@
 }
 .rail button[aria-current='true'] span {
   width: 20px;
-  color: #fff;
-  opacity: 1;
-}
-:global([data-theme='light']) .rail button[aria-current='true'] span {
   color: var(--text-primary);
+  opacity: 1;
 }
 /* Ten older parts behind one mark: a thick bar, hollow while its parts show. */
 .rail .head {

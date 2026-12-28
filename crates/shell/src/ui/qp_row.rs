@@ -69,7 +69,7 @@ impl QpRows {
         }
         let heading = self
             .menu
-            .heading(SharedString::from(it.label.to_uppercase()));
+            .heading(SharedString::from(it.label.clone()));
         row.when(pos > 0, |row| row.child(self.menu.rule()))
             .child(heading)
     }

@@ -44,7 +44,7 @@ pub(crate) fn row_body(
         ));
     }
     row = row
-        .child(node_icon(node, expanded))
+        .child(node_icon(node, expanded, p))
         .child(tree::name(node.label.clone(), row_group, None, p))
         .when_some(node.description.clone(), |d, desc| {
             // инлайн-стиль оригинала: opacity .55, ml 6, 0.85em

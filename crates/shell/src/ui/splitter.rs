@@ -1,21 +1,31 @@
-//! The handles in the gaps between panels. A vertical one shows a bar that
-//! fades to its ends under the pointer and nothing otherwise; a horizontal one
-//! has a short grip in its middle.
+//! The handles between panels. A vertical one shows a bar that fades to its ends
+//! under the pointer and nothing otherwise; a horizontal one has a short grip in
+//! its middle.
+//!
+//! A handle stands in the panel after it and is painted over both. It takes no
+//! room in the layout: joined panels have no gap between them.
 //!
 //! The hover is state of the window. The handles let every mouse release
 //! through to it: one that is kept here would leave the panel stuck to the
-//! pointer.
+//! pointer. A press ends here: under the handle there may be a page.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, MouseDownEvent, Window, div, px};
 use kamin_metrics as m;
 
 use crate::colors::{rgba, tint};
+use crate::probe::registry::probe_area;
 
-/// A handle lies on the picture and takes its colour from it: a veil that is
-/// light on a dark picture and dark on a light one.
-fn over_picture(share: f32) -> gpui::Rgba {
-    tint(rgba(kamin_theme::current_palette().glass.ink), share)
+/// A handle takes its colour from what it lies on, the picture or the panels: a
+/// veil that is light on dark and dark on light.
+fn veil(share: f32) -> gpui::Rgba {
+    let p = kamin_theme::current_palette();
+    let ink = if m::islands() {
+        p.glass.ink
+    } else {
+        p.text_primary
+    };
+    tint(rgba(ink), share)
 }
 
 /// Полоса вертикального грипа: 3 сегмента (fade-in 30% / solid 40% / fade-out).
@@ -50,8 +60,8 @@ fn v_bar(color: gpui::Rgba, width: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// The handle between two columns. It takes no width; `from` is where its zone
-/// begins beside the border of the columns.
+/// The handle between two columns. `from`: where its zone begins in the panel
+/// that holds it.
 pub fn v_handle(
     id: &'static str,
     show: bool,
@@ -62,31 +72,14 @@ pub fn v_handle(
     on_down: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
     on_hover: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let bar_color = over_picture(0.5);
-    div()
-        .relative()
-        .w(px(0.))
+    zone(id, dragging, on_down, on_hover)
+        .left(px(from))
+        .top_0()
+        .w(px(m::HANDLE))
         .h_full()
-        .flex_shrink_0()
-        .child(
-            div()
-                .id(id)
-                .absolute()
-                .left(px(from))
-                .top_0()
-                .w(px(m::GAP))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_col_resize()
-                .when(!dragging, |el| {
-                    el.tooltip(crate::ui::tooltip::tooltip("Drag to resize"))
-                })
-                .on_mouse_down(gpui::MouseButton::Left, on_down)
-                .on_hover(on_hover)
-                .when(show, |el| el.child(v_bar(bar_color, 3.0))),
-        )
+        .cursor_col_resize()
+        .child(probe_area(id))
+        .when(show, |el| el.child(v_bar(veil(0.5), 3.0)))
         .into_any_element()
 }
 
@@ -94,38 +87,48 @@ pub fn v_handle(
 pub fn h_handle(
     id: &'static str,
     show: bool,
-    // См. v_handle: во время драга тултип глушится.
     dragging: bool,
+    from: f32,
     on_down: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
     on_hover: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
     let (width, color) = if show {
-        (44.0, over_picture(0.75))
+        (44.0, veil(0.75))
     } else {
-        (32.0, over_picture(0.28))
+        (32.0, veil(0.28))
     };
     let grip = div().w(px(width)).h(px(3.0)).rounded(px(1.5)).bg(color);
+    // Joined panels: a page above the line is drawn over what lies on it.
+    let under = if m::islands() { 0.0 } else { 3.0 };
+    let grip = div().relative().top(px(under)).child(grip);
+    zone(id, dragging, on_down, on_hover)
+        .top(px(from))
+        .left_0()
+        .right_0()
+        .h(px(m::HANDLE))
+        .cursor_row_resize()
+        .child(grip.child(probe_area(id)))
+        .into_any_element()
+}
+
+fn zone(
+    id: &'static str,
+    dragging: bool,
+    on_down: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
+    on_hover: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
-        .flex_shrink_0()
-        .h(px(m::GAP))
-        // БЕЗ w_full: percent-ширина flex-col-ребёнка в gpui/taffy ломается
-        // до интринсика (грип «уезжал» влево) — align-stretch растягивает сам
-        .min_w(px(0.))
+        .absolute()
         .flex()
         .items_center()
         .justify_center()
-        .cursor_row_resize()
         .when(!dragging, |el| {
             el.tooltip(crate::ui::tooltip::tooltip("Drag to resize"))
         })
-        .on_mouse_down(gpui::MouseButton::Left, on_down)
+        .on_mouse_down(gpui::MouseButton::Left, move |event, window, cx| {
+            cx.stop_propagation();
+            on_down(event, window, cx);
+        })
         .on_hover(on_hover)
-        .child(
-            div()
-                .relative()
-                .child(crate::probe::registry::probe_area(id))
-                .child(grip),
-        )
-        .into_any_element()
 }

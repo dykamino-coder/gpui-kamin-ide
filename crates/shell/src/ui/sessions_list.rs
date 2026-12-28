@@ -103,7 +103,7 @@ pub fn sessions_sidebar(
             .my(px(10.0))
             .bg(rgba(p.line)),
     );
-    // PROJECTS header
+    // The heading of the projects
     root = root.child(
         div()
             // `.header { flex-shrink: 0 }`
@@ -118,7 +118,7 @@ pub fn sessions_sidebar(
             .letter_spacing(px(11.0 * 0.075))
             .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
             .text_color(rgba(p.text_muted))
-            .child(view.message.unwrap_or("PROJECTS"))
+            .child(view.message.unwrap_or("Projects"))
             .whitespace_nowrap(),
     );
 

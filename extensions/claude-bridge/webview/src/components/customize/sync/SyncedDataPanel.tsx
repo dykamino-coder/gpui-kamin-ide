@@ -22,7 +22,7 @@ export function SyncedDataPanel(): JSX.Element {
           type="button"
           onClick={forceSyncAndLoad}
           disabled={loading}
-          style="background:var(--bg-surface);border:1px solid var(--control-border);color:var(--accent-green);padding:4px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer"
+          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary)"
         >
           <i class="fas fa-upload" style="margin-right:6px" />
           Force sync now
@@ -31,7 +31,7 @@ export function SyncedDataPanel(): JSX.Element {
           type="button"
           onClick={load}
           disabled={loading}
-          style="background:var(--bg-surface);border:1px solid var(--control-border);color:var(--text-primary);padding:4px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);cursor:pointer"
+          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary)"
         >
           <i class={loading ? 'fas fa-spinner fa-spin' : 'fas fa-rotate'} style="margin-right:6px" />
           Reload
@@ -54,7 +54,7 @@ export function SyncedDataPanel(): JSX.Element {
       )}
 
       <div style="flex:1;display:flex;gap:12px;min-height:0;overflow:hidden">
-        <div style="flex:0 0 42%;max-width:520px;display:flex;flex-direction:column;min-height:0;overflow:auto;padding:8px;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm)">
+        <div style="flex:0 0 42%;max-width:520px;display:flex;flex-direction:column;min-height:0;overflow:auto;padding:8px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md)">
           {loading && !data && <div style="color:var(--text-muted);font-size:var(--fs-xs)">Loading…</div>}
           {data && !hasAnything && (
             <div style="color:var(--text-muted);font-size:var(--fs-xs);padding:8px 2px">Empty — nothing synced yet</div>
@@ -62,7 +62,7 @@ export function SyncedDataPanel(): JSX.Element {
           {data && data.user.tree.length > 0 && (
             <div style="margin-bottom:12px">
               <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-                <i class="fas fa-user" style="color:var(--accent-green);font-size:10px" />
+                <i class="fas fa-user" style="color:var(--accent-green);font-size:13px" />
                 <span style="color:var(--text-primary);font-weight:600;font-size:var(--fs-sm)">User-level</span>
               </div>
               <SyncTree
@@ -78,7 +78,7 @@ export function SyncedDataPanel(): JSX.Element {
           {data && data.projects.map(p => (
             <div key={p.path} style="margin-bottom:12px">
               <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-                <i class="fas fa-folder" style="color:var(--accent-orange);font-size:10px" />
+                <i class="fas fa-folder" style="color:var(--accent-orange);font-size:13px" />
                 <span style="color:var(--text-primary);font-weight:600;font-size:var(--fs-sm)" title={p.projectPath}>
                   {p.projectPath.split(/[\\/]/).slice(-2).join('/')}
                 </span>
@@ -95,7 +95,7 @@ export function SyncedDataPanel(): JSX.Element {
           ))}
         </div>
 
-        <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg-mantle);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);overflow:hidden">
+        <div style="flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);overflow:hidden">
           <SyncFileViewer
             selected={selected}
             fileData={fileData}

@@ -62,7 +62,7 @@
   text-overflow: ellipsis;
   min-width: 0;
   padding-left: 4px;
-  border-left: 1px solid var(--bg-surface);
+  border-left: 1px solid var(--line);
 }
 
 /* Non-blocking background-refresh bar (cache already shown; content stays live). */
@@ -105,4 +105,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.bgBarLabel > i { font-size: 10px; }
+.bgBarLabel > i { font-size: 13px; }

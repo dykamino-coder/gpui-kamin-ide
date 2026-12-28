@@ -103,9 +103,9 @@ pub(crate) fn row_of(
         Lead::of(e.is_dir, expanded)
     };
     let picture = if e.is_dir {
-        crate::icon_theme::folder_img(&e.name, expanded, false)
+        crate::icon_theme::folder_img(&e.name, expanded, false, p)
     } else {
-        crate::icon_theme::file_img(&e.name)
+        crate::icon_theme::file_img(&e.name, p)
     };
     let deco = tree.deco.get(&path).and_then(|d| d.as_ref());
     row = row

@@ -1,10 +1,10 @@
 .dropOverlay {
   position: fixed;
-  inset: 0;
+  inset: 8px;
   z-index: 9998;
   background: var(--tint-primary-medium);
-  border: 3px dashed var(--accent-primary);
-  border-radius: var(--radius-sm);
+  border: 1.5px dashed var(--accent-primary);
+  border-radius: var(--radius-lg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -22,6 +22,5 @@
 }
 
 .dropContent i {
-  font-size: 48px;
-  opacity: 0.8;
+  font-size: 36px;
 }

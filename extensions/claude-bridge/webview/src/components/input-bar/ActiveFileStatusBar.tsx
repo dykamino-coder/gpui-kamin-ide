@@ -28,13 +28,13 @@ export function ActiveFileStatusBar(): JSX.Element | null {
         padding:2px 10px;
         max-width:800px;width:100%;margin:0 auto;
         font-size:var(--fs-xs);color:${willAttach ? 'var(--accent-primary)' : 'var(--text-muted)'};
-        font-family:ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+        font-family:var(--font-mono);
         white-space:nowrap;overflow:hidden;
         opacity:${willAttach ? 1 : 0.7};
         transition:color 140ms, opacity 140ms;
       `}
     >
-      <i class={willAttach ? 'fas fa-paperclip' : 'fas fa-file-lines'} style="font-size:9px;flex-shrink:0" />
+      <i class={willAttach ? 'fas fa-paperclip' : 'fas fa-file-lines'} style="font-size:12px;flex-shrink:0" />
       <span style="overflow:hidden;text-overflow:ellipsis;min-width:0">{basename(sel.path)}</span>
       <span style="color:var(--text-disabled)">·</span>
       <span style="flex-shrink:0">{range}</span>

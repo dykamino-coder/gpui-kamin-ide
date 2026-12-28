@@ -6,30 +6,31 @@
 }
 
 .primary {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  border: 1px solid var(--accent-action);
   background: var(--accent-action);
   color: var(--accent-action-fg);
-  transition: opacity 0.15s;
-  font-weight: 500;
 }
 
 .primary:hover {
-  opacity: 0.9;
+  background: var(--accent-action-hover);
 }
 
 .secondary {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  border: 1px solid var(--bg-overlay);
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
   background: var(--bg-surface);
-  color: var(--text-secondary);
-  transition: background 0.15s;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
 }
 
 .secondary:hover {
@@ -37,18 +38,19 @@
 }
 
 .danger {
-  padding: 6px 14px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  border: 1px solid var(--accent-red);
-  background: transparent;
+  background: color-mix(in srgb, var(--accent-red) 14%, transparent);
   color: var(--accent-red);
-  transition: background 0.15s;
 }
 
 .danger:hover {
-  background: var(--tint-red-soft);
+  background: color-mix(in srgb, var(--accent-red) 22%, transparent);
 }
 
 .error {

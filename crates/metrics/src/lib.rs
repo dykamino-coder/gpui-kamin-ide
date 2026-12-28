@@ -2,7 +2,10 @@
 //! Значения ДОСЛОВНО из kamin-ide 0.2.87: layout-tokens.css + constants.ts (plan/20 §6, plan/30).
 //! Ни одного магического числа в компонентах — только ссылки сюда.
 
+mod islands;
 pub mod layout_math;
+
+pub use islands::{card_radius, gap, islands, panel_body_radius, set_islands};
 
 // ── Окно (plan/10) ──────────────────────────────────────────────
 pub const WINDOW_DEFAULT_WIDTH: f32 = 1400.0;
@@ -20,12 +23,12 @@ pub const STATUS_BAR_HEIGHT: f32 = 36.0;
 /// The head of a panel, and the row of a tool under it.
 pub const PANEL_HEAD: f32 = 56.0;
 pub const PANEL_ROW: f32 = 40.0;
-/// Between two islands: the picture behind the window is seen there.
-pub const GAP: f32 = 8.0;
+/// The width of the zone in which the pointer takes a handle between panels.
+pub const HANDLE: f32 = 8.0;
 
 /// The height of the panels in a window of the height `window`.
 pub fn body_height(window: f32) -> f32 {
-    (window - TITLEBAR_HEIGHT - STATUS_BAR_HEIGHT - 2.0 * GAP).max(0.0)
+    (window - TITLEBAR_HEIGHT - STATUS_BAR_HEIGHT - 2.0 * gap()).max(0.0)
 }
 
 /// Пол вьюпорта адаптера (`layout-autosave.ts:170-171`): свёрнутое окно
@@ -45,11 +48,8 @@ pub const RADIUS_SM: f32 = 8.0;
 /// Rows of the sidebar, fields and buttons of the frame.
 pub const RADIUS_ITEM: f32 = 11.0;
 pub const RADIUS_MD: f32 = 12.0;
-pub const RADIUS_CARD: f32 = 15.0;
 /// Popovers and dialogs.
 pub const RADIUS_LG: f32 = 16.0;
-/// What fills a panel ends inside its 1 px frame: with a smaller radius it covers the frame's arc.
-pub const RADIUS_PANEL_BODY: f32 = RADIUS_CARD - 1.0;
 
 // ── Шрифтовая шкала (едина с Bridge webview, Claude & Codex) ────
 // Шкала Claude desktop, общая для оболочки и Bridge webview (`--fs-*` в

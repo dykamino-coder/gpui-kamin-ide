@@ -13,16 +13,23 @@ macro_rules! photo {
     };
 }
 
-/// Name and file, in the order of the Style window.
+/// Name and file, in the order of the Style window. Where they come from:
+/// `assets/photos/SOURCES.md`.
 pub(crate) const BUILT_IN: &[(&str, &[u8])] = &[
     photo!("lake"),
     photo!("ridge"),
     photo!("peak"),
     photo!("city"),
     photo!("dune"),
+    photo!("haze"),
+    photo!("wave"),
+    photo!("bay"),
     photo!("fog"),
     photo!("meadow"),
-    photo!("bay"),
+    photo!("lilac"),
+    photo!("dusk"),
+    photo!("ember"),
+    photo!("frost"),
 ];
 
 /// A larger photo is scaled down at once: only its blurred colours are used.

@@ -19,19 +19,19 @@
 
 .actionBtn {
   margin-left: auto;
-  padding: 4px 14px;
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
-  border: 1px solid var(--control-border);
-  background: transparent;
-  color: var(--text-primary);
-  transition: all 0.15s;
 }
 
 .actionBtn:hover {
-  background: var(--bg-surface);
+  background: var(--bg-overlay);
 }
 
 .actionBtn:disabled {

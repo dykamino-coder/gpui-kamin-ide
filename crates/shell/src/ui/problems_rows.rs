@@ -66,7 +66,7 @@ pub(crate) fn file_row(
                 )),
         )
         .child(
-            crate::icon_theme::file_img(name)
+            crate::icon_theme::file_img(name, p)
                 .flex_shrink_0()
                 .w(px(16.0))
                 .h(px(16.0)),

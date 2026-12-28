@@ -48,7 +48,7 @@ export function retryLabel(secondsLeft: number, attempt: number): string {
 
 /** Compact "traffic-light" status dot — replaces the previous text badge.
  *  The chat title is the dominant chrome of the header now; status reads
- *  as a single 12-px coloured dot with the full label in a tooltip. */
+ *  as a single 7-px coloured dot with the full label in a tooltip. */
 export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt, refusal, transportFailure, syncFailed }: ConnectionStatusBadgeProps): JSX.Element {
   const pending = nextRetryAt !== undefined && status !== 'connected'
   const synced = !(syncFailed && status === 'connected')
@@ -68,7 +68,7 @@ export function ConnectionStatusBadge({ status, error, nextRetryAt, retryAttempt
       data-tooltip={tooltip}
       aria-label={prefix + label}
       role="img"
-      style={`width:12px;height:12px;border-radius:50%;flex-shrink:0;background:${color};box-shadow:0 0 0 3px color-mix(in srgb, ${color} 18%, transparent)`}
+      style={`width:7px;height:7px;margin:0 4px;border-radius:50%;flex-shrink:0;background:${color}`}
     />
   )
 }

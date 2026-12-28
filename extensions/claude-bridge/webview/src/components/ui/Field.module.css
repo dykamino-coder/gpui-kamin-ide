@@ -3,8 +3,8 @@
 .field { display: flex; flex-direction: column; gap: 5px; }
 
 .label {
-  font-size: var(--fs-sm, 12px);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-secondary);
 }
 .required { color: var(--accent-red, #f85149); margin-left: 3px; }

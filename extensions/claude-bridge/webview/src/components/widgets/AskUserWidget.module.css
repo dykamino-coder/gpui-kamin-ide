@@ -1,9 +1,8 @@
 .card {
-  background: var(--bg-primary);
-  border: 1px solid var(--bg-surface);
-  border-radius: var(--radius-md);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--ring-soft);
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.5);
   animation: widget-slide-in 0.2s ease-out;
   display: flex;
   flex-direction: column;
@@ -20,6 +19,6 @@
 
 /* The check of an answered question. */
 .questions i {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--accent-green);
 }

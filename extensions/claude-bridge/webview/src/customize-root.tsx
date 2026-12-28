@@ -1,7 +1,6 @@
 import { render } from 'preact'
 import '@xterm/xterm/css/xterm.css'
 import './theme/icons'
-import './theme/brand-icons'
 import './theme/global.css'
 import './theme/dark-theme.css'
 import './theme/light-theme.css'
@@ -12,12 +11,10 @@ import './theme/webview-overrides.css'
 import './theme/kamin-bridge.css'
 import './bridge-shim'
 import { applyInitialTheme } from './theme/apply-theme'
-import { installHljsThemeSwapper } from './theme/highlight-theme'
 import { notifyHostReady } from './lib/host-ready'
 import { CustomizeRoot } from './roots/CustomizeRoot'
 
 applyInitialTheme()
-installHljsThemeSwapper()
 
 const root = document.getElementById('root') ?? (() => {
   const d = document.createElement('div'); d.id = 'root'; document.body.appendChild(d); return d

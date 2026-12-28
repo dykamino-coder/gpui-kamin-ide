@@ -10,10 +10,9 @@ use crate::ui::popover::glass;
 use gpui::prelude::*;
 use gpui::{div, px};
 use kamin_metrics as m;
-use kamin_theme::Palette;
 
 impl RootView {
-    pub(crate) fn with_main_overlays<E>(&self, root: E, p: &'static Palette) -> E
+    pub(crate) fn with_main_overlays<E>(&self, root: E) -> E
     where
         E: gpui::Styled + gpui::ParentElement + gpui::prelude::Element,
     {

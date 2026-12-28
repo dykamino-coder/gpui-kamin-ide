@@ -11,5 +11,5 @@ pub mod assets {
     include!(concat!(env!("OUT_DIR"), "/cat_assets.rs"));
 }
 
-pub use assets::CAT_ICONS;
+pub use assets::{CAT_ICONS, UI_ICONS};
 pub use cat::{file_icon, folder_icon};

@@ -2,7 +2,7 @@
   margin-top: 20px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--bg-surface);
+  border: 1px solid var(--ring-soft);
   border-radius: var(--radius-sm);
   background: var(--bg-sidebar);
   overflow: hidden;
@@ -16,13 +16,12 @@
   gap: 8px;
   padding: 6px 10px;
   background: var(--bg-mantle);
-  border-bottom: 1px solid var(--bg-surface);
+  border-bottom: 1px solid var(--line);
   font-size: var(--fs-xs);
   color: var(--text-secondary);
 }
 
 .title {
-  text-transform: uppercase;
   letter-spacing: 0.5px;
   font-weight: 600;
   color: var(--text-primary);
@@ -36,13 +35,15 @@
 .spacer { flex: 1; }
 
 .btn {
-  padding: 4px 10px;
-  border-radius: var(--radius-xs);
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  border: 1px solid var(--bg-overlay);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  font-size: var(--fs-sm);
 }
 
 .btn:hover:not(:disabled) {
@@ -57,7 +58,7 @@
 .list {
   flex: 1;
   overflow-y: auto;
-  font-family: 'Cascadia Code', 'Fira Code', Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   line-height: 1.45;
   padding: 6px 0;
@@ -89,7 +90,6 @@
 }
 
 .level {
-  text-transform: uppercase;
   font-size: var(--fs-xs);
   letter-spacing: 0.3px;
   padding-top: 1px;

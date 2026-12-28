@@ -32,6 +32,7 @@ impl RootView {
                 self.style.pack_samples.insert(id, paths);
             }
             StyleEvent::Picture(look, keep) => self.show_picture(look, keep),
+            StyleEvent::Islands(on) => super::super::style::set_islands(on),
             StyleEvent::PictureReady(picture) => {
                 if let Some(old) = crate::backdrop::show(picture) {
                     cx.drop_image(old, None);

@@ -38,11 +38,12 @@ impl RootView {
                     .child(gap_wrap(crate::ui::card::card(p, card))),
             );
         }
-        if top_on && bottom_on {
-            column = column.child(self.splitter(DragKind::FileBottom, cx));
-        }
         if bottom_on {
-            column = column.child(self.file_bottom_card(window, cx, p, file_bottom_px, top_on));
+            let card = self.file_bottom_card(window, cx, p, file_bottom_px, top_on);
+            column = column.child(card.when(top_on, |el| {
+                el.mt(px(kamin_metrics::gap()))
+                    .child(self.splitter(DragKind::FileBottom, cx))
+            }));
         }
         column.into_any_element()
     }
@@ -157,7 +158,7 @@ impl RootView {
         p: &'static Palette,
         file_bottom_px: f32,
         beside_file: bool,
-    ) -> AnyElement {
+    ) -> gpui::Div {
         // Слот centralBottom: стрип-панель (как у центральных
         // нижних оригинала), консоль = тул слота
         let slot = crate::activity::PanelSlot::CentralBottom;
@@ -165,6 +166,7 @@ impl RootView {
         // `style={{ height: Npx, flexShrink: 0 }}`
         // (`FilePanel.tsx:145`) — низ ведёт, верх остаток
         div()
+            .relative()
             .map(|d| {
                 if beside_file {
                     d.h(px(file_bottom_px)).flex_shrink_0()
@@ -205,6 +207,5 @@ impl RootView {
                 )
                 .into_any_element(),
             ))
-            .into_any_element()
     }
 }

@@ -31,7 +31,7 @@ export function PanelTabs<T extends string>({ tabs, active, onChange }: {
           >
             <span>{t.label}</span>
             {t.count !== undefined && (
-              <span style={`font-size:var(--fs-xs);font-weight:700;padding:0 5px;border-radius:999px;`
+              <span style={`font-size:var(--fs-xs);font-weight:600;padding:0 5px;border-radius:999px;`
                 + `background:${on ? 'color-mix(in srgb, var(--accent-primary) 22%, transparent)' : 'var(--tint-muted-medium)'};`
                 + `color:${on ? 'var(--accent-primary)' : 'var(--text-muted)'}`}>{t.count}</span>
             )}

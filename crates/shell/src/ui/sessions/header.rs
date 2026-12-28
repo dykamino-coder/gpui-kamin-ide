@@ -4,6 +4,7 @@ use crate::colors::rgba;
 use crate::host_link::{HoverPillSource, ShellEvent};
 use crate::ui::icon::ui_icon;
 use crate::ui::motion::glide::Ground;
+use crate::ui::motion::turn::folding;
 use crate::ui::sessions::pill::anchor_probe;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -95,7 +96,9 @@ pub(crate) fn project_header(
                 .flex()
                 .justify_center()
                 .text_color(rgba(p.text_muted))
-                .child(
+                .child(folding(
+                    "arrow",
+                    !collapsed,
                     ui_icon(
                         if collapsed {
                             "chevron-right"
@@ -105,12 +108,12 @@ pub(crate) fn project_header(
                         14.0,
                     )
                     .text_color(rgba(p.text_muted)),
-                ),
+                )),
         )
         .child(if folder_path.is_some_and(|f| !f.is_empty()) {
             // Catppuccin folder-иконка ПО ИМЕНИ папки (TreeIcon оригинала:
             // Downloads со стрелкой, test с карандашом и т.д.)
-            crate::icon_theme::folder_img(name, !collapsed, false)
+            crate::icon_theme::folder_img(name, !collapsed, false, p)
                 .flex_shrink_0()
                 .w(px(16.0))
                 .h(px(16.0))

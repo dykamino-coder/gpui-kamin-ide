@@ -45,7 +45,7 @@ function CompactBoundary({ entry }: { entry: JsonlEntryData }): JSX.Element {
     <div
       class="jsonl-entry system-divider"
     >
-      <i class="fas fa-compress" style="font-size:10px;color:var(--text-secondary)" />
+      <i class="fas fa-compress" style="font-size:13px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary);font-weight:600">Conversation compacted</span>
       {parts.length > 0 && (
         <span class="system-divider-metrics">
@@ -97,13 +97,13 @@ function ApiErrorBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-triangle-exclamation" style="font-size:10px;color:var(--accent-red)" />
+        <i class="fas fa-triangle-exclamation" style="font-size:13px;color:var(--accent-red)" />
         {' '}
         <span style="color:var(--accent-red);font-weight:600">API error</span>
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:6px 12px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-code);font-family:ui-monospace,Consolas,monospace;line-height:1.55">
+      <div style="padding:6px 12px;background:var(--tint-red-soft-2);border:1px solid var(--tint-red-border);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-code);font-family:var(--font-mono);line-height:1.55">
         <span style="color:var(--accent-red)">{code}</span>
         {path && <span style="color:var(--text-muted)"> · {path}</span>}
         {retryIn !== null && (
@@ -120,13 +120,13 @@ function AwaySummaryBlock({ entry }: { entry: JsonlEntryData }): JSX.Element | n
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-moon" style="font-size:10px;color:var(--accent-primary)" />
+        <i class="fas fa-moon" style="font-size:13px;color:var(--accent-primary)" />
         {' '}
         <span style="color:var(--accent-primary);font-weight:600">Away summary</span>
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap">{content}</div>
+      <div style="padding:8px 12px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm);line-height:1.55;white-space:pre-wrap">{content}</div>
     </div>
   )
 }
@@ -151,7 +151,7 @@ function ModelFallbackBlock({ entry }: { entry: JsonlEntryData }): JSX.Element {
       <div style="padding:6px 12px;background:var(--tint-yellow-soft-2, var(--bg-primary));border:1px solid var(--tint-yellow-border, var(--bg-surface));border-radius:var(--radius-sm);margin-top:4px;color:var(--text-subtext);font-size:var(--fs-xs);line-height:1.55">
         {content && <div style="color:var(--text-primary)">{content}</div>}
         {(from || to) && (
-          <div style="margin-top:2px;font-family:ui-monospace,Consolas,monospace;color:var(--text-muted)">
+          <div style="margin-top:2px;font-family:var(--font-mono);color:var(--text-muted)">
             {from ?? '?'} <span style="color:var(--accent-yellow)">→</span> {to ?? '?'}
           </div>
         )}
@@ -167,7 +167,7 @@ function PermissionsResetLine({ entry }: { entry: JsonlEntryData }): JSX.Element
       class="jsonl-entry system-divider"
       data-permissions-reset=""
     >
-      <i class="fas fa-shield-halved" style="font-size:10px;color:var(--text-secondary)" />
+      <i class="fas fa-shield-halved" style="font-size:13px;color:var(--text-secondary)" />
       <span style="color:var(--text-secondary)">{entry.content}</span>
       {entry.timestamp && (
         <span class="system-divider-time"><JsonlTimestamp timestamp={entry.timestamp} /></span>
@@ -217,8 +217,8 @@ export function SystemEntry({ entry }: { entry: JsonlEntryData }): JSX.Element |
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
         {entry.level === 'warning'
-          ? <i class="fas fa-triangle-exclamation" style="font-size:10px;color:var(--accent-yellow)" role="img" aria-label="Warning" />
-          : <i class="fas fa-gear" style="font-size:10px;color:var(--text-disabled)" aria-hidden="true" />}
+          ? <i class="fas fa-triangle-exclamation" style="font-size:13px;color:var(--accent-yellow)" role="img" aria-label="Warning" />
+          : <i class="fas fa-gear" style="font-size:13px;color:var(--text-disabled)" aria-hidden="true" />}
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>

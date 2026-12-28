@@ -69,7 +69,7 @@ pub(crate) fn root_row(
     })
     .child(pane::tree::lead(lead, p))
     .child(
-        crate::icon_theme::folder_img(title, root_expanded, true)
+        crate::icon_theme::folder_img(title, root_expanded, true, p)
             .flex_shrink_0()
             .size(px(pane::tree::ICON)),
     )

@@ -16,7 +16,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
   return (
     <div class="jsonl-entry jsonl-entry-system">
       <div class="entry-role">
-        <i class="fas fa-file-lines" style="font-size:10px;color:var(--text-secondary)" />
+        <i class="fas fa-file-lines" style="font-size:13px;color:var(--text-secondary)" />
         {' '}
         <span style="color:var(--text-secondary);font-weight:600">Pre-compact summary</span>
         {' '}
@@ -24,7 +24,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
         {' '}
         {entry.timestamp && <JsonlTimestamp timestamp={entry.timestamp} />}
       </div>
-      <div style="padding:8px 12px;background:var(--bg-primary);border:1px solid var(--bg-surface);border-radius:var(--radius-sm);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm)">
+      <div style="padding:8px 12px;background:var(--bg-sidebar);border:1px solid var(--ring-soft);border-radius:var(--radius-md);margin-top:4px;color:var(--text-primary);font-size:var(--fs-sm)">
         {expanded ? (
           <div dangerouslySetInnerHTML={{ __html: renderMarkdown(text, { workspaceLinks: true }) }} />
         ) : (
@@ -35,7 +35,7 @@ export function CompactSummaryEntry({ entry }: { entry: JsonlEntryData }): JSX.E
         <button
           type="button"
           onClick={() => setExpanded(v => !v)}
-          style="margin-top:8px;background:var(--bg-surface);color:var(--text-secondary);border:1px solid var(--bg-overlay);padding:4px 12px;border-radius:var(--radius-xs);font-size:var(--fs-sm);cursor:pointer"
+          style="height:30px;padding:0 13px;border:0;border-radius:9px;font-size:13px;font-weight:500;cursor:pointer;background:var(--bg-surface);color:var(--text-primary);margin-top:8px"
         >
           {expanded ? 'Collapse' : 'Show full summary'}
         </button>
