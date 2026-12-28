@@ -104,24 +104,24 @@ fn a_watching_process_ends_with_its_host_and_not_before() {
         .unwrap();
     let root = std::env::temp_dir().join(format!("kamin-watch-host-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let mut answers = BufReader::new(child.stdout.take().unwrap()).lines();
+    // Values, not text: the order of keys depends on the features other crates of a build turn on.
+    let mut answers = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(&line.unwrap()).unwrap());
+    let ready = serde_json::json!({ "watch": 1, "event": "ready" });
     let mut ask =
         |line: serde_json::Value| writeln!(child.stdin.as_mut().unwrap(), "{line}").unwrap();
     ask(serde_json::json!({ "watch": 1, "root": root, "names": ["skills"] }));
-    let answer = answers.next().unwrap().unwrap();
-    assert_eq!(answer, r#"{"event":"ready","watch":1}"#);
+    assert_eq!(answers.next().unwrap(), ready);
     std::thread::sleep(Duration::from_millis(400));
     // Other names for the same watch, then a change under them.
     ask(serde_json::json!({ "watch": 1, "root": root, "names": ["agents"] }));
-    assert_eq!(
-        answers.next().unwrap().unwrap(),
-        r#"{"event":"ready","watch":1}"#
-    );
+    assert_eq!(answers.next().unwrap(), ready);
     std::fs::create_dir(root.join("skills")).unwrap();
     std::fs::create_dir(root.join("agents")).unwrap();
     assert_eq!(
-        answers.next().unwrap().unwrap(),
-        r#"{"event":"changed","watch":1}"#
+        answers.next().unwrap(),
+        serde_json::json!({ "watch": 1, "event": "changed" })
     );
     assert!(child.try_wait().unwrap().is_none(), "an idle watch goes on");
     drop(child.stdin.take());
