@@ -59,7 +59,7 @@ export interface HostFs {
 
 /** One filesystem change, as the host watcher reports it. */
 export interface WatchEvent {
-  kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
+  kind: "add" | "change" | "unlink" | "addDir"
   /** Absolute path. */
   path: string
 }

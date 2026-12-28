@@ -19,7 +19,7 @@ async function classify({ kind, path }: Raw, current: () => boolean): Promise<Fs
       if (code === "ENOENT" || code === "ENOTDIR") {
         // A change may have been followed by removal before the batch ran.
         if (kind === "change") return [{ path, kind }]
-        return [{ path, kind: "unlink" }, { path, kind: "unlinkDir" }]
+        return [{ path, kind: "unlink" }]
       }
       console.warn("fs/watcher metadata unavailable", kind, path, code, attempt + 1)
       // Do not invent a deletion or stall unrelated paths indefinitely.
@@ -68,12 +68,11 @@ export class WatchBatch {
 
   push(raw: Raw, reads: WatchReads, current: () => boolean): void {
     if (raw.kind === "rename") this.startChanges(reads, current)
-    let lookup = this.changes.get(raw.path)
-    if (!lookup) {
-      lookup = { raw, events: [] }
-      if (raw.kind === "change") this.changes.set(raw.path, lookup)
-      else this.jobs.push(reads.read(lookup, current))
-    }
+    // One write is several changes of the same file: they are told as one.
+    if (this.changes.has(raw.path)) return
+    const lookup: Lookup = { raw, events: [] }
+    if (raw.kind === "change") this.changes.set(raw.path, lookup)
+    else this.jobs.push(reads.read(lookup, current))
     this.stream.push(lookup)
   }
 

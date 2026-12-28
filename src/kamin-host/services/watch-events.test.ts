@@ -45,9 +45,9 @@ const failure = (code: string) => Object.assign(new Error(code), { code })
 const kinds = (...expected: FsEvent["kind"][]) =>
   vi.waitFor(() => { expect(events.map(e => e.kind)).toEqual(expected) }, { timeout: 3000 })
 
-it("uses one async lookup for a change burst and delivers every notification", async () => {
+it("tells a burst of changes of one file once, with one async lookup", async () => {
   for (let i = 0; i < 500; i++) report("change", "a.ts")
-  await vi.waitFor(() => { expect(events).toHaveLength(500) })
+  await kinds("change")
   expect([mocks.sync.mock.calls.length, mocks.read.mock.calls.length]).toEqual([0, 1])
 })
 
@@ -65,7 +65,7 @@ it("starts structural lookups immediately and preserves delete then recreate ord
   report("rename", "a.ts")
   expect(mocks.read).toHaveBeenCalledOnce()
   report("rename", "a.ts")
-  await kinds("unlink", "unlinkDir", "add")
+  await kinds("unlink", "add")
 })
 
 it("reports a change instead of a deletion when access remains denied", async () => {
@@ -79,7 +79,7 @@ it("reports a change instead of a deletion when access remains denied", async ()
 it("retains earlier changes when a file disappears before the lookup", async () => {
   report("change", "missing.ts")
   report("rename", "missing.ts")
-  await kinds("change", "unlink", "unlinkDir")
+  await kinds("change", "unlink")
 })
 
 it("says nothing about events the system lost", async () => {

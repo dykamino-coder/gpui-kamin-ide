@@ -10,7 +10,7 @@ import { WatchBatch, WatchReads } from "./watch-events.js"
 import { openSource, type Source } from "./watch-source.js"
 
 export interface FsEvent {
-  kind: "add" | "change" | "unlink" | "addDir" | "unlinkDir"
+  kind: "add" | "change" | "unlink" | "addDir"
   /** Absolute, normalised. */
   path: string
 }
