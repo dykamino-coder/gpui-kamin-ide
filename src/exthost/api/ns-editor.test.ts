@@ -149,6 +149,15 @@ describe("window editor write surface (B5b-2b)", () => {
     expect(writes.reveal).toEqual([{ uri: PATH, range: { startLine: 2, startChar: 1, endLine: 2, endChar: 4 }, revealType: 1 }])
   })
 
+  it("a closed document is closed and reads as it was left", () => {
+    docMirror.syncDocOpen({ uri: PATH, languageId: "typescript", version: 4, content: "last" })
+    const closed: [string, boolean, number][] = []
+    const heard = docs.onDidClose((doc) => { closed.push([doc.getText(), doc.isClosed, doc.version]) })
+    docMirror.syncDocClose(PATH)
+    expect(closed).toEqual([["last", true, 4]])
+    heard.dispose()
+  })
+
   it("showTextDocument(uri) opens the doc and returns its editor", async () => {
     const ed = await editors.showTextDocument(PATH)
     expect(writes.shown).toEqual([PATH])

@@ -29,6 +29,9 @@ pub(super) struct Owners {
     pub journal: Journal,
     pub mirrors: super::extension_documents::Mirrors,
     pub sender: super::extension_documents::Outbox,
+    /// Outer `None`: this connection was told nothing yet.
+    pub focus: Option<Option<super::extension_documents::Focus>>,
+    pub painted: super::extension_documents::Painted,
     pub layouts: HashMap<String, LayoutSnapshot>,
     pub loaded: HashSet<String>,
     pub pending: Vec<Open>,

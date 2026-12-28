@@ -161,5 +161,6 @@ impl RootView {
             tab.last_used = std::time::Instant::now();
             crate::state::editor_minimap_sync::sync_mirror(tab, window, cx);
         }
+        self.sync_focus(cx);
     }
 }

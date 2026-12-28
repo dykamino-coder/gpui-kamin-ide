@@ -58,7 +58,9 @@ const DECO_STRING_FIELDS = ["backgroundColor", "border", "borderRadius", "color"
 /** Map vscode DecorationRenderOptions → the string-only DTO the renderer turns
  *  into a CSS class. ThemeColor objects (non-string colors) are dropped. */
 function toDecoOptions(o: unknown): DecorationRenderOptionsDto {
-  const opt = (o ?? {}) as Record<string, unknown>
+  const given = (o ?? {}) as Record<string, unknown>
+  // `activeColorTheme` is dark, so its overrides apply.
+  const opt = { ...given, ...(given.dark as Record<string, unknown> | undefined) }
   const out: DecorationRenderOptionsDto = {}
   if (typeof opt.isWholeLine === "boolean") out.isWholeLine = opt.isWholeLine
   if (typeof opt.overviewRulerLane === "number") out.overviewRulerLane = opt.overviewRulerLane

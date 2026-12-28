@@ -58,7 +58,7 @@ export function buildDocuments(h: NsHooks) {
       reason: undefined,
     })
   })
-  docHost.onDidClose((d) => { const doc = docFor(d.uri); cache.delete(d.uri); onClose.fire(doc) })
+  docHost.onDidClose((d) => { const doc = docFor(d.uri); doc.leave(d); cache.delete(d.uri); onClose.fire(doc) })
 
   // `_options` (e.g. { encoding }) is accepted for d.ts arity; encoding
   // negotiation isn't wired yet (always UTF-8).
