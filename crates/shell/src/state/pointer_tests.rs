@@ -1,0 +1,67 @@
+//! What the mouse leaves behind: a tooltip that rests, a click on a busy window.
+use super::tree_command_tests::fixture;
+use crate::activity::PanelSlot;
+use crate::events::EdEvent;
+use crate::host_link::ShellEvent;
+use crate::ui::focus_ring;
+use gpui::{MouseButton, TestAppContext, VisualTestContext, point, px};
+
+#[gpui::test]
+fn a_tooltip_that_reports_itself_again_asks_for_no_frame(cx: &mut TestAppContext) {
+    let _scope = focus_ring::test_scope::isolate(cx);
+    let (root, _, cx) = fixture(cx);
+    let report = |cx: &mut VisualTestContext, text: Option<&str>| {
+        root.update(cx, |view, cx| {
+            let event = text.map_or(ShellEvent::TooltipHide, |t| {
+                ShellEvent::TooltipShow(t.into(), 20., 10.)
+            });
+            view.apply(event, cx)
+        })
+    };
+    let pos = point(px(20.), px(10.));
+    cx.simulate_mouse_move(pos, None, Default::default());
+    assert!(report(cx, Some("one")));
+    assert!(!report(cx, Some("one")));
+    assert!(report(cx, Some("two")));
+    assert!(report(cx, None));
+    assert!(!report(cx, None));
+    cx.simulate_click(pos, Default::default());
+    assert!(!report(cx, Some("one")));
+    cx.simulate_mouse_move(point(px(30.), px(10.)), None, Default::default());
+    assert!(report(cx, Some("one")));
+}
+
+/// The button is released before the window has read the press.
+#[gpui::test]
+fn a_release_never_overtakes_its_press(cx: &mut TestAppContext) {
+    let _scope = focus_ring::test_scope::isolate(cx);
+    let (root, rx, cx) = fixture(cx);
+    while rx.try_recv().is_ok() {}
+    let presses = [
+        ShellEvent::ToolPress(PanelSlot::Sidebar, "projects".into(), 20., 10.),
+        ShellEvent::Ed(EdEvent::TabPress(0, 20., 10.)),
+        ShellEvent::ChipPress("a".into(), 20., 10.),
+    ];
+    let mut opened = false;
+    for press in presses {
+        let tx = root.read_with(cx, |view, _| view.tx.clone());
+        tx.try_send(press).unwrap();
+        cx.simulate_mouse_up(
+            point(px(20.), px(10.)),
+            MouseButton::Left,
+            Default::default(),
+        );
+        let events: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        opened |= events
+            .iter()
+            .any(|event| matches!(event, ShellEvent::ActivityClicked("projects")));
+        root.update(cx, |view, cx| {
+            for event in events {
+                view.apply(event, cx);
+            }
+            assert!(!view.pressed());
+        });
+    }
+    // The click on the tool went on to open it.
+    assert!(opened);
+}

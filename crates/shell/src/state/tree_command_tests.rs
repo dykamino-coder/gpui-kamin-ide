@@ -35,7 +35,7 @@ impl Render for Panel {
     }
 }
 
-fn fixture(
+pub(super) fn fixture(
     cx: &mut TestAppContext,
 ) -> (
     Entity<RootView>,

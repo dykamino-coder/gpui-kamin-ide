@@ -2023,7 +2023,7 @@ titlebar.rs: «+» #new-session — 28×28 круг, bg_surface, fa-plus 12px,
 клик → ToggleNewSessionMenu(x,y) (дропдаун folder/no-folder в overlay)
 ```
 Константы: CHIP_W=180.0, CHIP_GAP=2.0; резерв 36px под overflow-кнопку.
-Reorder: ChipPress/ChipDragOver/ChipRelease (порог и активация в root),
+Reorder: ChipPress/ChipDragOver/PressReleased (порог и активация в root),
 порядок = user order поверх сортировки last_opened.
 
 ## Метрики (из кода, точные)
