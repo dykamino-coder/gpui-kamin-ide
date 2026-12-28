@@ -9,7 +9,11 @@ import * as nodeFs from "node:fs"
 import { treeWatcher, type TreeSaid, type TreeWatcher } from "../../../extensions/claude-bridge/packages/host/tree-watcher.js"
 import { IGNORED_DIRS } from "./index-walk.js"
 
-export interface Source { close(): void }
+export interface Source {
+  close(): void
+  /** Settles when every later change is reported, or when nobody will report any. */
+  ready: Promise<void>
+}
 /** A name in the root, or null when events were lost. */
 type Report = (kind: "rename" | "change", name: string | null) => void
 type Failed = (err: unknown) => void
@@ -43,25 +47,29 @@ function fromNode(root: string, report: Report, failed: Failed): Source {
     if (!name || !ignored(name)) report(kind, name)
   })
   watcher.on("error", failed)
-  return watcher
+  return { close: () => { watcher.close() }, ready: Promise.resolve() }
 }
 
 function fromProcess(trees: TreeWatcher, root: string, report: Report, failed: Failed): Source {
   let ready = false
+  let settle: () => void = () => undefined
+  const settled = new Promise<void>(resolve => { settle = resolve })
   const heard = (said: TreeSaid): void => {
     if (said.event === "changed") {
       said.paths?.forEach((path, i) => { report(said.kinds?.[i] === "r" ? "rename" : "change", path) })
     } else if (said.event === "failed") {
       console.warn("fs/watcher process gave up, watching in this one:", said.why)
       try { source = fromNode(root, report, failed) } catch (err) { failed(err) }
+      settle()
     } else {
       // A second "ready" is a new process: what happened meanwhile was not heard.
       if (ready || said.event === "lost") report("change", null)
       ready = true
+      settle()
     }
   }
-  let source: Source = trees.watch(root, {
+  let source: Pick<Source, "close"> = trees.watch(root, {
     names: [""], list: true, skip: SKIP, skipAnyCase: SKIP_ANY_CASE, skipStart: SKIP_START,
   }, heard)
-  return { close: () => { source.close() } }
+  return { close: () => { source.close() }, ready: settled }
 }

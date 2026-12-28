@@ -17,6 +17,7 @@ export interface FsEvent {
 
 const GAP_QUIET_MS = 300
 const GAP_MAX_WAIT_MS = 3000
+const READY_WAIT_MS = 1000
 const DEBOUNCE_MS = 80                 // Rider-ish; balances ui freshness vs spam.
 
 interface ActiveWatch {
@@ -25,6 +26,10 @@ interface ActiveWatch {
   root: string
   reads: WatchReads
   queue: Promise<void>
+  /** See `watchWorkspace`. */
+  heard: Promise<void>
+  /** Whoever waits for `heard` waits no longer. */
+  letGo: () => void
   gapTimer?: NodeJS.Timeout
   gapDeadline?: NodeJS.Timeout
   recovering?: boolean
@@ -66,38 +71,63 @@ export function addEventSink(fn: SinkFn): () => void {
 }
 
 /** Start watching `root`. Replaces any existing watcher. Idempotent —
- *  calling with the same root no-ops. */
-export function watchWorkspace(root: string, delayMs = 0): void {
-  if (active?.root === root) return
-  stopWorkspaceWatch()
-  if (!isProfileSizedRoot(root)) startWatch(root, delayMs, 0)
+ *  calling with the same root no-ops. Settles when the index may be read: what
+ *  changes after that is heard, or the whole project is compared once more. */
+export function watchWorkspace(root: string, delayMs = 0): Promise<void> {
+  if (active?.root === root) return active.heard
+  // The old watch ends after the new one began: they share a process, which
+  // would otherwise end and start again.
+  const old = retire()
+  try {
+    return isProfileSizedRoot(root) ? Promise.resolve() : startWatch(root, delayMs, 0).heard
+  } finally { old?.close() }
 }
 
-function startWatch(root: string, delayMs: number, retries: number): void {
-  const owner: ActiveWatch = { root, retries, reads: new WatchReads(), queue: Promise.resolve() }
+function startWatch(root: string, delayMs: number, retries: number): ActiveWatch {
+  let settle: () => void = () => undefined
+  const heard = new Promise<void>(resolve => { settle = resolve })
+  // Nobody waits for a slow start. The index is read then, and compared after it.
+  let late = delayMs > 0 || retries > 0
+  const patience = setTimeout(() => { late = true; settle() }, late ? 0 : READY_WAIT_MS)
+  patience.unref()
+  const letGo = (): void => { clearTimeout(patience); settle() }
+  const owner: ActiveWatch = { root, retries, reads: new WatchReads(), queue: Promise.resolve(), heard, letGo }
   active = owner
   const start = (): void => {
     delete owner.timer
     if (active !== owner) return
-    try { owner.watcher = open(owner) } catch (err) { onWatchError(owner, err) }
+    try { owner.watcher = open(owner) } catch (err) {
+      letGo()
+      onWatchError(owner, err)
+      return
+    }
+    void owner.watcher.ready.then(() => {
+      letGo()
+      if (late && active === owner) afterQuiet(owner)
+    })
   }
   if (delayMs === 0) start()
   else {
     owner.timer = setTimeout(start, delayMs)
     owner.timer.unref()
   }
+  return owner
 }
 
-export function stopWorkspaceWatch(): void {
+export function stopWorkspaceWatch(): void { retire()?.close() }
+
+/** Nothing of the active watch is heard any more. Its source is left to close. */
+function retire(): Source | undefined {
   const old = active
-  if (!old) return
+  if (!old) return undefined
   active = null
+  old.letGo()
   clearTimeout(old.timer)
   clearTimeout(old.gapTimer)
   clearTimeout(old.gapDeadline)
-  old.watcher?.close()
   pending = new WatchBatch()
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
+  return old.watcher
 }
 
 function open(owner: ActiveWatch): Source {

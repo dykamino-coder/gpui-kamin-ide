@@ -55,7 +55,7 @@ function standIn() {
       return { ask: () => undefined, close: closed }
     },
   }
-  watchWorkspace(root)
+  void watchWorkspace(root)
   tell({ event: "ready" })
   return { tell: (said: TreeSaid) => { tell(said) }, wanted, closed }
 }
@@ -99,7 +99,7 @@ it.runIf(binary)("follows the project through the real process and leaves it fre
     watch: (dir: string, wanted: TreeWanted, tell: (said: TreeSaid) => void) =>
       trees.watch(dir, wanted, said => { tell(said); ready() }),
   }
-  watchWorkspace(root)
+  void watchWorkspace(root)
   await watching
   const kinds = async (name: string, ...expected: FsEvent["kind"][]) => {
     await vi.waitFor(() => { expect(events.filter(e => e.path === join(root, name)).map(e => e.kind)).toEqual(expect.arrayContaining(expected)) }, { timeout: 5000 })

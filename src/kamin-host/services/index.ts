@@ -15,6 +15,7 @@ import * as search from "./search.js"
 import * as sessions from "./sessions.js"
 import { findInFiles } from "./text-search.js"
 import * as watcher from "./watcher.js"
+import { onWorkspaceChanged } from "./workspace-index.js"
 import * as workspace from "./workspace.js"
 
 export type Handler = (...params: unknown[]) => unknown
@@ -60,19 +61,6 @@ export interface ServiceBootOptions {
   openFolderPath?: string | null
   /** Fire-and-forget event toward the renderer (WS broadcast). */
   broadcast: (channel: string, payload: unknown) => void
-}
-
-// Delay the recursive scan, but stop watching the previous project immediately.
-const WATCH_START_DELAY_MS = 4000
-
-async function onWorkspaceChanged(path: string | null): Promise<void> {
-  if (path) {
-    watcher.watchWorkspace(path, WATCH_START_DELAY_MS)
-    await fileIndex.ensureIndex(path)
-  } else {
-    watcher.stopWorkspaceWatch()
-    fileIndex.clearIndex()
-  }
 }
 
 // The broadcast still carries the snapshot. Only callers that explicitly

@@ -43,8 +43,10 @@ export function getIndex(): readonly IndexedFile[] {
 }
 
 /** Build / load index for a workspace root. Tries cache first, falls
- *  back to a full walk. Always writes the cache after a fresh walk. */
-export async function ensureIndex(root: string): Promise<readonly IndexedFile[]> {
+ *  back to a full walk. Always writes the cache after a fresh walk.
+ *  `heard`: the walk begins after it, so that no change falls between the walk
+ *  and the watch. The cached list does not wait. */
+export async function ensureIndex(root: string, heard?: Promise<void>): Promise<readonly IndexedFile[]> {
   if (currentRoot === root) {
     if (initial) return await initial
     if (getIndex().length || refresh) return getIndex()
@@ -52,12 +54,12 @@ export async function ensureIndex(root: string): Promise<readonly IndexedFile[]>
   clearIndex()
   currentRoot = root
   const gen = indexGeneration
-  initial = loadIndex(root, gen)
+  initial = loadIndex(root, gen, heard)
   try { return await initial }
   finally { if (gen === indexGeneration) initial = null }
 }
 
-async function loadIndex(root: string, gen: number): Promise<readonly IndexedFile[]> {
+async function loadIndex(root: string, gen: number, heard?: Promise<void>): Promise<readonly IndexedFile[]> {
   const cache = await loadCache(root, () => gen === indexGeneration)
   // A newer ensureIndex (user switched folder mid-walk) took over — don't clobber
   // its index with this stale root's result, or Ctrl+P/search would serve the
@@ -70,16 +72,17 @@ async function loadIndex(root: string, gen: number): Promise<readonly IndexedFil
     // files never appear + can't trigger workspaceContains activation). Refresh
     // from a real walk in the BACKGROUND so results are instant AND converge to
     // truth without blocking this call.
-    refresh = rebuild(root, gen).catch(() => { /* the cached files stay */ }).finally(() => {
+    refresh = rebuild(root, gen, heard).catch(() => { /* the cached files stay */ }).finally(() => {
       if (gen === indexGeneration) refresh = null
     })
     return getIndex()
   }
-  await rebuild(root, gen)
+  await rebuild(root, gen, heard)
   return getIndex()
 }
 
-async function rebuild(root: string, gen: number): Promise<void> {
+async function rebuild(root: string, gen: number, heard?: Promise<void>): Promise<void> {
+  await heard
   const walked = await walk(root, () => gen === indexGeneration)
   if (gen !== indexGeneration) return
   rows.replace(walked)

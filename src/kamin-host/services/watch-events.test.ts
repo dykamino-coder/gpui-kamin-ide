@@ -51,7 +51,7 @@ beforeEach(async () => {
     events.push(...batch)
     void applyFsEventBatch(index)
   })
-  watchWorkspace(root)
+  void watchWorkspace(root)
 })
 afterEach(() => {
   setRecoveryListener(undefined)
