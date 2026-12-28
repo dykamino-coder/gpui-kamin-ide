@@ -39,6 +39,8 @@ pub(super) fn needs_frame(
                 // Перечитка листингов: только исходящие запросы, мутации
                 // придут отдельными DirListing.
                 | ShellEvent::Tree(TreeEvent::RefreshTree)
+                // The same, and the open files are named in an event of their own.
+                | ShellEvent::Tree(TreeEvent::DiskChanged(_))
         ),
     }
 }

@@ -5,9 +5,10 @@ use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
 use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
+use gpui::{AnyElement, SharedString, StyledText, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
+use std::ops::Range;
 
 /// Хит текстового поиска (одна строка совпадения).
 #[derive(Clone, PartialEq, serde::Deserialize)]
@@ -32,12 +33,11 @@ fn byte_offset(s: &str, units: usize) -> Option<usize> {
     (pos == units).then_some(s.len())
 }
 
-fn split3(s: &str, a: usize, b: usize) -> (String, String, String) {
-    match (byte_offset(s, a), byte_offset(s, b)) {
-        (Some(a), Some(b)) if a <= b => {
-            (s[..a].to_string(), s[a..b].to_string(), s[b..].to_string())
-        }
-        _ => (s.to_string(), String::new(), String::new()),
+/// Bytes of the match in the snippet, empty when the host's positions do not fit it.
+fn match_range(s: &str, start: usize, end: usize) -> Range<usize> {
+    match (byte_offset(s, start), byte_offset(s, end)) {
+        (Some(start), Some(end)) if start <= end => start..end,
+        _ => 0..0,
     }
 }
 
@@ -56,7 +56,12 @@ pub(crate) fn hit_row(
         gpui::transparent_black().into()
     };
     // Ховер = активная строка (оригинал двигает active по `onMouseEnter`)
-    let (before, mtch, after) = split3(&h.snippet, h.match_start, h.match_end);
+    let found = match_range(&h.snippet, h.match_start, h.match_end);
+    let mark = gpui::HighlightStyle {
+        color: Some(rgba(p.text_primary).into()),
+        background_color: Some(tint(rgba(p.accent_orange), 0.35).into()),
+        ..Default::default()
+    };
     let tx = tx.clone();
     // Результаты поиска доступны через Tab с видимым кольцом фокуса.
     div()
@@ -105,43 +110,19 @@ pub(crate) fn hit_row(
                 )
                 .child(div().flex_shrink_0().child(format!(":{}", h.line))),
         )
-        // snippet (mono) с подсветкой совпадения
+        // One line of text: what does not fit is cut at its end. The host keeps the match near the
+        // start of the snippet, so it stays in sight.
         .child(
             div()
-                .flex()
                 .overflow_hidden()
+                .text_ellipsis()
                 .whitespace_nowrap()
                 .font_family("JetBrains Mono")
                 .text_size(px(m::FS_XS))
                 .text_color(rgba(p.text_secondary))
-                // `.itemSnippet` (`FindInFiles.module.css:78-85`) — ОДНА
-                // строка `nowrap/overflow/ellipsis` с тремя инлайн-детьми.
-                // `flex_shrink_0` у префикса и совпадения выталкивал `<mark>`
-                // за `overflow_hidden`: у оригинала эллипсис режет ХВОСТ, и
-                // совпадение остаётся видно. `items_baseline` —
-                // фон `<mark>` по line-box, а не по высоте ряда
-                .items_baseline()
                 .child(
-                    div()
-                        .min_w(px(0.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(before),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .rounded(px(2.0))
-                        .bg(tint(rgba(p.accent_orange), 0.35))
-                        .text_color(rgba(p.text_primary))
-                        .child(mtch),
-                )
-                .child(
-                    div()
-                        .min_w(px(0.))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(after),
+                    StyledText::new(h.snippet.clone())
+                        .with_highlights((!found.is_empty()).then_some((found, mark))),
                 ),
         )
         .into_any_element()
@@ -149,15 +130,13 @@ pub(crate) fn hit_row(
 
 #[cfg(test)]
 mod tests {
-    use super::split3;
+    use super::match_range;
 
     #[test]
     fn search_highlight_uses_host_utf16_offsets() {
-        let (before, found, after) = split3("🌲тест ещё", 2, 6);
-        assert_eq!(before, "🌲");
-        assert_eq!(found, "тест");
-        assert_eq!(after, " ещё");
-        assert_eq!(split3("xёж", 1, 3).1, "ёж");
-        assert_eq!(split3("🌲", 1, 2).0, "🌲");
+        let marked = |s: &'static str, a, b| &s[match_range(s, a, b)];
+        assert_eq!(marked("🌲тест ещё", 2, 6), "тест");
+        assert_eq!(marked("xёж", 1, 3), "ёж");
+        assert_eq!(marked("🌲", 1, 2), "");
     }
 }

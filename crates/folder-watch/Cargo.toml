@@ -1,0 +1,22 @@
+[package]
+name = "kamin-folder-watch"
+version.workspace = true
+edition.workspace = true
+
+# Hears the changes in a folder of any size on Windows, without holding it.
+# Shared by `kamin-search --watch` and the application.
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

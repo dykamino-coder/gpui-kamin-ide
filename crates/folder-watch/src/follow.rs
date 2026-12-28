@@ -1,9 +1,10 @@
 //! Follows one root through its whole life: it may not exist yet, be renamed,
 //! deleted, made again, or be a link that comes to point elsewhere.
 
-use super::Event;
-use super::filter::Filter;
-use super::reader::{Batch, Reader, event, raw};
+use crate::Event;
+use crate::filter::{Filter, Wanted};
+use crate::names::{long_name, without_repeats};
+use crate::reader::{Batch, Reader, event, raw};
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::io::OwnedHandle;
@@ -163,12 +164,21 @@ impl<Tell: Fn(Event<'_>)> Root<Tell> {
         match folder.take()? {
             Batch::Overflow => (self.tell)(Event::Lost),
             Batch::Changes(mut changes) => {
-                let wanted = self
-                    .filter
-                    .lock()
-                    .is_ok_and(|filter| changes.any(|(name, moved)| filter.wants(&name, moved)));
-                if wanted {
-                    (self.tell)(Event::Changed);
+                let Ok(filter) = self.filter.lock() else {
+                    return Ok(());
+                };
+                if !filter.list {
+                    if changes.any(|(name, moved)| filter.wants(&name, moved)) {
+                        (self.tell)(Event::Changed);
+                    }
+                    return Ok(());
+                }
+                let changes = changes
+                    .map(|(name, moved)| (long_name(&self.path, name), moved))
+                    .filter(|(name, moved)| filter.wants(name, *moved));
+                let list = without_repeats(changes);
+                if !list.is_empty() {
+                    (self.tell)(Event::Paths(list));
                 }
             }
         }
@@ -185,7 +195,10 @@ impl<Tell: Fn(Event<'_>)> Root<Tell> {
         let concerned = match parent.take() {
             Ok(Batch::Overflow) => true,
             Ok(Batch::Changes(mut changes)) => {
-                let filter = Filter::new(std::slice::from_ref(&ours), &[]);
+                let filter = Filter::new(&Wanted {
+                    names: vec![ours],
+                    ..Wanted::default()
+                });
                 changes.any(|(name, moved)| filter.wants(&name, moved))
             }
             Err(_) => {

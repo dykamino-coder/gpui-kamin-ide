@@ -38,7 +38,7 @@ function start(root: string) {
   const source = Object.assign(new EventEmitter(), { close: vi.fn() })
   let report: Listener | undefined
   mocks.watch.mockImplementationOnce((_root: string, _options: unknown, listener: Listener) => { report = listener; return source })
-  watchWorkspace(root)
+  void watchWorkspace(root)
   return { source, report: (event: "rename" | "change", name: string) => { report?.(event, name) } }
 }
 
@@ -48,7 +48,7 @@ it("retires the previous watcher immediately and drops delayed starts and stale 
   expect(mocks.watch).toHaveBeenCalledExactlyOnceWith(root, { recursive: true }, expect.any(Function))
   old.report("rename", "a.ts")
   old.source.emit("error", Object.assign(new Error("watch lost"), { code: "ENOSPC" }))
-  watchWorkspace(join(root, "second"), 4000)
+  void watchWorkspace(join(root, "second"), 4000)
   expect(old.source.close).toHaveBeenCalledOnce()
   old.report("rename", "b.ts")
   stopWorkspaceWatch()

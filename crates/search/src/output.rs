@@ -2,6 +2,7 @@
 use crate::args::{Mode, Query};
 use crate::reader::SearchReader;
 use crate::run::Control;
+use crate::snippets::Snippets;
 use grep_printer::{Standard, StandardBuilder, Summary, SummaryBuilder, SummaryKind};
 use grep_regex::RegexMatcher;
 use grep_searcher::Searcher;
@@ -152,6 +153,7 @@ impl std::io::Write for SharedBuf {
 pub(crate) enum Printer {
     Standard(Standard<NoColor<OutputBuffer>>),
     Summary(Summary<NoColor<OutputBuffer>>),
+    Snippets(Snippets),
 }
 
 impl Printer {
@@ -161,11 +163,11 @@ impl Printer {
         max_columns: Option<u64>,
         control: &Control<'_>,
     ) -> Printer {
-        let out = NoColor::new(OutputBuffer::new(
-            control.max_bytes,
-            control.max_records,
-            b'\n',
-        ));
+        let output = OutputBuffer::new(control.max_bytes, control.max_records, b'\n');
+        if let Some(around) = q.snippet {
+            return Printer::Snippets(Snippets { output, around });
+        }
+        let out = NoColor::new(output);
         if q.mode == Mode::Standard {
             return Printer::Standard(
                 StandardBuilder::new()
@@ -204,6 +206,13 @@ impl Printer {
     ) -> std::io::Result<(bool, Vec<u8>, bool)> {
         let mut reader = SearchReader::open(path, should_stop)?;
         let (status, matched) = match self {
+            Printer::Snippets(p) => {
+                let mut sink = p.sink(matcher, path);
+                (
+                    reader.search(matcher, searcher, &mut sink),
+                    sink.has_match(),
+                )
+            }
             Printer::Standard(p) => {
                 let mut sink = p.sink_with_path(matcher, path);
                 (
@@ -220,6 +229,7 @@ impl Printer {
             }
         };
         let (bytes, clipped) = match self {
+            Printer::Snippets(p) => p.output.take(),
             Printer::Standard(p) => p.get_mut().get_mut().take(),
             Printer::Summary(p) => p.get_mut().get_mut().take(),
         };

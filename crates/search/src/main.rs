@@ -1,11 +1,11 @@
-//! `kamin-search [--idle-ms N]`: answers ripgrep command lines of the Bridge
-//! Grep and Glob tools with what ripgrep 15.2.0 would print, without starting
-//! a process per call.
+//! `kamin-search [--idle-ms N]`: answers ripgrep command lines with what
+//! ripgrep 15.2.0 would print, without starting a process per call.
 //!
 //! Protocol: one JSON object per line on stdin and stdout.
 //! - pass absolute search roots. Relative roots fall back to ripgrep in the caller's cwd.
 //! - request `{"id":1,"args":[…],"cwd":"…","timeoutMs":N,"maxBytes":N,"maxRecords":N}`;
 //! - opt in with `"progress":true` for occasional `{"id":1,"progress":true,"stdoutLen":0}` frames;
+//! - optional `"snippet":[before,after]` for matching lines: a JSON object a line (snippets.rs);
 //! - optional `"newest":N` for files-with-matches: when echoed, paths are newest first, NUL-delimited;
 //! - cancel `{"id":1,"cancel":true}`;
 //! - answer `{"id":1,"code":0,"stdoutLen":N,"stderr":"…","truncated":false,"timedOut":false}`
@@ -29,6 +29,7 @@ mod reader;
 mod run;
 #[cfg(test)]
 mod run_diff_tests;
+mod snippets;
 #[cfg_attr(
     not(windows),
     allow(
@@ -64,6 +65,7 @@ struct Request {
     max_bytes: Option<usize>,
     max_records: Option<usize>,
     newest: Option<usize>,
+    snippet: Option<(usize, usize)>,
 }
 
 type Running = Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>;
@@ -110,6 +112,7 @@ fn answer(req: &Request, cancelled: &AtomicBool) -> (serde_json::Value, Vec<u8>)
     if q.mode == args::Mode::FilesWithMatches && control.max_records == 0 {
         q.newest = req.newest.filter(|n| (1..=4096).contains(n));
     }
+    q.snippet = req.snippet.filter(|_| q.mode == args::Mode::Standard);
     match run::run(&q, &PathBuf::from(&req.cwd), &control) {
         Ok(o) => (
             serde_json::json!({

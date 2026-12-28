@@ -2,7 +2,8 @@
 // a folder in it would keep the project and `.claude` from being renamed or deleted.
 import fs from 'node:fs'
 import path from 'node:path'
-import type { TreeWatch, TreeWatcher } from './tree-watcher'
+import type { TreeWatch, TreeWatcher } from '../../tree-watcher'
+import { SKIPPED_DIRECTORIES } from '../sync/component-resources'
 import type { Names, WatchPoints } from './watch-points'
 
 interface Root {
@@ -74,11 +75,11 @@ export class TreePoints implements WatchPoints {
     root.asked = asked
     root.known = new Promise((done) => { root.answered = done })
     if (root.watch) root.watch.ask(names)
-    else root.watch = this.watcher.watch(dir, names, (event, why) => {
-      if (event === 'changed' || event === 'lost') return this.noticed()
-      if (event === 'failed') {
+    else root.watch = this.watcher.watch(dir, { names, skip: SKIPPED_DIRECTORIES }, (said) => {
+      if (said.event === 'changed' || said.event === 'lost') return this.noticed()
+      if (said.event === 'failed') {
         root.failed = true
-        console.warn(`[components] No watch on ${dir}: ${why ?? 'unknown'}`)
+        console.warn(`[components] No watch on ${dir}: ${said.why}`)
       } else if (!root.answered) this.noticed()
       root.answered?.()
       root.answered = undefined

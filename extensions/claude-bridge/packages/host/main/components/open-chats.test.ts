@@ -12,7 +12,7 @@ vi.mock('./folder-watch', () => ({
   },
 }))
 const helper = vi.hoisted(() => ({ trees: {} as object | null }))
-vi.mock('./tree-watcher', () => ({ treeWatcher: () => helper.trees }))
+vi.mock('../../tree-watcher', () => ({ treeWatcher: () => helper.trees }))
 vi.mock('../sync/sync-client', () => ({ syncUserData, syncProjectData, resetSyncTimers: vi.fn() }))
 vi.mock('@kaminide/host-compat', () => ({ ipcMain: { handle: vi.fn() }, shell: {} }))
 import { publishChangedComponents } from './open-chats'

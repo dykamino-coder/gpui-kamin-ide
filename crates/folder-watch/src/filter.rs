@@ -1,9 +1,25 @@
 //! Which of the changes under a root are the host's business.
 
-/// The names a watch asks about, folded for a comparison as Windows compares.
+use serde::Deserialize;
+
+/// What a host asks for: see the protocol of `kamin-search --watch`.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Wanted {
+    pub names: Vec<String>,
+    pub skip: Vec<String>,
+    pub skip_any_case: Vec<String>,
+    pub skip_start: Vec<String>,
+    pub list: bool,
+}
+
+/// The same, folded for a comparison as Windows compares.
 pub struct Filter {
     names: Vec<Vec<String>>,
     skip: Vec<String>,
+    skip_any_case: Vec<String>,
+    skip_start: Vec<String>,
+    pub list: bool,
 }
 
 fn fold(text: &str) -> String {
@@ -32,30 +48,46 @@ fn is_short_name_of(part: &str, name: &str) -> bool {
 }
 
 impl Filter {
-    pub fn new(names: &[String], skip: &[String]) -> Self {
+    pub fn new(wanted: &Wanted) -> Self {
+        let folded = |list: &[String]| list.iter().map(|text| fold(text)).collect();
         Self {
-            names: names
+            names: wanted
+                .names
                 .iter()
                 .map(|name| parts(&fold(name)).map(str::to_owned).collect())
                 .collect(),
-            skip: skip.iter().map(|name| fold(name)).collect(),
+            skip: wanted.skip.clone(),
+            skip_any_case: folded(&wanted.skip_any_case),
+            skip_start: folded(&wanted.skip_start),
+            list: wanted.list,
         }
+    }
+
+    fn skips(&self, part: &str) -> bool {
+        if self.skip.iter().any(|skip| skip == part) {
+            return true;
+        }
+        if self.skip_any_case.is_empty() && self.skip_start.is_empty() {
+            return false;
+        }
+        let part = fold(part);
+        self.skip_any_case.contains(&part)
+            || self.skip_start.iter().any(|start| part.starts_with(start))
     }
 
     /// `path` is relative to the root. A folder above a name matters when it
     /// comes or goes (`moved`), not when something else in it changes.
     pub fn wants(&self, path: &str, moved: bool) -> bool {
-        let path = fold(path);
         self.names.iter().any(|name| {
-            let mut rest = parts(&path);
+            let mut rest = parts(path);
             for expected in name {
-                match rest.next() {
+                match rest.next().map(fold) {
                     None => return moved,
-                    Some(part) if part == expected || is_short_name_of(part, expected) => {}
+                    Some(part) if part == *expected || is_short_name_of(&part, expected) => {}
                     Some(_) => return false,
                 }
             }
-            !rest.any(|part| self.skip.iter().any(|skip| skip == part))
+            !rest.any(|part| self.skips(part))
         })
     }
 }
@@ -64,9 +96,16 @@ impl Filter {
 mod tests {
     use super::*;
 
+    fn owned(list: &[&str]) -> Vec<String> {
+        list.iter().map(|&s| s.to_owned()).collect()
+    }
+
     fn filter(names: &[&str]) -> Filter {
-        let owned = |list: &[&str]| list.iter().map(|&s| s.to_owned()).collect::<Vec<_>>();
-        Filter::new(&owned(names), &owned(&["node_modules", ".git"]))
+        Filter::new(&Wanted {
+            names: owned(names),
+            skip: owned(&["node_modules", ".git"]),
+            ..Wanted::default()
+        })
     }
 
     #[test]
@@ -124,5 +163,33 @@ mod tests {
         assert!(filter(&[""]).wants("notes\\more.md", false));
         assert!(!filter(&[""]).wants("node_modules\\x", true));
         assert!(!filter(&[]).wants("notes", true));
+    }
+
+    #[test]
+    fn leaves_out_names_by_their_case_and_by_their_start() {
+        let f = Filter::new(&Wanted {
+            names: owned(&[""]),
+            skip: owned(&["build"]),
+            skip_any_case: owned(&["OneDrive"]),
+            skip_start: owned(&[".", "ntuser.dat"]),
+            list: true,
+        });
+        for path in [
+            "src\\Build\\a.cs",
+            "buildings\\a",
+            "src\\a.ts",
+            "Cargo.lock",
+        ] {
+            assert!(f.wants(path, false), "{path}");
+        }
+        for path in [
+            "src\\build\\a.o",
+            "onedrive\\a",
+            ".next\\a",
+            "src\\.a",
+            "NTUSER.DAT{1}.LOG",
+        ] {
+            assert!(!f.wants(path, true), "{path}");
+        }
     }
 }

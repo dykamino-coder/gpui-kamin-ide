@@ -8,7 +8,7 @@ import { syncProjectData, syncUserData } from '../sync/sync-client'
 import type { TabManager } from '../tab-manager'
 import type { Tab } from '../tabs/tab'
 import { FolderWatch } from './folder-watch'
-import { treeWatcher } from './tree-watcher'
+import { treeWatcher } from '../../tree-watcher'
 
 const HOME = ''
 /** Windows writes one folder in several ways. */

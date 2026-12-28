@@ -44,12 +44,26 @@ struct Watched {
 }
 
 fn watch(root: &Path) -> Watched {
-    let filter = Arc::new(Mutex::new(Filter::new(&NAMES.map(str::to_owned), &[])));
+    watch_for(
+        root,
+        &Wanted {
+            names: NAMES.map(str::to_owned).into(),
+            ..Wanted::default()
+        },
+    )
+}
+
+fn watch_for(root: &Path, wanted: &Wanted) -> Watched {
+    let filter = Arc::new(Mutex::new(Filter::new(wanted)));
     let (send, heard) = channel();
     let thread = start(root.to_owned(), filter.clone(), move |event| {
         let _ = send.send(match event {
             Event::Ready => "ready".into(),
             Event::Changed => "changed".into(),
+            Event::Paths(list) => list
+                .iter()
+                .map(|(path, moved)| format!("{}{path} ", if *moved { '+' } else { '~' }))
+                .collect(),
             Event::Lost => "lost".into(),
             Event::Failed(why) => format!("failed: {why}"),
         });
@@ -207,11 +221,59 @@ fn a_root_that_cannot_be_watched_says_so() {
     let place = Place::new("file");
     place.put("p");
     let (send, heard) = channel();
-    let filter = Arc::new(Mutex::new(Filter::new(&[], &[])));
+    let filter = Arc::new(Mutex::new(Filter::new(&Wanted::default())));
     let _thread = start(place.at("p"), filter, move |event| {
         let _ = send.send(matches!(event, Event::Failed(_)));
     });
     assert_eq!(heard.recv_timeout(SOON), Ok(true));
-    let filter = Arc::new(Mutex::new(Filter::new(&[], &[])));
+    let filter = Arc::new(Mutex::new(Filter::new(&Wanted::default())));
     assert!(start("p".into(), filter, |_| {}).is_err());
+}
+
+#[test]
+fn lists_every_path_once_in_the_order_of_the_system() {
+    let place = Place::new("list");
+    place.put("p\\old.ts");
+    let watched = watch_for(
+        &place.at("p"),
+        &Wanted {
+            names: vec![String::new()],
+            skip: vec!["target".into()],
+            list: true,
+            ..Wanted::default()
+        },
+    );
+    let heard = |last: &str| {
+        let mut all = String::new();
+        while !all.contains(last) {
+            all += &watched.heard.recv_timeout(SOON).expect(&all);
+        }
+        while let Ok(more) = watched.heard.recv_timeout(SILENCE) {
+            all += &more;
+        }
+        all
+    };
+    let still = watched.filter.lock().unwrap();
+    place.put("p\\first.txt");
+    // The first event is taken alone, the rest waits for the watch.
+    std::thread::sleep(Duration::from_millis(100));
+    for _ in 0..5 {
+        place.put("p\\src-of-it.ts");
+    }
+    place.put("p\\target\\a.o");
+    fs::rename(place.at("p\\old.ts"), place.at("p\\new.ts")).unwrap();
+    fs::remove_file(place.at("p\\new.ts")).unwrap();
+    drop(still);
+    let all = heard("+new.ts +new.ts");
+    assert_eq!(all.matches("src-of-it.ts").count(), 1, "{all}");
+    assert!(all.contains("+old.ts +new.ts +new.ts"), "{all}");
+    assert!(!all.contains("target"), "{all}");
+    place.put("p\\src-of-it.ts");
+    let again = heard("src-of-it.ts");
+    assert!(
+        again
+            .split_whitespace()
+            .all(|event| event == "~src-of-it.ts"),
+        "{again}"
+    );
 }
