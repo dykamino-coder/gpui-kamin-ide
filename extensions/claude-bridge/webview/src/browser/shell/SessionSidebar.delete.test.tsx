@@ -55,6 +55,20 @@ describe('SessionSidebar when the host announces a change of the list', () => {
   })
 })
 
+it('shows the newest past chats of a project, and the older ones on request', async () => {
+  const at = (i: number) => new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString()
+  savedSessionsSignal.value = []
+  ;(window as any).kaminBridge = { getSavedSessions: vi.fn(async () => Array.from({ length: 47 }, (_, i) => ({ ...saved(`c${i}`, `Chat ${i}`), lastActivity: at(i) }))) }
+  await act(async () => render(<SessionSidebar />, root))
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+  const shown = () => [...root.querySelectorAll('.ws-saved .ws-session-open > span:first-of-type')].map(row => row.textContent)
+  const more = () => root.querySelector<HTMLButtonElement>('.ws-more')
+  expect([shown().length, shown()[0], more()?.textContent]).toEqual([20, 'Chat 46', 'Show 20 more 27 left'])
+  await act(() => more()!.click())
+  await act(() => more()!.click())
+  expect([shown().length, shown().at(-1), more()]).toEqual([47, 'Chat 0', null])
+})
+
 describe('SessionSidebar saved conversation deletion', () => {
   it.each(['claude', 'codex', 'antigravity'] as const)(
     '%s: confirms and deletes saved conversation via session:delete-data',
