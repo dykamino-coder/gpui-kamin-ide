@@ -27,7 +27,13 @@ pub(crate) fn remember_device(window: &gpui::Window) {
 }
 
 pub(super) fn sync_device(device: Device) {
-    if let Ok(mut current) = DEVICE.lock() {
-        current.observe(device, super::shared_texture::forget_device_objects);
+    let retire = super::shared_texture::forget_device_objects;
+    let new = DEVICE
+        .lock()
+        .is_ok_and(|mut current| current.observe(device, retire));
+    // Frames that came before had no device to open on. A page at rest sends no
+    // other by itself, and would stay empty until it is loaded again.
+    if new {
+        super::browser_size::ask_for_frames();
     }
 }

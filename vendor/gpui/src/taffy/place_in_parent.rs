@@ -13,9 +13,9 @@ impl TaffyLayoutEngine {
         if position(id.into()) != Some(Position::Absolute) {
             return at;
         }
-        let mut parent = self.taffy.parent(id.into());
+        let mut parent = self.parent_in_pass(id.into());
         while let Some(node) = parent.filter(|&p| position(p) == Some(Position::Static)) {
-            parent = self.taffy.parent(node);
+            parent = self.parent_in_pass(node);
             // The root of a tree is the containing block of what nothing else holds.
             if parent.is_none() {
                 break;
