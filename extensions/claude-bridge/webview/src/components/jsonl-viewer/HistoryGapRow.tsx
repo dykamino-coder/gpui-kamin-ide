@@ -8,13 +8,11 @@ import { advanceGap, currentGap, passGap, type HistoryGap } from '../../signals/
 import { archivedRange, getJsonlGeneration, prependJsonlEntries } from '../../signals/jsonl'
 import { heldRows, showRows } from '../../signals/jsonl-store'
 import type { JsonlEntryData } from '../../types/jsonl'
-import { activeTabId, tabs } from '../../signals/tabs'
-import { LoadingCue } from '../common/LoadingCue'
-import { Button } from '../ui/Button'
+import { activeTabId } from '../../signals/tabs'
 import { markdownOf, prepareMarkdown } from './first-rows'
 import { MOUNT_LIMIT } from './history-window'
 import { olderPageRequest } from './older-page-request'
-import styles from './JsonlViewer.module.css'
+import { HistoryPageStatus } from './HistoryPageStatus'
 
 /** A page is asked for by its end. For the records that follow a held one that end is
  *  a guess: so far into the transcript, and farther when nothing of the chat is there.
@@ -37,11 +35,6 @@ export function HistoryGapRow({ gap }: { gap: HistoryGap }) {
   const fromAbove = useRef(false)
   const { tab, before, lower } = gap
   const generation = getJsonlGeneration(tab)
-  // The host lost its server and found it again: no new snapshot comes then.
-  const online = tabs.value.some(({ id, status }) => id === tab && status === 'connected')
-
-  useEffect(() => { if (online) setFailed(null) }, [online])
-
   useEffect(() => {
     if (failed === gap) return
     let cancelPreparation: (() => void) | undefined
@@ -101,18 +94,5 @@ export function HistoryGapRow({ gap }: { gap: HistoryGap }) {
     }
   }, [gap, failed, generation])
 
-  const retry = failed === gap
-  return (
-    <div ref={row} class={styles.gap} role={retry ? 'alert' : 'status'}>
-      <div class={styles.empty + ' ' + styles.gapCue}>
-        {retry ? (
-          <>
-            <i class="fas fa-triangle-exclamation" aria-hidden="true" />
-            <span>Missing messages could not be loaded.</span>
-            <Button variant="secondary" icon="fa-rotate" onClick={() => setFailed(null)}>Retry</Button>
-          </>
-        ) : <LoadingCue compact title="Loading missing messages…" />}
-      </div>
-    </div>
-  )
+  return <HistoryPageStatus tab={tab} failed={failed === gap} retry={() => setFailed(null)} frame={row} />
 }

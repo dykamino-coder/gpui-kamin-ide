@@ -6,7 +6,7 @@ import { NativeModeControl } from './native-mode-control'
 import { observeEngineMode } from './permission-modes'
 import { observeFrames } from './terminal-paint'
 import type { TerminalInputScreen } from './terminal-input-screen'
-import { AGY_PROMPT_READY } from '../engine/engines'
+import { AGY_PROMPT_READY } from '../engine/antigravity-cli'
 import type { AntigravityChat } from './antigravity-chat'
 
 const controls = new WeakMap<PtySession, NativeModeControl>()

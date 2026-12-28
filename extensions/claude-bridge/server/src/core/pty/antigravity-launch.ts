@@ -1,7 +1,7 @@
 // Starts one Antigravity chat: agy in a terminal, the parts that follow it,
 // and their end when agy exits.
 import { randomUUID } from 'node:crypto'
-import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/engines'
+import { AGY_PROMPT_READY, AGY_STARTUP_TIMEOUT_MS } from '../engine/antigravity-cli'
 import { withAntigravityUserHooks } from '../hooks/antigravity-hook-gate'
 import type { PtySession } from '../types/pty'
 import { AntigravityChat } from './antigravity-chat'

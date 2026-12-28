@@ -51,7 +51,7 @@ function screen() {
 
 /** The CLI mod's callbacks, as SessionCliControl installs them. */
 function fakeMod() {
-  return { healthy: () => true } as unknown as CliModTransport & {
+  return { healthy: () => true, whenEmpty: () => {} } as unknown as CliModTransport & {
     onInputState: (state: 'turn' | 'dialog' | 'ready') => void
     onTurn: (turnId: string | null) => void
   }
