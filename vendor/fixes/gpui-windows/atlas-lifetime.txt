@@ -1,1 +1,1 @@
-Atlas lifetime: keep only live texture slots with monotonic checked ids; reclaim empty pages without tombstones or stale-scene id reuse.
+Atlas lifetime: keep only live texture slots with monotonic checked ids; reclaim empty pages without tombstones or stale-scene id reuse. A texture of another producer (register_external) has no allocator: images are never placed in it.

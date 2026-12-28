@@ -776,12 +776,13 @@ impl TaffyLayoutEngine {
     /// Индексы начинаются с 1 и учитывают ведущие неявные дорожки.
     /// `None` означает отсутствие завершённого размещения в родительской сетке.
     pub fn grid_item_lines(&self, child: LayoutId, axis: crate::Axis) -> Option<(u16, u16)> {
+        self.parent_in_pass(child.into())?;
         grid_item_lines::grid_item_lines(&self.taffy, child.into(), axis)
     }
 
     /// KaminIDE patch: parent identity for joining completed layout metadata.
     pub fn parent_layout_id(&self, child: LayoutId) -> Option<LayoutId> {
-        self.taffy.parent(child.into()).map(Into::into)
+        self.parent_in_pass(child.into()).map(Into::into)
     }
 
     /// KaminIDE patch: дорожки РОДИТЕЛЯ-сетки узла `child` — `(начало
@@ -797,7 +798,7 @@ impl TaffyLayoutEngine {
         child: LayoutId,
         scale_factor: f32,
     ) -> Option<((f32, f32), Vec<(f32, f32)>, Vec<(f32, f32)>)> {
-        let parent = self.taffy.parent(child.0)?;
+        let parent = self.parent_in_pass(child.0)?;
         self.grid_tracks(parent.into(), scale_factor)
     }
 
@@ -915,7 +916,7 @@ impl TaffyLayoutEngine {
         // Так каждый край попадает туда же, куда его ставит браузер, и
         // ошибка не копится по глубине. Размер считается как разность
         // округлённых краёв — иначе соседние блоки расходились бы щелью.
-        let (parent_x, parent_y) = match self.taffy.parent(id.0) {
+        let (parent_x, parent_y) = match self.parent_in_pass(id.0) {
             Some(parent_id) => {
                 let _ = self.layout_bounds(parent_id.into(), scale_factor);
                 let (px, py) = self
