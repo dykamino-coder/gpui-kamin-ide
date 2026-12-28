@@ -8,6 +8,7 @@ import { LEGACY_ENGINE } from '@kamin/bridge-contracts/types'
 import { tabs } from '../../signals/tabs'
 import { recordEngineSwitch } from '../../signals/open-timeline'
 import { pickedEffortByTab } from '../../signals/ui'
+import { pickSettled } from '../../signals/waiting-pick'
 import { showToast } from '../../signals/toasts'
 import { terminalRegistry } from '../../signals/terminal-registry'
 import { consolesHosted, restartColdOutput } from '../../signals/terminal-cold'
@@ -23,6 +24,7 @@ export function listenToSession({ bridge, role }: ListenerPage, { forgetActivity
   const unsubSessionRestarted = bridge.onSessionRestarted((tabId: string, data) => {
     if (isClosedTab(tabId)) return
     if (engineSwitchSettledBy(data)) endEngineSwitch(tabId)
+    pickSettled(tabId)
     const entry = terminalRegistry.get(tabId)
     // A model changed in place does not restart the PTY: clearing would throw
     // away the console's live scrollback for nothing (INC-2026-0053). Without
