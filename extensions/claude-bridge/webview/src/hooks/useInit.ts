@@ -16,6 +16,7 @@ import {
 } from '../signals/ui'
 import { askReading, bindReading, dropReplies, takeReading, watchReading, type ReadingAsk } from '../signals/reading'
 import { hydrateTurnSteps } from '../signals/turn-steps'
+import { hydrateAttachActiveFile } from '../signals/file-viewer'
 import { keepModelNames } from '../signals/agent'
 import { applyRestoredState, failTabsRestore } from '../lib/tabs-persist'
 import type { WebviewRole, ToolsSection } from './useBridgeListeners'
@@ -82,6 +83,7 @@ export function useInit(bridge: KaminBridgeApi, role: WebviewRole = 'chat', sect
       if (typeof l?.filePanelSplit === 'number' && l.filePanelSplit > 0 && l.filePanelSplit < 1)
         filePanelSplit.value = l.filePanelSplit
       hydrateTurnSteps(l?.turnSteps, ask.since)
+      hydrateAttachActiveFile(l?.attachActiveFile)
       if (role === 'chat') takeReading(ask, l?.reading, owners)
       keepModelNames(l?.engineModelNames, (names) => bridge.setLayout({ engineModelNames: names }))
     }

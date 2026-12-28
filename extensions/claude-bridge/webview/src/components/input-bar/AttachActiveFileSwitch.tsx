@@ -1,12 +1,14 @@
 import type { JSX } from 'preact'
+import { useBridge } from '../../hooks/useBridge'
 import { activeSelection, attachActiveFile, setAttachActiveFile } from '../../signals/file-viewer'
 
 /** iOS-style switch placed in the InputControls row (after the
  *  permissions / bypass dropdown) that toggles whether outgoing
  *  messages auto-attach the active file path + selected lines. State
- *  persists to localStorage via setAttachActiveFile. Disabled when
+ *  is kept by the host via setAttachActiveFile. Disabled when
  *  no file is open. */
 export function AttachActiveFileSwitch(): JSX.Element {
+  const bridge = useBridge()
   const on = attachActiveFile.value
   const sel = activeSelection.value
   const hasFile = !!sel
@@ -22,7 +24,7 @@ export function AttachActiveFileSwitch(): JSX.Element {
     <button
       type="button"
       class="attach-file-switch"
-      onClick={() => { if (hasFile || on) setAttachActiveFile(!on) }}
+      onClick={() => { if (hasFile || on) setAttachActiveFile(!on, bridge) }}
       data-tooltip={tooltip}
       aria-pressed={on}
       disabled={!hasFile && !on}
