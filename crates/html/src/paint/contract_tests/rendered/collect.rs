@@ -47,7 +47,9 @@ fn walk(
     let mut labels: Vec<_> = scene
         .surfaces
         .iter()
-        .filter(|label| label.group > 0)
+        // A mark inside a group may name a group of the scene around it: the
+        // input of its mask, which that scene shows.
+        .filter(|label| (1..=scene.groups.len()).contains(&(label.group as usize)))
         .map(|label| (label.order, label.group as usize - 1))
         .collect();
     labels.sort_by_key(|&(order, _)| order);

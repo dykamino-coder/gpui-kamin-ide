@@ -72,13 +72,15 @@ pub(crate) struct Nest {
 /// second value is the inline size of the host's content box.
 pub(crate) type GroupWrap = std::rc::Rc<dyn Fn(gpui::Div, f32) -> gpui::AnyElement>;
 
-/// An in-flow kid that is a paint group (a stacking context, a mask or a
-/// clip): its effects wrap the box together with every descendant, the floats
-/// of a `Nest` included, while those still take part in the host's exclusions
-/// (CSS 2.2 §9.4.1; CSS Color 4 §opacity).
+/// A kid that is painted by the queue of its stacking context: positioned, or
+/// a stacking context itself.
 #[derive(Clone)]
 pub struct Group {
-    pub(crate) wrap: GroupWrap,
+    /// The effects of an in-flow kid wrap the box together with every
+    /// descendant, the floats of a `Nest` included, while those still take part
+    /// in the host's exclusions (CSS 2.2 §9.4.1; CSS Color 4 §opacity). A float
+    /// is one box with its descendants and carries its effects itself.
+    pub(crate) wrap: Option<GroupWrap>,
     /// Where it is painted in its stacking context (CSS 2.1 Appendix E).
     pub(crate) key: PaintKey,
 }

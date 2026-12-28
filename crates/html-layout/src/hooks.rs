@@ -17,6 +17,7 @@ mod painter;
 pub(crate) use paint::BareRecords;
 pub(crate) use paint::paint_atomic;
 pub(crate) use paint::paint_in_line;
+pub(crate) use paint::paint_left;
 pub(crate) use paint::{LineCapture, deferred_movable, paint_capturing, replay_deferred_moved};
 pub(crate) use paint::{
     Replay, SlotScopes, presented_hit_scopes, with_copy_area, with_copy_hits, with_copy_segment,
@@ -73,8 +74,12 @@ pub trait Hooks: 'static {
 
 /// A wrapper around exactly one child: every phase forwards to the child unless overridden.
 pub trait Wrap: 'static {
+    /// Whether the boxes inside keep to the wrapper instead of the queue of
+    /// their stacking context (CSS 2.1 Appendix E). A wrapper is no box of the
+    /// document: the queue holds each box with the paint environment around it
+    /// (`gpui::PaintCtx`), the wrapper's included.
     fn paint_boundary(&self) -> bool {
-        true
+        false
     }
     fn paint_metadata(&self) -> Option<&dyn std::any::Any> {
         None

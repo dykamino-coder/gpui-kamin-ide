@@ -161,3 +161,39 @@ fn a_queued_atom_stays_in_the_column_of_its_line() {
         assert_eq!(atom(style), plain, "{style}");
     }
 }
+
+/// Step 5 paints the floats that are not positioned; the others, and those that
+/// are stacking contexts, are painted at their level.
+#[test]
+fn a_float_with_a_level_is_painted_in_the_queue() {
+    for level in ["position:relative", "opacity:.9", "clip-path:inset(0)"] {
+        let found = order(&format!(
+            "<div class=two style='float:left;{level}'></div>\
+             <div class=one style='float:left;margin-left:-40px'></div>\
+             <div class=flow></div>"
+        ));
+        assert_eq!(found, [FLOW, ONE, TWO], "{level}");
+    }
+    let raised = order(
+        "<div class=two style='float:left;position:relative;z-index:2'></div>\
+         <div class=one style='position:relative;z-index:1'></div>",
+    );
+    assert_eq!(raised, [ONE, TWO]);
+    let lowered = order(
+        "<div class=two style='float:left;position:relative;z-index:-1'></div>\
+         <div class=flow></div>",
+    );
+    assert_eq!(lowered, [TWO, FLOW]);
+}
+
+#[test]
+fn a_caption_is_over_the_picture_of_its_floated_card() {
+    for float in ["", "float:left"] {
+        let found = order(&format!(
+            "<div style='position:relative;width:70px;{float}'>\
+             <span class=two style='display:inline-block'></span>\
+             <div class=one style='position:absolute;left:0;top:10px'></div></div>"
+        ));
+        assert_eq!(found, [TWO, ONE], "{float:?}");
+    }
+}

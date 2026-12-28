@@ -2,6 +2,21 @@
 
 use crate::style::computed::{BoxStyle, Computed, Display, Position};
 
+/// `clip-path`, in any of its forms, or a mask: the box is one image with its
+/// descendants (CSS Masking 1 §the-clip-path, §the-mask-image).
+pub fn clipped_or_masked(c: &Computed) -> bool {
+    let m = &c.reset_mask;
+    m.mask_image.is_some()
+        || m.mask_border.is_some()
+        || m.clip_ref.is_some()
+        || m.clip_bare_box
+        || m.clip_shape.is_some()
+        || m.clip_polygon.is_some()
+        || m.clip_inset.is_some()
+        || m.clip_edges.is_some()
+        || m.clip_xywh.is_some()
+}
+
 /// Stacking contexts isolate descendant paint order (CSS2 Appendix E).
 pub fn stacking_context(c: &Computed) -> bool {
     // CSS Will Change §2.1; CSS Containment 2 §§3.2/3.3 also create contexts.
@@ -18,6 +33,15 @@ pub fn stacking_context(c: &Computed) -> bool {
         || c.reset_effects.blend.is_some_and(|b| b != 0)
         || c.reset_effects.isolate == Some(true)
         || c.reset_effects.filter.is_some()
+        || c.reset_effects.filter_ref.is_some()
+        // Filter Effects 2 §backdrop-filter-operation.
+        || c.reset_effects.backdrop_filter_set
+        || c.reset_effects.backdrop_blur.is_some()
+        // CSS View Transitions 1 §view-transition-name-prop.
+        || c.reset_effects.vt_name
+        // CSS Transforms 2 §perspective-property.
+        || c.reset_transforms.perspective.is_some()
+        || clipped_or_masked(c)
         || (c.reset_positioned.z_index.is_some()
             && matches!(
                 c.reset_positioned.position,

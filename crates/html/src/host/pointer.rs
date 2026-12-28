@@ -73,6 +73,10 @@ struct Pointered {
 }
 
 impl Wrap for Pointered {
+    fn paint_boundary(&self) -> bool {
+        true
+    }
+
     fn child(&mut self) -> &mut AnyElement {
         &mut self.root
     }

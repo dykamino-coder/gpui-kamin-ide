@@ -1,11 +1,9 @@
 //! Построитель ребёнка полос: раскладка узла при заданной ширине и вырезах.
 
-use crate::dom::{Element, Node};
-use crate::hooks::IntoHooked;
+use crate::dom::Element;
 use crate::layout::box_kind::replaced_tag;
 use crate::layout::build_contracts::Effect;
 use crate::layout::float::band_nest::cont_indent;
-use crate::layout::float::float_atom::band_atom;
 use crate::layout::options::RenderOpts;
 use crate::layout::writing_mode::native_vertical;
 use crate::style::computed::{BoxStyle, Display};
@@ -154,41 +152,7 @@ pub(super) fn build_band_kid(
             Some(Display::Table) | Some(Display::InlineTable)
         );
     if copy.marks.atoms {
-        // Прогон атомов: `FlowRow` режет строки вырезами полос.
-        let atoms: Vec<crate::layout::fragment::types::FlowChild> = copy
-            .children
-            .iter()
-            .filter_map(|n| match n {
-                Node::Element(a) => band_atom(a, inherited, opts),
-                Node::Text(_) => None,
-            })
-            .collect();
-        let shapes = copy
-            .style
-            .used()
-            .reset_shapes
-            .flow_shapes
-            .clone()
-            .unwrap_or_else(|| std::sync::Arc::new((Vec::new(), Vec::new())));
-        let row = crate::layout::fragment::types::FlowRow::new(atoms, shapes, inherited.wm().rtl());
-        if !vertical {
-            return row.hooked();
-        }
-        // Vertical host: the atoms stack along the physical vertical (the
-        // inline axis) within the window's inline size, lines advancing from
-        // block-start — the right edge, or the left one in `vertical-lr`.
-        let row = row.vertical_rl().inline_limit(avail);
-        let row = if inherited.wm().block_rl() {
-            row
-        } else {
-            row.block_lr()
-        };
-        let row = if inherited.wm().sideways_lr() {
-            row.inline_up()
-        } else {
-            row
-        };
-        return row.hooked();
+        return super::atom_row::atom_row(&copy, inherited, opts, vertical, avail);
     }
     // Замещаемый флоат, кроме `<img>` (`embed`, `object`,
     // `video`…), — своей веткой `element` ниже: каркас блока со

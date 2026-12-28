@@ -20,6 +20,7 @@ mod clamp;
 mod clearance;
 pub(crate) mod cull;
 mod kid;
+mod layers;
 mod piece;
 mod prepaint;
 use crate::layout::float::shapes::FloatShape;
@@ -46,6 +47,7 @@ mod cache;
 test_pub_mod! { mod prepared; }
 test_pub_mod! { mod probe; }
 mod temporary;
+use layers::{Layer, flatten};
 use probe::{intrinsic, intrinsic_of, probe, probe_of};
 
 /// Вырезы обтекания для строк потокового ребёнка: левые и правые формы от
@@ -207,53 +209,5 @@ fn plan(kids: &[Kid], cb: f32, contain_floats: bool, p: &mut Probe) -> Plan {
         },
         slots,
         ..Default::default()
-    }
-}
-
-/// Painting layer of a host child (CSS 2.1 Appendix E): in-flow block-level
-/// boxes paint their backgrounds (step 4) below floats (step 5), and inline
-/// content (step 7) above them. An anonymous inline run has no box of its
-/// own, so it is painted entirely in the inline layer. A paint group
-/// (`Kid::group`) is painted atomically with all its descendants by the queue
-/// of its stacking context (steps 3, 8 and 9; CSS Color 4 §opacity).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Layer {
-    Block,
-    Float,
-    Inline,
-    Group,
-}
-
-fn layer(kid: &Kid) -> Layer {
-    match kid.kind {
-        Kind::Float { .. } => Layer::Float,
-        _ if kid.anon => Layer::Inline,
-        _ if kid.group.is_some() => Layer::Group,
-        _ => Layer::Block,
-    }
-}
-
-/// Дети слоя `layer` и их места плоским списком в порядке краски, на любой
-/// глубине (коробка `Kind::Nest` раньше своих детей). The descendants of a
-/// paint group belong to the group's own holder, not to the host's layers
-/// (Blink `BoxFragmentPainter::PaintFloatingChildren` skips self-painting
-/// layers).
-fn flatten<'a>(
-    kids: &'a [Kid],
-    slots: &'a [Slot],
-    which: Layer,
-    out: &mut Vec<(&'a Kid, &'a Slot)>,
-) {
-    for (kid, s) in kids.iter().zip(slots.iter()) {
-        let own = layer(kid);
-        if own == which {
-            out.push((kid, s));
-        }
-        if kid.group.is_some() {
-            continue;
-        }
-        if let Some(nest) = kid.nest.as_ref() {
-            flatten(&nest.kids, &s.kids, which, out);
-        }
     }
 }

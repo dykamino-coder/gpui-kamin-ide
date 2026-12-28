@@ -1,14 +1,15 @@
 //! Positive stack levels inside a stacking context below the root
 //! (CSS 2.1 §9.9.1 and Appendix E steps 8 and 9).
 
-use super::quads;
+use super::{kept_quads, quads};
 
 pub(super) const TWO: u32 = 0xff0000;
 pub(super) const ONE: u32 = 0x0000ff;
 pub(super) const FLOW: u32 = 0x00ff00;
 pub(super) const OUTER: u32 = 0xffff00;
 
-/// The colors named above in paint order.
+/// The colors named above in paint order, the same in a document drawn once and
+/// in one the host keeps.
 pub(super) fn order(body: &str) -> Vec<u32> {
     let html = format!(
         "<style>html{{background:white}} body{{margin:0}} \
@@ -16,14 +17,19 @@ pub(super) fn order(body: &str) -> Vec<u32> {
          .two{{background:#f00}} .one{{background:#00f}} .outer{{background:#ff0}} \
          .flow{{height:20px;background:#0f0}}</style>{body}"
     );
-    quads(&html, 300., 300.)
-        .into_iter()
-        .filter_map(|(_, color)| {
-            [TWO, ONE, FLOW, OUTER]
-                .into_iter()
-                .find(|&c| color.alpha(1.).to_rgb() == gpui::rgb(c))
-        })
-        .collect()
+    let named = |found: Vec<(_, gpui::Hsla)>| -> Vec<u32> {
+        found
+            .into_iter()
+            .filter_map(|(_, color)| {
+                [TWO, ONE, FLOW, OUTER]
+                    .into_iter()
+                    .find(|&c| color.alpha(1.).to_rgb() == gpui::rgb(c))
+            })
+            .collect()
+    };
+    let found = named(quads(&html, 300., 300.));
+    assert_eq!(named(kept_quads(&html, 300., 300.)), found, "kept: {body}");
+    found
 }
 
 #[test]
@@ -37,6 +43,13 @@ fn levels_are_ordered_inside_every_kind_of_context() {
         "position:relative;z-index:3",
         "isolation:isolate;overflow:hidden",
         "contain:paint",
+        "mask-image:linear-gradient(#000,#000)",
+        "clip-path:inset(0)",
+        "clip-path:polygon(0 0,100% 0,100% 100%,0 100%)",
+        "clip-path:border-box",
+        "backdrop-filter:blur(1px)",
+        "perspective:100px",
+        "view-transition-name:a",
         "position:sticky;top:0",
     ] {
         let found = order(&format!(
@@ -147,5 +160,42 @@ fn flex_and_grid_items_have_levels_without_a_position() {
              <div class=two style='z-index:2'></div><div class=one style='z-index:1'></div></div>"
         ));
         assert_eq!(found, [ONE, TWO], "{display}");
+    }
+}
+
+/// A mask holds the levels of its descendants whatever box they are: the
+/// overlay of the picture stays under the heading raised above it.
+#[test]
+fn a_level_in_a_masked_grid_is_over_a_positioned_overlay() {
+    let found = order(
+        "<style>.at{grid-column:1/-1;grid-row:1/-1}</style>\
+         <div style='position:relative;display:grid;\
+         mask-image:linear-gradient(to top,#000,#0008)'>\
+         <div class='two at' style='position:absolute;inset:0;opacity:.4;\
+         mask-image:linear-gradient(#000,#0008)'></div>\
+         <div class='one at' style='z-index:1;align-self:center'></div></div>",
+    );
+    assert_eq!(found, [TWO, ONE]);
+}
+
+/// Level zero is painted in tree order: what leaves a card is under the next
+/// card, wherever the box it belongs to is laid out.
+#[test]
+fn a_caption_wider_than_its_card_is_under_the_next_card() {
+    for display in ["inline-block", "block;float:left"] {
+        for caption in ["bottom:0", "bottom:0;left:0", "left:0", ""] {
+            for (wrap, width) in [("", "60px"), ("display:table-cell", "60px"), ("", "20%")] {
+                let card = format!("position:relative;width:{width};height:30px");
+                let found = order(&format!(
+                    "<div style='{wrap}'><div style='font-size:0;width:300px'>\
+                     <div style='display:{display};{card}'><a>\
+                     <span class=one style='position:absolute;{caption};\
+                     width:80px'></span></a></div>\
+                     <div style='display:{display};{card}'><a>\
+                     <span class=two style='display:inline-block'></span></a></div></div></div>"
+                ));
+                assert_eq!(found, [ONE, TWO], "{display}, {caption:?}, {wrap:?}");
+            }
+        }
     }
 }

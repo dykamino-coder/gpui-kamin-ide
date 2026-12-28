@@ -7,24 +7,12 @@ use crate::layout::float::band_flow::Group;
 use crate::paint::coordinator::PaintKey;
 use crate::style::computed::{BoxStyle, Computed, LenCx, Position};
 use crate::style::values::value::Len;
-use crate::values::ValueCx;
 
-/// The block is a paint group: a stacking context (CSS 2.1 Appendix E;
-/// CSS Color 4 §opacity, CSS Transforms 1 §transform-rendering) or a mask or
-/// clip that applies to the box and its descendants as one image
-/// (CSS Masking 1 §clipping-paths, §the-mask).
+/// The block is a paint group: a stacking context (CSS 2.1 Appendix E), whose
+/// effects apply to the box and its descendants as one image.
 #[test_pub]
 pub(crate) fn paint_group(c: &Computed) -> bool {
     crate::style::computed::stacking::stacking_context(c)
-        || c.reset_mask.mask_image.is_some()
-        || c.reset_mask.clip_shape.is_some()
-        || c.reset_mask.clip_inset.is_some()
-        || c.reset_mask.clip_polygon.is_some()
-        || c.reset_mask.clip_edges.is_some()
-        || c.reset_mask.clip_xywh.is_some()
-        || c.reset_mask.clip_ref.is_some()
-        || c.reset_effects.filter_ref.is_some()
-        || c.reset_effects.backdrop_blur.is_some()
 }
 
 /// An absolutely or fixed positioned descendant at any depth.
@@ -68,15 +56,16 @@ pub(crate) fn displaced(c: &Computed) -> bool {
                 .any(|l| l.is_some_and(|l| l != Len::Auto)))
 }
 
-/// The paint group of in-flow block `c`, if it is one: its effects around a
-/// container of its border box, the same chain as a block in the flow
-/// (`position_element`) — the relative offset or the folded shift and
-/// opacity on the box, then its
-/// transform, then the grouped effects. The shell of the box carries none of
-/// them (`project_group_shell`). Asked before the descendants of `c` are built: its
+/// The paint group of kid `c`, if it is one. A float carries its effects on its
+/// own box. An in-flow block has them around a container of its border box, the
+/// same chain as a block in the flow (`position_element`): the relative offset
+/// or the folded shift and opacity on the box, then its transform, then the
+/// grouped effects; the shell of the box carries none of them
+/// (`project_group_shell`). Asked before the descendants of `c` are built: its
 /// step-8 key is asked before theirs.
 pub(crate) fn group_of(
     c: &Element,
+    float: bool,
     inherited: &BoxStyle,
     cx: &crate::layout::cx::LayoutCx,
 ) -> Option<Group> {
@@ -94,6 +83,9 @@ pub(crate) fn group_of(
         level,
         order: cx.paint_order(c),
     };
+    if float {
+        return Some(Group { wrap: None, key });
+    }
     let (c, inherited, values, build) = (
         c.clone(),
         inherited.clone(),
@@ -102,7 +94,7 @@ pub(crate) fn group_of(
     );
     let block = cx.constraints.avail_h;
     Some(Group {
-        wrap: std::rc::Rc::new(move |container: gpui::Div, inline: f32| {
+        wrap: Some(std::rc::Rc::new(move |container: gpui::Div, inline: f32| {
             let frame = values.frame();
             let inset = c.style.used().reset_positioned.inset;
             let mixed = [inset.left, inset.top, inset.right, inset.bottom]
@@ -122,7 +114,7 @@ pub(crate) fn group_of(
             let mut c = c.clone();
             c.style.used_mut().project_group_insets(cb, frame.values);
             build.paint_group(container, &c, &inherited, frame)
-        }),
+        })),
         key,
     })
 }

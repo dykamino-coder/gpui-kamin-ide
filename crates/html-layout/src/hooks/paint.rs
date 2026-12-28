@@ -52,6 +52,11 @@ pub(crate) fn paint_in_line(child: &mut AnyElement, window: &mut Window, cx: &mu
     crate::paint::coordinator::paint_in_line(child, window, cx);
 }
 
+/// How many boxes and lines the open queues have taken so far.
+pub(crate) fn paint_left(window: &Window) -> u64 {
+    crate::paint::coordinator::taken(window)
+}
+
 pub fn paint_reopen<R>(window: &mut Window, f: impl FnOnce(&mut Window) -> R) -> R {
     crate::paint::coordinator::reopen(window, f)
 }

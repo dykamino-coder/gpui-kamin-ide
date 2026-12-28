@@ -63,12 +63,18 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         drop(s.prepared.take(None));
         return None;
     }
-    let group = kid.group.as_ref();
+    let wrap = kid.group.as_ref().and_then(|group| group.wrap.as_ref());
+    // A paint group is painted by the queue of its stacking context (CSS
+    // Color 4 §opacity, CSS Transforms 1 §transform-rendering).
+    let queued = |held| match &kid.group {
+        Some(group) => crate::hooks::paint_last(held, group.key),
+        None => held,
+    };
     let offset = point(px(left - origin.0), px(top - origin.1));
-    if group.is_none()
+    if wrap.is_none()
         && let Some(el) = s.prepared.take(Some(offset))
     {
-        return Some(el);
+        return Some(queued(el));
     }
     let el = s.prepared.take(None).unwrap_or_else(|| {
         crate::work::add!(FloatChildBuilds, 1);
@@ -82,10 +88,10 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
             at.build,
         )
     });
-    let el = match group {
+    let el = match wrap {
         // The group's container is the border box of the kid. The
         // descendants of a nested block are placed from that box's corner.
-        Some(group) => {
+        Some(wrap) => {
             let (w, h) = extent(s, at.vert);
             let mut container = div()
                 .relative()
@@ -95,7 +101,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
             if let Some(nest) = &kid.nest {
                 container = container.children(holders(&nest.kids, &s.kids, at, (left, top)));
             }
-            (group.wrap)(container, at.cb)
+            wrap(container, at.cb)
         }
         None => el,
     };
@@ -105,12 +111,7 @@ fn holder(kid: &Kid, s: &Slot, at: &Placing, origin: (f32, f32)) -> Option<AnyEl
         .top(offset.y)
         .child(el)
         .into_any_element();
-    // A paint group is painted by the queue of its stacking context (CSS
-    // Color 4 §opacity, CSS Transforms 1 §transform-rendering).
-    Some(match group {
-        Some(group) => crate::hooks::paint_last(held, group.key),
-        None => held,
-    })
+    Some(queued(held))
 }
 
 /// Physical size of the kid's border box.

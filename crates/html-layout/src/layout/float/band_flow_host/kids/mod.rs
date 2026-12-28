@@ -158,10 +158,10 @@ pub(crate) fn band_kids(
         );
         let own_flow = own_opts.frag.watch.as_ref().map(|w| w.flow.clone());
         let opts = &own_opts;
-        let group = if float || c.marks.anon {
+        let group = if c.marks.anon {
             None
         } else {
-            crate::layout::float::band_nest::group_of(c, inherited, &opts.cx)
+            crate::layout::float::band_nest::group_of(c, float, inherited, &opts.cx)
         };
         let entered = opts.inner_if(group.is_some(), |cx| {
             crate::layout::float::band_nest::enter_group(c, inherited, cx);
@@ -179,7 +179,8 @@ pub(crate) fn band_kids(
         let inherited = inherited.clone();
         let pagination_offset = opts.frag.float_struts.get(&c.node_id).map_or(0.0, |s| s.by);
         let shape_values = opts.cx.vcx().keep();
-        let (is_nest, is_group) = (nest.is_some(), group.is_some());
+        let is_nest = nest.is_some();
+        let is_group = group.as_ref().is_some_and(|g| g.wrap.is_some());
         let vertical = vert.is_some();
         let cb_height = inherited.reset_box_layout.height;
         let cb_block_w = inherited.reset_box_layout.width;

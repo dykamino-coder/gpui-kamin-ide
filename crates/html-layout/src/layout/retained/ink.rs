@@ -54,6 +54,7 @@ impl Wrap for Measured {
 
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let root = window.retained_root_environment();
+        let left = crate::hooks::paint_left(window);
         window.with_ink_sink((&self.sinks, self.at), |window| {
             self.child.paint(window, cx);
             // The paragraph's box holds its lines and their inline boxes but
@@ -61,7 +62,10 @@ impl Wrap for Measured {
             window.offer_ink(bounds);
         });
         let ink = self.sinks.with(self.at, |sink| sink.bounds()).flatten();
-        self.target.write_ink(ink.filter(|_| root));
+        // A box of the paragraph left for the queue of its stacking context:
+        // its ink is not in the measure yet.
+        let whole = root && crate::hooks::paint_left(window) == left;
+        self.target.write_ink(ink.filter(|_| whole));
     }
 }
 

@@ -145,6 +145,11 @@ fn boundary(window: &mut Window) -> Box<dyn std::any::Any> {
     })
 }
 
+/// Jobs the frames of the open pass have taken.
+pub(crate) fn taken(window: &Window) -> u64 {
+    current(window).map_or(0, |pass| pass.jobs.admitted_below(pass.jobs.depth()))
+}
+
 /// Место очередей строк кадров открытого прохода, от внешнего к внутреннему.
 #[cfg(feature = "engine-test-support")]
 #[test_pub]
