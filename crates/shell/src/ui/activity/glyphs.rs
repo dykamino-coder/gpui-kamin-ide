@@ -31,36 +31,7 @@ pub fn codicon_glyph(icon: &str) -> &'static str {
         other => crate::ui::codicon_map::codicon_by_name(other).unwrap_or("\u{ea7b}"),
     }
 }
-/// Человекочитаемый label активности (BUILTIN_ACTIVITIES + Bridge-вклады)
-/// для тултипа.
-/// Лейбл для тултипа: сперва ОБЩИЙ реестр (`ActivityBar.tsx:88`
-/// `data-tooltip={item.label}` — там и contributed-тулы), затем встроенная
-/// таблица как фолбэк (у contributed-тулов тултипа не было).
-pub fn activity_tooltip(id: &str) -> String {
-    if let Some((label, _)) = crate::activity::lookup_any(id)
-        && !label.is_empty()
-    {
-        return label;
-    }
-    activity_label(id).to_string()
-}
-pub fn activity_label(id: &str) -> &'static str {
-    match id {
-        "projects" => "Projects",
-        "tree" => "Folder tree",
-        "search" => "Search",
-        "problems" => "Problems",
-        "terminal" => "Terminal",
-        "extensions" => "Extensions",
-        "customize" => "Customize",
-        "claudeBridgePlan" => "KBridge Plan",
-        "claudeBridgeTodos" => "KBridge Todos",
-        "claudeBridgeAgents" => "KBridge Agents",
-        "claudeBridgeToolsUsage" => "KBridge Tools",
-        "claudeBridgeConsole" => "KBridge Console",
-        _ => "",
-    }
-}
+
 /// Тот же глиф, но с ховером ГРУППЫ-родителя: в оригинале
 /// `.btn:hover { color: var(--text-primary) }`, а иконка красится
 /// `fill="currentColor"`, поэтому светлеет вместе с плиткой. В gpui цвет

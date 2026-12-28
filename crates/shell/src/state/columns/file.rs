@@ -5,7 +5,6 @@ use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
-use crate::ui::splitter::h_handle;
 use crate::ui::webview_body::gap_wrap;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Window, div, px};
@@ -100,24 +99,7 @@ impl RootView {
             );
             if file_bottom_on {
                 file_col = file_col
-                    .child(h_handle(
-                        "file-bottom-handle",
-                        p,
-                        self.handle_show("file-bottom-handle", DragKind::FileBottom),
-                        self.drag.is_some(),
-                        0.0,
-                        0.0,
-                        cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
-                            let vw = f32::from(window.viewport_size().width);
-                            this.begin_drag(DragKind::FileBottom, f32::from(e.position.y), vw);
-                            cx.notify();
-                        }),
-                        cx.listener(move |this, hovered: &bool, _, cx| {
-                            if this.hover_handle("file-bottom-handle", *hovered) {
-                                cx.notify();
-                            }
-                        }),
-                    ))
+                    .child(self.splitter(DragKind::FileBottom, p, cx))
                     .child({
                         // Слот centralBottom: стрип-панель (как у центральных
                         // нижних оригинала), консоль = тул слота

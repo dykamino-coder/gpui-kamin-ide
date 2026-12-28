@@ -209,7 +209,7 @@ impl RootView {
     }
 
     /// Показ грипа: ховер ручки ИЛИ активный драг этого сплиттера.
-    pub(crate) fn handle_show(&self, id: &'static str, kind: DragKind) -> bool {
-        self.dragging(kind) || (self.drag.is_none() && self.hovered_handle == Some(id))
+    pub(crate) fn handle_show(&self, kind: DragKind) -> bool {
+        self.dragging(kind) || (self.drag.is_none() && self.hovered_handle == Some(kind))
     }
 }

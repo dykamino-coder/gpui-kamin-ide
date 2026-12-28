@@ -19,7 +19,7 @@ pub enum PanelSide {
 }
 
 /// Какой сплиттер тянут (drag-state в RootView).
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DragKind {
     /// Граница sidebar|main → ширина сайдбара
     Sidebar,
