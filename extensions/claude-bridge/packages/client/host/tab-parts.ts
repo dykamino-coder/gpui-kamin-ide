@@ -134,6 +134,7 @@ export function tabEngine<S extends TabSocket>(tab: TabSession<S>): TabEngine {
     entries: () => tab.history.cachedJsonlEntries,
     infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model),
     openAsleep: () => tab.start.openAsleep(),
+    look: (engine) => tab.start.look(engine),
   }, tab.config)
 }
 

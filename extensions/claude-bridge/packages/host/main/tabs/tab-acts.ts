@@ -81,8 +81,8 @@ export class TabActs {
     if (own.requestEngineModels(engine, preferences)) return
     for (const { connection } of this.open.byId.values())
       if (connection !== own && connection.requestEngineModels(engine, preferences)) return
-    own.requestEngineModels(engine, preferences, true)
     wakeTab(this.open, tabId)
+    own.requestEngineModels(engine, preferences, true)
   }
 
   resize(tabId: string, cols: number, rows: number): void {

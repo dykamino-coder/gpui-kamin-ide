@@ -140,3 +140,38 @@ it('does not take a refused action of the chat for the answer to the pick', asyn
   chat.server(moved)
   expect(chat.page().at(-1)).toMatchObject({ engine: 'claude' })
 })
+
+const TAKEN = 'This chat was opened in another window, which now holds it. Choose Retry to continue it here.'
+it.each([
+  ['another window took', TAKEN, ({ session }: Chat) => session.link.host.closed(4003, 'taken', false)],
+  ['the person disconnected', 'This chat is disconnected. Choose Reconnect to see the models.', ({ m }: Chat) => m.disconnect()],
+])('looking at the models does not open a chat that %s; a pick does', async (_name, error, close) => {
+  const chat = await stored()
+  chat.server(shown)
+  // The socket is gone before the chat is: nothing may be sent over it.
+  chat.session.link.adopt(null)
+  close(chat)
+  expect(chat.m.requestEngineModels('claude', true, true)).toBe(false)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(chat.dials).toHaveBeenCalledTimes(1)
+  const lists = chat.session.window.webContents.send.mock.calls.filter(([name]: [string]) => name === 'engine-models')
+  expect(lists).toEqual([['engine-models', 'tab', { engine: 'claude', models: [], error }]])
+
+  chat.m.changeModel('haiku', 'claude')
+  await reopensAsleep(chat)
+  chat.server(shown)
+  expect(chat.picks()).toHaveLength(1)
+  chat.server(moved)
+  expect(chat.page().at(-1)).toMatchObject({ engine: 'claude', sessionId: 's-new' })
+})
+
+it('opens a chat whose engine was refused to look at the models, without that engine', async () => {
+  const chat = await stored()
+  chat.server(refusal)
+  chat.session.link.adopt(null)
+  expect(chat.m.requestEngineModels('claude', true, true)).toBe(false)
+  await reopensAsleep(chat)
+  chat.server(shown)
+  expect(chat.frames).toContainEqual({ type: 'engine:models', engine: 'claude', preferences: true })
+  expect(chat.picks()).toEqual([])
+})

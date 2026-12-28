@@ -37,6 +37,8 @@ export interface EngineHost {
   infoChanged(effort?: string | null, model?: string | null): void
   /** Opens the chat now, without a start of its engine. */
   openAsleep(): void
+  /** The same for a look at `engine`'s models; false when the chat stays closed. */
+  look(engine: AgentEngine): boolean
 }
 export class TabEngine implements StartFields {
   constructor(readonly host: EngineHost, config: ConnectionConfig) {
@@ -165,10 +167,8 @@ export class TabEngine implements StartFields {
       engine,
       ...(preferences ? { preferences: true } : {}),
     })
-    if (!sent && hold) {
+    if (!sent && hold && this.host.look(engine))
       this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true)
-      this.host.openAsleep()
-    }
     return sent
   }
 

@@ -86,6 +86,14 @@ describe('agent engine signals', () => {
     }
   })
 
+  it('a list that cannot be read again stays, with the reason', () => {
+    receiveEngineModels({ engine: 'codex', models: [gpt], signedOut: 'expired' })
+    receiveEngineModels({ engine: 'codex', models: [], error: 'This chat is disconnected.' })
+    expect(engineCatalogs.value.codex).toEqual({ engine: 'codex', models: [gpt], signedOut: 'expired', error: 'This chat is disconnected.' })
+    receiveEngineModels({ engine: 'codex', models: [gpt] })
+    expect(engineCatalogs.value.codex).toEqual({ engine: 'codex', models: [gpt] })
+  })
+
   it('a server that registers no engine offers none', () => {
     receiveAgentPreferences({ defaultEngine: 'claude', engines: [] })
     expect(engines.value).toEqual([])

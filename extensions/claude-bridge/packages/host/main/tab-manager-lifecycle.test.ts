@@ -229,6 +229,9 @@ describe('restored tabs are dormant until the user acts', () => {
     expect(connection.requestEngineModels).toHaveBeenLastCalledWith('codex', false, true)
     expect(connection.connect).toHaveBeenCalledTimes(1)
     expect(tabs.isDormant(id)).toBe(false)
+    // Attached first: a chat left asleep by itself is not one the person disconnected.
+    expect(vi.mocked(connection.connect).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(connection.requestEngineModels).mock.invocationCallOrder.at(-1)!)
   })
 })
 

@@ -1,5 +1,7 @@
 // How a chat tab starts its session on the server: when, with which history
 // and tools, and when a chat off screen is left asleep instead.
+import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
+import type { AgentEngine } from '@kamin/bridge-contracts/types'
 import { isChatStoredEntry } from '../session/chat-stored-entries.js'
 import { ConfigHandshake } from '../session/config-handshake.js'
 import { historyStart } from '../session/history.js'
@@ -103,6 +105,16 @@ export class TabStart<S extends TabSocket> {
     // A socket on its way says so in its start.
     if (tab.ws && tab.ws !== this.said) return
     tab.core.openNow()
+  }
+
+  /** The person opened the menu of models, which is no act in the chat: one that another
+   *  window holds, or that they disconnected, stays so, and the menu says it. */
+  look(engine: AgentEngine): boolean {
+    const { core, window, tabId } = this.tab
+    const error = core.staysClosed()
+    if (error) emitPageEvent(window.webContents, 'engine-models', tabId, { engine, models: [], error })
+    else this.openAsleep()
+    return !error
   }
 
   /** The chat has a session, or sleeps on the server. */

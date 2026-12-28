@@ -55947,6 +55947,7 @@ var ConversationIdentity = class {
 };
 
 // ../packages/client/session/core-base.ts
+var DISCONNECTED_NOTICE = "This chat is disconnected. Choose Reconnect to see the models.";
 var CoreBase = class {
   constructor(host, socket, conversationId, log, heartbeat, handoff) {
     this.host = host;
@@ -56056,6 +56057,11 @@ var CoreBase = class {
     this.link.establishFailures = 0;
     this.link.attempt = 0;
     this.redial();
+  }
+  /** Why the chat is closed until the person acts in it: another window took it, or they disconnected it. */
+  staysClosed() {
+    if (this.heldRefusal === SESSION_TAKEN_NOTICE) return SESSION_TAKEN_NOTICE;
+    return this.link.intentional && !this.reconnectAfterHandoff ? DISCONNECTED_NOTICE : null;
   }
   reconnectNow() {
     if (this.link.intentional) return;
@@ -60991,10 +60997,8 @@ var TabEngine = class {
       engine,
       ...preferences ? { preferences: true } : {}
     });
-    if (!sent && hold2) {
+    if (!sent && hold2 && this.host.look(engine))
       this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
-      this.host.openAsleep();
-    }
     return sent;
   }
   setDefaultEngine(engine) {
@@ -62458,7 +62462,8 @@ function tabEngine(tab) {
     basePrompt: () => tabHooks.getBasePrompt?.(tab.config.cwd),
     entries: () => tab.history.cachedJsonlEntries,
     infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model),
-    openAsleep: () => tab.start.openAsleep()
+    openAsleep: () => tab.start.openAsleep(),
+    look: (engine) => tab.start.look(engine)
   }, tab.config);
 }
 function tabHistory(tab) {
@@ -62479,6 +62484,7 @@ function tabHistory(tab) {
 }
 
 // ../packages/client/host/tab-start.ts
+init_page_events();
 init_chat_stored_entries();
 init_tools_projection();
 var TabStart = class {
@@ -62570,6 +62576,15 @@ var TabStart = class {
     this.asleep = true;
     if (tab.ws && tab.ws !== this.said) return;
     tab.core.openNow();
+  }
+  /** The person opened the menu of models, which is no act in the chat: one that another
+   *  window holds, or that they disconnected, stays so, and the menu says it. */
+  look(engine) {
+    const { core, window: window10, tabId } = this.tab;
+    const error = core.staysClosed();
+    if (error) emitPageEvent(window10.webContents, "engine-models", tabId, { engine, models: [], error });
+    else this.openAsleep();
+    return !error;
   }
   /** The chat has a session, or sleeps on the server. */
   opened(engineRuns) {
@@ -73875,8 +73890,8 @@ var TabActs = class {
     if (own.requestEngineModels(engine, preferences)) return;
     for (const { connection } of this.open.byId.values())
       if (connection !== own && connection.requestEngineModels(engine, preferences)) return;
-    own.requestEngineModels(engine, preferences, true);
     wakeTab(this.open, tabId);
+    own.requestEngineModels(engine, preferences, true);
   }
   resize(tabId, cols, rows3) {
     this.connection(tabId)?.resize(cols, rows3);
