@@ -80,6 +80,8 @@ export class TabHooks<Tab extends HookTab = HookTab> {
   // A tab off screen reconnected to a server that no longer runs its session.
   // The tab closed its socket: the host marks it dormant until the user acts in it.
   onNotRunning: ((tabId: string) => void) | null = null
+  /** The host still holds a message of this chat, or waits to hear what became of one: it must connect. */
+  messageWaits?: (tabId: string) => boolean
   onActivity: ((tabId: string, working: boolean, hookDriven: boolean) => void) | null = null
   // A card of the chat waits for the person, who does not see it; false: no more.
   onAsking: ((tabId: string, asks: boolean) => void) | null = null

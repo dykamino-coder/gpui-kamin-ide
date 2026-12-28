@@ -53,3 +53,43 @@ it.each([true, false])('returns only withdrawn and local prompts to a new native
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6 })
   }
 })
+
+it.each([
+  { chat: 'chat', restart: false }, { chat: 'chat', restart: true }, { chat: '', restart: false },
+])('a prompt written without a connection stays with its closed chat, or gets a tab when nothing can reopen it: %o', async ({ chat, restart }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'closing-offline-'))
+  const target = { engine: 'original', model: 'chosen', effort: 'low', cwd: '/project', conversation: chat, session: undefined }
+  const send = vi.fn(() => true), restore = vi.fn(() => true), rescue = vi.fn(() => 'other')
+  const open = (tab: string) => {
+    const ledger = new NativeSubmissions({
+      storageDir: () => dir, config: () => ({ serverUrl: 'ws://synthetic.invalid' }),
+      chat: () => 'saved', publish() {}, entries: () => [],
+      delivery: { target: () => target, send, restore, rescue, wake() {}, steer() {} },
+    })
+    ledger.bound(tab)
+    return ledger
+  }
+  const source = { text: 'offline', attachments: [{ path: '/project/file.txt', name: 'file.txt', ext: 'txt' }] }
+  try {
+    const ledger = open('old')
+    await ledger.submitMessage('old', 'expanded', 'offline', { source, draft: undefined, accepted() {} })
+    ledger.observe({ kind: 'event', channel: 'tab:closed', args: ['old'] })
+    await ledger.flush()
+    if (!chat) {
+      await vi.waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith('other', [source], ['offline']))
+      expect(rescue).toHaveBeenCalledExactlyOnceWith({ cwd: '/project', engine: 'original', model: 'chosen', effort: 'low' })
+      return
+    }
+    expect(rescue).not.toHaveBeenCalled()
+    expect(restore).not.toHaveBeenCalled()
+
+    const reopened = restart ? open('reopened') : ledger
+    if (!restart) ledger.bound('reopened')
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledExactlyOnceWith('reopened', [source], ['offline']))
+    await reopened.flush()
+    expect(send).not.toHaveBeenCalled()
+  } finally {
+    await flushStateWrites()
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 6 })
+  }
+})

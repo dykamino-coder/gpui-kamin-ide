@@ -1,4 +1,4 @@
-import { canReturn, closingQueue, parkClosed } from './closing-queue.js'
+import { awaitsAnswer, canReturn, closingQueue, parkClosed } from './closing-queue.js'
 import { confirmReturns } from './submission-lifetime.js'
 import { canReplay } from '@kamin/bridge-client/session/handoff'
 import { withoutBridgeContext } from '@kamin/bridge-submissions'
@@ -66,11 +66,11 @@ export class HostDelivery {
     await this.pump(tab)
   }
 
+  waits(tab: string): boolean { return this.local(tab).length > 0 || this.journal.submissions.of(tab).some(awaitsAnswer) }
+
   resume(tab: string): void {
     const rows = this.journal.submissions.of(tab)
-    if (rows.some(h => h.delivery?.attempt?.window && !h.delivery.attempt.answered && !h.receipt.fallbackQueue?.dismissed &&
-      h.receipt.state === 'uncertain' && !h.receipt.committed))
-      this.waiting.add(tab)
+    if (rows.some(awaitsAnswer)) this.waiting.add(tab)
     if (this.local(tab).length) queueMicrotask(() => {
       const target = this.target(tab)
       if (target && this.local(tab).some(h => !h.delivery.returning && matches(h.delivery, target))) this.port.wake(tab)

@@ -73,6 +73,7 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
     },
   })
   chatReaders.set(tabs.hooks, id => submissions.record(id))
+  tabs.hooks.messageWaits = tab => submissions.delivery?.waits(tab) ?? false
   tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)
   bindSentDrafts(submissions, drafts, notice)
   ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {
