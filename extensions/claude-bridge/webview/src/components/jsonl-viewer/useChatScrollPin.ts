@@ -156,7 +156,9 @@ export function useChatScrollPin(
         // On a busy page a chat opens for longer than a reader waits. His place was
         // not remembered then, and he came back to the end.
         restoringRef.current?.end()
-      } else if (atBottom && (stickRef.current || movedDown || gap <= 1)) {
+        // A chat that waits for the part its reader was in stands at its end meanwhile:
+        // taken for his return there, it let that part go again.
+      } else if (atBottom && (stickRef.current || (!restoringRef.current && (movedDown || gap <= 1)))) {
         stickRef.current = true
         // Returning to the end consumes the prior upward gesture. Trimming
         // offscreen rows can immediately clamp scrollTop in the same gesture.

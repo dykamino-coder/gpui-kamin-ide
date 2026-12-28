@@ -27,6 +27,13 @@ export function windowEnd(total: number, cap: number, index: number, limit = MOU
   return Math.min(total, Math.max(total - cap + limit, index + limit - overscan(limit)))
 }
 
+/** The key of the reader's row. An older page can rename a folded turn: then that of a row below it. */
+function placeIn(rows: readonly JsonlEntryData[], anchor: ScrollAnchor | null | undefined): string | undefined {
+  if (!anchor?.below?.length) return anchor?.key
+  const keys = new Set(rows.map(rowKey))
+  return [anchor, ...anchor.below].find(({ key }) => keys.has(key))?.key ?? anchor.key
+}
+
 export function useHistoryWindow(
   ref: { current: HTMLDivElement | null },
   reader: { current: ScrollReader | null },
@@ -59,7 +66,7 @@ export function useHistoryWindow(
   // When the break closes, the first recovered row takes its slot. Falling
   // back to the next saved key would skip the whole final page.
   const successor = gap && !rows.some(row => rowKey(row) === gap.key) ? rowKey(rows[gap.index] ?? {}) : null
-  const key = successor ?? gap?.key ?? ((cursor?.scope === scope && cursor.key) || saved?.anchor?.key)
+  const key = successor ?? gap?.key ?? ((cursor?.scope === scope && cursor.key) || placeIn(rows, saved?.anchor))
   useLayoutEffect(() => {
     if (!successor || !gap || !anchor.current) return
     const place = { key: successor, offset: anchor.current.offset }
@@ -148,6 +155,9 @@ export function useHistoryWindow(
         setCursor({ scope, key: rowKey(rows[i]), index: i })
     }
     return () => {
+      // The chat comes back at its saved place. The last one in the live rows can be another:
+      // the reader went on into the archive pages, or was elsewhere since.
+      setCursor(null)
       readingGap.current = null
       reader.current = null
       readingSegment.value = null

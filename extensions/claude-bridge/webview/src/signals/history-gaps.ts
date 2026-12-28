@@ -98,6 +98,16 @@ export function advanceGap(gap: HistoryGap, next: number): void {
   if (!all.length) gaps.delete(gap.tab)
 }
 
+/** The records from `gap.lower` to `lower` are held now, the last of them at `after`. */
+export function passGap(gap: HistoryGap, after: number, lower: number): void {
+  const all = gaps.get(gap.tab)
+  const i = all?.indexOf(gap) ?? -1
+  if (!all || i < 0) return
+  if (lower < gap.before) all[i] = { ...gap, after, lower }
+  else all.splice(i, 1)
+  if (!all.length) gaps.delete(gap.tab)
+}
+
 /** Insert before grouping so a tool run or a fold cannot straddle unread rows. */
 export function withGaps(tab: string, rows: Row[]): Row[] {
   const all = gaps.get(tab)

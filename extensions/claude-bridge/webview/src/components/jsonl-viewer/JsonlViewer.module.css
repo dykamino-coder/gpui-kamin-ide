@@ -32,6 +32,11 @@
    would update the DOM but not repaint until the canonical entry forces layout.
    The inner card (.jsonl-entry, jsonl.css) has its own content-visibility, so
    both layers are lifted. */
+/* The rows next to a gap keep their place as others come between: it is not what the browser holds. */
+.entryWrapper:has(> .gap) {
+  overflow-anchor: none;
+}
+
 /* The gap always reserves its full height, even before the near-row observer runs. */
 .entryWrapper:has(> .gap),
 .entryWrapper[data-near],
@@ -52,10 +57,21 @@
   color: var(--text-disabled);
 }
 
-/* The same space for the compact loading cue and its retry action. */
-.empty.gap {
+/* The same space for the compact loading cue and its retry action. It is most of a
+   screen: a turn of the wheel does not pass over rows that are still being read. */
+.gap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: max(calc(100px + 2lh), 70vh);
+}
+
+/* The cue stays in view as long as a large part of the gap is. */
+.empty.gapCue {
+  position: sticky;
+  top: 25%;
+  bottom: 30%;
   flex: none;
-  height: calc(100px + 2lh);
   gap: var(--space-2, 6px);
   color: var(--text-muted);
   font-size: var(--fs-md);
