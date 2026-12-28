@@ -10,6 +10,9 @@ use crate::activity::PanelSlot;
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 
+/// The side of the button.
+pub(crate) const EYE: f32 = 20.0;
+
 /// The eye itself. A shown panel offers "Hide panel" (closed eye), a hidden
 /// one "Show panel" (open eye); `on_click` sends the change.
 fn eye_button(
@@ -29,8 +32,7 @@ fn eye_button(
     };
     div()
         .id(id)
-        .w(px(20.0))
-        .h(px(20.0))
+        .size(px(EYE))
         .flex()
         .flex_shrink_0()
         .items_center()
@@ -69,11 +71,11 @@ pub(crate) fn hide_panel_button(
     }))
 }
 
-/// Eye in the file panel's Panel options menu: hides the file panel (the
-/// "file" entry of the Layout menu) and closes the menu.
+/// Eye in the file panel's Panel options menu: hides the file block (the
+/// "File" entry of the Layout menu) and closes the menu.
 pub(crate) fn hide_file_panel_button(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     eye_button("file-panel-hide".into(), true, tx, p, |tx| {
-        let _ = tx.try_send(ShellEvent::ToggleLayoutFlag("file"));
+        let _ = tx.try_send(ShellEvent::ToggleFileCard);
         let _ = tx.try_send(ShellEvent::CloseToolPicker);
     })
 }

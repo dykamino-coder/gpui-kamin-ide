@@ -2,10 +2,8 @@
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, StyledText, div, px};
+use gpui::{AnyElement, StyledText, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use std::ops::Range;
@@ -55,77 +53,60 @@ pub(crate) fn hit_row(
     } else {
         gpui::transparent_black().into()
     };
-    // Ховер = активная строка (оригинал двигает active по `onMouseEnter`)
     let found = match_range(&h.snippet, h.match_start, h.match_end);
     let mark = gpui::HighlightStyle {
         color: Some(rgba(p.text_primary).into()),
         background_color: Some(tint(rgba(p.accent_orange), 0.35).into()),
         ..Default::default()
     };
-    let tx = tx.clone();
-    // Результаты поиска доступны через Tab с видимым кольцом фокуса.
-    div()
-        .id(SharedString::from(format!("fif-{}-{}", h.abs, h.line)))
-        .focus_ring(
-            &format!("fif-{}-{}", h.abs, h.line),
-            4.0,
-            rgba(p.accent_primary),
-        )
-        .relative()
-        .when(first, |row| row.child(reveal.marker()))
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
-        .px(px(14.0))
-        .py(px(6.0))
-        .rounded(px(m::RADIUS_XS))
-        .bg(base)
-        .cursor_pointer()
-        .on_mouse_move({
-            let tx = tx.clone();
-            move |_, _, _| {
-                // `onMouseEnter` оригинала: подсвечена ровно ОДНА строка —
-                // наведение ПЕРЕНОСИТ активную, а не красит вторую поверх
-                let _ = tx.try_send(ShellEvent::OverlayRowHover("fif", row_index));
-            }
-        })
-        .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::ActivateFindHit(generation, row_index));
-        })
-        // header: rel + :line
-        .child(
-            div()
-                .flex()
-                .items_baseline()
-                .gap(px(4.0))
-                .text_size(px(m::FS_XS))
-                .text_color(rgba(p.text_muted))
-                .child(
-                    div()
-                        .min_w(px(0.))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(h.rel.clone()),
-                )
-                .child(div().flex_shrink_0().child(format!(":{}", h.line))),
-        )
-        // One line of text: what does not fit is cut at its end. The host keeps the match near the
-        // start of the snippet, so it stays in sight.
-        .child(
-            div()
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .font_family("JetBrains Mono")
-                .text_size(px(m::FS_XS))
-                .text_color(rgba(p.text_secondary))
-                .child(
-                    StyledText::new(h.snippet.clone())
-                        .with_highlights((!found.is_empty()).then_some((found, mark))),
-                ),
-        )
-        .into_any_element()
+    let at = crate::ui::pick_row::Place {
+        list: "fif",
+        index: row_index,
+        active: first,
+        reveal,
+    };
+    let id = format!("{}-{}", h.abs, h.line);
+    crate::ui::pick_row::pick_row(at, &id, tx, p, move |tx| {
+        let _ = tx.try_send(ShellEvent::ActivateFindHit(generation, row_index));
+    })
+    .flex_col()
+    .gap(px(2.0))
+    .rounded(px(m::RADIUS_XS))
+    .bg(base)
+    // header: rel + :line
+    .child(
+        div()
+            .flex()
+            .items_baseline()
+            .gap(px(4.0))
+            .text_size(px(m::FS_XS))
+            .text_color(rgba(p.text_muted))
+            .child(
+                div()
+                    .min_w(px(0.))
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(h.rel.clone()),
+            )
+            .child(div().flex_shrink_0().child(format!(":{}", h.line))),
+    )
+    // One line of text: what does not fit is cut at its end. The host keeps the match near the
+    // start of the snippet, so it stays in sight.
+    .child(
+        div()
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .font_family("JetBrains Mono")
+            .text_size(px(m::FS_XS))
+            .text_color(rgba(p.text_secondary))
+            .child(
+                StyledText::new(h.snippet.clone())
+                    .with_highlights((!found.is_empty()).then_some((found, mark))),
+            ),
+    )
+    .into_any_element()
 }
 
 #[cfg(test)]

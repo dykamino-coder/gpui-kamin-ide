@@ -3,8 +3,9 @@
 //! либо плейсхолдер с «Open Tool ▾» (открывает тот же пикер).
 //! Тело активного тула строит вызывающий (root.rs) — сюда приходит готовым.
 
+use crate::ui::activity::tile::drop_placeholder;
 use crate::ui::slot_tabs::FA_CHEVRON_DOWN;
-use crate::ui::slot_tabs::{dots, drop_placeholder, tab};
+use crate::ui::slot_tabs::{dots, tab};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -93,7 +94,7 @@ pub fn slot_panel(
             .overflow_x_scroll();
         for (i, id) in state.pinned.iter().enumerate() {
             if drag_over == Some(i) {
-                tabs = tabs.child(drop_placeholder(p));
+                tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
             }
             tabs = tabs.child(tab(
                 slot,
@@ -107,7 +108,7 @@ pub fn slot_panel(
         }
         // Вставка в КОНЕЦ (overIndex == pinned.len())
         if drag_over == Some(state.pinned.len()) {
-            tabs = tabs.child(drop_placeholder(p));
+            tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
         }
         bar = bar.child(tabs).child(dots(slot, picker_up, tx, p));
         col = col.child(bar);

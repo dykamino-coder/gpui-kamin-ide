@@ -27,7 +27,7 @@ pub(crate) fn term_exit(
         .pt(px(m::SPACE_2))
         .border_t_1()
         .border_color(rgba(p.bg_overlay))
-        .font_family(crate::root::UI_FONT)
+        .font_family(crate::ui::typo::UI_FONT)
         .text_size(px(m::FS_SM))
         .text_color(rgba(p.text_secondary))
         .child(format!("Shell exited with code {code}"))

@@ -171,6 +171,7 @@ impl crate::root::RootView {
             | ShellEvent::Ed(EdEvent::TabDragOver { .. })
             | ShellEvent::ToggleLayoutFlag { .. }
             | ShellEvent::ToggleSlotPanel { .. }
+            | ShellEvent::ToggleFileCard
             | ShellEvent::ApplyLayoutPreset { .. }
             | ShellEvent::DeleteLayoutPreset { .. }
             | ShellEvent::SetDefaultLayoutPreset { .. }

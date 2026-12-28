@@ -97,6 +97,7 @@ pub(crate) fn name(event: &ShellEvent) -> &'static str {
         ShellEvent::ToggleFindInFiles => "host/ToggleFindInFiles",
         ShellEvent::ToggleLayoutFlag(..) => "host/ToggleLayoutFlag",
         ShellEvent::ToggleSlotPanel(..) => "host/ToggleSlotPanel",
+        ShellEvent::ToggleFileCard => "host/ToggleFileCard",
         ShellEvent::ToggleLayoutPopover => "host/ToggleLayoutPopover",
         ShellEvent::ToggleNewSessionMenu(..) => "host/ToggleNewSessionMenu",
         ShellEvent::TogglePalette => "host/TogglePalette",

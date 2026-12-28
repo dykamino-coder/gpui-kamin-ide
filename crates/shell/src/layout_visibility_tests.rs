@@ -99,6 +99,25 @@ fn hiding_the_right_top_card_keeps_the_rest_of_the_column() {
 }
 
 #[test]
+fn the_file_column_stays_while_one_of_its_cards_shows() {
+    let mut l = LayoutSnapshot::default();
+    assert!(file_card_shown(&l) && file_column_visible(&l));
+    set_flags(&mut l, &["fileTop"], false).unwrap();
+    assert!(!file_card_shown(&l) && file_column_visible(&l));
+    set_flags(&mut l, &["fileBottom"], false).unwrap();
+    assert!(!file_column_visible(&l));
+    // Opening a file brings back the file block alone.
+    assert_eq!(
+        set_flags(&mut l, FILE_CARD, true),
+        Some(serde_json::json!({"filePanelTopVisible": true}))
+    );
+    assert!(file_card_shown(&l) && !l.file_panel_bottom_visible);
+    // A layout saved when the whole column was hidden stays hidden.
+    l.file_panel_visible = false;
+    assert!(!file_card_shown(&l) && !file_column_visible(&l));
+}
+
+#[test]
 fn a_rail_click_on_the_hidden_top_card_shows_only_that_card() {
     let mut activity = crate::activity::ActivityModel::new();
     activity.pin(PanelSlot::RightTop, "tree");

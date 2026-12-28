@@ -8,6 +8,7 @@ use crate::ui::activate::{Activate, centre};
 use crate::ui::focus_ring::FocusRing;
 pub use crate::ui::tool_picker_items::picker_anchor_id;
 
+use crate::ui::picker_hide::EYE;
 use crate::ui::popover::placement::{Side, fit};
 use crate::ui::tool_picker_items::{CHECK, ICON_BOX, PICKER_W, SINGLE, slot_label, tool_icon};
 use gpui::prelude::*;
@@ -71,14 +72,11 @@ pub fn tool_picker(
     );
 
     // Геометрия меню считается по СОДЕРЖИМОМУ:
-    //   шапка   = p 4×2 + рамка 1×2 + (py 4×2 + FS_XS·1.169) + gap 1 ≈ 31.9
-    //   строка  = py 8×2 + max(глиф, текст FS_SM·1.169, галка 16)
-    //             → 34
     //   ширина  = px 12×2 + глиф 18 + gap 8 + label [+ gap 8 + галка 16]
     //             + p 4×2 + рамка 2, но НЕ прибавляется к `min-w` 220:
     //             при `box-sizing: border-box` она уже внутри
-    const HEAD_H: f32 = 31.9;
-    let row_h = m::SPACE_2 * 2.0 + ICON_BOX.max(m::FS_SM * 1.169);
+    let eye = crate::ui::picker_hide::hide_panel_button(slot, shown, tx, p);
+    let in_head = if eye.is_some() { EYE } else { 0.0 };
     let mut content_w = 0.0_f32;
     for (id, label, _) in &all {
         // Правый край строки: галка, замок-метка одиночки или имя панели,
@@ -103,9 +101,7 @@ pub fn tool_picker(
                 + tail,
         );
     }
-    // `gap: 1` stands between the rows, the one under the head is in HEAD_H.
-    let rows = all.len() as f32;
-    let est_h = HEAD_H + rows * row_h + (rows - 1.0).max(0.0);
+    let est_h = crate::ui::popover::frame::menu_height(in_head, all.len(), ICON_BOX);
     let menu_w = (content_w + m::SPACE_1 * 2.0 + 2.0).max(PICKER_W);
     let anchor =
         crate::probe::registry::bounds_of(picker_anchor_id(slot)).unwrap_or([x, y, 0.0, 0.0]);
@@ -123,9 +119,7 @@ pub fn tool_picker(
         .map(|d| frame.apply(d, [0.0; 2]))
         .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .gap(px(1.0))
-        .child(crate::ui::popover::frame::menu_head("TOOLS", p).children(
-            crate::ui::picker_hide::hide_panel_button(slot, shown, tx, p),
-        ));
+        .child(crate::ui::popover::frame::menu_head("TOOLS", p).children(eye));
 
     for (item_id, item_label, item_icon) in all {
         let is_pinned = pinned.contains(&item_id);

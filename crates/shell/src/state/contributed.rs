@@ -16,42 +16,17 @@ impl RootView {
         d: &crate::activity::DynView,
         p: &'static Palette,
     ) -> AnyElement {
-        {
-            let st = self.trees.entry(d.id.clone()).or_default();
-            if !st.root_requested {
-                st.root_requested = true;
-                host_link::request_tree_meta(self.tx.clone(), d.id.clone());
-                host_link::request_tree_children(self.tx.clone(), d.id.clone(), String::new());
-                // `treeDnd` мог прилететь бродкастом ДО подписки — тянем сами
-                host_link::request_tree_dnd(self.tx.clone(), d.id.clone());
-            }
+        let st = self.trees.entry(d.id.clone()).or_default();
+        if !st.root_requested {
+            st.root_requested = true;
+            host_link::request_tree_meta(self.tx.clone(), d.id.clone());
+            host_link::request_tree_children(self.tx.clone(), d.id.clone(), String::new());
+            // `treeDnd` мог прилететь бродкастом ДО подписки — тянем сами
+            host_link::request_tree_dnd(self.tx.clone(), d.id.clone());
         }
-        // Узел, пришедший УЖЕ раскрытым (collapsibleState == Expanded), в
-        // оригинале монтирует свой TreeLevel и тянет детей сам; у нас запрос
-        // идёт по клику, поэтому такие уровни добираем здесь.
-        if let Some(st) = self.trees.get(&d.id) {
-            let mut want: Vec<String> = Vec::new();
-            for nodes in st.levels.values().flatten() {
-                for n in nodes {
-                    if n.collapsible != 0
-                        && st
-                            .expanded
-                            .get(&n.handle)
-                            .copied()
-                            .unwrap_or(n.collapsible == 2)
-                        && !st.levels.contains_key(&n.handle)
-                    {
-                        want.push(n.handle.clone());
-                    }
-                }
-            }
-            if !want.is_empty() {
-                let st = self.trees.entry(d.id.clone()).or_default();
-                for handle in want {
-                    st.levels.insert(handle.clone(), None);
-                    host_link::request_tree_children(self.tx.clone(), d.id.clone(), handle);
-                }
-            }
+        // The rest of the levels is asked for by the click that expands them.
+        for handle in st.take_unasked() {
+            host_link::request_tree_children(self.tx.clone(), d.id.clone(), handle);
         }
         div()
             .flex()
@@ -59,10 +34,7 @@ impl RootView {
             .size_full()
             .min_h(px(0.))
             .child(crate::ui::contributed_tree::tree_view_body(
-                &d.id,
-                self.trees.get(&d.id),
-                &self.tx,
-                p,
+                &d.id, st, &self.tx, p,
             ))
             .into_any_element()
     }

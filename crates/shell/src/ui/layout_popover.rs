@@ -1,8 +1,8 @@
 //! Поповер «Layout panels» (LayoutToggles 1:1): 6 check-пунктов
 //! Left / Left Bottom / File / Center Bottom / Right / Right Bottom —
 //! PanelIcon-мини + label + галка; «дети» disabled без родителя (hint
-//! Requires X); Right и Right Bottom — независимые карты правой колонки,
-//! пункт переключает карту так же, как глаз в её пикере.
+//! Requires X); File и Center Bottom, Right и Right Bottom — независимые
+//! карты своих колонок, пункт переключает карту так же, как глаз в её пикере.
 //! Клик НЕ закрывает (несколько тумблеров за одно открытие).
 //! И поповер «Appearance»: Dark/Light + Icons (Catppuccin built-in).
 //! Рендер — overlay-слой (поверх вебвью).
@@ -63,10 +63,10 @@ pub fn layout_popover(
             "lp-file",
             SlotIcon::Center,
             "File",
-            l.file_panel_visible,
+            crate::layout_visibility::file_card_shown(l),
             false,
             None,
-            ShellEvent::ToggleLayoutFlag("file"),
+            ShellEvent::ToggleFileCard,
             tx,
             p,
         ))
@@ -74,10 +74,10 @@ pub fn layout_popover(
             "lp-fileb",
             SlotIcon::CenterBottom,
             "Center Bottom",
-            l.file_panel_bottom_visible,
-            !l.file_panel_visible,
-            Some("Requires File"),
-            ShellEvent::ToggleLayoutFlag("fileBottom"),
+            crate::slot_toggle::slot_shown(l, PanelSlot::CentralBottom),
+            false,
+            None,
+            ShellEvent::ToggleSlotPanel(PanelSlot::CentralBottom),
             tx,
             p,
         ))

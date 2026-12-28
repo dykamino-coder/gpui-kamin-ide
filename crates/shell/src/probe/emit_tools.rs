@@ -90,6 +90,7 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
         "layoutFlag" => ShellEvent::ToggleLayoutFlag(match name.as_str() {
             "mainBottom" => "mainBottom",
             "file" => "file",
+            "fileTop" => "fileTop",
             "fileBottom" => "fileBottom",
             "right" => "right",
             "rightTop" => "rightTop",

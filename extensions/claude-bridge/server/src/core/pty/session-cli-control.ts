@@ -8,7 +8,7 @@ import type { PtySession } from '../types/pty'
 import { sendToClient } from './session-io'
 import { needsTerminalDelivery } from './terminal-delivery-policy'
 import { terminalDelivery } from './terminal-delivery'
-import { modTerminalDelivery } from './mod-terminal-delivery'
+import { bindModTerminal } from './mod-terminal-delivery'
 import {
   getSessionInputSnapshot,
   isTerminalResponseInput,
@@ -129,7 +129,7 @@ export class SessionCliControl {
     if (mod) {
       // A replaced PTY can exit after its successor has taken over the same socket.
       const ownsTerminal = () => session.state === 'running' && !session.isRestarting
-      mod.terminalDelivery = modTerminalDelivery(session, () => this.osc === 'blocked')
+      bindModTerminal(session, mod, () => this.osc === 'blocked')
       bindModReadiness(
         mod,
         () => this.osc,

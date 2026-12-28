@@ -82,7 +82,7 @@ pub fn toggle_row(
                 .border_color(rgba(p.accent_primary))
                 .child(codicon(CHECK, 12.0).text_color(rgba(p.accent_action_fg)));
         } else {
-            cb = cb.border_color(rgba(p.bg_overlay));
+            cb = cb.border_color(tint(rgba(p.text_muted), 0.6));
         }
         cb
     };
@@ -152,6 +152,16 @@ pub fn menu_head(title: &'static str, p: &Palette) -> gpui::Div {
         .letter_spacing(px(m::FS_XS * 0.04))
         .text_color(rgba(p.text_muted))
         .child(title)
+}
+/// The height of a menu of `rows` rows under a head; `button` is the side of
+/// the button in the head and `icon` the side of the icon of a row.
+pub fn menu_height(button: f32, rows: usize, icon: f32) -> f32 {
+    let line = |side: f32, text: f32| side.max(text * 1.169);
+    let edge = m::SPACE_1 + 1.0;
+    let head = m::SPACE_1 * 2.0 + line(button, m::FS_XS);
+    // One pixel stands above every row.
+    let row = m::SPACE_2 * 2.0 + line(icon, m::FS_SM) + 1.0;
+    edge * 2.0 + head + row * rows as f32
 }
 /// .menuLabel: заголовок секции (uppercase, fs-xs, muted).
 pub fn menu_label(text: &'static str, p: &Palette) -> AnyElement {

@@ -2,7 +2,6 @@
 
 use crate::root::DragKind;
 use crate::state::model::RootView;
-use crate::ui::splitter::v_handle;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, div, px};
 use kamin_metrics as m;
@@ -36,28 +35,13 @@ impl RootView {
             .h_full()
             .child(main_column)
             .into_any_element();
-        let main_file_handle: AnyElement = v_handle(
-            "main-file-handle",
-            p,
-            self.handle_show("main-file-handle", DragKind::MainFile),
-            self.drag.is_some(),
-            cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
-                let vw = f32::from(window.viewport_size().width);
-                this.begin_drag(DragKind::MainFile, f32::from(e.position.x), vw);
-                cx.notify();
-            }),
-            cx.listener(move |this, hovered: &bool, _, cx| {
-                if this.hover_handle("main-file-handle", *hovered) {
-                    cx.notify();
-                }
-            }),
-        )
-        .into_any_element();
+        let main_file_handle = self.splitter(DragKind::MainFile, p, cx);
         // `fileFills` — main скрыт и File видна: колонка тянется на всё
         // освободившееся место вместо фиксированной ширины
         let main_column_present = self.cz.customize_open || self.layout.main_visible;
-        let file_fills = !main_column_present && self.layout.file_panel_visible;
-        let right_fills = !main_column_present && !self.layout.file_panel_visible;
+        let file_shown = crate::layout_visibility::file_column_visible(&self.layout);
+        let file_fills = !main_column_present && file_shown;
+        let right_fills = !main_column_present && !file_shown;
         let mut file_wrap_el = div().h_full().min_w(px(m::PANEL_MIN_SIZE));
         file_wrap_el = if file_fills {
             file_wrap_el.flex_1()
@@ -69,23 +53,7 @@ impl RootView {
             file_wrap_el.w(px(file_w + 8.0))
         };
         let file_wrap: AnyElement = file_wrap_el.child(file_column).into_any_element();
-        let file_right_handle: AnyElement = v_handle(
-            "file-right-handle",
-            p,
-            self.handle_show("file-right-handle", DragKind::FileRight),
-            self.drag.is_some(),
-            cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
-                let vw = f32::from(window.viewport_size().width);
-                this.begin_drag(DragKind::FileRight, f32::from(e.position.x), vw);
-                cx.notify();
-            }),
-            cx.listener(move |this, hovered: &bool, _, cx| {
-                if this.hover_handle("file-right-handle", *hovered) {
-                    cx.notify();
-                }
-            }),
-        )
-        .into_any_element();
+        let file_right_handle = self.splitter(DragKind::FileRight, p, cx);
         // width = persisted ВКЛЮЧАЯ rail (оригинал; был +rail)
         let mut right_wrap_el = div().h_full().min_w(px(m::PANEL_MIN_SIZE));
         right_wrap_el = if right_fills {

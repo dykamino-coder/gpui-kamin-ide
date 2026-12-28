@@ -71,7 +71,11 @@ impl RootView {
                     channel.as_str(),
                     "kamin:webview:create" | "kamin:webview:reveal"
                 ) {
-                    self.layout.file_panel_visible = true;
+                    crate::layout_visibility::set_flags(
+                        &mut self.layout,
+                        crate::layout_visibility::FILE_CARD,
+                        true,
+                    );
                     self.layout.file_panel_mode = "editor".into();
                 }
                 cx.notify();

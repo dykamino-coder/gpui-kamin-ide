@@ -4,16 +4,14 @@
 //! Enter/клик → открыть файл (OpenFile + files-режим). Esc/бэкдроп закрывают.
 
 use crate::file_names::{base_name as basename, dir_name as dirname};
-use crate::ui::activate::Activate;
-use crate::ui::focus_ring::FocusRing;
 use gpui::prelude::*;
-use gpui::{AnyElement, Entity, SharedString, div, px};
+use gpui::{AnyElement, Entity, px};
 use gpui_component::input::InputState;
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-use crate::colors::rgba;
 use crate::host_link::ShellEvent;
+use crate::ui::pick_row::{Place, name_and_place, pick_row};
 use crate::ui::row_reveal::RowReveal;
 use crate::ui::search_panel::{self, SearchPanel};
 
@@ -38,52 +36,24 @@ pub(crate) fn hit_row(
     p: &Palette,
 ) -> AnyElement {
     let [base, name_color, path_color] = search_panel::row_colors(first, light, p);
-    let tx = tx.clone();
-    // Строку можно открыть как из поля поиска, так и отдельным Tab-стопом.
-    div()
-        .id(SharedString::from(format!("qo-{}", h.abs)))
-        .focus_ring(&format!("qo-{}", h.abs), 4.0, rgba(p.accent_primary))
-        .relative()
-        .when(first, |row| row.child(reveal.marker()))
-        .flex()
-        .items_baseline()
-        .gap(px(m::SPACE_2))
-        .px(px(14.0))
-        .py(px(6.0))
-        .bg(base)
-        .cursor_pointer()
-        .on_mouse_move({
-            let tx = tx.clone();
-            move |_, _, _| {
-                // `onMouseEnter` оригинала: подсвечена ровно ОДНА строка —
-                // наведение ПЕРЕНОСИТ активную, а не красит вторую поверх
-                let _ = tx.try_send(ShellEvent::OverlayRowHover("qo", row_index));
-            }
-        })
-        .on_press(move |_, _| {
-            let _ = tx.try_send(ShellEvent::ActivateQuickHit(generation, row_index));
-        })
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(m::FS_SM))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(name_color)
-                .child(basename(&h.rel)),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.))
-                .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                .text_size(px(m::FS_XS))
-                .text_color(path_color)
-                .text_right()
-                .child(dirname(&h.rel)),
-        )
-        .into_any_element()
+    let at = Place {
+        list: "qo",
+        index: row_index,
+        active: first,
+        reveal,
+    };
+    pick_row(at, &h.abs, tx, p, move |tx| {
+        let _ = tx.try_send(ShellEvent::ActivateQuickHit(generation, row_index));
+    })
+    .items_baseline()
+    .gap(px(m::SPACE_2))
+    .bg(base)
+    .children(name_and_place(
+        basename(&h.rel),
+        dirname(&h.rel),
+        [name_color, path_color],
+    ))
+    .into_any_element()
 }
 
 /// Рендер Quick Open. `input` — Entity<InputState> (в root.rs).
