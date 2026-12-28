@@ -9,7 +9,7 @@ use crate::ui::focus_ring::FocusRing;
 pub use crate::ui::tool_picker_items::picker_anchor_id;
 
 use crate::ui::popover::placement::{Side, fit};
-use crate::ui::tool_picker_items::{CHECK, PICKER_W, SINGLE, slot_label, tool_icon};
+use crate::ui::tool_picker_items::{CHECK, ICON_BOX, PICKER_W, SINGLE, slot_label, tool_icon};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -73,18 +73,14 @@ pub fn tool_picker(
     // Геометрия меню считается по СОДЕРЖИМОМУ:
     //   шапка   = p 4×2 + рамка 1×2 + (py 4×2 + FS_XS·1.169) + gap 1 ≈ 31.9
     //   строка  = py 8×2 + max(глиф, текст FS_SM·1.169, галка 16)
-    //             → 34 у svg-иконки (18) и 32 у codicon (16)
+    //             → 34
     //   ширина  = px 12×2 + глиф 18 + gap 8 + label [+ gap 8 + галка 16]
     //             + p 4×2 + рамка 2, но НЕ прибавляется к `min-w` 220:
     //             при `box-sizing: border-box` она уже внутри
     const HEAD_H: f32 = 31.9;
-    let lh = |fs: f32| fs * 1.169;
-    let mut rows_h = 0.0_f32;
+    let row_h = m::SPACE_2 * 2.0 + ICON_BOX.max(m::FS_SM * 1.169);
     let mut content_w = 0.0_f32;
-    for (id, label, icon) in &all {
-        let is_svg = crate::ui::activity_bar::phosphor_path(icon).is_some();
-        let glyph: f32 = if is_svg { 18.0 } else { 16.0 };
-        rows_h += m::SPACE_2 * 2.0 + glyph.max(lh(m::FS_SM)).max(16.0);
+    for (id, label, _) in &all {
         // Правый край строки: галка, замок-метка одиночки или имя панели,
         // где одиночка сейчас живёт
         let tail = if pinned.iter().any(|x| x == id) {
@@ -101,16 +97,15 @@ pub fn tool_picker(
         };
         content_w = content_w.max(
             m::SPACE_3 * 2.0
-                + glyph
+                + ICON_BOX
                 + m::SPACE_2
                 + crate::ui::text_fit::measure(label, m::FS_SM, window)
                 + tail,
         );
     }
-    // `gap: 1` МЕЖДУ строками: в HEAD_H заложен только один зазор (шапка →
-    // первая строка), остальные N−1 забыли — на двенадцати тулах кламп
-    // промахивался на 11px
-    let est_h = HEAD_H + rows_h + (all.len().saturating_sub(1)) as f32;
+    // `gap: 1` stands between the rows, the one under the head is in HEAD_H.
+    let rows = all.len() as f32;
+    let est_h = HEAD_H + rows * row_h + (rows - 1.0).max(0.0);
     let menu_w = (content_w + m::SPACE_1 * 2.0 + 2.0).max(PICKER_W);
     let anchor =
         crate::probe::registry::bounds_of(picker_anchor_id(slot)).unwrap_or([x, y, 0.0, 0.0]);

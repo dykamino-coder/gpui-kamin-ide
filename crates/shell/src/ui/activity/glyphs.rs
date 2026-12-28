@@ -5,7 +5,7 @@ use gpui::{AnyElement, SharedString, px, svg};
 
 /// Иконки built-in активностей (activity.ts BUILTIN_ACTIVITIES):
 /// Phosphor SVG для известных токенов, None = фолбэк codicon-шрифт.
-pub fn phosphor_path(icon: &str) -> Option<&'static str> {
+fn phosphor_path(icon: &str) -> Option<&'static str> {
     Some(match icon {
         "projects" | "folders" => "icons/folders.svg",
         "tree" | "tree-view" => "icons/tree-view.svg",

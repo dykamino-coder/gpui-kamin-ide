@@ -3,7 +3,7 @@
 //! иконка 18px; hover bg-surface 50% + text-primary; active accent-primary 16%.
 //! Слот sidebar: пины из layout (default ["projects"]); клик = setActive.
 
-pub use crate::ui::activity::glyphs::{phosphor_path, tool_glyph_group_hover, tool_glyph_split};
+pub use crate::ui::activity::glyphs::{tool_glyph_group_hover, tool_glyph_split};
 pub use crate::ui::activity::tile::tile;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};

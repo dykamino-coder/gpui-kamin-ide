@@ -2,10 +2,13 @@
 
 use crate::activity::PanelSlot;
 use crate::colors::rgba;
-use gpui::AnyElement;
+use gpui::prelude::*;
+use gpui::{AnyElement, div, px};
 use kamin_theme::Palette;
 
 pub(crate) const PICKER_W: f32 = 220.0;
+/// The box of the icon of a row, whichever font or drawing it comes from.
+pub(crate) const ICON_BOX: f32 = 18.0;
 pub(crate) const CHECK: &str = "\u{eab2}"; // codicon-check
 pub(crate) const SINGLE: &str = "\u{ea75}"; // codicon-lock — метка тула-одиночки
 /// Подпись слота — та же, что в меню «Move to» (`overlay.rs`).
@@ -26,7 +29,19 @@ pub(crate) fn tool_icon(icon: &str, p: &Palette) -> AnyElement {
     // `.menuItem` красит содержимое в text-primary — иконка наследует
     // svg — 18 (`DEFAULT_SIZE_PX`), codicon — база 16: у `.menuItem` своего
     // правила для `.codicon` нет
-    crate::ui::activity_bar::tool_glyph_split(icon, 18.0, 16.0, rgba(p.text_primary))
+    div()
+        .size(px(ICON_BOX))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(crate::ui::activity_bar::tool_glyph_split(
+            icon,
+            ICON_BOX,
+            16.0,
+            rgba(p.text_primary),
+        ))
+        .into_any_element()
 }
 /// Рендер пикера для `slot` в точке (x, y); `up` — раскрыть вверх.
 /// id probe-региона триггера пикера в слоте: «…» стрипа, «…» бара сайдбара
