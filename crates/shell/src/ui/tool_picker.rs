@@ -103,31 +103,11 @@ pub fn tool_picker(
         .id("tool-picker")
         .occlude()
         .map(|d| frame.apply(d, [0.0; 2]))
-        .flex()
-        .flex_col()
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
         .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown())
-        .child(
-            div()
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_between()
-                .px(px(m::SPACE_3))
-                .py(px(m::SPACE_1))
-                .text_size(px(m::FS_XS))
-                .letter_spacing(px(m::FS_XS * 0.04))
-                .text_color(rgba(p.text_muted))
-                .child("TOOLS")
-                .children(crate::ui::picker_hide::hide_panel_button(
-                    slot, shown, tx, p,
-                )),
-        );
+        .child(crate::ui::popover::frame::menu_head("TOOLS", p).children(
+            crate::ui::picker_hide::hide_panel_button(slot, shown, tx, p),
+        ));
 
     for (item_id, item_label, item_icon) in all {
         let is_pinned = pinned.contains(&item_id);

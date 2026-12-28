@@ -173,11 +173,8 @@ impl RootView {
                         .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "paste-empty".into(),
                             severity: "info".into(),
-                            title: None,
                             message: "Clipboard is empty".into(),
-                            actions: Vec::new(),
-                            duration_ms: None,
-                            sticky: false,
+                            ..Default::default()
                         }));
                     return;
                 }

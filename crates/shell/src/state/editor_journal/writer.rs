@@ -64,11 +64,9 @@ impl Journal {
                                 let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                                     id: "journal-near-limit".into(),
                                     severity: "warning".into(),
-                                    title: None,
                                     message: message.into(),
-                                    actions: vec![],
-                                    duration_ms: None,
                                     sticky: true,
+                                    ..Default::default()
                                 }));
                             }
                             near = high;

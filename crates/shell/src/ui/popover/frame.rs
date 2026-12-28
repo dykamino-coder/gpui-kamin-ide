@@ -13,6 +13,18 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
+/// Коробка всех меню и поповеров: столбец, отступ, фон, рамка и тень.
+pub fn menu_box(menu: gpui::Stateful<gpui::Div>, p: &Palette) -> gpui::Stateful<gpui::Div> {
+    menu.flex()
+        .flex_col()
+        .p(px(m::SPACE_1))
+        .rounded(px(m::RADIUS_MD))
+        .bg(rgba(p.bg_surface))
+        .border_1()
+        .border_color(tint(rgba(p.text_primary), 0.06))
+        .shadow(crate::ui::shadows::dropdown())
+}
+
 pub fn popover_frame(
     id: &'static str,
     trigger: &'static str,
@@ -32,17 +44,10 @@ pub fn popover_frame(
         .id(id)
         .occlude()
         .map(|d| frame.apply(d, [0.0; 2]))
-        .flex()
-        .flex_col()
+        .map(|d| menu_box(d, p))
         .gap(px(1.0))
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
         // Диагностическая коробка слоя; якорем остаётся кнопка.
         .child(crate::probe::registry::probe_area(id))
-        .shadow(crate::ui::shadows::dropdown())
 }
 #[allow(clippy::too_many_arguments)]
 pub fn toggle_row(
@@ -133,6 +138,20 @@ pub fn toggle_row(
         row.focus_ring(id, m::RADIUS_SM, rgba(p.accent_primary))
             .into_any_element()
     }
+}
+/// Строка заголовка меню панели: подпись и кнопка справа.
+pub fn menu_head(title: &'static str, p: &Palette) -> gpui::Div {
+    div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_between()
+        .px(px(m::SPACE_3))
+        .py(px(m::SPACE_1))
+        .text_size(px(m::FS_XS))
+        .letter_spacing(px(m::FS_XS * 0.04))
+        .text_color(rgba(p.text_muted))
+        .child(title)
 }
 /// .menuLabel: заголовок секции (uppercase, fs-xs, muted).
 pub fn menu_label(text: &'static str, p: &Palette) -> AnyElement {

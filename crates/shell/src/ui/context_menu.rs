@@ -69,14 +69,7 @@ pub fn session_menu(
         .map(|d| frame.apply(d, [0.0; 2]))
         // Диагностический замер не участвует в расчёте размеров слоя.
         .child(crate::probe::registry::probe_area("session-menu"))
-        .flex()
-        .flex_col()
-        .p(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown())
+        .map(|d| crate::ui::popover::frame::menu_box(d, p))
         // Клик внутри меню не закрывает его (скрим ловит только промах)
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
 
@@ -222,11 +215,7 @@ pub fn session_menu(
                 .into(),
                 confirm_label: "Delete".into(),
                 danger: true,
-                prompt: None,
-                placeholder: None,
-                validate: None,
-                cancel_label: None,
-                action: ModalAction::DeleteSession(id.clone()),
+                ..Modal::of(ModalAction::DeleteSession(id.clone()))
             }));
         }
     }));

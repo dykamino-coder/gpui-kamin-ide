@@ -125,9 +125,8 @@ fn warn(tx: &smol::channel::Sender<ShellEvent>, e: io::Error) {
             .into(),
         ),
         message: e.to_string(),
-        actions: vec![],
-        duration_ms: None,
         sticky: true,
+        ..Default::default()
     }));
 }
 

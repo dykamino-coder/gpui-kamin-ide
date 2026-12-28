@@ -68,11 +68,8 @@ pub(crate) fn toast(tx: &Sender<ShellEvent>, severity: &str, message: String) {
     let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
         id: "host-action".into(),
         severity: severity.into(),
-        title: None,
         message,
-        actions: Vec::new(),
-        duration_ms: None,
-        sticky: false,
+        ..Default::default()
     }));
 }
 

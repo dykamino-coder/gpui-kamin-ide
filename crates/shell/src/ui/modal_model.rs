@@ -23,6 +23,21 @@ pub struct Modal {
 }
 
 impl Modal {
+    /// Пустая модалка с этим действием: вызывающий задаёт только своё.
+    pub(crate) fn of(action: ModalAction) -> Self {
+        Self {
+            title: SharedString::default(),
+            body: SharedString::default(),
+            confirm_label: "OK".into(),
+            danger: false,
+            prompt: None,
+            cancel_label: None,
+            placeholder: None,
+            validate: None,
+            action,
+        }
+    }
+
     pub(crate) fn default_button(&self) -> &'static str {
         match self.action {
             ModalAction::WorkspaceEdit(..)

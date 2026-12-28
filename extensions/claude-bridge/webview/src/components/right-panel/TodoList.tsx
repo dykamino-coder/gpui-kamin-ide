@@ -3,7 +3,7 @@ import { memo } from 'preact/compat'
 import type { TodoItem } from '@kamin/bridge-client/transcript'
 import { activeTodos } from '../../signals/todos'
 import { EmptyState } from '../ui/EmptyState'
-import { STATUS_STYLES } from './status-styles'
+import { StatusRow } from './StatusRow'
 
 /** Mirrors PlanList visual style but reflects the LAST TodoWrite call.
  *  Whole list is overwritten on each TodoWrite, so we just render the
@@ -58,34 +58,7 @@ const TodoGroup = memo(function TodoGroup({ items }: { items: TodoItem[] }) {
 }))
 
 function TodoRow({ item }: { item: TodoItem }): JSX.Element {
-  const style = STATUS_STYLES[item.status] ?? STATUS_STYLES.pending
   const label = item.status === 'in_progress' && item.activeForm ? item.activeForm : item.content
-
-  return (
-    <div
-      data-tooltip={item.activeForm && item.activeForm !== item.content ? item.content : undefined}
-      style={`
-        display:flex;align-items:flex-start;gap:var(--space-2);
-        padding:8px 8px;border-radius:var(--radius-sm);
-        background:${style.bg};
-        ${style.glow ? `box-shadow:${style.glow}` : ''}
-      `}
-    >
-      <i class={style.icon} style={`color:${style.accent};font-size:var(--fs-base);margin-top:2px;flex-shrink:0${item.status === 'in_progress' ? ';animation:pulseIcon 1.6s ease-in-out infinite' : ''}`} />
-      <div style="flex:1;min-width:0">
-        <div
-          style={`
-            font-size:var(--fs-base);color:${style.text};line-height:var(--lh-normal);
-            ${style.strike ? 'text-decoration:line-through;text-decoration-color:var(--tint-green-border)' : ''}
-            word-break:break-word;
-          `}
-        >
-          {label || <span style="color:var(--text-disabled);font-style:italic">(empty)</span>}
-        </div>
-      </div>
-      <span style={`font-size:var(--fs-xs);color:${style.accent};font-weight:700;letter-spacing:0.04em;margin-top:4px;flex-shrink:0;text-transform:uppercase`}>
-        {style.label}
-      </span>
-    </div>
-  )
+  const tip = item.activeForm && item.activeForm !== item.content ? item.content : undefined
+  return <StatusRow status={item.status} label={label} empty="(empty)" tip={tip} />
 }

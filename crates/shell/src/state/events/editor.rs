@@ -137,14 +137,9 @@ impl RootView {
                 self.layout_popover = false;
                 self.present_modal(Modal {
                     title: "Save layout".into(),
-                    body: "".into(),
-                    confirm_label: "OK".into(),
-                    danger: false,
                     prompt: Some(String::new()),
                     placeholder: Some("Layout name".into()),
-                    validate: None,
-                    cancel_label: None,
-                    action: ModalAction::SaveLayoutPreset,
+                    ..Modal::of(ModalAction::SaveLayoutPreset)
                 });
             }
             ShellEvent::ToggleQuickOpen => {

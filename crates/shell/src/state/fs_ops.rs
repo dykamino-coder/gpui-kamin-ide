@@ -79,11 +79,8 @@ pub(crate) fn report_failure(
     let _ = tx.try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
         id: format!("fs-{what}-{path}"),
         severity: "error".into(),
-        title: None,
         message,
-        actions: Vec::new(),
-        duration_ms: None,
-        sticky: false,
+        ..Default::default()
     }));
 }
 
