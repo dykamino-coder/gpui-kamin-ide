@@ -1,8 +1,8 @@
-import { type PositionLike, Range } from "./classes-geometry.js"
 import { Disposable, EventEmitter, type EventSignature } from "./shared.js"
 export * from "./classes-geometry.js"
+export * from "./classes-edits.js"
 // Core data classes — geometry (classes-geometry.ts), theming (Theme*), trees,
-// transfers, edits, errors. These appear in nearly every extension's
+// transfers, edits (classes-edits.ts), errors. These appear in nearly every extension's
 // require-time evaluation.
 
 export class LocationLink {}
@@ -37,68 +37,6 @@ export class DataTransfer {
   }
   *[Symbol.iterator](): IterableIterator<[string, DataTransferItem]> { yield* this.items }
 }
-/** One stored text edit inside a WorkspaceEdit (range + replacement text). */
-interface StoredTextEdit { range: unknown; newText: string; metadata?: unknown }
-/** Options vscode's createFile/deleteFile/renameFile accept (union of the
- *  three shapes; each op reads only its own fields). */
-export interface WorkspaceFileOpOptions {
-  overwrite?: boolean
-  ignoreIfExists?: boolean
-  ignoreIfNotExists?: boolean
-  recursive?: boolean
-  // DataTransferFile.data() в d.ts обязателен — `?` не нужен.
-  contents?: Uint8Array | { data: () => Promise<Uint8Array> }
-}
-/** A file operation a WorkspaceEdit can carry alongside text edits. */
-export interface WorkspaceFileOp { type: "create" | "delete" | "rename"; uri?: unknown; from?: unknown; to?: unknown; options?: WorkspaceFileOpOptions | undefined; metadata?: unknown }
-
-/** Real WorkspaceEdit (B6l) — stores per-resource text edits + file ops so
- *  rename / code-action providers actually carry their changes to the host.
- *  Previously a no-op stub, which silently dropped every edit. */
-export class WorkspaceEdit {
-  private readonly textEdits = new Map<string, { uri: unknown; edits: StoredTextEdit[] }>()
-  readonly fileOps: WorkspaceFileOp[] = []
-
-  private keyOf(uri: unknown): string { return String((uri as { toString?: () => string })?.toString?.() ?? uri) }
-  private bucket(uri: unknown): { uri: unknown; edits: StoredTextEdit[] } {
-    const k = this.keyOf(uri)
-    let b = this.textEdits.get(k)
-    if (!b) { b = { uri, edits: [] }; this.textEdits.set(k, b) }
-    return b
-  }
-  get size(): number { return this.textEdits.size + this.fileOps.length }
-  replace(uri: unknown, range: unknown, newText: string, metadata?: unknown): void {
-    this.bucket(uri).edits.push({ range, newText, ...(metadata ? { metadata } : {}) })
-  }
-  insert(uri: unknown, position: PositionLike, newText: string, metadata?: unknown): void {
-    this.replace(uri, Range.at(position), newText, metadata)
-  }
-  delete(uri: unknown, range: unknown, metadata?: unknown): void { this.replace(uri, range, "", metadata) }
-  has(uri: unknown): boolean { return this.textEdits.has(this.keyOf(uri)) }
-  set(uri: unknown, edits: (StoredTextEdit | [StoredTextEdit, unknown])[]): void {
-    this.bucket(uri).edits = (edits ?? []).map(e => Array.isArray(e) ? { ...e[0], metadata: e[1] } : e)
-  }
-  get(uri: unknown): StoredTextEdit[] { return this.textEdits.get(this.keyOf(uri))?.edits ?? [] }
-  entries(): [unknown, StoredTextEdit[]][] { return [...this.textEdits.values()].map((b) => [b.uri, b.edits]) }
-  createFile(uri: unknown, options?: WorkspaceFileOpOptions, metadata?: unknown): void { this.fileOps.push({ type: "create", uri, options, metadata }) }
-  deleteFile(uri: unknown, options?: WorkspaceFileOpOptions, metadata?: unknown): void { this.fileOps.push({ type: "delete", uri, options, metadata }) }
-  renameFile(from: unknown, to: unknown, options?: WorkspaceFileOpOptions, metadata?: unknown): void { this.fileOps.push({ type: "rename", from, to, options, metadata }) }
-}
-
-class TextEditCtor { constructor(public range: unknown, public newText: string) {} }
-export const TextEdit = Object.assign(TextEditCtor, {
-  replace: (range: unknown, newText: string) => new TextEditCtor(range, newText),
-  insert: (position: PositionLike, newText: string) => new TextEditCtor(Range.at(position), newText),
-  delete: (range: unknown) => new TextEditCtor(range, ""),
-  setEndOfLine: (eol: number) => ({ newEol: eol }),
-})
-export type TextEdit = TextEditCtor
-
-class SnippetTextEditCtor {}
-export const SnippetTextEdit = Object.assign(SnippetTextEditCtor, {
-  replace: () => ({}), insert: () => ({}),
-})
-
 export class RelativePattern { constructor(public base: unknown, public pattern: string) {} }
 
 export class CancellationTokenSource {
