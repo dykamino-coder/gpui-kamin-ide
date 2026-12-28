@@ -126,7 +126,7 @@ export class CliModTransport extends CliModCommands {
             this.onInputState(observation.state)
           }
           this.settle(data)
-          const commands = req.url === '/poll' ? this.takeCommands() : undefined // the module reads only /poll answers
+          const commands = req.url === '/poll' ? this.takeCommands(this.composerReport(data.composer)) : undefined
           if (commands && !commands.length && data.wait === true && !this.held) {
             this.hold(res)
             return

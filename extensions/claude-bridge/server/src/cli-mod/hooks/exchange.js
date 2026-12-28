@@ -6,7 +6,7 @@ import { moduleRequest, readModuleAnswer } from './protocol.js'
 /** @typedef {{id: number, rejected?: boolean, stopped?: boolean, untaken?: boolean, draft?: boolean, returned?: string} | {returned: string} | {refused?: string} | {stood: string}} Ack */
 /** `submissionId`: the message the turn belongs to, when Bridge sent it.
  * @typedef {{turnId: string | null, submissionId?: string}} Turn */
-/** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], notes: {text: string, again: boolean}[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
+/** @typedef {{turnId: string | null, commands: number, compacting: boolean, summarizing: boolean, active: boolean, polling: boolean, waiting: boolean, reporting: boolean, emptyPolls: number, socketPath: string, session: string, instance: string, version: string, acks: Ack[], turns: Turn[], notes: {text: string, again: boolean}[], inputEvents: {id: number, state: string, sequence?: number}[], inputObservations: {sequence: number, state: string}[], composer?: 'watched' | 'empty', inputDelivery: ReturnType<typeof createInputDelivery>, conditionEnabled: boolean, conditionSeen: string | null, conditionSequence: number, conditionAgents: Map<string, Set<{agentId?: string}>>, conditionLocal: {marker?: string, value: string} | null}} State */
 
 /** @returns {State} */
 export function createState() {
@@ -29,6 +29,8 @@ export function createState() {
     notes: [],
     inputEvents: [],
     inputObservations: [],
+    // The server asked to hear once when the composer holds no text; it is told, not timed.
+    composer: undefined,
     inputDelivery: createInputDelivery(),
     conditionEnabled: false,
     conditionSeen: null,
@@ -45,6 +47,7 @@ export async function exchange($, state, route, wait = false, recover = true) {
   const notes = state.notes.splice(0)
   const inputEvents = state.inputEvents.splice(0)
   const inputObservations = state.inputObservations.splice(0)
+  const { composer } = state
   try {
     const request = (path) =>
       moduleRequest($, state, path, {
@@ -54,6 +57,7 @@ export async function exchange($, state, route, wait = false, recover = true) {
         notes,
         inputEvents,
         inputObservations,
+        composer,
         // The server holds an idle poll open until a command arrives (long poll).
         ...(wait && path === '/poll' ? { wait: true } : {}),
       })
@@ -69,6 +73,7 @@ export async function exchange($, state, route, wait = false, recover = true) {
       return await exchange($, state, route, wait, false)
     }
     if (!response.ok) throw new Error('Bridge transport unavailable')
+    if (composer === 'empty' && state.composer === composer) state.composer = undefined
     return readModuleAnswer(response)
   } catch (error) {
     state.acks.unshift(...acks)
@@ -101,7 +106,8 @@ export async function tick($, state) {
 /** @param {import('claude-code').EngineInterface} $ @param {State} state */
 function report($, state) {
   const { acks, turns, notes, inputEvents, inputObservations } = state
-  const news = [acks, turns, notes, inputEvents, inputObservations].some((reports) => reports.length)
+  const news =
+    [acks, turns, notes, inputEvents, inputObservations].some((reports) => reports.length) || state.composer === 'empty'
   if (state.polling) {
     if (!state.waiting || state.reporting || !news) return
     state.reporting = true
@@ -132,6 +138,8 @@ async function poll($, state, wait) {
     for (const command of commands) {
       if (command.kind === 'submit' || command.kind === 'steer' || command.kind === 'arm') {
         enqueueInput(state.inputDelivery, command, state)
+      } else if (command.kind === 'composer') {
+        state.composer = 'watched'
       } else if (command.kind === 'stop') {
         stopInput(state.inputDelivery, command, state)
       } else if (command.kind === 'fill') {
