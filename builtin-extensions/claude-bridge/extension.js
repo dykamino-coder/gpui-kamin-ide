@@ -63402,6 +63402,10 @@ function savedChat(tab, conversationId, label2 = tab.sessionTitle || tab.label) 
   };
 }
 var entryOf = (history, conversationId) => history.getSavedSessions().find((entry) => entry.conversationId === conversationId);
+function rememberOpened(history, tab) {
+  if (tab.conversationId && !entryOf(history, tab.conversationId))
+    history.addSavedSession({ ...savedChat(tab, tab.conversationId), lastActivity: tab.createdAt });
+}
 function rememberPermission(history, tab) {
   if (!tab || tab.connection.isIdentityHeld()) return;
   const entry = entryOf(history, tab.conversationId);
@@ -63891,6 +63895,11 @@ function registerCoreIpc(context3, configStore, tabs2) {
   });
 }
 function wireConnectionCallbacks(tabManager, configStore) {
+  const created = tabManager.onTabCreated;
+  tabManager.onTabCreated = (tab) => {
+    rememberOpened(configStore, tab);
+    created?.(tab);
+  };
   tabManager.hooks.onSessionInfo = (tabId, effort, model) => {
     tabManager.updateTabSessionInfo(tabId, effort, model);
   };
