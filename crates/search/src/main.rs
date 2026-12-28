@@ -29,6 +29,13 @@ mod reader;
 mod run;
 #[cfg(test)]
 mod run_diff_tests;
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "only Windows needs the watch, elsewhere it answers so"
+    )
+)]
 mod watch;
 
 use serde::Deserialize;

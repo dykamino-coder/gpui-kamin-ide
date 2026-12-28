@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TreePoints } from './tree-points'
 import type { TreeEvent } from './tree-watcher'
 
-interface Opened { root: string; names: string[]; tell: (event: TreeEvent, why?: string) => void; close: ReturnType<typeof vi.fn> }
+interface Opened { root: string; names: string[]; tell: (event: TreeEvent, why?: string) => void; close: ReturnType<typeof vi.fn<() => void>> }
 let base: string
 let opened: Opened[]
 let noticed: ReturnType<typeof vi.fn<() => void>>
@@ -18,7 +18,7 @@ beforeEach(async () => {
   noticed = vi.fn<() => void>()
   points = new TreePoints({
     watch: (root, names, tell) => {
-      const one: Opened = { root, names, tell, close: vi.fn() }
+      const one: Opened = { root, names, tell, close: vi.fn<() => void>() }
       opened.push(one)
       queueMicrotask(() => { tell('ready') })
       return { ask: (next) => { one.names = next; queueMicrotask(() => { tell('ready') }) }, close: one.close }
