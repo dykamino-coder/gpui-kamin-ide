@@ -68,6 +68,7 @@ vi.mock('./session-io', () => ({
 import { WebSocket } from 'ws'
 import { attachSessionWebSocket } from './session-ws'
 import { sendToClient } from './session-io'
+import type { SwitchRequest } from './engine-switch'
 import { preparationWorkspaceAttachments } from './conversation-media'
 import { INPUT_BUDGET } from './session-input-budget'
 class Socket extends EventEmitter {
@@ -243,7 +244,7 @@ it('reads the pictures of a sleeping chat from its client for the engine picked'
   const next = { id: 's-next', state: 'running', engine: 'codex', ws: socket }
   h.sessions.set(next.id, next)
   let picture: unknown
-  h.switchSleeping.mockImplementationOnce(async (_chat: unknown, _end: unknown, request: any) => {
+  h.switchSleeping.mockImplementationOnce(async (_chat: unknown, _end: unknown, request: SwitchRequest) => {
     picture = await preparationWorkspaceAttachments(request.ws)('/work/picture.png')
     return { session: next, timings: {}, carried: { returned: [], moved: [] } }
   })
