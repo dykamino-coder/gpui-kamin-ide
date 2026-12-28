@@ -1,5 +1,5 @@
 // Each browser page owns the typing beside a returned message or a workspace
-// conflict. sessionStorage survives a reload without making two pages share B.
+// conflict, and text the host could not save yet. sessionStorage survives a reload without making two pages share B.
 import { signal } from '@preact/signals'
 import type { DraftEvents } from '@kamin/bridge-client/composer'
 import { draftOf } from '@kamin/bridge-contracts/workspace-draft'
@@ -25,7 +25,7 @@ export const draftChoices: NonNullable<DraftEvents['choices']> = {
     try {
       const raw = sessionStorage.getItem(prefix + id)
       if (!raw) return
-      const { revision, local, returned } = JSON.parse(raw)
+      const { revision, local, returned, unsaved } = JSON.parse(raw)
       const input = draftOf(local)
       const offer = draftOf(returned)
       if (
@@ -36,7 +36,7 @@ export const draftChoices: NonNullable<DraftEvents['choices']> = {
       )
         throw new Error('Invalid draft choice')
       saved.add(id)
-      return { revision, local: input.draft, returned: offer?.draft }
+      return { revision, local: input.draft, returned: offer?.draft, ...(unsaved === true && { unsaved }) }
     } catch {
       failed(id, true)
       return undefined
