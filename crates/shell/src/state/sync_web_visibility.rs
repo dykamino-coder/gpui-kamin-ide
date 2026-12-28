@@ -12,6 +12,7 @@ impl RootView {
             main: self.layout.main_visible,
             main_bottom: self.layout.main_bottom_visible,
             file: self.layout.file_panel_visible,
+            file_top: self.layout.file_panel_top_visible,
             file_bottom: self.layout.file_panel_bottom_visible,
             right: self.layout.right_panel_visible,
             right_top: self.layout.right_panel_top_visible,
@@ -47,7 +48,7 @@ impl RootView {
             self.layout.file_panel_mode == "web",
             self.cz.customize_contrib.clone(),
         );
-        let shown = layout.file && self.layout.file_panel_mode != "web";
+        let shown = layout.shows_file_card() && self.layout.file_panel_mode != "web";
         for (id, active, is_visible) in self.ed.panels.states(shown) {
             if is_visible {
                 visible.push(id.clone());

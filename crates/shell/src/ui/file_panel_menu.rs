@@ -1,7 +1,7 @@
 //! The file panel's "⋯" Panel options menu: Files / Web mode and the eye that
-//! hides the panel. It is the Tools picker of the other panels in the file
-//! panel's header: same popover, header eye and rows. Hiding goes through the
-//! Layout "file" flag, the one hide mechanism of every panel.
+//! hides the file block. It is the Tools picker of the other panels in the
+//! block's header: same popover, header eye and rows. Hiding goes through the
+//! Layout flags, the one hide mechanism of every panel.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};

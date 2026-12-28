@@ -129,7 +129,7 @@ impl RootView {
                 // welcome lives inside the main card (chat without a session)
                 let (mv, fv, rv) = (
                     self.layout.main_visible,
-                    self.layout.file_panel_visible && !no_sessions,
+                    crate::layout_visibility::file_column_visible(&self.layout) && !no_sessions,
                     crate::layout_visibility::right_column_visible(&self.layout) && !no_sessions,
                 );
                 // A hidden right panel keeps its rails at the outer edge.

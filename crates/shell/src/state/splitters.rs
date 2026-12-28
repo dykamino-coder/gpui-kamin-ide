@@ -11,7 +11,7 @@ impl RootView {
         } else {
             0.0
         };
-        let file_w = if self.layout.file_panel_visible {
+        let file_w = if crate::layout_visibility::file_column_visible(&self.layout) {
             self.file_w_live.unwrap_or_else(|| {
                 m::layout_math::width_from_ratio(
                     self.layout.file_panel_width_ratio as f32,
@@ -192,10 +192,7 @@ impl RootView {
     /// дерева/поиска/симболов): панель вкл + Web→Files, с персистом.
     pub(crate) fn reveal_file_panel(&mut self) {
         self.ed.panels.select_files();
-        if !self.layout.file_panel_visible {
-            self.layout.file_panel_visible = true;
-            crate::layout_store::save_patch(serde_json::json!({ "filePanelVisible": true }));
-        }
+        self.apply_layout_flags(crate::layout_visibility::FILE_CARD, true);
         if self.layout.file_panel_mode != "files" {
             self.layout.file_panel_mode = "files".to_string();
             crate::layout_store::save_patch(serde_json::json!({ "filePanelMode": "files" }));

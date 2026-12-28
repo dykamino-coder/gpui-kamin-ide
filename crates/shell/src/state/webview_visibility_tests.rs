@@ -8,6 +8,7 @@ fn all_visible() -> Layout {
         main: true,
         main_bottom: true,
         file: true,
+        file_top: true,
         file_bottom: true,
         right: true,
         right_top: true,
@@ -63,6 +64,25 @@ fn every_slot_obeys_parent_and_child_flags() {
     };
     assert!(!layout.renders("rightTop"));
     assert!(layout.renders("rightBottom"));
+}
+
+#[test]
+fn a_hidden_file_block_hides_the_browser_and_keeps_the_block_under_it() {
+    let layout = |file_top| Layout {
+        file_top,
+        ..all_visible()
+    };
+    let visible = |layout: &Layout| {
+        let bottom = Slot {
+            name: "centralBottom",
+            tool: Some("console".into()),
+            views: Some(vec!["console-view".into()]),
+        };
+        let mut slots = Slots::default();
+        slots.collect(layout, false, [bottom], true, None).0
+    };
+    assert_eq!(visible(&layout(true)), ["console-view", "browser"]);
+    assert_eq!(visible(&layout(false)), ["console-view"]);
 }
 
 #[test]

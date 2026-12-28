@@ -39,8 +39,9 @@ impl RootView {
         // `fileFills` — main скрыт и File видна: колонка тянется на всё
         // освободившееся место вместо фиксированной ширины
         let main_column_present = self.cz.customize_open || self.layout.main_visible;
-        let file_fills = !main_column_present && self.layout.file_panel_visible;
-        let right_fills = !main_column_present && !self.layout.file_panel_visible;
+        let file_shown = crate::layout_visibility::file_column_visible(&self.layout);
+        let file_fills = !main_column_present && file_shown;
+        let right_fills = !main_column_present && !file_shown;
         let mut file_wrap_el = div().h_full().min_w(px(m::PANEL_MIN_SIZE));
         file_wrap_el = if file_fills {
             file_wrap_el.flex_1()

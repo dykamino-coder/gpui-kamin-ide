@@ -71,11 +71,11 @@ pub(crate) fn hide_panel_button(
     }))
 }
 
-/// Eye in the file panel's Panel options menu: hides the file panel (the
-/// "file" entry of the Layout menu) and closes the menu.
+/// Eye in the file panel's Panel options menu: hides the file block (the
+/// "File" entry of the Layout menu) and closes the menu.
 pub(crate) fn hide_file_panel_button(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     eye_button("file-panel-hide".into(), true, tx, p, |tx| {
-        let _ = tx.try_send(ShellEvent::ToggleLayoutFlag("file"));
+        let _ = tx.try_send(ShellEvent::ToggleFileCard);
         let _ = tx.try_send(ShellEvent::CloseToolPicker);
     })
 }
