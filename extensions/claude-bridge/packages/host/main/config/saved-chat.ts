@@ -19,6 +19,13 @@ type History = Pick<ConfigStore, 'getSavedSessions' | 'addSavedSession'>
 const entryOf = (history: History, conversationId: string | undefined) =>
   history.getSavedSessions().find((entry) => entry.conversationId === conversationId)
 
+/** An open chat is in the history, so closing it never loses it. Clients up to
+ *  1.1.9 dropped all but the last 50, those of the open tabs too (INC-2026-0354). */
+export function rememberOpened(history: History, tab: Tab): void {
+  if (tab.conversationId && !entryOf(history, tab.conversationId))
+    history.addSavedSession({ ...savedChat(tab, tab.conversationId), lastActivity: tab.createdAt })
+}
+
 /** Files a permission chosen in the chat; a chat without an entry gets it with its first one. */
 export function rememberPermission(history: History, tab: Tab | undefined): void {
   if (!tab || tab.connection.isIdentityHeld()) return
