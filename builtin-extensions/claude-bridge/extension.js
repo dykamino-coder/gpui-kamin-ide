@@ -60354,6 +60354,8 @@ var TabHooks = class {
   // A tab off screen reconnected to a server that no longer runs its session.
   // The tab closed its socket: the host marks it dormant until the user acts in it.
   onNotRunning = null;
+  /** The host still holds a message of this chat, or waits to hear what became of one: it must connect. */
+  messageWaits;
   onActivity = null;
   // A card of the chat waits for the person, who does not see it; false: no more.
   onAsking = null;
@@ -62510,7 +62512,7 @@ var TabStart = class {
   }
   nothingWaits() {
     const { tab } = this;
-    return !tab.turn.open && tab.core.desk.idle && !tab.tools.mcp.calls.size && !tab.engine.unsent && !tab.permissions.permissionPending() && !tab.tools.shells().some((shell2) => shell2.running);
+    return !tab.turn.open && tab.core.desk.idle && !tab.tools.mcp.calls.size && !tab.engine.unsent && !tab.tabHooks.messageWaits?.(tab.tabId) && !tab.permissions.permissionPending() && !tab.tools.shells().some((shell2) => shell2.running);
   }
   live(sock) {
     return this.tab.ws === sock && sock.readyState === SOCKET_OPEN;
@@ -74544,6 +74546,10 @@ var ChatRecords = class {
   lookup(route) {
     return route.chatKey ?? this.ids.get(route.conversation)?.key;
   }
+  /** The history can open this chat again; an empty one ends with its tab. */
+  reopens(route) {
+    return !!route.conversation || !!this.chats.get(route.chatKey ?? "")?.ids.length;
+  }
   close(tab) {
     if (this.open.delete(tab)) this.change();
   }
@@ -75899,8 +75905,15 @@ function canReturn(delivery) {
 function settled(receipt) {
   return isFinal(receipt) || receipt.fallbackQueue?.consumed || receipt.fallbackQueue?.dismissed;
 }
+function awaitsAnswer({ receipt, delivery }) {
+  return !!delivery?.attempt?.window && !delivery.attempt.answered && !receipt.fallbackQueue?.dismissed && receipt.state === "uncertain" && !receipt.committed;
+}
 function parkClosed(journal, tab) {
   for (const h of journal.submissions.of(tab)) {
+    if (h.delivery && !h.delivery.attempt?.sent && h.receipt.state === "queued" && journal.chats.reopens(h.delivery)) {
+      h.delivery.returning = true;
+      delete h.delivery.attempt;
+    }
     const attempt = h.delivery?.attempt;
     if (attempt?.sent || h.receipt.state !== "queued" || h.delivery?.returning) {
       if (attempt) attempt.answered = true;
@@ -76005,10 +76018,12 @@ var HostDelivery = class {
     if (route && this.current(tab, route)) this.port.wake(tab);
     await this.pump(tab);
   }
+  waits(tab) {
+    return this.local(tab).length > 0 || this.journal.submissions.of(tab).some(awaitsAnswer);
+  }
   resume(tab) {
     const rows3 = this.journal.submissions.of(tab);
-    if (rows3.some((h) => h.delivery?.attempt?.window && !h.delivery.attempt.answered && !h.receipt.fallbackQueue?.dismissed && h.receipt.state === "uncertain" && !h.receipt.committed))
-      this.waiting.add(tab);
+    if (rows3.some(awaitsAnswer)) this.waiting.add(tab);
     if (this.local(tab).length) queueMicrotask(() => {
       const target = this.target(tab);
       if (target && this.local(tab).some((h) => !h.delivery.returning && matches2(h.delivery, target))) this.port.wake(tab);
@@ -76742,6 +76757,7 @@ function messageLedgers({ config, history, tabs: tabs2, broadcast: broadcast2, r
     }
   });
   chatReaders.set(tabs2.hooks, (id) => submissions.record(id));
+  tabs2.hooks.messageWaits = (tab) => submissions.delivery?.waits(tab) ?? false;
   tabs2.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session);
   bindSentDrafts(submissions, drafts, notice);
   ipcMain.handle("workspace:queue-dismiss", (_event, tabId, ids) => {

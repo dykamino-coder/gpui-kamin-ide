@@ -175,22 +175,27 @@ for (const native of [false, true]) {
     f.target.session = undefined
     let returned!: () => void
     const done = new Promise<void>(resolve => { returned = resolve })
-    const first = f.create((id, items) => {
-      assert.equal(id, 'new')
+    const create = () => f.create((id, items) => {
+      assert.equal(id, close ? tab : 'new')
       f.restored.push(...items)
       returned()
       return true
     })
+    let first = create()
     const send = (ledger: typeof first) => ledger.submitMessage(tab, 'wire', 'one', { source: original,
       address: { conversation: 'chat-a', engine: 'claude', cwd: root }, draft: undefined, accepted() {} })
     assert.ok(await send(first))
-    if (close) first.observe({ kind: 'event', channel: 'tab:closed', args: [tab] })
-    else { f.target.conversation = 'chat-b'; f.change(first, 'claude', 's2') }
+    if (close) {
+      first.observe({ kind: 'event', channel: 'tab:closed', args: [tab] })
+      await first.flush()
+      assert.deepEqual(f.restored, [], 'the text waits for its chat')
+      first = create()
+    } else { f.target.conversation = 'chat-b'; f.change(first, 'claude', 's2') }
     await done
     await first.flush()
     Object.assign(f.target, { conversation: 'chat-a', session: 's3' })
     if (!close) f.change(first, 'claude', 's3')
-    for (const instance of close ? [f.create()] : [first, f.create()]) {
+    for (const instance of [first, f.create()]) {
       f.replies.length = 0
       assert.equal(await send(instance), false)
       assert.equal(f.replies.at(-1)?.state, 'cancelled')
