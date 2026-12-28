@@ -3,11 +3,12 @@
 use crate::state::editor_tab::EditorTab;
 use gpui::{AppContext as _, Entity, Window};
 use gpui_component::input::EditorState as CodeEditorState;
-use gpui_component::input::Rope;
+use gpui_component::input::{Rope, TabSize};
 
 /// Read-only зеркало для минимапы: тот же текст и язык, без номеров строк.
 pub(crate) fn new_mirror(
     lang: &'static str,
+    indent: TabSize,
     text: impl Into<gpui::SharedString>,
     window: &mut Window,
     cx: &mut gpui::App,
@@ -17,6 +18,7 @@ pub(crate) fn new_mirror(
         // строку/выделение — это чистый силуэт текста.
         let mut st = CodeEditorState::new(window, cx)
             .language(lang)
+            .tab_size(indent)
             .folding(false)
             .line_number(false)
             // Zed `EditorMode::Minimap`: read-only, без подписок и каретки.
@@ -28,6 +30,30 @@ pub(crate) fn new_mirror(
         st.set_value(text, window, cx);
         st
     })
+}
+
+impl crate::state::model::RootView {
+    /// The project's `editor.*` settings came or changed: open files follow.
+    pub(crate) fn apply_indentation(
+        &mut self,
+        options: crate::indentation::Options,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if self.ed.indentation == options {
+            return;
+        }
+        self.ed.indentation = options;
+        let stashed = self.ed.editor_tabs_stash.values_mut();
+        let stashed = stashed.flat_map(|(tabs, _)| tabs);
+        for tab in self.ed.editor_tabs.iter_mut().chain(stashed) {
+            let indent = options.of_buffer(&tab.path, tab.input.read(cx).text());
+            tab.indent = indent;
+            for view in [&tab.input, &tab.minimap] {
+                view.update(cx, |view, cx| view.set_tab_size(indent, cx));
+            }
+        }
+        cx.notify();
+    }
 }
 
 /// Compare whole chunks until the first changed byte. Adjacent ropes
