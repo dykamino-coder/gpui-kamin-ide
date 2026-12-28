@@ -2,7 +2,7 @@
 // reads the part of the transcript around that row. What lies between it and the
 // newest rows stays a gap, which loads as the reader comes to it.
 import { batch } from '@preact/signals'
-import { useEffect } from 'preact/hooks'
+import { useLayoutEffect } from 'preact/hooks'
 import type { useBridge } from '../../hooks/useBridge'
 import { continuesAfter } from '../../signals/history-gaps'
 import { archivedRange, getJsonlGeneration, prependJsonlEntries } from '../../signals/jsonl'
@@ -22,7 +22,8 @@ export function useReachedPlace({ bridge, tab, hasRows, archived, generation }: 
   generation: number
 }): void {
   const revision = tab && restoredPlaces.value.get(tab)
-  useEffect(() => {
+  // Before the hold of the opened chat (useRestoredPlace), which stands elsewhere meanwhile.
+  useLayoutEffect(() => {
     if (!tab || !hasRows || archived) return
     const saved = tabScrollMemory.get(tab)
     const anchor = saved && !saved.atBottom ? saved.anchor : null
