@@ -5,7 +5,7 @@
 // draft still holding exactly that revision is cleared then. A newer revision
 // is the user's next text and stays.
 import { sentSource, type NativeDrafts } from './ipc/drafts'
-import type { Address } from '../submission-window'
+import type { Address } from '../submission-address'
 import type { NativeSubmissions } from './native-submissions'
 
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
@@ -54,7 +54,8 @@ export function acceptSent(
     channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string'
       ? sentSource(args[1], args[3])
       : undefined
-  const current = () => !address || submissions.delivery?.current(tabId as string, address)
+  // The draft belongs to the chat: it goes also when the chat's engine changed meanwhile.
+  const current = () => !address || submissions.delivery?.belongs(tabId as string, address)
   const draft = source && current() ? drafts?.sentFrom(tabId as string, source) : undefined
   const finish = (accepted: boolean) => {
     if (!accepted || !source || !current()) return accepted

@@ -11,7 +11,7 @@ import { NativeSubmissions } from './main/native-submissions'
 import { chatReaders } from './main/tabs/tab'
 import { bindSentDrafts } from './main/sent-draft'
 import type { TabManager } from './main/tab-manager'
-import { submissionAddress } from './submission-window'
+import { submissionAddress } from './submission-address'
 import type { SubmissionStorage } from './submission-state'
 
 /** How much of a chat's mirror a restored receipt is settled against. */
@@ -55,10 +55,12 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
       target: id => {
         const tab = tabs.getTab(id)
         if (!tab) return
-        const c = tab.connection
+        const c = tab.connection, engine = c.getEngine(), next = c.goesTo()
         return { chatKey: tab.restoredKey, continuedFrom: tab.predecessor ? [tab.predecessor] : undefined, model: tab.model, effort: tab.effort,
-          conversation: tab.conversationId ?? c.getConversationId() ?? '', engine: c.getEngine(), cwd: tab.config.cwd ?? '',
-          session: c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
+          conversation: tab.conversationId ?? c.getConversationId() ?? '', engine, cwd: tab.config.cwd ?? '',
+          ...(next && { leaving: engine, engine: next.engine, model: next.model ?? undefined, effort: undefined }),
+          // The engine it leaves is given nothing written for the next one: no answer is owed for it there.
+          session: !next && c.canSubmit() && !c.isIdentityHeld() ? c.getSessionId() : undefined }
       },
       wake, notice, draftOwner: drafts.chat,
       send: (tab, text, id, source) => tabs.getConnection(tab)?.submitText(text, id, source, true) ?? false,
@@ -74,6 +76,8 @@ export function messageLedgers({ config, history, tabs, broadcast, root, submiss
   })
   chatReaders.set(tabs.hooks, id => submissions.record(id))
   tabs.hooks.messageWaits = tab => submissions.delivery?.waits(tab) ?? false
+  tabs.hooks.enginePicked = tab => submissions.delivery?.picked(tab)
+  tabs.hooks.engineSettled = tab => submissions.delivery?.attached(tab)
   tabs.hooks.closingQueue = (tab, session) => submissions.delivery?.closingQueue(tab, session)
   bindSentDrafts(submissions, drafts, notice)
   ipcMain.handle('workspace:queue-dismiss', (_event: unknown, tabId: unknown, ids: unknown) => {

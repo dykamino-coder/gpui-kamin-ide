@@ -219,7 +219,8 @@ export class TabSession<S extends TabSocket = TabSocket> {
       this.console.started(msg)
     }
     if (msg.type === 'session:created' || msg.type === 'session:restarted' || msg.type === 'session:started') {
-      this.hibernating = this.start.toRead = false
+      this.hibernating = false
+      this.start.opened(msg.type !== 'session:created')
       this.tools.mcp.owner = msg.mcpTaskOwner
     }
     if (msg.type === 'session:activity' && msg.hibernation) this.hibernating = msg.hibernation !== 'awake'

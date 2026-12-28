@@ -55,8 +55,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   getSessionId(): string | undefined { return this.session.connection.state.sessionId }
   canSubmit(): boolean { return this.session.connection.authenticated && this.session.core.link.open }
   getSettingsDir(): string | null { return this.session.settingsDir }
-  /** The CLI conversation id — also the JSONL's basename on the server, so a
-   *  download can name its file WITHOUT first fetching the transcript. */
+  /** The CLI conversation id, also the name of the transcript on the server. */
   getConversationId(): string | null { return this.session.identity.conversationId }
 
   /** True while the server runs a fresh conversation the tab has not adopted. */
@@ -223,6 +222,7 @@ export class SessionTab<S extends TabSocket = TabSocket> {
   set lastEffort(value: TabEngine['lastEffort']) { this.session.engine.lastEffort = value }
   getLastModel(): string | null { return this.session.engine.getLastModel() }
   getEngine(): AgentEngine { return this.session.engine.getEngine() }
+  goesTo(): ReturnType<TabEngine['goesTo']> { return this.session.engine.goesTo() }
   hasConsole(): boolean { return this.session.engine.hasConsole() }
   changeEffort(effort: string): boolean { return this.session.engine.changeEffort(effort) }
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void { this.session.engine.changeModel(model, picked, shownTurn) }

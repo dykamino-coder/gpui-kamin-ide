@@ -24,7 +24,10 @@ const identities = new WeakMap<Pick<PtySession, 'id'>, ConversationIdentity>()
 const predecessors = new WeakMap<PtySession, string>()
 
 /** `next` continues the chat `previous` held (an engine switch). */
-export function continueConversationIdentity(next: PtySession, previous: PtySession): void {
+export function continueConversationIdentity(
+  next: PtySession,
+  previous: Pick<PtySession, 'id' | 'cliConversationId'>,
+): void {
   joining.set(next, previous.id)
   const identity = identities.get(previous)
   const id = (!identity?.acknowledged && identity?.continues) || identity?.conversationId || previous.cliConversationId
@@ -75,17 +78,21 @@ const joining = new WeakMap<PtySession, string>()
 const switchHeld = (session: PtySession) =>
   switching.has(session.id) || switching.has(joining.get(session) ?? session.id)
 
-export function holdConversationIdentity(source: PtySession): { finish(target: PtySession | null): void } {
-  if (switching.has(source.id)) throw new Error('A switch is already publishing this session')
-  switching.add(source.id)
+/** `chat`: its session, or the id of a chat that sleeps. */
+export function holdConversationIdentity(chat: PtySession | string): { finish(target: PtySession | null): void } {
+  const source = typeof chat === 'string' ? undefined : chat
+  const chatId = typeof chat === 'string' ? chat : chat.id
+  if (switching.has(chatId)) throw new Error('A switch is already publishing this session')
+  switching.add(chatId)
   let finished = false
   return {
     /** The committed target, or null when the source keeps the chat. */
     finish(target) {
       if (finished) return
       finished = true
-      switching.delete(source.id)
+      switching.delete(chatId)
       const owner = target ?? source
+      if (!owner) return
       if (owner.ws) socketOwners.set(owner.ws, owner)
       const identity = identities.get(owner)
       if (identity && (target || !identity.acknowledged) && canAnnounce(owner)) announce(owner, identity)

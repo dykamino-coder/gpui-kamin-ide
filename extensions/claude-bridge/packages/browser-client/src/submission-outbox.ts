@@ -31,7 +31,7 @@ export class SubmissionOutbox {
     if (typeof owner !== 'string' || !owner) return true
     this.owner = owner
     this.records ??= new SubmissionRecords(this.options.submissionStorage!, this.url, owner)
-    this.records.load()
+    this.records.open()
     // Name even completed receipts in the first snapshot after a reload.
     for (const { args } of this.records.pending.values()) wait(args)
     this.connected = true
@@ -57,12 +57,13 @@ export class SubmissionOutbox {
     if (!records) return false
     if (channel === 'pty-submit-text' && identified(args)) {
       records.load()
-      records.add(args, records.routes.get(args[0]))
+      records.add(args, records.destination(args[0]))
       this.pump()
       return true
     }
     if (!Array.isArray(args)) return false
     const [tab, id, action] = args
+    if (channel === 'change-model') records.pick(args)
     if (channel === 'session:escape') {
       for (const [key, prior] of records.ordered()) {
         if (prior.args[0] !== tab) continue
@@ -117,9 +118,8 @@ export class SubmissionOutbox {
     if (!this.connected) return
     const records = this.records!
     if (channel === 'workspace:snapshot-start') this.snapshot = true
-    if (channel === 'tab:created' || channel === 'tab:list-changed') {
-      if (!records.learn(channel, args?.[0])) return
-      this.tabs = new Set(records.routes.keys())
+    if (records.learn(channel, args?.[0], args?.[1])) {
+      if (channel === 'tab:list-changed') this.tabs = new Set(records.routes.keys())
       this.pump()
     }
     if (channel === 'workspace:snapshot-end') {

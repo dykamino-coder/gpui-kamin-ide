@@ -19,11 +19,12 @@ import { createSession } from './session-create'
 import { rejectPendingForSession } from './session-mcp-call'
 import { sessions } from './session-registry'
 import { killPtyAndWait } from './session-stop'
+import type { SwitchSource } from './switch-source'
 
 export type SwitchPlan = Awaited<ReturnType<typeof planSwitch>>
 
 interface TargetOptions {
-  old: PtySession
+  source: SwitchSource
   plan: SwitchPlan
   driver: EngineDriver
   engine: AgentEngineId
@@ -48,7 +49,7 @@ export class SwitchTarget {
   /** A native session made for this switch goes with it when the switch fails. */
   static async open(options: TargetOptions): Promise<SwitchTarget> {
     try {
-      requireDelivery(options.plan)
+      requireDelivery(options)
     } catch (error) {
       return discard(options, error)
     }
@@ -60,7 +61,7 @@ export class SwitchTarget {
   }
 
   requireDelivery(): void {
-    requireDelivery(this.options.plan)
+    requireDelivery(this.options)
   }
 
   /** Whether the opened session is still the running one. */
@@ -94,14 +95,14 @@ export class SwitchTarget {
   }
 
   async reopen(): Promise<void> {
-    const { ws, userName, tokenId, old } = this.options
+    const { ws, userName, tokenId, source } = this.options
     const prepared = this.session
     const { nativeId } = this
     if (!nativeId) throw new Error('The target engine did not identify its native session')
     this.session = await createSession(ws, userName, tokenId, {
       ...prepared.launchConfig,
       carryRegistrations: prepared,
-      replaces: old, // Needed only while it opens; the saved launch does not keep the owner.
+      replaces: source.chat, // Needed only while it opens; the saved launch does not keep the owner.
       segmentStart: { settingsDir: prepared.settingsDir, resume: nativeId },
       resumeConversationId: nativeId,
       reuseSettingsDir: prepared.settingsDir,
@@ -125,7 +126,7 @@ export class SwitchTarget {
     this.closed = false
     if (driver.continuation?.openWrite === 'restart') await this.close()
     await deliverOpened(plan, driver.continuation, this.nativeId)
-    requireDelivery(plan)
+    this.requireDelivery()
     const { committed } = this
     if (!committed) return
     plan.segment.logStart = committed.segments[committed.active]!.logStart
@@ -138,8 +139,8 @@ export class SwitchTarget {
    *  owns its durable segment: the rest stays pending, and the notice says so;
    *  it is never replaced with a hidden user turn. */
   async keepPending(failure: unknown): Promise<string> {
-    const { old, plan } = this.options
-    const sessionId = old.id
+    const { source, plan } = this.options
+    const sessionId = source.chat.id
     let notice = `Native continuation is pending; sending is paused: ${String(failure)}`
     warnLog('Engine switch: final native delivery pending', { sessionId, error: String(failure) })
     const { committed } = this
@@ -169,21 +170,22 @@ async function discard({ plan, driver }: TargetOptions, error: unknown): Promise
   throw error
 }
 
-function requireDelivery(plan: SwitchPlan): void {
+function requireDelivery({ plan, source }: TargetOptions): void {
   const reason = plan?.continuation.reason
   if (reason === 'native_sync_failed' || reason === 'native_seed_failed' || reason === 'no_native_sync')
-    throw new Error('The target engine could not accept the conversation. The current engine is still running.')
+    throw new Error(`The target engine could not accept the conversation. ${source.unchanged}`)
 }
 
 function openSession(options: TargetOptions): Promise<PtySession> {
-  const { old, plan, engine, model, effort } = options
+  const { source, plan, engine, model, effort } = options
+  const { chat } = source
   const config: SessionConfig = {
     // The chat's launch context (instructions, thinking display, mirror, sub-agent placement) belongs to the
     // chat: the joining engine starts with it, like a wake or restart.
-    ...engineSwitchLaunchContext(old.launchConfig),
-    carryRegistrations: old,
-    replaces: old,
-    cwd: old.cwd,
+    ...engineSwitchLaunchContext(chat.launchConfig),
+    carryRegistrations: chat,
+    replaces: chat,
+    cwd: chat.cwd,
     cols: 120,
     rows: 40,
     engine,
@@ -200,9 +202,9 @@ function openSession(options: TargetOptions): Promise<PtySession> {
           deferTranscript: true,
         }
       : {}),
-    bearerHash: old.bearerHash,
-    protocolVersion: old.streamProtocol ?? 0,
-    host: old.host,
+    bearerHash: chat.bearerHash,
+    protocolVersion: chat.streamProtocol ?? 0,
+    host: chat.host,
   }
   return createSession(options.ws, options.userName, options.tokenId, config).catch((error: unknown) =>
     discard(options, error),

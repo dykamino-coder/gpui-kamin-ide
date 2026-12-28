@@ -25,7 +25,7 @@ export function assertConversationAvailable(
   sessions: Iterable<PtySession>,
   tokenId: string,
   ids: readonly string[],
-  replaces?: PtySession,
+  replaces?: Pick<PtySession, 'id'>,
 ): void {
   for (const session of sessions) {
     if (session.tokenId !== tokenId || session.state !== 'running' || session === replaces) continue
@@ -40,7 +40,7 @@ export async function withConversationOwner<T>(
   sessions: () => Iterable<PtySession>,
   tokenId: string,
   ids: readonly (string | undefined)[],
-  replaces: PtySession | undefined,
+  replaces: Pick<PtySession, 'id'> | undefined,
   signal: AbortSignal | undefined,
   start: () => Promise<T>,
 ): Promise<T> {

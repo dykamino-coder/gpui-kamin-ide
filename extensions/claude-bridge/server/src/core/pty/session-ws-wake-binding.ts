@@ -42,6 +42,7 @@ export function bindWokenSession(
     sendFrameNow(binding.ws, {
       type: 'session:restarted',
       sessionId: fresh.id,
+      engine: fresh.engine ?? 'claude',
       ...kept,
       mcpTaskOwner: fresh.mcpEndpoint?.id,
       codexCollaboration: codexBinding(fresh)?.agent.collaboration,

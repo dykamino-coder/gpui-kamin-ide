@@ -140,6 +140,8 @@ export interface SessionSwitchEngineFrame {
   shownTurn?: unknown
   /** The client keeps the chat it shows (session:restarted.historyKept). */
   keepHistory?: true
+  /** The same pick sent again after a lost connection: it moves the chat once. */
+  requestId?: string
 }
 
 export interface McpResponseFrame {

@@ -69,7 +69,11 @@ export class TabActs {
   }
 
   changeModel(tabId: string, model: string, engine?: AgentEngine, shownTurn?: unknown): void {
-    this.awake(tabId)?.changeModel(model, engine, shownTurn)
+    const chat = this.awake(tabId)
+    const before = chat?.goesTo()?.engine
+    chat?.changeModel(model, engine, shownTurn)
+    // Every page writes its messages for the picked engine from now on.
+    if (before !== chat?.goesTo()?.engine) this.open.tellListChanged()
   }
 
   /** An engine's model list belongs to the account, not to a chat: a chat
@@ -81,8 +85,8 @@ export class TabActs {
     if (own.requestEngineModels(engine, preferences)) return
     for (const { connection } of this.open.byId.values())
       if (connection !== own && connection.requestEngineModels(engine, preferences)) return
-    own.requestEngineModels(engine, preferences, true)
     wakeTab(this.open, tabId)
+    own.requestEngineModels(engine, preferences, true)
   }
 
   resize(tabId: string, cols: number, rows: number): void {

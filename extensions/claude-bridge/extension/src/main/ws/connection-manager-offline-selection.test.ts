@@ -33,7 +33,7 @@ it('keeps the engine and visible turn after a failed switch write without commit
   internal.session.link.adopt(socket)
   internal.session.dispatchMessage(ready)
   expect(frames.filter(f => f.type === 'session:switch-engine')).toEqual([
-    { type: 'session:switch-engine', engine: 'codex', model: 'selected', keepHistory: true, shownTurn: 'turn-a' },
+    { type: 'session:switch-engine', engine: 'codex', model: 'selected', requestId: expect.any(String), keepHistory: true, shownTurn: 'turn-a' },
   ])
 })
 

@@ -230,11 +230,14 @@ describe('a model pick made while the chat has no socket', () => {
     internal.session.link.adopt(socket)
     internal.session.dispatchMessage({ type: 'session:created', sessionId: 's1', model: 'claude-opus-5-5', engine: 'claude' })
     expect(frames.filter((f) => f.type === 'session:switch-engine')).toEqual([
-      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.2-sol', keepHistory: true, shownTurn: 'turn-1' },
+      { type: 'session:switch-engine', engine: 'codex', model: 'gpt-6.2-sol', requestId: expect.any(String), keepHistory: true, shownTurn: 'turn-1' },
     ])
-    // Once: a later reconnect does not repeat it.
-    internal.session.dispatchMessage({ type: 'session:created', sessionId: 's2', model: 'claude-opus-5-5', engine: 'claude' })
-    expect(frames.filter((f) => f.type === 'session:switch-engine')).toHaveLength(1)
+    // A reconnect before the answer asks once more, as the same request; a later one does not.
+    for (const sessionId of ['s2', 's3'])
+      internal.session.dispatchMessage({ type: 'session:created', sessionId, model: 'claude-opus-5-5', engine: 'claude' })
+    const picks = frames.filter((f) => f.type === 'session:switch-engine')
+    expect(picks).toHaveLength(2)
+    expect(picks[1]).toEqual(picks[0])
   })
 
   it('keeps only the last pick, on the same engine too', () => {

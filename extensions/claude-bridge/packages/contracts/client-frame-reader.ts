@@ -58,7 +58,7 @@ const CLIENT_FRAME_FIELDS: { readonly [T in ClientMessage['type']]: Fields } = {
   'session:config-ready': { attachId: 'string', hookSyncFailed: 'boolean' },
   'session:change-effort': { effort: 'string' },
   'session:change-model': { model: 'string' },
-  'session:switch-engine': { engine: 'string', model: 'string' },
+  'session:switch-engine': { engine: 'string', model: 'string', requestId: 'string' },
   'session:submitText': {},
   'session:submission-action': {},
   'mcp:response': { requestId: 'string', result: 'present' },

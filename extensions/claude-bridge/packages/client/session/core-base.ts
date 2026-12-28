@@ -13,6 +13,8 @@ import type { SubmissionLedger } from './handoff.js'
 import { SubmissionDesk } from './desk.js'
 import { ConversationIdentity, type IdentityRecord } from './identity.js'
 
+const DISCONNECTED_NOTICE = 'This chat is disconnected. Choose Reconnect to see the models.'
+
 export type Frame = { type: string; [field: string]: unknown }
 
 export class CoreBase<S extends SessionSocket, M extends { type: string }> {
@@ -136,6 +138,21 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     this.link.establishFailures = 0
     this.link.attempt = 0
     this.reconnectNow()
+  }
+
+  /** The person acts in a chat that has no session: it opens now, and what held or delayed it is over. */
+  openNow(): void {
+    this.identity.retry()
+    this.host.closeChoice()
+    this.link.establishFailures = 0
+    this.link.attempt = 0
+    this.redial()
+  }
+
+  /** Why the chat is closed until the person acts in it: another window took it, or they disconnected it. */
+  staysClosed(): string | null {
+    if (this.heldRefusal === SESSION_TAKEN_NOTICE) return SESSION_TAKEN_NOTICE
+    return this.link.intentional && !this.reconnectAfterHandoff ? DISCONNECTED_NOTICE : null
   }
 
   reconnectNow(): void {

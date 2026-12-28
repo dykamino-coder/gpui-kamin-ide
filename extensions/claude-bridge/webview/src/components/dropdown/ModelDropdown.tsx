@@ -117,9 +117,9 @@ export function ModelDropdown(): JSX.Element {
     const picked = entry ? pickedModel(entry, activeTab?.effort) : value
     const plan = planModelSelection(tabEngine, picked, engine)
     close()
-    // Another engine's model continues this chat on that engine at once, for every engine alike: the submenu
-    // says so above its models, the switch can be undone the same way, and the transcript marks where it happened.
-    if (plan.kind === 'switch') {
+    // Another engine's model continues this chat there at once, as the submenu says above its models. A chat that
+    // never opened has not named its engine: the pick is this one, whichever that was.
+    if (plan.kind === 'switch' || (activeTab && !activeTab.engine && !tabConnected)) {
       if (tabId) switchChatEngine(bridge, tabId, picked, engine)
       return
     }
