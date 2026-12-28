@@ -17,7 +17,7 @@ import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 // documents, editors) RUN IN THE CHILD. Their one coupling to the host (config
 // + storage follow the open folder) is a single string, supplied by the
 // workspace-folder mirror. The parent keeps what the renderer also needs (fs
-// ops, file index, sessions, real workspace persistence, PTY); the child reaches
+// ops, file queries, sessions, real workspace persistence, PTY); the child reaches
 // those over RPC. Mirrored shared state: workspace folder, sessions, fs-watch.
 
 /** The argv flag the parent forks the child with (`--role=exthost`). */

@@ -143,7 +143,7 @@ describe("findFiles (B1b)", () => {
     const { ws } = makeWorkspace(root, files)
     const hits = await ws.findFiles("**/*.ts")
     expect(hits).toHaveLength(2)
-    expect(hits.map((u) => u.fsPath)).toContain(join(root, "src", "a.ts"))
+    expect(hits.map((u) => u.fsPath)).toContain(URI.file(join(root, "src", "a.ts")).fsPath)
   })
 
   it("honours exclude + maxResults", async () => {

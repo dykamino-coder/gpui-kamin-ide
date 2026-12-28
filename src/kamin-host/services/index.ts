@@ -50,8 +50,8 @@ function readBridgeServerUrl(dataDir: string): string | null {
 
 export interface ServiceBootOptions {
   dataDir: string
-  /** LOCAL app data — rebuildable caches (file index) live here, never in
-   *  the roaming profile. Falls back to dataDir on an older shell. */
+  /** LOCAL app data — rebuildable caches live here, never in the
+   *  roaming profile. Falls back to dataDir on an older shell. */
   cacheDir?: string
   legacyWorkspacePath: string | null
   /** Folder passed by Explorer "Open with KaminIDE" (`--open-folder`). When

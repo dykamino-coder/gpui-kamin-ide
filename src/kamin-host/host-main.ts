@@ -61,7 +61,7 @@ export async function runHost(endpoint: RpcEndpoint): Promise<void> {
   if (!builtinDir) throw new Error("kamin-host: missing --builtin-dir argument")
   const dataDir = argValue("data-dir")
   if (!dataDir) throw new Error("kamin-host: missing --data-dir argument")
-  // Caches (file index) live in LOCAL app data — they are rebuildable and big,
+  // Caches (compiled code, transcripts) live in LOCAL app data — they are rebuildable and big,
   // so they must not ride the roaming profile. Older shells don't pass it.
   const cacheDir = argValue("cache-dir") ?? dataDir
   // Extensions run inside THIS process, so the env is how they learn where the

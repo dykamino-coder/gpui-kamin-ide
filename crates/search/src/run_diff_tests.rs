@@ -204,6 +204,21 @@ fn tree(r: &mut Rng, root: &Path) {
     }
 }
 
+/// `--iglob`, sometimes ahead of a `--glob`, and `--max-depth`.
+fn scope(r: &mut Rng) -> Vec<String> {
+    let mut a = Vec::new();
+    if r.below(3) == 0 {
+        a.extend(["--iglob".into(), r.pick(GLOBS).to_uppercase()]);
+        if r.below(2) == 0 {
+            a.extend(["--glob".into(), (*r.pick(GLOBS)).to_owned()]);
+        }
+    }
+    if r.below(4) == 0 {
+        a.extend(["--max-depth".into(), r.below(4).to_string()]);
+    }
+    a
+}
+
 fn grep_args(r: &mut Rng, path: &Path) -> Vec<String> {
     let mut a: Vec<String> = vec![
         "--hidden".into(),
@@ -244,6 +259,7 @@ fn grep_args(r: &mut Rng, path: &Path) -> Vec<String> {
     if r.below(5) == 0 {
         a.extend(["--type".into(), (*r.pick(TYPES)).to_owned()]);
     }
+    a.extend(scope(r));
     a.extend([
         "-e".into(),
         pattern,
@@ -307,20 +323,24 @@ fn equals_ripgrep_on_random_trees() {
                 answered += 1;
             }
             let glob = (*r.pick(GLOBS)).to_owned();
+            let ignored: &[&str] = if r.below(2) == 0 {
+                &["--no-ignore", "--follow"]
+            } else {
+                &[]
+            };
             let files: Vec<String> = [
                 "--files",
                 "--null",
                 "--hidden",
-                "--no-ignore",
                 "--no-config",
-                "--follow",
                 "--glob",
                 &glob,
-                "--",
             ]
             .iter()
+            .chain(ignored)
             .map(|s| (*s).to_owned())
-            .chain([root.display().to_string()])
+            .chain(scope(&mut r))
+            .chain(["--".to_owned(), root.display().to_string()])
             .collect();
             if check(&rg, &root, files, &format!("seed {seed} tree {t} files")) {
                 answered += 1;

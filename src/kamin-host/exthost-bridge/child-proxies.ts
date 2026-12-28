@@ -2,7 +2,7 @@
 // fs/compute services that only back extensions (config, storage, documents,
 // editors) IN-PROCESS, exactly as the in-process host did — so those wire
 // straight to the service modules. The shared, parent-owned surfaces (raw fs,
-// the file index, sessions, the renderer link) cross the fork boundary as RPC.
+// the files of the project, sessions, the renderer link) cross the fork boundary as RPC.
 import type { KaminSession, SessionsSnapshot } from "../../api/types.js"
 import type { SessionsHost, StorageHost, WatchEvent, WorkspaceHost } from "../../exthost/host-services.js"
 import * as config from "../services/config.js"
