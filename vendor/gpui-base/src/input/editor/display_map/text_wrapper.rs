@@ -457,7 +457,7 @@ impl TextWrapper {
                             font: font.clone(),
                             color: gpui::black(),
                             background_color: None,
-                            // KaminIDE patch: поля строчного бокса вокруг фона прогона.
+                            // KaminIDE patch: padding of the inline box around the background of a run.
                             font_size: None,
                             background_pad: Default::default(),
                             background_radius: Default::default(),
@@ -1183,7 +1183,7 @@ mod tests {
                     font: font.clone(),
                     color: gpui::black(),
                     background_color: None,
-                    // KaminIDE patch: поля строчного бокса вокруг фона прогона.
+                    // KaminIDE patch: padding of the inline box around the background of a run.
                     font_size: None,
                     background_pad: Default::default(),
                     background_radius: Default::default(),
@@ -1372,7 +1372,7 @@ mod tests {
             wrapper.longest_row()
         };
         assert_eq!(longest("abcdefgh\n\t\t\tx"), 1);
-        assert_eq!(longest("abcdefgh\nприве"), 0);
+        assert_eq!(longest("abcdefgh\n\u{43f}\u{440}\u{438}\u{432}\u{435}"), 0);
         assert_eq!(longest("abcdefg\n世界世界"), 1);
     }
 

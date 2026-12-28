@@ -47,7 +47,10 @@ fn a_tab_reaches_the_next_stop_from_the_start_of_the_line() {
     assert_eq!(columns("  \tx"), [0., 1., 2., 4., 5.]);
     assert_eq!(columns("\t\tx"), [0., 4., 8., 9.]);
     assert_eq!(columns("a\tb\t"), [0., 1., 4., 5., 8.]);
-    assert_eq!(columns("при\tx"), [0., 1., 2., 3., 4., 5.]);
+    assert_eq!(
+        columns("\u{43f}\u{440}\u{438}\tx"),
+        [0., 1., 2., 3., 4., 5.]
+    );
     assert_eq!(columns("🌳\tx"), [0., 2., 4., 5.]);
     assert_eq!(columns("plain"), [0., 1., 2., 3., 4., 5.]);
 }
