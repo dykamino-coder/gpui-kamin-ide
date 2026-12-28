@@ -15,11 +15,7 @@ impl Render for Fixture {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (tx, _) = smol::channel::unbounded();
         let p = kamin_theme::ThemeKind::Dark.palette();
-        let root = div()
-            .size_full()
-            .font(crate::state::consts::ui_font())
-            .line_height(gpui::relative(1.169));
-        root.child(quick_pick(
+        div().size_full().child(quick_pick(
             cx.entity(),
             &self.pick,
             None,
