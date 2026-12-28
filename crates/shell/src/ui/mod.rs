@@ -36,6 +36,7 @@ pub mod modal_model;
 pub(crate) mod overlay_cover;
 pub mod palette_filter;
 pub mod palette_row;
+pub(crate) mod pick_row;
 pub(crate) mod picker_frame;
 pub mod popover;
 pub mod problems_diag;
