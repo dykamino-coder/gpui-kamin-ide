@@ -1,10 +1,10 @@
 // B5b-2a — window editor surface wired to the REAL editor + document mirrors.
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import * as docMirror from "../../kamin-host/services/documents.js"
 import * as edMirror from "../../kamin-host/services/editors.js"
 import type { DocumentHost, EditorHost, HostTextEdit, WorkspaceHost } from "../host-services.js"
 import { Position, Range, Selection } from "./classes-core.js"
-import type { NsHooks } from "./ns-builders.js"
+import { buildWindow, type NsHooks } from "./ns-builders.js"
 import { buildDocuments } from "./ns-documents.js"
 import { buildEditors } from "./ns-editor.js"
 
@@ -162,5 +162,13 @@ describe("window editor write surface (B5b-2b)", () => {
     const ed = await editors.showTextDocument(PATH)
     expect(writes.shown).toEqual([PATH])
     expect(ed.document.getText()).toBe("shown")
+  })
+
+  it("vscode.window.showTextDocument selects and shows the range it is asked for", async () => {
+    const select = vi.spyOn(editorHost, "setSelections")
+    const { showTextDocument } = buildWindow(hooks, "a.b", editors)
+    await showTextDocument(PATH, { selection: new Range(3, 1, 3, 4) })
+    expect(select).toHaveBeenCalledWith(PATH, [{ anchor: { line: 3, character: 1 }, active: { line: 3, character: 4 } }])
+    expect(writes.reveal).toMatchObject([{ uri: PATH, range: { startLine: 3, startChar: 1, endLine: 3, endChar: 4 } }])
   })
 })

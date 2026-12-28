@@ -220,7 +220,7 @@ export function buildWindow(h: NsHooks, extId: string, editors: EditorsApi) {
       const name = p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? p
       return Promise.resolve({ uri: Uri.file(p), name, index: 0 })
     },
-    showTextDocument: (target: unknown) => editors.showTextDocument(target),
+    showTextDocument: editors.showTextDocument,
     createOutputChannel: (name: string) => createOutputChannel(h.emitOutputEvent, extId, name),
     // Overloads: (id, alignment?, priority?) | (alignment?, priority?).
     createStatusBarItem: (a?: unknown, b?: unknown, c?: unknown) => {
