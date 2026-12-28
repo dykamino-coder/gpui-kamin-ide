@@ -6,7 +6,7 @@ import { Minimatch } from "minimatch"
 import { URI } from "vscode-uri"
 import type { WorkspaceTarget } from "../api-kaminide.js"
 import type { HostFileType } from "../host-services.js"
-import type { WorkspaceFileOp } from "./classes-core.js"
+import type { StoredEdit, WorkspaceFileOp } from "./classes-core.js"
 import { FileType } from "./enums.js"
 import type { NsHooks } from "./ns-builders.js"
 import { buildConfiguration } from "./ns-config.js"
@@ -131,7 +131,8 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
     // There is no shared transaction between editor and filesystem operations.
     applyEdit: async (edit: unknown) => {
       const we = edit as {
-        entries?: () => [unknown, { range: unknown; newText: string }[]][]
+        entries?: () => [unknown, StoredEdit[]][]
+        documentEdits?: () => [unknown, StoredEdit[]][]
         // Тип общий с WorkspaceEdit (classes-core) — не дублировать форму.
         fileOps?: WorkspaceFileOp[]
       }
@@ -141,8 +142,8 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Exte
           await h.showMessage("warning", "Apply workspace changes?", ["Cancel", "Apply"], {
             workspaceEdit: { extension, files },
           }) === "Apply"
-        const entries = we.entries()
-        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries, approve)
+        const entries = we.documentEdits?.() ?? we.entries()
+        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries, approve, h.workspaceHost.getFolderPath())
         return !we.fileOps?.length || await applyResources(fsHost, we.fileOps, approve)
       } catch (err) { return editorFailure("WorkspaceEdit preflight", err) }
     },

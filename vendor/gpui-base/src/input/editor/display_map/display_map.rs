@@ -16,6 +16,7 @@ use super::text_wrapper::{LineItem, WrapDisplayPoint};
 use super::wrap_map::WrapMap;
 use super::{BufferPoint, DisplayPoint};
 use crate::input::Point as TreeSitterPoint;
+use crate::input::TabSize;
 use crate::input::display_map::WrapPoint;
 use crate::input::rope_ext::RopeExt as _;
 
@@ -244,6 +245,13 @@ impl DisplayMap {
     pub fn set_wrapping_indent(&mut self, wrapping_indent: WrappingIndent, cx: &mut App) {
         self.wrap_map.set_wrapping_indent(wrapping_indent, cx);
         self.rebuild_fold_projection();
+    }
+
+    /// Set the size of a tab
+    pub fn set_tab_size(&mut self, tab: TabSize, cx: &mut App) {
+        if self.wrap_map.set_tab_size(tab, cx) {
+            self.rebuild_fold_projection();
+        }
     }
 
     /// Set font parameters

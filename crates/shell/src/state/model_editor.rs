@@ -12,6 +12,8 @@ pub struct EditorState {
     /// RMB-меню файл-таба редактора.
     pub editor_tab_menu: Option<crate::ui::editor_tabs::EditorTabMenu>,
     pub(crate) sticky_cache: crate::ui::sticky_scroll::Cache,
+    /// `editor.*` settings of the project, sent by the host.
+    pub(crate) indentation: crate::indentation::Options,
     /// Drag-reorder файл-таба: (src, start, started, over-таб).
     pub tab_drag: Option<TabDrag>,
     /// Поповер «N ▾» скрытых файл-табов.

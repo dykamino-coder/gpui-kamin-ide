@@ -7,6 +7,7 @@ mod line_layout;
 mod line_wrapper;
 mod measure;
 mod shaping;
+mod tabs;
 
 pub use composed::LinePiece;
 pub use font_fallbacks::*;
@@ -15,6 +16,7 @@ pub use band_piece::BandStyle;
 pub use line::*;
 pub use line_layout::*;
 pub use line_wrapper::*;
+pub use tabs::TabStops;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -650,6 +652,36 @@ impl TextSystem {
     }
 }
 
+/// KaminIDE patch: the decorations of `runs`, neighbours that look the same joined.
+fn decoration_runs(runs: &[TextRun]) -> SmallVec<[DecorationRun; 32]> {
+    let mut decoration_runs = SmallVec::<[DecorationRun; 32]>::new();
+    for run in runs {
+        if let Some(last_run) = decoration_runs.last_mut()
+            && last_run.color == run.color
+            && last_run.underline == run.underline
+            && last_run.strikethrough == run.strikethrough
+            && last_run.background_color == run.background_color
+            && last_run.background_owner == run.background_owner
+        {
+            last_run.len += run.len as u32;
+            continue;
+        }
+        decoration_runs.push(DecorationRun {
+            len: run.len as u32,
+            color: run.color,
+            background_color: run.background_color,
+            background_pad: run.background_pad,
+            background_radius: run.background_radius,
+            background_line_gap: run.background_line_gap,
+            background_owner: run.background_owner,
+            background_border: run.background_border,
+            underline: run.underline,
+            strikethrough: run.strikethrough,
+        });
+    }
+    decoration_runs
+}
+
 /// The GPUI text layout subsystem.
 #[derive(Clone, Deref)]
 pub struct WindowTextSystem {
@@ -724,38 +756,12 @@ impl WindowTextSystem {
             "text argument should not contain newlines"
         );
 
-        let mut decoration_runs = SmallVec::<[DecorationRun; 32]>::new();
-        for run in runs {
-            if let Some(last_run) = decoration_runs.last_mut()
-                && last_run.color == run.color
-                && last_run.underline == run.underline
-                && last_run.strikethrough == run.strikethrough
-                && last_run.background_color == run.background_color
-                && last_run.background_owner == run.background_owner
-            {
-                last_run.len += run.len as u32;
-                continue;
-            }
-            decoration_runs.push(DecorationRun {
-                len: run.len as u32,
-                color: run.color,
-                background_color: run.background_color,
-                background_pad: run.background_pad,
-                background_radius: run.background_radius,
-                background_line_gap: run.background_line_gap,
-                background_owner: run.background_owner,
-                background_border: run.background_border,
-                underline: run.underline,
-                strikethrough: run.strikethrough,
-            });
-        }
-
         let layout = self.layout_line_spaced(&text, font_size, runs, force_width, letter_spacing);
 
         ShapedLine {
             layout,
             text,
-            decoration_runs,
+            decoration_runs: decoration_runs(runs),
         }
     }
 

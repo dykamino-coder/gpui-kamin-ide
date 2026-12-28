@@ -4,12 +4,14 @@ use crate::input::{
     element::TextElement, layout::LastLayout, mode::LayoutMode,
 };
 use gpui::{
-    Bounds, Context, Hsla, Path, PathBuilder, Pixels, SharedString, TextRun, TextStyle, Window,
-    point, px,
+    Bounds, Context, Hsla, Path, PathBuilder, Pixels, SharedString, TabStops, TextRun, TextStyle,
+    Window, point, px,
 };
 use ropey::RopeSlice;
 
-#[derive(Debug, Copy, Clone)]
+/// The one source of the width of a tab: the text, wrapping, indent guides and
+/// whatever an application draws beside the editor count with it.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub struct TabSize {
     /// Default is 2
     pub tab_size: usize,
@@ -35,12 +37,23 @@ impl TabSize {
         }
     }
 
+    /// The column after a tab at `column`.
+    pub fn next_stop(&self, column: usize) -> usize {
+        let size = self.tab_size.max(1);
+        (column / size + 1) * size
+    }
+
+    /// Tab stops of a line in a font whose space is `space` wide.
+    pub(super) fn stops(&self, space: Pixels) -> TabStops {
+        TabStops::new(space, self.tab_size)
+    }
+
     /// Count the indent size of the line in spaces.
     pub fn indent_count(&self, line: &RopeSlice) -> usize {
         let mut count = 0;
         for ch in line.chars() {
             match ch {
-                '\t' => count += self.tab_size,
+                '\t' => count = self.next_stop(count),
                 ' ' => count += 1,
                 _ => break,
             }
@@ -77,6 +90,12 @@ impl LayoutMode {
             LayoutMode::CodeEditor { tab, .. } => *tab,
             _ => TabSize::default(),
         }
+    }
+
+    /// Tab stops of a line in a font whose space is `space` wide.
+    #[inline]
+    pub(super) fn tab_stops(&self, space: Pixels) -> TabStops {
+        self.tab_size().stops(space)
     }
 }
 
@@ -489,8 +508,10 @@ mod tests {
         assert_eq!(tab.indent_count(&RopeSlice::from("  abc")), 2);
         assert_eq!(tab.indent_count(&RopeSlice::from("    abc")), 4);
         assert_eq!(tab.indent_count(&RopeSlice::from("\tabc")), 4);
-        assert_eq!(tab.indent_count(&RopeSlice::from("  \tabc")), 6);
-        assert_eq!(tab.indent_count(&RopeSlice::from(" \t abc  ")), 6);
+        assert_eq!(tab.indent_count(&RopeSlice::from("  \tabc")), 4);
+        assert_eq!(tab.indent_count(&RopeSlice::from(" \t abc  ")), 5);
+        assert_eq!(tab.indent_count(&RopeSlice::from("    \tabc")), 8);
+        assert_eq!(tab.indent_count(&RopeSlice::from("\t\tabc")), 8);
         assert_eq!(tab.indent_count(&RopeSlice::from("abc")), 0);
     }
 }

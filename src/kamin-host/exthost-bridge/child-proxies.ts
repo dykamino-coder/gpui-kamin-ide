@@ -85,7 +85,7 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       getSelections: (uri) => editors.getEditorSelections(uri),
       onDidChangeActive: (fn) => editors.onActiveEditorChange(fn),
       onDidChangeSelection: (fn) => editors.onEditorSelectionChange(fn),
-      ...editorWrites(docs, (path) => call(HOST_FS, "stat", path)),
+      ...editorWrites(docs, (path) => call(HOST_FS, "stat", path), () => getWorkspaceFolder().path),
     },
   }
 }
