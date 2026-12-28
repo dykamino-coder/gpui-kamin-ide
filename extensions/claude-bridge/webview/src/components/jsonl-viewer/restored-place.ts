@@ -46,10 +46,12 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
     let frame = 0
     let calm = 0
     let last = -1
+    let asked = false
     const place = () => {
       const el = chat.host()
       if (!el) return
-      if (left) returnTo(left, el, chat.container.current)
+      asked ||= placeOnTheWay(tab)
+      if (left) returnTo(left, el, chat.container.current, asked)
       else chat.toEnd()
       chat.placed(el.scrollTop)
       // Rows that come below the reader's one change nothing for him.
@@ -89,8 +91,12 @@ export function useRestoredPlace(tab: string | undefined, hasEntries: boolean, c
 }
 
 /** The row the reader was on, at the same offset (the viewer drew a window that
- *  contains it). Only when that row is gone does the pixel offset stand in. */
-function returnTo(saved: TabScroll, el: HTMLElement, container: HTMLElement | null): void {
+ *  contains it). Only when that row is gone does the pixel offset stand in. While
+ *  the row is read from the disk (`asked`) the offset says nothing about the rows
+ *  that are here: the chat stands at its end. At zero it would stand at the start
+ *  of its newest rows, as a reader who asks for older ones does. */
+function returnTo(saved: TabScroll, el: HTMLElement, container: HTMLElement | null, asked: boolean): void {
   if (saved.anchor && container && restoreAnchor(el, container, saved.anchor)) return
-  el.scrollTop = Math.max(0, Math.min(saved.scrollTop, el.scrollHeight - el.clientHeight))
+  const end = Math.max(0, el.scrollHeight - el.clientHeight)
+  el.scrollTop = asked ? end : Math.min(saved.scrollTop, end)
 }

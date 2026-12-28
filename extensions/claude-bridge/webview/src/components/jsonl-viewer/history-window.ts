@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { gapOf } from '../../signals/history-gaps'
+import { placeOnTheWay } from '../../signals/restored-places'
 import { rememberScroll, tabScrollMemory } from '../../signals/scroll-memory'
 import type { JsonlEntryData } from '../../types/jsonl'
 import { captureAnchor, drawnPlace, restoreAnchor, rowKey, type RowEl, type ScrollAnchor, type ScrollReader, underBreak } from './scroll-anchor'
@@ -181,7 +182,10 @@ export function useHistoryWindow(
     // A prepend can invalidate the anchor and leave the viewport wholly
     // inside the leading spacer at zero. Chromium emits no scroll event
     // there. Reposition only the live window, never an older archive page.
+    // A chat that still reads its reader's row has no reader at zero: a row
+    // taken here would replace the place that is on its way.
     const recoverTop = () => {
+      if (placeOnTheWay(tab)) return
       if (host.scrollTop > 1 || !el.firstElementChild?.hasAttribute('data-window-start')) return
       const first = Math.max(0, total - cap)
       if (end <= windowEnd(total, cap, first, limit)) return
