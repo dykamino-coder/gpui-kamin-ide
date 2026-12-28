@@ -1,12 +1,14 @@
 //! Кнопки семплов: виды, отрисовка, ряд кнопок.
 
-use crate::colors::rgba;
+use crate::colors::{rgba, tint};
 use gpui::prelude::*;
-use gpui::{AnyElement, Div, div, px};
+use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// Вид кнопки из `design-sections.module.css`.
+const RADIUS: f32 = 9.0;
+
+/// How a button with words stands on a panel. On glass: `popover::button`.
 #[derive(Clone, Copy, PartialEq)]
 pub enum DsBtn {
     Primary,
@@ -14,87 +16,43 @@ pub enum DsBtn {
     Danger,
     Ghost,
 }
-/// Кнопки семплов 1:1: padding 4/16, radius-sm 8, fs-sm 12.
-/// Primary — accent-action + 600; Secondary — рамка bg-overlay, hover bg-surface;
-/// Danger — accent-red/bg-primary + 600, hover accent-maroon; Ghost —
-/// прозрачная рамка (иначе кнопка на 2px уже соседей), hover bg-surface.
+
 pub fn ds_btn(
     kind: DsBtn,
     id: &'static str,
     label: &'static str,
     p: &Palette,
 ) -> impl IntoElement + StatefulInteractiveElement + ParentElement + Styled {
-    let (bg, fg, border, hover_bg, hover_fg, bold) = match kind {
-        DsBtn::Primary => (
-            Some(rgba(p.accent_action)),
-            rgba(p.accent_action_fg),
-            None,
-            rgba(p.accent_action_hover),
-            None,
-            true,
-        ),
-        DsBtn::Secondary => (
-            None,
-            rgba(p.text_primary),
-            Some(rgba(p.bg_overlay)),
-            rgba(p.bg_surface),
-            None,
-            false,
-        ),
-        DsBtn::Danger => (
-            Some(rgba(p.accent_red)),
-            rgba(p.bg_primary),
-            None,
-            rgba(p.accent_maroon),
-            None,
-            true,
-        ),
-        DsBtn::Ghost => (
-            None,
-            rgba(p.text_secondary),
-            Some(gpui::Rgba {
-                r: 0.,
-                g: 0.,
-                b: 0.,
-                a: 0.,
-            }),
-            rgba(p.bg_surface),
-            Some(rgba(p.text_primary)),
-            false,
-        ),
+    let clear = rgba(kamin_theme::Color::hex_a(0x000000, 0.0));
+    let [fill, over, ink] = match kind {
+        DsBtn::Primary => [rgba(p.pill), tint(rgba(p.pill), 0.86), rgba(p.pill_ink)],
+        DsBtn::Secondary => [rgba(p.raise), rgba(p.bg_surface), rgba(p.text_primary)],
+        DsBtn::Danger => {
+            let red = rgba(p.accent_red);
+            [tint(red, 0.16), tint(red, 0.26), red]
+        }
+        DsBtn::Ghost => [clear, rgba(p.raise), rgba(p.text_secondary)],
     };
-    let mut b = div()
+    let b = div()
         .id(id)
-        .px(px(m::SPACE_4))
-        .py(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_SM))
-        .text_size(px(m::FS_SM))
-        .text_color(fg)
+        .flex_shrink_0()
+        .h(px(30.0))
+        .px(px(13.0))
+        .flex()
+        .items_center()
+        .rounded(px(RADIUS))
+        .bg(fill)
+        .text_size(px(m::FS_LINE))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(ink)
         .cursor_pointer()
-        .hover(move |s| {
-            let s = s.bg(hover_bg);
-            match hover_fg {
-                Some(c) => s.text_color(c),
-                None => s,
-            }
-        })
-        // Пустая подпись — не ребёнок: иначе в flex-ряду с gap 8 появляется
-        // лишний нулевой элемент и кнопка шире оригинала
+        .hover(move |s| s.bg(over))
+        // An empty word would still take a gap of the row.
         .when(!label.is_empty(), |b| b.child(label));
-    if let Some(bg) = bg {
-        b = b.bg(bg);
-    }
-    if let Some(bc) = border {
-        b = b.border_1().border_color(bc);
-    }
-    if bold {
-        b = b.font_weight(gpui::FontWeight::SEMIBOLD);
-    }
-    // Кнопки семплов — `<button>` у оригинала, значит таб-стопы с
-    // `button:focus-visible` (`theme/global.css:38-43`)
-    crate::ui::focus_ring::focusable(b, id, m::RADIUS_SM, rgba(p.accent_primary))
+    crate::ui::focus_ring::focusable(b, id, RADIUS, rgba(p.accent_primary))
 }
-/// Ряд кнопок Primary/Secondary/Danger/Ghost (`ButtonsRow`).
+
+/// One of each.
 pub fn sample_buttons(p: &Palette) -> AnyElement {
     div()
         .flex()
@@ -105,15 +63,4 @@ pub fn sample_buttons(p: &Palette) -> AnyElement {
         .child(ds_btn(DsBtn::Danger, "ds-btn-danger", "Danger", p))
         .child(ds_btn(DsBtn::Ghost, "ds-btn-ghost", "Ghost", p))
         .into_any_element()
-}
-/// `.dropdownGroupLabel` / `.menuLabel`: 4/12, fs 11, uppercase, text-muted,
-/// трекинг .04em (вендорный патч, план 99).
-pub(crate) fn menu_group_label(text: &'static str, p: &Palette) -> Div {
-    div()
-        .px(px(m::SPACE_3))
-        .py(px(m::SPACE_1))
-        .text_size(px(m::FS_XS))
-        .letter_spacing(px(m::FS_XS * 0.04))
-        .text_color(rgba(p.text_muted))
-        .child(text.to_uppercase())
 }

@@ -1,20 +1,16 @@
 //! Семплы: строка списка, поле ввода.
 
 use crate::colors::rgba;
-use crate::colors::tint;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-/// `.itemList`/`.listItem` — паттерн строки сайдбара:
-/// список gap 2 max-w 280; строка 8/12, r-sm, fs-md, text-secondary,
-/// hover bg-surface 50% + primary; active accent 14% + accent-primary
-/// (hover активной — 22%); disabled opacity .45.
-pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
+/// The rows of the sidebar: the chosen one stands on a raised ground.
+pub(crate) fn sample_list_item(p: &Palette) -> AnyElement {
     let rows: [(&'static str, &'static str, bool, bool); 4] = [
         ("\u{ea83}", "Sessions", false, false),
-        ("\u{eb51}", "Settings (active)", true, false),
+        ("\u{eb51}", "Settings", true, false),
         ("\u{eae6}", "Extensions", false, false),
         ("\u{ead0}", "Disabled", false, true),
     ];
@@ -25,7 +21,7 @@ pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
         .w_full()
         .max_w(px(280.0));
     for (glyph, label, active, disabled) in rows {
-        let hover_bg = tint(rgba(p.bg_surface), 0.5);
+        let hover_bg = rgba(p.raise);
         let mut row = div()
             .id(label)
             .flex()
@@ -34,8 +30,8 @@ pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
             .w_full()
             .px(px(m::SPACE_3))
             .py(px(m::SPACE_2))
-            .rounded(px(m::RADIUS_SM))
-            .text_size(px(m::FS_MD))
+            .rounded(px(m::RADIUS_ITEM))
+            .text_size(px(m::FS_LINE))
             .text_color(rgba(p.text_secondary))
             // `.listItem { cursor: pointer }`, `.listItemDisabled { cursor:
             // not-allowed }` — курсора у семпла не было вовсе
@@ -55,24 +51,8 @@ pub(crate) fn sample_list_item(light: bool, p: &Palette) -> AnyElement {
                     .whitespace_nowrap()
                     .child(label),
             );
-        if active && light {
-            // `[data-theme=light] .listItemActive` — сплошная заливка accent,
-            // текст accent-action-fg, weight 600; ховер её сохраняет
-            let fill = rgba(p.accent_primary);
-            // `[data-theme=light] .listItemActive:hover { background:
-            // var(--accent-action-hover) }` — ховер МЕНЯЕТ заливку, у нас
-            // она держалась прежней
-            let fill_hover = rgba(p.accent_action_hover);
-            row = row
-                .bg(fill)
-                .text_color(rgba(p.accent_action_fg))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .hover(move |s| s.bg(fill_hover));
-        } else if active {
-            row = row
-                .bg(tint(rgba(p.accent_primary), 0.14))
-                .text_color(rgba(p.accent_primary))
-                .hover(move |s| s.bg(tint(rgba(p.accent_primary), 0.22)));
+        if active {
+            row = row.bg(rgba(p.bg_surface)).text_color(rgba(p.text_primary));
         } else if disabled {
             row = row.opacity(0.45);
         } else {
@@ -95,13 +75,13 @@ pub(crate) fn sample_input(
         .max_w(px(360.0))
         .px(px(m::SPACE_3))
         .py(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_SM))
-        .bg(rgba(p.bg_base))
+        .rounded(px(10.0))
+        .bg(rgba(p.raise))
         .border_1()
         .border_color(rgba(if focused {
             p.accent_primary
         } else {
-            p.bg_surface
+            p.line
         }))
         .text_size(px(m::FS_MD))
         // `color: var(--text-primary)` — цвет НАБРАННОГО текста

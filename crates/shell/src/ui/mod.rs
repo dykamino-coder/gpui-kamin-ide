@@ -116,7 +116,6 @@ pub mod toast_card;
 pub mod toasts;
 pub mod tool_picker;
 pub mod tooltip;
-pub mod tree;
 pub mod typo;
 pub mod web_unavailable;
 pub mod webview_body;

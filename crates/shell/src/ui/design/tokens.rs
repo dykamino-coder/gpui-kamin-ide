@@ -37,7 +37,7 @@ pub(crate) fn token_value_w(v: &'static str, w: Option<f32>, p: &Palette) -> Any
         .child(v)
         .into_any_element()
 }
-/// .swatch: p8 + bg-surface@30% + radius-xs; чип 28×28 + mono-имя.
+/// A colour and its name.
 pub(crate) fn swatch(name: &'static str, c: Color, p: &Palette) -> AnyElement {
     div()
         .flex()
@@ -45,15 +45,13 @@ pub(crate) fn swatch(name: &'static str, c: Color, p: &Palette) -> AnyElement {
         .gap(px(m::SPACE_2))
         // ширину даёт дорожка грида (`minmax(180px, 1fr)`), а не сам свотч
         .min_w(px(0.))
-        .p(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_XS))
-        .bg(tint(rgba(p.bg_surface), 0.3))
+        .py(px(m::SPACE_1))
         .child(
             div()
                 .w(px(28.0))
                 .h(px(28.0))
                 .flex_shrink_0()
-                .rounded(px(m::RADIUS_XS))
+                .rounded(px(m::RADIUS_SM))
                 .border_1()
                 .border_color(tint(rgba(p.text_primary), 0.12))
                 .bg(rgba(c)),
@@ -67,15 +65,13 @@ pub(crate) fn swatch(name: &'static str, c: Color, p: &Palette) -> AnyElement {
         )
         .into_any_element()
 }
-/// .groupLabel: fs-xs uppercase ls .06em text-muted.
+
+/// The name of a group of tokens.
 pub(crate) fn group_label(label: &'static str, p: &Palette) -> AnyElement {
     div()
-        .text_size(px(m::FS_XS))
-        .letter_spacing(px(m::FS_XS * 0.06))
-        // `.groupLabel` — это `<h3>` без `font-weight` в CSS, значит работает
-        // UA-дефолт 700 (на кропах оригинала подпись жирная)
-        .font_weight(gpui::FontWeight::BOLD)
-        .text_color(rgba(p.text_muted))
-        .child(label.to_uppercase())
+        .text_size(px(m::FS_TAB))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgba(p.text_secondary))
+        .child(label)
         .into_any_element()
 }

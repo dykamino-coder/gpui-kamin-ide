@@ -13,7 +13,9 @@ use kamin_theme::{Color, Palette};
 pub(crate) fn token_sections(
     p: &Palette,
 ) -> (AnyElement, AnyElement, AnyElement, AnyElement, AnyElement) {
-    // ── Colors: 4 группы как COLOR_GROUPS design-sections.tsx
+    // The colours themselves, not what becomes of them on a clear panel.
+    let page = p;
+    let p = kamin_theme::current_palette();
     let groups: [(&str, Vec<(&str, Color)>); 4] = [
         (
             "Surface",
@@ -62,6 +64,7 @@ pub(crate) fn token_sections(
             ],
         ),
     ];
+    let p = page;
     let mut colors = div().flex().flex_col().gap(px(m::SPACE_4));
     for (label, tokens) in groups {
         let mut swatches = div().grid().grid_cols_min(px(180.0)).gap(px(m::SPACE_2));
@@ -102,7 +105,7 @@ pub(crate) fn token_sections(
         .mt(px(m::SPACE_2))
         .pt(px(m::SPACE_3))
         .border_t_1()
-        .border_color(tint(rgba(p.bg_surface), 0.5));
+        .border_color(rgba(p.line));
     for (name, value, size) in [
         ("fs-xs", "12px", m::FS_XS),
         ("fs-sm", "14px", m::FS_SM),

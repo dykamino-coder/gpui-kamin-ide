@@ -140,7 +140,6 @@ impl RootView {
                                 &self.design,
                                 self.cz.design_input.as_ref(),
                                 design_input_focused,
-                                self.theme == kamin_theme::ThemeKind::Light,
                                 &self.tx,
                                 p,
                             )

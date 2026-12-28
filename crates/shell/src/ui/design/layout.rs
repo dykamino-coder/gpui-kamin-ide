@@ -1,6 +1,6 @@
 //! Каркас панели: секция, блок и блок с подсказкой.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -12,11 +12,6 @@ pub(crate) fn section(
     body: AnyElement,
     p: &Palette,
 ) -> AnyElement {
-    // Оригинал DesignPanel.module.css:
-    //   .section       { gap: 12 }      .sectionHeader { gap: 2 }
-    //   .sectionTitle  { fs-lg 16/600 } .sectionSubtitle { fs-sm 12, lh-snug }
-    //   .sectionBody   { border 1px color-mix(bg-surface 60%); radius-md;
-    //                    background: bg-mantle; padding: 16 }
     div()
         .flex()
         .flex_col()
@@ -44,22 +39,20 @@ pub(crate) fn section(
         .child(
             div()
                 .border_1()
-                .border_color(tint(rgba(p.bg_surface), 0.6))
-                .rounded(px(m::RADIUS_MD))
-                .bg(rgba(p.bg_mantle))
-                .p(px(m::SPACE_4))
+                .border_color(rgba(p.line))
+                .rounded(px(14.0))
+                .p(px(m::SPACE_5))
                 .child(body),
         )
         .into_any_element()
 }
-/// `.compRow` + `.compLabel` — блок семпла с подписью.
-/// Оригинал: колонка gap 8, подпись fs-xs uppercase text-muted
-/// (`letter-spacing .06em` в gpui недоступен).
+
+/// A sample under its name.
 pub(crate) fn block(label: &'static str, body: AnyElement, p: &Palette) -> AnyElement {
     block_hint(label, None, body, p)
 }
-/// То же с `.compHint` — пояснением под подписью
-/// (fs-xs, line-height snug 1.3, text-muted, отбивка снизу space-1).
+
+/// The same with a few words about it.
 pub(crate) fn block_hint(
     label: &'static str,
     hint: Option<&'static str>,
@@ -72,12 +65,10 @@ pub(crate) fn block_hint(
         .gap(px(m::SPACE_2))
         .child(
             div()
-                .text_size(px(m::FS_XS))
-                .letter_spacing(px(m::FS_XS * 0.06))
-                // `<h3 class=compLabel>` — CSS веса не задаёт, UA-дефолт 700
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_color(rgba(p.text_muted))
-                .child(label.to_uppercase()),
+                .text_size(px(m::FS_TAB))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgba(p.text_secondary))
+                .child(label),
         )
         .when_some(hint, |d, h| {
             d.child(

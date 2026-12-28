@@ -1,6 +1,6 @@
 //! Страница Customize: шапка, секции, contributed-обёртка.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -15,7 +15,7 @@ pub fn page_header(title: SharedString, subtitle: SharedString, p: &Palette) -> 
         .px(px(m::SPACE_6))
         .pb(px(m::SPACE_3))
         .border_b_1()
-        .border_color(tint(rgba(p.bg_overlay), 0.3))
+        .border_color(rgba(p.line))
         .child(
             div()
                 .text_size(px(m::FS_XL))

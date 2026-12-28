@@ -1,9 +1,5 @@
-//! Design-панель (DesignPanel + design-sections 1:1): design-system справочник —
-//! цвета (4 группы, 26 токенов), типографика (font-сэмплы + 5-шаговая шкала),
-//! спейсинг (7 рядов), радиусы (4 бокса 80×80), тени (9 токенов из словаря),
-//! компоненты (кнопки 4 вида, chips/kbd/code/badge). Read-only; значения из
-//! активной палитры на рендере. Grid-раскладки CSS → flex-wrap с фикс-шириной
-//! ячеек (в gpui нет grid — deviation).
+//! The page Design: the colours, sizes and parts the program is made of, drawn
+//! with the theme that is on.
 
 use crate::ui::design::layout::section;
 use gpui::prelude::*;
@@ -22,7 +18,6 @@ pub fn design_panel(
     design: &DesignState,
     design_input: Option<&gpui::Entity<gpui_component::input::InputState>>,
     design_input_focused: bool,
-    light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -32,7 +27,6 @@ pub fn design_panel(
         design,
         design_input,
         design_input_focused,
-        light,
         tx,
         p,
     );

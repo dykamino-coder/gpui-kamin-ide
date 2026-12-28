@@ -24,7 +24,6 @@ pub(crate) fn components_section(
     design: &DesignState,
     design_input: Option<&Entity<InputState>>,
     design_input_focused: bool,
-    light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -74,12 +73,10 @@ pub(crate) fn components_section(
                 .font_family(MONO)
                 .text_size(px(m::FS_XS))
                 .text_color(rgba(p.text_secondary))
-                .bg(tint(rgba(p.bg_overlay), 0.5))
+                .bg(rgba(p.raise))
                 .px(px(6.0))
                 .py(px(2.0))
-                .rounded(px(m::RADIUS_XS))
-                .border_1()
-                .border_color(tint(rgba(p.bg_surface), 0.7))
+                .rounded(px(6.0))
                 .child("Ctrl+Shift+P"),
         )
         .child(
@@ -119,8 +116,8 @@ pub(crate) fn components_section(
             .gap(px(m::SPACE_4))
             .child(block("Buttons", ds::sample_buttons(p), p))
             .child(block(
-                "List item — active selection (sidebar pattern)",
-                sample_list_item(light, p),
+                "Rows of a list, one of them chosen",
+                sample_list_item(p),
                 p,
             ))
             .child(block("Input", sample_input(design_input, design_input_focused, p), p))
@@ -130,64 +127,64 @@ pub(crate) fn components_section(
                 p,
             ))
             .child(block(
-                "Tree (file-explorer pattern)",
+                "Tree",
                 sample_tree(design, tx, p),
                 p,
             ))
             .child(block(
-                "Chips · Kbd · Code · Badge",
+                "Chips, keys, code, a count",
                 inline_bits.into_any_element(),
                 p,
             ))
-            .child(block("In-app toasts", ds::sample_toast_triggers(tx, p), p))
+            .child(block("Notes in the window", ds::sample_toast_triggers(tx, p), p))
             .child(block("Modals", ds::sample_modal_triggers(tx, p), p))
             .child(block_hint(
-                "External toasts (out-of-app)",
-                Some("Standalone BrowserWindows — auto-fire when KaminADE is unfocused. Bottom timer bar shrinks over 8 s; hover pauses both bar and dismiss timer. Buttons below force one regardless of focus."),
+                "Notes outside of the window",
+                Some("They come when another program is in front. A line at the bottom shows the time left; it stands while the pointer is on the note."),
                 ds::sample_external_toast_triggers(tx, p),
                 p,
             ))
             .child(block("Tooltip", ds::sample_tooltip(p), p))
             .child(block_hint(
-                "Horizontal tab strip",
-                Some("BottomTabBar / FileViewerTabs recipe — pill tabs, accent-tinted active state."),
+                "Tabs",
+                Some("The tabs of a panel: the one shown is raised."),
                 sample_tab_strip(design, tx, p),
                 p,
             ))
             .child(block_hint(
-                "Vertical icon column",
-                Some("ActivityBar recipe — square icon tiles + picker dot at the end."),
+                "Rail",
+                Some("The rail of tools, with the button that adds one at its end."),
                 sample_icon_column(design, tx, p),
                 p,
             ))
             .child(block_hint(
-                "Checkbox dropdown",
-                Some("LayoutToggles recipe — clicks toggle items WITHOUT closing the menu (only outside-click / Esc dismiss)."),
-                ds::sample_checkbox_dropdown(design.checks, tx, p),
+                "Menu of switches",
+                Some("A press changes a row and the menu stays. A press beside it or Esc closes it."),
+                ds::sample_checkbox_dropdown(design.checks, tx),
                 p,
             ))
             .child(block_hint(
                 "Context menu",
-                Some("ActivityContextMenu recipe — right-click in the live UI; here a static preview of the same surface."),
+                Some("What a right click opens."),
                 ds::sample_context_menu(p),
                 p,
             ))
             .child(block_hint(
                 "Section header",
-                Some("Sidebar landmark — uppercase, muted, 0.08em letter-spacing."),
+                Some("The name of a group in the sidebar."),
                 sample_section_header(p),
                 p,
             ))
             .child(block("Status-bar items", sample_status_items(p), p))
             .child(block_hint(
-                "Panel icon family",
-                Some("Same SVG family used by LayoutToggles + PanelPlaceholder — frame + highlighted slot."),
+                "Icons of places",
+                Some("A window with one of its places filled: the layout menu and empty panels use them."),
                 sample_panel_icons(p),
                 p,
             ))
             .child(block_hint(
-                "Empty / active panel placeholders",
-                Some("ActivityPlaceholder is shown once a tool is picked but its renderer isn't ready yet (Phase A)."),
+                "Empty panels",
+                Some("What a panel shows while it has no tool, or the tool is not ready."),
                 ds::sample_placeholders(p),
                 p,
             ));

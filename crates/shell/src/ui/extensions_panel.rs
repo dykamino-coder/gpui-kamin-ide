@@ -22,9 +22,38 @@ use smol::channel::Sender;
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
-/// Тело Extensions-панели. None = загрузка.
+/// Installs an extension from a file.
+pub(crate) fn install(tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
+    let (tx, raise) = (tx.clone(), rgba(p.bg_surface));
+    div()
+        .id("ext-install-vsix")
+        .focus_ring("ext-install-vsix", 9.0, rgba(p.accent_primary))
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(7.0))
+        .h(px(30.0))
+        .px(px(m::SPACE_3))
+        .rounded(px(9.0))
+        .bg(rgba(p.raise))
+        .text_size(px(m::FS_TAB))
+        .text_color(rgba(p.text_primary))
+        .cursor_pointer()
+        .hover(move |s| s.bg(raise))
+        .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
+        .on_press(move |_, cx| {
+            cx.stop_propagation();
+            let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
+        })
+        .child(ui_icon("download", 14.0).text_color(rgba(p.text_secondary)))
+        .child("Install")
+        .into_any_element()
+}
+
+/// Тело Extensions-панели. None = загрузка. `alone`: whether the panel has no
+/// other tools; none for the page of Customize, which has the head itself.
 pub fn extensions_panel(
-    alone: bool,
+    alone: Option<bool>,
     exts: Option<&Vec<ExtDesc>>,
     icons: &std::collections::HashMap<String, Option<String>>,
     status: &str,
@@ -57,35 +86,11 @@ pub fn extensions_panel(
     let installed: Vec<&ExtDesc> = sorted.iter().copied().filter(|e| !e.builtin).collect();
     let builtin: Vec<&ExtDesc> = sorted.iter().copied().filter(|e| e.builtin).collect();
 
-    let header = {
-        let (tx, raise) = (tx.clone(), rgba(p.bg_surface));
+    let header = alone.map(|alone| {
         pane::tool_head(alone, p)
             .child(pane::title("Extensions", p))
-            .child(
-                div()
-                    .id("ext-install-vsix")
-                    .focus_ring("ext-install-vsix", 9.0, rgba(p.accent_primary))
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap(px(7.0))
-                    .h(px(30.0))
-                    .px(px(m::SPACE_3))
-                    .rounded(px(9.0))
-                    .bg(rgba(p.raise))
-                    .text_size(px(m::FS_TAB))
-                    .text_color(rgba(p.text_primary))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(raise))
-                    .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
-                    .on_press(move |_, cx| {
-                        cx.stop_propagation();
-                        let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
-                    })
-                    .child(ui_icon("download", 14.0).text_color(rgba(p.text_secondary)))
-                    .child("Install"),
-            )
-    };
+            .child(install(tx, p))
+    });
 
     // Регион досье: корень панели расширений
     let mut first_row = Some(());
@@ -136,7 +141,7 @@ pub fn extensions_panel(
         .flex_col()
         .size_full()
         .min_h(px(0.))
-        .child(header)
+        .children(header)
         .child(list)
         .into_any_element()
 }

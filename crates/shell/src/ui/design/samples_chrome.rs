@@ -18,7 +18,7 @@ pub(crate) fn sample_section_header(p: &Palette) -> AnyElement {
         .text_size(px(m::FS_XS))
         .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
         .text_color(rgba(p.text_muted))
-        .child("SECTION")
+        .child("Section")
         .into_any_element()
 }
 /// Элементы статус-бара: тот же рецепт, что в `status_bar.rs`
@@ -27,7 +27,7 @@ pub(crate) fn sample_status_items(p: &Palette) -> AnyElement {
     let item = |glyph: Option<&'static str>, text: &'static str, color: gpui::Rgba| {
         // `.item:hover` — bg-surface 60 % + text-primary; ховера у семпла не
         // было, хотя в оригинале он есть у каждого элемента
-        let hover_bg = tint(rgba(p.bg_surface), 0.6);
+        let hover_bg = rgba(p.raise);
         let el = div()
             .id(SharedString::from(format!("smp-sbi-{text}")))
             .flex()

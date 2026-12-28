@@ -8,8 +8,6 @@ pub const CHROME_CLOSE: &str = "\u{eab8}";
 pub const CHROME_MAXIMIZE: &str = "\u{eab9}";
 pub const CHROME_MINIMIZE: &str = "\u{eaba}";
 pub const CHROME_RESTORE: &str = "\u{eabb}";
-pub const CHEVRON_RIGHT: &str = "\u{eab6}";
-pub const CHEVRON_DOWN: &str = "\u{eab4}";
 
 // FontAwesome 7 Free (тот же woff2, что шипит kamin-ide);
 // solid = weight 900 внутри WWS-семейства DirectWrite

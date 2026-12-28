@@ -1,7 +1,6 @@
 //! Семплы: стрип табов, колонка иконок, дерево.
 
 use crate::colors::rgba;
-use crate::colors::tint;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 pub(crate) use crate::ui::design::samples_tree::sample_tree;
@@ -43,7 +42,7 @@ pub(crate) fn sample_tab_strip(
         .child(crate::probe::registry::probe_area("sample-tab-strip"));
     for (icon, label) in tabs {
         let active = st.strip_tab == icon;
-        let hover_bg = tint(rgba(p.bg_surface), 0.5);
+        let hover_bg = rgba(p.raise);
         // `TAB_ICON_SIZE_PX = 13` (`BottomTabBar.tsx:24`)
         let glyph_color = if active {
             rgba(p.text_primary)
@@ -57,7 +56,7 @@ pub(crate) fn sample_tab_strip(
             .flex()
             .items_center()
             .gap(px(6.0))
-            .h(px(24.0))
+            .h(px(30.0))
             .px(px(10.0))
             .rounded(px(m::RADIUS_SM))
             // `.tab { white-space: nowrap }` (`BottomTabBar.module.css:37`)
@@ -98,7 +97,7 @@ pub(crate) fn sample_tab_strip(
             );
         if active {
             t = t
-                .bg(tint(rgba(p.accent_primary), 0.16))
+                .bg(rgba(p.raise))
                 .text_color(rgba(p.text_primary));
         } else {
             // `.tab:hover` — bg-surface 50 % + text-primary; ховера у семпла
@@ -148,7 +147,7 @@ pub(crate) fn sample_icon_column(
     let mut list = div().flex().flex_col().items_center().gap(px(2.0));
     for (i, (icon, tip)) in tiles.into_iter().enumerate() {
         let active = st.column_tile == icon;
-        let hover_bg = tint(rgba(p.bg_surface), 0.5);
+        let hover_bg = rgba(p.raise);
         let glyph_color = if active {
             rgba(p.text_primary)
         } else {
@@ -156,12 +155,12 @@ pub(crate) fn sample_icon_column(
         };
         let mut b = div()
             .id(SharedString::from(format!("smp-tile-{i}")))
-            .w(px(32.0))
-            .h(px(32.0))
+            .w(px(40.0))
+            .h(px(40.0))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(m::RADIUS_SM))
+            .rounded(px(m::RADIUS_ITEM))
             .text_color(rgba(p.text_muted))
             .tooltip(crate::ui::tooltip::tooltip(tip))
             .cursor_pointer()
@@ -182,7 +181,7 @@ pub(crate) fn sample_icon_column(
             ));
         if active {
             b = b
-                .bg(tint(rgba(p.accent_primary), 0.16))
+                .bg(rgba(p.raise))
                 .text_color(rgba(p.text_primary));
         } else {
             // `.btn:hover` — bg-surface 50 % + text-primary
@@ -199,15 +198,15 @@ pub(crate) fn sample_icon_column(
         .py(px(m::SPACE_3))
         .child(list)
         .child({
-            let hover_bg = tint(rgba(p.bg_surface), 0.5);
+            let hover_bg = rgba(p.raise);
             div()
                 .id("smp-picker")
-                .w(px(32.0))
-                .h(px(32.0))
+                .w(px(40.0))
+                .h(px(40.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(m::RADIUS_SM))
+                .rounded(px(m::RADIUS_ITEM))
                 .text_color(rgba(p.text_muted))
                 // `.picker:hover` — тот же рецепт, что у плиток
                 .hover(move |st| st.bg(hover_bg).text_color(rgba(p.text_primary)))

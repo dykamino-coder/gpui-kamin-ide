@@ -150,7 +150,7 @@ impl RootView {
             "terminal" => return self.terminal_tool_body(alone, p, cx),
             "projects" => self.sessions_body(window, p),
             "extensions" => crate::ui::extensions_panel::extensions_panel(
-                alone,
+                Some(alone),
                 self.cz.extensions.as_ref(),
                 &self.cz.ext_icons,
                 &self.cz.ext_status,

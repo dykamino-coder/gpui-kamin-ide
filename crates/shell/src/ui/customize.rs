@@ -47,8 +47,6 @@ pub fn customize_panel(
     // Живой семпл-инпут Design-страницы + его фокус (`.input:focus`)
     design_input: Option<&gpui::Entity<gpui_component::input::InputState>>,
     design_input_focused: bool,
-    // Светлая тема: у части семплов отдельные `[data-theme=light]`-состояния
-    light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
@@ -99,12 +97,11 @@ pub fn customize_panel(
             design,
             design_input,
             design_input_focused,
-            light,
             tx,
             p,
         ),
         "extensions" => crate::ui::extensions_panel::extensions_panel(
-            true, extensions, ext_icons, ext_status, tx, p,
+            None, extensions, ext_icons, ext_status, tx, p,
         ),
         "logs" => crate::ui::logs_panel::logs_panel(
             output,
@@ -135,25 +132,30 @@ pub fn customize_panel(
             .into_any_element(),
     };
 
-    // Оригинал CustomizePanel.module.css:
-    //   .header { padding: 20 24 12; border-bottom: 1px color-mix(bg-overlay 30%) }
-    //   .body   { flex: 1; overflow-y: auto; padding: 16 24 }
+    let act = (active == "extensions").then(|| crate::ui::extensions_panel::install(tx, p));
     div()
         .size_full()
         .flex()
         .flex_col()
         .min_h(px(0.))
-        .child(page_header(
-            SharedString::from(title),
-            SharedString::from(subtitle),
-            p,
-        ))
+        .child(
+            page_header(SharedString::from(title), SharedString::from(subtitle), p)
+                .relative()
+                .children(act.map(|act| {
+                    div()
+                        .absolute()
+                        .right(px(m::SPACE_6))
+                        .bottom(px(m::SPACE_3))
+                        .child(act)
+                })),
+        )
         .child(
             div()
                 .relative()
                 // Поэлементный кроп страниц Customize (parity/shots_drive.py)
                 .child(crate::probe::registry::probe_area("cz-body"))
-                .id("cz-body-scroll")
+                // Each page is scrolled by itself.
+                .id(SharedString::from(format!("cz-body-{active}")))
                 .flex_1()
                 .min_h(px(0.))
                 // `.body { overflow-y: auto }`
