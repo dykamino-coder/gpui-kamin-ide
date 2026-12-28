@@ -385,3 +385,35 @@ fn a_tree_that_shrank_keeps_its_nodes_while_its_passes_request_all_of_them() {
     engine.clear();
     assert_eq!(engine.taffy.total_node_count(), 1);
 }
+
+#[gpui::test]
+fn a_kept_leaf_laid_out_as_a_root_has_no_part_in_the_previous_tree(cx: &mut crate::TestAppContext) {
+    let cx = cx.add_empty_window();
+    cx.update(|window, cx| {
+        let mut engine = TaffyLayoutEngine::new();
+        let space = |side| size(crate::AvailableSpace::Definite(px(side)), crate::AvailableSpace::Definite(px(side)));
+        let sized = |engine: &mut TaffyLayoutEngine, side, children: &[LayoutId]| {
+            let mut style = Style::default();
+            style.size = size(px(side).into(), px(side).into());
+            style.padding.left = px(5.).into();
+            engine.request_layout(&style, px(16.), 1.0, children)
+        };
+        let shared = sized(&mut engine, 10., &[]);
+        let page = sized(&mut engine, 300., &[shared]);
+        engine.compute_layout(page, space(300.), window, cx);
+        assert_eq!(engine.layout_bounds(shared, 1.0).origin.x, px(5.));
+        engine.clear();
+
+        // The leaf is kept and drawn alone: it stands at its own origin.
+        let alone = sized(&mut engine, 10., &[]);
+        assert_eq!(alone, shared);
+        engine.compute_layout(alone, space(10.), window, cx);
+        assert_eq!(engine.layout_bounds(alone, 1.0).origin.x, px(0.));
+
+        // The storage of the old page goes to another box, which has its own size.
+        let other = sized(&mut engine, 20., &[]);
+        assert_eq!(other, page);
+        engine.compute_layout(other, space(20.), window, cx);
+        assert_eq!(engine.layout_bounds(other, 1.0).size, size(px(20.), px(20.)));
+    });
+}

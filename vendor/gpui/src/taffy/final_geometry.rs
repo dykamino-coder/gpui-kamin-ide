@@ -82,13 +82,13 @@ impl TaffyLayoutEngine {
     pub(super) fn begin_geometry(&mut self, root: LayoutId) {
         // Solving an attached subtree as a root replaces its placement. The next
         // ancestor pass must place it again, even if its constraints are unchanged.
-        if let Some(parent) = self.taffy.parent(root.into()) {
+        if let Some(parent) = self.parent_in_pass(root.into()) {
             self.taffy.mark_dirty(parent).expect(super::EXPECT_MESSAGE);
         }
         let mut node = Some(root);
         while let Some(id) = node {
             self.final_geometry.roots.remove(&id);
-            node = self.taffy.parent(id.into()).map(Into::into);
+            node = self.parent_in_pass(id.into()).map(Into::into);
         }
     }
 
@@ -123,7 +123,7 @@ impl TaffyLayoutEngine {
     /// Unlike the item's own box this retains line height for zero-sized markers.
     pub fn final_flex_line(&self, id: LayoutId, tree: LayoutTreeId, scale: f32) -> Option<Bounds<Pixels>> {
         self.final_layout(id, tree, scale)?;
-        let parent = self.taffy.parent(id.into())?;
+        let parent = self.parent_in_pass(id.into())?;
         let parent_geometry = self.final_layout(parent.into(), tree, scale)?;
         let taffy::DetailedLayoutInfo::Flex(info) = self.taffy.detailed_layout_info(parent) else {
             return None;
@@ -162,7 +162,7 @@ impl TaffyLayoutEngine {
             normal.y += Pixels(y - layout.relative_offset.y);
             relative.x += Pixels(layout.relative_offset.x);
             relative.y += Pixels(layout.relative_offset.y);
-            match self.taffy.parent(node.into()) {
+            match self.parent_in_pass(node.into()) {
                 Some(parent) => {
                     normal.y += Pixels(self.taffy.content_shift(parent));
                     node = parent.into();
