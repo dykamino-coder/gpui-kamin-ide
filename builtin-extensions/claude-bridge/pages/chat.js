@@ -151,7 +151,7 @@ https://github.com/highlightjs/highlight.js/issues/2277`),i=e,r=t),n===void 0&&(
         display:inline-flex;align-items:center;gap:6px;
         padding:2px 8px 2px 6px;border:none;background:transparent;
         color:${e?`var(--accent-primary)`:`var(--text-muted)`};
-        font-size:var(--fs-sm);font-weight:500;
+        font:inherit;letter-spacing:inherit;
         cursor:${n||e?`pointer`:`default`};
         opacity:${n||e?1:.5};
       `,children:[q(`span`,{"aria-hidden":`true`,style:`

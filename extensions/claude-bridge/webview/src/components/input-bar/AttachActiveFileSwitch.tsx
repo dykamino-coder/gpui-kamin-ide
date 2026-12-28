@@ -30,7 +30,7 @@ export function AttachActiveFileSwitch(): JSX.Element {
         display:inline-flex;align-items:center;gap:6px;
         padding:2px 8px 2px 6px;border:none;background:transparent;
         color:${on ? 'var(--accent-primary)' : 'var(--text-muted)'};
-        font-size:var(--fs-sm);font-weight:500;
+        font:inherit;letter-spacing:inherit;
         cursor:${(hasFile || on) ? 'pointer' : 'default'};
         opacity:${(hasFile || on) ? 1 : 0.5};
       `}
