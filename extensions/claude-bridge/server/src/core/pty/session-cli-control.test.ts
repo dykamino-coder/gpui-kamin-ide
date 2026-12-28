@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { PtySession } from '../types/pty'
 import type { CliModTransport } from './cli-mod-transport'
 import { SessionCliControl } from './session-cli-control'
+import { requestMaintenanceSubmission, setSessionPromptReady } from './session-input-coordinator'
 import { submitTextToSession, writeInputToSession } from './session-io'
 import { applyDeterministicStatus } from '../hooks/bridge-status-hooks'
 import { TerminalInputScreen } from './terminal-input-screen'
@@ -545,10 +546,29 @@ describe('interactive CLI control', () => {
     try {
       writeInputToSession(f.session, 'second client draft')
       f.mod.terminalDelivery!.send('/model', done)
-      expect(done).toHaveBeenCalledExactlyOnceWith(false)
+      expect(done).toHaveBeenCalledExactlyOnceWith('waiting')
       expect(f.write.mock.calls.some(([text]) => text.includes('\x15'))).toBe(false)
     } finally {
       f.control.close()
+    }
+  })
+  it('keeps a command waiting while Bridge types its own', () => {
+    vi.useFakeTimers()
+    const f = fixture()
+    const done = vi.fn()
+    try {
+      setSessionPromptReady(f.session, true)
+      requestMaintenanceSubmission(f.session, 'reload-skills', '/reload-skills')
+      vi.advanceTimersByTime(10)
+      expect(f.write.mock.calls).toEqual([['\x15']])
+      f.mod.terminalDelivery!.send('/context', done)
+      expect(done).toHaveBeenCalledExactlyOnceWith('waiting')
+      vi.advanceTimersByTime(5000)
+      expect(f.write.mock.calls.filter(([text]) => text.includes('/context'))).toEqual([])
+    } finally {
+      f.control.close()
+      vi.clearAllTimers()
+      vi.useRealTimers()
     }
   })
   it('defers terminal delivery when a permission dialog appears after arm', () => {
