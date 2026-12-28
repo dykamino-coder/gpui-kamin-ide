@@ -175,7 +175,7 @@
    "packages/contracts/server-unreachable.ts": 282,
    "packages/contracts/session-commands.ts": 1824,
    "packages/contracts/session-settings.ts": 374,
-   "packages/contracts/shell-limits.ts": 408,
+   "packages/contracts/shell-limits.ts": 426,
    "packages/contracts/terminal-colors.ts": 4551,
    "packages/contracts/todo-view.ts": 206,
    "packages/contracts/workspace-protocol.ts": 2850,
@@ -684,7 +684,7 @@
   }
  },
  "client": {
-  "packed": 200704,
+  "packed": 201728,
   "jsGzip": 91136,
   "modules": {
    "dist/chat-view.js": 79671,
