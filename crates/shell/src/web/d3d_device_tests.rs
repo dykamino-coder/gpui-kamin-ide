@@ -62,8 +62,9 @@ fn getter(object: &IUnknown) -> IUnknown {
 fn same_device_getters_and_early_returns_balance_every_owned_reference() {
     let (device, refs) = object();
     let mut current = Current::default();
-    for _ in 0..1000 {
-        assert!(!current.observe(getter(&device), || panic!("same generation cannot retire")));
+    for round in 0..1000 {
+        let new = current.observe(getter(&device), || panic!("same generation cannot retire"));
+        assert_eq!(new, round == 0);
         assert_eq!(refs.load(Ordering::SeqCst), 2);
         let early_return = || -> Option<()> {
             let _device = getter(&device);
