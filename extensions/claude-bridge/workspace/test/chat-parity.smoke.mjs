@@ -51,10 +51,11 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
   }
   const replay = { kind: 'event', channel: 'jsonl-entries', args: [tab.id, rows] }
   const assets = fileURLToPath(new URL('../../webview/dist/browser/', import.meta.url))
-  let firstDraft = true
+  // The draft cannot be read until the test lets it: the page tries again by itself.
+  let refusesDraft = true
   function reply(channel, [, revision, value] = []) {
     if (channel === 'workspace:draft:update') return { accepted: true, state: { revision: revision + 1, manifest: 'empty', value } }
-    if (channel === 'workspace:draft:get' && firstDraft) { firstDraft = false; return null }
+    if (channel === 'workspace:draft:get' && refusesDraft) return null
     return replies[channel] ?? null
   }
   const server = await startWorkspaceServer({ port: 0,
@@ -87,10 +88,11 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
   const ide = await context.newPage()
   await ide.setViewportSize(panelSize)
   await ide.addInitScript(({ replies, replay }) => {
-    let state, firstDraft = true
+    let state
+    window.refusesDraft = true
     function reply(channel, [, revision, value] = []) {
       if (channel === 'workspace:draft:update') return { accepted: true, state: { revision: revision + 1, manifest: 'empty', value } }
-      if (channel === 'workspace:draft:get' && firstDraft) { firstDraft = false; return null }
+      if (channel === 'workspace:draft:get' && window.refusesDraft) return null
       return replies[channel] ?? null
     }
     window.acquireVsCodeApi = () => ({ getState: () => state, setState: next => { state = next },
@@ -189,7 +191,10 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
       assert.ok(await title.evaluate(el => el === document.activeElement))
       await page.setViewportSize(panelSize)
     }
-    await retry.press('Enter')
+    await retry.focus()
+    if (page === ide) await page.evaluate(() => { window.refusesDraft = false })
+    else refusesDraft = false
+    await page.keyboard.press('Enter')
     await warning.waitFor({ state: 'hidden' })
     const composer = page.locator('#prompt-input')
     await composer.fill('draft <aside>')
