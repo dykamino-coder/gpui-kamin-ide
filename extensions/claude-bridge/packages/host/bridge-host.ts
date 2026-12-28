@@ -11,6 +11,7 @@ import { keepChatQuestions, questionChats, submitCard } from './chat-questions'
 import { registerCoreIpc, wireConnectionCallbacks } from './core-ipc'
 import { installIncidentDiagnostics } from './incident-diagnostics'
 import { initBridgeState } from './main/bridge-state'
+import { publishChangedComponents } from './main/components/open-chats'
 import { ConfigStore } from './main/config/store'
 import { setHookEmitConfigStore } from './main/hooks/emit-bridge-event'
 import { registerConfigIPC } from './main/ipc/config'
@@ -29,7 +30,6 @@ import { registerSyncIPC } from './main/ipc/sync'
 import { registerTabsIPC } from './main/ipc/tabs'
 import { probeHostDeclaration, HostToolCatalog, type HostTraits } from './main/mcp/host-declaration'
 import type { McpServerManager } from './main/mcp/manager'
-
 import { disposeUiTools, planApprovalFor, setupUiTools } from './main/mcp/tools/ui-tools'
 import { setToastRouteHandler } from './main/notifications/toast-window'
 import { TabManager } from './main/tab-manager'
@@ -103,10 +103,10 @@ export class BridgeHost extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs, submissions, drafts)
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
-    this.releases.push(config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
+    this.releases.push(publishChangedComponents(tabs),
+      config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())
-
     const folders = vscode.workspace?.onDidChangeWorkspaceFolders?.(() => this.folderChanged())
     this.releases.push(() => folders?.dispose())
     // AskUserQuestion/ExitPlanMode wait for their card; the answer is the tool result.
