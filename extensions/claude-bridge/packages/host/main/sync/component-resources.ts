@@ -23,8 +23,9 @@ export function componentContent({ content, binary, encoding }: CachedText): str
 
 // Explicit manifest roots can still point inside a dependency. Only
 // implicit traversal skips installed packages and Git metadata.
+export const SKIPPED_DIRECTORIES = ['.git', 'node_modules']
 export function skipComponentDirectory(name: string): boolean {
-  return name === '.git' || name === 'node_modules'
+  return SKIPPED_DIRECTORIES.includes(name)
 }
 
 export type ComponentResources = Record<string, { text: string; source: string }>
