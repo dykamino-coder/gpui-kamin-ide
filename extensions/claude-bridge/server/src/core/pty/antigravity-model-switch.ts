@@ -12,7 +12,7 @@ export const antigravityModelSwitch: ModelSwitchRecording = {
   conversation(segment, op, marker) {
     return {
       undo() {
-        if (op === 'sync' && segment.nativeId) rollbackAntigravityImport(segment.nativeId, marker.uuid)
+        if (op === 'sync' && segment.nativeId) return rollbackAntigravityImport(segment.nativeId, marker.uuid)
       },
     }
   },
@@ -26,7 +26,7 @@ export const antigravityModelSwitch: ModelSwitchRecording = {
       rollbackRestart({
         projection: undoTranscript,
         native: () => {
-          if (delivered) rollbackAntigravityImport(nativeId, marker.uuid)
+          if (delivered) return rollbackAntigravityImport(nativeId, marker.uuid)
         },
       })
     try {
@@ -39,7 +39,7 @@ export const antigravityModelSwitch: ModelSwitchRecording = {
       )
       return undo
     } catch (error) {
-      undo()
+      await undo()
       throw error
     }
   },

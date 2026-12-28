@@ -58,7 +58,7 @@ export async function antigravityCommandLine(
   if (config.resumeConversationId) {
     // Every CLI start on an existing conversation (resume, wake, restart):
     // repair earlier imports before agy reads them, not only on new delivery.
-    repairAntigravityJournal(config.resumeConversationId)
+    await repairAntigravityJournal(config.resumeConversationId)
     args.push('--conversation', config.resumeConversationId)
   }
   // Only this process's log can identify a zero-history rewind's new root.

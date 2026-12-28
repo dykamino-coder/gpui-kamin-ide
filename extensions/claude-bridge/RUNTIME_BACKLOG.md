@@ -13,6 +13,9 @@ Release commit `c28988b8f`, published in [kaminide-v1.1.8](https://github.com/dy
 - [INC-0337](runtime-issues/INC-2026-0337.md) Verify Enter and reload while a returned message or another page’s draft awaits a choice.
 
 - [INC-2026-0340](runtime-issues/INC-2026-0340.md) — Cancel can lose a waiting message during CLI startup. The stand owner will verify draft recovery after a model change.
+- [INC-2026-0323](runtime-issues/INC-2026-0323.md) — yield immediately when Antigravity import metadata is busy. Awaiting maintainer review.
+- [INC-2026-0322](runtime-issues/INC-2026-0322.md) — publish completed SQLite migrations. Awaiting maintainer review.
+
 ## ChatGPT verification — 2026-12-27
 
 - [INC-0124](runtime-issues/INC-2026-0124.md) closed after the WebSocket replay check for #1007.

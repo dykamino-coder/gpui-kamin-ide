@@ -24,7 +24,7 @@ export interface ConversationSwitchStep {
   /** Delivered: the native session now holds the marker. */
   delivered?(segment: ConversationSegment): void
   /** Rolled back after a delivery. */
-  undo?(): void
+  undo?(): void | Promise<void>
 }
 
 export interface ModelSwitchRecording {
@@ -38,7 +38,7 @@ export interface ModelSwitchRecording {
   inPlace?(session: PtySession, nativeId: string, switched: SwitchContext): Promise<void>
   /** A single-engine chat whose CLI restarts with the new model, while the old
    *  one is stopped. Returns the rollback. */
-  restart?(session: PtySession, nativeId: string, switched: SwitchContext): Promise<() => void>
+  restart?(session: PtySession, nativeId: string, switched: SwitchContext): Promise<() => void | Promise<void>>
 }
 
 export { fileSize } from '../utils/file-state'
