@@ -79,7 +79,8 @@ export function failTabSession<S extends TabSocket>(tab: TabSession<S>, error: s
   // protocol promises that message; any other keeps the immediate close.
   if (awaitClosed && tab.endsWithReceipt && ws?.readyState === SOCKET_OPEN) {
     waitForSessionClosed(link.release()!, (msg, send) => tab.tools.hook(msg, send), () => {},
-      () => link.scheduleReconnect())
+      // The person may have opened the chat again meanwhile.
+      () => { if (!link.socket) link.scheduleReconnect() })
     return
   }
   if (ws && (ws.readyState === SOCKET_OPEN || ws.readyState === SOCKET_CONNECTING)) {

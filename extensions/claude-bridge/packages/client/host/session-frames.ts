@@ -1,9 +1,29 @@
 // Session lifecycle frames of a tab: created, started, restarted, exited, failed.
 import type { ReadyHandlerCtx, ServerFrame } from './server-frame-types.js'
+import type { AgentEngine } from '../session/engine-description.js'
 import { emitPageEvent } from '@kamin/bridge-contracts/page-events'
 import { ENGINE_SWITCH_STEPS } from '@kamin/bridge-contracts/engine-switch-timing'
 import { readWireAnswer } from '../transport/wire-versions.js'
 import { classifySessionError } from '../session/session-error-frame.js'
+
+/** Nothing restarted: the tab stays on its engine and model, and the reason
+ *  reaches the user (the chat panel shows engineNotice as a toast). */
+function switchRefused(ctx: ReadyHandlerCtx, error: string): void {
+  emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
+    inPlace: true,
+    engineNotice: `Could not switch the agent: ${error}`,
+  })
+}
+
+/** Says that the page keeps showing the engine the person picked: the chat is on
+ *  `engine` (its own, when absent) only until it moves. */
+const leavingFields = (ctx: ReadyHandlerCtx, engine?: AgentEngine): { leaving?: true } =>
+  ctx.leavesEngine?.(engine) ? { leaving: true } : {}
+
+/** The engine a picked one replaces ended with `error`: that does not undo the pick. */
+function pickAfterEnd(ctx: ReadyHandlerCtx, error: string): void {
+  if (ctx.leavesEngine?.() && !ctx.pickGoesOn?.()) switchRefused(ctx, error)
+}
 
 /** Handles a session lifecycle frame; false when the frame is not one. */
 export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
@@ -45,6 +65,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       if (settingsDir) ctx.setSettingsDir(settingsDir)
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
       const engineNotice = typeof msg.engineNotice === 'string' && msg.engineNotice ? msg.engineNotice : undefined
+      const leaving = leavingFields(ctx, engine)
       if (msg.effort || msg.model || engine || engineNotice) {
         emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
           sessionId: msg.sessionId,
@@ -52,6 +73,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
           model: msg.model,
           ...(engine ? { engine } : {}),
           ...(engineNotice ? { engineNotice } : {}),
+          ...leaving,
         })
       }
       // Engine first: switching engines resets engine-owned permission/collaboration
@@ -76,6 +98,7 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         effort: msg.effort,
         model: msg.model,
         ...(engine ? { engine } : {}),
+        ...leavingFields(ctx, engine),
       })
       ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
@@ -97,19 +120,21 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       ctx.noteSessionExit(msg.code)
       // Session ended — schedule reconnect so user can start a new session.
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect()
+      pickAfterEnd(ctx, 'The agent stopped.')
       break
 
     case 'session:error': {
       const refused = classifySessionError(msg)
       if (refused.kind === 'configuration') ctx.rejectConfiguration(refused.error)
       else if (refused.kind === 'action')
-        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, { inPlace: true, engineNotice: refused.error })
+        emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, { inPlace: true, engineNotice: refused.error, ...leavingFields(ctx) })
       else {
         // The server says the same start would be refused again: keep the
         // reason on the tab instead of starting a session per retry.
         // So does this client, after several refused starts in a row.
         ctx.noteRefusal(refused.error, refused.retry)
         ctx.terminateSessionWithError(refused.error, refused.awaitClosed)
+        pickAfterEnd(ctx, refused.error)
       }
       break
     }
@@ -135,6 +160,8 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       ctx.setState({ status: 'authenticated', sessionId: msg.sessionId })
       // An engine switch keeps the chat: the tab now runs the other engine.
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : undefined
+      // The chat woke on its own engine before the server read the pick of another.
+      const leaving = !msg.engineSwitch && engine ? leavingFields(ctx, engine) : {}
       emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
@@ -142,12 +169,13 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
         ...(engine ? { engine } : {}),
         ...rules.switchTimingFields(msg.engineSwitch),
         ...(msg.engineNotice ? { engineNotice: msg.engineNotice } : {}),
+        ...leaving,
       })
       if (engine) ctx.noteSessionEngine?.(engine, msg.model)
       ctx.noteClaudePermissions?.(undefined)
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : undefined)
       // The chat runs the engine it names: a switch (with or without its timing) is over.
-      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true)
+      if ((msg.engineSwitch || engine) && !leaving.leaving) ctx.settleEngineSwitch?.(true)
       ctx.notifySessionInfo(msg.effort, msg.model)
       break
     }
@@ -159,13 +187,8 @@ export function sessionFrame(msg: ServerFrame, ctx: ReadyHandlerCtx): boolean {
       break
 
     case 'session:engine-switch-failed':
-      // Nothing restarted: the tab stays on its engine and model, and the
-      // reason reaches the user (the chat panel shows engineNotice as a toast).
       ctx.settleEngineSwitch?.(false)
-      emitPageEvent(ctx.window.webContents, 'session-restarted', ctx.tabId, {
-        inPlace: true,
-        engineNotice: `Could not switch the agent: ${msg.error}`,
-      })
+      switchRefused(ctx, msg.error)
       break
     default:
       return false

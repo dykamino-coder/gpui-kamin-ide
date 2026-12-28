@@ -138,6 +138,15 @@ export class CoreBase<S extends SessionSocket, M extends { type: string }> {
     this.reconnectNow()
   }
 
+  /** The person acts in a chat that has no session: it opens now, and what held or delayed it is over. */
+  openNow(): void {
+    this.identity.retry()
+    this.host.closeChoice()
+    this.link.establishFailures = 0
+    this.link.attempt = 0
+    this.redial()
+  }
+
   reconnectNow(): void {
     if (this.link.intentional) return
     this.heldRefusal = null

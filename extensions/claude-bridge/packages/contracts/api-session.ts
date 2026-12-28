@@ -10,6 +10,8 @@ export interface SessionRestarted {
   model?: string | null | undefined
   inPlace?: boolean
   engine?: AgentEngine
+  /** The person picked another engine, and the chat has not moved to it yet: this is not the answer to that. */
+  leaving?: boolean
   engineSwitch?: import('./engine-switch-timing.js').EngineSwitchTiming
   engineNotice?: string
 }

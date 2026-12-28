@@ -56049,6 +56049,14 @@ var CoreBase = class {
     this.link.attempt = 0;
     this.reconnectNow();
   }
+  /** The person acts in a chat that has no session: it opens now, and what held or delayed it is over. */
+  openNow() {
+    this.identity.retry();
+    this.host.closeChoice();
+    this.link.establishFailures = 0;
+    this.link.attempt = 0;
+    this.redial();
+  }
   reconnectNow() {
     if (this.link.intentional) return;
     this.heldRefusal = null;
@@ -59428,6 +59436,16 @@ function switchTimingFields(value2) {
 
 // ../packages/client/host/session-frames.ts
 init_wire_versions();
+function switchRefused(ctx, error) {
+  emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
+    inPlace: true,
+    engineNotice: `Could not switch the agent: ${error}`
+  });
+}
+var leavingFields = (ctx, engine) => ctx.leavesEngine?.(engine) ? { leaving: true } : {};
+function pickAfterEnd(ctx, error) {
+  if (ctx.leavesEngine?.() && !ctx.pickGoesOn?.()) switchRefused(ctx, error);
+}
 function sessionFrame(msg, ctx) {
   const rules = ctx.rules;
   switch (msg.type) {
@@ -59455,13 +59473,15 @@ function sessionFrame(msg, ctx) {
       if (settingsDir) ctx.setSettingsDir(settingsDir);
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
       const engineNotice = typeof msg.engineNotice === "string" && msg.engineNotice ? msg.engineNotice : void 0;
+      const leaving = leavingFields(ctx, engine);
       if (msg.effort || msg.model || engine || engineNotice) {
         emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
           sessionId: msg.sessionId,
           effort: msg.effort,
           model: msg.model,
           ...engine ? { engine } : {},
-          ...engineNotice ? { engineNotice } : {}
+          ...engineNotice ? { engineNotice } : {},
+          ...leaving
         });
       }
       ctx.noteSessionEngine?.(engine, msg.model);
@@ -59482,7 +59502,8 @@ function sessionFrame(msg, ctx) {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
-        ...engine ? { engine } : {}
+        ...engine ? { engine } : {},
+        ...leavingFields(ctx, engine)
       });
       ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
@@ -59498,15 +59519,17 @@ function sessionFrame(msg, ctx) {
       ctx.setState({ status: "disconnected" });
       ctx.noteSessionExit(msg.code);
       if (!ctx.isIntentionallyDisconnected()) ctx.scheduleReconnect();
+      pickAfterEnd(ctx, "The agent stopped.");
       break;
     case "session:error": {
       const refused2 = classifySessionError(msg);
       if (refused2.kind === "configuration") ctx.rejectConfiguration(refused2.error);
       else if (refused2.kind === "action")
-        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error });
+        emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, { inPlace: true, engineNotice: refused2.error, ...leavingFields(ctx) });
       else {
         ctx.noteRefusal(refused2.error, refused2.retry);
         ctx.terminateSessionWithError(refused2.error, refused2.awaitClosed);
+        pickAfterEnd(ctx, refused2.error);
       }
       break;
     }
@@ -59526,18 +59549,20 @@ function sessionFrame(msg, ctx) {
       if (msg.historyKept !== true) ctx.clearJsonlCache();
       ctx.setState({ status: "authenticated", sessionId: msg.sessionId });
       const engine = rules.isAgentEngine(msg.engine) ? msg.engine : void 0;
+      const leaving = !msg.engineSwitch && engine ? leavingFields(ctx, engine) : {};
       emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
         sessionId: msg.sessionId,
         effort: msg.effort,
         model: msg.model,
         ...engine ? { engine } : {},
         ...rules.switchTimingFields(msg.engineSwitch),
-        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {}
+        ...msg.engineNotice ? { engineNotice: msg.engineNotice } : {},
+        ...leaving
       });
       if (engine) ctx.noteSessionEngine?.(engine, msg.model);
       ctx.noteClaudePermissions?.(void 0);
       ctx.noteCollaboration?.(rules.isCollaborationState(msg.codexCollaboration) ? msg.codexCollaboration : void 0);
-      if (msg.engineSwitch || engine) ctx.settleEngineSwitch?.(true);
+      if ((msg.engineSwitch || engine) && !leaving.leaving) ctx.settleEngineSwitch?.(true);
       ctx.notifySessionInfo(msg.effort, msg.model);
       break;
     }
@@ -59547,10 +59572,7 @@ function sessionFrame(msg, ctx) {
       break;
     case "session:engine-switch-failed":
       ctx.settleEngineSwitch?.(false);
-      emitPageEvent(ctx.window.webContents, "session-restarted", ctx.tabId, {
-        inPlace: true,
-        engineNotice: `Could not switch the agent: ${msg.error}`
-      });
+      switchRefused(ctx, msg.error);
       break;
     default:
       return false;
@@ -60451,10 +60473,12 @@ function createHandlerCtx(host) {
     noteClaudePermissions: (value2, id) => permissions.noteClaudePermissions(value2, id),
     noteCollaboration: (value2) => permissions.noteCollaboration(value2),
     noteSessionEngine: (value2, model) => {
-      if (frame.type === "session:created" && value2) engine.settleEngineSwitch(value2 === engine.host.config.engine);
+      if (frame.type === "session:created" && value2) engine.reopened(value2);
       engine.noteSessionEngine(value2, model);
     },
     settleEngineSwitch: (ok) => engine.settleEngineSwitch(ok),
+    leavesEngine: (value2) => engine.leaves(value2),
+    pickGoesOn: () => core.pickGoesOn(),
     notifySessionInfo: (effort, model) => engine.noteSessionInfo(effort, model, frame),
     notifyActivity: (working, hookDriven) => {
       if (hookDriven && !working) history.stopImageProgress();
@@ -60584,7 +60608,7 @@ function tabCoreHost(tab) {
   const views = tab.window.webContents;
   const leavingConversation = () => {
     tab.engine.unsentEffort = void 0;
-    tab.engine.unsentPick = null;
+    tab.engine.unsentPick = tab.engine.sentPick = null;
   };
   return {
     label: `tab ${tabId}`,
@@ -60717,7 +60741,10 @@ function failTabSession(tab, error, awaitClosed) {
       (msg, send) => tab.tools.hook(msg, send),
       () => {
       },
-      () => link.scheduleReconnect()
+      // The person may have opened the chat again meanwhile.
+      () => {
+        if (!link.socket) link.scheduleReconnect();
+      }
     );
     return;
   }
@@ -60796,6 +60823,7 @@ function coreCtx(tab) {
       core.refused(error, retry);
     },
     noteSessionExit: (code) => core.exited(code),
+    pickGoesOn: () => start.goesOn(),
     noteIdentityConfirmed: () => core.confirmed(),
     isIntentionallyDisconnected: () => link.intentional,
     notifyAuthenticated: (historyStarted) => {
@@ -60869,11 +60897,19 @@ var TabEngine = class {
   lastEffort = null;
   unsentEffort;
   unsentPick = null;
+  /** A pick of another engine the server has not answered. */
+  sentPick = null;
   switchUndo = null;
   heldModelLists = /* @__PURE__ */ new Map();
   /** A pick or a model list request waits for the session. */
   get unsent() {
-    return !!this.unsentEffort || !!this.unsentPick || this.heldModelLists.size > 0;
+    return !!this.unsentEffort || !!(this.unsentPick ?? this.sentPick) || this.heldModelLists.size > 0;
+  }
+  /** The person picked another engine than `running`, the chat's own (or one not
+   *  known yet), and the chat has not moved: its own engine is not started for it. */
+  leaves(running2 = this.engine) {
+    const picked = (this.unsentPick ?? this.sentPick)?.picked;
+    return !!picked && picked !== running2;
   }
   changeEffort(effort) {
     if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false;
@@ -60882,18 +60918,24 @@ var TabEngine = class {
     return true;
   }
   changeModel(model, picked, shownTurn) {
+    this.pick({ model, picked, shownTurn, requestId: newId() });
+  }
+  pick(pick2) {
+    const { model, picked, shownTurn, requestId } = pick2;
     const engine = picked ?? this.getEngine();
     const switching = engine !== this.getEngine();
     if (switching && this.switchUndo) return;
     const basePrompt = this.host.basePrompt();
     const common = { model, ...basePrompt !== void 0 ? { basePrompt } : {} };
-    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
+    const sent = this.host.authenticated() && this.host.port.send(switching ? { type: "session:switch-engine", ...common, engine, requestId, keepHistory: true, ...shownTurn === void 0 ? {} : { shownTurn } } : { type: "session:change-model", ...common });
     if (!sent) {
-      this.unsentPick = { model, picked, shownTurn };
+      this.unsentPick = pick2;
+      if (this.leaves()) this.host.openAsleep();
       return;
     }
     this.unsentPick = null;
     if (switching) {
+      this.sentPick = pick2;
       this.unsentEffort = void 0;
       this.switchUndo ??= { engine: this.host.config.engine, chosenModel: this.chosenModel };
       this.host.config = { ...this.host.config, engine };
@@ -60908,9 +60950,26 @@ var TabEngine = class {
   settleEngineSwitch(ok) {
     const undo = this.switchUndo;
     this.switchUndo = null;
+    this.sentPick = null;
     if (ok || !undo) return;
     this.host.config = { ...this.host.config, engine: undo.engine };
     this.chosenModel = undo.chosenModel;
+  }
+  /** The chat opened again before the answer to a pick came: the engine it is
+   *  on now is the answer. One that has not moved is asked once more. */
+  reopened(engine) {
+    const pick2 = this.sentPick;
+    const moved2 = engine === this.host.config.engine;
+    this.settleEngineSwitch(moved2);
+    if (pick2 && !moved2 && !pick2.repeated) this.unsentPick = { ...pick2, repeated: true };
+  }
+  /** The engine the chat had refused its start or ended before the answer to a pick
+   *  came: the pick waits for the chat to open again. False when it already did once. */
+  keepPick() {
+    const pick2 = this.unsentPick ?? this.sentPick;
+    this.settleEngineSwitch(false);
+    this.unsentPick = pick2 && !pick2.repeated ? { ...pick2, repeated: true } : null;
+    return !!this.unsentPick;
   }
   getEngine() {
     return this.engine ?? this.host.legacyEngine;
@@ -60932,7 +60991,10 @@ var TabEngine = class {
       engine,
       ...preferences ? { preferences: true } : {}
     });
-    if (!sent && hold2) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
+    if (!sent && hold2) {
+      this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true);
+      this.host.openAsleep();
+    }
     return sent;
   }
   setDefaultEngine(engine) {
@@ -60967,7 +61029,7 @@ var TabEngine = class {
     this.unsentPick = null;
     if (!pick2) return;
     const otherEngine = !!pick2.picked && pick2.picked !== this.getEngine();
-    if (otherEngine || sameEngine && model !== pick2.model) this.changeModel(pick2.model, pick2.picked, pick2.shownTurn);
+    if (otherEngine || sameEngine && model !== pick2.model) this.pick(pick2);
   }
   getLastModel() {
     return this.lastModel ?? historyModel(this.host.entries(), this.getEngine(), cachePosition) ?? null;
@@ -62395,7 +62457,8 @@ function tabEngine(tab) {
     engines: () => tabHooks.engines,
     basePrompt: () => tabHooks.getBasePrompt?.(tab.config.cwd),
     entries: () => tab.history.cachedJsonlEntries,
-    infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model)
+    infoChanged: (effort, model) => tabHooks.onSessionInfo?.(tab.tabId, effort, model),
+    openAsleep: () => tab.start.openAsleep()
   }, tab.config);
 }
 function tabHistory(tab) {
@@ -62436,6 +62499,12 @@ var TabStart = class {
   hooks;
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   toRead = false;
+  /** The next start runs no engine, whatever waits for one: a message wakes the chat. */
+  asleep = false;
+  /** The chat was last opened with no engine, and none has started since. */
+  opensAsleep = false;
+  /** The socket that has said how the chat starts. */
+  said = null;
   /** Send the initial session:create/resume once external MCP tools are ready,
    *  so the CLI builds its context with the complete tool set (no mid-turn
    *  deferred-tools churn). Bounded wait — instant on warm start / reconnect. */
@@ -62468,12 +62537,15 @@ var TabStart = class {
     const { token, cwd } = tab.config;
     const shared3 = hostStartFields(this.basePrompt(), tabHooks.getExternalToolSchemas?.(cwd) ?? [], host);
     tab.identity.starting();
+    this.said = sock;
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() };
     const resumeId = tab.identity.resumeTarget();
     if (resumeId) {
       const taskOwner = tools.mcp.owner;
+      const attach = this.mayStayAsleep();
+      this.opensAsleep = !attach && this.startsAsleep();
       tab.core.sendRaw({
-        ...this.mayStayAsleep() ? { attachOnly: true, taskOwner } : this.toRead && this.nothingWaits() ? { startAsleep: true, taskOwner } : {},
+        ...attach ? { attachOnly: true, taskOwner } : this.opensAsleep ? { startAsleep: true, taskOwner } : {},
         ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
           ...policyFields,
           ...configPending ? { configPending: true, configOnAttach: true } : this.hookFields(),
@@ -62488,6 +62560,37 @@ var TabStart = class {
       } }));
     }
     tab.link.armEstablish();
+  }
+  /** The person acts in a stored chat that has no session, without a word to its
+   *  engine: they pick another one. The chat opens with no engine, now, whatever
+   *  its last start ended with; a start of the engine they leave is not waited for. */
+  openAsleep() {
+    const { tab } = this;
+    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return;
+    this.asleep = true;
+    if (tab.ws && tab.ws !== this.said) return;
+    tab.core.openNow();
+  }
+  /** The chat has a session, or sleeps on the server. */
+  opened(engineRuns) {
+    this.toRead = this.asleep = false;
+    if (engineRuns) this.opensAsleep = false;
+  }
+  /** The chat's engine refused its start, or ended. A pick of another engine does not
+   *  hang on that: the chat opens without it, and the pick goes out. False when there
+   *  is no way on: the chat was opened so already, and `error` answers the pick. */
+  goesOn() {
+    const { engine } = this.tab;
+    const kept2 = !this.opensAsleep && engine.leaves();
+    if (!engine.keepPick() || !kept2) {
+      engine.unsentPick = null;
+      return false;
+    }
+    this.openAsleep();
+    return true;
+  }
+  startsAsleep() {
+    return this.asleep || this.tab.engine.leaves() || this.toRead && this.nothingWaits();
   }
   /** Resume another saved conversation on the open socket. */
   resume(conversationId) {
@@ -62886,7 +62989,8 @@ var TabSession = class {
       this.console.started(msg);
     }
     if (msg.type === "session:created" || msg.type === "session:restarted" || msg.type === "session:started") {
-      this.hibernating = this.start.toRead = false;
+      this.hibernating = false;
+      this.start.opened(msg.type !== "session:created");
       this.tools.mcp.owner = msg.mcpTaskOwner;
     }
     if (msg.type === "session:activity" && msg.hibernation) this.hibernating = msg.hibernation !== "awake";

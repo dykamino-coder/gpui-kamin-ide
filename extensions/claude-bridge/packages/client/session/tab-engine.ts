@@ -7,6 +7,18 @@ import type { SentRecord } from './sent-record.js'
 import type { ConnectionConfig } from './tab-types.js'
 import type { TabPermissions } from './tab-permissions.js'
 import type { StartFields, TabPort } from './tab-ports.js'
+import { newId } from './util.js'
+
+/** A model the person picked, with the engine it belongs to. */
+interface Pick {
+  model: string
+  picked?: AgentEngine | undefined
+  shownTurn?: unknown
+  /** Names the pick when it is sent again: the server moves the chat once. */
+  requestId: string
+  /** Its connection was lost before the answer, and it went out once more. */
+  repeated?: true
+}
 
 export interface EngineHost {
   legacyEngine: AgentEngine
@@ -23,6 +35,8 @@ export interface EngineHost {
   basePrompt(): string | undefined
   entries(): SentRecord[]
   infoChanged(effort?: string | null, model?: string | null): void
+  /** Opens the chat now, without a start of its engine. */
+  openAsleep(): void
 }
 export class TabEngine implements StartFields {
   constructor(readonly host: EngineHost, config: ConnectionConfig) {
@@ -35,14 +49,23 @@ export class TabEngine implements StartFields {
   lastModel: string | null = null
   lastEffort: string | null = null
   unsentEffort?: string | undefined
-  unsentPick: { model: string; picked?: AgentEngine | undefined; shownTurn?: unknown } | null = null
+  unsentPick: Pick | null = null
+  /** A pick of another engine the server has not answered. */
+  sentPick: Pick | null = null
   switchUndo: {
     engine: AgentEngine | undefined
     chosenModel: string | null
   } | null = null
   heldModelLists = new Map<AgentEngine, boolean>()
   /** A pick or a model list request waits for the session. */
-  get unsent(): boolean { return !!this.unsentEffort || !!this.unsentPick || this.heldModelLists.size > 0 }
+  get unsent(): boolean { return !!this.unsentEffort || !!(this.unsentPick ?? this.sentPick) || this.heldModelLists.size > 0 }
+
+  /** The person picked another engine than `running`, the chat's own (or one not
+   *  known yet), and the chat has not moved: its own engine is not started for it. */
+  leaves(running = this.engine): boolean {
+    const picked = (this.unsentPick ?? this.sentPick)?.picked
+    return !!picked && picked !== running
+  }
 
   changeEffort(effort: string): boolean {
     if (this.host.identityHeld() || this.host.pendingNewConversation() || this.switchUndo) return false
@@ -52,6 +75,11 @@ export class TabEngine implements StartFields {
   }
 
   changeModel(model: string, picked?: AgentEngine, shownTurn?: unknown): void {
+    this.pick({ model, picked, shownTurn, requestId: newId() })
+  }
+
+  private pick(pick: Pick): void {
+    const { model, picked, shownTurn, requestId } = pick
     const engine = picked ?? this.getEngine()
     const switching = engine !== this.getEngine()
     // One switch at a time: another while one runs (a second click) is not sent; the page shows the running one.
@@ -59,14 +87,16 @@ export class TabEngine implements StartFields {
     const basePrompt = this.host.basePrompt()
     const common = { model, ...(basePrompt !== undefined ? { basePrompt } : {}) }
     const sent = this.host.authenticated() && this.host.port.send(switching
-      ? { type: 'session:switch-engine', ...common, engine, keepHistory: true, ...(shownTurn === undefined ? {} : { shownTurn }) }
+      ? { type: 'session:switch-engine', ...common, engine, requestId, keepHistory: true, ...(shownTurn === undefined ? {} : { shownTurn }) }
       : { type: 'session:change-model', ...common })
     if (!sent) {
-      this.unsentPick = { model, picked, shownTurn }
+      this.unsentPick = pick
+      if (this.leaves()) this.host.openAsleep()
       return
     }
     this.unsentPick = null
     if (switching) {
+      this.sentPick = pick
       this.unsentEffort = undefined
       this.switchUndo ??= { engine: this.host.config.engine, chosenModel: this.chosenModel }
       this.host.config = { ...this.host.config, engine }
@@ -83,9 +113,28 @@ export class TabEngine implements StartFields {
   settleEngineSwitch(ok: boolean): void {
     const undo = this.switchUndo
     this.switchUndo = null
+    this.sentPick = null
     if (ok || !undo) return
     this.host.config = { ...this.host.config, engine: undo.engine }
     this.chosenModel = undo.chosenModel
+  }
+
+  /** The chat opened again before the answer to a pick came: the engine it is
+   *  on now is the answer. One that has not moved is asked once more. */
+  reopened(engine: AgentEngine): void {
+    const pick = this.sentPick
+    const moved = engine === this.host.config.engine
+    this.settleEngineSwitch(moved)
+    if (pick && !moved && !pick.repeated) this.unsentPick = { ...pick, repeated: true }
+  }
+
+  /** The engine the chat had refused its start or ended before the answer to a pick
+   *  came: the pick waits for the chat to open again. False when it already did once. */
+  keepPick(): boolean {
+    const pick = this.unsentPick ?? this.sentPick
+    this.settleEngineSwitch(false)
+    this.unsentPick = pick && !pick.repeated ? { ...pick, repeated: true } : null
+    return !!this.unsentPick
   }
 
   getEngine(): AgentEngine {
@@ -116,7 +165,10 @@ export class TabEngine implements StartFields {
       engine,
       ...(preferences ? { preferences: true } : {}),
     })
-    if (!sent && hold) this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true)
+    if (!sent && hold) {
+      this.heldModelLists.set(engine, preferences || this.heldModelLists.get(engine) === true)
+      this.host.openAsleep()
+    }
     return sent
   }
 
@@ -155,7 +207,7 @@ export class TabEngine implements StartFields {
     this.unsentPick = null
     if (!pick) return
     const otherEngine = !!pick.picked && pick.picked !== this.getEngine()
-    if (otherEngine || (sameEngine && model !== pick.model)) this.changeModel(pick.model, pick.picked, pick.shownTurn)
+    if (otherEngine || (sameEngine && model !== pick.model)) this.pick(pick)
   }
 
   getLastModel(): string | null {

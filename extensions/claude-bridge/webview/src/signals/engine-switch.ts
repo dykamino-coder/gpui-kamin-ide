@@ -52,7 +52,10 @@ export function engineSwitchReached(tabId: string, step: EngineSwitchStep): void
 }
 
 /** What ends a running switch on the tab's session-restarted event: a restart (it committed) or a refusal. */
-export function engineSwitchSettledBy(data: { inPlace?: boolean; engineNotice?: string; sessionId?: string } | undefined): boolean {
+export function engineSwitchSettledBy(
+  data: { inPlace?: boolean; engineNotice?: string; sessionId?: string; leaving?: boolean } | undefined,
+): boolean {
+  if (data?.leaving) return false // the chat opened, or was refused something, before it moved
   return data?.inPlace !== true || (!!data.engineNotice && !data.sessionId)
 }
 

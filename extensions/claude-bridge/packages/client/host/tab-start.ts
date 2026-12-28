@@ -18,6 +18,12 @@ export class TabStart<S extends TabSocket> {
   readonly hooks: ConfigHandshake<S>
   /** The next start only shows the chat (startAsleep); the user's act or a started session ends it. */
   toRead = false
+  /** The next start runs no engine, whatever waits for one: a message wakes the chat. */
+  private asleep = false
+  /** The chat was last opened with no engine, and none has started since. */
+  private opensAsleep = false
+  /** The socket that has said how the chat starts. */
+  private said: S | null = null
 
   constructor(private readonly tab: TabSession<S>) {
     this.hooks = new ConfigHandshake<S>({
@@ -63,12 +69,15 @@ export class TabStart<S extends TabSocket> {
     const { token, cwd } = tab.config
     const shared = hostStartFields(this.basePrompt(), tabHooks.getExternalToolSchemas?.(cwd) ?? [], host)
     tab.identity.starting()
+    this.said = sock
     const policyFields = { ...tab.permissions.startFields(), ...tab.engine.startFields() }
     const resumeId = tab.identity.resumeTarget()
     if (resumeId) {
       const taskOwner = tools.mcp.owner
-      tab.core.sendRaw({ ...(this.mayStayAsleep() ? { attachOnly: true, taskOwner }
-        : this.toRead && this.nothingWaits() ? { startAsleep: true, taskOwner } : {}),
+      const attach = this.mayStayAsleep()
+      this.opensAsleep = !attach && this.startsAsleep()
+      tab.core.sendRaw({ ...(attach ? { attachOnly: true, taskOwner }
+        : this.opensAsleep ? { startAsleep: true, taskOwner } : {}),
         ...sessionStartFrame({ token, cwd, conversationId: resumeId, history: historyStart(cursor, !!needsPage), fields: {
         ...policyFields,
         ...(configPending ? { configPending: true as const, configOnAttach: true as const } : this.hookFields()),
@@ -82,6 +91,42 @@ export class TabStart<S extends TabSocket> {
       } }))
     }
     tab.link.armEstablish()
+  }
+
+  /** The person acts in a stored chat that has no session, without a word to its
+   *  engine: they pick another one. The chat opens with no engine, now, whatever
+   *  its last start ended with; a start of the engine they leave is not waited for. */
+  openAsleep(): void {
+    const { tab } = this
+    if (tab.connection.authenticated || !tab.identity.resumeTarget() || tab.identity.hold) return
+    this.asleep = true
+    // A socket on its way says so in its start.
+    if (tab.ws && tab.ws !== this.said) return
+    tab.core.openNow()
+  }
+
+  /** The chat has a session, or sleeps on the server. */
+  opened(engineRuns: boolean): void {
+    this.toRead = this.asleep = false
+    if (engineRuns) this.opensAsleep = false
+  }
+
+  /** The chat's engine refused its start, or ended. A pick of another engine does not
+   *  hang on that: the chat opens without it, and the pick goes out. False when there
+   *  is no way on: the chat was opened so already, and `error` answers the pick. */
+  goesOn(): boolean {
+    const { engine } = this.tab
+    const kept = !this.opensAsleep && engine.leaves()
+    if (!engine.keepPick() || !kept) {
+      engine.unsentPick = null
+      return false
+    }
+    this.openAsleep()
+    return true
+  }
+
+  private startsAsleep(): boolean {
+    return this.asleep || this.tab.engine.leaves() || (this.toRead && this.nothingWaits())
   }
 
   /** Resume another saved conversation on the open socket. */
