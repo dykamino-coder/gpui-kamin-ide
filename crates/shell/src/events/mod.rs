@@ -119,9 +119,9 @@ pub enum ShellEvent {
     /// То же для чипов сессий (id вместо индекса)
     ChipPress(String, f32, f32),
     ChipDragOver(String),
-    /// mouse-up на чипе: .occlude() чипа обрезает bubble до root —
-    /// коммит drag/click шлём событием с самого чипа
-    ChipRelease,
+    /// The left button is up. It follows its press through the same queue; a
+    /// session tab sends it itself, because it lets no release past.
+    PressReleased,
     /// showQuickPick от exthost: (req_id, items, options) — модалка выбора.
     QuickPickShow(u64, Value, Value),
     /// Выбор сделан: (req_id, indices|None=cancel) → respond хосту.
