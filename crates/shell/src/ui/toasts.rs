@@ -1,9 +1,5 @@
-//! Тост-стек (Toasts 1:1): фиксирован снизу-справа (bottom 36, right space-4),
-//! flex-col gap space-2, max-w 360. Карточка — непрозрачный bg-surface,
-//! border bg-surface 70%, r-md, без тени и без размытия подложки (см.
-//! `toast_card` ниже); иконка severity (цвет = severity),
-//! title (600) + message (text-secondary) + action-чипы + dismiss (×).
-//! Severity: info=blue, success=green, warning=yellow, error=red.
+//! The notes of the program, one above another in the lower right corner: a sign
+//! of how serious it is, a title, a text, what can be done about it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,9 +19,9 @@ use card::toast_card;
 pub const TOAST_MS: u32 = 8000;
 /// Длительность slide-in/out; после slide-out `ToastGone` удаляет карту.
 pub const TOAST_OUT_MS: u64 = 180;
-/// `.stack { max-width: 360px }`: длинное сообщение переносится внутри
+/// Длинное сообщение переносится внутри
 /// карточки, а не растягивает её в одну строку за край слота (NEW-NOTIFY-ONE-LINE).
-pub const TOAST_MAX_W: f32 = 360.0;
+pub const TOAST_MAX_W: f32 = 350.0;
 /// Сообщение — до 4 строк, заголовок — до 2, дальше многоточие: стопка
 /// из нескольких длинных тостов остаётся в окне (как у VS Code).
 const MESSAGE_LINES: usize = 4;
@@ -33,11 +29,7 @@ const TITLE_LINES: usize = 2;
 
 pub use super::toast_timer::ToastTimer;
 
-const INFO: &str = "\u{ea74}";
-const PASS: &str = "\u{eba4}";
 pub(crate) const WARNING: &str = "\u{ea6c}";
-const ERROR: &str = "\u{ea87}";
-const CLOSE: &str = "\u{ea76}";
 
 /// Тост (аналог Notification) в стеке RootView.
 #[derive(Clone, Default)]
@@ -61,12 +53,12 @@ impl Toast {
     }
 }
 
-fn severity_glyph(sev: &str) -> &'static str {
+fn severity_icon(sev: &str) -> &'static str {
     match sev {
-        "success" => PASS,
-        "warning" => WARNING,
-        "error" => ERROR,
-        _ => INFO,
+        "success" => "circle-check",
+        "warning" => "triangle-alert",
+        "error" => "circle-x",
+        _ => "info",
     }
 }
 
@@ -84,7 +76,7 @@ pub fn toasts(
     items: &[Toast],
     timers: &HashMap<String, Arc<ToastTimer>>,
     tx: &Sender<ShellEvent>,
-    p: &Palette,
+    p: &'static Palette,
 ) -> gpui::Div {
     // Позицию задаёт overlay-обёртка (absolute у нулевого anchor сжимал
     // карты в интринсик-ширину)

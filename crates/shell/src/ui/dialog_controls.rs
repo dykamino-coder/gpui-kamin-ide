@@ -1,10 +1,8 @@
-//! Текст с разметкой и кнопки диалога.
+//! Текст диалога с разметкой.
 
 use crate::colors::rgba;
-use crate::ui::activate::Activate;
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
-use kamin_metrics as m;
+use gpui::{AnyElement, SharedString};
 use kamin_theme::Palette;
 
 /// Инлайновая разметка тела модалки: `<b>`/`<strong>`, `<code>`, `<br>` —
@@ -100,66 +98,4 @@ pub(crate) fn body_text(body: &str, p: &Palette, base: gpui::Font) -> AnyElement
     gpui::StyledText::new(SharedString::from(text))
         .with_runs(runs)
         .into_any_element()
-}
-// Both labels start at the same inset, including the one-pixel border.
-fn button_frame(id: &'static str) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .px(px(m::SPACE_4))
-        .py(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_SM))
-        .border_1()
-        .text_size(px(m::FS_SM))
-}
-
-pub(crate) fn dialog_button(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    p: &Palette,
-    on_click: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
-) -> AnyElement {
-    let hover_bg = rgba(p.bg_surface);
-    let b = button_frame(id)
-        .border_color(rgba(p.bg_overlay))
-        .text_color(rgba(p.text_primary))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
-        .on_press(on_click)
-        .child(label.into());
-    // Кнопки диалога — `<button>` оригинала: таб-стопы + `:focus-visible`
-    crate::ui::focus_ring::focusable(b, id, m::RADIUS_SM, rgba(p.accent_primary)).into_any_element()
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn dialog_button_bg(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    bg: gpui::Rgba,
-    hover_bg: gpui::Rgba,
-    fg: gpui::Rgba,
-    // `disabled`: opacity .5, клик не проходит (`PromptModal.module.css:89-92`)
-    disabled: bool,
-    // Цвет кольца `:focus-visible` — accent-primary темы
-    accent: gpui::Rgba,
-    on_click: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
-) -> AnyElement {
-    let b = button_frame(id)
-        .bg(bg)
-        .border_color(bg)
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .when(!disabled, |b| {
-            b.cursor_pointer()
-                .hover(move |s| s.bg(hover_bg).border_color(hover_bg))
-                .on_press(on_click)
-        })
-        .when(disabled, |b| {
-            b.opacity(0.5)
-                .cursor(gpui::CursorStyle::OperationNotAllowed)
-        })
-        .child(label.into());
-    if disabled {
-        b.into_any_element()
-    } else {
-        crate::ui::focus_ring::focusable(b, id, m::RADIUS_SM, accent).into_any_element()
-    }
 }

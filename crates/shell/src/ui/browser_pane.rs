@@ -2,18 +2,15 @@
 //! адресная строка) над страницей CEF. Навигация — через `web::*`.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Entity, div, px};
+use gpui::{AnyElement, Entity, div, px};
 use gpui_component::input::{Input, InputState};
+use gpui_component::{Sizable as _, Size};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 
-use crate::colors::{rgba, tint};
-use crate::ui::activate::Activate;
-use crate::ui::icon::codicon;
-
-const ARROW_LEFT: &str = "\u{ea9b}";
-const ARROW_RIGHT: &str = "\u{ea9c}";
-const REFRESH: &str = "\u{eb37}";
+use crate::colors::rgba;
+use crate::ui::icon::ui_icon;
+use crate::ui::pane::{self, BUTTON, Face};
 
 /// Ввод адресной строки → адрес: схема как есть, имя узла → протокол по
 /// правилам браузера, остальное → поиск.
@@ -63,40 +60,7 @@ fn search(query: &str) -> String {
     url
 }
 
-fn nav_btn(
-    id: &'static str,
-    glyph: &'static str,
-    tip: &'static str,
-    p: &Palette,
-    on_click: impl Fn(&mut App) + 'static,
-) -> AnyElement {
-    // .navBtn:hover — bg-surface-hover (не tint text-primary)
-    let hover = rgba(p.bg_surface_hover);
-    let b = div()
-        .id(id)
-        .w(px(26.0))
-        .h(px(26.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(m::RADIUS_SM))
-        .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover).text_color(rgba(p.text_primary)))
-        .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_press(move |_, cx| on_click(cx))
-        // codicon базовые 16
-        .child(codicon(glyph, 16.0));
-    crate::ui::focus_ring::focusable(
-        b,
-        &format!("nav:{id}"),
-        m::RADIUS_SM,
-        rgba(p.accent_primary),
-    )
-    .into_any_element()
-}
-
-/// Навбар браузерной панели: адресная строка и кнопки навигации. Страницу
+/// Навбар браузерной панели: кнопки навигации и адресная строка. Страницу
 /// рисует CEF, поэтому действия идут через `web::*`.
 #[cfg(windows)]
 pub fn visual_frame(
@@ -106,6 +70,11 @@ pub fn visual_frame(
     viewport: AnyElement,
 ) -> AnyElement {
     let addr = address.clone();
+    let go = |id, icon, tip, run: fn(&str)| {
+        pane::button(id, icon, tip, BUTTON, Face::Plain, p, move |_| {
+            run("browser")
+        })
+    };
     div()
         .id("browser-pane")
         .flex_1()
@@ -116,40 +85,24 @@ pub fn visual_frame(
             div()
                 .flex()
                 .items_center()
-                .gap(px(m::SPACE_1))
+                .gap(px(2.0))
                 .flex_shrink_0()
-                .py(px(4.0))
-                .px(px(6.0))
-                .on_mouse_down(gpui::MouseButton::Left, |_, _, _| {
-                    // Фокус вернётся хосту сам: страница живёт элементом кадра.
-                })
-                .child(nav_btn("br-back", ARROW_LEFT, "Back", p, |_| {
-                    crate::web::go_back("browser");
-                }))
-                .child(nav_btn("br-fwd", ARROW_RIGHT, "Forward", p, |_| {
-                    crate::web::go_forward("browser");
-                }))
-                .child(nav_btn("br-reload", REFRESH, "Reload", p, |_| {
-                    crate::web::reload("browser");
-                }))
+                .pt(px(m::SPACE_2))
+                .pb(px(m::SPACE_2))
+                .pl(px(9.0))
+                .pr(px(m::SPACE_3))
+                .child(go("br-back", "arrow-left", "Back", crate::web::go_back))
+                .child(go(
+                    "br-fwd",
+                    "arrow-right",
+                    "Forward",
+                    crate::web::go_forward,
+                ))
+                .child(go("br-reload", "rotate-cw", "Reload", crate::web::reload))
                 .child(
-                    div()
+                    pane::field(addr_focused, p)
                         .flex_1()
-                        .min_w(px(0.))
-                        .px(px(10.0))
-                        .h(px(26.0))
-                        .flex()
-                        .items_center()
-                        .rounded(px(m::RADIUS_SM))
-                        .bg(rgba(p.bg_base))
-                        .border_1()
-                        .border_color(if addr_focused {
-                            rgba(p.accent_primary)
-                        } else {
-                            tint(rgba(p.text_primary), 0.06)
-                        })
-                        .text_size(px(m::FS_SM))
-                        .text_color(rgba(p.text_primary))
+                        .ml(px(6.0))
                         .on_key_down(move |ev: &gpui::KeyDownEvent, window, cx| {
                             if ev.keystroke.key.as_str() == "enter" {
                                 let url = normalize_url(&addr.read(cx).value());
@@ -157,19 +110,22 @@ pub fn visual_frame(
                                 crate::web::focus_mounted_view("browser", window, cx);
                             }
                         })
-                        .child(Input::new(address).appearance(false)),
+                        .child(
+                            ui_icon("globe", 14.0)
+                                .flex_shrink_0()
+                                .text_color(rgba(p.text_muted)),
+                        )
+                        .child(
+                            div().flex_1().min_w(px(0.)).child(
+                                Input::new(address)
+                                    .appearance(false)
+                                    .px(px(0.0))
+                                    .with_size(Size::Size(px(m::FS_LINE / 0.875))),
+                            ),
+                        ),
                 ),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_h(px(0.))
-                .flex()
-                // Подложку под догоняющий relayout даёт backdrop-визуал
-                // (dcomp, ниже вебвью) — фон тут НЕЛЬЗЯ: зона должна быть
-                // прозрачной «дырой» в кадре gpui
-                .child(viewport),
-        )
+        .child(div().flex_1().min_h(px(0.)).flex().child(viewport))
         .into_any_element()
 }
 

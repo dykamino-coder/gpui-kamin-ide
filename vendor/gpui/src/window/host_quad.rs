@@ -2,7 +2,7 @@
 
 use super::{AnimatedOpacity, App, PaintQuad, Window};
 use crate::{
-    Background, Corners, Hsla, PaintGroup, Quad, Scene,
+    Background, Bounds, Corners, Hsla, PaintGroup, Pixels, Quad, ScaledPixels, Scene, Size,
     scene::{PaintOperation, Primitive},
 };
 use std::rc::{Rc, Weak};
@@ -16,9 +16,55 @@ pub struct HostQuad {
     border: Hsla,
     sampled: Weak<Scene>,
     alpha: f32,
+    /// KaminIDE patch: where the quad stands (`paint_moving_quad`), and the
+    /// place it was drawn at last.
+    place: Option<QuadPlace>,
+    stands: Option<Standing>,
+}
+
+/// KaminIDE patch: the bounds, the radius of the corners and the colour of a
+/// moving quad in this frame. `None`: it is not seen.
+pub type QuadPlace = Rc<dyn Fn() -> Option<(Bounds<Pixels>, Pixels, Hsla)>>;
+
+type Standing = (Bounds<ScaledPixels>, ScaledPixels, Hsla);
+
+/// Every copy of the quad in the scene of its group.
+fn each_quad(scene: &mut Scene, mut write: impl FnMut(&mut Quad)) {
+    for quad in &mut scene.quads {
+        write(quad);
+    }
+    for command in &mut scene.paint_operations {
+        match command {
+            PaintOperation::Primitive(Primitive::Quad(quad)) => write(quad),
+            PaintOperation::Dormant(primitive) => {
+                if let Primitive::Quad(quad) = Rc::make_mut(primitive) {
+                    write(quad);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 impl HostQuad {
+    /// KaminIDE patch: puts the quad where it stands now. The group takes its
+    /// bounds, so its buffer and its damage are no larger than the quad; its
+    /// label keeps the whole area, which orders it among what is painted there.
+    fn stand(&mut self, group: &mut PaintGroup, at: Standing) {
+        if self.stands == Some(at) && self.sampled.ptr_eq(&Rc::downgrade(&group.scene)) {
+            return;
+        }
+        let (bounds, radius, color) = at;
+        each_quad(group.scene_mut(), |quad| {
+            quad.bounds = bounds;
+            quad.corner_radii = Corners::all(radius);
+            quad.background = color.into();
+        });
+        group.bounds = bounds;
+        self.sampled = Rc::downgrade(&group.scene);
+        self.stands = Some(at);
+    }
+
     fn apply(&self, quad: &mut Quad, alpha: f32) {
         quad.background = self.background.opacity(alpha);
         quad.border_color = self.border.opacity(alpha);
@@ -28,21 +74,7 @@ impl HostQuad {
         if self.alpha == alpha && self.sampled.ptr_eq(&Rc::downgrade(&group.scene)) {
             return;
         }
-        let scene = group.scene_mut();
-        for quad in &mut scene.quads {
-            self.apply(quad, alpha);
-        }
-        for command in &mut scene.paint_operations {
-            match command {
-                PaintOperation::Primitive(Primitive::Quad(quad)) => self.apply(quad, alpha),
-                PaintOperation::Dormant(primitive) => {
-                    if let Primitive::Quad(quad) = Rc::make_mut(primitive) {
-                        self.apply(quad, alpha);
-                    }
-                }
-                _ => {}
-            }
-        }
+        each_quad(group.scene_mut(), |quad| self.apply(quad, alpha));
         // The reservoir retains original commands. After copying a group, apply
         // absolute alpha again without accumulating opacity multipliers.
         self.sampled = Rc::downgrade(&group.scene);
@@ -95,7 +127,27 @@ impl Window {
                 border,
                 sampled: Weak::new(),
                 alpha: 1.,
+                place: None,
+                stands: None,
             });
+        }
+    }
+
+    /// KaminIDE patch: paints a quad that moves within `area` under everything
+    /// painted there later. `place` is asked once for every frame after its
+    /// recording has closed, also for a frame that keeps this record: whoever
+    /// moves the quad asks for the frame, nothing here does.
+    pub fn paint_moving_quad(&mut self, area: Bounds<Pixels>, place: QuadPlace) {
+        let area = area.intersect(&self.content_mask().bounds);
+        if area.is_empty() {
+            return;
+        }
+        // Any opaque colour: the first sample writes the real one.
+        self.paint_host_quad(crate::fill(area, crate::black()), AnimatedOpacity::new(1.));
+        if let Some(host) = (self.next_frame.scene.groups.last_mut())
+            .and_then(|group| group.host_quad.as_mut())
+        {
+            host.place = Some(place);
         }
     }
 
@@ -103,6 +155,16 @@ impl Window {
         let mut active = false;
         for group in &mut self.next_frame.scene.groups {
             if let Some(mut host) = group.host_quad.take() {
+                if let Some(place) = host.place.clone() {
+                    let at = place().map(|(bounds, radius, color)| {
+                        let bounds = snapped(bounds, self.scale_factor);
+                        (bounds, radius.scale(self.scale_factor), color)
+                    });
+                    let hidden = Bounds { origin: group.bounds.origin, size: Size::default() };
+                    host.stand(group, at.unwrap_or((hidden, ScaledPixels(0.), Hsla::default())));
+                    group.host_quad = Some(host);
+                    continue;
+                }
                 let (alpha, moving) = host.opacity.sample(cx);
                 active |= moving;
                 host.update(group, alpha);
@@ -117,9 +179,90 @@ impl Window {
     }
 }
 
+/// Whole device pixels: an edge that rests between two of them looks soft.
+fn snapped(bounds: Bounds<Pixels>, scale: f32) -> Bounds<ScaledPixels> {
+    let round = |v: Pixels| ScaledPixels((v.0 * scale).round());
+    Bounds::from_corners(
+        crate::point(round(bounds.left()), round(bounds.top())),
+        crate::point(round(bounds.right()), round(bounds.bottom())),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The quad goes to its new place in a frame that renders only the view
+    /// beside it, and what is painted after it stays above.
+    #[gpui::test]
+    fn a_moving_quad_moves_in_a_kept_frame_under_what_follows(cx: &mut crate::TestAppContext) {
+        use crate::{
+            AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled, canvas,
+            div, point, px, size,
+        };
+        use std::cell::Cell;
+        #[derive(Clone, Default)]
+        struct Shared {
+            left: Rc<Cell<f32>>,
+            renders: Rc<Cell<u32>>,
+        }
+        struct Motor;
+        impl Render for Motor {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct Host(Shared, Entity<Motor>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.renders.set(self.0.renders.get() + 1);
+                let left = self.0.left.clone();
+                let ground = canvas(
+                    |_, _, _| {},
+                    move |bounds, (), window, _| {
+                        let left = left.clone();
+                        window.paint_moving_quad(
+                            bounds,
+                            Rc::new(move || {
+                                let at = Bounds::new(point(px(left.get()), px(5.)), size(px(20.), px(10.)));
+                                Some((at, px(3.), crate::red()))
+                            }),
+                        );
+                    },
+                );
+                div()
+                    .size(px(100.))
+                    .child(ground.absolute().size_full())
+                    .child(div().size(px(50.)).bg(crate::blue()))
+                    .child(crate::isolated(self.1.clone()).size(px(1.)))
+            }
+        }
+        let shared = Shared::default();
+        let given = shared.clone();
+        let (host, vcx) = cx.add_window_view(|_, cx| Host(given, cx.new(|_| Motor)));
+        let shown = |vcx: &mut crate::VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|window, _| {
+                let scene = &window.rendered_frame.scene;
+                let scale = window.scale_factor();
+                let (at, group) = (scene.groups.iter().enumerate())
+                    .find(|(_, group)| group.host_quad.is_some())
+                    .expect("the group of the quad");
+                let label = (scene.surfaces.iter()).find(|s| s.group as usize == at + 1);
+                let blue = (scene.quads.iter()).find(|q| q.background == crate::blue().into());
+                assert!(label.unwrap().order < blue.unwrap().order, "under the box");
+                assert_eq!(group.scene.quads[0].bounds, group.bounds);
+                group.bounds.left().0 / scale
+            })
+        };
+        assert_eq!(shown(vcx), 0.);
+        let before = shared.renders.get();
+        shared.left.set(40.);
+        let motor = host.read_with(vcx, |host, _| host.1.clone());
+        vcx.update(|_, cx| motor.update(cx, |_, cx| cx.notify()));
+        assert_eq!(shown(vcx), 40.);
+        assert_eq!(shared.renders.get(), before, "the parent was kept");
+    }
 
     #[gpui::test]
     fn host_refresh_does_not_hide_another_listener_invalidation(cx: &mut crate::TestAppContext) {
@@ -180,6 +323,8 @@ mod tests {
             border: quad.border_color,
             sampled: Weak::new(),
             alpha: 1.,
+            place: None,
+            stands: None,
         };
         host.update(&mut group, 0.45);
         assert_eq!(original.quads[0].background.as_solid().unwrap().a, 1.);

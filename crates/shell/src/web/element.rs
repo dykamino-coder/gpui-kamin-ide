@@ -6,8 +6,9 @@ pub(crate) use super::element_registry::{
     hit_any_view, last_size, screen_point, view_point, window_point,
 };
 use gpui::prelude::*;
-use gpui::{Bounds, Pixels, canvas, px};
-pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
+use gpui::{Bounds, Corners, Pixels, canvas, px};
+/// `corners` are of the page: those of its panel where it ends together with it.
+pub fn web_view(id: impl Into<String>, corners: Corners<Pixels>) -> impl IntoElement {
     let id = id.into();
     let fh = focus_handle_of(&id);
     let frame = canvas(
@@ -27,7 +28,7 @@ pub fn web_view(id: impl Into<String>, radius: f32) -> impl IntoElement {
                 if let Some(fh) = &fh {
                     super::ime::register(&id, fh, bounds, window, cx);
                 }
-                super::element_paint::paint(&id, radius, bounds, window);
+                super::element_paint::paint(&id, corners, bounds, window);
                 super::pointer::track(id, hitbox, window);
             }
         },

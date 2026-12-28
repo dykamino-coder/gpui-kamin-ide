@@ -63,7 +63,7 @@ pub fn title_for(id: &str) -> (&'static str, &'static str) {
         // Тексты дословно из оригинала (`CustomizePanel.tsx:73-79`)
         "settings" => (
             "Settings",
-            "All KaminIDE preferences and contributed configuration.",
+            "All KaminADE preferences and contributed configuration.",
         ),
         "design" => (
             "Design",

@@ -27,7 +27,6 @@ const WARNING: &str = "\u{f071}";
 
 fn card(p: &Palette) -> gpui::Div {
     super::webview_body::panel_overlay()
-        .rounded(px(m::RADIUS_PANEL_BODY))
         .overflow_hidden()
         .bg(rgba(p.editor_bg))
 }

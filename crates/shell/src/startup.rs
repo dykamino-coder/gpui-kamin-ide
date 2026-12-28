@@ -37,17 +37,14 @@ fn instrumentation() -> gpui::InstrumentationConfig {
 pub fn configure(cx: &mut gpui::App) {
     // ClearType шелла не зависит от системной настройки сглаживания.
     // GPUI локально оставляет grayscale для прозрачных поверхностей и точных глифов.
-    cx.set_text_rendering_mode(gpui::TextRenderingMode::Subpixel);
+    cx.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
     // Шрифты вложены в бинарь (Bricolage задаёт всю метрику).
     // Сабсеты ТЕ ЖЕ, что шипит kamin-ide; name-таблица починена
     // (апстрим: family «96pt ExtraBold», STAT-синтез — см. память).
     cx.text_system()
         .add_fonts(vec![
             std::borrow::Cow::Borrowed(
-                include_bytes!("../assets/fonts/bricolage-latin.ttf").as_slice(),
-            ),
-            std::borrow::Cow::Borrowed(
-                include_bytes!("../assets/fonts/bricolage-latin-ext.ttf").as_slice(),
+                include_bytes!("../assets/fonts/Geist-Variable.ttf").as_slice(),
             ),
             std::borrow::Cow::Borrowed(
                 include_bytes!("../assets/fonts/JetBrainsMono-Variable.ttf").as_slice(),
@@ -112,7 +109,7 @@ pub fn configure(cx: &mut gpui::App) {
     // Сначала КЭШ contributed-темы (мгновенно, до загрузки расширения-
     // поставщика — бут раньше шёл на дефолтной теме до прихода реестра);
     // без кэша — builtin по персисту themeChoice.
-    if !theme_sync::apply_cached_contributed(cx) {
+    if !theme_sync::apply_kept(cx) {
         let choice = crate::layout_store::load_raw_key("themeChoice")
             .and_then(|v| v.as_str().map(str::to_string));
         let kind = if choice.as_deref() == Some("light") {

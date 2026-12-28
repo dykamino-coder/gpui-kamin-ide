@@ -130,7 +130,7 @@ pub(crate) fn token_sections(
         .flex()
         .flex_col()
         .gap(px(m::SPACE_3))
-        .child(font_sample("font-sans", "Bricolage Grotesque", m::FS_LG))
+        .child(font_sample("font-sans", crate::ui::typo::UI_FONT, m::FS_LG))
         .child(font_sample("font-mono", MONO, m::FS_MD))
         .child(typo_scale);
 

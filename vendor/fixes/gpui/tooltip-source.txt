@@ -1,0 +1,1 @@
+While the builder of an element's tooltip runs, Window::tooltip_source gives the bounds of that element, so an application can put the tooltip beside it instead of over it.

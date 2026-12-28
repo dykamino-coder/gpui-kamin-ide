@@ -1,197 +1,79 @@
-//! RMB-меню таба тула: Hide (unpin) + перенос в другой слот.
+//! The menu of a tool in a panel: hide it, or move it to another panel.
 
+use crate::activity::PanelSlot;
 use crate::host_link::ShellEvent;
-use crate::ui::popover::placement::{Side, fit};
+use crate::ui::panel_placeholder::{SlotIcon, slot_glyph_small};
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
+use crate::ui::popover::sheet::Sheet;
+use crate::ui::tool_picker_items::slot_label;
 use gpui::prelude::*;
+use smol::channel::Sender;
 
-/// RMB-меню таба тула: Hide (unpin) + Move to <слот> (все прочие слоты).
-#[allow(clippy::too_many_arguments)]
+/// The row the second menu stands beside.
+const MOVE_ROW: &str = "tool-menu-move-row";
+
+const PANELS: [(PanelSlot, SlotIcon); 6] = [
+    (PanelSlot::Sidebar, SlotIcon::Main),
+    (PanelSlot::Main, SlotIcon::Main),
+    (PanelSlot::MainBottom, SlotIcon::MainBottom),
+    (PanelSlot::CentralBottom, SlotIcon::CenterBottom),
+    (PanelSlot::RightTop, SlotIcon::RightTop),
+    (PanelSlot::RightBottom, SlotIcon::RightBottom),
+];
+
 pub(super) fn tool_tab_menu(
-    slot: crate::activity::PanelSlot,
+    slot: PanelSlot,
     id: String,
-    x: f32,
-    y: f32,
+    (x, y): (f32, f32),
     sub_open: bool,
-    vw: f32,
-    vh: f32,
-    tx: &smol::channel::Sender<ShellEvent>,
-    p: &'static kamin_theme::Palette,
+    tx: &Sender<ShellEvent>,
 ) -> gpui::AnyElement {
-    use crate::colors::rgba;
-    use gpui::px;
-    use kamin_metrics as m;
-
-    // ActivityContextMenu 1:1: min-w 180, p space-1, gap 1px; пункты:
-    // gap space-2, padding space-2/space-3, radius-sm, text-PRIMARY, fs-sm,
-    // hover text-primary 10%; сабменю — отдельный бокс справа с PanelIcon.
-    const MENU_W: f32 = 180.0;
-    // Пункт: py 8×2 + max(глиф 16, текст fs-sm при lh 1.169 = 14.03) = 32
-    // (35.2 было взято из несуществующего здесь lh 1.6);
-    // контейнер — p 4×2 + рамка 1×2 + gap 1 между пунктами → меню 75.
-    const ROW_H: f32 = 32.0;
-    let menu_h = |rows: usize, row_h: f32| {
-        row_h * rows as f32 + (rows.saturating_sub(1)) as f32 + m::SPACE_1 * 2.0 + 2.0
-    };
-    // Строка САБМЕНЮ ниже на 2: её иконка — `PanelIcon` 14×12, а не codicon
-    // 16, поэтому высота = py 8×2 + текст 14.03 ≈ 30 (центровка
-    // промахивалась на 4.8 px из-за общей ROW_H)
-    const SUB_ROW_H: f32 = 30.0;
-    let sub_menu_h = |rows| menu_h(rows, SUB_ROW_H);
-    let est_h = menu_h(2, ROW_H);
-    // Оригинал даёт `clampToViewport` НУЛЕВОЙ якорь в курсоре при
-    // `side: "bottom"` → меню центрируется по курсору `left = x − w/2`
-    // (`ActivityContextMenu.tsx:100-105` + `clamp-popup.ts:100`);
-    // у нас левый край стоял НА курсоре — расхождение до 90px
-    let frame = fit(
-        [x, y, 0.0, 0.0],
-        [MENU_W, est_h],
-        [vw, vh],
-        Side::Below,
-        0.0,
-    );
-    let [x, y] = frame.origin;
-    // Флип вверх, если снизу не помещается, а сверху помещается
-    let tint = |mut c: gpui::Rgba, a: f32| {
-        c.a = a;
-        c
-    };
-    let box_style = |d: gpui::Stateful<gpui::Div>| {
-        d.occlude()
-            .map(|d| crate::ui::popover::frame::menu_box(d, p))
-            .gap(px(1.0))
-    };
-    let hover_bg = tint(rgba(p.text_primary), 0.10);
-
-    // ── корневое меню: Hide + Move to ▸
-    let hide_tx = tx.clone();
-    let hide_slot = slot;
-    let hide_id = id.clone();
-    let root_menu = box_style(gpui::div().id("tool-tab-menu"))
-        .map(|d| frame.apply(d, [0.0; 2]))
-        .debug_selector(|| "tool-menu-root".into())
-        .child(
-            gpui::div()
-                .id("ttm-hide")
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(m::SPACE_2))
-                .px(px(m::SPACE_3))
-                .py(px(m::SPACE_2))
-                .rounded(px(m::RADIUS_SM))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_primary))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .on_hover({
-                    let tx_close_sub = tx.clone();
-                    move |hovered: &bool, _, _| {
-                        // Курсор ушёл с «Move to» на «Hide» → сабменю гаснет
-                        if *hovered {
-                            let _ = tx_close_sub.try_send(ShellEvent::ToolMenuSub(false));
-                        }
-                    }
-                })
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    cx.stop_propagation();
-                    let _ = hide_tx.try_send(ShellEvent::UnpinTool(hide_slot, hide_id.clone()));
-                    let _ = hide_tx.try_send(ShellEvent::CloseToolTabMenu);
-                })
-                // `.item :global(.codicon)` в модуле НЕ задан → база
-                // `.codicon { font-size: 16px }`; цвет наследуется от строки
-                // Бокс = кегль (`.codicon { font-size: 16px; line-height: 1 }`):
-                // без него line-box 18.7 растягивал строку меню
-                .child(crate::ui::icon::codicon("\u{eae7}", 16.0)) // eye-closed
-                .child(gpui::div().flex_1().child("Hide")),
-        )
-        .child({
-            // Move to ▸ — ховер открывает сабменю; открытое = accent 16%
-            let tx_sub = tx.clone();
-            let mut row = gpui::div()
-                .id("ttm-moveto")
-                .flex_shrink_0()
-                .child(crate::probe::registry::probe_area("tool-menu-move-row"))
-                .flex()
-                .items_center()
-                .gap(px(m::SPACE_2))
-                .px(px(m::SPACE_3))
-                .py(px(m::SPACE_2))
-                .rounded(px(m::RADIUS_SM))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_primary))
-                .cursor_pointer()
-                // `.itemMoveTo[aria-expanded="true"]` стоит ПОСЛЕ `.item:hover`
-                // при равной специфичности (0,2,0) и выигрывает: с открытым
-                // сабменю строка держит accent 16 % даже под курсором
-                // (иначе ховер перекрывал accent)
-                .when(!sub_open, |r| r.hover(move |s| s.bg(hover_bg)))
-                .on_hover(move |hovered: &bool, _, _| {
-                    if *hovered {
-                        let _ = tx_sub.try_send(ShellEvent::ToolMenuSub(true));
-                    }
-                })
-                .child(crate::ui::icon::codicon("\u{ea9c}", 16.0)) // arrow-right
-                .child(gpui::div().flex_1().child("Move to"))
-                .child(
-                    // `.chevron { font-size: 12px }` — единственное место, где
-                    // модуль кегль задаёт
-                    // `.chevron{font-size:12px}` стоит на ТОМ ЖЕ элементе,
-                    // что `.codicon` (0,1,0) → проигрывает базе (0,2,0):
-                    // эффективный кегль 16. Цвет `--text-muted` при этом
-                    // побеждает — в шорткате `font` цвета нет
-                    crate::ui::icon::codicon(crate::ui::icon::CHEVRON_RIGHT, 16.0)
-                        .text_color(rgba(p.text_muted)),
-                );
-            if sub_open {
-                row = row.bg(tint(rgba(p.accent_primary), 0.16));
+    let list = Menu::new("tool-tab-menu");
+    let leads = |open: bool| {
+        let tx = tx.clone();
+        move |inside: bool| {
+            if inside {
+                let _ = tx.try_send(ShellEvent::ToolMenuSub(open));
             }
-            row
-        });
-
-    // ── сабменю: другие панели с PanelIcon (порядок оригинала)
-    let entries: [crate::overlay::tool_submenu::Entry; 6] = [
-        (
-            crate::activity::PanelSlot::Sidebar,
-            crate::ui::panel_placeholder::SlotIcon::Main,
-            "Sidebar",
-        ),
-        (
-            crate::activity::PanelSlot::Main,
-            crate::ui::panel_placeholder::SlotIcon::Main,
-            "Left",
-        ),
-        (
-            crate::activity::PanelSlot::MainBottom,
-            crate::ui::panel_placeholder::SlotIcon::MainBottom,
-            "Left Bottom",
-        ),
-        (
-            crate::activity::PanelSlot::CentralBottom,
-            crate::ui::panel_placeholder::SlotIcon::CenterBottom,
-            "Center Bottom",
-        ),
-        (
-            crate::activity::PanelSlot::RightTop,
-            crate::ui::panel_placeholder::SlotIcon::RightTop,
-            "Right",
-        ),
-        (
-            crate::activity::PanelSlot::RightBottom,
-            crate::ui::panel_placeholder::SlotIcon::RightBottom,
-            "Right Bottom",
-        ),
-    ];
-    let mut layer = gpui::div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .child(root_menu);
-    if sub_open {
-        layer = crate::overlay::tool_submenu::submenu(
-            layer, slot, &id, &entries, MENU_W, ROW_H, sub_menu_h, box_style, hover_bg, x, y, vw,
-            vh, tx, p,
+        }
+    };
+    let hide = {
+        let (tx, id) = (tx.clone(), id.clone());
+        let row = list.item("ttm-hide", "Hide").icon("eye-off");
+        row.on_hover(leads(false)).press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::UnpinTool(slot, id.clone()));
+            let _ = tx.try_send(ShellEvent::CloseToolTabMenu);
+        })
+    };
+    let move_to = list
+        .item("ttm-moveto", "Move to")
+        .icon("arrow-right")
+        .leads_on(sub_open)
+        .on_hover(leads(true))
+        .press_with(
+            |_, _| {},
+            |row| row.child(crate::probe::registry::probe_area(MOVE_ROW)),
         );
-    }
-    layer.into_any_element()
+    let sheet = list.sheet(Place::pointer(x, y), 180.0, [hide, move_to]);
+    gpui::div()
+        .absolute()
+        .child(sheet.selector("tool-menu-root"))
+        .children(sub_open.then(|| panels(slot, &id, tx)))
+        .into_any_element()
+}
+
+/// Every panel but the one the tool is in.
+fn panels(slot: PanelSlot, id: &str, tx: &Sender<ShellEvent>) -> Sheet {
+    let list = Menu::new("tool-tab-submenu");
+    let others = PANELS.into_iter().filter(|(to, _)| *to != slot);
+    let rows = others.map(|(to, sign)| {
+        let (tx, id) = (tx.clone(), id.to_string());
+        let row = list.item(format!("ttm-{}", to.as_str()), slot_label(to));
+        row.face(slot_glyph_small(sign, list.p)).press(move |_, _| {
+            let _ = tx.try_send(ShellEvent::MoveToolTo(slot, id.clone(), to));
+            let _ = tx.try_send(ShellEvent::CloseToolTabMenu);
+        })
+    });
+    list.sheet(Place::cascade(MOVE_ROW), 180.0, rows)
 }

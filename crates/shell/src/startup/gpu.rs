@@ -86,11 +86,11 @@ fn fail(error: anyhow::Error) -> ! {
 fn say(error: &anyhow::Error) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     let text = windows::core::HSTRING::from(format!(
-        "KaminIDE cannot start because the graphics device refused to open.\n\n{error:#}\n\n\
+        "KaminADE cannot start because the graphics device refused to open.\n\n{error:#}\n\n\
          Update or reinstall the graphics driver. To start on another adapter, set the \
          environment variable KAMIN_GPU_ADAPTER to minimum-power or high-performance."
     ));
-    let title = windows::core::HSTRING::from("KaminIDE");
+    let title = windows::core::HSTRING::from("KaminADE");
     // SAFETY: both strings outlive the call, which returns when the box is closed.
     unsafe { MessageBoxW(None, &text, &title, MB_OK | MB_ICONERROR) };
 }

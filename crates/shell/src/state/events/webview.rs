@@ -92,7 +92,7 @@ impl RootView {
         let message = match crate::web::recovery(unsaved, manual) {
             crate::web::Recovery::Wait => None,
             crate::web::Recovery::AskUser if manual => {
-                Some("Save your changes, then restart KaminIDE to load web panels.".to_string())
+                Some("Save your changes, then restart KaminADE to load web panels.".to_string())
             }
             crate::web::Recovery::AskUser => None,
             crate::web::Recovery::Relaunch => match crate::web::spawn_successor(!manual) {
@@ -102,7 +102,7 @@ impl RootView {
                     self.request_quit(true, cx);
                     None
                 }
-                Err(e) => Some(format!("Could not restart KaminIDE: {e}")),
+                Err(e) => Some(format!("Could not restart KaminADE: {e}")),
             },
         };
         if let Some(message) = message {

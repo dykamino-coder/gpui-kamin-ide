@@ -1,73 +1,56 @@
 //! Строка палитры команд.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::palette_filter::CommandItem;
 use crate::ui::pick_row::{Place, pick_row};
+use crate::ui::popover::menu::Menu;
+use crate::ui::row_reveal::RowReveal;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
-use kamin_metrics as m;
-use kamin_theme::Palette;
+use smol::channel::Sender;
 
 pub(crate) fn command_row(
+    list: Menu,
     c: &CommandItem,
-    row_index: usize,
+    index: usize,
     active: bool,
-    reveal: &crate::ui::row_reveal::RowReveal,
-    tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
+    reveal: &RowReveal,
+    tx: &Sender<ShellEvent>,
 ) -> AnyElement {
-    let base = if active {
-        tint(rgba(p.accent_primary), 0.12)
-    } else {
-        gpui::transparent_black().into()
-    };
+    let quiet = rgba(list.p.glass.ink_3);
     let id = c.id.clone();
-    // `.title { flex: 1 }` — ни `nowrap`, ни `text-overflow` у оригинала нет,
-    // длинный заголовок ПЕРЕНОСИТСЯ
-    let mut title_row = div().flex().min_w(px(0.)).flex_1();
-    if let Some(cat) = &c.category {
-        title_row = title_row.child(
-            div()
-                .flex_shrink_0()
-                .text_color(rgba(p.text_muted))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .child(format!("{cat}: ")),
-        );
-    }
-    title_row = title_row.child(
+    let group = (c.category.as_ref()).map(|name| {
         div()
-            .min_w(px(0.))
-            .text_color(rgba(p.text_primary))
-            .child(c.title.clone()),
-    );
+            .flex_shrink_0()
+            .text_color(quiet)
+            .child(format!("{name}: "))
+    });
+    // A long title goes on in a second line.
+    let title = div()
+        .flex()
+        .flex_1()
+        .min_w(px(0.))
+        .children(group)
+        .child(div().min_w(px(0.)).child(c.title.clone()));
     let at = Place {
-        list: "palette",
-        index: row_index,
+        list,
+        index,
         active,
         reveal,
     };
-    pick_row(at, &c.id, tx, p, move |tx| {
+    pick_row(at, &c.id, tx, move |tx| {
         let _ = tx.try_send(ShellEvent::RunCommand(id.clone()));
     })
-    .items_baseline()
-    .justify_between()
-    .gap(px(m::SPACE_3))
-    .w_full()
-    .px(px(m::SPACE_3))
-    .py(px(m::SPACE_2))
-    .rounded(px(m::RADIUS_SM))
-    .bg(base)
-    .text_size(px(m::FS_MD))
-    .child(title_row)
+    .child(title)
     .child(
-        // `.id` НЕ помечен `flex-shrink: 0` — при длинном заголовке
-        // сжимается он, а не строка
         div()
             .min_w(px(0.))
+            .max_w(gpui::relative(0.5))
+            .truncate()
             .font_family("JetBrains Mono")
-            .text_size(px(m::FS_XS))
-            .text_color(rgba(p.text_muted))
+            .text_size(px(11.0))
+            .text_color(quiet)
             .child(c.id.clone()),
     )
     .into_any_element()

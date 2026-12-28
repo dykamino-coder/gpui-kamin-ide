@@ -1,7 +1,8 @@
 //! Настоящие события GPUI: Root пропускает Enter к кнопке, и состояния кнопок.
 use super::*;
 use crate::actions::PressEnter;
-use crate::ui::{dialog_controls::*, focus_ring::*};
+use crate::ui::focus_ring::*;
+use crate::ui::popover::button::{Kind, button};
 use gpui::{
     Context, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, ParentElement, Render,
     Styled, TestAppContext, VisualTestContext, div,
@@ -27,21 +28,22 @@ impl Render for Buttons {
                 root.set(root.get() + 1);
                 cx.propagate();
             })
-            .child(
-                div()
-                    .debug_selector(|| "button".to_string())
-                    .child(dialog_button_bg(
-                        "tested-button",
-                        "Action",
-                        gpui::red().into(),
-                        gpui::blue().into(),
-                        gpui::white().into(),
-                        self.disabled,
-                        crate::colors::rgba(p.accent_primary),
-                        move |_, _| calls.set(calls.get() + 1),
-                    )),
-            )
-            .child(dialog_button("next-button", "Next", p, |_, _| {}))
+            .child(div().debug_selector(|| "button".to_string()).child(button(
+                "tested-button",
+                "Action",
+                Kind::Main,
+                self.disabled,
+                p,
+                move |_, _| calls.set(calls.get() + 1),
+            )))
+            .child(button(
+                "next-button",
+                "Next",
+                Kind::Quiet,
+                false,
+                p,
+                |_, _| {},
+            ))
     }
 }
 
@@ -153,25 +155,22 @@ fn live_review_dialog_buttons_share_vertical_metrics(cx: &mut TestAppContext) {
             div()
                 .flex()
                 .items_start()
-                .child(
-                    div()
-                        .debug_selector(|| "secondary".into())
-                        .child(dialog_button("secondary-control", "Cancel", p, |_, _| {})),
-                )
-                .child(
-                    div()
-                        .debug_selector(|| "primary".into())
-                        .child(dialog_button_bg(
-                            "primary-control",
-                            "Discard",
-                            gpui::red().into(),
-                            gpui::blue().into(),
-                            gpui::white().into(),
-                            false,
-                            crate::colors::rgba(p.accent_primary),
-                            |_, _| {},
-                        )),
-                )
+                .child(div().debug_selector(|| "secondary".into()).child(button(
+                    "secondary-control",
+                    "Cancel",
+                    Kind::Quiet,
+                    false,
+                    p,
+                    |_, _| {},
+                )))
+                .child(div().debug_selector(|| "primary".into()).child(button(
+                    "primary-control",
+                    "Discard",
+                    Kind::Red,
+                    false,
+                    p,
+                    |_, _| {},
+                )))
         }
     }
     cx.update(crate::startup::configure);

@@ -17,6 +17,76 @@ pub(super) fn contrib_syntax() -> Option<serde_json::Value> {
     CONTRIB_SYNTAX.lock().unwrap().clone()
 }
 
+/// The colours of the code in the looks of the program.
+pub(super) fn own_syntax(kind: kamin_theme::ThemeKind) -> serde_json::Value {
+    let [key, string, function, kind_ink, comment, number] = match kind {
+        kamin_theme::ThemeKind::Dark => [
+            "#c6abff", "#a4d8ab", "#93b9ff", "#f2c792", "#7b7b84", "#ffb48c",
+        ],
+        kamin_theme::ThemeKind::Light => [
+            "#7440c4", "#1c7a45", "#245fc9", "#96590a", "#73737b", "#b3480f",
+        ],
+    };
+    let ink = gpui::Hsla::from(crate::colors::rgba(kind.palette().editor_fg));
+    let groups: [(serde_json::Value, &[&str]); 7] = [
+        (
+            key.into(),
+            &["keyword", "preproc", "tag", "tag.doctype", "title"],
+        ),
+        (
+            string.into(),
+            &[
+                "string",
+                "string.regex",
+                "string.special",
+                "text.literal",
+                "text.code.span",
+            ],
+        ),
+        (
+            function.into(),
+            &["function", "label", "link_text", "link_uri"],
+        ),
+        (
+            kind_ink.into(),
+            &["type", "enum", "constructor", "attribute", "variant"],
+        ),
+        (comment.into(), &["comment"]),
+        (
+            number.into(),
+            &[
+                "number",
+                "boolean",
+                "constant",
+                "string.escape",
+                "string.special.symbol",
+            ],
+        ),
+        (
+            serde_json::to_value(ink).unwrap_or_default(),
+            &[
+                "variable",
+                "property",
+                "operator",
+                "punctuation",
+                "punctuation.bracket",
+                "punctuation.delimiter",
+                "punctuation.list_marker",
+                "punctuation.special",
+                "embedded",
+                "primary",
+            ],
+        ),
+    ];
+    let mut out = serde_json::Map::new();
+    for (color, names) in groups {
+        for name in names {
+            out.insert((*name).into(), serde_json::json!({ "color": color }));
+        }
+    }
+    serde_json::Value::Object(out)
+}
+
 /// TextMate tokenColors → оверлей SyntaxColors (задача #71). Правила идут по
 /// порядку, поздние переопределяют (семантика VS Code); селектор матчится
 /// ДЛИННЕЙШИМ префиксом таблицы по границам точек. fontStyle: italic/underline
@@ -124,6 +194,21 @@ pub(super) fn token_colors_to_syntax(theme: &serde_json::Value) -> Option<serde_
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_own_colours_fit_the_highlighter() {
+        for kind in [kamin_theme::ThemeKind::Dark, kamin_theme::ThemeKind::Light] {
+            let own = own_syntax(kind);
+            let colors: gpui_component::highlighter::SyntaxColors =
+                serde_json::from_value(own.clone()).unwrap();
+            let kept = serde_json::to_value(colors).unwrap();
+            for (name, style) in own.as_object().unwrap() {
+                let color = &kept[name]["color"];
+                assert!(!color.is_null(), "{name} is not a name of the highlighter");
+                assert!(style["color"].is_string() || style["color"].is_object());
+            }
+        }
+    }
 
     #[test]
     fn token_colors_prefix_match_order_and_shape() {

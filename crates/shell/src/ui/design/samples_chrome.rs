@@ -63,7 +63,7 @@ pub(crate) fn sample_status_items(p: &Palette) -> AnyElement {
         .child(item(None, "UTF-8", rgba(p.text_muted)))
         // `.brand { color: accent-primary; font-weight: 500 }`
         .child(
-            item(None, "KaminIDE 0.0.1", rgba(p.accent_primary))
+            item(None, "KaminADE 0.0.1", rgba(p.accent_primary))
                 .font_weight(gpui::FontWeight::MEDIUM),
         )
         .into_any_element()

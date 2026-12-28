@@ -4,8 +4,7 @@
 //! Тело активного тула строит вызывающий (root.rs) — сюда приходит готовым.
 
 use crate::ui::activity::tile::drop_placeholder;
-use crate::ui::slot_tabs::FA_CHEVRON_DOWN;
-use crate::ui::slot_tabs::{dots, tab};
+use crate::ui::slot_tabs::{dots, strip, tab};
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -13,40 +12,39 @@ use kamin_theme::Palette;
 use smol::channel::Sender;
 
 use crate::activity::{PanelSlot, PanelState};
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::ui::focus_ring::FocusRing;
+use crate::ui::pane;
 use crate::ui::panel_placeholder::SlotIcon;
 
-/// Пилюля «Open Tool ▾» пустого слота (accent-tint 16%).
+/// «Open Tool ▾» пустого слота.
 pub(crate) fn open_tool_btn(
     slot: PanelSlot,
     up: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let base = tint(rgba(p.accent_primary), 0.16);
-    let hover = tint(rgba(p.accent_primary), 0.26);
     div()
         .id(SharedString::from(format!("opentool-{}", slot.as_str())))
         .flex()
         .items_center()
-        .gap(px(m::SPACE_2))
-        .px(px(m::SPACE_3))
-        .py(px(m::SPACE_1))
-        .mt(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_SM))
-        .bg(base)
-        .text_size(px(m::FS_SM))
-        .text_color(rgba(p.text_primary))
+        .gap(px(7.0))
+        .h(px(30.0))
+        .px(px(13.0))
+        .mt(px(m::SPACE_2))
+        .rounded(px(9.0))
+        .bg(rgba(p.pill))
+        .text_size(px(m::FS_TAB))
+        .text_color(rgba(p.pill_ink))
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .hover(|s| s.opacity(0.9))
         .map(|button| crate::ui::tool_picker::opener(button, slot, up, tx))
         .child("Open Tool")
-        .child(crate::ui::icon::fa(FA_CHEVRON_DOWN, 10.0))
+        .child(crate::ui::icon::ui_icon("chevron-down", 14.0).text_color(rgba(p.pill_ink)))
         .focus_ring(
             &format!("opentool:{}", slot.as_str()),
-            m::RADIUS_SM,
+            9.0,
             rgba(p.accent_primary),
         )
         .into_any_element()
@@ -69,50 +67,38 @@ pub fn slot_panel(
 ) -> AnyElement {
     let mut col = div().flex().flex_col().size_full().min_h(px(0.));
 
-    // Оригинал `BottomTabBar.tsx` рисует `.strip` ВСЕГДА (даже без табов —
-    // остаётся пикер «…»), поэтому условия на непустой `pinned` нет
-    {
-        // `.strip` — gap space-1, padding 4px space-2 (сверху И снизу)
-        let mut bar = div()
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_1))
-            .flex_shrink_0()
-            .px(px(m::SPACE_2))
-            .py(px(4.0))
-            // `.strip { border-radius: var(--radius-sm) }`
-            .rounded(px(m::RADIUS_SM));
-        // `.tabs { flex: 1; min-width: 0; overflow-x: auto; gap: space-1 }` —
-        // без контейнера переполнение резалось
-        let mut tabs = div()
-            .id(SharedString::from(format!("tabs-{}", slot.as_str())))
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_1))
-            .flex_1()
-            .min_w(px(0.))
-            .overflow_x_scroll();
-        for (i, id) in state.pinned.iter().enumerate() {
-            if drag_over == Some(i) {
-                tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
-            }
-            tabs = tabs.child(tab(
-                slot,
-                id,
-                i,
-                state.active.as_deref() == Some(id.as_str()),
-                dragging == Some(id.as_str()),
-                tx,
-                p,
-            ));
+    // The head stays without tabs too: its menu adds a tool.
+    let mut tabs = div()
+        .id(SharedString::from(format!("tabs-{}", slot.as_str())))
+        .flex()
+        .items_center()
+        .gap(px(pane::TAB_GAP))
+        .flex_1()
+        .min_w(px(0.))
+        .overflow_x_scroll();
+    for (i, id) in state.pinned.iter().enumerate() {
+        if drag_over == Some(i) {
+            tabs = tabs.child(drop_placeholder(36.0, 30.0, p));
         }
-        // Вставка в КОНЕЦ (overIndex == pinned.len())
-        if drag_over == Some(state.pinned.len()) {
-            tabs = tabs.child(drop_placeholder(36.0, 24.0, p));
-        }
-        bar = bar.child(tabs).child(dots(slot, picker_up, tx, p));
-        col = col.child(bar);
+        tabs = tabs.child(tab(
+            slot,
+            id,
+            i,
+            state.active.as_deref() == Some(id.as_str()),
+            dragging == Some(id.as_str()),
+            tx,
+            p,
+        ));
     }
+    // Вставка в КОНЕЦ (overIndex == pinned.len())
+    if drag_over == Some(state.pinned.len()) {
+        tabs = tabs.child(drop_placeholder(36.0, 30.0, p));
+    }
+    col = col.child(
+        pane::tab_head(p)
+            .child(pane::tabs(strip(slot), tabs))
+            .child(dots(slot, picker_up, tx, p)),
+    );
 
     let content: AnyElement = match body {
         Some(el) => el,

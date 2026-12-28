@@ -18,16 +18,16 @@ use crate::web::{Outcome, Unavailable};
 pub(crate) fn texts(state: Unavailable) -> (&'static str, String) {
     match state.outcome {
         Outcome::ProfileBusy(_) if !state.profile_free => (
-            "Previous KaminIDE window is still closing",
+            "Previous KaminADE window is still closing",
             "Web panels will reload automatically when it exits.".into(),
         ),
         Outcome::ProfileBusy(_) => (
             "Web panels are ready to reload",
-            "Save your changes, then restart KaminIDE.".into(),
+            "Save your changes, then restart KaminADE.".into(),
         ),
         Outcome::Failed(code) => (
             "Web panels are unavailable",
-            format!("The web engine did not start (code {code}). Restarting KaminIDE may help."),
+            format!("The web engine did not start (code {code}). Restarting KaminADE may help."),
         ),
         Outcome::Live => ("Web panels are unavailable", String::new()),
     }
@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn busy_profile_promises_automatic_reload() {
         let (title, hint) = texts(state(Outcome::ProfileBusy(24), false));
-        assert_eq!(title, "Previous KaminIDE window is still closing");
+        assert_eq!(title, "Previous KaminADE window is still closing");
         assert!(hint.contains("automatically"));
     }
 

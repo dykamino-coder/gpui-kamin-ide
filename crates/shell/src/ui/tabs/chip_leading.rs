@@ -1,9 +1,7 @@
-//! Ведущая часть чипа сессии: точка состояния, кнопка пина, спиннер.
+//! The left end of a session tab: its mark, and the pin under the pointer.
 
-use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
 use crate::ui::session_tabs::Tx;
-use crate::ui::sessions::glyphs::FA_THUMBTACK;
 use crate::ui::sessions::status_dot::waits_for_person;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -14,18 +12,11 @@ use kamin_theme::Palette;
 pub(crate) fn leading(
     s: &Session,
     p: &Palette,
-    tab_color: gpui::Rgba,
-    dot_color: gpui::Rgba,
+    ink: gpui::Rgba,
     switching: bool,
     group: &SharedString,
     tx: &Tx,
 ) -> AnyElement {
-    let pin_color = if s.pinned {
-        tab_color
-    } else {
-        rgba(p.text_secondary)
-    };
-    let pin_hb = tint(tab_color, 0.16);
     let pin_tip = if s.pinned {
         "Unpin session"
     } else {
@@ -33,13 +24,7 @@ pub(crate) fn leading(
     };
     // A waiting chat shows its mark in place of a fixed pin too: the pin comes
     // back under the pointer, as on any other tab.
-    let waits = waits_for_person(s);
-    let (dot_color, dot_size) = if waits {
-        (rgba(p.accent_orange), 6.0)
-    } else {
-        (dot_color, 4.0)
-    };
-    let pin_shown = s.pinned && !waits;
+    let pin_shown = s.pinned && !waits_for_person(s);
     let pin_id = s.id.clone();
     let pinned = s.pinned;
     let pin_tx = tx.clone();
@@ -50,15 +35,10 @@ pub(crate) fn leading(
         .items_center()
         .justify_center()
         .child({
-            // `.switching .dot` — «дышит» 1→0.25→1 за 1s; анимируется
-            // ТОЛЬКО точка, пин остаётся в слоте
             let dot = div()
-                .w(px(dot_size))
-                .h(px(dot_size))
-                .rounded_full()
-                .bg(dot_color)
                 .when(pin_shown, |d| d.invisible())
-                .group_hover(group.clone(), |st| st.invisible());
+                .group_hover(group.clone(), |st| st.invisible())
+                .child(crate::ui::sessions::mark::mark(s, ink, p));
             // Под RDP «дыхание» точки гонит кадры по сети — статичная точка.
             // Мигание 1 → 0.25 раз в полсекунды по общему такту `anim_tick`:
             // два кадра окна в секунду вместо кадра на каждую развёртку.
@@ -79,12 +59,10 @@ pub(crate) fn leading(
                 .items_center()
                 .justify_center()
                 .rounded(px(m::RADIUS_XS))
-                .text_color(pin_color)
                 .cursor_pointer()
                 .when(!pin_shown, |d| {
                     d.invisible().group_hover(group.clone(), |st| st.visible())
                 })
-                .hover(move |st| st.bg(pin_hb))
                 .tooltip(crate::ui::tooltip::tooltip(pin_tip))
                 .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
                     cx.stop_propagation();
@@ -97,7 +75,7 @@ pub(crate) fn leading(
                         None,
                     ));
                 })
-                .child(crate::ui::icon::fa(FA_THUMBTACK, 10.0)),
+                .child(crate::ui::icon::ui_icon("pin", 14.0).text_color(ink)),
         )
         .into_any_element()
 }

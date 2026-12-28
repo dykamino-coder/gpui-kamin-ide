@@ -81,7 +81,7 @@ fn a_long_tree_builds_the_visible_rows_and_the_keys_reach_every_node(cx: &mut Te
     });
     cx.simulate_resize(size(px(300.), px(220.)));
     draw(cx);
-    assert!((9..=12).contains(&built().len()), "{:?}", built());
+    assert!((7..=10).contains(&built().len()), "{:?}", built());
 
     cx.simulate_click(point(px(60.), px(15.)), Default::default());
     assert_eq!(focused(cx), Some(node(0)));

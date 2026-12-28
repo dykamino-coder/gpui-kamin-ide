@@ -28,6 +28,13 @@ pub trait LiveEffect {
         let _ = ink;
         None
     }
+
+    /// The rounded rectangle of the frame the group shows within at this
+    /// frame (device pixels), and the radius of its corners: an opening is one
+    /// that grows. None: all of the group.
+    fn clip(&self) -> Option<(Bounds<ScaledPixels>, ScaledPixels)> {
+        None
+    }
 }
 
 /// One sample of a live effect.
@@ -134,7 +141,8 @@ impl Window {
     /// Sample every live group of the frame, which recording has closed.
     pub(super) fn sample_live_groups(&mut self, cx: &App) {
         let mut running = false;
-        for group in &mut self.next_frame.scene.groups {
+        let mut clips = Vec::new();
+        for (at, group) in self.next_frame.scene.groups.iter_mut().enumerate() {
             let Some(live) = group.live.as_mut() else { continue };
             let sample = live.effect.sample(cx);
             running |= sample.running;
@@ -142,6 +150,15 @@ impl Window {
             let shift = group.bounds.origin - live.anchor;
             group.projection = projection(sample.transform, shift);
             live.hit = projection(sample.transform, Point::default());
+            clips.extend(live.effect.clip().map(|clip| (at as u32 + 1, clip)));
+        }
+        // The composite of a label is bounded by the label's own rounded
+        // rectangle. Only the drawn copy takes the clip: the recorded one,
+        // which later frames replay, keeps the group's whole area.
+        for (group, (bounds, radius)) in clips {
+            for label in self.next_frame.scene.surfaces.iter_mut().filter(|s| s.group == group) {
+                (label.bounds, label.corner_radii) = (bounds, Corners::all(radius));
+            }
         }
         if running {
             // Like a host property: no element of the record changed.
@@ -154,6 +171,65 @@ impl Window {
 mod tests {
     use super::*;
     use crate::point;
+
+    /// The clip bounds what is shown, frame by frame, while the parent is kept.
+    #[gpui::test]
+    fn a_growing_clip_bounds_the_label_of_a_kept_group(cx: &mut crate::TestAppContext) {
+        use crate::{
+            AppContext as _, Context, Entity, IntoElement, ParentElement, Render, Styled, canvas,
+            div, px, size,
+        };
+        use std::cell::Cell;
+        struct Grows(Cell<f32>);
+        impl LiveEffect for Grows {
+            fn sample(&self, _: &App) -> LiveSample {
+                LiveSample { opacity: 1., transform: TransformationMatrix::unit(), running: false }
+            }
+            fn clip(&self) -> Option<(Bounds<ScaledPixels>, ScaledPixels)> {
+                let side = ScaledPixels(self.0.get());
+                Some((Bounds { origin: Point::default(), size: size(side, side) }, ScaledPixels(4.)))
+            }
+        }
+        struct Motor;
+        impl Render for Motor {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct Host(Rc<Grows>, Entity<Motor>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let effect = self.0.clone();
+                let sheet = canvas(
+                    |_, _, _| {},
+                    move |bounds, (), window, _| {
+                        window.paint_live_group(effect.clone(), |window| {
+                            window.paint_quad(crate::fill(bounds, crate::red()));
+                        });
+                    },
+                );
+                div()
+                    .child(sheet.size(px(80.)))
+                    .child(crate::isolated(self.1.clone()).size(px(1.)))
+            }
+        }
+        let effect = Rc::new(Grows(Cell::new(10.)));
+        let given = effect.clone();
+        let (host, vcx) = cx.add_window_view(|_, cx| Host(given, cx.new(|_| Motor)));
+        let shown = |vcx: &mut crate::VisualTestContext| {
+            vcx.run_until_parked();
+            vcx.update(|window, _| {
+                let label = window.rendered_frame.scene.surfaces.iter().find(|s| s.group > 0);
+                let label = label.expect("the label of the group");
+                (label.bounds.size.width.0, label.corner_radii.top_left.0)
+            })
+        };
+        assert_eq!(shown(vcx), (10., 4.));
+        effect.0.set(60.);
+        let motor = host.read_with(vcx, |host, _| host.1.clone());
+        vcx.update(|_, cx| motor.update(cx, |_, cx| cx.notify()));
+        assert_eq!(shown(vcx), (60., 4.));
+    }
 
     fn apply(h: [f32; 9], p: [f32; 2]) -> [f32; 2] {
         let w = h[6] * p[0] + h[7] * p[1] + h[8];

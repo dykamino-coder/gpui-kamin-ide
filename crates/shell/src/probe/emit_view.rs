@@ -24,8 +24,10 @@ pub(crate) fn emit_view(kind: &str, req: &Value, name: String) -> Option<ShellEv
             } else {
                 name
             },
-            req.get("x").and_then(Value::as_f64).unwrap_or(200.0) as f32,
-            req.get("y").and_then(Value::as_f64).unwrap_or(200.0) as f32,
+            crate::ui::tooltip::Spot::pointer(
+                req.get("x").and_then(Value::as_f64).unwrap_or(200.0) as f32,
+                req.get("y").and_then(Value::as_f64).unwrap_or(200.0) as f32,
+            ),
         ),
         _ => return None,
     })

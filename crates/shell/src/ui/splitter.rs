@@ -1,17 +1,22 @@
-//! Свои сплит-ручки (RightPanel.module.css 1:1):
-//! Вертикальная: hit 8px в зазоре; по hover/drag — полоса 3px с растворением
-//!   концов (transparent→tint-primary-strong 30..70%→transparent); idle пусто.
-//! Горизонтальная: hit 10px, грип 32×3 r4 bg-overlay op .7; hover/drag —
-//!   op 1 + accent-primary.
-//! Hover — state-driven (RootView.hovered_handle) через on_hover; occlude НЕ
-//! используем — mouse-up обязан пузыриться до корня (иначе drag «прилипает»).
+//! The handles in the gaps between panels. A vertical one shows a bar that
+//! fades to its ends under the pointer and nothing otherwise; a horizontal one
+//! has a short grip in its middle.
+//!
+//! The hover is state of the window. The handles let every mouse release
+//! through to it: one that is kept here would leave the panel stuck to the
+//! pointer.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, MouseDownEvent, Window, div, px};
 use kamin_metrics as m;
-use kamin_theme::Palette;
 
 use crate::colors::{rgba, tint};
+
+/// A handle lies on the picture and takes its colour from it: a veil that is
+/// light on a dark picture and dark on a light one.
+fn over_picture(share: f32) -> gpui::Rgba {
+    tint(rgba(kamin_theme::current_palette().glass.ink), share)
+}
 
 /// Полоса вертикального грипа: 3 сегмента (fade-in 30% / solid 40% / fade-out).
 fn v_bar(color: gpui::Rgba, width: f32) -> AnyElement {
@@ -45,19 +50,19 @@ fn v_bar(color: gpui::Rgba, width: f32) -> AnyElement {
         .into_any_element()
 }
 
-/// Вертикальная ручка на стыке колонок: элемент нулевой ширины,
-/// hit-зона 8px absolute поверх зазора.
+/// The handle between two columns. It takes no width; `from` is where its zone
+/// begins beside the border of the columns.
 pub fn v_handle(
     id: &'static str,
-    p: &Palette,
     show: bool,
     // Идёт ЛЮБОЙ драг ручки: тултип глушится — мышь обгоняет ручку, и
     // «Drag to resize» мерцал появлением/пропаданием (жалоба юзера).
     dragging: bool,
+    from: f32,
     on_down: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
     on_hover: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let bar_color = tint(rgba(p.accent_primary), 0.25); // tint-primary-strong
+    let bar_color = over_picture(0.5);
     div()
         .relative()
         .w(px(0.))
@@ -67,12 +72,9 @@ pub fn v_handle(
             div()
                 .id(id)
                 .absolute()
-                // Наш зазор эмулируется паддингами (4+4), стык врапперов =
-                // ЦЕНТР зазора → left(-4) кладёт хит ровно на зазор (ревью
-                // цикла 1: left(-8) залезал на кромку левой карты)
-                .left(px(-4.0))
+                .left(px(from))
                 .top_0()
-                .w(px(m::SPACE_2))
+                .w(px(m::GAP))
                 .h_full()
                 .flex()
                 .items_center()
@@ -88,50 +90,28 @@ pub fn v_handle(
         .into_any_element()
 }
 
-/// Горизонтальная ручка (стык верх/низ): высота 10px, грип 32×3 по центру.
-/// `pr` — сдвиг грипа влево (правая колонка: паддинг под rail 48).
-// Параметры — плоский набор примитивов конкретной ручки; собирать структуру
-// ради одного колл-сайта на ручку дороже, чем длинная сигнатура.
-#[allow(clippy::too_many_arguments)]
+/// The handle between an upper and a lower panel.
 pub fn h_handle(
     id: &'static str,
-    p: &Palette,
     show: bool,
     // См. v_handle: во время драга тултип глушится.
     dragging: bool,
-    pr: f32,
-    // Левый паддинг: у правой колонки обёртка шире карты на 4 (компенсация
-    // `gap_wrap`), без парного отступа грип уезжает на 2px
-    pl: f32,
     on_down: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
     on_hover: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let grip = if show {
-        div()
-            .w(px(32.0))
-            .h(px(3.0))
-            .rounded(px(m::RADIUS_XS))
-            .bg(rgba(p.accent_primary))
-            .into_any_element()
+    let (width, color) = if show {
+        (44.0, over_picture(0.75))
     } else {
-        div()
-            .w(px(32.0))
-            .h(px(3.0))
-            .rounded(px(m::RADIUS_XS))
-            .bg(rgba(p.bg_overlay))
-            .opacity(0.7)
-            .into_any_element()
+        (32.0, over_picture(0.28))
     };
+    let grip = div().w(px(width)).h(px(3.0)).rounded(px(1.5)).bg(color);
     div()
         .id(id)
         .flex_shrink_0()
-        // .resizeHandle/.splitHandle { height: 10px }
-        .h(px(10.0))
+        .h(px(m::GAP))
         // БЕЗ w_full: percent-ширина flex-col-ребёнка в gpui/taffy ломается
         // до интринсика (грип «уезжал» влево) — align-stretch растягивает сам
         .min_w(px(0.))
-        .pl(px(pl))
-        .pr(px(pr))
         .flex()
         .items_center()
         .justify_center()

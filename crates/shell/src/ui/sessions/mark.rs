@@ -1,0 +1,132 @@
+//! The mark of a chat: what it is doing, on a ground of its own colour.
+//!
+//! The list, the tabs and the menu of the hidden tabs show it alike.
+
+use crate::colors::{mix, parse_hex, rgba, tint};
+use crate::ui::icon::ui_icon;
+use crate::ui::sessions::status_dot::{WAITING_TIP, bridge_status, waits_for_person, working};
+use gpui::prelude::*;
+use gpui::{AnyElement, Rgba, SharedString, div, px};
+use kamin_model::Session;
+use kamin_theme::Palette;
+
+/// The place of a mark in its row. A tile is wider and stands out of it, so
+/// names begin at one line with and without a colour.
+pub(crate) const SLOT: f32 = 16.0;
+const TILE: f32 = 24.0;
+
+/// The colour that the person gave the chat.
+pub(crate) fn own_color(s: &Session, p: &Palette) -> Option<Rgba> {
+    let hex = crate::ui::context_menu::resolve_session_color(s.color.as_deref()?);
+    Some(parse_hex(hex, rgba(p.accent_primary)))
+}
+
+/// `ink` is the colour of the glyph of a chat without a colour.
+pub(crate) fn mark(s: &Session, ink: Rgba, p: &Palette) -> AnyElement {
+    let own = own_color(s, p);
+    let light = kamin_theme::current_is_light();
+    let (ink, ground) = match own {
+        None => (ink, None),
+        Some(c) => {
+            let (ink, ground) = tile_colors(c, light);
+            (ink, Some(ground))
+        }
+    };
+    let side = if own.is_some() { 13.0 } else { SLOT };
+    let (glyph, tip): (AnyElement, _) = if waits_for_person(s) {
+        let full = ui_icon("message-square-full", side).text_color(ink);
+        (full.into_any_element(), Some(WAITING_TIP))
+    } else if working(s) {
+        let color = if own.is_some() {
+            ink
+        } else {
+            rgba(p.accent_primary)
+        };
+        (dot(color, 8.0), Some("Working…"))
+    } else {
+        let (tip, share) = match bridge_status(s) {
+            Some("error") => (Some("Error"), 1.0),
+            Some("connecting") => (Some("Connecting…"), 0.5),
+            Some("connected") => (Some("Online"), 1.0),
+            Some("disconnected") => (Some("Offline"), 0.6),
+            _ => (None, 0.75),
+        };
+        let color = if tip == Some("Error") {
+            rgba(p.accent_red)
+        } else if own.is_some() {
+            // A tile is small: its glyph keeps the full ink
+            ink
+        } else {
+            tint(ink, share)
+        };
+        let icon = ui_icon("message-square", side).text_color(color);
+        (icon.into_any_element(), tip)
+    };
+    div()
+        .id(SharedString::from(format!("smark-{}", s.id)))
+        .flex_shrink_0()
+        .size(px(TILE))
+        .mx(px((SLOT - TILE) / 2.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(7.0))
+        .when_some(ground, |el, ground| el.bg(ground))
+        .when_some(tip, |el, tip| el.tooltip(crate::ui::tooltip::tooltip(tip)))
+        .child(glyph)
+        .into_any_element()
+}
+
+fn dot(color: Rgba, side: f32) -> AnyElement {
+    div()
+        .size(px(side))
+        .rounded_full()
+        .bg(color)
+        .into_any_element()
+}
+
+/// Glyph and ground of a tile. On the picture of the dark theme the ground
+/// lets it through; everywhere else it is opaque.
+fn tile_colors(c: Rgba, light: bool) -> (Rgba, Rgba) {
+    let (black, white) = (gpui::rgb(0x00_0000), gpui::rgb(0xff_ffff));
+    if light {
+        (mix(c, black, 0.52), mix(c, white, 0.42))
+    } else {
+        // 34 % of the colour over a third of black
+        let alpha = 0.34 + 0.66 * 0.32;
+        (
+            mix(c, white, 0.88),
+            tint(mix(c, black, 0.34 / alpha), alpha),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tile_colors;
+
+    fn luminance(c: gpui::Rgba, under: f32) -> f32 {
+        let ch = |v: f32| {
+            let v = v * c.a + under * (1.0 - c.a);
+            if v <= 0.040_45 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+    }
+
+    #[test]
+    fn a_mark_is_read_on_a_tile_of_any_colour() {
+        for hex in crate::ui::ctxmenu::colors::SESSION_COLORS {
+            let c = crate::colors::parse_hex(hex, gpui::rgb(0));
+            for (light, under) in [(false, 0.2), (true, 0.9)] {
+                let (ink, ground) = tile_colors(c, light);
+                let (a, b) = (luminance(ink, 0.0), luminance(ground, under));
+                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(contrast >= 3.0, "{hex} light={light}: {contrast}");
+            }
+        }
+    }
+}

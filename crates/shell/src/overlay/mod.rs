@@ -8,7 +8,6 @@ pub(crate) mod diag_states;
 pub(crate) mod layers;
 mod subclass;
 mod tool_menu;
-mod tool_submenu;
 
 pub use subclass::{start_native_window_drag, toggle_main_maximize};
 

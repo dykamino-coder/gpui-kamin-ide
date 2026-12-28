@@ -289,7 +289,9 @@ fn entry_area(scene: &Scene, entry: u32) -> Option<Area> {
             };
             let grow = 3.0 * g.blur_radius.max(0.0) + 2.0;
             let Some(m) = g.projection else {
-                return Some(area_of(s.bounds, s.content_mask.bounds, grow));
+                // A moving quad stands in a part of its label's area.
+                let image = if g.host_quad.is_some() { g.bounds } else { s.bounds };
+                return Some(area_of(image, s.content_mask.bounds, grow));
             };
             // A plane's mark lies under its 3D context's mask: it writes
             // only where its ink lands (`projected`), 2 px more for the

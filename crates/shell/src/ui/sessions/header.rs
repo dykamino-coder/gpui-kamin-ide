@@ -2,8 +2,8 @@
 
 use crate::colors::rgba;
 use crate::host_link::{HoverPillSource, ShellEvent};
-use crate::ui::icon::{CHEVRON_DOWN, CHEVRON_RIGHT, codicon};
-use crate::ui::sessions::layout::{LIST_INSETS, TRAILING_INSET};
+use crate::ui::icon::ui_icon;
+use crate::ui::motion::glide::Ground;
 use crate::ui::sessions::pill::anchor_probe;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
@@ -13,11 +13,9 @@ use smol::channel::Sender;
 
 // Компонент дизайн-системы: аргументы — его пропсы.
 #[allow(clippy::too_many_arguments)]
-/// Заголовок группы проекта — 26px, chevron + folder-icon + name + count-badge.
+/// A project: fold arrow, icon of the folder, name, number of its chats.
 pub(crate) fn project_header(
     name: &str,
-    // Ширина сайдбара прошлого кадра — бюджет усечения имени
-    sidebar_w: f32,
     count: usize,
     collapsed: bool,
     pid: String,
@@ -28,7 +26,7 @@ pub(crate) fn project_header(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let hf = rgba(p.text_primary);
+    let (hover_bg, hf) = (rgba(p.raise), rgba(p.text_primary));
     let tx = tx.clone();
     let hover_key = format!("grp:{pid}");
     let debug_pid = pid.clone();
@@ -44,27 +42,29 @@ pub(crate) fn project_header(
     // участвовала в раскладке строки и уводила бейдж-счётчик от правого
     // края при сужении сайдбара (баг, пойман юзером)
     let actions_pill = hovered.then(|| anchor_probe(hover_key.clone()));
-    div()
+    let row = div()
         .id(SharedString::from(format!("grp-{pid}")))
-        .debug_selector(|| format!("project-row:{pid}"))
-        .relative()
+        .debug_selector(|| format!("project-row:{pid}"));
+    super::row::CHATS
+        .cell_with(row, hover_key.clone(), Ground::Hover(hover_bg), {
+            let tx = tx.clone();
+            move |hovered| {
+                let _ = tx.try_send(ShellEvent::HoverPill {
+                    id: hover_key.clone(),
+                    source: HoverPillSource::Anchor,
+                    hovered,
+                });
+            }
+        })
         .flex()
         .items_center()
-        .gap(px(6.0))
-        // ЖЁСТКАЯ ширина, не w_full: внутри вертикального скроллера percent
-        // изредка резолвился по контенту (у группы с выбранной сессией), и
-        // строка схлопывалась — бейдж «прилипал» к имени (скрины юзера;
-        // репро плавало от длины метки времени соседней карточки). Ширина
-        // известна: сайдбар минус инсеты (root SPACE_1 + list SPACE_1 с
-        // КАЖДОЙ стороны; правый инсет списка теперь SPACE_3 (зазор от
-        // скроллбара) → сумма 24. Со старым «−16» строка была на 8 шире
-        // контейнера и бейджи резались краем (поймано юзером дважды).
-        .w(px((sidebar_w - LIST_INSETS).max(60.0)))
+        .gap(px(8.0))
+        .w_full()
         .min_w(px(0.))
         .h(px(m::SIDEBAR_HEADER_HEIGHT))
         .tooltip(crate::ui::tooltip::tooltip(title_tip))
-        .pl(px(6.0))
-        .pr(px(TRAILING_INSET))
+        .pl(px(8.0))
+        .pr(px(m::SIDEBAR_ROW_PAD_X))
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .text_size(px(m::SIDEBAR_FONT_SIZE))
         .font_weight(gpui::FontWeight::MEDIUM)
@@ -72,16 +72,6 @@ pub(crate) fn project_header(
         .cursor_pointer()
         .overflow_hidden()
         .hover(move |s| s.text_color(hf))
-        .on_hover({
-            let tx = tx.clone();
-            move |h: &bool, _, _| {
-                let _ = tx.try_send(ShellEvent::HoverPill {
-                    id: hover_key.clone(),
-                    source: HoverPillSource::Anchor,
-                    hovered: *h,
-                });
-            }
-        })
         .on_mouse_down(gpui::MouseButton::Right, {
             let tx = tx.clone();
             let pid = pid.clone();
@@ -99,22 +89,23 @@ pub(crate) fn project_header(
             let _ = tx.try_send(ShellEvent::ToggleProjectCollapse(pid.clone()));
         })
         .child(
-            // `.chevron` — width 16, text-align center, font-size 13
             div()
                 .flex_shrink_0()
                 .w(px(16.0))
                 .flex()
                 .justify_center()
                 .text_color(rgba(p.text_muted))
-                .child(codicon(
-                    if collapsed {
-                        CHEVRON_RIGHT
-                    } else {
-                        CHEVRON_DOWN
-                    },
-                    // `.chevron{13px}` на самом `.codicon` → база 16
-                    16.0,
-                )),
+                .child(
+                    ui_icon(
+                        if collapsed {
+                            "chevron-right"
+                        } else {
+                            "chevron-down"
+                        },
+                        14.0,
+                    )
+                    .text_color(rgba(p.text_muted)),
+                ),
         )
         .child(if folder_path.is_some_and(|f| !f.is_empty()) {
             // Catppuccin folder-иконка ПО ИМЕНИ папки (TreeIcon оригинала:
@@ -127,13 +118,8 @@ pub(crate) fn project_header(
         } else {
             // «No folder» — пустой кружок, как у пункта «No folder session»
             // в меню «+» (решение владельца, 2026-10-13)
-            div()
-                .flex_shrink_0()
-                .w(px(16.0))
-                .flex()
-                .justify_center()
+            ui_icon("circle", 16.0)
                 .text_color(rgba(p.text_muted))
-                .child(codicon("\u{ebb5}", 16.0)) // codicon-circle-large-outline
                 .into_any_element()
         })
         .child(
@@ -142,36 +128,13 @@ pub(crate) fn project_header(
                 .flex_1()
                 .min_w(px(0.))
                 .overflow_hidden()
-                .text_ellipsis()
-                .whitespace_nowrap()
-                // Многоточие дописывает `text_fit`; бюджет —
-                // ширина сайдбара минус инсеты списка и строки, иконки,
-                // промежутки и бейдж-счётчик.
-                .child(crate::ui::text_fit::fit_approx(
-                    name,
-                    // Замер по кадру: реальный бокс имени группы при
-                    // сайдбаре 212.8 = 120.0 → вычет 92.8; +8 к вычету при
-                    // расширении правого инсета списка до SPACE_3.
-                    sidebar_w - 100.8 - (TRAILING_INSET - 4.),
-                    m::SIDEBAR_FONT_SIZE,
-                )),
+                .child(div().w_full().truncate().child(name.to_string())),
         )
         .child(
-            // count-badge: bg-surface, radius 9, min-w 16, h 16.
-            // Общая ширина списка определена до строк; flex резервирует
-            // фактическую ширину счётчика и не пускает под него длинное имя.
             div()
                 .debug_selector(|| format!("project-count:{debug_pid}"))
                 .flex_shrink_0()
-                .min_w(px(16.0))
-                .h(px(16.0))
-                .px(px(5.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(9.0))
-                .bg(rgba(p.bg_surface))
-                .text_size(px(m::FS_XS))
+                .text_size(px(12.5))
                 .text_color(rgba(p.text_muted))
                 .child(format!("{count}")),
         )

@@ -3,53 +3,39 @@
 //! block's header: same popover, header eye and rows. Hiding goes through the
 //! Layout flags, the one hide mechanism of every panel.
 
+use gpui::AnyElement;
 use gpui::prelude::*;
-use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::{Activate, centre};
-use crate::ui::picker_hide::EYE;
-use crate::ui::tool_picker_items::{CHECK, PICKER_W};
+use crate::ui::pane::{self, Face};
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
+use crate::ui::tool_picker_items::PICKER_W;
 
 /// Probe region of the "⋯" button: the menu anchors to its rect.
 pub(crate) const ANCHOR: &str = "picker-anchor-file";
-const FILES: &str = "\u{eaf0}";
-const GLOBE: &str = "\u{eb01}";
-const DOTS: &str = "\u{ea7c}";
 
-/// The rows: (id, glyph, label, file panel mode).
+/// The rows: (id, icon, label, file panel mode).
 const ROWS: [(&str, &str, &str, &str); 2] = [
-    ("fpm-files", FILES, "Files", "files"),
-    ("fpm-web", GLOBE, "Web", "web"),
+    ("fpm-files", "folder-open", "Files", "files"),
+    ("fpm-web", "globe", "Web", "web"),
 ];
 
 /// "⋯" in the file panel header, next to Files | Web. A click opens the menu,
 /// a click while it is open closes it.
 pub(crate) fn file_panel_dots(open: bool, tx: &Sender<ShellEvent>, p: &Palette) -> AnyElement {
     let tx = tx.clone();
-    let hover_bg = tint(rgba(p.text_primary), 0.10);
-    let fg = rgba(p.text_primary);
-    let btn = div()
-        .id("file-panel-dots")
+    let look = if open { Face::On } else { Face::Plain };
+    let btn = pane::face("file-panel-dots", "ellipsis", pane::BUTTON, look, p)
         .relative()
         .child(crate::probe::registry::probe_area(ANCHOR))
-        .w(px(24.0))
-        .h(px(24.0))
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(px(m::RADIUS_MD))
-        .text_color(rgba(p.text_muted))
-        .cursor_pointer()
         .tooltip(crate::ui::tooltip::tooltip("Panel options"))
-        .when(open, |d| d.bg(hover_bg).text_color(fg))
-        .hover(move |s| s.bg(hover_bg).text_color(fg))
         .on_press(move |_, _| {
             let (x, y) = centre(ANCHOR);
             let _ = tx.try_send(if open {
@@ -57,77 +43,24 @@ pub(crate) fn file_panel_dots(open: bool, tx: &Sender<ShellEvent>, p: &Palette) 
             } else {
                 ShellEvent::OpenFilePanelMenu(x, y)
             });
-        })
-        .child(crate::ui::icon::codicon(DOTS, 16.0));
-    crate::ui::focus_ring::focusable(btn, "file-panel-dots", m::RADIUS_MD, rgba(p.accent_primary))
+        });
+    crate::ui::focus_ring::focusable(btn, "file-panel-dots", m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
 }
 
-pub(crate) fn file_panel_menu(
-    mode: &str,
-    x: f32,
-    y: f32,
-    tx: &Sender<ShellEvent>,
-    vw: f32,
-    vh: f32,
-    p: &Palette,
-) -> AnyElement {
-    let anchor =
-        crate::probe::registry::bounds_of(ANCHOR).unwrap_or([x + PICKER_W / 2.0, y, 0.0, 0.0]);
-    let frame = crate::ui::popover::placement::fit(
-        anchor,
-        [
-            PICKER_W,
-            crate::ui::popover::frame::menu_height(EYE, ROWS.len(), 16.0),
-        ],
-        [vw, vh],
-        crate::ui::popover::placement::Side::Below,
-        6.0,
-    );
-    let mut col = div()
-        .id("file-panel-menu")
-        .occlude()
-        .map(|d| frame.apply(d, [0.0; 2]))
-        .map(|d| crate::ui::popover::frame::menu_box(d, p))
-        .gap(px(1.0))
-        .child(
-            crate::ui::popover::frame::menu_head("PANEL", p)
-                .child(crate::ui::picker_hide::hide_file_panel_button(tx, p)),
-        );
-    let hover_bg = tint(rgba(p.text_primary), 0.10);
+pub(crate) fn file_panel_menu(mode: &str, x: f32, y: f32, tx: &Sender<ShellEvent>) -> AnyElement {
+    let list = Menu::new("file-panel-menu");
+    let eye = crate::ui::picker_hide::hide_file_panel_button(tx, list.p);
+    let mut rows = vec![list.heading("PANEL").child(eye).into_any_element()];
     let web = mode == "web";
-    for (id, glyph, label, row_mode) in ROWS {
-        let active = (row_mode == "web") == web;
+    for (id, icon, label, mode) in ROWS {
         let tx = tx.clone();
-        let row = div()
-            .id(id)
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(m::SPACE_2))
-            .px(px(m::SPACE_3))
-            .py(px(m::SPACE_2))
-            .rounded(px(m::RADIUS_SM))
-            .text_size(px(m::FS_SM))
-            .text_color(rgba(p.text_primary))
-            .cursor_pointer()
-            .hover(move |s| s.bg(hover_bg))
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode(row_mode)));
-                let _ = tx.try_send(ShellEvent::CloseToolPicker);
-            })
-            .child(crate::ui::icon::codicon(glyph, 16.0))
-            .child(div().flex_1().child(label))
-            .when(active, |row| {
-                row.child(crate::ui::icon::codicon(CHECK, 16.0))
-            });
-        col = col.child(crate::ui::focus_ring::focusable(
-            row,
-            id,
-            m::RADIUS_SM,
-            rgba(p.accent_primary),
-        ));
+        let row = list.item(id, label).icon(icon);
+        rows.push(row.checked((mode == "web") == web).click(move |_, _| {
+            let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode(mode)));
+            let _ = tx.try_send(ShellEvent::CloseToolPicker);
+        }));
     }
-    col.into_any_element()
+    let place = Place::below(ANCHOR, [x, y, 0.0, 0.0]);
+    list.sheet(place, PICKER_W, rows).into_any_element()
 }

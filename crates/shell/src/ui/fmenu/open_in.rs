@@ -1,120 +1,51 @@
-//! Каскад «Open In ▸»: отдельный бокс справа от меню (влево при нехватке).
+//! The menu behind "Open In".
 
 use crate::events::EdEvent;
 use crate::events::ShellEvent;
-use crate::ui::fmenu::items::{FA_FOLDER_OPEN, FA_TERMINAL, FA_WINDOW, SUB_W, item};
 use crate::ui::fmenu::model::FileMenu;
-use crate::ui::popover::placement::{Side, fit};
-use gpui::prelude::*;
-use gpui::{div, px};
-use kamin_theme::Palette;
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
+use crate::ui::popover::sheet::Sheet;
 use smol::channel::Sender;
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn open_in(
-    layer: gpui::Div,
-    menu: &FileMenu,
-    is_dir: bool,
-    x: f32,
-    y: f32,
-    menu_w: f32,
-    viewport_w: f32,
-    viewport_h: f32,
-    tx: &Sender<ShellEvent>,
-    p: &Palette,
-) -> gpui::Div {
-    let mut layer = layer;
-    if menu.open_in {
-        // Якорь каскада — правый край ИЗМЕРЕННОГО меню, а не минимальной
-        // ширины 180
-        // Якорь — ИЗМЕРЕННЫЙ rect строки «Open In» (`FileContextMenu.tsx:76`
-        // берёт `e.currentTarget.getBoundingClientRect()`), а не вывод из
-        // коробки меню: вывод промахивался на единицы px.
-        // Строка живёт кадром раньше каскада, так что замер всегда есть;
-        // оценка — только на самый первый кадр меню.
-        let [row_x, row_y, row_w, row_h] =
-            crate::probe::registry::bounds_of("file-menu-openin-row").unwrap_or([
-                x + 5.0,
-                y + 5.0,
-                menu_w - 8.0,
-                31.6,
-            ]);
-        let sub_h = 120.0;
-        let frame = fit(
-            [row_x, row_y, row_w, row_h],
-            [SUB_W, sub_h],
-            [viewport_w, viewport_h],
-            Side::Right,
-            2.0,
-        );
-        let term_dir = if is_dir {
-            menu.path.clone()
-        } else {
-            std::path::Path::new(&menu.path)
-                .parent()
-                .map(|d| d.to_string_lossy().to_string())
-                .unwrap_or_else(|| menu.path.clone())
-        };
-        let mut sub = div()
-            .id("file-menu-sub")
-            .occlude()
-            .map(|d| frame.apply(d, [0.0; 2]))
-            // Коробка каскада для диагностики размещения.
-            .child(crate::probe::registry::probe_area("file-submenu"))
-            // `.menu { max-width: calc(100vw − 16px); overflow-y: auto }` —
-            // длинный каскад скроллится, а не режется
-            .map(|d| crate::ui::popover::frame::menu_box(d, p))
-            .gap(px(1.0));
-        sub = sub.child(item(
-            "fm-oi-reveal",
-            FA_FOLDER_OPEN,
-            "Reveal in File Explorer",
-            false,
-            p,
-            {
-                let tx = tx.clone();
-                let path = menu.path.clone();
-                move || {
-                    crate::os_open::reveal_from(path.clone(), &tx);
-                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                }
-            },
-        ));
-        if is_dir {
-            sub = sub.child(item(
-                "fm-oi-terminal",
-                FA_TERMINAL,
-                "Open in Terminal",
-                false,
-                p,
-                {
-                    let tx = tx.clone();
-                    move || {
-                        let _ =
-                            tx.try_send(ShellEvent::Ed(EdEvent::OpenInTerminal(term_dir.clone())));
-                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                    }
-                },
-            ));
-        } else {
-            sub = sub.child(item(
-                "fm-oi-assoc",
-                FA_WINDOW,
-                "Open in Associated Application",
-                false,
-                p,
-                {
-                    let tx = tx.clone();
-                    let path = menu.path.clone();
-                    move || {
-                        // Без `cmd`: он принимал `&` в пути за новую команду.
-                        let _ = open::that_detached(path.replace('/', "\\"));
-                        let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
-                    }
-                },
-            ));
+/// The row of the first menu this one stands beside.
+pub(crate) const ROW: &str = "file-menu-openin-row";
+
+pub(crate) fn open_in(menu: &FileMenu, tx: &Sender<ShellEvent>) -> Sheet {
+    let list = Menu::new("file-submenu");
+    let closes = {
+        let tx = tx.clone();
+        move || {
+            let _ = tx.try_send(ShellEvent::Ed(EdEvent::CloseFileMenu));
         }
-        layer = layer.child(sub);
-    }
-    layer
+    };
+    let reveal = list
+        .item("fm-oi-reveal", "Reveal in File Explorer")
+        .icon("folder-open")
+        .click({
+            let (tx, path, closes) = (tx.clone(), menu.path.clone(), closes.clone());
+            move |_, _| {
+                crate::os_open::reveal_from(path.clone(), &tx);
+                closes();
+            }
+        });
+    let path = menu.path.clone();
+    let second = if menu.is_dir {
+        let tx = tx.clone();
+        list.item("fm-oi-terminal", "Open in Terminal")
+            .icon("terminal")
+            .click(move |_, _| {
+                let _ = tx.try_send(ShellEvent::Ed(EdEvent::OpenInTerminal(path.clone())));
+                closes();
+            })
+    } else {
+        list.item("fm-oi-assoc", "Open in Associated Application")
+            .icon("app-window")
+            .click(move |_, _| {
+                // Not through `cmd`: an `&` in a path would begin a new command.
+                let _ = open::that_detached(path.replace('/', "\\"));
+                closes();
+            })
+    };
+    list.sheet(Place::cascade(ROW), 200.0, [reveal, second])
 }

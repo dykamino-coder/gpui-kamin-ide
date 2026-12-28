@@ -10,6 +10,8 @@ use crate::ui::focus_ring::FocusRing;
 use crate::events::CzEvent;
 use crate::ui::activate::Activate;
 use crate::ui::ext_row::{ext_row, group_header};
+use crate::ui::icon::ui_icon;
+use crate::ui::pane;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use gpui_component::scroll::ScrollableElement as _;
@@ -17,11 +19,12 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 
 /// Тело Extensions-панели. None = загрузка.
 pub fn extensions_panel(
+    alone: bool,
     exts: Option<&Vec<ExtDesc>>,
     icons: &std::collections::HashMap<String, Option<String>>,
     status: &str,
@@ -54,49 +57,32 @@ pub fn extensions_panel(
     let installed: Vec<&ExtDesc> = sorted.iter().copied().filter(|e| !e.builtin).collect();
     let builtin: Vec<&ExtDesc> = sorted.iter().copied().filter(|e| e.builtin).collect();
 
-    // .header: «EXTENSIONS» + .installBtn (accent 14% + бордер 40%)
     let header = {
-        let tx = tx.clone();
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(m::SPACE_2))
-            .flex_shrink_0()
-            .pl(px(m::SPACE_3))
-            .pr(px(m::SPACE_2))
-            .py(px(m::SPACE_1))
-            .text_size(px(m::FS_XS))
-            .letter_spacing(px(m::FS_XS * 0.04))
-            .text_color(rgba(p.text_muted))
-            .child("EXTENSIONS")
+        let (tx, raise) = (tx.clone(), rgba(p.bg_surface));
+        pane::tool_head(alone, p)
+            .child(pane::title("Extensions", p))
             .child(
                 div()
                     .id("ext-install-vsix")
-                    .focus_ring("ext-install-vsix", 4.0, rgba(p.accent_primary))
-                    // `.installBtn { letter-spacing: 0 }`
-                    .letter_spacing(px(0.))
+                    .focus_ring("ext-install-vsix", 9.0, rgba(p.accent_primary))
                     .flex()
+                    .flex_shrink_0()
                     .items_center()
-                    .gap(px(4.0))
-                    .px(px(m::SPACE_2))
-                    .py(px(3.0))
-                    .rounded(px(m::RADIUS_SM))
-                    .border_1()
-                    .border_color(tint(rgba(p.accent_primary), 0.4))
-                    .bg(tint(rgba(p.accent_primary), 0.14))
+                    .gap(px(7.0))
+                    .h(px(30.0))
+                    .px(px(m::SPACE_3))
+                    .rounded(px(9.0))
+                    .bg(rgba(p.raise))
+                    .text_size(px(m::FS_TAB))
                     .text_color(rgba(p.text_primary))
                     .cursor_pointer()
-                    .hover({
-                        let hb = tint(rgba(p.accent_primary), 0.26);
-                        move |s| s.bg(hb)
-                    })
+                    .hover(move |s| s.bg(raise))
                     .tooltip(crate::ui::tooltip::tooltip("Install from a .vsix archive"))
                     .on_press(move |_, cx| {
                         cx.stop_propagation();
                         let _ = tx.try_send(ShellEvent::Cz(CzEvent::InstallVsixPrompt));
                     })
-                    .child(crate::ui::icon::codicon("\u{eac2}", 12.0)) // cloud-download
+                    .child(ui_icon("download", 14.0).text_color(rgba(p.text_secondary)))
                     .child("Install"),
             )
     };

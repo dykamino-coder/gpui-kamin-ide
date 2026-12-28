@@ -43,6 +43,24 @@ impl RootView {
         } else if self.rename_input.is_some() {
             self.rename_input = None;
         }
+        if self.style_window && self.style.all {
+            if self.style.find.is_none() {
+                let hint = format!("Search {} themes", self.style.themes.len());
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
+                window.focus(&input.read(cx).focus_handle(cx), cx);
+                self.style.find_sub =
+                    Some(cx.subscribe(&input, |this, input, event: &InputEvent, cx| {
+                        if matches!(event, InputEvent::Change) {
+                            this.style.query = input.read(cx).value().to_string();
+                            cx.notify();
+                        }
+                    }));
+                self.style.find = Some(input);
+            }
+        } else if self.style.find.is_some() {
+            self.style.find = None;
+            self.style.find_sub = None;
+        }
         // QuickPick: фильтр-инпут (Change → перефильтр)
         if self.quick_pick.is_some() && self.qp_input.is_none() {
             let input = cx.new(|cx| {
@@ -108,28 +126,6 @@ impl RootView {
                 }));
             self.cz.log_filter_input = Some(input);
             self.cz.log_filter_panel = self.cz.customize_panel;
-        }
-        // Скрим внутрь вебвью: div rgba(0,0,0,.5) через evaluate_script —
-        // затемняет страницу вместе с фоном
-        // Скрим ПЕРЕХВАТЫВАЕТ колесо и клики: с pointer-events:none под
-        // модалкой прокручивался и кликался контент вебвью (владелец, 2026-10-13)
-        {
-            let dim = self.palette_open
-                || self.sov.quickopen_open
-                || self.sov.fif_open
-                || self.sov.ws_open
-                || self.modal.is_some();
-            if dim != self.webview_scrim {
-                self.webview_scrim = dim;
-                let js = if dim {
-                    "(function(){if(!window.__kaminScrim){var d=document.createElement('div');d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:2147483647';var stop=function(e){e.preventDefault();e.stopPropagation();};['wheel','mousedown','mouseup','click','contextmenu'].forEach(function(t){d.addEventListener(t,stop,{passive:false,capture:true});});document.documentElement.appendChild(d);window.__kaminScrim=d;}})();"
-                } else {
-                    "(function(){if(window.__kaminScrim){window.__kaminScrim.remove();window.__kaminScrim=null;}})();"
-                };
-                for id in crate::host_link::KNOWN_WEBVIEWS {
-                    crate::web::execute_script(id, js);
-                }
-            }
         }
         // Палитра команд: инпут + подписка на Change (перефильтр по вводу)
         if self.palette_open && self.palette_input.is_none() {

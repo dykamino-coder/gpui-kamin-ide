@@ -1,7 +1,5 @@
 //! Фильтр палитры: гейт when и отбор по запросу.
 
-pub(crate) const PALETTE_W: f32 = 640.0;
-pub(crate) const PALETTE_TOP: f32 = 84.0;
 pub(crate) const MAX_ROWS: usize = 50;
 /// Команда реестра (id/title/category) для палитры.
 #[derive(Clone)]

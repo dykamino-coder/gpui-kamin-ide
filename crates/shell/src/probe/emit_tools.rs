@@ -3,6 +3,7 @@
 
 use crate::events::CzEvent;
 use crate::events::EdEvent;
+use crate::events::StyleEvent;
 use crate::events::TermEvent;
 use crate::events::TreeEvent;
 use crate::host_link::ShellEvent;
@@ -98,15 +99,28 @@ pub(crate) fn emit_tools(kind: &str, req: &Value, sid: String, name: String) -> 
             _ => "main",
         }),
         "layoutPopover" => ShellEvent::ToggleLayoutPopover,
-        "appearance" => ShellEvent::ToggleAppearancePopover,
-        // {"cmd":"emit","kind":"contribTheme","id":"<themeId>","name":"<путь
-        // к json>","dir":true(=dark uiTheme)} — применить contributed-тему
-        // (стенды матрицы тем: вернуть тему юзера после прогонов dark/light)
-        "contribTheme" => ShellEvent::Cz(CzEvent::SetContributedTheme(
-            sid,
-            name,
+        "appearance" => ShellEvent::ToggleStyleWindow,
+        // {"cmd":"emit","kind":"wear","id":"<theme>"}; also "wearIcons",
+        // "allThemes" with "dir", "picture" with "name" and "x"/"y" for blur
+        // and depth.
+        "wear" => ShellEvent::Style(StyleEvent::Wear(sid)),
+        "wearIcons" => ShellEvent::Style(StyleEvent::WearIcons(sid)),
+        "allThemes" => ShellEvent::Style(StyleEvent::AllThemes(
             req.get("dir").and_then(Value::as_bool).unwrap_or(true),
         )),
+        "picture" => {
+            let part = |key: &str, other: f32| {
+                (req.get(key).and_then(Value::as_f64)).map_or(other, |v| v as f32)
+            };
+            let own = crate::backdrop::Look::default();
+            let look = crate::backdrop::Look {
+                photo: name,
+                blur: part("x", own.blur),
+                depth: part("y", own.depth),
+                own: String::new(),
+            };
+            ShellEvent::Style(StyleEvent::Picture(look, true))
+        }
         "customizePanel" => ShellEvent::Cz(CzEvent::SetCustomizePanel(
             crate::ui::customize::PANELS
                 .iter()

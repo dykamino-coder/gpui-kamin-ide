@@ -1,14 +1,12 @@
-//! Правая колонка: карты тулов и их слоты.
-//!
-//!Верхняя и
-//! нижняя карты показываются независимо (флаги `rightPanelTopVisible` и
-//! `rightPanelBottomVisible`); одна оставшаяся карта занимает всю высоту,
-//! а оба рейла стоят рядом с ней.
+//! The right column: two panels that are shown independently. One that is left
+//! alone takes the whole height. Their tools stand in the strip at the edge of
+//! the window (`right_rails`).
 
 use crate::activity::PanelSlot;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
+use crate::ui::webview_body::gap_wrap;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Window, div, px};
 use kamin_metrics as m;
@@ -23,23 +21,14 @@ impl RootView {
     ) -> AnyElement {
         let top_on = self.layout.right_panel_top_visible;
         let bottom_on = self.layout.right_panel_bottom_visible;
-        // Обе карты → у каждой свой рейл и сплиттер между ними; одна карта →
-        // она на всю высоту, рейлы обеих карт стопкой рядом с ней (так
-        // скрытая карта возвращается кликом по своему рейлу)
         let both = top_on && bottom_on;
         let split = self.right_split;
-        // `.splitHandle { height: 10px }` — ручка не сжимается и съедает
-        // высоту у обеих карт
-        const SPLIT_HANDLE_H: f32 = 10.0;
         // Высота колонки ИЗ ВЬЮПОРТА, не из probe: замер прошлого кадра
         // на прыжке размера (restore из maximize) давал верхней карте
         // высоту больше колонки, и нижняя (flex_basis 0 → нулевой вес
         // сжатия) обнулялась — «панель пропала» (аудит ресайза, ф.1/2).
         // Колонка всегда во всю высоту body — формула точна на ЭТОМ кадре.
-        let col_h = {
-            let vp = window.viewport_size();
-            (f32::from(vp.height) - m::TITLEBAR_HEIGHT - m::STATUS_BAR_HEIGHT).max(0.0)
-        };
+        let col_h = m::body_height(window.viewport_size().height.into());
         let mut right_col = div()
             .relative()
             // Досье 56 — КОЛОНКА; `right-top` это её верхняя карта,
@@ -52,47 +41,31 @@ impl RootView {
             // `.column { min-height: 0 }` (`RightPanel.module.css:10`)
             .min_h(px(0.));
         if top_on {
-            let rail = if both {
-                self.slot_rail(PanelSlot::RightTop, false, p)
-            } else {
-                self.right_rail_stack(p)
-            };
             let card = self.right_card(PanelSlot::RightTop, p, window, cx);
             right_col = right_col.child(
                 div()
                     .map(|d| {
                         if both {
-                            // Оригинал даёт ОБЕИМ картам процентный базис,
-                            // а ручка `flex-shrink: 0; height: 10px`
-                            // (`:128-131`) вычитается из остатка, поэтому
-                            // фактическая высота верха = `split·(H − 10)`.
-                            // Мы брали `split·H` и при H 1000, split .55
-                            // давали 550 вместо 544.5
-                            d.h(px((split * (col_h - SPLIT_HANDLE_H)).max(0.0)))
+                            d.h(px((split * (col_h - m::GAP)).max(0.0)))
                         } else {
                             d.flex_1().min_h(px(0.))
                         }
                     })
                     .w_full()
-                    .child(crate::ui::right_column::card_with_rail(card, rail)),
+                    .child(gap_wrap(card)),
             );
         }
         if both {
-            right_col = right_col.child(self.splitter(DragKind::RightSplit, p, cx));
+            right_col = right_col.child(self.splitter(DragKind::RightSplit, cx));
         }
         if bottom_on {
-            let rail = if both {
-                self.slot_rail(PanelSlot::RightBottom, true, p)
-            } else {
-                self.right_rail_stack(p)
-            };
             let card = self.right_card(PanelSlot::RightBottom, p, window, cx);
             right_col = right_col.child(
                 div()
                     .flex_1()
                     .min_h(px(0.))
                     .min_w(px(0.))
-                    .child(crate::ui::right_column::card_with_rail(card, rail)),
+                    .child(gap_wrap(card)),
             );
         }
         right_col.into_any_element()
@@ -120,8 +93,8 @@ impl RootView {
                 crate::ui::panel_placeholder::SlotIcon::RightBottom,
             ),
         };
-        let body = self.tool_body(slot, p, window, cx);
-        crate::ui::glint::glint_surface_wv_holed(
+        let body = self.headed_tool(slot, p, window, cx);
+        crate::ui::card::card(
             p,
             div()
                 .id(id)
@@ -144,6 +117,5 @@ impl RootView {
                 })
                 .into_any_element(),
         )
-        .into_any_element()
     }
 }

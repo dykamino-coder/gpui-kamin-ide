@@ -17,9 +17,6 @@ pub const SEARCH: &str = "\u{ea6d}";
 // FontAwesome 7 Free (тот же woff2, что шипит kamin-ide);
 // solid = weight 900 внутри WWS-семейства DirectWrite
 pub const FA_FAMILY: &str = "Font Awesome 7 Free";
-pub const FA_TABLE_COLUMNS: &str = "\u{f0db}";
-pub const FA_BUG: &str = "\u{f188}";
-pub const FA_PLUS: &str = "\u{2b}";
 
 /// FontAwesome-глиф (solid, weight 900) в боксе 16×16.
 pub fn fa(glyph: &'static str, font_px: f32) -> Div {
@@ -144,4 +141,13 @@ mod tests {
         assert!(data_uri_image("data:image/png,raw").is_none());
         assert!(data_uri_image("extensions").is_none());
     }
+}
+
+/// An outline icon of the interface: a file of `assets/icons/ui`. It takes the
+/// colour of `text_color` and nothing from its parent.
+pub(crate) fn ui_icon(name: &str, side: f32) -> gpui::Svg {
+    gpui::svg()
+        .path(gpui::SharedString::from(format!("icons/ui/{name}.svg")))
+        .flex_shrink_0()
+        .size(gpui::px(side))
 }

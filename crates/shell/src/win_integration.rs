@@ -120,7 +120,7 @@ pub fn register_context_menu() {
     };
     for key in MENU_KEYS {
         let hk = format!("HKCU\\{key}");
-        reg(&["add", &hk, "/ve", "/d", "Open with KaminIDE", "/f"]);
+        reg(&["add", &hk, "/ve", "/d", "Open with KaminADE", "/f"]);
         reg(&["add", &hk, "/v", "Icon", "/d", &exe_str, "/f"]);
         reg(&[
             "add",

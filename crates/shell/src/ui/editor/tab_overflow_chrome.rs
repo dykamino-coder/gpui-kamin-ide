@@ -1,85 +1,27 @@
-//! Общие кнопка и меню переполнения редакторских вкладок.
-use crate::colors::{rgba, tint};
-use crate::ui::popover::placement::{Side, fit};
-use gpui::{SharedString, div, prelude::*, px};
-use kamin_metrics as m;
+//! The button and the list of the tabs of an editor that did not fit.
+use crate::ui::pane;
+use crate::ui::popover::item::Item;
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
+use crate::ui::popover::sheet::Sheet;
+use gpui::{AnyElement, SharedString, prelude::*};
 use kamin_theme::Palette;
 
 pub(crate) fn button(id: SharedString, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id.clone())
-        .child(crate::probe::registry::probe_area(id.to_string()))
+    let probe = crate::probe::registry::probe_area(id.to_string());
+    pane::face(id, "chevron-down", pane::BUTTON, pane::Face::Plain, p)
         .relative()
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(px(24.0))
-        .h(px(24.0))
-        .mr(px(m::SPACE_1))
-        .rounded(px(m::RADIUS_SM))
-        .text_size(px(m::FS_SM))
-        .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
-        .hover(|s| {
-            s.bg(rgba(p.bg_surface_hover))
-                .text_color(rgba(p.text_primary))
-        })
-        .child(crate::ui::icon::codicon(
-            crate::ui::icon::CHEVRON_DOWN,
-            16.0,
-        ))
+        .child(probe)
 }
 
-pub(crate) fn menu(
-    id: SharedString,
-    trigger: &str,
-    viewport: [f32; 2],
-    p: &Palette,
-) -> gpui::Stateful<gpui::Div> {
-    let anchor = crate::probe::registry::bounds_of(trigger).unwrap_or([0.0, 0.0, 24.0, 24.0]);
-    let frame = fit(
-        anchor,
-        [240.0, 0.6 * viewport[1]],
-        viewport,
-        Side::Below,
-        2.0,
-    );
-    div()
-        .id(id)
-        .occlude()
-        .map(|d| frame.apply(d, [0., 0.]))
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown())
-        .p(px(m::SPACE_1))
-        .flex()
-        .flex_col()
+/// The list under its button `trigger`; it names every open tab, not only the
+/// hidden ones.
+pub(crate) fn menu(list: Menu, trigger: &str, rows: impl IntoIterator<Item = AnyElement>) -> Sheet {
+    let place = Place::below(trigger, [0.0, 0.0, 24.0, 24.0]);
+    list.sheet(place, 260.0, rows)
 }
 
-pub(crate) fn item(id: SharedString, active: bool, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .px(px(m::SPACE_2))
-        .py(px(5.0))
-        .rounded(px(m::RADIUS_SM))
-        .text_size(px(m::FS_SM))
-        .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
-        .when(active, |d| {
-            d.bg(tint(rgba(p.accent_primary), 0.16))
-                .text_color(rgba(p.text_primary))
-        })
-        .when(!active, |d| {
-            d.hover(|s| {
-                s.bg(rgba(p.bg_surface_hover))
-                    .text_color(rgba(p.text_primary))
-            })
-        })
+/// The tab in front is checked.
+pub(crate) fn item(list: Menu, id: SharedString, title: &str, active: bool) -> Item {
+    list.item(id, title.to_string()).checked(active)
 }

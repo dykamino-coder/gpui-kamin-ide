@@ -1,6 +1,6 @@
 //! Вклады расширений в статус-бар: разметка и rich-текст.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::probe::registry::probe_area;
 use crate::ui::activate::Activate;
 use crate::ui::icon::codicon;
@@ -61,7 +61,7 @@ fn rich_text(
                 // `.item:hover { color: text-primary }` наследуется и
                 // глифом-codicon
                 out.push(
-                    codicon(glyph, 12.0)
+                    codicon(glyph, 14.0)
                         .text_color(base)
                         .group_hover(group.clone(), move |st| st.text_color(hover))
                         .into_any_element(),
@@ -101,12 +101,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
             }
         })
         .unwrap_or(rgba(p.text_muted));
-    // `.item:hover { background: bg-surface 60%; color: text-primary }` —
-    // ровно как у встроенных элементов ниже. Две копии логики разошлись:
-    // здесь стояло `text-primary 8%` и цвет текста не поднимался.
-    let hover_bg = tint(rgba(p.bg_surface), 0.6);
     let hover_fg = rgba(p.text_primary);
-    // .item: padding 0 8, radius-xs (был r-sm + py1)
     let group = SharedString::from(format!("sbi-g-{}", it.id));
     let mut el = div()
         .id(SharedString::from(format!("sbi-{}", it.id)))
@@ -117,9 +112,9 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
         .child(probe_area("status-item-contributed"))
         .flex()
         .items_center()
-        .gap(px(4.0))
-        .px(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_XS))
+        .flex_shrink_0()
+        .gap(px(7.0))
+        .px(px(super::item::SIDE))
         .text_color(fg)
         .children(rich_text(&it.text, fg, &group, hover_fg));
     // Тултип — только у КЛИКАБЕЛЬНОГО элемента: некликабельный в оригинале
@@ -131,7 +126,7 @@ pub(crate) fn contrib(it: &ContribItem, p: &Palette) -> AnyElement {
     if let Some(cmd) = it.command.clone() {
         el = el
             .cursor_pointer()
-            .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+            .hover(move |s| s.text_color(hover_fg))
             .on_press(move |_, _| {
                 let cmd = cmd.clone();
                 crate::host_link::send_rpc("kamin:command:execute", vec![serde_json::json!(cmd)]);

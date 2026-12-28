@@ -7,7 +7,6 @@
 
 use gpui::{AnyElement, Context, MouseDownEvent};
 use kamin_metrics as m;
-use kamin_theme::Palette;
 
 use crate::root::{DragKind, RootView};
 use crate::ui::splitter::{h_handle, v_handle};
@@ -32,12 +31,7 @@ impl DragKind {
 
 impl RootView {
     /// The handle that `kind` drags.
-    pub(crate) fn splitter(
-        &self,
-        kind: DragKind,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(crate) fn splitter(&self, kind: DragKind, cx: &mut Context<Self>) -> AnyElement {
         let (id, columns) = (kind.handle_id(), kind.between_columns());
         let (show, dragging) = (self.handle_show(kind), self.drag.is_some());
         let down = cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -51,16 +45,15 @@ impl RootView {
             }
         });
         if columns {
-            return v_handle(id, p, show, dragging, down, hover);
+            // The gap beside the sidebar is all on its right.
+            let from = if kind == DragKind::Sidebar {
+                0.0
+            } else {
+                -m::GAP / 2.0
+            };
+            return v_handle(id, show, dragging, from, down, hover);
         }
-        // The right column holds its rail too and is 4 wider than its card:
-        // the grip stands in the middle of the card.
-        let (left, right) = if kind == DragKind::RightSplit {
-            (4.0, m::ACTIVITY_BAR_WIDTH)
-        } else {
-            (0.0, 0.0)
-        };
-        h_handle(id, p, show, dragging, right, left, down, hover)
+        h_handle(id, show, dragging, down, hover)
     }
 
     /// Remembers the hover of the handle. `true`: the look changed.

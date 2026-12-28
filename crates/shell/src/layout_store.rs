@@ -101,6 +101,7 @@ pub(crate) fn load_default_preset() -> Option<LayoutSnapshot> {
         .into_iter()
         .filter(|preset| preset.default)
         .find_map(|preset| serde_json::from_value(preset.snapshot).ok())
+        .map(LayoutSnapshot::chosen)
 }
 
 /// Единый startup-приоритет: выбор пользователя сильнее состояния сессии,
@@ -117,7 +118,17 @@ pub(crate) fn select_startup_layout(
 pub fn load() -> LayoutSnapshot {
     let stored = std::fs::read_to_string(layout_path())
         .ok()
-        .and_then(|raw| serde_json::from_str::<LayoutSnapshot>(&raw).ok());
+        .and_then(|raw| serde_json::from_str::<LayoutSnapshot>(&raw).ok())
+        .map(|stored| {
+            let look = stored.look;
+            let layout = stored.in_this_look();
+            if layout.look != look
+                && let Ok(whole) = serde_json::to_value(&layout)
+            {
+                save_patch(whole);
+            }
+            layout
+        });
     select_startup_layout(load_default_preset(), None, stored)
 }
 

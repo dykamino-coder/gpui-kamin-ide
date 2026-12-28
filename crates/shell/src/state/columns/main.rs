@@ -33,11 +33,11 @@ impl RootView {
                         .w_full()
                         .child(gap_wrap(chat_content)),
                 )
-                .child(self.splitter(DragKind::MainBottom, p, cx))
+                .child(self.splitter(DragKind::MainBottom, cx))
                 .child(div().flex_1().min_h(px(0.)).min_w(px(0.)).child(gap_wrap({
                     let slot = crate::activity::PanelSlot::MainBottom;
                     let body = self.tool_body(slot, p, window, cx);
-                    crate::ui::glint::glint_surface_wv_holed(
+                    crate::ui::card::card(
                         p,
                         div()
                             .id("main-bottom")
@@ -81,7 +81,7 @@ impl RootView {
             // Main-слот СО СТРИПОМ («Claude Bridge»-таб + «…»), как оригинал
             let slot = crate::activity::PanelSlot::Main;
             let body = self.tool_body(slot, p, window, cx);
-            crate::ui::glint::glint_surface_wv_holed(
+            crate::ui::card::card(
                 p,
                 div()
                     .id("main-slot")
@@ -106,7 +106,7 @@ impl RootView {
             .into_any_element()
         } else {
             // Welcome занимает всю карту, без стрипа-хедера (как оригинал)
-            crate::ui::glint::glint_surface_wv_holed(
+            crate::ui::card::card(
                 p,
                 div()
                     .id("main-slot")

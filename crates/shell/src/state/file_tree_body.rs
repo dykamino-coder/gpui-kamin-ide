@@ -27,27 +27,12 @@ fn probe_id_of(slot: &'static str) -> &'static str {
 }
 
 impl RootView {
-    /// Ширина панели дерева в слоте — из раскладки, а не из probe прошлого
-    /// кадра.
-    fn tree_panel_width(&self, slot: &'static str) -> f32 {
-        // Ширина панели минус её паддинги. Файловая колонка задана долей от
-        // рабочей области — её пиксели считает раскладка кадра, поэтому берём
-        // последнюю известную ширину области (probe колонки, не панели).
-        let px = match slot {
-            "sidebar" => self.panel_widths().0,
-            "rightTop" | "rightBottom" => self.panel_widths().1,
-            _ => crate::probe::registry::bounds_of("file-tree")
-                .map(|[_, _, w, _]| w)
-                .unwrap_or(320.0),
-        };
-        px.max(120.0)
-    }
-
     /// Пропсы панели дерева для слота.
     fn file_tree_props(&self, slot: &'static str) -> FileTreeProps {
         FileTreeProps {
             workspace: self.workspace.clone().map(gpui::SharedString::from),
-            width: self.tree_panel_width(slot),
+            alone: !(crate::activity::PanelSlot::ALL.iter())
+                .any(|s| s.as_str() == slot && s.has_tabs()),
             all_collapsed: self.tree_all_collapsed,
             has_editor_file: !self.ed.editor_tabs.is_empty(),
             theme: self.theme,

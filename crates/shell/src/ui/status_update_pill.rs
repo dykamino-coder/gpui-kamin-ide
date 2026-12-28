@@ -9,7 +9,8 @@ use smol::channel::Sender;
 
 use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::icon::codicon;
+use crate::ui::icon::ui_icon;
+use crate::ui::status::item::SIDE;
 
 /// `ver` — версия из манифеста, `version` — текущая; `downloading` —
 /// (скачано, всего) во время установки.
@@ -24,24 +25,23 @@ pub(crate) fn update_pill(
         .id("update-pill")
         .flex()
         .items_center()
-        // `.item { gap: 4; padding: 0 8 }` — было 3 и py 1
-        .gap(px(m::SPACE_1))
-        .px(px(m::SPACE_2))
-        .rounded(px(m::RADIUS_XS))
-        .bg(tint(rgba(p.accent_primary), 0.22))
+        .h(px(22.0))
+        .mx(px(SIDE - 2.0))
+        .px(px(10.0))
+        .rounded(px(7.0))
+        .bg(tint(rgba(p.accent_primary), 0.16))
         .text_color(rgba(p.accent_primary))
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(gpui::FontWeight(560.0))
         // Во время закачки оригинал рисует `div` без `.clickable` —
         // курсор обычный
         .when(downloading.is_none(), |d| d.cursor_pointer())
-        // .update:hover = accent 34%
         .hover({
-            let hb = tint(rgba(p.accent_primary), 0.34);
+            let hb = tint(rgba(p.accent_primary), 0.26);
             move |s| s.bg(hb)
         })
         .tooltip(crate::ui::tooltip::tooltip(match downloading {
-            Some(_) => "Downloading the KaminIDE update…".to_string(),
-            None => format!("Update to KaminIDE {ver} — you have {version}"),
+            Some(_) => "Downloading the KaminADE update…".to_string(),
+            None => format!("Update to KaminADE {ver} — you have {version}"),
         }))
         // `installUpdate()` — качаем и ставим САМИ, как оригинал;
         // повторный клик во время установки игнорируется
@@ -55,8 +55,6 @@ pub(crate) fn update_pill(
                 }
             }
         })
-        // codicon-cloud-download = eac2; ea9a — это arrow-down, другой
-        // глиф. `.downloading { overflow: hidden }` + заливка
         .when(downloading.is_some(), |d| d.relative().overflow_hidden())
         .when_some(downloading, |d, (done, total)| {
             let frac = match total {
@@ -89,7 +87,7 @@ pub(crate) fn update_pill(
                 } else {
                     m::SPACE_1
                 }))
-                .child(codicon("\u{eac2}", 12.0))
+                .child(ui_icon("download", 14.0).text_color(rgba(p.accent_primary)))
                 .child(match downloading {
                     Some((done, Some(total))) if total > 0 => {
                         format!("Updating {}%", (done * 100 / total).min(100))

@@ -106,8 +106,8 @@ impl RootView {
         if keep != "layout_popover" {
             self.layout_popover = false;
         }
-        if keep != "appearance_popover" {
-            self.appearance_popover = false;
+        if keep != "style_window" {
+            self.style_window = false;
         }
         if keep != "new_session_menu" {
             self.new_session_menu = None;

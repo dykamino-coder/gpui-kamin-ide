@@ -13,35 +13,35 @@ impl Render for Fixture {
         let vw = f32::from(window.viewport_size().width);
         let vh = f32::from(window.viewport_size().height);
         let (x, y) = (vw - 20., vh / 2.);
-        let p = kamin_theme::ThemeKind::Dark.palette();
+        let p = kamin_theme::ThemeKind::Dark.on_glass();
         let tx = &self.tx;
         let content = match self.kind {
             0 | 12 => tool_picker::tool_picker(
                 crate::activity::PanelSlot::Sidebar,
                 true,
-                x,
-                y,
-                self.kind == 0,
+                (x, y, self.kind == 0),
                 &crate::activity::ActivityModel::default(),
                 tx,
-                vw,
-                vh,
-                window,
-                p,
             ),
-            1 => layout_popover::layout_popover(&Default::default(), vw, vh, tx, p),
-            2 => appearance_popover::appearance_popover(
-                kamin_theme::ThemeKind::Dark,
-                "system",
-                &[],
-                None,
-                &[],
-                None,
-                vw,
-                vh,
-                window,
+            1 => layout_popover::layout_popover(&Default::default(), tx),
+            2 => style::style_window(
+                &style::View {
+                    themes: &crate::theme::skins::all(),
+                    recent: &crate::theme::catalog::Wardrobe::default().recent,
+                    worn: "kamin.dark",
+                    follows_system: true,
+                    dark: true,
+                    samples: &Default::default(),
+                    packs: &crate::icon_theme::own_packs(),
+                    icons: "",
+                    pack_samples: &Default::default(),
+                    look: &Default::default(),
+                    own_photo: None,
+                    all: false,
+                    find: None,
+                    query: "",
+                },
                 tx,
-                p,
             ),
             3 => context_menu::session_menu(
                 &context_menu::SessionMenu {
@@ -56,9 +56,6 @@ impl Render for Fixture {
                     y,
                 },
                 tx,
-                vw,
-                vh,
-                p,
             ),
             4 => web_menu::web_menu(
                 &web_menu::WebMenuState {
@@ -70,9 +67,6 @@ impl Render for Fixture {
                         .collect(),
                 },
                 tx,
-                vw,
-                vh,
-                p,
             ),
             5 => file_menu::file_menu(
                 &file_menu::FileMenu {
@@ -86,11 +80,8 @@ impl Render for Fixture {
                 },
                 &[],
                 tx,
-                vw,
-                vh,
-                p,
             ),
-            6 => file_panel_menu::file_panel_menu("files", x, y, tx, vw, vh, p),
+            6 => file_panel_menu::file_panel_menu("files", x, y, tx),
             7 => editor::tab_menu::editor_tab_menu(
                 &editor::tab_menu::EditorTabMenu {
                     index: 0,
@@ -100,11 +91,8 @@ impl Render for Fixture {
                     pinned: false,
                 },
                 tx,
-                vw,
-                vh,
-                p,
             ),
-            8 => tabs::overflow::tabs_overflow_menu(&[], x, y, vw, vh, tx, p),
+            8 => tabs::overflow::tabs_overflow_menu(&[], x, y, tx),
             9 => div()
                 .absolute()
                 .left(px(vw - 30.))
@@ -112,11 +100,11 @@ impl Render for Fixture {
                 .w(px(30.))
                 .h(px(30.))
                 .child(overlay_cover::window_overlay(
-                    term_shell_menu::shell_menu(None, vw, vh, p, tx),
+                    term_shell_menu::shell_menu(None, tx),
                     60,
                 ))
                 .into_any_element(),
-            10 => new_session_menu::new_session_menu(x, y, vw, vh, tx, p),
+            10 => new_session_menu::new_session_menu(x, y, tx),
             11 => div()
                 .absolute()
                 .left(px(vw - 24.))
@@ -125,13 +113,12 @@ impl Render for Fixture {
                 .h(px(24.))
                 .child(overlay_cover::window_overlay(
                     editor::tab_overflow_chrome::menu(
-                        "test-overflow".into(),
+                        popover::menu::Menu::new("test-overflow"),
                         "test-missing-trigger",
-                        [vw, vh],
-                        p,
-                    )
-                    .children(
-                        (0..30).map(|i| div().flex_shrink_0().h(px(32.)).child(format!("Tab {i}"))),
+                        (0..30).map(|i| {
+                            let row = div().flex_shrink_0().h(px(32.));
+                            row.child(format!("Tab {i}")).into_any_element()
+                        }),
                     ),
                     60,
                 ))
@@ -140,14 +127,7 @@ impl Render for Fixture {
                 .absolute()
                 .left(px(vw - 30.))
                 .top(px(vh - 30.))
-                .child(ds::dropdowns::sample_dropdown(
-                    true,
-                    "dark",
-                    false,
-                    tx,
-                    p,
-                    [vw, vh],
-                ))
+                .child(ds::dropdowns::sample_dropdown(true, "dark", tx, p))
                 .into_any_element(),
         };
         div().relative().size_full().child(content)

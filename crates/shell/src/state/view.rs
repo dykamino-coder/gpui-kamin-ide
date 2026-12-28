@@ -55,7 +55,7 @@ impl Render for RootView {
             self.main_column(window, cx, p, no_sessions, main_split, chat_content);
 
         // ── Файловая колонка: [modeHeader Files|Web] + контент + drawer
-        let file_column: AnyElement = self.file_column(window, cx, p, viewport_h, file_bottom_px);
+        let file_column: AnyElement = self.file_column(window, cx, p, file_bottom_px);
 
         // ── Правая колонка: [card+rail] / handle(pr 48) / [card+rail]
         let right_column_el: AnyElement = self.right_column(window, cx, p);
@@ -71,12 +71,45 @@ impl Render for RootView {
             right_fills,
         } = self.column_wraps(
             cx,
-            p,
             main_column,
             file_column,
             right_column_el,
             file_w,
             right_w,
+        );
+        let left = self.left_side(window, cx, p, sidebar_w);
+        let top = self.top_strip(p, window, viewport_w);
+        let body = self.body_row(
+            window,
+            p,
+            main_wrap,
+            main_file_handle,
+            file_wrap,
+            file_right_handle,
+            right_wrap,
+            right_fills,
+            log_filter_focused,
+            design_input_focused,
+            no_sessions,
+        );
+        let status = crate::ui::status_bar::status_bar(
+            self.status_counts,
+            self.update_available.as_ref().map(|u| u.version.clone()),
+            self.update_progress,
+            self.status_items.values().cloned().collect(),
+            !self.ed.editor_tabs.is_empty(),
+            self.ed.editor_tabs.get(self.ed.editor_active).map(|tab| {
+                let caret = tab.input.read(cx).cursor_position();
+                (caret.line + 1, caret.character + 1)
+            }),
+            self.ed
+                .editor_tabs
+                .get(self.ed.editor_active)
+                .map(|t| t.eol)
+                .filter(|_| !self.ed.editor_tabs.is_empty()),
+            env!("CARGO_PKG_VERSION"),
+            &self.tx,
+            p,
         );
         let root = div()
             .relative()
@@ -129,47 +162,23 @@ impl Render for RootView {
             .map(|root| self.bind_actions(root, cx))
             .map(|root| self.bind_mouse(root, cx))
             .flex()
-            .flex_col()
             .size_full()
             .font(ui_font())
             .text_color(rgba(p.text_primary))
-            // Браузерный `line-height: normal` для Bricolage = 1.169 (замер в
-            // оригинале: 13px → 15.2px строка). gpui по умолчанию 1.618 —
-            // из-за этого КАЖДАЯ строка без фиксированной высоты выходила
-            // на ~5px выше оригинала (нав Customize: 39 вместо 31.2).
-            .line_height(gpui::relative(1.169))
+            .line_height(gpui::relative(1.25))
             .map(|root| self.with_canvas_layers(root, p, cx))
-            .map(|root| self.with_chrome(root, p, window, viewport_w))
-            .child(self.body_row(
-                window,
-                cx,
-                p,
-                main_wrap,
-                main_file_handle,
-                file_wrap,
-                file_right_handle,
-                right_wrap,
-                right_fills,
-                sidebar_w,
-                log_filter_focused,
-                design_input_focused,
-                no_sessions,
-            ))
-            .child(crate::ui::status_bar::status_bar(
-                self.status_counts,
-                self.update_available.as_ref().map(|u| u.version.clone()),
-                self.update_progress,
-                self.status_items.values().cloned().collect(),
-                !self.ed.editor_tabs.is_empty(),
-                self.ed
-                    .editor_tabs
-                    .get(self.ed.editor_active)
-                    .map(|t| t.eol)
-                    .filter(|_| !self.ed.editor_tabs.is_empty()),
-                env!("CARGO_PKG_VERSION"),
-                &self.tx,
-                p,
-            ))
+            .child(left)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(gpui::px(0.))
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(top)
+                    .child(body)
+                    .child(status),
+            )
             // Скрим под инпутными оверлеями затемняет фон только в main.
             .map(|root| self.with_main_overlays(root, p))
             // Весь стек оверлеев (тултипы/меню/пикеры/модалки) — слоем

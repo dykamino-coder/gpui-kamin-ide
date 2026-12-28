@@ -1,10 +1,10 @@
 //! Фильтры серьёзности и лимиты строк панели Problems.
 
-use crate::colors::{rgba, tint};
+use crate::colors::rgba;
 use crate::events::CzEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::activate::Activate;
-use crate::ui::icon::codicon;
+use crate::ui::icon::ui_icon;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -19,7 +19,7 @@ pub(crate) use crate::file_names::dir_name;
 /// .countBtn: тумблер severity-фильтра в хедере.
 pub(crate) fn count_btn(
     sev: u8,
-    glyph: &'static str,
+    icon: &'static str,
     count: usize,
     active: bool,
     icon_color: gpui::Rgba,
@@ -27,57 +27,41 @@ pub(crate) fn count_btn(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
+    let id = SharedString::from(format!("prob-flt-{sev}"));
+    let (raise, bright) = (rgba(p.raise), rgba(p.text_primary));
     let mut b = div()
-        .id(SharedString::from(format!("prob-flt-{sev}")))
+        .id(id)
         .flex()
+        .flex_shrink_0()
         .items_center()
-        .gap(px(3.0))
-        .px(px(6.0))
-        .py(px(1.0))
-        .rounded(px(9.0))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.0))
-        .text_size(px(m::FS_XS))
+        .gap(px(5.0))
+        .h(px(26.0))
+        .px(px(m::SPACE_2))
+        .rounded(px(m::RADIUS_SM))
+        .text_size(px(12.3))
         .text_color(rgba(p.text_muted))
-        // `.countBtn .codicon` написан БЕЗ `:global` — в CSS-модуле класс
-        // хешируется и с реальным `.codicon` не совпадает, значит действует
-        // вендорная база 16
-        .child(codicon(glyph, 16.0).text_color(if count > 0 {
+        .child(ui_icon(icon, 14.0).text_color(if count > 0 {
             icon_color
         } else {
             rgba(p.text_muted)
         }))
-        .child(format!("{count}"));
-    if active {
-        b = b
-            .bg(tint(rgba(p.accent_primary), 0.18))
-            .border_color(tint(rgba(p.accent_primary), 0.4))
-            .text_color(rgba(p.text_primary));
-    }
+        .child(format!("{count}"))
+        .when(active, |b| b.bg(rgba(p.bg_surface)).text_color(bright));
     if count > 0 {
         let tx = tx.clone();
         b = b
             .cursor_pointer()
-            // `.countBtn:hover:not(:disabled)` (0,3,0) перебивает
-            // `.countActive` (0,1,0): ховер работает и у активной пилюли
-            .when(true, |b| {
-                b.hover({
-                    let hb = tint(rgba(p.bg_surface), 0.7);
-                    move |s| s.bg(hb)
-                })
-            })
+            .when(!active, |b| b.hover(move |s| s.bg(raise)))
             .tooltip(crate::ui::tooltip::tooltip(tip))
             .on_press(move |_, cx| {
                 cx.stop_propagation();
                 let _ = tx.try_send(ShellEvent::Cz(CzEvent::ToggleProblemsFilter(sev)));
             });
-    } else {
-        b = b.opacity(0.8);
     }
     crate::ui::focus_ring::focusable(
         b,
         &format!("probflt:{sev}"),
-        m::RADIUS_XS,
+        m::RADIUS_SM,
         rgba(p.accent_primary),
     )
     .into_any_element()

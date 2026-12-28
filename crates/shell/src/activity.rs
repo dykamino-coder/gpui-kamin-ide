@@ -27,6 +27,12 @@ pub enum PanelSlot {
 }
 
 impl PanelSlot {
+    /// Its panel has a head with a tab for every tool. The tools of the other
+    /// slots stand in a strip at the edge of the window.
+    pub fn has_tabs(self) -> bool {
+        matches!(self, Self::Main | Self::MainBottom | Self::CentralBottom)
+    }
+
     pub const ALL: [PanelSlot; 6] = [
         PanelSlot::Sidebar,
         PanelSlot::Main,
@@ -67,7 +73,7 @@ pub const BUILTIN_ACTIVITIES: [ActivityItem; 6] = [
     ActivityItem {
         id: "tree",
         icon: "tree-view",
-        label: "Folder tree",
+        label: "Explorer",
     },
     ActivityItem {
         id: "search",

@@ -27,19 +27,21 @@ impl RootView {
         }
     }
 
-    /// `.logoWrap::before` резолвит `var(--accent-primary)` живьём, поэтому
-    /// при смене темы свечение welcome надо перепечь — иначе остаётся акцент
-    /// старой палитры.
-    pub(crate) fn rebake_welcome_glow(&mut self) {
+    /// What was made of the colours of the theme is made anew.
+    pub(crate) fn theme_changed(&mut self) {
         self.welcome_glow = crate::ui::radial_bg::bake_glow_edge(
             220,
             self.theme.palette().accent_primary,
             0.26,
             0.68,
         );
-        // Радиальный фон тоже зависит от акцентов палитры — без перепечки
-        // после смены темы висели эллипсы прежней (пеклись только в init).
-        self.radial_bg = crate::ui::radial_bg::RadialBg::bake(self.theme.palette());
+        self.refresh_backdrop();
+    }
+
+    /// The picture for the current choice and brightness; it comes as an event.
+    pub(crate) fn refresh_backdrop(&self) {
+        let dark = self.theme == kamin_theme::ThemeKind::Dark;
+        crate::backdrop::ask(self.style.look.clone(), dark, true, &self.tx);
     }
 
     /// Показать тул слота, как клик по его плитке.
@@ -83,6 +85,27 @@ impl RootView {
         )
     }
 
+    /// The tool of a slot without tabs, under a head with its name. The tools
+    /// that have buttons of their own draw the head themselves.
+    pub(crate) fn headed_tool(
+        &mut self,
+        slot: crate::activity::PanelSlot,
+        p: &'static Palette,
+        window: &gpui::Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let id = self.activity.state(slot).active.clone()?;
+        let body = self.tool_body(slot, p, window, cx)?;
+        if matches!(id.as_str(), "tree" | "terminal" | "problems" | "extensions") {
+            return Some(body);
+        }
+        let (name, _) = crate::activity::lookup_any(&id).unwrap_or_default();
+        let head = crate::ui::pane::head(p).child(crate::ui::pane::title(name, p));
+        let body = div().flex_1().min_h(px(0.)).child(body);
+        let panel = div().flex().flex_col().size_full().min_h(px(0.));
+        Some(panel.child(head).child(body).into_any_element())
+    }
+
     pub(crate) fn tool_body(
         &mut self,
         slot: crate::activity::PanelSlot,
@@ -91,6 +114,8 @@ impl RootView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let active = self.activity.state(slot).active.clone()?;
+        // The tool has its panel for itself: its head is the head of the panel
+        let alone = !slot.has_tabs();
         let el = match active.as_str() {
             #[cfg(debug_assertions)]
             crate::native_acceptance::LOADERS => crate::ui::debug_loaders::preview(p),
@@ -122,9 +147,10 @@ impl RootView {
                 stack.into_any_element()
             }
             "tree" => self.file_tree_body(slot.as_str(), cx),
-            "terminal" => return self.terminal_tool_body(p, cx),
+            "terminal" => return self.terminal_tool_body(alone, p, cx),
             "projects" => self.sessions_body(window, p),
             "extensions" => crate::ui::extensions_panel::extensions_panel(
+                alone,
                 self.cz.extensions.as_ref(),
                 &self.cz.ext_icons,
                 &self.cz.ext_status,
@@ -132,6 +158,7 @@ impl RootView {
                 p,
             ),
             "problems" => crate::ui::problems::problems_panel(
+                alone,
                 &self.diags,
                 self.problems_filter,
                 &self.problems_collapsed,

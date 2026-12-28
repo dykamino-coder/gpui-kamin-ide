@@ -10,10 +10,24 @@ pub const WINDOW_DEFAULT_HEIGHT: f32 = 900.0;
 pub const WINDOW_MIN_WIDTH: f32 = 800.0;
 pub const WINDOW_MIN_HEIGHT: f32 = 600.0;
 
-// ── Регионы (layout-tokens.css) ─────────────────────────────────
-pub const TITLEBAR_HEIGHT: f32 = 42.0;
-pub const ACTIVITY_BAR_WIDTH: f32 = 48.0; // --layout-activity-bar-width (ревью ц.1: было 44)
-pub const PRIMARY_SIDEBAR_WIDTH: f32 = 280.0;
+// ── Frame of the window ─────────────────────────────────────────
+/// The strip with the session tabs, right of the sidebar.
+pub const TITLEBAR_HEIGHT: f32 = 66.0;
+pub const LEFT_RAIL_WIDTH: f32 = 66.0;
+pub const RIGHT_RAIL_WIDTH: f32 = 58.0;
+pub const PRIMARY_SIDEBAR_WIDTH: f32 = 290.0;
+pub const STATUS_BAR_HEIGHT: f32 = 36.0;
+/// The head of a panel, and the row of a tool under it.
+pub const PANEL_HEAD: f32 = 56.0;
+pub const PANEL_ROW: f32 = 40.0;
+/// Between two islands: the picture behind the window is seen there.
+pub const GAP: f32 = 8.0;
+
+/// The height of the panels in a window of the height `window`.
+pub fn body_height(window: f32) -> f32 {
+    (window - TITLEBAR_HEIGHT - STATUS_BAR_HEIGHT - 2.0 * GAP).max(0.0)
+}
+
 /// Пол вьюпорта адаптера (`layout-autosave.ts:170-171`): свёрнутое окно
 /// рапортует крошечные размеры, и такой кадр обрабатывать нельзя.
 pub const VIEWPORT_MIN_FLOOR_W: f32 = 500.0;
@@ -23,21 +37,19 @@ pub const SIDEBAR_MIN_WIDTH: f32 = 100.0;
 /// `RESIZE_SETTLE_MS` — адаптер реагирует на УСТОЯВШИЙСЯ размер окна.
 pub const RESIZE_SETTLE: std::time::Duration = std::time::Duration::from_millis(80);
 
-pub const STATUS_BAR_HEIGHT: f32 = 24.0;
-pub const ICON_BUTTON_ROUND: f32 = 28.0;
-pub const ICON_BUTTON_TITLEBAR: f32 = 36.0;
-
-// ── Меж-панельная геометрия (.body, plan/20 §6) ─────────────────
-pub const BODY_GAP: f32 = 8.0;
-pub const BODY_GUTTER_X: f32 = 4.0;
+pub const ICON_BUTTON_TITLEBAR: f32 = 38.0;
 
 // ── Радиусы ─────────────────────────────────────────────────────
 pub const RADIUS_XS: f32 = 4.0;
 pub const RADIUS_SM: f32 = 8.0;
+/// Rows of the sidebar, fields and buttons of the frame.
+pub const RADIUS_ITEM: f32 = 11.0;
 pub const RADIUS_MD: f32 = 12.0;
+pub const RADIUS_CARD: f32 = 15.0;
+/// Popovers and dialogs.
 pub const RADIUS_LG: f32 = 16.0;
 /// What fills a panel ends inside its 1 px frame: with a smaller radius it covers the frame's arc.
-pub const RADIUS_PANEL_BODY: f32 = RADIUS_LG - 1.0;
+pub const RADIUS_PANEL_BODY: f32 = RADIUS_CARD - 1.0;
 
 // ── Шрифтовая шкала (едина с Bridge webview, Claude & Codex) ────
 // Шкала Claude desktop, общая для оболочки и Bridge webview (`--fs-*` в
@@ -51,7 +63,12 @@ pub const FS_SM: f32 = FS_LABEL;
 pub const FS_MD: f32 = FS_LABEL;
 pub const FS_LG: f32 = 16.0;
 pub const FS_XL: f32 = 20.0;
+/// The name of a panel, its tabs and its lines.
+pub const FS_TITLE: f32 = 15.0;
+pub const FS_TAB: f32 = 13.0;
+pub const FS_LINE: f32 = 13.5;
 pub const EDITOR_FONT_SIZE: f32 = 13.0;
+pub const EDITOR_LINE_HEIGHT: f32 = 21.0;
 
 // ── Spacing-шкала ───────────────────────────────────────────────
 pub const SPACE_1: f32 = 4.0;
@@ -63,14 +80,13 @@ pub const SPACE_6: f32 = 24.0;
 pub const SPACE_7: f32 = 28.0;
 
 // ── Сайдбар (единая плотность с браузерным Bridge) ──────────────
-pub const SIDEBAR_ROW_HEIGHT: f32 = 34.0;
-pub const SIDEBAR_HEADER_HEIGHT: f32 = 34.0;
-pub const SIDEBAR_ACTION_HEIGHT: f32 = 34.0;
-/// Text of sidebar rows, headers and actions: 14 px, as in the Claude desktop sidebar.
-pub const SIDEBAR_FONT_SIZE: f32 = FS_MD;
-pub const SIDEBAR_ROW_PAD_X: f32 = SPACE_2;
-pub const SIDEBAR_ROW_INDENT: f32 = SPACE_4;
-pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_SM;
+pub const SIDEBAR_ROW_HEIGHT: f32 = 40.0;
+pub const SIDEBAR_HEADER_HEIGHT: f32 = 40.0;
+pub const SIDEBAR_ACTION_HEIGHT: f32 = 40.0;
+pub const SIDEBAR_FONT_SIZE: f32 = 14.3;
+pub const SIDEBAR_ROW_PAD_X: f32 = 11.0;
+pub const SIDEBAR_ROW_INDENT: f32 = 22.0;
+pub const SIDEBAR_ROW_RADIUS: f32 = RADIUS_ITEM;
 
 // ── Сплиты/клампы (constants.ts, plan/30) ───────────────────────
 pub const PANEL_MIN_SIZE: f32 = 100.0;
@@ -92,18 +108,10 @@ pub const BOTTOM_RATIO_MAX: f32 = 0.8;
 mod tests {
     use super::*;
 
-    /// Смоук против plan/22 «что переносится дословно».
     #[test]
-    fn layout_tokens_verbatim() {
-        assert_eq!(TITLEBAR_HEIGHT, 42.0);
-        assert_eq!(ACTIVITY_BAR_WIDTH, 48.0);
-        assert_eq!(PRIMARY_SIDEBAR_WIDTH, 280.0);
-        assert_eq!(STATUS_BAR_HEIGHT, 24.0);
-        assert_eq!(RADIUS_LG, 16.0);
-        assert_eq!(BODY_GAP, 8.0);
-        assert_eq!(BODY_GUTTER_X, 4.0);
-        assert_eq!(MAIN_SPLIT_DEFAULT, 0.7);
-        assert_eq!(RIGHT_SPLIT_DEFAULT, 0.55);
+    fn the_panels_take_what_the_bars_and_gaps_leave() {
+        assert_eq!(body_height(900.0), 900.0 - 66.0 - 36.0 - 16.0);
+        assert_eq!(body_height(50.0), 0.0);
     }
 
     #[test]
@@ -115,10 +123,9 @@ mod tests {
         assert_eq!(FS_MD, 14.0);
         assert_eq!(FS_LG, 16.0);
         assert_eq!(FS_XL, 20.0);
-        assert_eq!(SIDEBAR_ROW_HEIGHT, 34.0);
-        assert_eq!(SIDEBAR_HEADER_HEIGHT, 34.0);
-        assert_eq!(SIDEBAR_ACTION_HEIGHT, 34.0);
-        assert_eq!(SIDEBAR_FONT_SIZE, 14.0);
-        assert_eq!(SIDEBAR_ROW_RADIUS, RADIUS_SM);
+        assert_eq!(SIDEBAR_ROW_HEIGHT, 40.0);
+        assert_eq!(SIDEBAR_HEADER_HEIGHT, 40.0);
+        assert_eq!(SIDEBAR_ACTION_HEIGHT, 40.0);
+        assert_eq!(SIDEBAR_ROW_RADIUS, RADIUS_ITEM);
     }
 }

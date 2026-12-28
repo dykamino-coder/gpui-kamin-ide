@@ -56,13 +56,15 @@ impl Cache {
     }
 }
 
-/// Высота строки редактора gpui-component: LINE_HEIGHT = 1.25rem = 20px.
-pub const EDITOR_LINE_H: f32 = 20.0;
+/// The height of a line of code.
+pub const EDITOR_LINE_H: f32 = m::EDITOR_LINE_HEIGHT;
 
 /// Рендер стопки: absolute top-0, фон редактора, нижняя граница; клик по
 /// строке → GotoLine (как в VS Code — прыжок к заголовку).
 pub fn sticky_overlay(
     rows: &[(usize, SharedString)],
+    // How many lines the file has: the column of numbers grows with it
+    total: usize,
     path: &str,
     p: &Palette,
     tx: &Sender<ShellEvent>,
@@ -70,6 +72,8 @@ pub fn sticky_overlay(
     if rows.is_empty() {
         return None;
     }
+    let digits = (total.max(1).ilog10() + 1).clamp(3, 7);
+    let numbers = 12.6 + digits as f32 * m::EDITOR_FONT_SIZE * 0.6 + 18.0;
     let mut col = div()
         .absolute()
         .top(px(0.0))
@@ -117,10 +121,9 @@ pub fn sticky_overlay(
                     // Гуттер под номер строки — ширина как у редактора
                     div()
                         .flex_shrink_0()
-                        .w(px(48.0))
-                        .pr(px(m::SPACE_2))
-                        .text_size(px(m::FS_XS))
-                        .text_color(rgba(p.text_disabled))
+                        .w(px(numbers))
+                        .pr(px(18.0))
+                        .text_color(rgba(p.text_muted))
                         .child(
                             div()
                                 .flex()

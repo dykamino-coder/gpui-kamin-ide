@@ -57,6 +57,9 @@ cef::wrap_app! {
                 // Цена: CRLSet и PKIMetadata не обновляются для чужих сайтов
                 // во встроенных вью.
                 cl.append_switch(Some(&"disable-component-update".into()));
+                // The window smooths its text in grey; coloured fringes in the
+                // pages beside it would show.
+                cl.append_switch(Some(&"disable-lcd-text".into()));
                 // Эмуляция RDP/WARP для стендов: без GPU-композитинга
                 // Chromium шлёт кадры только `on_paint` — так проверяется
                 // software-путь отрисовки.

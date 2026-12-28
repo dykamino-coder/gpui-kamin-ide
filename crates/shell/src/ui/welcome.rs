@@ -1,6 +1,6 @@
 //! WelcomePlaceholder 1:1: полноэкранная брендовая заглушка main-колонки, когда
 //! нет активной сессии. Лого kaminoid 112 (+ мягкий accent-glow), заголовок
-//! «KaminIDE» 2.4rem, версия-пилюля, tagline, две кнопки (New session in
+//! «KaminADE» 2.4rem, версия-пилюля, tagline, две кнопки (New session in
 //! folder… / Empty session), три feature-чипа.
 
 use std::sync::Arc;
@@ -97,7 +97,7 @@ pub fn welcome(
                 .line_height(px(38.4 * 1.05))
                 .font_weight(gpui::FontWeight::BOLD)
                 .text_color(rgba(p.text_primary))
-                .child("KaminIDE"),
+                .child("KaminADE"),
         )
         // Пилюля версии — ТОЛЬКО когда версия известна:
         // `{appVersion.value && <span…>}` (`WelcomePlaceholder.tsx:16`).

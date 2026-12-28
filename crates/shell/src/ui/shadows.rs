@@ -45,6 +45,22 @@ pub fn toast() -> Vec<BoxShadow> {
 pub fn dropdown() -> Vec<BoxShadow> {
     shadow((4.0, 16.0, 0.5), (4.0, 16.0, 0.16))
 }
+/// Under a menu or a dialog: a wide one far below it and a small one close by.
+pub fn pop() -> [BoxShadow; 2] {
+    let light = kamin_theme::current_is_light();
+    let ((far, near), spread, color) = if light {
+        ((0.34, 0.12), -16.0, gpui::rgb(0x1e_1e28))
+    } else {
+        ((0.62, 0.3), -12.0, gpui::rgb(0))
+    };
+    [(24.0, 60.0, spread, far), (4.0, 14.0, 0.0, near)].map(|(y, blur, spread, alpha)| BoxShadow {
+        color: gpui::Rgba { a: alpha, ..color }.into(),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    })
+}
 /// --shadow-mini: dark 0 2 8 .3 / light 0 2 8 .10
 pub fn mini() -> Vec<BoxShadow> {
     shadow((2.0, 8.0, 0.3), (2.0, 8.0, 0.10))

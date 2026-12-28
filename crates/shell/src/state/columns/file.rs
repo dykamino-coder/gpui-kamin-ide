@@ -1,15 +1,18 @@
 //! Файловая колонка: блок файлов (редактор или веб-режим) и нижняя карта.
 //! Они скрываются независимо; оставшаяся карта занимает всю высоту.
 
+use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::probe::registry::probe_area;
 use crate::root::DragKind;
 use crate::state::model::RootView;
+use crate::ui::activate::Activate;
+use crate::ui::focus_ring::FocusRing;
+use crate::ui::pane;
 use crate::ui::webview_body::gap_wrap;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, Window, div, px};
-use kamin_metrics as m;
 use kamin_theme::Palette;
 
 impl RootView {
@@ -18,7 +21,6 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
         p: &'static Palette,
-        viewport_h: f32,
         file_bottom_px: f32,
     ) -> AnyElement {
         // Скрытая карта не строится, а сплиттер есть только между двумя
@@ -26,20 +28,18 @@ impl RootView {
         let bottom_on = self.layout.file_panel_bottom_visible;
         let mut column = div().flex().flex_col().size_full().min_w(px(0.));
         if top_on {
-            let card = self.file_card(window, cx, p, viewport_h);
+            let card = self.file_card(window, cx, p);
             column = column.child(
                 div()
                     // `.topCard { flex: 1 }` — верх ВСЕГДА остаток
                     .flex_1()
                     .min_h(px(0.))
                     .w_full()
-                    .child(gap_wrap(
-                        crate::ui::glint::glint_surface_wv_holed(p, card).into_any_element(),
-                    )),
+                    .child(gap_wrap(crate::ui::card::card(p, card))),
             );
         }
         if top_on && bottom_on {
-            column = column.child(self.splitter(DragKind::FileBottom, p, cx));
+            column = column.child(self.splitter(DragKind::FileBottom, cx));
         }
         if bottom_on {
             column = column.child(self.file_bottom_card(window, cx, p, file_bottom_px, top_on));
@@ -53,21 +53,35 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
         p: &'static Palette,
-        viewport_h: f32,
     ) -> AnyElement {
-        let file_mode = self.layout.file_panel_mode.clone();
-        // Центр — редакторный слот: web-браузер / открытый файл / пустой
-        // плейсхолдер «File». Дерево тут НЕ показываем (оно живёт в
-        // right-top; центр — всегда редактор, как в оригинале).
-        let top_content: AnyElement = if file_mode == "web" {
+        let web = self.layout.file_panel_mode == "web";
+        let panels = !web && !self.ed.panels.tabs.is_empty();
+        let files = !self.ed.editor_tabs.is_empty();
+        // The tabs that stand in the head: of the panels of extensions, which
+        // have the files as their first one, or of the files.
+        let tabs = if panels {
+            self.editor_panel_tabs(window, cx, p)
+        } else if files {
+            self.file_tabs(window, p, !web)
+        } else {
+            let name = if web { "Web" } else { "Files" };
+            pane::title(name, p).pl(px(7.0)).into_any_element()
+        };
+        let content = if web {
             self.file_top_web(window, cx, p)
-        } else if !self.ed.editor_tabs.is_empty() {
-            self.file_top_editor(window, cx, p, viewport_h)
+        } else if files {
+            let row = panels.then(|| pane::row().child(self.file_tabs(window, p, true)));
+            let body = self.file_top_editor(cx, p);
+            let column = div().flex().flex_col().size_full().min_h(px(0.));
+            column.children(row).child(body).into_any_element()
         } else {
             self.file_top_tree(p)
         };
-        let top_content = self.editor_panels_content(top_content, window, cx, p);
-        // Верхняя карта: modeHeader (justify-end, pad 6/8/0) + контент.
+        let content = if panels {
+            self.editor_groups(content, cx, p)
+        } else {
+            content
+        };
         // Внешний drop файла (из Explorer) → открыть в редакторе.
         div()
             .flex()
@@ -97,27 +111,43 @@ impl RootView {
                 }),
             )
             .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .items_center()
-                    .flex_shrink_0()
-                    .pt(px(6.0))
-                    .px(px(m::SPACE_2))
-                    .gap(px(m::SPACE_2))
-                    .child(crate::ui::file_panel_tabs::file_panel_mode_tabs(
-                        &file_mode, &self.tx, p,
-                    ))
-                    // «⋯» Panel options: Files / Web и глаз скрытия
-                    // панели — как пикер тулов у остальных панелей
+                pane::tab_head(p)
+                    .child(tabs)
+                    .child(self.file_modes(web, p))
                     .child(crate::ui::file_panel_menu::file_panel_dots(
                         self.file_panel_menu.is_some(),
                         &self.tx,
                         p,
                     )),
             )
-            .child(top_content)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .min_h(px(0.))
+                    .child(content),
+            )
             .into_any_element()
+    }
+
+    /// Files | Web.
+    fn file_modes(&self, web: bool, p: &Palette) -> gpui::Div {
+        const MODES: crate::ui::motion::glide::Strip = pane::switch_strip("file-modes");
+        let item = |id: &'static str, text: &'static str, mode: &'static str, on: bool| {
+            let tx = self.tx.clone();
+            pane::switch_item(MODES, id, text, on, p)
+                .focus_ring(id, 7.0, rgba(p.accent_primary))
+                .on_press(move |_, _| {
+                    let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode(mode)));
+                })
+        };
+        pane::switch(MODES, p)
+            .child(probe_area("file-mode-tabs"))
+            .child(item("fpm-files", "Files", "files", !web))
+            .child(item("fpm-web", "Web", "web", web))
+            .child(MODES.layer())
     }
 
     fn file_bottom_card(
@@ -149,7 +179,7 @@ impl RootView {
             .w_full()
             .min_w(px(0.))
             .child(gap_wrap(
-                crate::ui::glint::glint_surface_wv_holed(
+                crate::ui::card::card(
                     p,
                     div()
                         .id("central-bottom")

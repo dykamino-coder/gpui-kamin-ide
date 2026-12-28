@@ -22,10 +22,8 @@ use kamin_theme::ThemeKind;
 pub struct FileTreeProps {
     /// Корень воркспейса; `None` — «папка не открыта».
     pub workspace: Option<gpui::SharedString>,
-    /// Ширина панели в логических px — бюджет усечения имён. ПРОПСОМ, а не из
-    /// probe-реестра прошлого кадра: у переигранного кадра prepaint не
-    /// исполняется, и панель навсегда осталась бы с прежней шириной.
-    pub width: f32,
+    /// The tree has its panel for itself: no head with tabs over it.
+    pub alone: bool,
     /// Кнопка Collapse ↔ Expand: текущее состояние тумблера.
     pub all_collapsed: bool,
     /// В редакторе есть открытый файл → кнопка Locate активна.
@@ -104,7 +102,7 @@ impl Render for FileTreePanel {
             self.props.has_editor_file,
             p,
             self.probe_id,
-            self.props.width,
+            self.props.alone,
             {
                 let tx = tx.clone();
                 move |path| send(ShellEvent::Tree(TreeEvent::ToggleDir(path)), &tx)

@@ -158,9 +158,9 @@ impl RootView {
                 this.ed.editor_tab_menu = None;
             } else if this.ed.file_tabs_overflow_open {
                 this.ed.file_tabs_overflow_open = false;
-            } else if this.layout_popover || this.appearance_popover {
+            } else if this.layout_popover || this.style_window {
                 this.layout_popover = false;
-                this.appearance_popover = false;
+                this.style_window = false;
             } else if let Some(id) = this.renaming_session.take() {
                 this.rename_input = None;
                 // Как Enter: фокус возвращается строке, а не мёртвому инпуту.

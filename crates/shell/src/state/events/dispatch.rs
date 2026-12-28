@@ -99,6 +99,7 @@ impl crate::root::RootView {
             | ShellEvent::Cz(CzEvent::OpenCustomizePanel { .. })
             | ShellEvent::Ed(EdEvent::CloseEditorTab { .. })
             | ShellEvent::Ed(EdEvent::SelectEditorTab { .. })
+            | ShellEvent::Ed(EdEvent::SaveFile)
             | ShellEvent::Ed(EdEvent::CloseOtherEditorTabs { .. })
             | ShellEvent::Ed(EdEvent::CloseEditorTabsRight { .. })
             | ShellEvent::Ed(EdEvent::CloseAllEditorTabs)
@@ -141,13 +142,14 @@ impl crate::root::RootView {
             | ShellEvent::FocusStep { .. }
             | ShellEvent::OverlayMove { .. }
             | ShellEvent::ToggleLayoutPopover
-            | ShellEvent::ToggleAppearancePopover
+            | ShellEvent::ToggleStyleWindow
             | ShellEvent::OverlayRowHover { .. }
             | ShellEvent::SetOverlayQuery { .. }
             | ShellEvent::ExternalToast { .. }
             | ShellEvent::ToggleWorkspaceSymbols
             | ShellEvent::CloseWorkspaceSymbols
             | ShellEvent::WorkspaceSymbolsResults { .. } => self.apply_overlays(event, cx),
+            ShellEvent::Style(_) => self.apply_style(event, cx),
             ShellEvent::HoverPill { .. } | ShellEvent::DismissHoverPill => {
                 self.apply_sessions(event, cx)
             }
@@ -180,10 +182,6 @@ impl crate::root::RootView {
             | ShellEvent::Cz(CzEvent::StatusBarSnapshot { .. })
             | ShellEvent::Cz(CzEvent::StatusBarUpsert { .. })
             | ShellEvent::Cz(CzEvent::StatusBarRemove { .. })
-            | ShellEvent::Cz(CzEvent::ThemesList { .. })
-            | ShellEvent::Cz(CzEvent::IconThemesList { .. })
-            | ShellEvent::Cz(CzEvent::SetIconTheme { .. })
-            | ShellEvent::Cz(CzEvent::IconThemeLoaded { .. })
             | ShellEvent::Cz(CzEvent::UpdateAvailable { .. })
             | ShellEvent::Cz(CzEvent::KeybindingsList { .. })
             | ShellEvent::Cz(CzEvent::CustomizePages { .. })
@@ -201,9 +199,6 @@ impl crate::root::RootView {
             | ShellEvent::Cz(CzEvent::UpdateProgress { .. })
             | ShellEvent::Cz(CzEvent::UpdateInstallFailed { .. })
             | ShellEvent::Cz(CzEvent::GracefulQuit { .. })
-            | ShellEvent::SetThemeChoice { .. }
-            | ShellEvent::Cz(CzEvent::SetContributedTheme { .. })
-            | ShellEvent::Cz(CzEvent::ThemeRead { .. })
             | ShellEvent::RunCommand { .. }
             | ShellEvent::Cz(CzEvent::CheckForUpdates) => self.apply_extensions_updates(event, cx),
             ShellEvent::Term(TermEvent::TermWakeup { .. })

@@ -4,7 +4,7 @@ import type { Panel, ShellState, Slot } from '@kamin/bridge-contracts/workspace-
 import { shellState, updateShell } from './state'
 import { escapePriority, useEscapeLayer } from '../../lib/escape-router'
 
-const titles: Record<Panel, string> = { chat: 'KBridge', console: 'KBridge Console', agents: 'AGENTS' }
+const titles: Record<Panel, string> = { chat: 'KBridge Chat', console: 'KBridge Console', agents: 'AGENTS' }
 const icons: Record<Panel, string> = { chat: 'fa-comment', console: 'fa-terminal', agents: 'fa-users' }
 const slots: Slot[] = ['main', 'bottom', 'right']
 

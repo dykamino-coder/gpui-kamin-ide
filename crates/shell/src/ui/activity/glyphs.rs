@@ -3,16 +3,29 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, px, svg};
 
-/// Иконки built-in активностей (activity.ts BUILTIN_ACTIVITIES):
-/// Phosphor SVG для известных токенов, None = фолбэк codicon-шрифт.
-fn phosphor_path(icon: &str) -> Option<&'static str> {
+/// The line icon for the icon name of a tool: of our own and of the names from
+/// the icon set of VS Code that extensions give to theirs.
+fn line_icon(icon: &str) -> Option<&'static str> {
     Some(match icon {
-        "projects" | "folders" => "icons/folders.svg",
-        "tree" | "tree-view" => "icons/tree-view.svg",
-        "search" => "icons/search.svg",
-        "problems" | "warning" => "icons/warning.svg",
-        "terminal" => "icons/terminal.svg",
-        "customize" | "gear" => "icons/gear.svg",
+        "projects" | "folders" => "icons/ui/folder-open.svg",
+        "extensions" => "icons/ui/blocks.svg",
+        "tree" | "tree-view" => "icons/ui/folder-tree.svg",
+        "search" => "icons/ui/search.svg",
+        "problems" | "warning" => "icons/ui/circle-dot.svg",
+        "terminal" => "icons/ui/terminal.svg",
+        "debug-console" => "icons/ui/square-terminal.svg",
+        "customize" | "gear" => "icons/ui/settings-2.svg",
+        "moon" => "icons/ui/moon.svg",
+        "sun" => "icons/ui/sun.svg",
+        "comment" | "comment-discussion" => "icons/ui/message-square.svg",
+        "list-tree" => "icons/ui/list-tree.svg",
+        "checklist" => "icons/ui/list-todo.svg",
+        "hubot" => "icons/ui/bot.svg",
+        "tools" => "icons/ui/wrench.svg",
+        "ellipsis" => "icons/ui/ellipsis.svg",
+        "globe" => "icons/ui/globe.svg",
+        "file" => "icons/ui/file-text.svg",
+        "files" => "icons/ui/folder-open.svg",
         _ => return None,
     })
 }
@@ -20,14 +33,6 @@ fn phosphor_path(icon: &str) -> Option<&'static str> {
 /// плейсхолдеры до чтения registry)
 pub fn codicon_glyph(icon: &str) -> &'static str {
     match icon {
-        // Bridge-вклады шлют id контейнера, а не имя кодикона
-        "claudeBridgePlan" => "\u{eab3}",       // checklist
-        "claudeBridgeTodos" => "\u{eb67}",      // tasklist
-        "claudeBridgeAgents" => "\u{ec20}",     // robot
-        "claudeBridgeToolsUsage" => "\u{eb1c}", // tools
-        // Остальное — ОБЩАЯ карта имён: своя 4-строчная таблица её
-        // игнорировала и отдавала codicon-file даже для известных имён
-        // (например `circle-large`)
         other => crate::ui::codicon_map::codicon_by_name(other).unwrap_or("\u{ea7b}"),
     }
 }
@@ -45,7 +50,7 @@ pub fn tool_glyph_group_hover(
     group: SharedString,
     hover: gpui::Rgba,
 ) -> AnyElement {
-    if let Some(path) = phosphor_path(icon) {
+    if let Some(path) = line_icon(icon) {
         return svg()
             .path(SharedString::from(path))
             .w(px(svg_px))
@@ -103,7 +108,7 @@ pub fn tool_glyph_split(icon: &str, svg_px: f32, codicon_px: f32, color: gpui::R
             .into_any_element();
     }
     // `data:`-иконки движок не декодирует — падают в codicon-фолбэк
-    match phosphor_path(icon) {
+    match line_icon(icon) {
         Some(path) => svg()
             .path(SharedString::from(path))
             .w(px(svg_px))

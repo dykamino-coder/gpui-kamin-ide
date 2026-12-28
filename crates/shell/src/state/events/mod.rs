@@ -16,6 +16,7 @@ mod native_acceptance;
 pub mod output;
 pub mod overlays;
 pub mod sessions;
+pub mod style;
 pub mod terminal;
 mod toast_log;
 mod toast_stack;

@@ -171,7 +171,7 @@ test('compact chat retains output before the first console open and keeps that t
   await button('Show KBridge Console').click()
   await page.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('before-open'))
   const original = await screen.elementHandle()
-  await button('Show KBridge').click()
+  await button('Show KBridge Chat').click()
   output('while-hidden\r\n')
   await page.waitForFunction(() => window.received.includes('while-hidden\r\n'))
   await button('Show KBridge Console').click()

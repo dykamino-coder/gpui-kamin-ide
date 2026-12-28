@@ -1,11 +1,10 @@
 //! Fly-out пилюля строки: якорь, кнопки, обёртка.
 
 use crate::colors::rgba;
-use crate::colors::tint;
 use crate::host_link::{self, HoverPillSource, ShellEvent};
 use crate::ui::activate::Activate;
-use crate::ui::icon::{FA_FAMILY, codicon, fa};
-use crate::ui::sessions::glyphs::FA_THUMBTACK;
+use crate::ui::icon::ui_icon;
+use crate::ui::popover::glass;
 use gpui::prelude::*;
 use gpui::{AnyElement, SharedString, div, px};
 use kamin_metrics as m;
@@ -22,8 +21,8 @@ pub use super::anchor::{anchor_for, clear_pill_anchor};
 pub(crate) fn pin_btn(
     s: &Session,
     group: SharedString,
-    tab_color: gpui::Rgba,
-    p: &Palette,
+    quiet: gpui::Rgba,
+    bright: gpui::Rgba,
 ) -> AnyElement {
     let pinned = s.pinned;
     let mut btn = div()
@@ -37,13 +36,8 @@ pub(crate) fn pin_btn(
         .justify_center()
         .rounded(px(m::RADIUS_XS))
         .cursor_pointer()
-        .text_color(if pinned {
-            tab_color
-        } else {
-            rgba(p.text_muted)
-        })
-        // `.pin:hover { color: var(--tab-color) }` — БЕЗ фона
-        .hover(move |s| s.text_color(tab_color).opacity(1.0))
+        .text_color(quiet)
+        .hover(move |s| s.text_color(bright).opacity(1.0))
         .tooltip(crate::ui::tooltip::tooltip(if pinned {
             "Unpin from top bar"
         } else {
@@ -57,12 +51,7 @@ pub(crate) fn pin_btn(
                 host_link::send_rpc("kamin:sessions:setPinned", vec![json!(id), json!(!pinned)]);
             }
         })
-        .child(
-            fa(FA_THUMBTACK, 10.0)
-                .font_family(FA_FAMILY)
-                .w(px(14.0))
-                .h(px(14.0)),
-        );
+        .child(ui_icon("pin", 13.0).text_color(if pinned { bright } else { quiet }));
     if !pinned {
         // `.action { display: none }` — скрытая кнопка НЕ занимает места
         // (`invisible()` в gpui оставляет бокс, и лейбл был на 28px уже:
@@ -71,69 +60,53 @@ pub(crate) fn pin_btn(
         // `.row:hover .action { opacity: 0.7 }`, свой ховер → 1.
         btn = btn
             .w(px(0.))
-            .ml(px(-m::SPACE_2))
+            .ml(px(-10.0))
             .overflow_hidden()
             .invisible()
             .group_hover(group, |s| s.visible().opacity(0.7).w(px(20.0)).ml(px(0.)));
     }
     btn.into_any_element()
 }
-/// Кнопка внутри hover-пилюли — 24×24, hover-подсветка.
-#[allow(clippy::too_many_arguments)]
+/// A button of the card beside a row. `tone` is its colour under the pointer.
 pub(crate) fn pill_btn(
     id: String,
-    glyph: &'static str,
+    icon: &str,
     tip: &'static str,
-    hover_fg: Option<gpui::Rgba>,
-    red_bg: bool,
-    // Кегль глифа: у сессии 13 (`SessionItem.module.css:168`), у пилюли
-    // проекта 14 (`ProjectGroup.module.css:96`)
-    glyph_px: f32,
+    tone: gpui::Rgba,
     p: &Palette,
-    on_click: impl Fn() + 'static,
+    act: impl Fn() + 'static,
 ) -> AnyElement {
-    // Оригинал: `.popAction:hover` = bg text-primary 12% + color text-primary,
-    // модификаторы меняют ТОЛЬКО цвет (rename/add → accent, disconnect → blue,
-    // delete → red). У ProjectGroup `.delete:hover` ещё и красный фон 15%.
-    let hover_bg = if red_bg {
-        tint(rgba(p.accent_red), 0.15)
-    } else {
-        tint(rgba(p.text_primary), 0.12)
-    };
-    let hover_fg = hover_fg.unwrap_or(rgba(p.text_primary));
-    let fid = format!("pill:{id}");
-    let b = div()
-        .id(SharedString::from(id))
-        .w(px(24.0))
-        .h(px(24.0))
+    let fill = rgba(p.glass.fill_2);
+    let id: SharedString = id.into();
+    let group: SharedString = format!("pill-{id}").into();
+    let icon = ui_icon(icon, 14.0)
+        .text_color(rgba(p.glass.ink_2))
+        .group_hover(group.clone(), move |s| s.text_color(tone));
+    let button = div()
+        .id(id.clone())
+        .group(group)
+        .size(px(24.0))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(m::RADIUS_XS))
+        .rounded(px(7.0))
         .cursor_pointer()
-        .text_color(rgba(p.text_secondary))
-        .hover(move |s| s.bg(hover_bg).text_color(hover_fg))
+        .hover(move |s| s.bg(fill))
         .tooltip(crate::ui::tooltip::tooltip(tip))
-        .on_press(move |_, _| on_click())
-        .child(codicon(glyph, glyph_px));
-    crate::ui::focus_ring::focusable(b, &fid, m::RADIUS_XS, rgba(p.accent_primary))
-        .into_any_element()
+        .on_press(move |_, _| act())
+        .child(icon);
+    let id = format!("pill:{id}");
+    crate::ui::focus_ring::focusable(button, &id, 7.0, rgba(p.accent_primary)).into_any_element()
 }
 /// Визуальная обёртка; составной hitbox задаёт `overlay_pill`.
-pub(crate) fn pill_wrap(id: String, p: &Palette) -> gpui::Stateful<gpui::Div> {
-    div()
+pub(crate) fn pill_wrap(id: String, p: &'static Palette) -> gpui::Stateful<gpui::Div> {
+    glass::card(m::RADIUS_ITEM, crate::ui::shadows::dropdown(), p)
         .id(SharedString::from(id))
         .flex_shrink_0()
         .flex()
         .items_center()
         .gap(px(2.0))
-        .p(px(3.0))
-        // скругление как у окружающих карточек (glint RADIUS_LG)
-        .rounded(px(m::RADIUS_MD))
-        .bg(rgba(p.bg_surface))
-        .border_1()
-        .border_color(tint(rgba(p.text_primary), 0.06))
-        .shadow(crate::ui::shadows::dropdown())
+        .p(px(4.0))
 }
 /// Пилюля в overlay: absolute на якоре строки (справа от сайдбара).
 pub fn overlay_pill(

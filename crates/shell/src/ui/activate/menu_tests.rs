@@ -25,16 +25,15 @@ impl Render for Menus {
             } else {
                 "layout-enabled"
             };
-            root = root.child(crate::ui::popover::frame::toggle_row(
+            root = root.child(crate::ui::popover::switch_row::switch_row(
+                crate::ui::popover::menu::Menu::new("layout-fixture"),
                 id,
                 SlotIcon::Main,
                 "Panel",
                 false,
-                disabled,
-                None,
+                disabled.then_some("Needs another"),
                 event(),
                 &self.tx,
-                p,
             ));
             let id = if disabled {
                 "pref-disabled"
@@ -57,22 +56,25 @@ impl Render for Menus {
                 "scroll-enabled"
             };
             root = root.child(crate::ui::terminal_tab_controls::scroll_btn(
-                id, "\u{ea6e}", !disabled, 1, p, &self.tx,
+                id,
+                "chevron-left",
+                !disabled,
+                1,
+                p,
+                &self.tx,
             ));
             let id = if disabled {
                 "theme-disabled"
             } else {
                 "theme-enabled"
             };
-            root = root.child(crate::ui::appearance_item::item(
-                id.into(),
-                "\u{f00c}",
-                "Theme".into(),
-                false,
-                (!disabled).then(event),
-                self.tx.clone(),
-                p,
-            ));
+            let row = crate::ui::popover::menu::Menu::new("theme-fixture").item(id, "Theme");
+            root = root.child(row.off(disabled).press({
+                let tx = self.tx.clone();
+                move |_, _| {
+                    let _ = tx.try_send(event());
+                }
+            }));
         }
         root.child(crate::ui::web_menu::web_menu(
             &crate::ui::web_menu::WebMenuState {
@@ -85,9 +87,6 @@ impl Render for Menus {
                 ],
             },
             &self.tx,
-            800.,
-            600.,
-            p,
         ))
     }
 }
@@ -109,7 +108,7 @@ fn menu_families_consume_enter_and_space_and_skip_disabled_controls(cx: &mut Tes
     let enabled = [
         "layout-enabled",
         "pref-enabled",
-        "term:scroll-enabled",
+        "scroll-enabled",
         "theme-enabled",
         "web-ctx-0",
     ];

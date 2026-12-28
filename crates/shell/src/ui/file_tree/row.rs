@@ -5,10 +5,13 @@ use crate::probe::registry::probe_area;
 use crate::ui::file_tree::drag::{DraggedFile, FileDragGhost, drop_target};
 use crate::ui::file_tree::model::{DirEntry, TreeState, same_path};
 use crate::ui::file_tree::row_content as content;
+use crate::ui::pane::{
+    self,
+    tree::{Lead, Selected},
+};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
-use kamin_metrics as m;
+use gpui::{AnyElement, SharedString, px};
 use kamin_theme::Palette;
 
 /// Одна строка дерева. `topmost` — первая под корнем, `first_of_kind` — первая
@@ -20,7 +23,6 @@ pub(crate) fn row_of(
     tree: &TreeState,
     selected_paths: &std::sync::Arc<[String]>,
     depth: f32,
-    panel_w: f32,
     topmost: bool,
     first_of_kind: bool,
     p: &Palette,
@@ -32,73 +34,27 @@ pub(crate) fn row_of(
 ) -> AnyElement {
     let path = path.to_string();
     let expanded = e.is_dir && tree.expanded.contains(&path);
-    // .row:hover bg-surface 55% (FileTreeView.module.css:87)
-    let hover_bg = {
-        let mut c = rgba(p.bg_surface);
-        c.a = 0.55;
-        c
-    };
-    let hover_fg = rgba(p.text_primary);
-    let is_selected = tree.selected.iter().any(|s| same_path(s, &path));
-    let row_group = SharedString::from(format!("ftrow:{panel_key}:{path}"));
-    let mut row = div()
-        .id(SharedString::from(format!("{panel_key}:{path}")))
-        .relative()
-        // Поэлементный кроп: регион у ПЕРВОЙ строки корневого уровня
-        .when(topmost, |r| r.child(probe_area("file-tree-row")))
-        // Досье 94 и 95 — РАЗНЫЕ элементы (папка и файл), и общий регион
-        // строки давал им один кроп на двоих. Метим ПЕРВУЮ
-        // папку и ПЕРВЫЙ файл уровня отдельно
-        .when(e.is_dir && first_of_kind, |r| {
-            r.child(probe_area("file-tree-folder-row"))
-        })
-        .when(!e.is_dir && first_of_kind, |r| {
-            r.child(probe_area("file-tree-file-row"))
-        })
-        .flex()
-        .items_center()
-        .gap(px(6.0)) // .row gap 6 (css:65)
-        // FileTreeView: indent = depth*12 + 8
-        .pl(px(depth * 12.0 + 8.0))
-        .pr(px(m::SPACE_2))
-        // .row height 22 + `border: 1px solid transparent` — резерв, чтобы
-        // accent-бордер выделения не сдвигал лейаут
-        .w_full()
-        .h(px(crate::ui::file_tree::rows::ROW_H))
-        // `.row { white-space: nowrap; overflow: hidden }` — было только у
-        // лейбла, длинный бейдж/описание вылезали за строку
-        .whitespace_nowrap()
-        .overflow_hidden()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .rounded(px(m::RADIUS_XS))
-        .text_color(rgba(p.text_secondary))
-        .cursor_pointer()
-        // `.rowSelected:hover` сохраняет accent-градиент → ховер только
-        // у НЕ выделенной строки
-        .group(row_group.clone())
-        .when(!is_selected, |r| {
-            r.hover(move |s| s.bg(hover_bg).text_color(hover_fg))
-        });
+    let selected = tree.selected.iter().any(|s| same_path(s, &path));
+    let id = SharedString::from(format!("{panel_key}:{path}"));
+    let mut row = pane::tree::line(
+        id.clone(),
+        pane::tree::strip(panel_key),
+        depth,
+        Selected::of(selected, tree.selected.len()),
+        p,
+    )
+    // Поэлементный кроп: регион у ПЕРВОЙ строки корневого уровня
+    .when(topmost, |r| r.child(probe_area("file-tree-row")))
+    // Папка и файл — РАЗНЫЕ элементы: метим первую и первый отдельно
+    .when(first_of_kind, |r| {
+        r.child(probe_area(if e.is_dir {
+            "file-tree-folder-row"
+        } else {
+            "file-tree-file-row"
+        }))
+    });
     if e.is_dir {
         row = drop_target(row, &path, rgba(p.accent_primary));
-    }
-    if is_selected {
-        // .rowSelected: градиент accent 26→14% + бордер 45% (css:89-94)
-        let mut g1 = rgba(p.accent_primary);
-        g1.a = 0.26;
-        let mut g2 = rgba(p.accent_primary);
-        g2.a = 0.14;
-        let mut bc = rgba(p.accent_primary);
-        bc.a = 0.45;
-        row = row
-            .bg(gpui::linear_gradient(
-                90.,
-                gpui::linear_color_stop(g1, 0.),
-                gpui::linear_color_stop(g2, 1.),
-            ))
-            .border_color(bc)
-            .text_color(rgba(p.text_primary));
     }
     // `onClick` оригинала, а не mouse-down: начало драга не должно
     // раскрывать папку и открывать файл — в браузере после драга `click`
@@ -128,7 +84,7 @@ pub(crate) fn row_of(
     {
         let name = e.name.clone();
         // `dragPaths(path)`: строка внутри мультивыбора тащит весь набор
-        let drag = DraggedFile::for_row(&path, is_selected, selected_paths);
+        let drag = DraggedFile::for_row(&path, selected, selected_paths);
         let ghost_extra = drag.paths.len().saturating_sub(1);
         row = row.on_drag(drag, move |_, _, _, cx| {
             let name = if ghost_extra > 0 {
@@ -141,32 +97,22 @@ pub(crate) fn row_of(
     }
     // RMB → контекст-меню узла (New/Cut/Copy/Paste/Rename/Delete/CopyPath)
     row = crate::ui::file_tree::row_menu::with_menu(row, &path, e.is_dir, on_menu);
-    let loading = e.is_dir && tree.loading.contains(&path);
+    let lead = if e.is_dir && tree.loading.contains(&path) {
+        Lead::Loading(SharedString::from(format!("spin:{id}")))
+    } else {
+        Lead::of(e.is_dir, expanded)
+    };
+    let picture = if e.is_dir {
+        crate::icon_theme::folder_img(&e.name, expanded, false)
+    } else {
+        crate::icon_theme::file_img(&e.name)
+    };
+    let deco = tree.deco.get(&path).and_then(|d| d.as_ref());
     row = row
-        .child(content::chevron(
-            e,
-            &path,
-            expanded,
-            loading,
-            is_selected,
-            panel_key,
-            p,
-        ))
-        .child(content::glyph(e, expanded))
-        .child(content::label(
-            e,
-            &path,
-            tree,
-            depth,
-            panel_w,
-            panel_key,
-            row_group.clone(),
-            hover_fg,
-            p,
-        ))
-        .children(content::badge(
-            tree, &path, panel_key, row_group, hover_fg, p,
-        ));
+        .child(pane::tree::lead(lead, p))
+        .child(picture.flex_shrink_0().size(px(pane::tree::ICON)))
+        .child(content::label(&e.name, &path, deco, id.clone(), p))
+        .children(content::badge(deco, id, p));
     // `.flash` — `treeFlash 0.9s ease-out 1`: accent 40 % → transparent
     let row = match &tree.flash {
         Some((fp, seq)) if *fp == path => row.child(super::flash::flash("tree-flash", *seq, p)),
@@ -175,7 +121,7 @@ pub(crate) fn row_of(
     crate::ui::focus_ring::focusable(
         row,
         &format!("frow:{path}"),
-        m::RADIUS_XS,
+        pane::tree::RADIUS,
         rgba(p.accent_primary),
     )
     .into_any_element()

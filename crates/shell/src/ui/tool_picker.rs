@@ -1,25 +1,17 @@
-//! Пикер тулзов слота (ActivityPicker 1:1): поповер min-w 220, bg-surface,
-//! заголовок «Tools», по строке на тул реестра (иконка + label + check у
-//! pinned). Клик: pinned → unpin (toggle-off), иначе pin (+активация).
-//! Открывается «...»-кнопкой стрипа и «Open Tool»-пилюлей плейсхолдера.
-//! Рендер — overlay-слой; скрим-закрытие делает main.
-
-use crate::ui::activate::{Activate, centre};
-use crate::ui::focus_ring::FocusRing;
-pub use crate::ui::tool_picker_items::picker_anchor_id;
-
-use crate::ui::picker_hide::EYE;
-use crate::ui::popover::placement::{Side, fit};
-use crate::ui::tool_picker_items::{CHECK, ICON_BOX, PICKER_W, SINGLE, slot_label, tool_icon};
-use gpui::prelude::*;
-use gpui::{AnyElement, SharedString, div, px};
-use kamin_metrics as m;
-use kamin_theme::Palette;
-use smol::channel::Sender;
+//! The tools a panel can show, one row for each: a press pins it here or takes it
+//! away. A tool of which there is one moves here from the panel it stands in.
 
 use crate::activity::{ActivityModel, BUILTIN_ACTIVITIES, PanelSlot};
-use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::ui::activate::{Activate, centre};
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
+use crate::ui::popover::placement::Side;
+pub use crate::ui::tool_picker_items::picker_anchor_id;
+use crate::ui::tool_picker_items::{PICKER_W, slot_label, tool_icon};
+use gpui::AnyElement;
+use gpui::prelude::*;
+use smol::channel::Sender;
 
 /// Makes `button` open the menu of `slot`, beside itself when a key opens it.
 pub(crate) fn opener(
@@ -44,152 +36,52 @@ pub(crate) fn opener(
         })
 }
 
-// Компонент дизайн-системы: аргументы — его пропсы.
-#[allow(clippy::too_many_arguments)]
+/// `up`: it opens over its button.
 pub fn tool_picker(
     slot: PanelSlot,
     shown: bool,
-    x: f32,
-    y: f32,
-    up: bool,
+    (x, y, up): (f32, f32, bool),
     model: &ActivityModel,
     tx: &Sender<ShellEvent>,
-    viewport_w: f32,
-    viewport_h: f32,
-    window: &mut gpui::Window,
-    p: &Palette,
 ) -> AnyElement {
-    let pinned: Vec<String> = model.state(slot).pinned.clone();
-    // builtin + contributed (view-контейнеры расширений) одним списком
-    let mut all: Vec<(String, String, String)> = BUILTIN_ACTIVITIES
-        .iter()
-        .map(|a| (a.id.to_string(), a.label.to_string(), a.icon.to_string()))
-        .collect();
-    all.extend(
-        crate::activity::dyn_tools_list()
-            .into_iter()
-            .map(|d| (d.id, d.label, d.icon)),
-    );
-
-    // Геометрия меню считается по СОДЕРЖИМОМУ:
-    //   ширина  = px 12×2 + глиф 18 + gap 8 + label [+ gap 8 + галка 16]
-    //             + p 4×2 + рамка 2, но НЕ прибавляется к `min-w` 220:
-    //             при `box-sizing: border-box` она уже внутри
-    let eye = crate::ui::picker_hide::hide_panel_button(slot, shown, tx, p);
-    let in_head = if eye.is_some() { EYE } else { 0.0 };
-    let mut content_w = 0.0_f32;
-    for (id, label, _) in &all {
-        // Правый край строки: галка, замок-метка одиночки или имя панели,
-        // где одиночка сейчас живёт
-        let tail = if pinned.iter().any(|x| x == id) {
-            m::SPACE_2 + 16.0
-        } else if crate::activity::is_singleton(id) {
-            match model.slot_of(id) {
-                Some(home) if home != slot => {
-                    m::SPACE_2 + crate::ui::text_fit::measure(slot_label(home), m::FS_XS, window)
-                }
-                _ => m::SPACE_2 + 12.0,
-            }
-        } else {
-            0.0
+    let list = Menu::new("tool-picker");
+    let pinned = &model.state(slot).pinned;
+    let built_in = (BUILTIN_ACTIVITIES.iter())
+        .map(|a| (a.id.to_string(), a.label.to_string(), a.icon.to_string()));
+    let of_extensions = crate::activity::dyn_tools_list()
+        .into_iter()
+        .map(|d| (d.id, d.label, d.icon));
+    let eye = crate::ui::picker_hide::hide_panel_button(slot, shown, tx, list.p);
+    let mut rows = vec![list.heading("TOOLS").children(eye).into_any_element()];
+    for (id, label, icon) in built_in.chain(of_extensions) {
+        let here = pinned.contains(&id);
+        let home = model.slot_of(&id);
+        let single = crate::activity::is_singleton(&id);
+        // Where it stands now, if not here.
+        let elsewhere = home.filter(|home| single && *home != slot);
+        let mut row = list
+            .item(format!("tp-{id}"), label)
+            .face(tool_icon(&icon, list.p))
+            .checked(here);
+        if let Some(home) = elsewhere {
+            row = row.note(slot_label(home));
+        } else if single && !here {
+            row = row.tail(
+                crate::ui::icon::ui_icon("lock", 13.0)
+                    .text_color(crate::colors::rgba(list.p.glass.ink_3)),
+            );
+        }
+        let event = match elsewhere {
+            Some(home) => ShellEvent::MoveToolTo(home, id, slot),
+            None if here => ShellEvent::UnpinTool(slot, id),
+            None => ShellEvent::PinTool(slot, id),
         };
-        content_w = content_w.max(
-            m::SPACE_3 * 2.0
-                + ICON_BOX
-                + m::SPACE_2
-                + crate::ui::text_fit::measure(label, m::FS_SM, window)
-                + tail,
-        );
-    }
-    let est_h = crate::ui::popover::frame::menu_height(in_head, all.len(), ICON_BOX);
-    let menu_w = (content_w + m::SPACE_1 * 2.0 + 2.0).max(PICKER_W);
-    let anchor =
-        crate::probe::registry::bounds_of(picker_anchor_id(slot)).unwrap_or([x, y, 0.0, 0.0]);
-    let frame = fit(
-        anchor,
-        [menu_w, est_h],
-        [viewport_w, viewport_h],
-        if up { Side::Above } else { Side::Below },
-        6.0,
-    );
-
-    let mut col = div()
-        .id("tool-picker")
-        .occlude()
-        .map(|d| frame.apply(d, [0.0; 2]))
-        .map(|d| crate::ui::popover::frame::menu_box(d, p))
-        .gap(px(1.0))
-        .child(crate::ui::popover::frame::menu_head("TOOLS", p).children(eye));
-
-    for (item_id, item_label, item_icon) in all {
-        let is_pinned = pinned.contains(&item_id);
-        // Тул-одиночка: живёт в одном слоте. Если он уже открыт в ДРУГОЙ
-        // панели — строка неактивна, вместо галки написано, где он сейчас.
-        let single = crate::activity::is_singleton(&item_id);
-        let home = model.slot_of(&item_id);
-        let locked = single && home.is_some_and(|h| h != slot);
-        let hover_bg = tint(rgba(p.text_primary), 0.10);
         let tx = tx.clone();
-
-        col = col.child(
-            div()
-                .id(SharedString::from(format!("tp-{item_id}")))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(m::SPACE_2))
-                .px(px(m::SPACE_3))
-                .py(px(m::SPACE_2))
-                .rounded(px(m::RADIUS_SM))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_primary))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
-                .focus_ring(
-                    &format!("tp-{item_id}"),
-                    m::RADIUS_SM,
-                    rgba(p.accent_primary),
-                )
-                .on_press(move |_, cx| {
-                    cx.stop_propagation();
-                    // Одиночка из другой панели ПЕРЕНОСИТСЯ сюда (пропадает
-                    // там) — раньше строка была заблокирована (запрос юзера).
-                    let ev = if locked {
-                        ShellEvent::MoveToolTo(home.unwrap(), item_id.clone(), slot)
-                    } else if is_pinned {
-                        ShellEvent::UnpinTool(slot, item_id.clone())
-                    } else {
-                        ShellEvent::PinTool(slot, item_id.clone())
-                    };
-                    let _ = tx.try_send(ev);
-                })
-                .child(tool_icon(&item_icon, p))
-                // Доля пикселя не хватает — строка не переносится: высота меню
-                // посчитана по одной строке.
-                .child(div().flex_1().whitespace_nowrap().child(item_label))
-                // Пометка одиночки: замок 12 приглушённым — «экземпляр один»
-                // Замок — только если тул НЕ закреплён здесь: у запиненной
-                // одиночки иначе рисовались И замок, И галка
-                .when(single && !locked && !is_pinned, |row| {
-                    row.child(crate::ui::icon::codicon(SINGLE, 12.0).text_color(rgba(p.text_muted)))
-                })
-                // Занят другой панелью — вместо галки её имя
-                .when(locked, |row| {
-                    row.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(m::FS_XS))
-                            .text_color(rgba(p.text_muted))
-                            .child(SharedString::from(slot_label(home.unwrap()))),
-                    )
-                })
-                .when(is_pinned, |row| {
-                    row.child(
-                        // `.codicon` без переопределений — 16px, цвет наследуется
-                        crate::ui::icon::codicon(CHECK, 16.0),
-                    )
-                }),
-        );
+        rows.push(row.press(move |_, _| {
+            let _ = tx.try_send(event.clone());
+        }));
     }
-    col.into_any_element()
+    let side = if up { Side::Above } else { Side::Below };
+    let place = Place::by(picker_anchor_id(slot), [x, y, 0.0, 0.0], side, 6.0);
+    list.sheet(place, PICKER_W, rows).into_any_element()
 }

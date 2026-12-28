@@ -29,7 +29,7 @@ impl RootView {
             if this.drag.is_some() {
                 let vw = f32::from(window.viewport_size().width);
                 let vh = f32::from(window.viewport_size().height);
-                let bh = vh - m::TITLEBAR_HEIGHT - m::STATUS_BAR_HEIGHT;
+                let bh = m::body_height(vh);
                 this.drag_move(f32::from(e.position.x), f32::from(e.position.y), vw, bh);
                 cx.notify();
             }

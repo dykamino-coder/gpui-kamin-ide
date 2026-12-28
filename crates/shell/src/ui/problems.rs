@@ -25,6 +25,7 @@ pub(crate) use crate::file_names::base_name;
 
 /// Панель Problems: хедер + группы + капы. Стейт (фильтр/collapse/cap) — RootView.
 pub fn problems_panel(
+    alone: bool,
     diags: &HashMap<(String, String), Vec<Diag>>,
     filter: Option<u8>,
     collapsed: &HashSet<String>,
@@ -48,8 +49,7 @@ pub fn problems_panel(
         }
     }
 
-    // .header: «PROBLEMS» 11/500/ls .08em + counts
-    let header = crate::ui::problems_header::header(errors, warnings, filter, tx, p);
+    let header = crate::ui::problems_header::header(alone, errors, warnings, filter, tx, p);
     let mut keys: Vec<&str> = by_uri.keys().copied().collect();
     keys.sort_unstable();
     let mut files: Vec<(&str, Vec<&Diag>)> = Vec::new();
@@ -78,18 +78,12 @@ pub fn problems_panel(
         .text_size(px(m::FS_SM));
 
     if total_files == 0 {
-        list_el = list_el.child(
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .p(px(m::SPACE_5))
-                .text_size(px(m::FS_SM))
-                .text_color(rgba(p.text_muted))
-                .text_center()
-                .child("No problems have been detected in the workspace."),
-        );
+        list_el = list_el.child(crate::ui::pane::empty(
+            "circle-check",
+            "No problems found",
+            Some("Errors and warnings of the open files appear here."),
+            p,
+        ));
     }
 
     for (uri, list) in files.into_iter().take(file_cap) {

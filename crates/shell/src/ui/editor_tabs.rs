@@ -1,11 +1,11 @@
-//! Полоса файл-табов редактора (FileViewerTabs 1:1, ядро): pill-табы —
-//! Catppuccin-иконка + имя + dirty-точка + close ×; активный accent-tinted;
+//! Полоса файл-табов редактора: иконка + имя + dirty-точка + close ×;
 //! RMB → меню (Close / Close Others / Close to the Right / Close All +
-//! файловые действия дерева). (Pointer-reorder и overflow ▾ — след. итерация.)
+//! файловые действия дерева).
 
 use crate::events::EdEvent;
 pub use crate::ui::editor::tab_menu::{EditorTabMenu, editor_tab_menu};
-pub use crate::ui::editor::tab_name::{base_name, tab_width};
+pub use crate::ui::editor::tab_name::base_name;
+pub(crate) use crate::ui::editor::tab_name::tab_width;
 use gpui::prelude::*;
 use gpui::{AnyElement, div, px};
 use kamin_metrics as m;
@@ -14,6 +14,7 @@ use smol::channel::Sender;
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
+use crate::ui::pane::TAB_GAP;
 
 /// Полоса табов: (path, dirty, pinned) слайс + активный индекс.
 /// drag_over — цель reorder (индикатор-полоса на левом крае таба).
@@ -23,15 +24,12 @@ pub fn editor_tabs_bar(
     tabs: &[(String, bool, bool)],
     // Ширины табов, измеренные шейпером (индексы совпадают с `tabs`)
     widths: &[f32],
-    active: usize,
+    // `None`: the panel shows a page, not a file
+    active: Option<usize>,
     drag_over: Option<usize>,
     // `.tabDragging { opacity: 0.3 }` — индекс таба, который сейчас тащат
     dragging: Option<usize>,
     available_w: f32,
-    viewport_w: f32,
-    // Высота вьюпорта: `.overflowMenu { max-height: 60vh }` — vh в gpui нет,
-    // считаем от реального окна (было фикс 400 и без прокрутки)
-    viewport_h: f32,
     overflow_open: bool,
     // Скролл стрипа + запрос «довезти активный таб».
     scroll: &gpui::ScrollHandle,
@@ -44,15 +42,19 @@ pub fn editor_tabs_bar(
     // переполнения, как `scrollWidth > clientWidth + 1` (:58-62), и НИЧЕГО
     // из стрипа не изымает — в меню перечислены все открытые файлы
     // (выкидывание оставляло 161 px пустоты и ломало порядок).
-    let total_w: f32 = widths.iter().map(|w| w + 4.0).sum();
+    let total_w: f32 = widths.iter().map(|w| w + TAB_GAP).sum();
     let fit_all = total_w <= available_w;
     let visible: Vec<usize> = (0..tabs.len()).collect();
 
     // `.bar` — только ряд; отступы, gap и обрезка живут в `.strip`, у которого
     // `flex: 1` (иначе «▾» не прижимается к правому краю ряда)
-    let bar = div().flex().items_center().flex_shrink_0();
-    let mut strip = crate::ui::editor::tab_chrome::file_strip(scroll, active, reveal_active)
-        .child(crate::probe::registry::probe_area("editor-tabs-bar"));
+    let bar = div().flex().items_center().gap(px(m::SPACE_1));
+    let mut strip = crate::ui::editor::tab_chrome::file_strip(
+        scroll,
+        active.unwrap_or(0),
+        reveal_active && active.is_some(),
+    )
+    .child(crate::probe::registry::probe_area("editor-tabs-bar"));
     // Цель вставки считается на СТРИПЕ по СЕРЕДИНАМ табов, как
     // `FileViewerTabs.tsx:112-117`: первый таб, чья середина правее курсора;
     // если такого нет — вставка ПОСЛЕ последнего (`over == len`).
@@ -69,7 +71,7 @@ pub fn editor_tabs_bar(
             let Some([sx, _, _, _]) = crate::probe::registry::bounds_of("editor-tabs-bar") else {
                 return;
             };
-            let mut x = sx + m::SPACE_2;
+            let mut x = sx;
             let cursor = f32::from(e.position.x);
             let mut over = widths.len();
             for (i, w) in widths.iter().enumerate() {
@@ -77,7 +79,7 @@ pub fn editor_tabs_bar(
                     over = i;
                     break;
                 }
-                x += w + 4.0;
+                x += w + TAB_GAP;
             }
             let _ = tx.try_send(ShellEvent::Ed(EdEvent::TabDragOver(over)));
         });
@@ -95,8 +97,7 @@ pub fn editor_tabs_bar(
         strip = strip.child(
             div()
                 .w(px(2.0))
-                .my(px(5.0))
-                .ml(px(2.0))
+                .h(px(20.0))
                 .rounded(px(1.0))
                 .bg(rgba(p.accent_primary))
                 .flex_shrink_0(),
@@ -106,10 +107,9 @@ pub fn editor_tabs_bar(
         bar,
         strip,
         fit_all,
+        scroll,
         tabs,
         active,
-        viewport_w,
-        viewport_h,
         overflow_open,
         tx,
         p,
@@ -140,12 +140,10 @@ mod tests {
             div().w(px(200.)).child(editor_tabs_bar(
                 &tabs,
                 &widths,
-                self.active,
+                Some(self.active),
                 None,
                 None,
                 184.,
-                1200.,
-                800.,
                 false,
                 &self.scroll,
                 std::mem::take(&mut self.reveal),

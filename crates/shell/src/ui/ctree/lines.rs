@@ -5,8 +5,7 @@ use super::types::{EXPANDED, NONE, TreeNodeDto, TreeViewState};
 use gpui::ScrollStrategy;
 use std::rc::Rc;
 
-/// Height of every line, in px.
-pub(crate) const LINE_H: f32 = 22.0;
+use crate::ui::pane::tree::LINE_H;
 
 pub enum TreeLine {
     /// «Loading…» or «(empty)».

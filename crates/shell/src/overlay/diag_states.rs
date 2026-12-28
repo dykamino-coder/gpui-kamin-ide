@@ -35,8 +35,8 @@ pub(crate) fn open_overlays(r: &RootView) -> Vec<&'static str> {
     if r.layout_popover {
         st.push("layout_popover");
     }
-    if r.appearance_popover {
-        st.push("appearance_popover");
+    if r.style_window {
+        st.push("style_window");
     }
     if r.tool_tab_menu.is_some() {
         st.push("tool_tab_menu");

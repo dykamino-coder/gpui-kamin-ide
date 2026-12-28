@@ -11,7 +11,7 @@
 //! accent = самый НАСЫЩЕННЫЙ кандидат, muted/disabled — blend при отсутствии.
 
 mod components;
-mod scrollbar;
+pub(crate) mod scrollbar;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -46,23 +46,44 @@ pub fn theme_cache_path() -> std::path::PathBuf {
     cache.join("theme-cache.json")
 }
 
-/// Применить закэшированную contributed-тему на буте. true — применена;
-/// false — кэша нет/бит (бут остаётся на builtin-выборе).
-pub fn apply_cached_contributed(cx: &mut App) -> bool {
-    let id = crate::layout_store::load_raw_key("contributedThemeId")
-        .and_then(|v| v.as_str().map(str::to_string));
-    if id.is_none() {
-        return false;
-    }
-    let dark_ui = crate::layout_store::load_raw_key("contributedThemeDarkUi")
+/// The theme the last run was left in, unless it was one of the two palettes of
+/// the program: its id, whether it is dark, the whole document.
+pub(crate) fn kept_theme() -> Option<(String, bool, serde_json::Value)> {
+    let id = crate::layout_store::load_raw_key("contributedThemeId")?;
+    let id = id.as_str()?.to_string();
+    let dark = crate::layout_store::load_raw_key("contributedThemeDarkUi")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    let cached = std::fs::read_to_string(theme_cache_path()).ok();
-    let Some(theme) = cached.and_then(|text| serde_json::from_str(&text).ok()) else {
+    // Ours may be newer than what was kept of it.
+    let ours = crate::theme::skins::document_of(&id);
+    let document = ours.or_else(|| {
+        let kept = std::fs::read_to_string(theme_cache_path()).ok()?;
+        serde_json::from_str(&kept).ok()
+    })?;
+    Some((id, dark, document))
+}
+
+/// Before the first frame. `false`: the palettes of the program are worn.
+pub fn apply_kept(cx: &mut App) -> bool {
+    let Some((_, dark, theme)) = kept_theme() else {
         return false;
     };
-    apply_contributed(&theme, dark_ui, cx);
+    apply_contributed(&theme, dark, cx);
     true
+}
+
+/// The colours of the whole window in a theme.
+pub(crate) fn palette_of(theme: &serde_json::Value, dark: bool) -> kamin_theme::Palette {
+    let base = if dark {
+        ThemeKind::Dark
+    } else {
+        ThemeKind::Light
+    };
+    let own = *base.palette_base();
+    crate::theme::skins::palette(theme, dark, own).unwrap_or_else(|| {
+        let colors = theme.get("colors").cloned().unwrap_or_default();
+        resolve_palette(&colors, dark, own)
+    })
 }
 
 /// Запомнить тему для следующего старта. false — в кэше уже она.
@@ -87,7 +108,7 @@ pub fn apply_contributed(v: &serde_json::Value, dark_ui: bool, cx: &mut App) {
     } else {
         ThemeKind::Light
     };
-    let p = resolve_palette(&colors, dark_ui, *base.palette_base());
+    let p = palette_of(v, dark_ui);
     kamin_theme::set_contributed(Some(p));
     // Вебвью получают СЫРУЮ colors-семью темы поверх дефолтов (как оригинал
     // пробрасывает --vscode-* в webview) — рамп-палитра тут не годится:

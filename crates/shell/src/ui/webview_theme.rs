@@ -209,7 +209,7 @@ fn vars_with(p: &Palette, light: bool, contributed: Option<&[(String, String)]>)
     ));
     vars.push((
         "--vscode-font-family".into(),
-        "'Bricolage Grotesque',system-ui,sans-serif".into(),
+        "'Geist',system-ui,sans-serif".into(),
     ));
     // Базовый кегль страниц расширений — подпись шкалы (`FS_LABEL`).
     vars.push((

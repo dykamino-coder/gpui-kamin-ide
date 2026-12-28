@@ -1,0 +1,1 @@
+Code editor: the indent guides take their colour from the highlight theme instead of the border colour of every component; a wider padding before the line numbers.

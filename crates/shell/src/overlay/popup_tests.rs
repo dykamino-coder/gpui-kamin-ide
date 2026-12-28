@@ -10,13 +10,9 @@ impl Render for Fixture {
         div().size_full().child(super::tool_menu::tool_tab_menu(
             crate::activity::PanelSlot::Sidebar,
             "explorer".into(),
-            vw - 20.,
-            vh / 2.,
+            (vw - 20., vh / 2.),
             true,
-            vw,
-            vh,
             &tx,
-            kamin_theme::ThemeKind::Dark.palette(),
         ))
     }
 }

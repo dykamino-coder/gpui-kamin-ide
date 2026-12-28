@@ -4,13 +4,12 @@ use crate::host_link::ShellEvent;
 use crate::state::fs_ops::request_extensions;
 use crate::state::model::RootView;
 use crate::ui::file_list::TreeState;
-use crate::ui::radial_bg::RadialBg;
 use gpui::{AppContext as _, Context};
 use kamin_metrics as m;
-use kamin_theme::ThemeKind;
 impl RootView {
     pub fn new(tx: smol::channel::Sender<ShellEvent>, cx: &mut Context<Self>) -> Self {
         let mut state = Self::initial_state(tx.clone(), cx);
+        state.refresh_backdrop();
         Self::start_list_deadline(cx);
         state.ed.owners.journal = super::editor_journal::Journal::start(tx.clone(), cx);
         // Расширения поднимаются НЕЗАВИСИМО от сессий (как в VS Code:
@@ -56,42 +55,12 @@ impl RootView {
                 None => "projects",
             }
         };
-        let theme_choice: &'static str = match crate::layout_store::load_raw_key("themeChoice")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .as_deref()
-        {
-            Some("light") => "light",
-            Some("system") => "system",
-            _ => "dark",
-        };
-        // Contributed-тема применяется на буте из КЭША (main.rs, до окна) —
-        // здесь только отражаем её в стейте: без contrib_theme_id ветка
-        // «system» в canvas_layers перезаписала бы палитру на первом же
-        // кадре, а Appearance не показал бы галку.
-        let cached_contrib_id: Option<String> =
-            crate::layout_store::load_raw_key("contributedThemeId")
-                .and_then(|v| v.as_str().map(str::to_string))
-                .filter(|_| crate::theme_sync::theme_cache_path().exists());
-        let contrib_dark_ui = crate::layout_store::load_raw_key("contributedThemeDarkUi")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        // system резолвится на первом render (нужен window_appearance)
-        let theme = if cached_contrib_id.is_some() {
-            if contrib_dark_ui {
-                ThemeKind::Dark
-            } else {
-                ThemeKind::Light
-            }
-        } else if theme_choice == "light" {
-            ThemeKind::Light
-        } else {
-            ThemeKind::Dark
-        };
+        let (style, theme) = crate::state::style::Style::load();
         let layout = crate::layout_store::load();
         Self {
             focus_handle: cx.focus_handle(),
             theme,
-            theme_choice,
+            style,
             file_sub_gen: 0,
             locate_tries: 0,
             rename_sub: None,
@@ -99,8 +68,6 @@ impl RootView {
             view_resolve_at: std::collections::HashMap::new(),
             view_resolve_tries: std::collections::HashMap::new(),
             view_resolve_start: std::collections::HashMap::new(),
-            icon_themes: Vec::new(),
-            icon_theme_id: None,
             sessions: None,
             ws_connected: false,
             host_port: None,
@@ -118,7 +85,6 @@ impl RootView {
             hovered_handle: None,
             expanded_projects: std::collections::HashSet::new(),
             sessions_scroll: gpui::ScrollHandle::new(),
-            webview_scrim: false,
             tooltip_live: None,
             last_mouse: (0.0, 0.0),
             last_frame_viewport: (0.0, 0.0),
@@ -126,7 +92,6 @@ impl RootView {
             modal: None,
             modal_input: None,
             modal_input_sub: None,
-            modal_at: None,
             modal_focus_return: None,
             modal_autofocus_pending: false,
             session_menu: None,
@@ -145,7 +110,7 @@ impl RootView {
             file_panel_menu: None,
             popovers: Default::default(),
             layout_popover: false,
-            appearance_popover: false,
+            style_window: false,
             tool_drag: None,
             chip_drag: None,
             chip_order: crate::layout_store::load_string_list("sessionOrder"),
@@ -161,9 +126,6 @@ impl RootView {
             status_items: std::collections::HashMap::new(),
             diags: std::collections::HashMap::new(),
             explorer_menu: Vec::new(),
-            contrib_themes: Vec::new(),
-            contrib_theme_id: cached_contrib_id,
-            contrib_theme_asked: None,
             quick_pick: None,
             pending_focus_step: None,
             pending_keyboard_view: None,
@@ -243,7 +205,6 @@ impl RootView {
             tree_all_collapsed: false,
             probe_query: None,
             probe_editor_find: false,
-            radial_bg: RadialBg::bake(theme.palette()),
             tx,
         }
     }

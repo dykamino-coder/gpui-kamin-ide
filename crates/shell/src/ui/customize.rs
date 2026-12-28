@@ -51,7 +51,6 @@ pub fn customize_panel(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
-    viewport: [f32; 2],
 ) -> AnyElement {
     let (title, subtitle) = title_for(active);
     let body: AnyElement = match active {
@@ -67,7 +66,7 @@ pub fn customize_panel(
                 .child(section("Notifications", vec![pref_row(
                     "pref-toasts",
                     "backgroundToasts",
-                    "Show background notifications when KaminIDE is not focused",
+                    "Show background notifications when KaminADE is not focused",
                     "Raises a native, always-on-top toast when an agent is waiting for an answer or a session just finished and the window is minimised or in the background.",
                     toasts,
                     loaded,
@@ -88,7 +87,7 @@ pub fn customize_panel(
                     "pref-skip-terminal-paste-warning",
                     "skipTerminalPasteWarning",
                     "Paste several lines into the terminal without asking",
-                    "Off by default. KaminIDE shows the text first, because every line break can run a command.",
+                    "Off by default. KaminADE shows the text first, because every line break can run a command.",
                     skip_paste_warning,
                     true,
                     tx,
@@ -103,11 +102,10 @@ pub fn customize_panel(
             light,
             tx,
             p,
-            viewport,
         ),
-        "extensions" => {
-            crate::ui::extensions_panel::extensions_panel(extensions, ext_icons, ext_status, tx, p)
-        }
+        "extensions" => crate::ui::extensions_panel::extensions_panel(
+            true, extensions, ext_icons, ext_status, tx, p,
+        ),
         "logs" => crate::ui::logs_panel::logs_panel(
             output,
             log_filter,

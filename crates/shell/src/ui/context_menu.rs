@@ -1,31 +1,16 @@
-//! Контекст-меню сессии (SessionContextMenu 1:1): fixed-поповер у курсора,
-//! min-w 200, bg-surface, divider-soft, shadow-dropdown. Пункты: Rename,
-//! Auto-rename (open), Pin/Unpin, Deactivate (open), ряд свотчей + clear,
-//! divider, Delete (danger). Клик-мимо/Esc закрывают (скрим-оверлей в root).
+//! The menu of a chat: its colour, name, pin, sleep and removal. A press beside
+//! it or Escape closes it (`state::popovers`).
 
-pub use crate::ui::ctxmenu::colors::{SESSION_COLORS, resolve_session_color};
-use crate::ui::ctxmenu::items::{menu_item, rpc_then_close, swatch};
-use gpui::prelude::*;
-use gpui::{AnyElement, div, px};
-use kamin_metrics as m;
-use kamin_theme::Palette;
+pub use crate::ui::ctxmenu::colors::resolve_session_color;
+use crate::ui::ctxmenu::items::{colors, rpc_then_close};
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
+use gpui::{AnyElement, prelude::*};
 use serde_json::json;
 use smol::channel::Sender;
 
-use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
-use crate::ui::icon::codicon;
 use crate::ui::modal::{Modal, ModalAction};
-
-// codicon-глифы пунктов
-const EDIT: &str = "\u{ea73}";
-const PIN: &str = "\u{eb2b}";
-const PINNED_DIRTY: &str = "\u{ebb2}";
-pub(crate) const CIRCLE_SLASH: &str = "\u{eabd}";
-const TRASH: &str = "\u{ea81}";
-
-// min-width 200 (кламп X считает по минимальной ширине)
-pub(crate) const MENU_W: f32 = 200.0;
 
 /// Снимок сессии для меню (не держим ссылку на снапшот).
 #[derive(Clone)]
@@ -45,180 +30,59 @@ pub struct SessionMenu {
     pub y: f32,
 }
 
-/// Меню-поповер. Скрим-оверлей и клик-мимо монтирует root.
-pub fn session_menu(
-    menu: &SessionMenu,
-    tx: &Sender<ShellEvent>,
-    viewport_w: f32,
-    viewport_h: f32,
-    p: &Palette,
-) -> AnyElement {
+pub fn session_menu(menu: &SessionMenu, tx: &Sender<ShellEvent>) -> AnyElement {
     let s = &menu.data;
-    let menu_w = MENU_W;
-    let est_h = 300.0;
-    let frame = crate::ui::popover::placement::fit(
-        [menu.x + menu_w / 2.0, menu.y, 0.0, 0.0],
-        [menu_w, est_h],
-        [viewport_w, viewport_h],
-        crate::ui::popover::placement::Side::Below,
-        0.0,
-    );
-
-    let mut col = div()
-        .id("session-menu")
-        .map(|d| frame.apply(d, [0.0; 2]))
-        // Диагностический замер не участвует в расчёте размеров слоя.
-        .child(crate::probe::registry::probe_area("session-menu"))
-        .map(|d| crate::ui::popover::frame::menu_box(d, p))
-        // Клик внутри меню не закрывает его (скрим ловит только промах)
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation());
-
-    // Rename → inline-редактирование строки (1:1 beginRename)
-    col = col.child(menu_item("mi-rename", EDIT, "Rename", false, p, {
+    let list = Menu::new("session-menu");
+    let call = |method: &'static str, args: Vec<serde_json::Value>| {
         let tx = tx.clone();
-        let id = s.id.clone();
+        move |_: &mut gpui::Window, _: &mut gpui::App| rpc_then_close(&tx, method, args.clone())
+    };
+    let mut rows = vec![colors(s, tx, list.p), list.rule()];
+    rows.push(list.item("mi-rename", "Rename").icon("square-pen").press({
+        let (tx, id) = (tx.clone(), s.id.clone());
         move |_, _| {
             let _ = tx.try_send(ShellEvent::CloseSessionMenu);
             let _ = tx.try_send(ShellEvent::BeginRename(id.clone()));
         }
     }));
-
-    // «Auto-rename from chat» — для открытой сессии (CLI regenerateTitle,
-    // codicon-sparkle) — как SessionContextMenu.tsx:54-57
     if s.open {
-        col = col.child(menu_item(
-            "mi-autorename",
-            "\u{ec10}",
-            "Auto-rename from chat",
-            false,
-            p,
-            {
-                let tx = tx.clone();
-                let id = s.id.clone();
-                move |_, _| {
-                    rpc_then_close(
-                        &tx,
-                        "kamin:command:execute",
-                        vec![json!("claude-bridge.regenerateTitle"), json!(id)],
-                    );
-                }
-            },
-        ));
+        let args = vec![json!("claude-bridge.regenerateTitle"), json!(s.id)];
+        let row = list.item("mi-autorename", "Auto-rename from chat");
+        rows.push(
+            row.icon("sparkles")
+                .press(call("kamin:command:execute", args)),
+        );
     }
-
-    // Pin / Unpin
-    let (pin_glyph, pin_label) = if s.pinned {
-        (PINNED_DIRTY, "Unpin from top bar")
+    let pin = if s.pinned {
+        "Unpin from top bar"
     } else {
-        (PIN, "Pin to top bar")
+        "Pin to top bar"
     };
-    col = col.child(menu_item("mi-pin", pin_glyph, pin_label, false, p, {
-        let tx = tx.clone();
-        let id = s.id.clone();
-        let pinned = s.pinned;
-        move |_, _| {
-            rpc_then_close(
-                &tx,
-                "kamin:sessions:setPinned",
-                vec![json!(id), json!(!pinned)],
-            );
-        }
-    }));
-
-    // Deactivate (free memory) — только активная
+    let args = vec![json!(s.id), json!(!s.pinned)];
+    let row = list.item("mi-pin", pin).icon("pin");
+    rows.push(row.press(call("kamin:sessions:setPinned", args)));
     if s.open {
-        col = col.child(menu_item(
-            "mi-deact",
-            CIRCLE_SLASH,
-            "Deactivate (free memory)",
-            false,
-            p,
-            {
-                let tx = tx.clone();
-                let id = s.id.clone();
-                move |_, _| {
-                    rpc_then_close(&tx, "kamin:sessions:deactivate", vec![json!(id)]);
-                }
-            },
-        ));
+        let row = list.item("mi-deact", "Deactivate (free memory)");
+        let act = call("kamin:sessions:deactivate", vec![json!(s.id)]);
+        rows.push(row.icon("power").press(act));
     }
-
-    // Свотчи цветов + clear
-    let mut swatches = div()
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .flex_wrap()
-        .gap(px(4.0))
-        .px(px(m::SPACE_2))
-        .py(px(6.0));
-    for (i, c) in SESSION_COLORS.iter().enumerate() {
-        swatches = swatches.child(swatch(
-            &format!("sw-{i}"),
-            c,
-            s.color.as_deref() == Some(*c),
-            s.id.clone(),
-            tx,
-            p,
-        ));
-    }
-    swatches = swatches.child(
-        div()
-            .id("sw-clear")
-            .w(px(18.0))
-            .h(px(18.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .text_color(rgba(p.text_muted))
-            .cursor_pointer()
-            .hover(|s| s.text_color(rgba(p.text_primary)))
-            .tooltip(crate::ui::tooltip::tooltip("Clear colour"))
-            .on_mouse_down(gpui::MouseButton::Left, {
-                let tx = tx.clone();
-                let id = s.id.clone();
-                move |_, _, cx| {
-                    cx.stop_propagation();
-                    rpc_then_close(
-                        &tx,
-                        "kamin:sessions:setColor",
-                        vec![json!(id), serde_json::Value::Null],
-                    );
-                }
-            })
-            .child(codicon(CIRCLE_SLASH, 13.0)),
-    );
-    col = col.child(swatches);
-
-    // divider
-    col = col.child(
-        div()
-            .h(px(1.0))
-            .mx(px(4.0))
-            .my(px(m::SPACE_1))
-            .bg(tint(rgba(p.text_primary), 0.06)),
-    );
-
-    // Delete → ConfirmModal danger
-    col = col.child(menu_item("mi-del", TRASH, "Delete", true, p, {
-        let tx = tx.clone();
-        let id = s.id.clone();
-        let name = s.name.clone();
+    rows.push(list.rule());
+    let row = list.item("mi-del", "Delete").red().icon("trash-2");
+    rows.push(row.press({
+        let (tx, id, name) = (tx.clone(), s.id.clone(), s.name.clone());
         move |_, _| {
             let _ = tx.try_send(ShellEvent::CloseSessionMenu);
+            let body =
+                format!("Session <strong>{name}</strong> will be removed. This cannot be undone.");
             let _ = tx.try_send(ShellEvent::OpenModal(Modal {
                 title: "Delete session?".into(),
-                body: format!(
-                    "Session <strong>{name}</strong> will be removed. This cannot be undone."
-                )
-                .into(),
+                body: body.into(),
                 confirm_label: "Delete".into(),
                 danger: true,
                 ..Modal::of(ModalAction::DeleteSession(id.clone()))
             }));
         }
     }));
-
-    col.into_any_element()
+    let place = Place::pointer(menu.x, menu.y);
+    list.sheet(place, 270.0, rows).into_any_element()
 }

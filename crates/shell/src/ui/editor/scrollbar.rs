@@ -1,6 +1,7 @@
 //! Скроллбар редактора.
 
 use crate::colors::rgba;
+use crate::theme_sync::scrollbar::{LINE, TRACK};
 use crate::ui::minimap_geom::MIN_THUMB;
 use crate::ui::minimap_geom::geom;
 use gpui::prelude::*;
@@ -10,9 +11,7 @@ use kamin_theme::Palette;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Скроллбар редактора Zed-стиля: 12px, трек с бордером слева, thumb min 25px,
-/// драг = text_unit_size (порт формул ScrollbarLayout). Ставится ПРАВЕЕ
-/// минимапы (порядок Zed: текст → минимапа → скроллбар).
+/// Скроллбар редактора правее минимапы, той же формы, что и остальные.
 /// `markers` — диагностики активного файла (строка 0-based, severity как в
 /// Problems): полосы 2px на треке, как markers Зеда.
 pub fn scrollbar(
@@ -20,24 +19,9 @@ pub fn scrollbar(
     markers: Vec<(u32, u8)>,
     p: &Palette,
 ) -> AnyElement {
-    const SB_W: f32 = 12.0;
     let origin: Rc<Cell<(f32, f32, f32)>> = Rc::new(Cell::new((0.0, 0.0, 0.0)));
 
-    let track_border = {
-        let mut c = rgba(p.text_primary);
-        c.a = 0.06;
-        c
-    };
-    let thumb = {
-        let mut c = rgba(p.bg_overlay);
-        // Светлая тема: палка вдвое светлее (как у скроллбаров панелей)
-        c.a = if kamin_theme::current_is_light() {
-            0.28
-        } else {
-            0.55
-        };
-        c
-    };
+    let thumb = rgba(p.bg_surface);
     let sev_color = {
         let (r, y, b, h) = (
             rgba(p.accent_red),
@@ -78,14 +62,9 @@ pub fn scrollbar(
                 let bx = f32::from(bounds.origin.x);
                 let by = f32::from(bounds.origin.y);
                 let bw = f32::from(bounds.size.width);
-                // бордер трека слева (Zed BORDER_WIDTH 1px)
-                window.paint_quad(gpui::fill(
-                    gpui::Bounds::new(gpui::point(px(bx), px(by)), gpui::size(px(1.0), px(h))),
-                    track_border,
-                ));
                 // Маркеры диагностик: позиция строки в долях буфера, полоса
-                // 2px почти на всю ширину трека (Zed marker quads); ПОД
-                // thumb'ом — он полупрозрачный и маркеры сквозь него видны.
+                // 2px почти на всю ширину трека (Zed marker quads); шире
+                // палки, поэтому видны и под ней.
                 for (line, sev) in &markers {
                     let frac = (*line as f32 / g.total.max(1.0)).clamp(0.0, 1.0);
                     let my = by + frac * (h - 2.0).max(0.0);
@@ -103,12 +82,10 @@ pub fn scrollbar(
                 // и доля вылезала за 1 — палка уходила ниже трека.
                 let frac = (g.scroll_row / g.max_scroll.max(1.0)).clamp(0.0, 1.0);
                 let ty = by + frac * (h - th).max(0.0);
-                // Thumb со скруглением сверху и снизу (половина ширины —
-                // как у Zed/скроллбаров gpui-component: капсула)
-                let tw = bw - 4.0;
+                let tw = LINE;
                 let mut q = gpui::fill(
                     gpui::Bounds::new(
-                        gpui::point(px(bx + 2.0), px(ty)),
+                        gpui::point(px(bx + (bw - tw) / 2.0), px(ty)),
                         gpui::size(px(tw), px(th)),
                     ),
                     thumb,
@@ -143,7 +120,7 @@ pub fn scrollbar(
 
     div()
         .id("editor-scrollbar")
-        .w(px(SB_W))
+        .w(px(TRACK))
         .flex_shrink_0()
         .h_full()
         .relative()

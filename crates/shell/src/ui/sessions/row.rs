@@ -1,144 +1,83 @@
-//! Строка сессии в сайдбаре.
+//! A chat in the list of the sidebar.
 
-use crate::colors::tint;
-use crate::colors::{parse_hex, rgba};
+use crate::colors::rgba;
 use crate::host_link::{HoverPillSource, ShellEvent};
 use crate::ui::activate::Activate;
-use crate::ui::sessions::actions::label_deduction;
+use crate::ui::motion::glide::{Axis, Ground, Strip};
 use crate::ui::sessions::actions::menu_data;
+use crate::ui::sessions::mark::mark;
 use crate::ui::sessions::pill::{anchor_probe, pin_btn};
+use crate::ui::sessions::status_dot::{elapsed, waits_for_person, working};
 use gpui::prelude::*;
-use gpui::{AnyElement, Entity, SharedString, div, linear_color_stop, linear_gradient, px};
+use gpui::{AnyElement, Entity, FontWeight, SharedString, div, px};
 use gpui_component::input::InputState;
 use kamin_metrics as m;
 use kamin_model::Session;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
+/// The projects and their chats share the highlight and the ground of the
+/// chosen chat.
+pub(crate) const CHATS: Strip = Strip::new("chats", Axis::Down, m::SIDEBAR_ROW_RADIUS);
+
 pub(crate) fn session_row(
     s: &Session,
-    // Ширина сайдбара прошлого кадра — бюджет усечения метки
-    sidebar_w: f32,
     is_active: bool,
     rename: Option<&Entity<InputState>>,
     hovered: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    let tab_color = s
-        .color
-        .as_deref()
-        // `resolveSessionColor`: светлая тема берёт насыщенный вариант
-        .map(|hex| {
-            parse_hex(
-                crate::ui::context_menu::resolve_session_color(hex),
-                rgba(p.accent_primary),
-            )
-        })
-        .unwrap_or(rgba(p.accent_primary));
-    let has_color = s.color.is_some();
-    let hover_bg = tint(rgba(p.bg_surface), 0.55);
-
+    let waits = waits_for_person(s);
+    let quiet = rgba(p.text_muted);
+    let ink = rgba(if is_active || waits {
+        p.text_primary
+    } else {
+        p.text_secondary
+    });
     let hover_group: SharedString = format!("srow-{}", s.id).into();
-    let mut row = div()
+    let (open, bright) = (s.open, rgba(p.text_primary));
+    let row = div()
         .id(SharedString::from(s.id.clone()))
         .debug_selector(|| format!("session-row:{}", s.id))
         .group(hover_group.clone())
         .flex()
         .items_center()
-        .gap(px(m::SPACE_2))
+        .gap(px(10.0))
         .w_full()
-        // Без min-w 0 строка не сжимается ниже интринсика содержимого
         .min_w(px(0.))
         .h(px(m::SIDEBAR_ROW_HEIGHT))
         .pl(px(m::SIDEBAR_ROW_INDENT))
         .pr(px(m::SIDEBAR_ROW_PAD_X))
-        .border_1()
-        .border_color(gpui::transparent_black())
         .rounded(px(m::SIDEBAR_ROW_RADIUS))
         .text_size(px(m::SIDEBAR_FONT_SIZE))
-        .text_color(rgba(p.text_secondary))
+        .text_color(ink)
         .cursor_pointer()
-        .overflow_hidden();
+        .overflow_hidden()
+        // A closed chat is quieter until the pointer comes
+        .when(!open && !is_active, |el| el.opacity(0.82))
+        .hover(move |st| st.text_color(bright).opacity(1.0));
+    let sign = mark(s, if is_active { ink } else { quiet }, p);
 
-    // ВАЖНО: у gpui ровно ОДИН `.hover()` на элемент — второй вызов
-    // перезаписывает первый (и ловится `debug_assert` в dev). Поэтому все
-    // ховер-эффекты строки собираются в один стиль.
-    let open = s.open;
-    let hf = rgba(p.text_primary);
-    // Светлая тема: мягкие тинты вымываются на почти белой подложке, поэтому
-    // у оригинала свои, более насыщенные проценты (`SessionItem.module.css:
-    // 39-51,122`) — у нас стояли dark-значения для обеих тем
-    let light = kamin_theme::current_is_light();
-    let (t_a, t_b) = if light { (0.26, 0.16) } else { (0.24, 0.13) };
-    let (th_a, th_b) = if light { (0.34, 0.22) } else { (0.30, 0.17) };
-    let (act_a, act_b, act_bd) = if light {
-        (0.42, 0.26, 0.60)
-    } else {
-        (0.26, 0.14, 0.45)
-    };
-    // `.inactive { opacity: .6 }`, светлая — 0.8
-    let dim = if light { 0.8 } else { 0.6 };
-    if is_active {
-        row = row
-            .bg(linear_gradient(
-                90.,
-                linear_color_stop(tint(tab_color, act_a), 0.0),
-                linear_color_stop(tint(tab_color, act_b), 1.0),
-            ))
-            .border_color(tint(tab_color, act_bd))
-            .text_color(rgba(p.text_primary));
-        // `.active:hover` держит тот же градиент; для закрытой строки
-        // добавляем только возврат прозрачности
-        if !open {
-            row = row.opacity(dim).hover(|st| st.opacity(1.0));
-        }
-    } else if has_color {
-        row = row.bg(linear_gradient(
-            90.,
-            linear_color_stop(tint(tab_color, t_a), 0.0),
-            linear_color_stop(tint(tab_color, t_b), 1.0),
-        ));
-        if !open {
-            row = row.opacity(dim);
-        }
-        // `.tinted:hover` = 30/17 (оригинал SessionItem.module.css)
-        row = row.hover(move |st| {
-            // `.tinted:hover` переопределяет только ФОН, цвет остаётся от
-            // `.row:hover` = text-primary (css:23 против :28)
-            let st = st
-                .bg(linear_gradient(
-                    90.,
-                    linear_color_stop(tint(tab_color, th_a), 0.0),
-                    linear_color_stop(tint(tab_color, th_b), 1.0),
-                ))
-                .text_color(hf);
-            if open { st } else { st.opacity(1.0) }
-        });
-    } else {
-        if !open {
-            row = row.opacity(dim);
-        }
-        row = row.hover(move |st| {
-            let st = st.bg(hover_bg).text_color(hf);
-            if open { st } else { st.opacity(1.0) }
-        });
-    }
-
-    let dot = crate::ui::sessions::status_dot::status_dot(s, is_active, tab_color, p);
-
-    // Inline-переименование: вместо имени — фокусный Input (Enter/Esc).
     if let Some(input) = rename {
-        return crate::ui::sessions::rename_row::rename_row(
-            input, row, light, is_active, has_color, dot, tx, p,
-        );
+        return crate::ui::sessions::rename_row::rename_row(input, row, sign, tx, p);
     }
 
     let id = s.id.clone();
-    // `onClick` оригинала = mouse-UP: нажатие с уводом курсора сессию не
-    // переключает; двойной клик открывает переименование
-    // (`SessionItem.tsx:95-96`)
-    let row = row
+    // The release opens the chat: a press that is moved away does nothing. A
+    // double click renames it.
+    let ground = Ground::of(is_active, rgba(p.bg_surface), rgba(p.raise));
+    let row = CHATS
+        .cell_with(row, s.id.clone(), ground, {
+            let (tx, id) = (tx.clone(), id.clone());
+            move |hovered| {
+                let _ = tx.try_send(ShellEvent::HoverPill {
+                    id: id.clone(),
+                    source: HoverPillSource::Anchor,
+                    hovered,
+                });
+            }
+        })
         .on_keyboard_activate({
             let (tx, id) = (tx.clone(), id.clone());
             move |_, _| {
@@ -167,71 +106,58 @@ pub(crate) fn session_row(
                 ));
             }
         })
-        // Ховер строки → показать/увести hover-поповер (по id).
-        .on_hover({
-            let tx = tx.clone();
-            let id = s.id.clone();
-            move |h: &bool, _, _| {
-                let _ = tx.try_send(ShellEvent::HoverPill {
-                    id: id.clone(),
-                    source: HoverPillSource::Anchor,
-                    hovered: *h,
-                });
-            }
-        })
-        .child(dot)
+        .child(sign)
         .child(
-            // `text-overflow: ellipsis`: gpui рисует «…» только когда ширина
-            // текстового элемента ОПРЕДЕЛЕНА. У `flex_1` она резолвится позже,
-            // поэтому текст кладём в дочерний `w_full`-бокс
             div()
                 .debug_selector(|| format!("session-label:{}", s.id))
                 .flex_1()
                 .min_w(px(0.))
                 .overflow_hidden()
-                .child(
-                    div()
-                        .w_full()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        // Многоточие дописывает `text_fit` — движок его не рисует.
-                        // Бюджет: ширина сайдбара минус инсеты
-                        // строки (pl 16 + pr 8), точка 4, гэп 8 и колонка времени 32
-                        .child(crate::ui::text_fit::fit_approx(
-                            &s.name,
-                            sidebar_w - label_deduction(s),
-                            m::SIDEBAR_FONT_SIZE,
-                        )),
-                ),
+                .when(waits, |el| el.font_weight(FontWeight::SEMIBOLD))
+                // The ellipsis needs a text of a definite width
+                .child(div().w_full().truncate().child(s.name.clone())),
         )
-        // `.time` с `data-tooltip={absoluteTime(...)}` (`SessionItem.tsx:110`)
-        .child(
-            div()
-                .id(SharedString::from(format!("srow-time:{}", s.id)))
-                .debug_selector(|| format!("session-time:{}", s.id))
-                .tooltip(crate::ui::tooltip::tooltip(
-                    crate::ui::time_fmt::absolute_ms(s.last_opened),
-                ))
-                .flex_shrink_0()
-                .text_size(px(m::FS_XS))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgba(p.text_muted))
-                .opacity(0.7)
-                .child(crate::ui::time_fmt::relative_ms(s.last_opened)),
-        )
-        // pin — инлайн (fa-thumbtack), виден по ховеру или всегда если pinned.
-        .child(pin_btn(s, hover_group, tab_color, p))
-        // Hover-пилюля рисуется в OVERLAY-окне (поверх вебвью) — здесь только
-        // якорь позиции hovered-строки.
+        .child(trailing(s, quiet, p))
+        .child(pin_btn(s, hover_group, quiet, ink))
+        // The actions fly out in the overlay window; here is only their anchor
         .when(hovered, |r| r.child(anchor_probe(s.id.clone())));
-    // Радиус кольца = радиусу САМОЙ строки (`.item { border-radius: 4 }`),
-    // стояло 8
     crate::ui::focus_ring::focusable(
         row,
         &format!("srow:{}", s.id),
-        m::RADIUS_XS,
+        m::SIDEBAR_ROW_RADIUS,
         rgba(p.accent_primary),
     )
+    .into_any_element()
+}
+
+/// The right end of the row: the chat asks for an answer, how long it has been
+/// working, or when it was opened.
+fn trailing(s: &Session, quiet: gpui::Rgba, p: &Palette) -> AnyElement {
+    let end = div()
+        .id(SharedString::from(format!("srow-time:{}", s.id)))
+        .debug_selector(|| format!("session-time:{}", s.id))
+        .flex_shrink_0()
+        .text_size(px(m::FS_XS))
+        .text_color(quiet);
+    if waits_for_person(s) {
+        return end
+            .h(px(22.0))
+            .px(px(9.0))
+            .flex()
+            .items_center()
+            .rounded(px(11.0))
+            .bg(rgba(p.pill))
+            .text_color(rgba(p.pill_ink))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child("Reply")
+            .into_any_element();
+    }
+    if working(s) {
+        return end.child(elapsed(s, quiet)).into_any_element();
+    }
+    end.tooltip(crate::ui::tooltip::tooltip(
+        crate::ui::time_fmt::absolute_ms(s.last_opened),
+    ))
+    .child(crate::ui::time_fmt::relative_ms(s.last_opened))
     .into_any_element()
 }

@@ -5,7 +5,6 @@ use crate::state::model::RootView;
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, IntoElement, div, px};
 use kamin_metrics as m;
-use kamin_theme::Palette;
 
 /// Готовые элементы строки тела в порядке слева направо.
 pub(crate) struct Wraps {
@@ -22,7 +21,6 @@ impl RootView {
     pub(crate) fn column_wraps(
         &mut self,
         cx: &mut Context<Self>,
-        p: &'static Palette,
         main_column: AnyElement,
         file_column: AnyElement,
         right_column_el: AnyElement,
@@ -35,7 +33,7 @@ impl RootView {
             .h_full()
             .child(main_column)
             .into_any_element();
-        let main_file_handle = self.splitter(DragKind::MainFile, p, cx);
+        let main_file_handle = self.splitter(DragKind::MainFile, cx);
         // `fileFills` — main скрыт и File видна: колонка тянется на всё
         // освободившееся место вместо фиксированной ширины
         let main_column_present = self.cz.customize_open || self.layout.main_visible;
@@ -53,16 +51,14 @@ impl RootView {
             file_wrap_el.w(px(file_w + 8.0))
         };
         let file_wrap: AnyElement = file_wrap_el.child(file_column).into_any_element();
-        let file_right_handle = self.splitter(DragKind::FileRight, p, cx);
-        // width = persisted ВКЛЮЧАЯ rail (оригинал; был +rail)
+        let file_right_handle = self.splitter(DragKind::FileRight, cx);
         let mut right_wrap_el = div().h_full().min_w(px(m::PANEL_MIN_SIZE));
         right_wrap_el = if right_fills {
             right_wrap_el.flex_1()
         } else {
-            right_wrap_el // `gap_wrap` правой колонки съедает 4 слева (справа карта вплотную
-                // к рейлу) — компенсируем, чтобы ширина карты равнялась
-                // сохранённой
-                .w(px(right_w + 4.0))
+            // The saved width holds the strip of tools too; the gaps are the
+            // margins of `gap_wrap`.
+            right_wrap_el.w(px(right_w - m::RIGHT_RAIL_WIDTH + m::GAP))
         };
         let right_wrap: AnyElement = right_wrap_el.child(right_column_el).into_any_element();
         Wraps {

@@ -24,6 +24,8 @@ fn count(find: &Find) -> String {
 pub(crate) fn term_find(
     find: &Find,
     input: &Entity<InputState>,
+    // The height of the toolbar it stands under
+    under: f32,
     p: &Palette,
     cx: &mut Context<RootView>,
 ) -> impl IntoElement + use<> {
@@ -46,7 +48,7 @@ pub(crate) fn term_find(
         .on_action(cx.listener(|this, enter: &Enter, _, cx| this.term_find_step(!enter.shift, cx)))
         .on_action(cx.listener(move |this, _: &Escape, window, cx| close(this, window, cx)))
         .absolute()
-        .top(px(36.0))
+        .top(px(under + 6.0))
         .right(px(22.0))
         .max_w_full()
         .flex()

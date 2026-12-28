@@ -1,12 +1,5 @@
-//! Сайдбар sessions-mode (SessionsMode/ProjectGroup/SessionItem 1:1):
-//!   [actions: New session (folder…) / No folder session — как меню «+»]
-//!   [PROJECTS header]
-//!   [группы проектов: chevron + folder-icon + name + count-badge, коллапс]
-//!     [active-сессии всегда; inactive — под ними, только у раскрытой группы]
-//!   Порядок групп: «No folder» первой, затем группы с активной сессией,
-//!   затем по алфавиту.
-//! Hover-поповеры (deferred pill): сессия=rename/disconnect/delete (+ pin инлайн),
-//! группа=add/delete. RMB=полное контекст-меню. time/drag — след. итерация.
+//! The chats of the sidebar: two ways to start one, then the projects. A folded
+//! project shows its open chats, an unfolded one the closed ones below them.
 
 pub use crate::ui::sessions::actions::menu_data;
 pub use crate::ui::sessions::pill::{anchor_for, overlay_pill};
@@ -54,11 +47,6 @@ pub fn sessions_sidebar(
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
-    // Ширина сайдбара прошлого кадра — бюджет усечения меток строк
-    let sidebar_w = crate::probe::registry::bounds_of("sidebar")
-        .map(|[_, _, w, _]| w)
-        .unwrap_or(240.0);
-    // .root: padding-top space-2
     let mut root = div()
         .id("sidebar")
         .relative()
@@ -84,46 +72,50 @@ pub fn sessions_sidebar(
     // actions
     root = root.child(
         div()
+            .relative()
             .flex()
             .flex_col()
+            .gap(px(3.0))
             .px(px(m::SPACE_2))
-            .pb(px(m::SPACE_2))
-            .pt(px(m::SPACE_1))
+            .child(crate::ui::sessions::pill_menu::ACTIONS.ground())
             // Порядок, подписи и иконки — как в меню «+» титлбара
             // (`overlay/layers/menus_session.rs`): сессия В ПАПКЕ (нативный
             // пикер) первой, без папки — второй
+            .child(action_row("New session (folder…)", "square-pen", p, {
+                let tx = tx.clone();
+                move || {
+                    let _ = tx.try_send(ShellEvent::NewSessionInFolderPrompt);
+                }
+            }))
             .child(action_row(
-                sidebar_w,
-                "New session (folder…)",
-                "\u{eaf7}",
-                p,
-                {
-                    let tx = tx.clone();
-                    move || {
-                        let _ = tx.try_send(ShellEvent::NewSessionInFolderPrompt);
-                    }
-                },
-            ))
-            .child(action_row(
-                sidebar_w,
                 "No folder session",
-                "\u{ebb5}",
+                "circle",
                 p,
                 new_no_folder_session,
-            )),
+            ))
+            .child(crate::ui::sessions::pill_menu::ACTIONS.layer()),
+    );
+    root = root.child(
+        div()
+            .flex_shrink_0()
+            .h(px(1.0))
+            .mx(px(20.0))
+            .my(px(10.0))
+            .bg(rgba(p.line)),
     );
     // PROJECTS header
     root = root.child(
         div()
             // `.header { flex-shrink: 0 }`
             .flex_shrink_0()
-            .pl(px(m::SPACE_3))
-            .pr(px(m::SPACE_2))
-            .py(px(m::SPACE_2))
-            .text_size(px(m::FS_XS))
+            .h(px(26.0))
+            .flex()
+            .items_center()
+            .px(px(20.0))
+            .text_size(px(11.0))
             // `letter-spacing: 0.08em` (`SessionsMode.module.css:49`) —
             // трекинг даёт вендорный патч
-            .letter_spacing(px(m::FS_XS * 0.08))
+            .letter_spacing(px(11.0 * 0.075))
             .font(crate::ui::typo::ss01(gpui::FontWeight::MEDIUM))
             .text_color(rgba(p.text_muted))
             .child(view.message.unwrap_or("PROJECTS"))
@@ -131,7 +123,7 @@ pub fn sessions_sidebar(
     );
 
     let active = snap.active_session_id.clone().unwrap_or_default();
-    crate::ui::sessions::status_dot::retain_known(snap.sessions.iter().map(|s| s.id.as_str()));
+    crate::ui::sessions::status_dot::retain_working(&snap.sessions);
 
     crate::ui::focus_ring::reveal_in(view.scroll, "srow:");
     let rows = Rows::new(snap, expanded);
@@ -151,7 +143,12 @@ pub fn sessions_sidebar(
                 .child("No projects yet. Open a folder or start a session."),
         );
     }
-    let mut content = div().relative().flex_shrink_0().w_full().h(px(rows.height));
+    let mut content = div()
+        .relative()
+        .flex_shrink_0()
+        .w_full()
+        .h(px(rows.height))
+        .child(crate::ui::sessions::row::CHATS.ground());
     for row in rows.needed(-f32::from(view.scroll.offset().y), view.height, &keep) {
         let element = match &row.item {
             Item::Header {
@@ -161,7 +158,6 @@ pub fn sessions_sidebar(
                 collapsed,
             } => project_header(
                 name,
-                sidebar_w,
                 *total,
                 *collapsed,
                 project.id.clone(),
@@ -179,7 +175,6 @@ pub fn sessions_sidebar(
                 .into_any_element(),
             Item::Session(s) => session_row(
                 s,
-                sidebar_w,
                 s.id == active,
                 renaming
                     .filter(|(id, _)| *id == s.id)
@@ -199,6 +194,7 @@ pub fn sessions_sidebar(
                 .child(element),
         );
     }
+    let content = content.child(crate::ui::sessions::row::CHATS.layer());
     root.child(list.child(content))
         .when(view.message.is_some(), |el| {
             el.opacity(0.55).child(div().absolute().inset_0().occlude())

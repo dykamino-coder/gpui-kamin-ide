@@ -122,13 +122,13 @@ pub(crate) fn resolve_palette(
         p.bg_overlay = c;
         p.bg_overlay_hover = c;
     }
-    // Glint-рамка карт: середина градиента = bg_base ТЕМЫ (оригинал:
-    // `linear-gradient(135deg, edge 0%, var(--bg-base) 22%…78%, edge 100%)`;
-    // light-вариант .mainPanel берёт bg_surface) — без переклада contributed-
-    // темы держали Kamin-цвет #262533, и на почти чёрных темах (CBD) рамка
-    // не «уходила в фон» на верх-право/низ-лево (скрин юзера). Края
-    // (белый/тёплый 18%) — от base-палитры.
-    p.glint_mid = if dark { p.bg_base } else { p.bg_surface };
+    p.raise = mixc(p.bg_base, p.bg_surface, 0.5);
+    p.line = mixc(p.bg_base, p.text_primary, 0.09);
+    // The chosen row stands out by the text colour of the theme.
+    p.pill = p.text_primary;
+    p.pill_ink = p.bg_base;
+    p.pill_ink_2 = mixc(p.bg_base, p.text_primary, 0.35);
+    p.glass = super::skins::over_glass(p.bg_base, dark, p.glass);
 
     // ── Accent = самый насыщенный кандидат
     let accent = ACCENT_CANDIDATES

@@ -9,7 +9,7 @@ use crate::host_link::{self, ShellEvent};
 use crate::state::fs_ops::request_extensions_blocking;
 use gpui::Context;
 
-use crate::root::{RootView, system_theme};
+use crate::root::RootView;
 
 impl RootView {
     /// Расширения и самообновление: список и статусы расширений.
@@ -55,7 +55,7 @@ impl RootView {
                         .try_send(ShellEvent::Toast(crate::ui::toasts::Toast {
                             id: "update-unsaved".into(),
                             severity: "warning".into(),
-                            message: format!("Save “{name}” first, then update KaminIDE."),
+                            message: format!("Save “{name}” first, then update KaminADE."),
                             ..Default::default()
                         }));
                 } else if self.update_progress.is_none()
@@ -104,36 +104,6 @@ impl RootView {
                         sticky: true,
                         ..Default::default()
                     }));
-            }
-            ShellEvent::SetThemeChoice(choice) => {
-                // Builtin Dark/Light/System сбрасывают contributed-тему
-                // (включая её бут-кэш — иначе следующий старт поднял бы её)
-                kamin_theme::set_contributed(None);
-                crate::ui::webview_theme::set_contrib_colors(None);
-                crate::theme_sync::set_contrib_syntax(None);
-                let _ = std::fs::remove_file(crate::theme_sync::theme_cache_path());
-                self.contrib_theme_id = None;
-                self.contrib_theme_asked = None;
-                self.theme_choice = choice;
-                self.theme = match choice {
-                    "light" => kamin_theme::ThemeKind::Light,
-                    "system" => system_theme(cx),
-                    _ => kamin_theme::ThemeKind::Dark,
-                };
-                crate::theme_sync::apply(self.theme, cx);
-                self.rebake_welcome_glow();
-                // Живым вебвью тему доносит postMessage — без перезагрузки
-                crate::ui::webview_theme::push_live();
-                crate::layout_store::save_patch(serde_json::json!({
-                    "themeChoice": choice,
-                    "contributedThemeId": serde_json::Value::Null,
-                }));
-            }
-            ShellEvent::Cz(CzEvent::SetContributedTheme(id, path, dark_ui)) => {
-                self.request_contributed_theme(id, path, dark_ui);
-            }
-            ShellEvent::Cz(CzEvent::ThemeRead(id, dark_ui, theme)) => {
-                self.apply_read_theme(id, dark_ui, theme, cx);
             }
             ShellEvent::RunCommand(id) => {
                 self.palette_open = false;

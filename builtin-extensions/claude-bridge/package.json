@@ -11,14 +11,14 @@
   "contributes": {
     "viewsContainers": {
       "activitybar": [
-        { "id": "claudeBridge", "title": "KBridge", "icon": "comment-discussion" }
+        { "id": "claudeBridge", "title": "KBridge Chat", "icon": "comment-discussion" }
       ],
       "auxiliarybar": [
         { "id": "claudeBridgePlan", "title": "KBridge Plan", "icon": "list-tree" },
         { "id": "claudeBridgeTodos", "title": "KBridge Todos", "icon": "checklist" },
-        { "id": "claudeBridgeAgents", "title": "KBridge Agents", "icon": "organization" },
+        { "id": "claudeBridgeAgents", "title": "KBridge Agents", "icon": "hubot" },
         { "id": "claudeBridgeToolsUsage", "title": "KBridge Tools", "icon": "tools" },
-        { "id": "claudeBridgeConsole", "title": "KBridge Console", "icon": "terminal" }
+        { "id": "claudeBridgeConsole", "title": "KBridge Console", "icon": "debug-console" }
       ],
       "customize": [
         { "id": "claudeBridgeCustomize", "title": "KBridge", "icon": "comment-discussion" }

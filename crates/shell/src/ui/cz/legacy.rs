@@ -37,7 +37,7 @@ pub(crate) fn legacy_bridge_card(
         parts.push("saved config");
     }
     let desc = format!(
-        "Found: {}. KaminIDE has already imported its projects and sessions — \
+        "Found: {}. KaminADE has already imported its projects and sessions — \
 you can safely remove the old app.",
         parts.join(", ")
     );
@@ -119,9 +119,9 @@ you can safely remove the old app.",
                                 title: "Remove the old Electron Bridge?".into(),
                                 // `<br><br>` оригинала = пустая строка между
                                 // абзацами (LegacyBridgeCard.tsx:44-46)
-                                body: "KaminIDE replaces the standalone Electron Bridge. This \
+                                body: "KaminADE replaces the standalone Electron Bridge. This \
 uninstalls the app, deletes its config, and removes its folder “Open with” menu entry.\n\n\
-Your sessions are re-imported into KaminIDE first, so nothing is lost."
+Your sessions are re-imported into KaminADE first, so nothing is lost."
                                     .into(),
                                 confirm_label: "Remove it".into(),
                                 cancel_label: Some("Keep it".into()),

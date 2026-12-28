@@ -44,7 +44,7 @@ pub(crate) fn channel_body(
                 })
                 .child(tool_btn(
                     "log-copy",
-                    "\u{ebcc}", // codicon-copy
+                    "copy",
                     "Copy entire buffer",
                     has_buffer,
                     p,
@@ -56,7 +56,7 @@ pub(crate) fn channel_body(
                 ))
                 .child(tool_btn(
                     "log-clear",
-                    "\u{eabf}", // codicon-clear-all
+                    "list-x",
                     "Clear channel",
                     has_buffer,
                     p,

@@ -13,7 +13,7 @@ fn a_tooltip_that_reports_itself_again_asks_for_no_frame(cx: &mut TestAppContext
     let report = |cx: &mut VisualTestContext, text: Option<&str>| {
         root.update(cx, |view, cx| {
             let event = text.map_or(ShellEvent::TooltipHide, |t| {
-                ShellEvent::TooltipShow(t.into(), 20., 10.)
+                ShellEvent::TooltipShow(t.into(), crate::ui::tooltip::Spot::pointer(20., 10.))
             });
             view.apply(event, cx)
         })

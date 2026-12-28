@@ -1,0 +1,1 @@
+Window::paint_moving_quad paints a quad under what follows it and asks for its place on every frame after recording has closed, so a highlight can travel under the text of a list while the root and the list are kept. The quad's group takes the quad's own bounds, so its buffer and damage stay as small as the quad.

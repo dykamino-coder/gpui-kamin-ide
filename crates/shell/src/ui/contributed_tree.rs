@@ -19,16 +19,11 @@ use smol::channel::Sender;
 
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
+use crate::ui::pane::tree::PAD_X;
 
-pub(crate) const CHEVRON_DOWN: &str = "\u{eab4}";
-pub(crate) const CHEVRON_RIGHT: &str = "\u{eab6}";
 pub(crate) const CHECK: &str = "\u{eab2}";
 pub(crate) const CIRCLE_OUTLINE: &str = "\u{eabc}";
 pub(crate) const FOLDER: &str = "\u{ea83}";
-
-/// `indentPx(depth) = depth*12 + 8`.
-pub(crate) const INDENT_PX: f32 = 12.0;
-pub(crate) const BASE_INDENT_PX: f32 = 8.0;
 
 impl gpui::Render for TreeDragGhost {
     fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -64,22 +59,23 @@ pub fn tree_view_body(
         // инлайн-стиль оригинала: padding 4/8, fs-sm, opacity .75
         root = root.child(
             div()
-                .px(px(m::SPACE_2))
-                .py(px(m::SPACE_1))
-                .text_size(px(m::FS_SM))
-                .opacity(0.75)
+                .px(px(m::SPACE_4))
+                .pt(px(m::SPACE_2))
+                .text_size(px(m::FS_TAB))
+                .text_color(rgba(p.text_muted))
                 .child(SharedString::from(msg.clone())),
         );
     }
+    let strip = crate::ui::pane::tree::strip(view);
     let id = SharedString::from(format!("tvrows:{view}"));
     let list = gpui::uniform_list(id, lines.len(), move |range, _, _| {
-        // Ширина тела вью прошлого кадра — бюджет усечения меток
-        let width = crate::probe::registry::bounds_of(&look.view).map_or(240.0, |[_, _, w, _]| w);
-        let build = |at: usize| line(&lines[at], &look, width);
+        let build = |at: usize| line(&lines[at], &look);
         range.map(build).collect::<Vec<_>>()
     })
     .size_full()
-    .pt(px(m::SPACE_1))
+    .pt(px(6.0))
+    .pb(px(m::SPACE_3))
+    .px(px(PAD_X))
     .track_scroll(&st.scroll);
     root.child(
         // `.body`: flex 1, overflow auto, padding 4 6 8, fs-sm
@@ -88,7 +84,9 @@ pub fn tree_view_body(
             .flex_1()
             .min_h(px(0.))
             .text_size(px(m::FS_SM))
+            .child(strip.ground())
             .child(list)
+            .child(strip.layer())
             .vertical_scrollbar(&st.scroll),
     )
     .into_any_element()

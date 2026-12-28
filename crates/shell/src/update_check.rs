@@ -109,7 +109,7 @@ fn outcome_events(outcome: Outcome) -> Vec<ShellEvent> {
         Outcome::Newer(info) => vec![
             toast(
                 "info",
-                format!("Update available: KaminIDE {}", info.version),
+                format!("Update available: KaminADE {}", info.version),
             ),
             ShellEvent::Cz(CzEvent::UpdateAvailable(info)),
         ],

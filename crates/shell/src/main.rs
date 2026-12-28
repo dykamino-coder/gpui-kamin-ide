@@ -24,6 +24,7 @@ mod actions;
 mod activity;
 mod assets;
 mod atomic_file;
+mod backdrop;
 mod bounded_cache;
 mod colors;
 #[cfg(windows)]
@@ -156,7 +157,7 @@ fn main() {
                 // (ui/titlebar). Заголовок всё равно задаём — им подписаны
                 // строки диспетчера задач и Alt+Tab.
                 titlebar: Some(TitlebarOptions {
-                    title: Some("KaminIDE".into()),
+                    title: Some("KaminADE".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(gpui::point(px(9.0), px(9.0))),
                 }),

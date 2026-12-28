@@ -1,115 +1,70 @@
-//! Поповер «Layout panels» (LayoutToggles 1:1): 6 check-пунктов
-//! Left / Left Bottom / File / Center Bottom / Right / Right Bottom —
-//! PanelIcon-мини + label + галка; «дети» disabled без родителя (hint
-//! Requires X); File и Center Bottom, Right и Right Bottom — независимые
-//! карты своих колонок, пункт переключает карту так же, как глаз в её пикере.
-//! Клик НЕ закрывает (несколько тумблеров за одно открытие).
-//! И поповер «Appearance»: Dark/Light + Icons (Catppuccin built-in).
-//! Рендер — overlay-слой (поверх вебвью).
-
-pub use crate::ui::appearance_popover::appearance_popover;
-use crate::ui::popover::frame::menu_label;
-use crate::ui::popover::frame::popover_frame;
-use crate::ui::popover::frame::toggle_row;
-use crate::ui::popover::presets::presets_section;
-use gpui::prelude::*;
-use gpui::{AnyElement, div, px};
-use kamin_metrics as m;
-use kamin_model::LayoutSnapshot;
-use kamin_theme::Palette;
-use smol::channel::Sender;
+//! Which panels are shown, and the layouts kept under a name. File and Center
+//! Bottom, Right and Right Bottom are cards of their own: a row switches the
+//! card the way the eye in its picker does. A press leaves the menu open.
 
 use crate::activity::PanelSlot;
-use crate::colors::{rgba, tint};
 use crate::host_link::ShellEvent;
+use crate::layout_visibility::file_card_shown;
+use crate::slot_toggle::slot_shown;
 use crate::ui::panel_placeholder::SlotIcon;
+use crate::ui::popover::menu::Menu;
+use crate::ui::popover::place::Place;
+use crate::ui::popover::presets::presets_section;
+use crate::ui::popover::switch_row::switch_row;
+use gpui::{AnyElement, prelude::*};
+use kamin_model::LayoutSnapshot;
+use smol::channel::Sender;
 
-pub(crate) const CHECK: &str = "\u{eab2}";
-pub(crate) const POP_W: f32 = 220.0;
-/// Поповер layout-тумблеров (кнопка fa-table-columns).
-pub fn layout_popover(
-    l: &LayoutSnapshot,
-    vw: f32,
-    vh: f32,
-    tx: &Sender<ShellEvent>,
-    p: &Palette,
-) -> AnyElement {
-    // left = anchor.left триггера ≈ vw−295 → right-офсет 295−POP_W = 75
-    popover_frame("layout-popover", "layout-toggles", vw, vh, p)
-        .child(menu_label("Layout", p))
-        .child(toggle_row(
+pub fn layout_popover(l: &LayoutSnapshot, tx: &Sender<ShellEvent>) -> AnyElement {
+    let list = Menu::new("layout-popover");
+    let row =
+        |id, sign, label, on, needs, event| switch_row(list, id, sign, label, on, needs, event, tx);
+    let slot = |id, sign, label, slot| {
+        let event = ShellEvent::ToggleSlotPanel(slot);
+        row(id, sign, label, slot_shown(l, slot), None, event)
+    };
+    let mut rows = vec![
+        list.heading("LAYOUT").into_any_element(),
+        row(
             "lp-main",
             SlotIcon::Main,
             "Left",
             l.main_visible,
-            false,
             None,
             ShellEvent::ToggleLayoutFlag("main"),
-            tx,
-            p,
-        ))
-        .child(toggle_row(
+        ),
+        row(
             "lp-mainb",
             SlotIcon::MainBottom,
             "Left Bottom",
             l.main_bottom_visible,
-            !l.main_visible,
-            Some("Requires Left"),
+            (!l.main_visible).then_some("Requires Left"),
             ShellEvent::ToggleLayoutFlag("mainBottom"),
-            tx,
-            p,
-        ))
-        .child(toggle_row(
+        ),
+        row(
             "lp-file",
             SlotIcon::Center,
             "File",
-            crate::layout_visibility::file_card_shown(l),
-            false,
+            file_card_shown(l),
             None,
             ShellEvent::ToggleFileCard,
-            tx,
-            p,
-        ))
-        .child(toggle_row(
+        ),
+        slot(
             "lp-fileb",
             SlotIcon::CenterBottom,
             "Center Bottom",
-            crate::slot_toggle::slot_shown(l, PanelSlot::CentralBottom),
-            false,
-            None,
-            ShellEvent::ToggleSlotPanel(PanelSlot::CentralBottom),
-            tx,
-            p,
-        ))
-        .child(toggle_row(
-            "lp-right",
-            SlotIcon::Right,
-            "Right",
-            crate::slot_toggle::slot_shown(l, PanelSlot::RightTop),
-            false,
-            None,
-            ShellEvent::ToggleSlotPanel(PanelSlot::RightTop),
-            tx,
-            p,
-        ))
-        .child(toggle_row(
+            PanelSlot::CentralBottom,
+        ),
+        slot("lp-right", SlotIcon::Right, "Right", PanelSlot::RightTop),
+        slot(
             "lp-rightb",
             SlotIcon::RightBottom,
             "Right Bottom",
-            crate::slot_toggle::slot_shown(l, PanelSlot::RightBottom),
-            false,
-            None,
-            ShellEvent::ToggleSlotPanel(PanelSlot::RightBottom),
-            tx,
-            p,
-        ))
-        .child(
-            div()
-                .h(px(1.0))
-                .mx(px(m::SPACE_2))
-                .my(px(m::SPACE_1))
-                .bg(tint(rgba(p.text_primary), 0.06)),
-        )
-        .child(presets_section(tx, p))
-        .into_any_element()
+            PanelSlot::RightBottom,
+        ),
+        list.rule(),
+    ];
+    rows.extend(presets_section(list, tx));
+    let place = Place::below("layout-toggles", [0.0, 0.0, 0.0, 42.0]);
+    list.sheet(place, 268.0, rows).into_any_element()
 }

@@ -191,7 +191,7 @@ pub(crate) fn sample_icon_column(
         list = list.child(b);
     }
     div()
-        .w(px(m::ACTIVITY_BAR_WIDTH))
+        .w(px(m::LEFT_RAIL_WIDTH))
         .flex()
         .flex_col()
         .items_center()

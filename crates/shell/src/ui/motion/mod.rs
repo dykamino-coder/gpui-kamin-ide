@@ -1,0 +1,60 @@
+//! Things that move: a highlight that travels with the pointer and the knob of a
+//! switch. Each is a view that is drawn alone (`gpui::isolated`): while it moves
+//! the rest of the window is taken from the last frame, and when it has arrived
+//! no more frames are asked for.
+
+pub(crate) mod bloom;
+pub(crate) mod glide;
+pub(crate) mod knob;
+mod spring;
+mod track;
+pub(crate) mod turn;
+
+use gpui::{Context, Rgba, Window};
+use std::time::Instant;
+
+/// How long a frame lasts where the processor draws the window.
+const SLOW_FRAME_MS: u64 = 33;
+
+/// The time between the frames of one movement.
+#[derive(Default)]
+struct Clock(Option<Instant>);
+
+impl Clock {
+    /// Seconds since the last frame; the first one counts as an ordinary frame.
+    fn tick(&mut self) -> f32 {
+        let now = Instant::now();
+        let last = self.0.replace(now);
+        last.map_or(0.016, |last| (now - last).as_secs_f32().clamp(0.001, 0.05))
+    }
+
+    fn stop(&mut self) {
+        self.0 = None;
+    }
+}
+
+/// The person wants no motion: everything stands in its place at once.
+pub(crate) fn at_once() -> bool {
+    cfg!(test) || crate::win_integration::reduce_motion()
+}
+
+fn blend(from: Rgba, to: Rgba, share: f32) -> Rgba {
+    let of = |from: f32, to: f32| from + (to - from) * share;
+    Rgba {
+        r: of(from.r, to.r),
+        g: of(from.g, to.g),
+        b: of(from.b, to.b),
+        a: of(from.a, to.a),
+    }
+}
+
+/// Ask for the next frame of the view that is being drawn, and of it alone.
+fn next_frame<V: 'static>(window: &Window, cx: &Context<V>) {
+    if crate::web::software_render() {
+        crate::ui::anim_tick::step_for_view(cx.entity_id(), SLOW_FRAME_MS);
+    } else {
+        crate::web::diag_why::tick("frame-request/motion");
+        let view = cx.entity_id();
+        window.on_next_frame(move |_, cx| cx.notify(view));
+    }
+}

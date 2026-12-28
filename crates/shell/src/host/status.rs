@@ -2,12 +2,29 @@
 
 use crate::events::CzEvent;
 pub use crate::events::ShellEvent;
+use crate::events::StyleEvent;
 use crate::host::connect::register_dynamic_webview;
 use crate::host::customize_manifests::customize_pages_from_manifests;
 use crate::host::customize_snapshot::customize_pages_from;
 use crate::host_link::client;
+use crate::theme::catalog::{IconPack, Theme};
 use serde_json::Value;
 use smol::channel::Sender;
+
+/// The themes or icon sets of the registry: id, name, extension and file of each.
+fn style_list<T>(registry: &Value, key: &str, make: impl Fn(&Value, [String; 4]) -> T) -> Vec<T> {
+    let list = registry.get(key).and_then(Value::as_array);
+    (list.into_iter().flatten())
+        .filter_map(|one| {
+            let text = |key: &str| one.get(key)?.as_str().map(String::from);
+            let from = text("from").unwrap_or_default();
+            Some(make(
+                one,
+                [text("id")?, text("label")?, from, text("path")?],
+            ))
+        })
+        .collect()
+}
 
 /// Фоновый сбор счётчиков статус-бара (extensions:list + registry:snapshot).
 pub fn request_status(tx: Sender<ShellEvent>) {
@@ -104,38 +121,24 @@ pub fn request_status(tx: Sender<ShellEvent>) {
                 })
                 .unwrap_or_default();
             let _ = tx.try_send(ShellEvent::Cz(CzEvent::ExplorerMenuItems(items)));
-            let themes: Vec<(String, String, String, bool)> = snap
-                .get("themes")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|t| {
-                            Some((
-                                t.get("id").and_then(Value::as_str)?.to_string(),
-                                t.get("label").and_then(Value::as_str)?.to_string(),
-                                t.get("path").and_then(Value::as_str)?.to_string(),
-                                t.get("uiTheme").and_then(Value::as_str) != Some("vs"),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let _ = tx.try_send(ShellEvent::Cz(CzEvent::ThemesList(themes)));
-            let icon_themes: Vec<(String, String, String)> = snap
-                .get("iconThemes")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|t| {
-                            Some((
-                                t.get("id").and_then(Value::as_str)?.to_string(),
-                                t.get("label").and_then(Value::as_str)?.to_string(),
-                                t.get("path").and_then(Value::as_str)?.to_string(),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let _ = tx.try_send(ShellEvent::Style(StyleEvent::Themes(style_list(
+                &snap,
+                "themes",
+                |t, [id, name, from, path]| Theme {
+                    id,
+                    name,
+                    from,
+                    path,
+                    // A light theme of high contrast is a light one.
+                    dark: !matches!(t["uiTheme"].as_str(), Some("vs" | "hc-light")),
+                },
+            ))));
+            let packs = style_list(&snap, "iconThemes", |_, [id, name, from, path]| IconPack {
+                id,
+                name,
+                from,
+                path,
+            });
             // Contributed тулы: view-контейнеры activitybar/auxiliarybar +
             // первое вью контейнера (тело-вебвью)
             let dyn_tools: Vec<crate::activity::DynTool> = snap
@@ -214,7 +217,7 @@ pub fn request_status(tx: Sender<ShellEvent>) {
             crate::activity::set_dyn_tools(dyn_tools);
             // Нотификация ПОСЛЕ set_dyn_tools: этот event будит рендер,
             // который уже видит заполненный динреестр тулов
-            let _ = tx.try_send(ShellEvent::Cz(CzEvent::IconThemesList(icon_themes)));
+            let _ = tx.try_send(ShellEvent::Style(StyleEvent::IconPacks(packs)));
 
             let keys: Vec<(String, String, String)> = snap
                 .get("keybindings")

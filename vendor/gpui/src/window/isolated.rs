@@ -23,6 +23,9 @@ pub(crate) struct IsolatedDraw {
 pub(crate) struct RootRanges {
     pub(crate) prepaint: Range<PrepaintStateIndex>,
     pub(crate) paint: Range<PaintIndex>,
+    /// The composition groups the tree made in its frame's list: a replay
+    /// copies them with the labels that name them.
+    pub(crate) groups: Range<usize>,
 }
 
 impl Window {

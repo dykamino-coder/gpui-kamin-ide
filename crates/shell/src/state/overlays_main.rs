@@ -5,6 +5,8 @@
 use crate::colors::rgba;
 use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
+use crate::ui::activity_bar::tool_glyph_split;
+use crate::ui::popover::glass;
 use gpui::prelude::*;
 use gpui::{div, px};
 use kamin_metrics as m;
@@ -53,12 +55,7 @@ impl RootView {
                 ))
             },
         )
-        // Ghost перетаскиваемой плитки. `ActivityDragGhost.module.css`:
-        // 28×28, radius-sm, фон accent 22% ПОВЕРХ bg-surface (непрозрачный
-        // микс), рамка accent 50%, глиф accent-primary 18px, shadow
-        // 0 4 14 /35%, opacity .92, `translate(-50%,-50%)` — центр строго
-        // на курсоре. Вид от наличия цели НЕ зависит (в оригинале один
-        // класс без вариантов).
+        // The tool that the pointer carries: its middle is at the pointer.
         .when_some(
             self.tool_drag.as_ref().filter(|d| d.started).map(|d| {
                 (
@@ -71,45 +68,20 @@ impl RootView {
                 )
             }),
             |root, ((gx, gy), icon)| {
-                const GHOST: f32 = 28.0;
-                let bg = {
-                    let a = rgba(p.accent_primary);
-                    let b = rgba(p.bg_surface);
-                    gpui::Rgba {
-                        r: a.r * 0.22 + b.r * 0.78,
-                        g: a.g * 0.22 + b.g * 0.78,
-                        b: a.b * 0.22 + b.b * 0.78,
-                        a: 1.0,
-                    }
-                };
+                const SIZE: f32 = 40.0;
+                let p = self.theme.on_glass();
+                let shadow = crate::ui::shadows::pop().to_vec();
+                let ink = rgba(p.glass.ink);
                 root.child(gpui::deferred(
-                    div()
+                    glass::card(m::RADIUS_ITEM, shadow, p)
                         .absolute()
-                        .left(px(gx - GHOST / 2.0))
-                        .top(px(gy - GHOST / 2.0))
-                        .w(px(GHOST))
-                        .h(px(GHOST))
+                        .left(px(gx - SIZE / 2.0))
+                        .top(px(gy - SIZE / 2.0))
+                        .size(px(SIZE))
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(m::RADIUS_SM))
-                        .bg(bg)
-                        .border_1()
-                        .border_color({
-                            let mut c = rgba(p.accent_primary);
-                            c.a = 0.5;
-                            c
-                        })
-                        .shadow(crate::ui::shadows::dropdown())
-                        .opacity(0.92)
-                        // svg 18 (`DEFAULT_SIZE_PX`), codicon 16: `.ghost`
-                        // правила для `.codicon` не задаёт
-                        .child(crate::ui::activity_bar::tool_glyph_split(
-                            icon,
-                            18.0,
-                            16.0,
-                            rgba(p.accent_primary),
-                        )),
+                        .child(tool_glyph_split(icon, 19.0, 16.0, ink)),
                 ))
             },
         )

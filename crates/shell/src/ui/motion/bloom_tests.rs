@@ -1,0 +1,57 @@
+//! The shape of a window while it opens.
+
+use super::*;
+
+fn opening(x: f32) -> Opening {
+    let bloom = Bloom::new(16.0);
+    let mut state = Rc::try_unwrap(bloom.state).ok().unwrap().into_inner();
+    state.at = Bounds::new(point(px(100.0), px(50.0)), size(px(300.0), px(200.0)));
+    state.from = Bounds::new(point(px(120.0), px(20.0)), size(px(40.0), px(30.0)));
+    state.x.at = x;
+    state
+}
+
+#[test]
+fn it_starts_at_its_opener_and_ends_as_the_whole_window() {
+    let start = opening(0.0).seen();
+    // Along the side as wide as the button, down no more than the seed.
+    assert_eq!((start.left(), start.right()), (px(120.0), px(160.0)));
+    assert_eq!((start.top(), start.size.height), (px(50.0), px(SEED)));
+    let end = opening(1.0);
+    assert_eq!(end.seen(), end.at);
+    assert_eq!(end.placed(end.at, end.grown()), end.at.scale(1.0));
+}
+
+#[test]
+fn it_never_leaves_what_its_group_covers() {
+    let mut state = opening(0.0);
+    let covers = state
+        .placed(state.at, LARGEST)
+        .union(&state.placed(state.at, 1.0 - SHRINK));
+    let mut width = 0.0;
+    let mut frames = 0;
+    loop {
+        steps(0.016, |dt| state.x.step(FORCE, dt));
+        let shown = state.placed(state.seen(), state.grown());
+        assert!(shown.left() >= covers.left() && shown.right() <= covers.right());
+        assert!(shown.top() >= covers.top() && shown.bottom() <= covers.bottom());
+        assert!(shown.size.width.0 >= width - 2.0, "it only grows");
+        width = shown.size.width.0;
+        frames += 1;
+        assert!(frames < 40, "it opens within two thirds of a second");
+        if state.x.arrived(0.003, 0.05) {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_window_from_a_corner_grows_from_that_corner() {
+    let mut state = opening(0.4);
+    state.from = Bounds::new(point(px(380.0), px(240.0)), size(px(60.0), px(40.0)));
+    let seen = state.seen();
+    assert_eq!(state.centre(), point(px(400.0), px(250.0)));
+    assert_eq!(seen.bottom(), state.at.bottom());
+    assert_eq!(seen.right(), state.at.right());
+    assert!(seen.top() > state.at.top() && seen.left() > state.at.left());
+}

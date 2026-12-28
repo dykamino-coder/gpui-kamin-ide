@@ -4,6 +4,7 @@
 mod cz;
 mod editor;
 mod payloads;
+mod style;
 mod term;
 mod tree;
 
@@ -12,6 +13,7 @@ pub use editor::EdEvent;
 use kamin_sidecar::HostEndpoint;
 pub use payloads::{CzContainer, CzPage, FsUndo, HoverPillSource};
 use serde_json::Value;
+pub use style::StyleEvent;
 pub use term::TermEvent;
 pub use tree::TreeEvent;
 
@@ -56,9 +58,8 @@ pub enum ShellEvent {
     /// список оставался читаемым.
     Ed(EdEvent),
     /// Тултип main-окна → рисуется в overlay-слое (поверх вебвью).
-    /// (text, x, y) — позиция мыши В МОМЕНТ показа (window.mouse_position
-    /// рендера тултипа; last_mouse запаздывал при SendInput-телепорте).
-    TooltipShow(String, f32, f32),
+    /// The place is taken when it is shown, it does not follow the pointer.
+    TooltipShow(String, crate::ui::tooltip::Spot),
     /// События домена `cz` — вложенный enum, чтобы корневой
     /// список оставался читаемым.
     Cz(CzEvent),
@@ -91,7 +92,7 @@ pub enum ShellEvent {
     CloseToolPicker,
     /// Титлбар: поповер «Layout panels» / «Appearance».
     ToggleLayoutPopover,
-    ToggleAppearancePopover,
+    ToggleStyleWindow,
     /// Тумблер видимости панели: "main"|"mainBottom"|"file"|"fileTop"|
     /// "fileBottom"|"right"|"rightTop"|"rightBottom".
     ToggleLayoutFlag(&'static str),
@@ -100,8 +101,8 @@ pub enum ShellEvent {
     ToggleSlotPanel(crate::activity::PanelSlot),
     /// The same for the file block above Center Bottom.
     ToggleFileCard,
-    /// Выбор темы: "dark"|"light".
-    SetThemeChoice(&'static str),
+    /// What the program looks like.
+    Style(StyleEvent),
     /// Нажатие на плитку тула (начало возможного dnd): (слот, id, x, y).
     ToolPress(crate::activity::PanelSlot, String, f32, f32),
     /// Показать тул слота: клик по плитке или вкладке, Enter и пробел на ней.

@@ -21,11 +21,7 @@ use crate::colors::{rgba, tint};
 use crate::ui::icon::codicon;
 
 // codicon-глифы семплов
-pub(crate) const COLOR_MODE: &str = "\u{eac6}";
-pub(crate) const CHEVRON_DOWN: &str = "\u{eab4}";
 pub(crate) const CHEVRON_RIGHT: &str = "\u{eab6}";
-pub(crate) const LIGHTBULB: &str = "\u{ea61}";
-pub(crate) const DEVICE_DESKTOP: &str = "\u{ea7a}";
 pub(crate) const CHECK: &str = "\u{eab2}";
 pub(crate) const EYE_CLOSED: &str = "\u{eae7}";
 pub(crate) const ARROW_RIGHT: &str = "\u{ea9c}";

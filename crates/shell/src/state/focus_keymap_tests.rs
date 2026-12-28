@@ -35,9 +35,6 @@ impl Render for Keys {
                 content = content.child(crate::ui::sessions::rename_row::rename_row(
                     input,
                     div().id("rename-row"),
-                    false,
-                    false,
-                    false,
                     gpui::Empty.into_any_element(),
                     &root.tx,
                     p,

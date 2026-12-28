@@ -10,34 +10,18 @@ use kamin_metrics as m;
 use kamin_theme::Palette;
 use smol::channel::Sender;
 
-// Компонент дизайн-системы: аргументы — его пропсы.
-#[allow(clippy::too_many_arguments)]
-/// Строка в режиме переименования: имя заменено фокусным инпутом.
+/// The chosen or plain row with a field in place of the name.
 pub(crate) fn rename_row(
     input: &Entity<InputState>,
     row: gpui::Stateful<gpui::Div>,
-    light: bool,
-    is_active: bool,
-    has_color: bool,
-    dot: AnyElement,
+    sign: AnyElement,
     tx: &Sender<ShellEvent>,
     p: &Palette,
 ) -> AnyElement {
     let tx_key = tx.clone();
-    // `.editing { background: var(--bg-surface) }` объявлен ПОЗЖЕ `.row`,
-    // `.tinted` и `.active`, поэтому в тёмной теме перекрывает их. Но
-    // светло-тематические `:global([data-theme=light]) .active|.tinted`
-    // имеют специфичность 0,2,0 против 0,1,0 у `.editing` — там градиент
-    // остаётся. Ховер-правила (`.row:hover`, `.tinted:hover`,
-    // `.active:hover`) тоже 0,2,0 и уже висят на строке своим `.hover()`
-    let editing_bg_wins = !(light && (is_active || has_color));
-    row.when(editing_bg_wins, |r| r.bg(rgba(p.bg_surface)))
-        .child(dot)
+    row.bg(rgba(p.bg_surface))
+        .child(sign)
         .child(
-            // `.renameInput`: bg-base, рамка 1px accent-primary,
-            // radius-xs, padding 1/4, кегль fs-sm
-            // (`SessionItem.module.css:176-187`) — раньше поле рисовалось
-            // голым `appearance(false)` без фона, рамки и паддинга
             div()
                 .relative()
                 .child(crate::probe::registry::probe_area("session-rename-input"))
@@ -50,7 +34,7 @@ pub(crate) fn rename_row(
                 // вендорный `Input` рисует строку со своим вертикальным
                 // сдвигом, и жёсткие 18.4 срезали нижние выносные
                 .rounded(px(m::RADIUS_XS))
-                .bg(rgba(p.bg_base))
+                .text_color(rgba(p.text_primary))
                 .border_1()
                 .border_color(rgba(p.accent_primary))
                 .on_key_down(

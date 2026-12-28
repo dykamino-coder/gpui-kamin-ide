@@ -25,7 +25,6 @@ pub fn design_panel(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
-    viewport: [f32; 2],
 ) -> AnyElement {
     let (colors, typo, spacing, radius, shadows) =
         crate::ui::design::tokens_page::token_sections(p);
@@ -36,7 +35,6 @@ pub fn design_panel(
         light,
         tx,
         p,
-        viewport,
     );
 
     div()

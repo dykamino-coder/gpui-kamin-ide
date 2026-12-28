@@ -63,7 +63,7 @@
     while(count<out.length&&total+out[count].bytes+1<=LIMIT){total+=out[count].bytes+1;count++}
     if(!item.deadline)item.deadline=setTimeout(function(){
       console.error('KaminIDE transport delayed',V,item.sequence,'delivery deadline');
-      banner('Chat view is not reaching KaminIDE (delivery deadline); retrying',false);
+      banner('Chat view is not reaching KaminADE (delivery deadline); retrying',false);
     },20000);
     var timer=setTimeout(function(){complete('timeout');controller.abort()},2000),request;
     function complete(status){

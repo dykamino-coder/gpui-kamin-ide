@@ -134,10 +134,15 @@ impl RootView {
                         obj.entry("rightPanelTopVisible").or_insert(true.into());
                         obj.entry("filePanelTopVisible").or_insert(true.into());
                     }
-                    crate::layout_store::save_patch(patch.clone());
-                    if let Ok(snap) = serde_json::from_value::<kamin_model::LayoutSnapshot>(patch) {
-                        self.layout = snap;
+                    if let Ok(snap) =
+                        serde_json::from_value::<kamin_model::LayoutSnapshot>(patch.clone())
+                    {
+                        self.layout = snap.chosen();
+                        if let Some(obj) = patch.as_object_mut() {
+                            obj.insert("look".into(), self.layout.look.into());
+                        }
                     }
+                    crate::layout_store::save_patch(patch);
                 }
             }
             ShellEvent::DeleteLayoutPreset(name) => {

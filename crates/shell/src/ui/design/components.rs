@@ -27,7 +27,6 @@ pub(crate) fn components_section(
     light: bool,
     tx: &Sender<ShellEvent>,
     p: &Palette,
-    viewport: [f32; 2],
 ) -> AnyElement {
     // ── Components: кнопки — общий рецепт в design_samples::ds_btn
     // .chip / .chipMuted / .chipDanger: pad 1×8, r-xs, тон 14% + рамка 30%
@@ -127,7 +126,7 @@ pub(crate) fn components_section(
             .child(block("Input", sample_input(design_input, design_input_focused, p), p))
             .child(block(
                 "Dropdown menu",
-                ds::sample_dropdown(design.dropdown_open, &design.picked, light, tx, p, viewport),
+                ds::sample_dropdown(design.dropdown_open, &design.picked, tx, p),
                 p,
             ))
             .child(block(
@@ -144,7 +143,7 @@ pub(crate) fn components_section(
             .child(block("Modals", ds::sample_modal_triggers(tx, p), p))
             .child(block_hint(
                 "External toasts (out-of-app)",
-                Some("Standalone BrowserWindows — auto-fire when KaminIDE is unfocused. Bottom timer bar shrinks over 8 s; hover pauses both bar and dismiss timer. Buttons below force one regardless of focus."),
+                Some("Standalone BrowserWindows — auto-fire when KaminADE is unfocused. Bottom timer bar shrinks over 8 s; hover pauses both bar and dismiss timer. Buttons below force one regardless of focus."),
                 ds::sample_external_toast_triggers(tx, p),
                 p,
             ))

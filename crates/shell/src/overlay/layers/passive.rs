@@ -19,39 +19,24 @@ pub(crate) fn add_passive(
     // ВНУТРИ поповера/меню обязан лечь поверх самого поповера (скрин юзера:
     // подсказка кнопки layout-поповера пряталась под его картой).
     if !r.toasts.is_empty() {
-        // Обёртка НЕСЁТ размер (нулевой anchor давал интринсик-сжатие
-        // карт — тосты не кликались).
-        // Якорим ОТ ЛЕВОГО-ВЕРХНЕГО угла по размеру MAIN-вьюпорта:
-        // `bottom/right` резолвятся к вьюпорту overlay-окна, который
-        // после win32-ресайза бывает больше main — стопка уезжала за
-        // пределы окна и не показывалась вовсе.
-        let stack_w = crate::ui::toasts::TOAST_MAX_W;
-        // Слот до верха окна (отступ 8): многострочные тосты стопкой из 3–8
-        // в слот высотой 260 не помещались. Оверлей закрывает страницу в
-        // своих границах (`ui::overlay_cover`), поэтому слот — по высоте самих
-        // тостов, прижатый к низу: пустое место над ними нажатий не ест.
-        let stack_h = (vh - 36.0 - 8.0).max(0.0);
+        // Beside the right rail and above the status bar. The box has the width
+        // of a card and is as high as the cards: the free place above them takes
+        // no presses (`ui::overlay_cover`).
+        const RIGHT: f32 = 64.0;
+        const BOTTOM: f32 = 42.0;
+        let width = crate::ui::toasts::TOAST_MAX_W;
         layer = layer.child(
             div()
                 .absolute()
-                .left(gpui::px((vw - kamin_metrics::SPACE_4 - stack_w).max(8.0)))
-                .bottom(gpui::px(36.0))
-                .max_h(gpui::px(stack_h))
+                .left(gpui::px((vw - RIGHT - width).max(8.0)))
+                .bottom(gpui::px(BOTTOM))
+                .max_h(gpui::px((vh - BOTTOM - 8.0).max(0.0)))
+                .w(gpui::px(width))
                 .flex()
                 .flex_col()
                 .justify_end()
-                // `.stack { right: var(--space-4) }`: бокс схлопнут по
-                // контенту и прижат ВПРАВО — узкие карты держатся
-                // правого края, а не левого края слота
+                // A narrow card stands at the right edge.
                 .items_end()
-                // Слот ФИКСИРОВАННОЙ ширины 360: у absolute-бокса без
-                // ширины она схлопывается по контенту и `items_end`
-                // выравнивать нечему — карта оставалась у левого края
-                // (правый зазор 245 вместо 16)
-                .w(gpui::px(stack_w))
-                // БЕЗ .relative(): он перезаписывал position=Absolute
-                // (последний вызов выигрывает) — тосты улетали в
-                // левый-верх потоком
                 .child(crate::ui::toasts::toasts(&r.toasts, &r.toast_timers, tx, p)),
         );
     }

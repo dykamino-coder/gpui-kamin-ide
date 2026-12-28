@@ -192,9 +192,9 @@ export interface RegistrySnapshot {
   commands: RegistryCommand[]
   views: RegistryView[]
   viewContainers: RegistryViewContainer[]
-  themes: { id: string; label: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }[]
+  themes: { id: string; label: string; from: string; uiTheme: "vs-dark" | "vs" | "hc-black" | "hc-light"; path: string }[]
   /** File icon themes (`contributes.iconThemes`, B10). `path` is absolute. */
-  iconThemes: { id: string; label: string; path: string }[]
+  iconThemes: { id: string; label: string; from: string; path: string }[]
   /** Contributed languages (`contributes.languages`). */
   languages: RegistryLanguage[]
   /** Contributed TextMate grammars (`contributes.grammars`). `path` is absolute. */

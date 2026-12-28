@@ -106,7 +106,7 @@ mod animated_opacity;
 mod host_quad;
 pub use animated_opacity::AnimatedOpacity;
 #[doc(hidden)]
-pub use host_quad::HostQuad;
+pub use host_quad::{HostQuad, QuadPlace};
 mod live_group;
 pub use live_group::{LiveEffect, LiveGroup, LiveSample};
 pub use retained_continuity::RetainedContinuity;
@@ -1581,6 +1581,8 @@ pub struct Window {
     next_hitbox_id: HitboxId,
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
+    // KaminIDE patch: the element whose tooltip is being built.
+    pub(crate) tooltip_source: Option<Bounds<Pixels>>,
     pub(crate) next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
     pub(crate) dirty_views: FxHashSet<EntityId>,
     /// KaminIDE patch: a dirty view lies outside every isolated view, so the
@@ -2573,6 +2575,7 @@ impl Window {
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
             tooltip_bounds: None,
+            tooltip_source: None,
             dirty_views: FxHashSet::default(),
             dirty_outside_isolated: false,
             root_ranges: None,
@@ -3318,6 +3321,10 @@ impl Window {
         let mut quads = scene.quads.clone();
         for layer in scene.layer_contents() {
             quads.extend(layer.scene().quads.iter().copied());
+        }
+        // KaminIDE patch: a host quad lies in a group of its own.
+        for group in scene.groups.iter().filter(|group| group.host_quad.is_some()) {
+            quads.extend(group.scene.quads.iter().copied());
         }
         quads
     }
@@ -4415,14 +4422,18 @@ impl Window {
         let _paint_started = std::time::Instant::now();
         // KaminIDE patch: a kept root replays its paint records (`window/isolated.rs`).
         let root_paint_start = self.paint_index();
+        let root_groups = self.next_frame.scene.groups.len();
         match (root_element, kept_root) {
             (Some(mut root_element), _) => root_element.paint(self, cx),
-            (None, Some(kept)) => self.reuse_paint(kept.paint),
+            (None, Some(kept)) => {
+                self.reuse_view_paint(kept.paint, kept.groups);
+            }
             (None, None) => {}
         }
         self.root_ranges = Some(RootRanges {
             prepaint: root_prepaint,
             paint: root_paint_start..self.paint_index(),
+            groups: root_groups..self.next_frame.scene.groups.len(),
         });
         crate::frame_perf::PAINT_US.fetch_add(
             _paint_started.elapsed().as_micros() as u32,
@@ -5083,6 +5094,12 @@ impl Window {
             style,
             class: CursorClass::Control,
         })
+    }
+
+    /// KaminIDE patch: where the element stands whose tooltip is being built. None outside of
+    /// the builder and for the tooltip of a piece of text.
+    pub fn tooltip_source(&self) -> Option<Bounds<Pixels>> {
+        self.tooltip_source
     }
 
     /// Sets a tooltip to be rendered for the upcoming frame. This method should only be called

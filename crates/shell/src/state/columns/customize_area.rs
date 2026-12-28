@@ -22,8 +22,12 @@ impl RootView {
             // Customize: панель на всю область (колонки скрыты,
             // раскладка не трогается — восстановится по выходу)
             body.child(
-                div().flex_1().min_w(px(0.)).h_full().child(gap_wrap(
-                    crate::ui::glint::glint_surface_wv_holed(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .pr(px(kamin_metrics::GAP / 2.0))
+                    .child(gap_wrap(crate::ui::card::card(
                         p,
                         if self.cz.customize_panel == "contrib"
                             && !self.cz.customize_pages.iter().any(|c| {
@@ -89,7 +93,7 @@ impl RootView {
                                     // страницы срезались прямыми).
                                     .child(crate::web::web_view(
                                         contrib_id,
-                                        kamin_metrics::RADIUS_PANEL_BODY,
+                                        gpui::Corners::all(px(kamin_metrics::RADIUS_PANEL_BODY)),
                                     ))
                                     .into_any_element()
                             } else {
@@ -140,12 +144,9 @@ impl RootView {
                                 self.theme == kamin_theme::ThemeKind::Light,
                                 &self.tx,
                                 p,
-                                viewport,
                             )
                         },
-                    )
-                    .into_any_element(),
-                )),
+                    ))),
             )
         })
     }

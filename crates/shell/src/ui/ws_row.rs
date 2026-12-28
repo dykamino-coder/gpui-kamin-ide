@@ -1,13 +1,13 @@
 //! Строка результата поиска символов.
 
+use crate::colors::rgba;
 use crate::events::EdEvent;
 use crate::host_link::ShellEvent;
 use crate::ui::icon::codicon;
 use crate::ui::pick_row::{Place, name_and_place, pick_row};
+use gpui::AnyElement;
 use gpui::prelude::*;
-use gpui::{AnyElement, px};
-use kamin_metrics as m;
-use kamin_theme::Palette;
+use smol::channel::Sender;
 
 /// Хит символа воркспейса.
 #[derive(Clone)]
@@ -37,48 +37,36 @@ fn kind_glyph(kind: u32) -> &'static str {
         _ => "\u{eb63}",          // misc
     }
 }
-pub(crate) fn symbol_row(
-    row_index: usize,
-    h: &SymbolHit,
-    first: bool,
-    light: bool,
-    reveal: &crate::ui::row_reveal::RowReveal,
-    tx: &smol::channel::Sender<ShellEvent>,
-    p: &Palette,
-) -> AnyElement {
-    let [base, name_color, path_color] = crate::ui::search_panel::row_colors(first, light, p);
-    let (uri, line) = (h.uri.clone(), h.line);
-    let path_label = match &h.container {
+/// What opens it: its file at its line.
+pub(crate) fn opens(h: &SymbolHit) -> Vec<ShellEvent> {
+    let file = match h.line {
+        Some(line) => EdEvent::OpenFileAt(h.uri.clone(), line),
+        None => EdEvent::OpenFile(h.uri.clone()),
+    };
+    vec![
+        ShellEvent::Ed(file),
+        ShellEvent::Ed(EdEvent::SetFileMode("files")),
+        ShellEvent::CloseWorkspaceSymbols,
+    ]
+}
+
+pub(crate) fn symbol_row(at: Place, h: &SymbolHit, tx: &Sender<ShellEvent>) -> AnyElement {
+    let (list, open) = (at.list, opens(h));
+    let place = match &h.container {
         Some(c) if !c.is_empty() => format!("{c} · {}", basename(&h.uri)),
         _ => basename(&h.uri),
     };
-    let at = Place {
-        list: "ws",
-        index: row_index,
-        active: first,
-        reveal,
-    };
-    pick_row(at, &format!("{}-{}", h.uri, h.name), tx, p, move |tx| {
-        let open = match line {
-            Some(l) => EdEvent::OpenFileAt(uri.clone(), l),
-            None => EdEvent::OpenFile(uri.clone()),
-        };
-        let _ = tx.try_send(ShellEvent::Ed(open));
-        let _ = tx.try_send(ShellEvent::Ed(EdEvent::SetFileMode("files")));
-        let _ = tx.try_send(ShellEvent::CloseWorkspaceSymbols);
+    let id = format!("{}-{}", h.uri, h.name);
+    pick_row(at, &id, tx, move |tx| {
+        for event in &open {
+            let _ = tx.try_send(event.clone());
+        }
     })
-    .items_baseline()
-    .gap(px(m::SPACE_2))
-    .bg(base)
     .child(
         codicon(kind_glyph(h.kind), 16.0)
             .flex_shrink_0()
-            .text_color(name_color),
+            .text_color(rgba(list.p.glass.ink_3)),
     )
-    .children(name_and_place(
-        h.name.clone(),
-        path_label,
-        [name_color, path_color],
-    ))
+    .children(name_and_place(h.name.clone(), place, list))
     .into_any_element()
 }

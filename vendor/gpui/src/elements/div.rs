@@ -3673,8 +3673,13 @@ impl Interactivity {
                     .clone();
 
                 let tooltip_is_hoverable = tooltip_builder.hoverable;
+                let source = hitbox.bounds;
                 let build_tooltip = Rc::new(move |window: &mut Window, cx: &mut App| {
-                    Some(((tooltip_builder.build)(window, cx), tooltip_is_hoverable))
+                    // KaminIDE patch: the builder may ask where its element stands.
+                    window.tooltip_source = Some(source);
+                    let view = (tooltip_builder.build)(window, cx);
+                    window.tooltip_source = None;
+                    Some((view, tooltip_is_hoverable))
                 });
                 // Use bounds instead of testing hitbox since this is called during prepaint.
                 let check_is_hovered_during_prepaint = Rc::new({

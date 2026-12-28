@@ -140,11 +140,10 @@ impl RootView {
                     .when_some(cover, |c, opacity| {
                         c.child(
                             crate::ui::webview_body::panel_overlay()
-                                .rounded(px(kamin_metrics::RADIUS_PANEL_BODY))
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .bg(rgba(p.bg_surface))
+                                .bg(rgba(p.bg_mantle))
                                 .opacity(opacity)
                                 .child(crate::ui::icon::spinner(
                                     gpui::SharedString::from(format!("wvspin:{}", d.id)),
@@ -180,7 +179,7 @@ impl RootView {
 /// страницу.
 fn cover_failure_hint(not_taken: bool, retries: u8) -> &'static str {
     match (not_taken, retries) {
-        (true, _) => "KaminIDE did not hand this session to the chat. Retry asks again.",
+        (true, _) => "KaminADE did not hand this session to the chat. Retry asks again.",
         (false, 0) => "The chat page has not shown this session yet. Retry asks it again.",
         (false, _) => "The chat page still does not show it. Retry reloads the chat panel.",
     }
