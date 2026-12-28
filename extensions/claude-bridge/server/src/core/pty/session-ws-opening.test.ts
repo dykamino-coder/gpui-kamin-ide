@@ -61,13 +61,14 @@ vi.mock('./session-manager', () => ({
 }))
 vi.mock('./session-io', () => ({
   resendSessionTitle: vi.fn(),
-  sendToClient: vi.fn(),
+  sendToClient: vi.fn(() => true),
   trySendToClient: vi.fn(),
   socketWritable: () => true,
 }))
 import { WebSocket } from 'ws'
 import { attachSessionWebSocket } from './session-ws'
 import { sendToClient } from './session-io'
+import { preparationWorkspaceAttachments } from './conversation-media'
 import { INPUT_BUDGET } from './session-input-budget'
 class Socket extends EventEmitter {
   readyState: number = WebSocket.OPEN
@@ -235,6 +236,29 @@ it.each([true, false])(
     expect(toClient()).toContainEqual(expect.objectContaining({ id: 'm3', text: 'follow', rejected: true }))
   },
 )
+
+it('reads the pictures of a sleeping chat from its client for the engine picked', async () => {
+  void socket.message(resume({ configPending: true }))
+  await flush()
+  const next = { id: 's-next', state: 'running', engine: 'codex', ws: socket }
+  h.sessions.set(next.id, next)
+  let picture: unknown
+  h.switchSleeping.mockImplementationOnce(async (_chat: unknown, _end: unknown, request: any) => {
+    picture = await preparationWorkspaceAttachments(request.ws)('/work/picture.png')
+    return { session: next, timings: {}, carried: { returned: [], moved: [] } }
+  })
+  const change = socket.message({ type: 'session:switch-engine', engine: 'codex' })
+  const call = await vi.waitFor(() => {
+    const found = toClient().find((m) => m.type === 'mcp:call')
+    expect(found).toMatchObject({ toolName: 'Read', preparation: true })
+    return found
+  })
+  const result = { content: [{ type: 'image', mimeType: 'image/png', data: 'cGl4ZWxz' }] }
+  await socket.message({ type: 'mcp:response', requestId: call.requestId, result })
+  await change
+  expect(picture).toEqual({ type: 'base64', media_type: 'image/png', data: 'cGl4ZWxz' })
+  expect(frames(socket).at(-1) ?? {}).toMatchObject({ type: 'session:restarted', engine: 'codex' })
+})
 
 it('a config-ready that comes before the resume is handled is kept for it', async () => {
   void socket.message(resume({ configPending: true }))

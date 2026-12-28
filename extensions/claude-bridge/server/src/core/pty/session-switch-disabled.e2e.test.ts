@@ -57,13 +57,21 @@ it.each(cases)(
     switchedOff.add(from)
 
     const client = await open(ids.at(-1)!.conversationId, how)
+    await client.next((f) => f.type === 'session:created')
+    client.send({ type: 'session:submitText', data: 'at once', submissionId: 'early' })
     await client.entry((e) => e.type === 'assistant' && text(e).includes('harbour'))
     await client.next((f) => f.type === 'session:activity' && f.hibernation === 'asleep')
 
     client.send({ type: 'session:submitText', data: 'anyone there', submissionId: 'refused' })
-    const back = await client.next((f) => f.id === 'refused' && f.state === 'cancelled')
-    expect(back).toMatchObject({ text: 'anyone there', rejected: true })
-    expect(back.warning).toContain('is disabled by the administrator')
+    await client.next((f) => f.id === 'refused' && f.state === 'cancelled')
+    for (const [id, words] of [
+      ['early', 'at once'],
+      ['refused', 'anyone there'],
+    ]) {
+      const back = client.frames.filter((f) => f.id === id && f.state === 'cancelled')
+      expect(back).toMatchObject([{ text: words, rejected: true }])
+      expect(back[0]!.warning).toContain('is disabled by the administrator')
+    }
     expect((await import('./session-core')).getAllSessions()).toEqual([])
     expect(client.frames.filter((f) => f.type === 'session:exit' || f.fatal)).toEqual([])
 

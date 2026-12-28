@@ -90,19 +90,20 @@ export async function createOpeningSession(
       throw error
     }
     if (!rests) opening?.stop()
-    if (openGate) {
+    if (rests) {
+      leaveAsleep(ctx, shown, resolved.userName)
+      sendActionError(ctx.ws, error.message)
+    } else if (openGate) {
       // What waited for this start is answered, not left hanging.
       ctx.startLost = `The chat could not start: ${error instanceof Error ? error.message : String(error)}`
       ctx.returnHeldForStart(ctx.startLost)
+    }
+    if (openGate) {
       ctx.heldForStart.clear()
-      if (rests) {
-        leaveAsleep(ctx, shown, resolved.userName)
-        sendActionError(ctx.ws, error.message)
-        openGate()
-        return null
-      }
       openGate()
     }
+    // What waited is now for a sleeping chat, and gets the answer of its wake.
+    if (rests) return null
     throw error
   }
 
