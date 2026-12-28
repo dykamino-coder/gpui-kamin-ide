@@ -38,6 +38,14 @@ describe('INC-0067 replay status at the host boundary', () => {
     status({ replayComplete: true, segmentIndex: index })
     expect(cached.replayComplete).toBe(true)
   })
+  it('keeps the known end of an empty chat while the server looks for its transcript again', () => {
+    status({ status: 'searching', replayComplete: true })
+    status({ status: 'searching' })
+    expect(forwarded()).toMatchObject({ status: 'searching' })
+    expect(cached).toMatchObject({ status: 'searching', replayComplete: true })
+    status({ status: 'error', error: 'unreadable' })
+    expect(cached).toMatchObject({ status: 'error', error: 'unreadable' })
+  })
   it('normalizes a legacy bare watching start to explicit false', () => {
     status({})
     expect(forwarded().replayComplete).toBe(false)

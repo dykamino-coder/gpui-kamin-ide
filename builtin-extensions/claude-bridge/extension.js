@@ -59634,7 +59634,8 @@ function transcriptFrame(msg, ctx) {
         ctx.batcher.flushSubagent();
       }
       const { compacted: _oneShot, replayProgress: _transient, ...cacheableStatus } = statusData;
-      if (statusData.status !== "watching" || replayComplete !== void 0) {
+      const looking = statusData.status === "watching" || statusData.status === "searching";
+      if (!looking || replayComplete !== void 0) {
         ctx.setCachedJsonlStatus(cacheableStatus);
       }
       const announce2 = () => emitPageEvent(
