@@ -1,0 +1,1 @@
+The mouse area of a box is inserted before the clip of its children. That clip is the padding box also under a transparent border, so rows with `overflow_hidden` and a border left a dead line between them.
