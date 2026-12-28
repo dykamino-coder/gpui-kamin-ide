@@ -7,7 +7,7 @@ import type { CodexRuntime } from '../codex/codex-runtime'
 import type { CodexModels } from '../codex/models'
 import { SESSION_CONTEXT_OPEN } from '../codex/normalize'
 import type { PtySession } from '../types/pty'
-import { loadCodexChoice, writeCodexChoice } from './codex-choice'
+import { loadCodexChoice, patchCodexChoice } from './codex-choice'
 import { codexEffort } from './codex-effort'
 import { developerInstructions } from './codex-instructions'
 /** Claude model ids from the shared selector never reach codex. */
@@ -103,7 +103,6 @@ export function nextTurnContext(
   if (!next) return null
   return {
     text: next.text,
-    delivered: () =>
-      writeCodexChoice(settingsDir, threadId, { ...loadCodexChoice(settingsDir, threadId), context: next.record }),
+    delivered: () => patchCodexChoice(settingsDir, threadId, { context: next.record }),
   }
 }

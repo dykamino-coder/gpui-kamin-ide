@@ -18,8 +18,19 @@ function settled(receipt: Held['receipt']) {
   return isFinal(receipt) || receipt.fallbackQueue?.consumed || receipt.fallbackQueue?.dismissed
 }
 
+/** It was handed over, and the server has not said what became of it. */
+export function awaitsAnswer({ receipt, delivery }: ClosingItem): boolean {
+  return !!delivery?.attempt?.window && !delivery.attempt.answered && !receipt.fallbackQueue?.dismissed &&
+    receipt.state === 'uncertain' && !receipt.committed
+}
+
 export function parkClosed(journal: SubmissionJournal, tab: string) {
   for (const h of journal.submissions.of(tab)) {
+    // Never handed over: it waits for the chat to be opened again, with or without a connection now.
+    if (h.delivery && !h.delivery.attempt?.sent && h.receipt.state === 'queued' && journal.chats.reopens(h.delivery)) {
+      h.delivery.returning = true
+      delete h.delivery.attempt
+    }
     const attempt = h.delivery?.attempt
     // Explicit termination ends retries even if the socket has gone away.
     if (attempt?.sent || h.receipt.state !== 'queued' || h.delivery?.returning) {

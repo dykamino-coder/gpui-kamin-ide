@@ -11,9 +11,9 @@ export function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Only parsing happens here. A failed read must never enter recovery. */
-export function decodeSetting(raw: string): unknown {
+export function decodeSetting(raw: string | Buffer): unknown {
   try {
-    return JSON.parse(raw)
+    return JSON.parse(typeof raw === 'string' ? raw : new TextDecoder('utf-8', { fatal: true }).decode(raw))
   } catch {
     return undefined
   }
@@ -24,7 +24,7 @@ export function readSettingFile<T>(
   valid: (value: unknown) => value is T,
   salvage?: (value: unknown) => T | undefined,
 ): T | undefined {
-  const raw = readIfPresent(() => fs.readFileSync(file, 'utf8'))
+  const raw = readIfPresent(() => fs.readFileSync(file))
   if (raw === undefined) return
   const value = decodeSetting(raw)
   if (valid(value)) return value
@@ -44,12 +44,7 @@ export function readJsonStore<T>(file: string): Record<string, T> {
   return (readSettingFile(file, isObject) ?? {}) as Record<string, T>
 }
 
-/** Whole or not at all; a failure is logged and leaves the previous file. */
 export function writeJsonStore(file: string, store: Record<string, unknown>): void {
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    replaceFile(file, JSON.stringify(store, null, 2))
-  } catch (error) {
-    warnLog('Store not written', { file: path.basename(file), error: String(error) })
-  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  replaceFile(file, JSON.stringify(store, null, 2))
 }

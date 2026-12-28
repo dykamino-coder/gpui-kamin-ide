@@ -12,7 +12,7 @@ import { CodexSubagentTranscripts } from '../codex/subagent-transcripts'
 import { transcriptIdOf } from '../conversation/native-paths'
 import { warnLog } from '../logging'
 import type { PtySession } from '../types/pty'
-import { choiceFile, loadCodexChoice, writeCodexChoice } from './codex-choice'
+import { choiceFile, patchCodexChoice } from './codex-choice'
 import { CodexJournal, describeUnsaved, type JournalHooks } from './codex-journal'
 import { CodexNavigationProjection } from './codex-navigation-projection'
 import { firstPrompt } from './codex-resume-first-prompt'
@@ -151,8 +151,7 @@ export class CodexTranscripts {
       journal.rewound(parent, turns)
       const threadId = chat.agent().conversationId()
       if (threadId)
-        writeCodexChoice(session.settingsDir, threadId, {
-          ...loadCodexChoice(session.settingsDir, threadId),
+        patchCodexChoice(session.settingsDir, threadId, {
           context: undefined,
         })
     })

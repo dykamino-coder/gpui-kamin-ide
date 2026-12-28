@@ -103,7 +103,8 @@ export class BridgeHost extends PageHost {
     this.leftQuestions = keepChatQuestions(tabs, submissions, drafts)
     this.describeSessions(opts)
     wireConnectionCallbacks(tabs, config)
-    this.releases.push(publishChangedComponents(tabs),
+    // Windows refuses to rename a project while a folder inside it is watched: not there yet.
+    this.releases.push(process.platform === 'win32' ? () => {} : publishChangedComponents(tabs),
       config.history.onDidChange(() => { submissions.pruneRecords(); this.broadcast('saved-sessions:changed') }))
     const notices = this.notices = chatNotices(tabs, () => this.chatVisible(), () => this.openQuestions())
     submissions.onQuestions(() => notices.update())

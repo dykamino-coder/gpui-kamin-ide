@@ -1,5 +1,6 @@
 // A conversation agy keeps in its shared home: whether it is there to continue,
 // and its deletion.
+import { retryBusy } from './antigravity-busy'
 import fs from 'node:fs'
 import path from 'node:path'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -14,8 +15,8 @@ import { ConversationDeletionError } from './deletion-error'
 
 /** SessionStart names the conversation before agy writes its transcript: an
  *  empty chat has nothing to resume yet. */
-export function hasAntigravityConversation(dir: string, id: string): boolean {
-  if (hasAntigravitySteps(id)) return true
+export async function hasAntigravityConversation(dir: string, id: string): Promise<boolean> {
+  if (await retryBusy(() => hasAntigravitySteps(id))) return true
   const { appDir } = prepareAntigravityHome()
   const input = validAntigravityId(id) ? savedTranscript(appDir, dir, id) : undefined
   return !!input && fs.existsSync(input)

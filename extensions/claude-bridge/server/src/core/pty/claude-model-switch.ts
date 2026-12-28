@@ -91,7 +91,7 @@ export const claudeModelSwitch: ModelSwitchRecording = {
       appendSingleEngineSwitch(nativeFile, boundary, marker)
       return undo
     } catch (error) {
-      undo()
+      await undo()
       throw error
     }
   },

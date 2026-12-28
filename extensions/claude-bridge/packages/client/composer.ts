@@ -54,3 +54,6 @@ export {
   AUTO_EFFORT, EFFORT_OPTIONS, effortMenuOptions, effortShown, levelOption, reportedEffortOptions, variantEffortOf,
   type EffortOption,
 } from './composer/effort-options.js'
+
+// The list of commands under the field and what Enter does with it.
+export { commandList, enterInCommands, moveInCommands, type CommandEnter, type CommandList } from './composer/command-list.js'

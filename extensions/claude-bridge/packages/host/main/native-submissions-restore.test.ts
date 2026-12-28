@@ -62,7 +62,12 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
     expect(rescue).not.toHaveBeenCalled()
     expect(port.notice).toHaveBeenCalledWith('new', expect.stringMatching(/engine changed/i))
   }
-  if (mode === 'close') second.observe({ kind: 'event', channel: 'tab:closed', args: ['new'] })
+  if (mode === 'close') {
+    second.observe({ kind: 'event', channel: 'tab:closed', args: ['new'] })
+    await second.flush()
+    expect(restore).not.toHaveBeenCalled()
+    second.bound('again')
+  }
   if (mode === 'cancel') await second.delivery!.control('submission-action', ['new', 'one', 'cancel'])
   if (mode === 'escape') await second.delivery!.control('session:escape', ['new'])
   target.session = 'live'
@@ -74,9 +79,9 @@ it.each(['same', 'switch', 'switched', 'close', 'cancel', 'escape'])('maps an of
     expect(send).toHaveBeenNthCalledWith(1, 'new', 'expanded', 'one', original)
     expect(port.steer).toHaveBeenCalledWith('new', 'one')
   } else {
-    expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'rescued' : 'new', expect.arrayContaining([original]),
+    expect(restore).toHaveBeenCalledWith(mode === 'close' ? 'again' : 'new', expect.arrayContaining([original]),
       mode === 'cancel' ? ['one'] : ['one', 'two'])
-    if (mode === 'close') expect(rescue).toHaveBeenCalledWith({ cwd: '/project', engine: 'original', model: 'chosen', effort: 'low' })
+    expect(rescue).not.toHaveBeenCalled()
   }
   expect(send).toHaveBeenCalledTimes(mode === 'same' ? 2 : mode === 'cancel' ? 1 : 0)
 })

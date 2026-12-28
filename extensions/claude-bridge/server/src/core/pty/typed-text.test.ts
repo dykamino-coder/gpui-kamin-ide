@@ -1,5 +1,10 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createHmac } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { normalizePrompt } from '@kamin/bridge-submissions'
+import { contextBlocks, withContextBlock, withLeadingContextBlock, withoutContextBlocks } from '../engine/context-block'
 import { typedText } from './typed-text'
 
 /** Sent to the composer of Claude Code 2.1.354, and what its transcript stored. */
@@ -35,4 +40,40 @@ it('knows the stored row of a text with a paste tag of its own', () => {
   const sent = '<pasted_content id="aa11">\nq\nw\n</pasted_content id="aa11">\nafter'
   const stored = `\n\n<pasted_content id="5f92">\n${sent.replace(/<(\/?p)/g, '<\\$1')}\n</pasted_content id="5f92">\n`
   expect(normalizePrompt(stored)).toBe(normalizePrompt(sent))
+})
+
+const HISTORY =
+  '\tif (x)\r\n\u202aC:\\a.txt a\u200bb cafe\u0301 \x1b[31mred\x1b[0m <pasted_content id="1">q</pasted_content id="1">'
+const block = (text: string) => `<bridge-context>\n${text}\n</bridge-context>`
+
+it('gives the hidden context the same form, so that its signature holds in the stored row', () => {
+  const inner = withContextBlock(block(HISTORY), block('note\t1'))
+  const sent = withContextBlock(withLeadingContextBlock('my\ttext', inner), block(HISTORY))
+  const typed = typedText(sent)
+  expect(withoutContextBlocks(typed)).toBe('my    text')
+  expect(contextBlocks(typed).map((found) => contextBlocks(found.block).length)).toEqual([1, 0])
+  expect(typed).not.toMatch(/[\t\r\x1b\u200b\u202a]|<\/?pasted_content/)
+  expect(typedText(typed)).toBe(typed)
+})
+
+it.each([
+  ['drops a joiner', (text: string) => text.replace('a\u200db', 'ab').replace('c\ufe0f', 'c')],
+  ['keeps every one', (text: string) => text],
+])('knows the hidden context after the CLI %s', (_name, store) => {
+  const emoji = '\u{1f468}\u200d\u{1f469} \u2764\ufe0f'
+  const sent = typedText(withContextBlock('mine', block(`a\u200db c\ufe0f ${emoji}`)))
+  const stored = store(sent)
+  expect(contextBlocks(`${stored}\n\nafter`)[0]?.block).toContain(`${emoji}\n</bridge-context>`)
+  expect(withoutContextBlocks(stored)).toBe('mine')
+  expect(withoutContextBlocks(stored.replace('b c', 'b d'))).not.toBe('mine')
+})
+
+it('still knows a block that an earlier version signed with its joiners', () => {
+  const text = block('a\u200db')
+  withContextBlock('', text) // makes the key
+  const key = fs.readFileSync(path.join(os.homedir(), '.kamin-bridge', 'context-signing-key'))
+  const hmac = createHmac('sha256', key).update(text).digest('hex')
+  expect(withoutContextBlocks(`mine\n\n<!-- bridge-context hmac=${hmac} length=${text.length} -->\n${text}`)).toBe(
+    'mine',
+  )
 })

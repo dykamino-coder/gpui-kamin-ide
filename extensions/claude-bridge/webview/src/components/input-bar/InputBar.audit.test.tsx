@@ -100,8 +100,6 @@ it('opens the keyboard picker from the real composer before passive effects, nav
     await type('/rewind')
     await enter()
     await tick()
-    // Slash completion may consume the first Enter; the second submits its command.
-    if (!f.sent.mock.calls.some((call) => call[2] === '/rewind')) await enter()
     expect(f.sent).toHaveBeenLastCalledWith(bridge, activeTabId.peek(), '/rewind', false)
     panel = {
       id: 'picker-' + finish,

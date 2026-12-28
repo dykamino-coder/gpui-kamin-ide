@@ -97,6 +97,11 @@ export class ChatRecords {
     return route.chatKey ?? this.ids.get(route.conversation)?.key
   }
 
+  /** The history can open this chat again; an empty one ends with its tab. */
+  reopens(route: Address) {
+    return !!route.conversation || !!this.chats.get(route.chatKey ?? '')?.ids.length
+  }
+
   close(tab: string) {
     if (this.open.delete(tab)) this.change()
   }

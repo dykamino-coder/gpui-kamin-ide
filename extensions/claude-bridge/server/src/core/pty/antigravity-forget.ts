@@ -13,7 +13,7 @@
 // until no agy process of this server runs (one server per agy home:
 // antigravity-home.ts lock) and are applied then.
 
-import { readSettingFile, isObject } from '../utils/json-store'
+import { readSettingFile, isObject, decodeSetting } from '../utils/json-store'
 import { absent } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -23,7 +23,10 @@ import { warnLog } from '../logging'
 import { rewriteJsonLines } from './conversation-traces'
 import { replaceFile } from '../utils/replace-file'
 
+const parts = ['metadata', 'links', 'history'] as const
+type Part = (typeof parts)[number]
 interface Pending {
+  remaining?: Part[]
   appDir: string
   workspace: string
   id: string
@@ -59,17 +62,14 @@ export async function flushAntigravityForgets(): Promise<void> {
   // A run that already read the queue may miss an entry added since.
   while (flushing) await flushing
   flushing = (async () => {
-    for (;;) {
-      const queue = readQueue()
-      if (queue.length === 0 || running > 0) return
-      const entry = queue[0]!
-      try {
-        await forgetShared(entry)
-      } catch (error) {
-        warnLog('Antigravity caches of a deleted conversation not cleaned yet', { error: String(error) })
-        return
-      }
-      writeQueue(readQueue().filter((other) => !same(other, entry)))
+    // Snapshot once. Merge progress into the current queue so concurrent
+    // enqueues survive. Never retry an entry in the same pass.
+    for (const entry of readQueue()) {
+      if (running > 0) return
+      const remaining = await forgetShared(entry)
+      const queue = readQueue().filter((other) => !same(other, entry))
+      if (remaining.length) queue.push({ ...entry, remaining })
+      writeQueue(queue)
     }
   })()
     .catch((error) => warnLog('Antigravity deletion queue unavailable', { error: String(error) }))
@@ -81,33 +81,52 @@ export async function flushAntigravityForgets(): Promise<void> {
 
 const same = (a: Pending, b: Pending) => a.appDir === b.appDir && a.workspace === b.workspace && a.id === b.id
 
-async function forgetShared({ appDir, workspace, id }: Pending): Promise<void> {
+async function forgetShared({ appDir, workspace, id, remaining }: Pending): Promise<Part[]> {
   const place = path.resolve(workspace)
-  await rewriteJsonFile(path.join(appDir, 'cache', 'conversation_metadata.json'), (data) => {
-    const conversations = (data as { conversations?: Record<string, unknown> }).conversations
-    if (!conversations || typeof conversations !== 'object' || !Object.hasOwn(conversations, id)) return false
-    delete conversations[id]
-    return true
-  })
-  await rewriteJsonFile(path.join(appDir, 'cache', 'last_conversations.json'), (data) => {
-    const map = data as Record<string, unknown>
-    const stale = Object.keys(map).filter((key) => map[key] === id || path.resolve(key) === place)
-    for (const key of stale) delete map[key]
-    return stale.length > 0
-  })
-  // The directory's own name (a UUID) finds the candidate lines whatever
-  // escaping agy's encoder used for the rest of the path; the parsed path decides.
-  await rewriteJsonLines(path.join(appDir, 'history.jsonl'), [path.basename(place)], (entry) => {
-    const line = (entry as { workspace?: unknown }).workspace
-    return typeof line === 'string' && path.resolve(line) === place
-  })
+  const clean = {
+    metadata: () =>
+      rewriteJsonFile(path.join(appDir, 'cache', 'conversation_metadata.json'), (data) => {
+        const conversations = (data as { conversations?: Record<string, unknown> }).conversations
+        if (!conversations || typeof conversations !== 'object' || !Object.hasOwn(conversations, id)) return false
+        delete conversations[id]
+        return true
+      }),
+    links: () =>
+      rewriteJsonFile(path.join(appDir, 'cache', 'last_conversations.json'), (data) => {
+        const map = data as Record<string, unknown>
+        const stale = Object.keys(map).filter((key) => map[key] === id || path.resolve(key) === place)
+        for (const key of stale) delete map[key]
+        return stale.length > 0
+      }),
+    // The directory's own name (a UUID) finds the candidate lines whatever
+    // escaping agy's encoder used for the rest of the path; the parsed path decides.
+    history: () =>
+      rewriteJsonLines(path.join(appDir, 'history.jsonl'), [path.basename(place)], (entry) => {
+        const line = (entry as { workspace?: unknown }).workspace
+        return typeof line === 'string' && path.resolve(line) === place
+      }),
+  }
+  const todo =
+    Array.isArray(remaining) && remaining.length && remaining.every((key) => parts.includes(key))
+      ? parts.filter((key) => remaining.includes(key))
+      : parts
+  const failed: Part[] = []
+  for (const part of todo) {
+    try {
+      await clean[part]()
+    } catch (error) {
+      failed.push(part)
+      warnLog('Antigravity cache of a deleted conversation not cleaned yet', { part, error: String(error) })
+    }
+  }
+  return failed
 }
 
 /** A cache agy rewrites as a whole: an unreadable one is left to agy. */
 async function rewriteJsonFile(file: string, change: (data: unknown) => boolean): Promise<void> {
-  const text = await fsp.readFile(file, 'utf8').catch(absent)
+  const text = await fsp.readFile(file).catch(absent)
   if (text === undefined) return
-  const data: unknown = JSON.parse(text)
+  const data = decodeSetting(text)
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid shared cache')
   if (!change(data)) return
   const temporary = `${file}.${String(process.pid)}.deleting`

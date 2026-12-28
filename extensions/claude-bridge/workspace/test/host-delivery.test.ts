@@ -89,23 +89,46 @@ for (const action of ['cancel', 'escape']) test('restore before reconnect: ' + a
   assert.deepEqual((await b.invoke('workspace:draft:get', tab)).value, original)
 })
 
-for (const closed of ['live', 'before restart', 'conversation replaced']) test('rescue the draft of a chat closed ' + closed, async t => {
+for (const restart of [false, true]) test('a chat closed with an offline message gives it back when opened again, restart=' + restart, async t => {
   const f = await fixture(t)
   let host = await f.start()
   host.message('one')
   await host.receipt('one', 'queued')
-  if (closed === 'live') {
-    host.send('tab:close', tab)
-    await host.wait(frame => frame.channel === 'workspace:draft:state' && frame.args[1].value?.text === original.text, 'rescue')
-  } else {
-    await host.kill()
-    if (closed === 'conversation replaced') await f.replace()
-    else await f.remove(conversationId.replace(/2$/, '4'))
-    host = await f.start()
-    if (closed === 'conversation replaced') {
-      assert.equal(await host.invoke('submission:draft', tab, 'one'), null)
-      assert.notEqual((await host.invoke('workspace:draft:get', tab)).value.text, original.text)
+  host.send('tab:close', tab)
+  await host.wait(frame => frame.channel === 'tab:closed' && frame.args[0] === tab, 'closed')
+  const open = async () => (await host.invoke('tab:list')).map((row: any) => row.id)
+  assert.deepEqual(await open(), [])
+  if (restart) {
+    const deadline = AbortSignal.timeout(5000)
+    while (!f.ledger().some((row: any) => row.delivery?.returning)) {
+      deadline.throwIfAborted()
+      await new Promise(resolve => setTimeout(resolve, 20))
     }
+    await host.kill()
+    await f.remove(conversationId.replace(/2$/, '4'))
+    host = await f.start()
+  }
+  const again = await host.invoke('session:resume', { conversationId, cwd: f.root })
+  const initial = await host.invoke('workspace:draft:get', again)
+  if (!initial.revision) await host.wait(frame =>
+    frame.channel === 'workspace:draft:state' && frame.args[0] === again && frame.args[1].revision > 0, 'returned draft')
+  assert.deepEqual((await host.invoke('workspace:draft:get', again)).value, original)
+  assert.deepEqual(await open(), restart ? ['other', again] : [again])
+  assert.deepEqual(f.sent(), [])
+})
+
+for (const closed of ['before restart', 'conversation replaced']) test('rescue the draft of a chat closed ' + closed, async t => {
+  const f = await fixture(t)
+  let host = await f.start()
+  host.message('one')
+  await host.receipt('one', 'queued')
+  await host.kill()
+  if (closed === 'conversation replaced') await f.replace()
+  else await f.remove(conversationId.replace(/2$/, '4'))
+  host = await f.start()
+  if (closed === 'conversation replaced') {
+    assert.equal(await host.invoke('submission:draft', tab, 'one'), null)
+    assert.notEqual((await host.invoke('workspace:draft:get', tab)).value.text, original.text)
   }
   const tabs = await host.invoke('tab:list')
   const rescued = tabs.find((row: any) => row.id !== 'other' && row.id !== tab && !row.conversationId)

@@ -111,7 +111,9 @@ it.each(['enqueue', 'cache', 'dequeue'])('retains pending deletion after %s EIO'
   } finally {
     vi.restoreAllMocks()
   }
-  expect(fs.readFileSync(queue, 'utf8')).toBe(before)
+  if (stage === 'cache')
+    expect(JSON.parse(fs.readFileSync(queue, 'utf8'))).toEqual([{ appDir, workspace, id: ID, remaining: ['metadata'] }])
+  else expect(fs.readFileSync(queue, 'utf8')).toBe(before)
   await flushAntigravityForgets()
   expectSharedCleaned()
 })

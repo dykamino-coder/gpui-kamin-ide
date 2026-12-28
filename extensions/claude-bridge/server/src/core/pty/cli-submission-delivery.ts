@@ -129,6 +129,7 @@ function fallback(queue: SubmissionQueue, item: Submission): void {
     return
   }
   item.terminalStarted = true
+  item.text = typedText(item.text)
   item.state = 'fallback'
   item.warning = 'Bridge mod unavailable; using native terminal delivery.'
   queue.emit(item)
