@@ -214,6 +214,7 @@ describe('the history block of a joining engine', () => {
       const mod = {
         holdsWhileBusy: true,
         healthy: () => true,
+        whenEmpty: () => {},
         submit,
         withdrawSubmission: vi.fn(() => false),
       } as unknown as CliModTransport
