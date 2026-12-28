@@ -1,4 +1,5 @@
-import { ADMIN_ENGINES, type EngineDescriptor } from './engines'
+import type { EngineDescriptor } from './engine-descriptor'
+import { ADMIN_ENGINES } from './engines'
 import type { EngineTerminalLaunch } from './admin-driver'
 import { CONSOLE_SHELL } from '@kamin/bridge-contracts/dashboard-engines'
 
