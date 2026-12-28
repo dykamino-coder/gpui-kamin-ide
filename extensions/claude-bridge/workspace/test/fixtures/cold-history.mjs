@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict'
+
 // The fixture records every frame. Report only synthetic history cursors
 // and row keys, so even a socket timeout identifies the missing transition.
 export function coldHistory(page, fixture, tabId) {
@@ -52,10 +54,36 @@ export function coldHistory(page, fixture, tabId) {
     await wait('oldest resident row 40 mounted', () => row(40).waitFor())
     await wheelUp()
     await request(4000, occurrence)
+    // Hold at the physical top. Sample every frame as the page grows into
+    // the space above row 40, including the initial, clipped portion.
+    await panel.evaluate(el => {
+      el.scrollTop = 0
+      const frames = window.coldPageFrames = []
+      function inspect() {
+        const page = el.querySelector('[data-cursor="4000"]')
+        if (!page) return
+        const rows = page.querySelectorAll('[data-row-key]')
+        if (rows.length) frames.push({
+          first: rows[0].dataset.rowKey, last: rows[rows.length - 1].dataset.rowKey,
+          count: rows.length, top: page.getBoundingClientRect().top - el.getBoundingClientRect().top,
+          height: page.getBoundingClientRect().height, align: getComputedStyle(page).justifyContent,
+        })
+        if (rows.length < 40) requestAnimationFrame(inspect)
+      }
+      requestAnimationFrame(inspect)
+    })
     reply(4000, 0)
     // Wait for the whole cold page, including the first row, before leaving it.
     await wait(`cold page #${occurrence} drawn`, () =>
       panel.locator('[data-cursor="4000"][data-loaded] [data-row-key="m-0"]').waitFor())
+    await wait('complete frame of row 0 through 39', () =>
+      page.waitForFunction(() => window.coldPageFrames.some(f => f.count === 40)))
+    const frames = await page.evaluate(() => window.coldPageFrames)
+    assert.ok(frames.some(f => f.count < 40), 'expected an incremental paint')
+    for (const frame of frames) {
+      assert.equal(frame.last, 'm-39', 'wrong neighbour above row 40 in ' + JSON.stringify(frame))
+      assert.equal(frame.first, 'm-' + (40 - frame.count), 'noncontiguous page in ' + JSON.stringify(frame))
+    }
     await wheelUp()
     await wait('row 0 at the top', () => page.waitForFunction(() => {
       const panel = document.querySelector('.chat-panel')
