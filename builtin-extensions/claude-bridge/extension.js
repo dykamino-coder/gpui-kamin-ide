@@ -253,6 +253,9 @@ function windowsJobRunner() {
   cached = findWindowsJobRunner({ ...here(), works });
   return cached;
 }
+function bashMayStartAhead() {
+  return process.platform !== "win32" || windowsJobRunner() !== null;
+}
 var import_node_child_process, import_node_fs, import_node_path2, RUNNER, PROBE, PROBE_OPTIONS, here, cached;
 var init_windows_job_runner = __esm({
   "../packages/host/main/mcp/tools/windows-job-runner.ts"() {
@@ -309,22 +312,13 @@ function startWaiting(shell2, flags, kind, env4) {
 function discard(entry) {
   clearTimeout(entry.timer);
   if (waiting.get(entry.key) === entry) waiting.delete(entry.key);
-  const { child, kind } = entry;
+  const { child } = entry;
   child.stdin?.destroy();
   if (child.exitCode !== null || child.signalCode !== null) return;
-  const terminate2 = () => {
-    try {
-      child.kill();
-    } catch {
-    }
-  };
-  if (process.platform === "win32" && kind !== "powershell" && !windowsJobRunner()) {
-    const fallback = setTimeout(terminate2, 2e3);
-    fallback.unref();
-    child.once("exit", () => clearTimeout(fallback));
-    return;
+  try {
+    child.kill();
+  } catch {
   }
-  terminate2();
 }
 function takeWarmShell(key2, shell2, flags, kind, env4, refill = true) {
   key2 = kind + ":" + key2;
@@ -344,6 +338,7 @@ function takeWarmShell(key2, shell2, flags, kind, env4, refill = true) {
   return taken2;
 }
 function startStandby(key2, shell2, flags, kind, env4) {
+  if (kind !== "powershell" && !bashMayStartAhead()) return;
   let child;
   try {
     child = startWaiting(shell2, flags, kind, env4);
@@ -2812,7 +2807,7 @@ function prewarmShellTools() {
   const current3 = generation2;
   started ??= (async () => {
     await Promise.allSettled([
-      Promise.all([findBashExecutable(), prepareWindowsJobRunner()]).then(([bash]) => current3 === generation2 ? getOrCreateSnapshot(bash) : null),
+      Promise.all([findBashExecutable(), prepareWindowsJobRunner()]).then(([bash]) => current3 === generation2 && bashMayStartAhead() ? getOrCreateSnapshot(bash) : null),
       process.platform === "win32" ? findPowerShellExecutable() : Promise.resolve(),
       ripgrepPath(),
       listEnabledPluginBinDirs()
