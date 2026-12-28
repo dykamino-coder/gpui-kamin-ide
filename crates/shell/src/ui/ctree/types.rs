@@ -1,6 +1,9 @@
 //! Типы contributed-дерева: узел, метаданные, состояние вью, флаги.
 
+use super::lines::TreeLine;
 use serde_json::Value;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 // TreeItemCollapsibleState / TreeItemCheckboxState
 pub const NONE: i64 = 0;
@@ -34,8 +37,8 @@ pub struct TreeMeta {
 pub struct TreeViewState {
     pub meta: TreeMeta,
     /// Уровни: ключ — handle родителя, "" — корень. None-значение = грузится.
-    pub levels: std::collections::HashMap<String, Option<Vec<TreeNodeDto>>>,
-    pub expanded: std::collections::HashMap<String, bool>,
+    pub(super) levels: HashMap<String, Option<Rc<[TreeNodeDto]>>>,
+    pub(super) expanded: HashMap<String, bool>,
     pub selected: Option<String>,
     /// Вью зарегистрировала `TreeDragAndDropController` (`kamin:tree:dnd`).
     pub dnd: bool,
@@ -43,13 +46,12 @@ pub struct TreeViewState {
     /// состояние создаёт и широковещательная мета (`kamin:tree:meta`), и
     /// тогда первый показ вью пропускал запрос детей и висел на «Loading…».
     pub root_requested: bool,
-    /// Программный скролл тела (reveal → scroll-to-row).
-    pub scroll: gpui::ScrollHandle,
-    /// Хэндл-измеритель строк: `overflow_y_scrollbar_with` кладёт наш список
-    /// ОДНИМ ребёнком скролл-области, поэтому bounds строк снимаем отдельным
-    /// track_scroll на самом списке (сам он не скроллится).
-    pub rows: gpui::ScrollHandle,
-    /// Одноразовый `treeReveal`: handle узла, к которому надо проскроллить.
-    /// Снимается рендером, чтобы перемонтирование не скроллило повторно.
-    pub reveal: std::cell::RefCell<Option<String>>,
+    pub scroll: gpui::UniformListScrollHandle,
+    /// The shown lines, until a level or an expansion changes.
+    pub(super) lines: Option<Rc<[TreeLine]>>,
+    /// Expanded nodes among them whose children nobody has asked for.
+    pub(super) unasked: Vec<String>,
+    /// Одноразовый `treeReveal`: handle узла, к которому надо проскроллить,
+    /// как только он появится среди строк.
+    pub(super) reveal: Option<String>,
 }

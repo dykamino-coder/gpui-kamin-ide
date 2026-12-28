@@ -67,7 +67,7 @@ impl RootView {
             crate::web::frame_rhythm::input("input/key");
         }))
         .on_key_down(cx.listener(|this, ev: &gpui::KeyDownEvent, window, cx| {
-            if this.tree_key(ev, window, cx) {
+            if this.tree_key(ev, window, cx) || this.contributed_tree_key(ev, window, cx) {
                 cx.stop_propagation();
                 return;
             }

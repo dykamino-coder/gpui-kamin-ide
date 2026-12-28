@@ -94,10 +94,8 @@ impl RootView {
                 .detach();
             }
             ShellEvent::QuickPickToggle(i) => {
-                if let Some(qp) = self.quick_pick.as_mut()
-                    && !qp.checked.remove(&i)
-                {
-                    qp.checked.insert(i);
+                if let Some(qp) = self.quick_pick.as_mut() {
+                    qp.toggle(i);
                 }
             }
             ShellEvent::QuickPickResolve(req_id, indices) => {
