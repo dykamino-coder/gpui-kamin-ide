@@ -1,5 +1,6 @@
 //! Модель дерева файлов: записи, декорации, состояние, пути.
 
+pub use crate::file_names::same_path;
 use kamin_theme::Palette;
 use std::collections::{BTreeSet, HashMap};
 
@@ -74,24 +75,6 @@ impl TreeState {
             .flat_map(|(_, entries)| entries)
             .any(|entry| entry.is_dir && same_path(&entry.name, name))
     }
-}
-/// Сравнение путей без учёта регистра и вида слэшей: пути дерева строятся
-/// из листингов хоста, пути табов редактора приходят из его ответов, и
-/// регистр диска у них может отличаться — сравнение «как есть» рвало
-/// выделение.
-pub fn same_path(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_ascii() && b.is_ascii() {
-        return a.len() == b.len()
-            && a.bytes().zip(b.bytes()).all(|(left, right)| {
-                left.eq_ignore_ascii_case(&right)
-                    || matches!((left, right), (b'/', b'\\') | (b'\\', b'/'))
-            });
-    }
-    let norm = |s: &str| s.replace('/', "\\").to_lowercase();
-    norm(a) == norm(b)
 }
 pub fn join(dir: &str, name: &str) -> String {
     let sep = if dir.ends_with('\\') || dir.ends_with('/') {

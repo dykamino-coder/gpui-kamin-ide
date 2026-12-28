@@ -2,6 +2,7 @@
 
 use crate::file_names::editor_lang;
 use crate::state::consts::MAX_EDITOR_TABS;
+use crate::state::editor_names::Place;
 use crate::state::editor_tab::EditorTab;
 use crate::state::model::RootView;
 use gpui::prelude::*;
@@ -29,8 +30,12 @@ impl RootView {
         let Some(owner) = self.ed.editor_tabs_session.clone() else {
             return;
         };
-        if let Some(mut request) = self.ed.owners.take(&owner) {
+        self.follow_tabs(cx);
+        if let Some(request) = self.ed.owners.take(&owner) {
             self.request_frame(window, cx);
+            let Some(mut request) = self.settle_name(request, cx) else {
+                return;
+            };
             let ticket = request.ticket;
             self.ed.owners.changed |= !request.restore;
             let path = request.entry.path;
@@ -47,16 +52,17 @@ impl RootView {
                 return;
             }
             let dirty = request.entry.draft.is_some();
-            let crate::editor_file::Document { text, base } = match request.reply.take().unwrap() {
-                Ok(doc) => {
-                    self.ed.editor_errors.remove(&path);
-                    doc
-                }
-                Err(err) => {
-                    self.ed.editor_errors.insert(path.clone(), err);
-                    Default::default()
-                }
-            };
+            let crate::editor_file::Document { text, base, real } =
+                match request.reply.take().unwrap() {
+                    Ok(doc) => {
+                        self.ed.editor_errors.remove(&path);
+                        doc
+                    }
+                    Err(err) => {
+                        self.ed.editor_errors.insert(path.clone(), err);
+                        Default::default()
+                    }
+                };
             let lang = editor_lang(&path);
             let eol = if text.contains("\r\n") { "CRLF" } else { "LF" };
             // LSP поверх редактора: hover/definition через exthost-каналы
@@ -133,6 +139,11 @@ impl RootView {
                 index,
                 EditorTab {
                     ticket,
+                    place: if dirty {
+                        Default::default()
+                    } else {
+                        Place::new(&path, real)
+                    },
                     path,
                     input,
                     minimap,
