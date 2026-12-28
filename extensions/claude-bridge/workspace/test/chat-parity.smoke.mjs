@@ -123,7 +123,7 @@ test('IDE chat and browser share assistant surfaces, gutters and telemetry-spann
     await page.getByText('All three tools completed.', { exact: false }).waitFor()
     assert.deepEqual(await page.locator('.tool-group-chip').allTextContents(), ['ToolSearch ×1', 'Bash ×1', 'Read ×1'])
     const warning = page.locator('[data-workspace-draft="unsaved"]')
-    const retry = warning.getByRole('button', { name: 'Check saved draft' })
+    const retry = warning.getByRole('button', { name: 'Try now' })
     await retry.waitFor()
     const checkWarning = async () => {
       const button = await retry.evaluate(el => {
