@@ -72726,7 +72726,7 @@ function sessionHelp(commands8) {
     "",
     "Chat keys",
     "Enter \u2014 send; Shift+Enter \u2014 new line",
-    "\u2191 / \u2193 \u2014 select a command; Tab / Enter \u2014 insert the selected command",
+    "\u2191 / \u2193 \u2014 select a command; Tab / Enter \u2014 insert the selected command; Enter sends a name typed in full",
     "Esc \u2014 close the command menu",
     "",
     "Source: conversation command menu (CLI commands and installed user commands).",
