@@ -4,7 +4,7 @@ import type { PersistedTabState, StartState, TabInfo } from './tab-types.js'
 /** Tabs and the connection of each tab to its Bridge session. */
 export interface TabsApi {
   // ─── Tabs ──────────────────────────────────────────────
-  createTab(config: ConnectionConfig): Promise<string>
+  createTab(config: ConnectionConfig & { backgroundDraft?: boolean }): Promise<string>
   closeTab(tabId: string): void
   disconnectTab(tabId: string): void
   reconnectTab(tabId: string): void
@@ -15,13 +15,14 @@ export interface TabsApi {
   switchTab(tabId: string): void
   listTabs(): Promise<TabInfo[]>
   /** The host's whole tab list with its revision (absent on an older host). */
-  listTabSnapshot?(): Promise<{ revision: number; tabs: TabInfo[] }>
+  listTabSnapshot?(): Promise<{ revision: number; generation?: number; tabs: TabInfo[] }>
   getActiveTab(): Promise<string | null>
   onTabCreated(callback: (tab: TabInfo) => void): () => void
   onTabClosed(callback: (tabId: string) => void): () => void
   onTabSwitched(callback: (tabId: string | null, sequence?: number, generation?: number) => void): () => void
-  /** `revision`: the host's list revision (tab:list-snapshot numbers the same list). */
-  onTabListChanged(callback: (tabs: TabInfo[], revision?: number) => void): () => void
+  /** `revision`: the host's list revision (tab:list-snapshot numbers the same list);
+   *  `generation` orders the lists of a restarted host after those of the old one. */
+  onTabListChanged(callback: (tabs: TabInfo[], revision?: number, generation?: number) => void): () => void
   saveTabsState(tabs: PersistedTabState[]): Promise<{ ok: boolean; error?: string }>
   restoreTabsState(): Promise<PersistedTabState[]>
   /** What a page needs to draw its first screen, in one reply (absent on an older host). */

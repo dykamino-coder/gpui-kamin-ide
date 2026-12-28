@@ -10,7 +10,7 @@ import { closeSync, openSync, readSync } from "node:fs"
 import { open } from "node:fs/promises"
 import { READ_NOFOLLOW } from "../../../extensions/claude-bridge/packages/host/bounded-file.js"
 import { LocalMetadata } from "../../../extensions/claude-bridge/packages/host/local-metadata.js"
-import { getIndex, getIndexGeneration, type IndexedFile } from "./file-index.js"
+import { getIndex, getIndexGeneration, hasWalkedIndex, pendingWalk, type IndexedFile } from "./file-index.js"
 
 const FIND_FILE_MAX = 50
 const FIND_TEXT_MAX_HITS = 200
@@ -86,30 +86,48 @@ const READ_BATCH = 8
 let findGen = 0
 
 export async function findInFiles(q: string): Promise<FindTextHit[]> {
+  return (await textSearch(q)).hits
+}
+
+interface SearchReport {
+  hits: FindTextHit[]
+  indexed: boolean
+  pending?: number
+  skipped: number
+  limit: "none" | "hits" | "files" | "cancelled"
+}
+
+export async function textSearch(q: string, expectedWalk?: number): Promise<SearchReport> {
+  const report: SearchReport = { hits: [], indexed: hasWalkedIndex(), skipped: 0, limit: "none" }
+  const pending = pendingWalk()
+  if (expectedWalk !== undefined && (expectedWalk !== getIndexGeneration() || !report.indexed)) {
+    return { ...report, limit: "cancelled" }
+  }
+  if (pending !== undefined) report.pending = pending
   const gen = ++findGen
-  if (q.length < 2) return []
+  if (q.length < 2) return report
   // Invalid UTF-8 can decode to U+FFFD without the literal bytes for that
   // character. Use the original string matcher in that case.
   const needle = Buffer.from(q)
   const canFilter = !q.includes("\uFFFD") && needle.toString() === q
   const workspace = getIndexGeneration()
   const current = (): boolean => gen === findGen && workspace === getIndexGeneration()
-  const out: FindTextHit[] = []
+  const out = report.hits
   const buffers: Buffer[] = []
   const files = getIndex()
   const first = files[0]
-  if (!first) return []
+  if (!first) return report
   const io = process.platform === "linux" ? new SearchReader() : undefined
   if (io) await io.enableLocal(first.abs)
   let scanned = 0
   let cursor = 0
   while (cursor < files.length && scanned < FIND_TEXT_MAX_FILES) {
     if (io) await io.beginBatch()
-    if (!current()) return []
+    if (!current()) return { ...report, hits: [], limit: "cancelled" }
     const batch: IndexedFile[] = []
     while (cursor < files.length && batch.length < READ_BATCH && scanned < FIND_TEXT_MAX_FILES) {
       const file = files[cursor++]
-      if (!file || file.size > FIND_TEXT_MAX_BYTES) continue
+      if (!file || file.size > FIND_TEXT_MAX_BYTES) { report.skipped++; continue }
       batch.push(file)
       scanned++
     }
@@ -117,17 +135,19 @@ export async function findInFiles(q: string): Promise<FindTextHit[]> {
       const buffer = buffers[i] ??= Buffer.allocUnsafe(FIND_TEXT_MAX_BYTES + 1)
       return io?.readLocal(file, buffer) ?? await readBytes(file, buffer, current)
     }))
-    if (!current()) return []
+    if (!current()) return { ...report, hits: [], limit: "cancelled" }
     for (const [i, file] of batch.entries()) {
       const count = lengths[i]
       const buffer = buffers[i]
-      if (!count || !buffer) continue
+      if (count === undefined || !buffer) { report.skipped++; continue }
+      if (count === 0) continue
       if (canFilter && !buffer.subarray(0, count).includes(needle)) continue
       collectLines(file, buffer.toString("utf8", 0, count), q, out)
-      if (out.length >= FIND_TEXT_MAX_HITS) return out
+      if (out.length >= FIND_TEXT_MAX_HITS) return { ...report, limit: "hits" }
     }
   }
-  return out
+  if (cursor < files.length) report.limit = "files"
+  return report
 }
 
 // On local Linux, avoid dispatching four thread-pool jobs per file.
@@ -145,7 +165,7 @@ class SearchReader extends LocalMetadata {
         closeSync(fd)
       }
     } catch {
-      return 0
+      return undefined
     } finally {
       if (performance.now() - start >= 1) this.local = false
     }

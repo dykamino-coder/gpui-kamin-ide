@@ -31,7 +31,7 @@ const RELATIVE_PATHS = {
 export function readToolDescription(place?: string): string {
   const source = place ? ` from the filesystem of ${place}` : ''
   return `Read numbered text, Jupyter cells or PNG/JPEG/GIF/WebP${source} by absolute path or relative to the session working directory. PDF rendering is not implemented.
-Default ${READ_LINE_LIMIT} lines of at most ${READ_LINE_LENGTH} characters. Page with offset/limit up to ${READ_TEXT_BYTES / 1024} KiB formatted. For bridge-media:// (base64) or bridge-upload:// (UTF-8), page with byte_offset/byte_limit.`
+Default ${READ_LINE_LIMIT} lines of at most ${READ_LINE_LENGTH} characters. For notebooks, offset/limit count source and output lines, images and 4096-character line fragments. Follow the returned offset to continue. Page with offset/limit up to ${READ_TEXT_BYTES / 1024} KiB formatted. For bridge-media:// (base64) or bridge-upload:// (UTF-8), page with byte_offset/byte_limit.`
 }
 
 export const FILE_TOOLS = [
@@ -58,7 +58,7 @@ export const FILE_TOOLS = [
   {
     name: 'Write',
     description:
-      'Create or overwrite a file. Read existing files first. Use Edit for partial changes.',
+      'Create or overwrite a file. Before overwriting, use Read on the current file (any page). Read again if it changed. Use Edit for partial changes.',
     inputSchema: {
       type: 'object',
       properties: {

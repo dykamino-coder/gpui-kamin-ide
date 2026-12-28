@@ -43,7 +43,7 @@ export class PageHost<Tabs extends PageTabs = TabManager> {
   protected readonly views = new AttachedViews()
   private readonly transport: ViewTransport
   private readonly feed: ViewFeed
-  private readonly order = new SubmissionOrder()
+  private readonly order = new SubmissionOrder(() => this.submissions?.delivery)
   private readonly invokes: PageInvokes
 
   constructor(tabs: (sink: BrowserWindow) => Tabs, options: PageHostOptions = {}) {

@@ -20,14 +20,14 @@ vi.mock('child_process', async load => {
   const real = await load<typeof import('child_process')>()
   const spawn = ((command: string, args: readonly string[], options: object) => {
     if (command !== 'taskkill') return real.spawn(command, args as string[], options)
-    const killer = new EventEmitter()
+    const killer = Object.assign(new EventEmitter(), { kill: () => true })
     fixture.shellPid = Number(args[args.indexOf('/pid') + 1])
     setTimeout(() => {
-      if (fixture.treeKill === 'fails') return killer.emit('exit', 1, null)
+      if (fixture.treeKill === 'fails') return killer.emit('close', 1, null)
       for (const pid of [fixture.programPid, Number(args[args.indexOf('/pid') + 1])]) {
         try { process.kill(pid) } catch { /* already gone */ }
       }
-      killer.emit('exit', 0, null)
+      killer.emit('close', 0, null)
     }, 50)
     return killer
   }) as typeof real.spawn

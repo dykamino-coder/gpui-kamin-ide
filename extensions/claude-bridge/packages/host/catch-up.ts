@@ -90,7 +90,7 @@ export function catchUp<View>(host: CatchUpHost<View>, views: readonly View[], p
   const send = sink ?? host.catchUpSink(views as View[], parts.bracket?.syncId)
   const list = parts.list || parts.bracket ? tabs.tabListSnapshot() : undefined
   if (parts.bracket) send('workspace:snapshot-start', list!.tabs, tabs.activeSwitch().tabId, parts.bracket.recovery)
-  if (list) send('tab:list-changed', list.tabs, list.revision)
+  if (list) send('tab:list-changed', list.tabs, list.revision, list.generation)
   if (parts.switched) {
     const { tabId, seq, generation } = tabs.activeSwitch()
     send('tab:switched', tabId, seq, generation)

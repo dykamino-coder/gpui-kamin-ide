@@ -54,7 +54,7 @@ export class TabStart<S extends TabSocket> {
     }
     const host = catalog?.current
     const cold = history.cachedJsonlEntries.length === 0
-    const resume = stored && !(cold && tab.connection.generation > 1)
+    const resume = stored && !(cold && tab.ports.respawned)
     const cursor = resume ? await history.getMirrorCursor() : null
     const needsPage = cold && cursor && needsReplayPage(await history.mirror?.readTail(MIRROR_PAINT_RECORDS, isChatStoredEntry) ?? [])
     // A reconnect may have swapped the socket during the reads.
@@ -115,7 +115,7 @@ export class TabStart<S extends TabSocket> {
   private nothingWaits(): boolean {
     const { tab } = this
     return !tab.turn.open && tab.core.desk.idle && !tab.tools.mcp.calls.size && !tab.engine.unsent
-      && !tab.permissions.permissionPending() && !tab.tools.shells().some((shell) => shell.running)
+      && !tab.tabHooks.messageWaits?.(tab.tabId) && !tab.permissions.permissionPending() && !tab.tools.shells().some((shell) => shell.running)
   }
 
   private live(sock: S): boolean {

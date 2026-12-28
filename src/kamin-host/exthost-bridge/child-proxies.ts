@@ -9,10 +9,11 @@ import * as config from "../services/config.js"
 import * as documents from "../services/documents.js"
 import * as editors from "../services/editors.js"
 import { writeBytes } from "../services/file-io.js"
+import { recycler } from "../services/recycle.js"
 import { sealSecret, type SecretRelay, unsealSecret } from "../services/secret-crypto.js"
 import * as storage from "../services/storage.js"
 import { getWorkspaceFolder, onWorkspaceChange } from "../services/workspace.js"
-import { HOST_FS, HOST_LIST_FILES, HOST_SESSION } from "./protocol.js"
+import { HOST_FILES, HOST_FS, HOST_SESSION } from "./protocol.js"
 
 /** Capabilities the child orchestrator threads into the proxies. */
 export interface ChildDeps {
@@ -33,6 +34,11 @@ export interface ChildDeps {
 
 export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
   const { call, requestRenderer } = deps
+  const mutate = async (action: string, path: string, ...args: unknown[]) => {
+    if (action !== "copy") storage.checkStoragePath(path)
+    if (action === "rename" || action === "copy") storage.checkStoragePath(args[0] as string)
+    await call(HOST_FS, action, path, ...args)
+  }
   return {
     getFolderPath: () => getWorkspaceFolder().path,
     onDidChangeFolder: (fn) => onWorkspaceChange(fn),
@@ -40,15 +46,20 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       stat: (p) => call(HOST_FS, "stat", p),
       readFile: (p) => call(HOST_FS, "readFile", p),
       // Create-only publication must stay inside a single filesystem operation.
-      createExclusive: (p, data) => writeBytes(p, data, false),
-      writeFile: (p, data) => call(HOST_FS, "writeFile", p, data),
+      recycler: () => recycler(storage.checkStoragePath),
+      createExclusive: async (p, data) => {
+        storage.checkStoragePath(p)
+        await writeBytes(p, data, false);
+      },
+      writeFile: (p, data) => mutate("writeFile", p, data),
       readDirectory: (p) => call(HOST_FS, "readDirectory", p),
-      createDirectory: (p) => call(HOST_FS, "createDirectory", p),
-      delete: (p, recursive, useTrash) => call(HOST_FS, "delete", p, recursive, useTrash),
-      rename: (src, dst, overwrite) => call(HOST_FS, "rename", src, dst, overwrite),
-      copy: (src, dst, overwrite) => call(HOST_FS, "copy", src, dst, overwrite),
+      createDirectory: (p) => mutate("createDirectory", p),
+      delete: (p, recursive, useTrash) => mutate("delete", p, recursive, useTrash),
+      rename: (src, dst, overwrite) => mutate("rename", src, dst, overwrite),
+      copy: (src, dst, overwrite) => mutate("copy", src, dst, overwrite),
     },
-    listFiles: () => call(HOST_LIST_FILES),
+    findFiles: (query) => call(HOST_FILES, "findFiles", query),
+    containedPatterns: (patterns) => call(HOST_FILES, "containedPatterns", patterns),
     watchFiles: (fn) => deps.watchFiles(fn),
     config: {
       registerDefaults: (values) => { config.registerConfigDefaults(values) },
@@ -58,6 +69,7 @@ export function buildWorkspaceHost(deps: ChildDeps): WorkspaceHost {
       onDidChange: (fn) => config.onConfigChange(fn),
     },
     documents: {
+      requestEditor: (method, payload) => requestRenderer(method, payload),
       list: () => documents.listDocs(),
       get: (uri) => documents.getDoc(uri),
       open: (doc) => { documents.openFromDisk(doc) },

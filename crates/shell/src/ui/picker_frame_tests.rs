@@ -39,6 +39,7 @@ impl Render for Fixture {
             Picker::Files => crate::ui::quick_open::quick_open(
                 &[],
                 0,
+                0,
                 false,
                 "query",
                 &Default::default(),
@@ -65,6 +66,8 @@ impl Render for Fixture {
                 0,
                 5,
                 false,
+                0,
+                "0 hits",
                 &Default::default(),
                 &self.input,
                 vw,

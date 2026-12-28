@@ -47,6 +47,9 @@ export function actionNotTaken(action: string, busy: boolean, why?: string): str
 /** "Interrupt and send" was asked of the engine: the row says so until the turn ends. */
 export const INTERRUPTING = 'Interrupting the current turn before delivering this message.'
 
+/** What stands in the CLI's composer is the person's own. */
+export const DRAFT_WAIT = 'The terminal composer has a draft. Clear or send it before delivering this message.'
+
 /** Nothing but the running turn holds the message. */
 export const TURN_WAIT = 'Waiting for the CLI to finish its current turn.'
 

@@ -12,6 +12,7 @@ export interface InputSurface {
   returned: number
   draft?: string
   complete?: boolean
+  shown?: string // The editor's text in an unproven frame: one that lost a row repaints only what changed.
 }
 
 const PANEL_GONE_SETTLE_MS = 150
@@ -85,8 +86,12 @@ export class InputSurfaceOwner {
       }
     } else {
       this.confirmed = undefined
-      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+      this.unproven()
     }
+  }
+
+  private unproven(shown?: string): void {
+    this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false, shown })
   }
 
   refresh(frame?: { lines: readonly string[]; cursor: TerminalCursor }): void {
@@ -123,7 +128,7 @@ export class InputSurfaceOwner {
         for (let row = confirmed.top; row <= confirmed.bottom && gone; row++) gone = this.painted.has(row)
         if (gone) this.panelGone = setTimeout(() => this.settlePanelGone(), PANEL_GONE_SETTLE_MS)
       }
-      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+      this.unproven()
       return
     }
     this.cancelPanelGone()
@@ -203,7 +208,7 @@ export class InputSurfaceOwner {
         ...regions.footerRows,
       ].every((row) => this.painted.has(row) || kept(row))
     if (!complete) {
-      this.publish({ ...this.facts, kind: this.owner === 'panel' ? 'panel' : 'unknown', complete: false })
+      this.unproven(regions.kind === 'panel' ? undefined : regions.draft)
       return
     }
     const wasPanel = this.owner === 'panel'

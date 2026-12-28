@@ -140,6 +140,21 @@ none is known. An engine that reports no level shows `lastPicked`, else High.
 opens a chat or is remembered for the next one. `pickedModel` keeps the chat's
 level when the new model has a variant for it.
 
+## The list of commands
+
+`commandList(typed, commands, before)` gives the commands that fit the text of
+the field, or null when it is not a command. `moveInCommands` is an arrow key.
+`enterInCommands` says what Enter does: a name typed in full is sent, a part of
+one or a row chosen with the arrow keys is completed.
+
+```ts
+import { commandList, enterInCommands, moveInCommands } from '@kamin/bridge-client/composer'
+
+let list = commandList(field.value, commands)     // on input
+if (list && key === 'ArrowDown') list = moveInCommands(list, 1)
+const enter = list && enterInCommands(list)       // { act: 'send' } or { act: 'complete', name }
+```
+
 ## Installing
 
 The package is distributed only as an asset of each GitHub Release of this
@@ -373,6 +388,9 @@ Use `assistantBlocks(record)` when combining replies. It wraps a string
 in a single text block and returns an existing block array unchanged. Treat the
 result as read-only if you still need the original snapshot. For a string,
 `appendStreamingText` accepts only text deltas at block index zero.
+When supplied, `offset` counts UTF-16 code units in the block before the append.
+A gap or duplicate returns `false` and leaves the block intact. Replace the
+entry on the next full snapshot. Older peers can still omit `offset`.
 
 To restore agent cards, feed the original ordered records to the index before
 folding assistant messages for display. Keep one index per conversation.

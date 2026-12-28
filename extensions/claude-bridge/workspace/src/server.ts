@@ -4,8 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
 import { json, readLogin } from './http-json.js'
 import { AuthUnavailable, readSessionCookie, type WorkspaceAuthPolicy } from './auth.js'
-import { parseClientFrame, wireAnswerFrame, wireRefusedFrame } from '@kamin/bridge-contracts/workspace-protocol'
-import { agreeWire } from '@kamin/bridge-contracts/wire-versions'
+import { servePage } from './serve-page.js'
 import type { ClientView, HostAttachment, WorkspaceBackend } from './protocol.js'
 import { createPreviewFeed } from './preview-feed.js'
 import type { WorkspacePreview } from './preview.js'
@@ -16,8 +15,6 @@ import { postFrame } from './socket-frames.js'
 import { PageLiveness } from './page-liveness.js'
 import { ExportStream } from './export-stream.js'
 import { recheckSessions } from './session-recheck.js'
-
-const MAX_INFLIGHT = 64
 
 export interface WorkspaceServerOptions {
   auth: WorkspaceAuthPolicy
@@ -199,10 +196,7 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
   })
 
   wss.on('connection', socket => {
-    let inflight = 0
     let attachment: HostAttachment
-    // The page's first command names its workspace wire (absent: 1, a page of 1.0.182).
-    let agreed = false, refused = false
     let stopPreview: (() => void) | undefined
     liveness.watch(socket)
     socket.on('error', () => { /* close releases the owned attachment */ })
@@ -214,32 +208,8 @@ export async function startWorkspaceServer(options: WorkspaceServerOptions) {
     try { attachment = options.backend.attach(view) } catch { socket.close(1011, 'Host attachment failed'); return }
     // Preview state belongs to this host, not to the shared BridgeHost graph.
     stopPreview = previewFeed?.subscribe(state => { void view.postMessage({ kind: 'event', channel: 'workspace:preview-state', args: [state] }) })
-    socket.on('message', (raw, binary) => {
-      if (socket.readyState !== WebSocket.OPEN) return
-      if (binary || inflight >= MAX_INFLIGHT) { socket.close(4008, 'Input limit'); return }
-      let frame
-      try { frame = parseClientFrame(raw.toString()) }
-      catch { socket.close(4002, 'Invalid frame'); return }
-      if (refused) return
-      if (!agreed && (frame.kind === 'invoke' || frame.kind === 'send')) {
-        agreed = true
-        const wire = agreeWire('workspace', (frame as { wire?: unknown }).wire)
-        if (!wire.ok) {
-          refused = true
-          void view.postMessage(wireRefusedFrame(wire.refusal))
-            .finally(() => socket.close(4002, 'Workspace wire refused'))
-          return
-        }
-        // Only a page that named its wire reads the answer; a 1.0.182 page gets none.
-        const offered = (frame as { wire?: unknown }).wire
-        if (offered !== undefined) void view.postMessage(wireAnswerFrame(wire.version))
-      }
-      inflight++
-      void Promise.resolve().then(() => attachment.receive(frame)).catch(() => {
-        // Backend replies carry handler errors. Unexpected failures close the view.
-        socket.close(1011, 'Host dispatch failed')
-      }).finally(() => { inflight-- })
-    })
+    const cookie = sockets.get(socket)!
+    servePage(socket, view, attachment, options.auth.submissionOwner?.(cookie), cookie)
   })
 
   const stopRechecks = recheckSessions({ auth: options.auth, sockets, previewSockets, everyMs: options.revalidateMs ?? 15_000,

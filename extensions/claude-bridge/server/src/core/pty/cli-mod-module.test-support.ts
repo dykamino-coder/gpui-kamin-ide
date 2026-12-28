@@ -3,7 +3,8 @@
 import { afterEach, expect, vi } from 'vitest'
 import { Readable } from 'node:stream'
 import { CLI_MOD_VERSION, CliModTransport } from './cli-mod-transport'
-import { createState, registerTransport } from '../../cli-mod/hooks/transport.js'
+import { createState } from '../../cli-mod/hooks/exchange.js'
+import { registerTransport } from '../../cli-mod/hooks/transport.js'
 import { SessionCliControl } from './session-cli-control'
 import type { PtySession } from '../types/pty'
 
@@ -40,7 +41,7 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
           id: 'session-a',
           state: 'running',
           ws: { send: (frame: (typeof frames)[number]) => frames.push(frame) },
-          pty: { write: vi.fn() },
+          pty: { write: vi.fn((data: string) => void (data === '\r' && enter())) },
           ...extra,
         } as unknown as PtySession,
         transport,
@@ -79,8 +80,26 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
   })
   let tick: () => Promise<void>
   let dialog = false
-  const submit = vi.fn(async () => ({}))
-  type Hook = (engine: unknown, event: unknown, next: () => void) => unknown
+  let box = ''
+  /** What the CLI is given as a prompt, by the plugin or with Enter, and its answer. */
+  const submit = vi.fn<(prompt: { text: string; asUser?: boolean }) => Promise<object>>(async () => ({}))
+  /** How each text stood in the composer when Enter came. */
+  const entered: string[] = []
+  type Hook = (engine: unknown, event: unknown, next: (event: { text: string }) => unknown) => unknown
+  /** Enter: the CLI empties its composer, says so, and takes the text without the blanks behind it.
+   *  A prompt it does not take it puts back there. */
+  const enter = async () => {
+    const text = box.trimEnd()
+    if (!text) return
+    entered.push(box)
+    box = ''
+    hooks.get('prompt.change')!(engine, { text: '', origin: { kind: 'clear' } }, () => {})
+    const change = hooks.get('prompt.submit')!
+    const answer = await change(engine, { text, origin: { kind: 'composer' } }, ({ text }) => submit({ text }))
+    if (!(answer as { drop?: string }).drop) return
+    box = text
+    hooks.get('prompt.change')!(engine, { text, origin: { kind: 'engine' } }, () => {})
+  }
   const hooks = new Map<string, Hook>()
   const state = createState()
   registerTransport((name: string, hook: Hook) => hooks.set(name, hook), state)
@@ -94,12 +113,21 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
         tick = callback
       },
     },
-    prompt: { fill: async () => (dialog ? { isFilled: false, refusal: 'dialog' } : { isFilled: true }), submit },
+    prompt: {
+      fill: async ({ text, mode }: { text: string; mode: string }) => {
+        if (dialog) return { isFilled: false, refusal: 'dialog' }
+        if (mode === 'replace') box = text
+        return { isFilled: true }
+      },
+      read: async () => ({ text: box, cursor: 0 }),
+      submit,
+    },
   }
   await hooks.get('session.start')!(engine, { isInteractive: true, surface: 'terminal' }, () => {})
   return {
     transport,
     submit,
+    entered,
     requests,
     state,
     control,
@@ -107,10 +135,19 @@ export async function fixture(client = false, extra: Partial<PtySession> = {}) {
     loseCommands: () => {
       loseCommands = true
     },
-    tick: () => tick(),
-    turn: (turnId: string) => hooks.get('turn.start')!(engine, { turnId }, () => {}),
-    run: (name: string, event: object, next: () => unknown = () => {}) =>
-      hooks.get(name)!(engine, event, next as () => void),
+    tick: async () => {
+      await tick()
+      // What the module reports on its own, at an event of the CLI, arrives too.
+      await new Promise((resolve) => setImmediate(resolve))
+    },
+    turn: (turnId: string, text?: string) => hooks.get('turn.start')!(engine, { turnId, text }, () => {}),
+    run: (name: string, event: object, next: () => unknown = () => {}) => {
+      const { text, origin } = event as { text?: string; origin?: { kind?: string } }
+      if (name === 'prompt.change') box = text ?? ''
+      if (name === 'prompt.submit' && origin?.kind === 'composer') box = ''
+      return hooks.get(name)!(engine, event, next as () => void)
+    },
+    composer: () => engine.prompt.read(),
     dialog: (value: boolean) => {
       dialog = value
     },

@@ -1,3 +1,4 @@
+import { antigravityFileCaller } from '../hooks/antigravity-file-caller'
 // Antigravity as one of Bridge's engines: what the core may ask of it.
 import { ANTIGRAVITY_TERMINAL_COMMANDS } from '@kamin/bridge-contracts/antigravity-chat-commands'
 import { observedCapacity } from '../engine/native-capacity'
@@ -71,7 +72,9 @@ export const antigravityDriver: EngineDriver = {
   // the model picked for agy carries it, another engine's level does not.
   switchEffort: () => undefined,
   changeSettings: changeAntigravitySettings,
+  inPlace: { effort: ['model', 'effort'] },
   typedSettings: {},
+  fileCaller: antigravityFileCaller,
   settingsAtIdle: true,
   listModels: listAntigravityModels,
   nativeCapacity: async (model) => ({
@@ -84,7 +87,7 @@ export const antigravityDriver: EngineDriver = {
   prepareSegmentResume: async ({ nativeId, settingsDir }) =>
     !!nativeId && hasAntigravityConversation(settingsDir, nativeId),
   async prepareNativeResume(dir, id) {
-    if (!hasAntigravityConversation(dir, id)) throw new Error('Antigravity native transcript is unavailable')
+    if (!(await hasAntigravityConversation(dir, id))) throw new Error('Antigravity native transcript is unavailable')
   },
   forgetNative: forgetAntigravityConversation,
   launch: launchAntigravity,

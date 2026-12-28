@@ -18,7 +18,10 @@ const KAMINIDE_API_VERSION = "2.3.0"
  *  `undefined`, like a dismiss. `owner` bounds the lifetime from the other
  *  side: closing the owner (`shell.closeMessages`) removes the toast and
  *  settles its request `undefined`. */
+export interface WorkspaceTarget { path: string; action: string }
+
 export interface ShowMessageOptions {
+  workspaceEdit?: { extension: string; files: WorkspaceTarget[] }
   transientMs?: number
   owner?: string
 }

@@ -95,21 +95,47 @@ fn taken(path: &Path) -> io::Error {
     )
 }
 
-/// Переименовать или перенести, не заменяя чужой файл: `std::fs::rename`
-/// молча затирает занятое имя. Смена регистра букв — тот же самый файл.
-pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
-    if to.symlink_metadata().is_ok() && from.canonicalize()? != to.canonicalize()? {
-        return Err(taken(to));
+// A case-only rename is allowed if the requested spelling is not another
+// directory entry. Never follow a link to answer this question.
+fn same_entry(from: &Path, to: &Path) -> io::Result<bool> {
+    if from == to {
+        return Ok(true);
     }
-    std::fs::rename(from, to)
+    if from.parent() != to.parent() {
+        return Ok(false);
+    }
+    let (Some(src), Some(dst)) = (from.file_name(), to.file_name()) else {
+        return Ok(false);
+    };
+    if !src.eq_ignore_ascii_case(dst) {
+        return Ok(false);
+    }
+    let parent = from
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    for entry in std::fs::read_dir(parent)? {
+        if entry?.file_name() == dst {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    match to.symlink_metadata() {
+        Ok(_) if !same_entry(from, to)? => Err(taken(to)),
+        Ok(_) => std::fs::rename(from, to),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => crate::disk_entry::move_new(from, to),
+        Err(e) => Err(e),
+    }
 }
 
 /// Создать пустой файл или папку только на свободном имени.
-pub(crate) fn create_new(path: &Path, folder: bool) -> io::Result<()> {
+pub(crate) fn create_new(path: &Path, folder: bool) -> io::Result<std::fs::File> {
     let made = if folder {
-        std::fs::create_dir(path)
+        std::fs::create_dir(path).and_then(|()| crate::file_undo::open(path))
     } else {
-        std::fs::File::create_new(path).map(drop)
+        std::fs::File::create_new(path)
     };
     made.map_err(|e| match e.kind() {
         io::ErrorKind::AlreadyExists => taken(path),
@@ -138,10 +164,13 @@ fn free_name(dst: PathBuf) -> PathBuf {
         .expect("a free name exists")
 }
 
-/// Вставка из файлового буфера: cut → rename (fallback copy+delete), copy →
-/// рекурсивная копия. Занятое имя не затирается: копия получает суффикс
-/// « copy», перенос отклоняется. Возвращает фактический dst (для undo-стека).
-pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<PathBuf> {
+/// A recycled source cannot be restored with a reverse rename.
+#[derive(Debug)]
+pub(crate) struct Paste {
+    pub path: PathBuf,
+    pub undoable: bool,
+}
+pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<Paste> {
     let src_p = Path::new(src);
     let name = src_p
         .file_name()
@@ -151,114 +180,71 @@ pub(crate) fn fs_paste(src: &str, target_dir: &str, is_cut: bool) -> io::Result<
     // dst ВНУТРИ src, обход src тут же находит свежий dst и копирует его в
     // него же — бесконечная рекурсия валила приложение stack overflow
     // (дамп 2026-07-31, `copy_recursive` через весь стек).
-    if src_p.is_dir() && wanted != src_p && wanted.starts_with(src_p) {
+    if src_p.symlink_metadata()?.is_dir()
+        && wanted != src_p
+        && (wanted.starts_with(src_p)
+            || Path::new(target_dir)
+                .canonicalize()?
+                .starts_with(src_p.canonicalize()?))
+    {
         return Err(io::Error::other("a folder cannot be put into itself"));
     }
     if !is_cut {
         let dst = free_name(wanted);
         copy_recursive(src_p, &dst)?;
-        return Ok(dst);
+        return Ok(Paste {
+            path: dst,
+            undoable: true,
+        });
     }
     match rename_new(src_p, &wanted) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            copy_recursive(src_p, &wanted)?;
-            if src_p.is_dir() {
-                std::fs::remove_dir_all(src_p)?;
-            } else {
-                std::fs::remove_file(src_p)?;
-            }
+            cross_volume(src_p, &wanted, || {}, cut::put)?;
+            return Ok(Paste {
+                path: wanted,
+                undoable: false,
+            });
         }
         Err(e) => return Err(e),
     }
-    Ok(wanted)
+    Ok(Paste {
+        path: wanted,
+        undoable: true,
+    })
 }
-fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    if src.is_dir() {
-        std::fs::create_dir_all(dst)?;
-        for entry in std::fs::read_dir(src)? {
-            let entry = entry?;
-            // Страховка от копии «в себя»: свежесозданный dst внутри src не
-            // обходим, иначе рекурсия без дна (см. проверку в `fs_paste`).
-            if entry.path() == *dst {
-                continue;
-            }
-            copy_recursive(&entry.path(), &dst.join(entry.file_name()))?;
-        }
-        Ok(())
-    } else {
-        std::fs::copy(src, dst).map(|_| ())
+mod cut;
+use cut::{copy_recursive, cross_volume};
+#[cfg(windows)]
+fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
+    use windows::{
+        Win32::Storage::FileSystem::{COPY_FILE_FAIL_IF_EXISTS, CopyFileExW},
+        core::HSTRING,
+    };
+    // SAFETY: the source and destination UTF-16 buffers live for the call.
+    // No progress callback, cancellation pointer or context is supplied.
+    unsafe {
+        CopyFileExW(
+            &HSTRING::from(src),
+            &HSTRING::from(dst),
+            None,
+            None,
+            None,
+            COPY_FILE_FAIL_IF_EXISTS,
+        )
     }
+    .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xffff))
+}
+#[cfg(not(windows))]
+fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
+    let mut input = std::fs::File::open(src)?;
+    let mut output = std::fs::File::create_new(dst)?;
+    io::copy(&mut input, &mut output)?;
+    output.set_permissions(input.metadata()?.permissions())
 }
 
 #[cfg(test)]
-mod tests {
-    /// Вставка папки в саму себя обязана падать ошибкой, а не рекурсией
-    /// до переполнения стека (краш 2026-07-31).
-    #[test]
-    fn paste_dir_into_itself_is_rejected() {
-        let base = crate::test_temp::dir("kamin-paste");
-        let dir = base.join("src-dir");
-        std::fs::create_dir_all(dir.join("inner")).unwrap();
-        std::fs::write(dir.join("a.txt"), "x").unwrap();
+mod tests;
 
-        let err = super::fs_paste(
-            &dir.display().to_string(),
-            &dir.display().to_string(),
-            false,
-        );
-        assert!(err.is_err(), "копия в саму себя должна быть отклонена");
-        let err = super::fs_paste(
-            &dir.display().to_string(),
-            &dir.join("inner").display().to_string(),
-            false,
-        );
-        assert!(err.is_err(), "копия в потомка должна быть отклонена");
-
-        // Обычная копия рядом работает.
-        let copied = super::fs_paste(
-            &dir.display().to_string(),
-            &base.display().to_string(),
-            false,
-        );
-        assert!(copied.unwrap().join("inner").is_dir());
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// Ни одна операция дерева не затирает файл, который уже стоит на этом имени.
-    #[test]
-    fn an_existing_file_survives_every_tree_operation() {
-        let base = crate::test_temp::dir("kamin-fs-keep");
-        let (from, to) = (base.join("from"), base.join("to"));
-        for dir in [&from, &to] {
-            std::fs::create_dir_all(dir).unwrap();
-        }
-        let write = |path: &std::path::Path, text: &str| std::fs::write(path, text).unwrap();
-        let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
-        write(&from.join("a.txt"), "new");
-        write(&to.join("a.txt"), "old");
-        let paste = |cut| {
-            super::fs_paste(
-                &from.join("a.txt").display().to_string(),
-                &to.display().to_string(),
-                cut,
-            )
-        };
-        assert_eq!(paste(false).unwrap(), to.join("a copy.txt"));
-        assert_eq!(paste(false).unwrap(), to.join("a copy 2.txt"));
-        assert_eq!(read(&to.join("a copy 2.txt")), "new");
-        assert!(paste(true).is_err());
-        assert!(super::rename_new(&from.join("a.txt"), &to.join("a.txt")).is_err());
-        assert!(super::create_new(&to.join("a.txt"), false).is_err());
-        assert!(super::create_new(&to, true).is_err());
-        assert_eq!(read(&to.join("a.txt")), "old");
-        assert_eq!(read(&from.join("a.txt")), "new");
-
-        super::rename_new(&from.join("a.txt"), &from.join("A.txt")).unwrap();
-        super::create_new(&from.join("b.txt"), false).unwrap();
-        std::fs::remove_file(to.join("a.txt")).unwrap();
-        super::rename_new(&from.join("A.txt"), &to.join("a.txt")).unwrap();
-        assert_eq!(read(&to.join("a.txt")), "new");
-        std::fs::remove_dir_all(&base).unwrap();
-    }
-}
+#[cfg(test)]
+mod cut_tests;

@@ -1,7 +1,8 @@
 import type { CommandSnapshot } from './commands'
 import type { PostHookCall } from './hook-decision'
 import type { ConversationCostTotals } from './conversation-cost'
-import type { JsonlStatus } from './jsonl-types'
+import type { StreamingTextDelta } from './streaming-delta'
+import type { JsonlStatus, StreamingStatus } from './jsonl-types'
 import type { WireRefusal } from './wire-versions'
 import type {
   AgentEngine,
@@ -142,8 +143,8 @@ export type ServerMessage =
       type: 'mcp:call'
       confirmed?: boolean; permissionHook?: boolean; taskCompletionHook?: boolean; taskCreationHook?: boolean; rerunLost?: boolean
       postHooks?: PostHookCall[] // run on the result before it is sent (client post-tool-hooks.ts)
-      progress?: boolean
-      serverSkillCatalog?: boolean
+      progress?: boolean; fileOwner?: string
+      serverSkillCatalog?: boolean; authorizeComponent?: boolean
       preparation?: boolean // Bounded Read during cold resume, before session binding.
       executorId?: string
       cancelRequested?: boolean
@@ -319,17 +320,5 @@ export type ServerMessage =
       /** A transcript entry with its live-only fields. */
       entry: object
     }
-  | {
-      type: 'streaming:delta'
-      sessionId: string
-      msgId: string
-      blockIdx: number
-      appendText: string
-      kind: 'text' | 'thinking'
-    }
-  | {
-      type: 'streaming:status'
-      sessionId: string
-      code: number
-      retryAfterMs?: number
-    }
+  | ({ type: 'streaming:delta'; sessionId: string } & StreamingTextDelta)
+  | ({ type: 'streaming:status'; sessionId: string } & StreamingStatus)

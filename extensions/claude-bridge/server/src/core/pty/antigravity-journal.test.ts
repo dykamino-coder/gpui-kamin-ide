@@ -212,8 +212,8 @@ it('repairs an existing conversation when it is opened, without any new delivery
   const { id, db } = await legacyJournal(['first earlier message', 'second earlier message'])
   try {
     expect(userText(payloadAt(db, 0))).toBeUndefined()
-    repairAntigravityJournal(id)
-    repairAntigravityJournal(id)
+    await repairAntigravityJournal(id)
+    await repairAntigravityJournal(id)
     expect([userText(payloadAt(db, 0)), userText(payloadAt(db, 1))]).toEqual([
       'first earlier message',
       'second earlier message',
@@ -223,7 +223,7 @@ it('repairs an existing conversation when it is opened, without any new delivery
     db.close()
   }
   // A CLI-only or missing conversation is left alone.
-  expect(() => repairAntigravityJournal('00000000-0000-4000-8000-000000000000')).not.toThrow()
+  await expect(repairAntigravityJournal('00000000-0000-4000-8000-000000000000')).resolves.toBeUndefined()
 })
 
 it.each(['corrupt', 'truncated'] as const)(
@@ -533,7 +533,7 @@ it('the registered driver seeds and synchronizes its native conversation, withou
         Buffer.from('FALCON'),
       ),
     ).toBe(true)
-    expect(antigravityDriver.hasNativeConversation!(home, result.nativeId)).toBe(true)
+    expect(await antigravityDriver.hasNativeConversation!(home, result.nativeId)).toBe(true)
     await antigravityDriver.continuation!.sync!(native, items('SECOND', 'second'), context)
     await antigravityDriver.continuation!.sync!(native, items('SECOND', 'second'), context)
     expect((db.prepare('SELECT count(*) AS n FROM steps').get() as { n: number }).n).toBe(2)

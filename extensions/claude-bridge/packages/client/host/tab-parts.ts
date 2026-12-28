@@ -51,6 +51,20 @@ export function tabElicitations<S extends TabSocket>(tab: TabSession<S>): TabEli
       previousPermission: () => tab.permissions.codexCollaboration?.selected === 'plan'
         ? tab.permissions.getPermissionSelection()?.beforePlan?.workspace : undefined,
       conversation: () => tab.identity.conversationId,
+      ...(tabHooks.submitMessage && { saveDecision: async (id: string, plan: string, approve: boolean, mode: unknown) => {
+        const { permissions } = tab
+        const chat = tab.identity.conversationId
+        const before = permissions.getPermissionSelection()?.beforePlan
+        const pick = typeof mode === 'string' && mode !== 'plan'
+        const text = approve ? approvedPlanMessage(plan, pick || !!before) : rejectedPlanMessage(plan)
+        if (!chat || !tabHooks.submitMessage) return false
+        return tabHooks.submitMessage(tabId, text, 'plan-' + id, () => {
+          if (approve && tab.identity.conversationId === chat && !tab.disposed &&
+              tab.elicitations.has(id) && permissions.getPermissionSelection()?.beforePlan === before) {
+            if (!(pick && permissions.selectPermissionMode(mode))) permissions.finishPlanMode()
+          }
+        }, approve ? (pick ? mode : 'previous') : undefined)
+      } }),
       approve: (plan, mode) => {
         const { permissions } = tab
         const inPlan = !!permissions.getPermissionSelection()?.beforePlan

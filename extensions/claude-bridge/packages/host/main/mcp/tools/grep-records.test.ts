@@ -10,7 +10,7 @@ it.each(['files_with_matches', 'content', 'count'] as const)('can cancel %s whil
     return true
   }
   const stdout = 'private-file:1:hit\n'.repeat(32768)
-  await expect(grepPage(stdout, false, { outputMode, offset: 0, headLimit: 20, deniedLine }, controller.signal))
+  await expect(grepPage(stdout, false, { outputMode, offset: 0, headLimit: 20, deniedLine, deniedPath: deniedLine }, controller.signal))
     .rejects.toBe(reason)
   expect(inspected).toBeLessThan(32768)
 })
@@ -38,7 +38,7 @@ it('keeps a complete record ending at a byte boundary and an empty content row',
 
 it('filters before ranking and includes the last complete path', async () => {
   const result = await grepPage('missing-z\nmissing-b\nmissing-a\nmissing-c\nmissing', true, {
-    ...options, outputMode: 'files_with_matches', deniedLine: line => line === 'missing-b',
+    ...options, outputMode: 'files_with_matches', deniedPath: line => line === 'missing-b',
   })
   expect(result).toEqual({ page: ['missing-c'], available: 3 })
 })

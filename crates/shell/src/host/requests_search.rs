@@ -7,38 +7,23 @@ use serde_json::Value;
 use smol::channel::Sender;
 
 /// Фоновый текстовый поиск (kamin:index:findInFiles) → FindInFilesResults.
-pub fn request_find_in_files(tx: Sender<ShellEvent>, query: String, generation: u64) {
+pub fn request_find_in_files(
+    tx: Sender<ShellEvent>,
+    query: String,
+    generation: u64,
+    walk: Option<u64>,
+) {
     std::thread::spawn(move || {
         let response = client().and_then(|client| {
             client
-                .request("kamin:index:findInFiles", vec![serde_json::json!(query)])
+                .request(
+                    "kamin:index:findInFiles",
+                    vec![serde_json::json!(query), serde_json::json!(walk)],
+                )
                 .ok()
         });
-        let hits = response
-            .as_ref()
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|h| {
-                        Some(crate::ui::find_in_files::TextHit {
-                            rel: h.get("rel")?.as_str()?.to_string(),
-                            abs: h.get("abs")?.as_str()?.to_string(),
-                            line: h.get("line").and_then(Value::as_u64).unwrap_or(0) as u32,
-                            match_start: h.get("matchStart").and_then(Value::as_u64).unwrap_or(0)
-                                as usize,
-                            match_end: h.get("matchEnd").and_then(Value::as_u64).unwrap_or(0)
-                                as usize,
-                            snippet: h
-                                .get("snippet")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_string(),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let _ = tx.try_send(ShellEvent::FindInFilesResults(generation, hits));
+        let report = response.and_then(|value| serde_json::from_value(value).ok());
+        let _ = tx.try_send(ShellEvent::FindInFilesResults(generation, report));
     });
 }
 
@@ -91,7 +76,7 @@ pub fn request_read_file(tx: Sender<ShellEvent>, path: String, ticket: u64) {
             Err(e) => {
                 let _ = tx.try_send(ShellEvent::Ed(EdEvent::FileOpenFailed(
                     ticket,
-                    e.to_string(),
+                    crate::disk_error::reason(&e),
                 )));
             }
         }

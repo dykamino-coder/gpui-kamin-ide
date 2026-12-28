@@ -85,3 +85,49 @@ describe('forgetAntigravityTraces', () => {
     await expect(forgetAntigravityTraces(appDir, workspace, ID)).resolves.toBeUndefined()
   })
 })
+
+it.each(['enqueue', 'cache', 'dequeue'])('retains pending deletion after %s EIO', async (stage) => {
+  seed()
+  const queue = path.join(holder.dataDir, 'antigravity-forget-pending.json')
+  const before = JSON.stringify([{ appDir, workspace, id: ID }])
+  write(queue, before)
+  const fault = Object.assign(new Error('EIO'), { code: 'EIO' })
+  try {
+    if (stage === 'cache') vi.spyOn(fs.promises, 'readFile').mockRejectedValueOnce(fault)
+    else {
+      const read = fs.readFileSync
+      let reads = 0
+      vi.spyOn(fs, 'readFileSync').mockImplementation(
+        new Proxy(read, {
+          apply(target, self, args) {
+            if (String(args[0]) === queue && ++reads === (stage === 'enqueue' ? 1 : 2)) throw fault
+            return Reflect.apply(target, self, args)
+          },
+        }),
+      )
+    }
+    if (stage === 'enqueue') await expect(forgetAntigravityTraces(appDir, workspace, OTHER)).rejects.toThrow('EIO')
+    else await flushAntigravityForgets()
+  } finally {
+    vi.restoreAllMocks()
+  }
+  if (stage === 'cache')
+    expect(JSON.parse(fs.readFileSync(queue, 'utf8'))).toEqual([{ appDir, workspace, id: ID, remaining: ['metadata'] }])
+  else expect(fs.readFileSync(queue, 'utf8')).toBe(before)
+  await flushAntigravityForgets()
+  expectSharedCleaned()
+})
+
+it.each([false, true])('recovers a broken deletion queue, partial=%s', async (partial) => {
+  seed()
+  const queue = path.join(holder.dataDir, 'antigravity-forget-pending.json')
+  const before = partial ? JSON.stringify([null, { appDir, workspace, id: ID }, {}]) : '{broken'
+  write(queue, before)
+  if (partial) await flushAntigravityForgets()
+  else await forgetAntigravityTraces(appDir, workspace, ID)
+  expectSharedCleaned()
+  expect(fs.existsSync(queue)).toBe(false)
+  const kept = fs.readdirSync(holder.dataDir).filter((x) => x.startsWith(path.basename(queue) + '.unreadable-'))
+  expect(kept).toHaveLength(1)
+  expect(fs.readFileSync(path.join(holder.dataDir, kept[0]!), 'utf8')).toBe(before)
+})

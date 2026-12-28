@@ -94,7 +94,7 @@ async function restart(disk: readonly QueueEntry[]) {
   return run
 }
 /** The journal on disk, as the next start reads it. */
-const journal = () => JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions.json'), 'utf8')) as {
+const journal = () => JSON.parse(fs.readFileSync(path.join(dir, 'workspace-submissions-v2.json'), 'utf8')) as {
   submissions: Array<{ receipt: { id: string; kept?: unknown } }>
 }
 const filed = () => journal().submissions.map(({ receipt }) => receipt.id)

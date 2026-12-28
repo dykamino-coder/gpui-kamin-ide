@@ -1,15 +1,16 @@
 // The single normalized transcript of a conversation that spans engines (manifest.ts):
 // an ordinary Bridge transcript file, so the client's replay, paging and local mirror
-// work on it unchanged. Entries keep their uuids. A segment's first entry (and any entry
-// whose parent the log does not hold) is re-parented onto the log's last entry: the client
-// walks one chain back from the newest entry; a segment on its own chain would vanish.
+// work on it unchanged. An engine can name a parent across a switch or a
+// rewind. A transferred record keeps its source ID in the common chain.
 
+import { fileSize } from '../utils/file-state'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEngineId } from '@kamin/bridge-contracts/agent-events'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import { noteAppended } from '../engine/transcript-digest'
 import { warnLog } from '../logging'
+import type { ParentLookup } from './pump-parents'
 import { LogBatch } from './log-batch'
 import { LogIndex } from './log-index'
 import { cutTornTail, lastUuidIn, readLogEntries, type LogItem } from './log-read'
@@ -27,16 +28,13 @@ const collected = new FinalizationRegistry<LogIndex>((index) => index.close())
 
 export class UnifiedLog {
   private last: string | null
-  private segmentStart: number
   /** Which rows the log holds: an entry copied again (a pump position saved
    *  late before a crash, a compaction successor that repeats its history) is
    *  not appended twice. */
   private readonly index: LogIndex
 
   constructor(readonly file: string) {
-    cutTornTail(file)
-    this.last = lastUuidIn(file)
-    this.segmentStart = this.size()
+    this.last = cutTornTail(file).last
     this.index = new LogIndex(file)
     collected.register(this, this.index)
   }
@@ -80,11 +78,7 @@ export class UnifiedLog {
 
   /** Byte length of a log, without building its writer. */
   static sizeOf(file: string): number {
-    try {
-      return fs.statSync(file).size
-    } catch {
-      return 0
-    }
+    return fileSize(file)
   }
 
   /** Byte length of the log: where the next entry starts. */
@@ -94,8 +88,13 @@ export class UnifiedLog {
 
   /** Whether the log already stores a row with this UUID. */
   has(uuid: string): boolean {
+    return this.rowPositions()(uuid) !== undefined
+  }
+
+  /** A batch of lookups against the same journal tail. */
+  rowPositions(): (uuid: string) => number | undefined {
     this.index.catchUp()
-    return this.index.offsetOf(uuid) !== undefined
+    return (uuid) => this.index.offsetOf(uuid)
   }
 
   /** Whether `has` and `append` answer without a long read of the log. When
@@ -110,11 +109,6 @@ export class UnifiedLog {
     const failed = (error: unknown) => warnLog('Conversation: log index not built', { error: String(error) })
     void this.index.prepare().then(work).catch(failed)
     return true
-  }
-
-  /** A new segment starts: its entries chain onto what the log holds now. */
-  beginSegment(): void {
-    this.segmentStart = this.size()
   }
 
   /** Recovery has Bridge's session ID. Only a canonical receipt from the
@@ -138,21 +132,26 @@ export class UnifiedLog {
   /** Undo an unpublished switch marker if persisting its manifest failed.
    * Keep this shared writer alive: a source pump may still hold it. */
   rollback(size: number): void {
+    const parent = lastUuidIn(this.file, size)
     fs.truncateSync(this.file, size)
-    this.last = lastUuidIn(this.file)
-    this.segmentStart = size
+    this.last = parent
     this.index.cut(size)
   }
 
   /** `fresh`: rows made for this call, which the log cannot hold yet. They
    *  need no lookup, so they do not wait for the index of a long log. */
-  append(entries: readonly JsonlEntry[], fresh = false): void {
+  append(
+    entries: readonly JsonlEntry[],
+    fresh = false,
+    native?: ParentLookup,
+    joinFor?: (key: string) => string | undefined,
+  ): void {
     if (entries.length === 0) return
     const lookup = !fresh && entries.some((e) => e.uuid || e.message?.id)
     if (lookup) this.index.catchUp()
-    const { file, index, segmentStart, last } = this
+    const { file, index, last } = this
     const size = this.size()
-    const batch = new LogBatch({ file, index, size, segmentStart, last }, lookup)
+    const batch = new LogBatch({ file, index, size, last, native, joinFor }, lookup)
     for (const entry of entries) batch.add(entry)
     const { lines, rows, recovered } = batch
     if (lines.length === 0) return
@@ -185,6 +184,7 @@ export class UnifiedLog {
       timestamp?: string
     },
     sessionId: string,
+    prepare?: (entry: JsonlEntry) => void,
   ): JsonlEntry {
     const marker = buildSwitchEntry({
       ...(to.fromEngine ? { from: { engine: to.fromEngine, model: to.fromModel ?? null } } : {}),
@@ -194,7 +194,7 @@ export class UnifiedLog {
       ...(to.uuid ? { uuid: to.uuid } : {}),
       ...(to.timestamp ? { timestamp: to.timestamp } : {}),
     })
-    this.beginSegment()
+    prepare?.(marker)
     this.append([marker], true)
     return marker
   }

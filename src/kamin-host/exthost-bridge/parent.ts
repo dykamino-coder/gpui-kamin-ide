@@ -4,15 +4,17 @@
 // so the renderer-facing method table routes calls into the child, plus a
 // `ready` promise the boot sequence waits on.
 import { type ChildProcess, fork } from "node:child_process"
+import type { FileQuery } from "../../exthost/host-services.js"
 import { createHostIncidentLogs } from "../incident-log.js"
 import { RpcEndpoint } from "../rpc.js"
+import { containedPatterns, findFiles } from "../services/find-files.js"
 import { serveBroadcast } from "./broadcast.js"
 import { childPort, killProcessTree, type ParentDeps, type ExtHostHandle } from "./child-port.js"
 import {
   CHILD_INVOKE, CHILD_READY, CHILD_RESTART,
   EXTHOST_ROLE_ARG, EXTHOST_ROLE_VALUE,
-  type ExtHostSeed, type HostFsOp, type HostSessionOp,
-  HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_LIST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
+  type ExtHostSeed, type HostFilesOp, type HostFsOp, type HostSessionOp,
+  HOST_BROADCAST, HOST_WEBVIEW_REJECTED, HOST_FS, HOST_FILES, HOST_REQUEST_RENDERER, HOST_SEED, HOST_SESSION,
   MIRROR_SESSIONS, MIRROR_SESSIONS_ACTIVE, MIRROR_WATCH, MIRROR_WORKSPACE,
 } from "./protocol.js"
 import { stopChild } from "./stop.js"
@@ -121,7 +123,9 @@ export function forkExtHost(deps: ParentDeps): ExtHostHandle {
   const serve = (ep: RpcEndpoint): void => {
     ep.handle(HOST_SEED, () => seed())
     ep.handle(HOST_FS, (op, ...a) => onFs(op as HostFsOp, a))
-    ep.handle(HOST_LIST_FILES, () => deps.listFiles())
+    ep.handle(HOST_FILES, async (op, asked) => op === ("findFiles" satisfies HostFilesOp)
+      ? await findFiles(await deps.listFiles(), asked as FileQuery)
+      : await containedPatterns(await deps.listFiles(), asked as string[]))
     ep.handle(HOST_SESSION, (op, ...a) => onSession(op as HostSessionOp, a))
     ep.handle(HOST_REQUEST_RENDERER, (method, params) => deps.request(method as string, ...(params as unknown[])))
     serveBroadcast(ep, deps.broadcast)

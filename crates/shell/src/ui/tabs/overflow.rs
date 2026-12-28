@@ -18,6 +18,12 @@ pub fn overflow_hidden_ids() -> &'static std::sync::Mutex<Vec<String>> {
     static S: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
     S.get_or_init(Default::default)
 }
+/// Chats that wait for a person come first: the mark on the button leads here,
+/// and a long list would keep them below its edge.
+fn waiting_first(items: &[Session]) -> Vec<&Session> {
+    let (waiting, rest): (Vec<_>, Vec<_>) = items.iter().partition(|s| waits_for_person(s));
+    waiting.into_iter().chain(rest).collect()
+}
 /// Оверфлоу-меню (в OVERLAY-окне): список скрытых сессий, клик = активация.
 /// Строка повторяет чип таба (владелец, 2026-10-13): слева пин (по ховеру,
 /// у закреплённых — всегда), справа disconnect у открытых сессий.
@@ -32,7 +38,8 @@ pub fn tabs_overflow_menu(
 ) -> gpui::AnyElement {
     let frame = fit(
         [x - 90.0, y + 14.0, 0.0, 0.0],
-        [240.0, (items.len() as f32 * 34.0 + 10.0).min(400.0)],
+        // The window is the only limit: a list that fits needs no scrolling.
+        [240.0, items.len() as f32 * 36.0 + 10.0],
         [viewport_w, viewport_h],
         Side::Below,
         0.0,
@@ -53,9 +60,9 @@ pub fn tabs_overflow_menu(
         .flex()
         .flex_col()
         .gap(px(1.0));
-    for s in items {
+    for s in waiting_first(items) {
         let (id, name) = (&s.id, &s.name);
-        let dot = parse_hex(s.color.as_deref().unwrap_or("#89b4fa"), rgba(p.accent_blue));
+        let tab_color = parse_hex(s.color.as_deref().unwrap_or("#89b4fa"), rgba(p.accent_blue));
         let group: SharedString = format!("ovm-g-{id}").into();
         let sid = id.clone();
         let item_hover = {
@@ -109,7 +116,13 @@ pub fn tabs_overflow_menu(
                     .items_center()
                     .justify_center()
                     .child(crate::ui::tabs::chip_leading::leading(
-                        s, p, dot, dot, false, &group, tx,
+                        s,
+                        p,
+                        tab_color,
+                        rgba(p.text_muted),
+                        false,
+                        &group,
+                        tx,
                     )),
             )
             .child(
@@ -205,4 +218,29 @@ pub fn overflow_button(
     }
     crate::ui::focus_ring::focusable(btn, "tabs-overflow", m::RADIUS_SM, rgba(p.accent_primary))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_waiting_chat_is_not_left_at_the_end_of_the_list() {
+        let chat = |id: &str, asks: bool| -> kamin_model::Session {
+            let session = serde_json::json!({
+                "id": id, "name": id, "projectId": "p", "lastOpened": 0.0, "createdAt": 0.0,
+                "metadata": { "bridgeAsks": asks },
+            });
+            serde_json::from_value(session).expect("a session")
+        };
+        let items = [
+            chat("a", false),
+            chat("b", true),
+            chat("c", false),
+            chat("d", true),
+        ];
+        let order: Vec<_> = super::waiting_first(&items)
+            .iter()
+            .map(|s| s.id.clone())
+            .collect();
+        assert_eq!(order, ["b", "d", "a", "c"]);
+    }
 }

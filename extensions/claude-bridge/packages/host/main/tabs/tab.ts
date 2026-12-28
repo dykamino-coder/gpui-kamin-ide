@@ -1,6 +1,9 @@
 import type { AgentEngine, ConnectionConfig, TabInfo } from '../../shared/types'
 import type { ConnectionManager } from '../ws/kaminide-tab'
 
+type Projection = { chatKey: string; continuedFrom?: string[] }
+export const chatReaders = new WeakMap<object, (id: string) => Projection | undefined>()
+
 export interface Tab {
   id: string
   config: ConnectionConfig
@@ -13,6 +16,9 @@ export interface Tab {
   model?: string // current model
   sessionTitle?: string // auto-generated topic from CLI ("Fix auth bug")
   conversationId?: string // CLI conversation UUID (for resume)
+  restoredKey?: string
+  predecessor?: string
+  chatRecord?: () => Projection | undefined
   settingsDir?: string // server-side settings directory path
   /** Why the tab has no connection of its own yet. `dormant`: restored, it must
    *  not attach to a server session until the user acts. `syncing`: its start
@@ -58,6 +64,7 @@ export function tabInfo(tab: Tab): TabInfo {
     codexCollaboration: tab.connection.codexCollaboration,
     sessionTitle: tab.sessionTitle,
     conversationId: tab.conversationId,
+    ...tab.chatRecord?.(),
     sessionId: connection.sessionId,
     settingsDir: tab.settingsDir,
   }

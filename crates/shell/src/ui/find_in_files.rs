@@ -5,7 +5,6 @@
 
 pub use crate::ui::fif_row::TextHit;
 
-use crate::events::EdEvent;
 use crate::ui::fif_row::hit_row;
 use gpui::prelude::*;
 use gpui::{AnyElement, Entity, div, px};
@@ -29,6 +28,8 @@ pub fn find_in_files(
     active: usize,
     query_len: usize,
     busy: bool,
+    generation: u64,
+    summary: &str,
     reveal: &crate::ui::row_reveal::RowReveal,
     input: &Entity<InputState>,
     viewport_w: f32,
@@ -37,21 +38,18 @@ pub fn find_in_files(
     p: &Palette,
 ) -> AnyElement {
     let tx_close = tx.clone();
-    let active_hit = results.get(active).map(|h| (h.abs.clone(), h.line));
-    let accept = active_hit.map_or_else(Vec::new, |(abs, line)| {
-        vec![
-            ShellEvent::Ed(EdEvent::OpenFileAt(abs, line)),
-            ShellEvent::Ed(EdEvent::SetFileMode("files")),
-            ShellEvent::CloseFindInFiles,
-        ]
-    });
+    let accept = if !busy && active < results.len() {
+        vec![ShellEvent::ActivateFindHit(generation, active)]
+    } else {
+        vec![]
+    };
 
     let status = if busy {
         "Searching…".to_string()
     } else if query_len < 2 {
         "Type at least 2 chars".to_string()
     } else {
-        format!("{} hits", results.len())
+        summary.to_string()
     };
 
     let mut list = div()
@@ -60,7 +58,7 @@ pub fn find_in_files(
         .pb(px(m::SPACE_2))
         .overflow_y_scrollbar_with(&reveal.scroll);
     for (i, h) in results.iter().take(MAX_ROWS).enumerate() {
-        list = list.child(hit_row(i, h, i == active, reveal, tx, p));
+        list = list.child(hit_row(generation, i, h, i == active, reveal, tx, p));
     }
 
     picker_frame::keys(
@@ -149,4 +147,81 @@ pub fn find_in_files(
             .child(list),
     )
     .into_any_element()
+}
+
+#[derive(Clone, serde::Deserialize)]
+pub struct Report {
+    pub hits: Vec<TextHit>,
+    indexed: bool,
+    pending: Option<u64>,
+    skipped: usize,
+    limit: Limit,
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Limit {
+    None,
+    Files,
+    Hits,
+    Cancelled,
+}
+
+impl Report {
+    pub(crate) fn pending_walk(&self) -> Option<u64> {
+        if self.indexed || matches!(self.limit, Limit::Cancelled) {
+            None
+        } else {
+            self.pending
+        }
+    }
+
+    pub fn summary(&self) -> String {
+        let mut notes = Vec::new();
+        if !self.indexed {
+            notes.push("index not ready".to_string());
+        }
+        if self.skipped > 0 {
+            let files = count(self.skipped, "file");
+            notes.push(format!("{files} skipped (size or read error)"));
+        }
+        match self.limit {
+            Limit::None => {}
+            Limit::Files => notes.push("file limit reached".into()),
+            Limit::Hits => notes.push("hit limit reached".into()),
+            Limit::Cancelled => return "Search interrupted. Try again.".into(),
+        }
+        if notes.is_empty() {
+            count(self.hits.len(), "hit")
+        } else {
+            let hits = count(self.hits.len(), "hit");
+            format!("Partial results ({hits}) · {}", notes.join(", "))
+        }
+    }
+}
+
+fn count(n: usize, noun: &str) -> String {
+    format!("{n} {noun}{}", if n == 1 { "" } else { "s" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partial_is_never_a_complete_miss() {
+        assert!(serde_json::from_str::<Report>("[]").is_err());
+        let mut r = Report {
+            hits: vec![],
+            indexed: true,
+            pending: None,
+            skipped: 0,
+            limit: Limit::None,
+        };
+        assert_eq!(r.summary(), "0 hits");
+        r.skipped = 1;
+        assert!(r.summary().contains("1 file skipped"));
+        r.skipped = 0;
+        r.limit = Limit::Files;
+        assert!(r.summary().contains("file limit"));
+    }
 }

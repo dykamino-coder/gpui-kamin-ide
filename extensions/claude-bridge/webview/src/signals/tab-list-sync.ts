@@ -3,12 +3,14 @@
 // a reconnect, a hidden view) are gone; so the page takes a snapshot when it
 // starts listening and whenever the host names a tab the page does not know.
 // The host numbers its list (`revision`): a snapshot or event older than the
-// list the page holds is not applied, so a late reply never rolls it back.
+// list the page holds is not applied, so a late reply never rolls it back. A
+// restarted host numbers from the start under a higher `generation`.
 import type { TabInfo } from '@kamin/bridge-contracts/types'
 import { mergeReconnectTabSnapshot } from './tab-connection-reconcile'
 
 export interface TabListSnapshot {
   revision?: number
+  generation?: number
   tabs: TabInfo[]
 }
 
@@ -22,6 +24,7 @@ export interface TabListSyncDeps {
 
 export class TabListSync {
   private revision = -1
+  private generation = 0
   private request = 0
   private pending = false
   private disposed = false
@@ -29,9 +32,10 @@ export class TabListSync {
   constructor(private readonly deps: TabListSyncDeps) {}
 
   /** A change event: true when it is not older than the list the page holds. */
-  accept(revision: unknown): boolean {
+  accept(revision: unknown, generation = 0): boolean {
     if (typeof revision !== 'number') return true
-    if (revision < this.revision) return false
+    if (generation < this.generation || (generation === this.generation && revision < this.revision)) return false
+    this.generation = generation
     this.revision = revision
     return true
   }
@@ -47,7 +51,7 @@ export class TabListSync {
         if (id !== this.request || this.disposed) return
         this.pending = false
         const snapshot = Array.isArray(reply) ? { tabs: reply } : reply
-        if (!snapshot || !Array.isArray(snapshot.tabs) || !this.accept(snapshot.revision)) return
+        if (!snapshot || !Array.isArray(snapshot.tabs) || !this.accept(snapshot.revision, snapshot.generation)) return
         this.deps.apply(mergeReconnectTabSnapshot(this.deps.current(), snapshot.tabs, baseline))
       },
       (error: unknown) => {

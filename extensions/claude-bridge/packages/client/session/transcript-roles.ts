@@ -94,8 +94,9 @@ export function isMainChatUserEntry(entry: TranscriptUserRow): boolean {
   if (origin?.kind !== undefined && origin.kind !== 'human' && origin.kind !== 'user' && origin.asUser !== true)
     return false
   const content = entry.message?.content
-  if (taskNotificationContent(content) !== null) return false
   if (Array.isArray(content) && content.length > 0 && content.every((b: Block) => b?.type === 'tool_result'))
     return false
-  return !isPeerMessage(entry) && !isServiceEnvelope(userText(content))
+  if (taskNotificationContent(content) !== null) return false
+  const text = userText(content)
+  return !isPeerEnvelope(text) && !isServiceEnvelope(text)
 }

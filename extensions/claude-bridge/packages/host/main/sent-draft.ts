@@ -5,21 +5,25 @@
 // draft still holding exactly that revision is cleared then. A newer revision
 // is the user's next text and stays.
 import { sentSource, type NativeDrafts } from './ipc/drafts'
+import type { Address } from '../submission-window'
 import type { NativeSubmissions } from './native-submissions'
 
 /** `NativeSubmissions.accept` for a send, clearing the draft it came from. */
 export function acceptSent(
-  submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'>,
+  submissions: Pick<NativeSubmissions, 'accept' | 'submissionDraft'> & Partial<Pick<NativeSubmissions, 'delivery' | 'submitMessage'>>,
   drafts: Pick<NativeDrafts, 'sentFrom' | 'clearSent'> & Partial<Pick<NativeDrafts, 'busy' | 'expectSent' | 'forgetSent' | 'returnQueue' | 'sent'>> | undefined,
   channel: string,
   args: unknown[],
+  address?: Address,
 ): boolean | Promise<boolean> {
   const accept = (args: unknown[], draft?: ReturnType<NativeDrafts['sentFrom']>) =>
     submissions.accept({ kind: 'send', channel, args }, draft)
   const tabId = args[0]
   if (typeof tabId === 'string' && (channel === 'pty-submit-text' || channel === 'session:escape')) {
+    address ??= submissions.delivery?.capture(tabId, channel === 'pty-submit-text' ? args[4] : undefined)
+    if (channel === 'session:escape' && address && !submissions.delivery?.current(tabId, address)) return false
     const pending = drafts?.busy?.(tabId)
-    const resume = () => acceptSent(submissions, drafts, channel, args)
+    const resume = () => acceptSent(submissions, drafts, channel, args, address)
     if (pending) return pending.then(resume, resume)
   }
   if (channel === 'session:escape' && typeof tabId === 'string') {
@@ -39,7 +43,10 @@ export function acceptSent(
       // Failure leaves the rows retryable. Escape still stops the active turn.
       const restored = items.length ? drafts?.returnQueue?.(tabId, items, ids) : false
       if (restored instanceof Promise)
-        return restored.then(ok => accept([tabId, ok ? ids : []]))
+        return restored.then(ok => {
+          if (address && !submissions.delivery?.current(tabId, address)) return false
+          return accept([tabId, ok ? ids : []])
+        })
       args = [tabId, restored ? ids : []]
     }
   }
@@ -47,10 +54,10 @@ export function acceptSent(
     channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string'
       ? sentSource(args[1], args[3])
       : undefined
-  const draft = source && drafts?.sentFrom(tabId as string, source)
-  const accepted = accept(args, draft)
+  const current = () => !address || submissions.delivery?.current(tabId as string, address)
+  const draft = source && current() ? drafts?.sentFrom(tabId as string, source) : undefined
   const finish = (accepted: boolean) => {
-    if (!accepted || !source) return accepted
+    if (!accepted || !source || !current()) return accepted
     if (typeof args[2] === 'string' && args[2]) drafts?.sent?.(tabId as string, args[2])
     // Reserve the clear before dispatch. Later reads and edits queue behind
     // it, while delivery only needs the durable submission and draft ref.
@@ -58,6 +65,11 @@ export function acceptSent(
     else drafts?.expectSent?.(tabId as string, source)
     return true
   }
+  if (channel === 'pty-submit-text' && typeof tabId === 'string' && typeof args[1] === 'string' &&
+      typeof args[2] === 'string' && submissions.delivery && submissions.submitMessage)
+    return submissions.submitMessage(tabId, args[1], args[2],
+      { source: args[3], draft, address, accepted: () => finish(true) }).then(() => false)
+  const accepted = accept(args, draft)
   return typeof accepted === 'boolean' ? finish(accepted) : accepted.then(finish)
 }
 
@@ -82,6 +94,9 @@ export function fileSend(
     return false
   }
   try {
+    const delivery = submissions.delivery
+    const owned = delivery?.control(channel, args)
+    if (owned !== undefined) return owned.then(forward => forward && acceptSent(submissions, drafts, channel, args)).catch(failed)
     const result = acceptSent(submissions, drafts, channel, args)
     return typeof result === 'boolean' ? result : result.catch(failed)
   } catch (error) { return failed(error) }
@@ -90,12 +105,34 @@ export function fileSend(
 /** A chat bound to its tab gets back its ledger, and the ledger settles the
  *  drafts its accepted messages were sent from. */
 export function bindSentDrafts(
-  submissions: Pick<NativeSubmissions, 'bound'>,
+  submissions: Pick<NativeSubmissions, 'bound'> & Partial<Pick<NativeSubmissions, 'blocked' | 'recoverBinding' | 'delivery'>>,
   drafts: Pick<NativeDrafts, 'onBound' | 'clearSent'>,
+  unavailable?: (tab: string, message: string) => void,
 ): void {
-  drafts.onBound((tabId) => {
+  const pending = new Map<string, ReturnType<typeof setTimeout>>()
+  const restored = (tabId: string) => {
     for (const sent of submissions.bound(tabId)) drafts.clearSent(tabId, sent)
-  })
+    return !submissions.blocked
+  }
+  const bind = (tabId: string) => {
+    const old = pending.get(tabId)
+    if (restored(tabId)) {
+      clearTimeout(old)
+      pending.delete(tabId)
+      return
+    }
+    const route = submissions.delivery?.capture(tabId)
+    if (!route || old) return
+    unavailable?.(tabId, 'Cannot read saved messages. Retrying before sending.')
+    const retry = () => {
+      if (!submissions.delivery?.current(tabId, route)) return void pending.delete(tabId)
+      if (restored(tabId)) pending.delete(tabId)
+      else pending.set(tabId, setTimeout(retry, 2000).unref())
+    }
+    pending.set(tabId, setTimeout(retry, 1000).unref())
+  }
+  submissions.recoverBinding = bind
+  drafts.onBound(bind)
 }
 
 // Match the page contracts, not arbitrary string arguments. A file name,
@@ -126,17 +163,35 @@ function frameTab(channel: string, args: unknown[]): unknown {
 export class SubmissionOrder {
   private readonly pending = new Map<string, Promise<void>>()
 
+  constructor(private delivery?: () => NativeSubmissions['delivery']) {}
+
   before(channel: string, args: unknown[]): Promise<void> | undefined {
     const tab = frameTab(channel, args)
-    return typeof tab === 'string' ? this.pending.get(tab) : undefined
+    if (typeof tab !== 'string') return
+    const wait = this.pending.get(tab)
+    if (!wait || !/^(workspace:draft:|workspace:queue-dismiss|submission:)/.test(channel)) return wait
+    const delivery = this.delivery?.()
+    const route = delivery?.capture(tab)
+    return wait.then(() => {
+      if (route && !delivery?.current(tab, route)) throw new Error('The chat changed while waiting for the submission')
+    })
   }
 
   send(channel: string, args: unknown[], dispatch: () => void | Promise<void>): void | Promise<void> {
     const tab = frameTab(channel, args)
     if (typeof tab !== 'string') return dispatch()
     const previous = this.pending.get(tab)
-    const result = previous ? previous.then(dispatch) : dispatch()
-    if (!result || (channel !== 'pty-submit-text' && channel !== 'session:escape')) return result
+    // Native pages lack the browser outbox. Capture their address before
+    // waiting behind another page's send, including for later controls.
+    const delivery = this.delivery?.()
+    const route = previous && delivery?.capture(tab)
+    if (route && channel === 'pty-submit-text' && args[4] === undefined)
+      args[4] = { conversationId: route.conversation, engine: route.engine, cwd: route.cwd }
+    const result = previous ? previous.then(() => {
+      const control = channel === 'session:escape' || channel === 'submission-action' || channel === 'session:interrupt'
+      if (!control || !route || delivery?.current(tab, route)) return dispatch()
+    }) : dispatch()
+    if (!result || (channel !== 'pty-submit-text' && channel !== 'session:escape' && channel !== 'submission-action')) return result
     const release = () => { if (this.pending.get(tab) === barrier) this.pending.delete(tab) }
     const barrier = result.then(release, release)
     this.pending.set(tab, barrier)

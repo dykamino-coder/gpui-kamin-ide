@@ -132,8 +132,12 @@ async function startLong(mode: Mode, id: number) {
 /** Milliseconds until every process of the command is gone. */
 async function deadWithin(pids: number[], limitMs: number): Promise<number> {
   const started = Date.now()
-  await vi.waitFor(() => expect(pids.some(alive)).toBe(false), { timeout: limitMs, interval: 10 })
-  return Date.now() - started
+  try {
+    await vi.waitFor(() => expect(pids.some(alive)).toBe(false), { timeout: limitMs, interval: 10 })
+    return Date.now() - started
+  } finally {
+    if (process.env.BRIDGE_LOAD_RUN) console.log(JSON.stringify({ stopMs: Date.now() - started, limitMs }))
+  }
 }
 
 beforeAll(async () => {
@@ -175,6 +179,16 @@ afterEach(async ({ task }) => {
   // Finish that acknowledgement before clearing frames: delivery retries an
   // unsettled cancellation, which otherwise leaks into the next test.
   await Promise.all(host.pending)
+  if (process.env.BRIDGE_LOAD_RUN) {
+    console.log(
+      JSON.stringify({
+        activeAfterSettlement: host.running.size,
+        cancellations: host.cancels.length,
+        accepted: host.acks.filter(Boolean).length,
+        rejected: host.acks.filter((ack) => !ack).length,
+      }),
+    )
+  }
   expect(host.running.size).toBe(0)
   expect(await tasks.mcpTasks.working()).toEqual([])
   host.cancels.length = 0

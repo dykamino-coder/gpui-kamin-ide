@@ -161,7 +161,12 @@ test('shared core tools execute and retain results with every browser page close
       { id: 'original', cell_type: 'code', source: ['before'], metadata: {}, outputs: [], execution_count: null },
     ] }))
     const cells = async () => JSON.parse(await readFile(notebook, 'utf8')).cells
-    await tool('NotebookEdit', { notebook_path: notebook, cell_id: 'original', new_source: 'after\nsecond', edit_mode: 'replace' })
+    const replace = { notebook_path: notebook, cell_id: 'original', new_source: 'after\nsecond', edit_mode: 'replace' }
+    const unread = await fixture.callTool('NotebookEdit', replace)
+    assert.equal(unread.result.isError, true, 'A notebook nobody has read is not changed')
+    assert.equal((await cells())[0].source.join(''), 'before')
+    await tool('Read', { file_path: notebook })
+    await tool('NotebookEdit', replace)
     assert.equal((await cells())[0].source.join(''), 'after\nsecond')
     await tool('NotebookEdit', { notebook_path: notebook, cell_number: 1, cell_type: 'markdown', new_source: 'inserted', edit_mode: 'insert' })
     assert.deepEqual((await cells()).map(cell => cell.cell_type), ['code', 'markdown'])

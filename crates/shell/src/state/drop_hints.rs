@@ -117,7 +117,19 @@ impl RootView {
 
     /// Спавн шелла по профилю; новый таб становится активным.
     pub(crate) fn spawn_shell(&mut self, profile: &crate::term::ShellProfile) {
-        self.spawn_shell_in(profile, None);
+        if !self.term.workspace_ready && self.term.pending_cwd.is_none() {
+            self.term.requested_profiles.push(profile.clone());
+            return;
+        }
+        let cwd = self.term.pending_cwd.take();
+        self.spawn_shell_in(profile, cwd);
+    }
+
+    pub(crate) fn terminal_workspace_ready(&mut self) {
+        self.term.workspace_ready = true;
+        for profile in std::mem::take(&mut self.term.requested_profiles) {
+            self.spawn_shell_in(&profile, None);
+        }
     }
 
     /// То же с явным cwd (Open In ▸ Integrated Terminal); None = воркспейс.
@@ -126,13 +138,17 @@ impl RootView {
         profile: &crate::term::ShellProfile,
         cwd: Option<String>,
     ) {
-        let cwd = cwd.or_else(|| self.workspace.clone());
+        let cwd = self.shell_directory(cwd);
         match crate::term::TermSession::spawn(profile, cwd.as_deref(), self.tx.clone()) {
             Ok(t) => {
                 self.term.terminals.push(t);
-                self.term.term_active = self.term.terminals.len() - 1;
+                self.term.activate_tab(self.term.terminals.len() - 1);
             }
             Err(e) => self.push_syslog("error", "terminal", &format!("spawn failed: {e}")),
         }
+    }
+
+    pub(crate) fn shell_directory(&self, explicit: Option<String>) -> Option<String> {
+        explicit.or_else(|| self.workspace.clone())
     }
 }

@@ -9,6 +9,8 @@ use crate::state::model::RootView;
 pub struct PopoverTrack {
     /// Оверлеи прошлого кадра: по ним видно, какой открылся последним.
     shown: Vec<&'static str>,
+    // GPUI may render the previous tooltip again under a stationary pointer.
+    pub(super) tooltip_blocked_at: Option<(f32, f32)>,
     /// Меню, закрытые текущим нажатием мыши.
     dismissed: Vec<&'static str>,
     /// Чей «+» держал закрытый этим нажатием выбор тула.
@@ -20,6 +22,10 @@ impl RootView {
     /// закрывается, кто бы его ни открыл (каскад внутри меню не считается).
     pub(crate) fn keep_one_popover(&mut self) {
         let open = open_overlays(self);
+        if self.popovers.shown != open {
+            self.tooltip_live = None;
+            self.popovers.tooltip_blocked_at = Some(self.last_mouse);
+        }
         let new = open.iter().find(|name| !self.popovers.shown.contains(name));
         if let (Some(new), true) = (new, open.len() > 1) {
             self.close_popovers_except(new);

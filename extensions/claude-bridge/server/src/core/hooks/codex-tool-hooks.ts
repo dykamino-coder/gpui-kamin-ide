@@ -144,7 +144,10 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
     let current = input // a later hook sees the arguments an earlier one gave
     for (const { h, toolName } of hooks) {
       // The client already ran this post hook on the result before sending it (client-post-hooks).
-      if (h.event !== event || (event !== 'PreToolUse' && takeClientRan(session.id, h.id, tool, input))) continue
+      if (h.event !== event) continue
+      const applies = matchesCondition(h, current)
+      if (!h.blockedReason && applies === false) continue
+      if (event !== 'PreToolUse' && takeClientRan(session.id, h.id, tool, current)) continue
       const payload: HookInputPayload = {
         hook_event_name: event,
         session_id: session.cliConversationId || session.id,
@@ -154,8 +157,6 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
         tool_input: current,
         ...data,
       }
-      const applies = matchesCondition(h)
-      if (!h.blockedReason && applies === false) continue
       let reason: string | undefined = h.blockedReason
       if (!reason) {
         if (session.launchConfig?.codexHookProtocol !== 1) reason = 'update the client to verify the local hook'
@@ -172,6 +173,14 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
             reason = decision.reason ? `blocked by the hook: ${decision.reason}` : 'blocked by the hook'
           else {
             if (event === 'PreToolUse' && decision.updatedInput) current = decision.updatedInput
+            if (event !== 'PreToolUse' && decision.updatedOutput !== undefined) {
+              const field = event === 'PostToolUse' ? 'tool_response' : 'error'
+              data[field] = applyPostDecision(
+                data[field],
+                { verdict: 'pass', updatedOutput: decision.updatedOutput },
+                String,
+              )
+            }
             decisions.push({ decision, required: true })
           }
         }
@@ -184,17 +193,16 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
   const refusal = (event: ToolEvent, reason = 'blocked by the hook') =>
     `${event} (${tool}): ${reason}${event === 'PreToolUse' ? '. Tool was not run.' : '. Tool already ran; its result was withheld.'}`
   let preContext: string | undefined
-  function matchesCondition(h: RegisteredHook): boolean | undefined {
-    return relayCondition(h.handler.if, tool, toolNames(tool), input, context)
+  function matchesCondition(h: RegisteredHook, args = input): boolean | undefined {
+    return relayCondition(h.handler.if, tool, toolNames(tool), args, context)
   }
-  const mustFinishInline = hooks.some(
-    ({ h }) => h.event !== 'PreToolUse' && !runsInBackground(h.handler) && matchesCondition(h) !== false,
-  )
+  const mustFinishInline = () =>
+    hooks.some(({ h }) => h.event !== 'PreToolUse' && !runsInBackground(h.handler) && matchesCondition(h) !== false)
   return {
-    mustFinishInline,
+    get mustFinishInline() {
+      return mustFinishInline()
+    },
     before: async (ask: HookAsk) => {
-      if (mustFinishInline && ['Bash', 'PowerShell'].includes(tool) && input.run_in_background === true)
-        return 'A workspace hook checks the finished command. Run this command in the foreground.'
       const decision = await run('PreToolUse')
       if (decision.verdict === 'deny') return refusal('PreToolUse', decision.reason)
       // The call goes on with the hook's arguments; the client checks its permissions on those.
@@ -202,6 +210,8 @@ export function codexToolCall(session: PtySession, tool: string, input: Record<s
         for (const key of Object.keys(input)) delete input[key]
         Object.assign(input, decision.updatedInput)
       }
+      if (mustFinishInline() && ['Bash', 'PowerShell'].includes(tool) && input.run_in_background === true)
+        return 'A workspace hook checks the finished command. Run this command in the foreground.'
       if (decision.verdict === 'ask') {
         const refused = await ask(tool, input, decision.reason)
         if (refused) return refusal('PreToolUse', refused)

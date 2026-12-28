@@ -102,14 +102,35 @@ function unlock(): void {
 
 function start(): void {
   const url = hostAddresses().ws('/bridge')
-  const socket = createBrowserSocket({ url: url.href, fileViewIdentity: sessionStorageIdentity(url), onState(state) {
-    online = state === 'connected'
-    returning?.state(state)
-    connection(state)
-  }, onWireRefused(refusal) {
-    // This page and the workspace host do not speak one wire: say which to update.
-    locked(refusal.message)
-  } })
+  const socket = createBrowserSocket({
+    url: url.href, submissionStorage: () => window.localStorage, fileViewIdentity: sessionStorageIdentity(url),
+    async admission(tab, id, address) {
+      const { invShown } = await import('../lib/bridge-transport')
+      const reply = await invShown('submission:draft', tab, id, 'admission', address)
+      if (reply && typeof reply === 'object' && 'admitted' in reply && typeof reply.admitted === 'boolean')
+        return reply.admitted
+    },
+    async hasSubmission(tab, id) {
+      return (await window.kaminBridge.submissionDraft(tab, id)) !== null
+    },
+    cancelNotice(tab, message) {
+      void import('../signals/draft-notices').then(({ setDraftNotice }) => setDraftNotice(tab, message))
+    },
+    async returnSubmission(args, orphan, cwd, order, selection) {
+      if (!renderer || !mounted) throw new Error('Workspace is still opening')
+      const { returnSubmission } = await import('./drafts')
+      await returnSubmission(args, orphan, cwd, order, selection)
+    },
+    onState(state) {
+      online = state === 'connected'
+      returning?.state(state)
+      connection(state)
+    },
+    onWireRefused(refusal) {
+      // This page and the workspace host do not speak one wire: say which to update.
+      locked(refusal.message)
+    },
+  })
   transport = socket
   returning = watchReturn({ answers, connect: socket.connect })
   installBrowserApi(socket)
@@ -136,7 +157,9 @@ form.addEventListener('submit', event => {
 })
 
 function signOut(): void {
+  const page = transport
   void workspace.logout().then(() => {
+    page?.clearSubmissions()
     transport?.dispose()
     location.reload()
   }).catch(() => locked('Sign-out failed. Reload to try again.'))

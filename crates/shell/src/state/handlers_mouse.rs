@@ -1,6 +1,6 @@
 //! Мышь окна: драг сплиттеров, плиток и чипов.
 
-use crate::state::drag::move_item;
+use crate::host_link::ShellEvent;
 use crate::state::model::RootView;
 use gpui::{Context, MouseMoveEvent, MouseUpEvent};
 use kamin_metrics as m;
@@ -17,6 +17,15 @@ impl RootView {
         root.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
             crate::web::frame_rhythm::input("input/move");
             this.last_mouse = (f32::from(e.position.x), f32::from(e.position.y));
+            if this
+                .popovers
+                .tooltip_blocked_at
+                .is_some_and(|at| at != this.last_mouse)
+            {
+                this.popovers.tooltip_blocked_at = None;
+                // A tooltip that came up while it was blocked reports itself again.
+                cx.notify();
+            }
             if this.drag.is_some() {
                 let vw = f32::from(window.viewport_size().width);
                 let vh = f32::from(window.viewport_size().height);
@@ -79,10 +88,11 @@ impl RootView {
         .on_mouse_up(
             gpui::MouseButton::Left,
             cx.listener(move |this, _e: &MouseUpEvent, window, cx| {
+                let resized = this.drag.is_some();
                 this.end_drag();
                 // Доводчик после перетаскивания: через 150мс кадр, на
                 // котором размер «замер», — страница подгонит свой размер.
-                {
+                if resized {
                     cx.spawn_in(window, async move |view, cx| {
                         cx.background_executor()
                             .timer(std::time::Duration::from_millis(150))
@@ -91,77 +101,20 @@ impl RootView {
                     })
                     .detach();
                 }
-                this.commit_chip_drag();
-                if let Some(td) = this.ed.tab_drag.take() {
-                    this.ed.owners.changed = true;
-                    if !td.started {
-                        // Клик без драга = выбор таба
-                        if td.src < this.ed.editor_tabs.len() {
-                            this.ed.editor_active = td.src;
-                        }
-                    } else if let Some(over) = td.over
-                            && td.src < this.ed.editor_tabs.len()
-                            // `over == from || over == from + 1` — перестановка
-                            // никуда не двигает (`FileViewerTabs.tsx:117`)
-                            && over != td.src
-                            && over != td.src + 1
-                            // `over == len` — вставка ПОСЛЕ последнего
-                            && over <= this.ed.editor_tabs.len()
-                    {
-                        // `next.splice(over > from ? over − 1 : over, …)`
-                        // (`FileViewerTabs.tsx:98-100`): после удаления
-                        // элемента индексы правее сдвигаются на 1
-                        let dst = if over > td.src { over - 1 } else { over };
-                        // Активный таб следует за содержимым
-                        let active_path = this.ed.editor_tabs[this.ed.editor_active].path.clone();
-                        move_item(&mut this.ed.editor_tabs, td.src, dst);
-                        if let Some(i) = this
-                            .ed
-                            .editor_tabs
-                            .iter()
-                            .position(|t| t.path == active_path)
-                        {
-                            this.ed.editor_active = i;
-                        }
-                        // Инвариант pinned-first после ручного reorder
-                        this.sort_tabs_pinned_first();
-                    }
-                }
-                if let Some(td) = this.tool_drag.take() {
-                    if td.started {
-                        if let Some(dst) = td.over {
-                            // Индекс вставки. Компенсацию «src уехал влево»
-                            // делает САМА модель (`move_activity`
-                            // вычитает 1 при `dst_index > from`) — второй
-                            // раз здесь её делать нельзя: reorder внутри
-                            // слота промахивался на одну позицию.
-                            let idx = td.over_index.unwrap_or(usize::MAX);
-                            // Дроп «на своё место» (перед собой или сразу
-                            // после) — не перемещение: подсветку мы уже
-                            // гасили, а движение всё равно выполнялось
-                            // (`activity-dnd.ts:68-72`, `:97`).
-                            let self_drop = dst == td.src
-                                && idx != usize::MAX
-                                && this
-                                    .tab_index_of(td.src, &td.id)
-                                    .is_some_and(|from| idx == from || idx == from + 1);
-                            if !self_drop {
-                                this.activity.move_activity(td.src, &td.id, dst, idx);
-                            }
-                        }
-                    } else {
-                        // Клик без драга = активация плитки
-                        // (`activity-dnd.ts:88-100` → `activateActivity`).
-                        this.show_tool(td.src, &td.id);
-                    }
-                    this.save_activity();
-                }
+                // A press arrives as an event. A release handled at once would
+                // overtake it on a busy window: the click would be lost and the
+                // press would hold what no button holds.
+                let _ = this.tx.try_send(ShellEvent::PressReleased);
                 cx.notify();
             }),
         )
         // Раньше адресата нажатия: кнопки и страница забирают его себе.
         .capture_any_mouse_down(cx.listener(|this, e: &gpui::MouseDownEvent, _, cx| {
-            if this.press_outside(f32::from(e.position.x), f32::from(e.position.y)) {
+            let (x, y) = (f32::from(e.position.x), f32::from(e.position.y));
+            this.last_mouse = (x, y);
+            this.popovers.tooltip_blocked_at = Some((x, y));
+            let hid_tooltip = this.tooltip_live.take().is_some();
+            if this.press_outside(x, y) || hid_tooltip {
                 cx.notify();
             }
         }))

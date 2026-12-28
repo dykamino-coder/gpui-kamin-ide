@@ -7,6 +7,7 @@
 // itself goes last there, since it is what lets a repeated deletion find the
 // conversation.
 
+import { absent } from '../utils/file-state'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -135,15 +136,13 @@ export async function rewriteJsonLines(
   needles: readonly string[],
   drop: (entry: unknown) => boolean,
 ): Promise<{ removed: string[]; kept: string[] } | null> {
-  let before: fs.Stats
-  try {
-    before = await fsp.stat(file)
-  } catch {
-    return null
-  }
+  const before = await fsp.stat(file).catch(absent)
+  if (!before) return null
   const kept: string[] = []
   const removed: string[] = []
-  for (const line of (await fsp.readFile(file, 'utf8')).split('\n')) {
+  for (const line of new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+    .decode(await fsp.readFile(file))
+    .split('\n')) {
     let matches = false
     if (needles.some((needle) => line.includes(needle))) {
       try {

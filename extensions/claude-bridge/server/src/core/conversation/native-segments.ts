@@ -5,7 +5,7 @@ import { lineEngine } from '@kamin/bridge-contracts/engine-accounting'
 import type { JsonlEntry } from '@kamin/bridge-contracts/jsonl-types'
 import type { NativeSession } from './continuation-context'
 import type { LogItem } from './log-read'
-import { logRowsOutside } from './log-rows'
+import { abandonedRanges, activeRows } from './active-history'
 import type { ConversationManifest, ConversationSegment } from './manifest'
 import { isSwitchEntry } from './switch-record'
 import { UnifiedLog } from './unified-log'
@@ -62,8 +62,16 @@ export async function* nativeDeltaRows(
 ): AsyncGenerator<LogItem> {
   const log = UnifiedLog.of(file)
   const own = heldBy({ ...target, nativeId: target.nativeId ?? '' })
-  for await (const row of logRowsOutside(file, from, to, nativeLogRanges(manifest, target)))
+  for await (const row of activeRows(file, from, to, nativeLogRanges(manifest, target)))
     yield* log.missingFrom([row], own)
+}
+
+/** A rewind crossed context already sent (or partially written). Appending
+ * the replacement cannot retract the abandoned turns from that session.
+ * A cut after the replacement already describes the selected branch. */
+export async function needsNewContext(file: string, segment: ConversationSegment, synced: number): Promise<boolean> {
+  const through = Math.max(synced, segment.syncDelivery?.to ?? 0, segment.ownRanges?.at(-1)?.to ?? 0)
+  return (await abandonedRanges(file)).some(([start, end]) => start < through && through <= end)
 }
 
 /** Index of the latest segment of `engine` that has a native session. */

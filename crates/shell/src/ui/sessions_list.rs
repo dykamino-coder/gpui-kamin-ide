@@ -43,6 +43,7 @@ pub struct ListView<'a> {
     pub height: f32,
 }
 
+pub(crate) const LOADING: &str = "Loading sessions…";
 pub(crate) const UNAVAILABLE: &str = "The session list file may be in use by another program or damaged. Your data is unchanged. The list will appear automatically when the file is available.";
 pub fn sessions_sidebar(
     snap: Option<&SessionsSnapshot>,
@@ -68,15 +69,15 @@ pub fn sessions_sidebar(
         .text_size(px(m::SIDEBAR_FONT_SIZE));
 
     let Some(snap) = snap else {
-        if view.message.is_none() {
+        let Some(message) = view.message else {
             return root.into_any_element();
-        }
+        };
         return root
             .child(
                 div()
                     .p(px(m::SPACE_3))
                     .text_color(rgba(p.text_muted))
-                    .child(UNAVAILABLE),
+                    .child(message),
             )
             .into_any_element();
     };
@@ -91,13 +92,20 @@ pub fn sessions_sidebar(
             // Порядок, подписи и иконки — как в меню «+» титлбара
             // (`overlay/layers/menus_session.rs`): сессия В ПАПКЕ (нативный
             // пикер) первой, без папки — второй
-            .child(action_row("New session (folder…)", "\u{eaf7}", p, {
-                let tx = tx.clone();
-                move || {
-                    let _ = tx.try_send(ShellEvent::NewSessionInFolderPrompt);
-                }
-            }))
             .child(action_row(
+                sidebar_w,
+                "New session (folder…)",
+                "\u{eaf7}",
+                p,
+                {
+                    let tx = tx.clone();
+                    move || {
+                        let _ = tx.try_send(ShellEvent::NewSessionInFolderPrompt);
+                    }
+                },
+            ))
+            .child(action_row(
+                sidebar_w,
                 "No folder session",
                 "\u{ebb5}",
                 p,

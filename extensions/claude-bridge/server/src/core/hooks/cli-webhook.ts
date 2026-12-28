@@ -28,7 +28,7 @@ import { reportMissingStartupFile } from './bridge-lifecycle'
 import { applyDeterministicStatus, isBridgeStatusEvent } from './bridge-status-hooks'
 import { noteCliHook } from './cli-activity'
 import { ranOnClient } from './client-post-hooks'
-import { dispatchHook } from './dispatcher'
+import { dispatchWithPostOnce } from './dispatch-post-once'
 import { hookCaller } from './hook-caller'
 import { BASH_HOME_HEADER } from './hook-environment'
 import { commandLabel, HTTP_HOOK_RELAY, httpHookAnswer } from './http-hook-answer'
@@ -55,9 +55,14 @@ function ownAnswer(c: Context, relay: string | undefined, output?: object): Resp
 }
 
 /** SessionStart names the conversation the CLI runs. */
-function noteSessionStart(c: Context, session: PtySession, payload: HookInputPayload, relay: string | undefined): void {
+async function noteSessionStart(
+  c: Context,
+  session: PtySession,
+  payload: HookInputPayload,
+  relay: string | undefined,
+): Promise<void> {
   // Independent of the session's status, and of whether a client is attached.
-  followReportedChat(session, payload.source, payload.session_id)
+  await followReportedChat(session, payload.source, payload.session_id)
   // The same report completes the /resume, /clear or /compact that caused it.
   // Arrival time cannot distinguish a buffered hook of an earlier command
   // from a second request for the same native conversation.
@@ -124,7 +129,7 @@ async function answerClaudeHook(
   // without running user hooks or clobbering prompt state. Engine switches
   // are NOT continuity stops and still run SessionEnd for the leaving engine.
   if (event === 'SessionEnd' && isProcessContinuityStop(session)) return ownAnswer(c, relay)
-  if (event === 'SessionStart') noteSessionStart(c, session, payload, relay)
+  if (event === 'SessionStart') await noteSessionStart(c, session, payload, relay)
 
   const registered = listSession(session.id).find((hook) => hook.id === hookId)
   const own = registered?.source.kind === 'bridge' ? registered : undefined
@@ -156,7 +161,7 @@ async function answerClaudeHook(
   // down has no client to wait for.
   const run = async () =>
     ranOnClient(session.id, hookId, payload) ??
-    dispatchHook(session.id, hookId, payload, () => session.ws ?? null, session.tokenId, {
+    dispatchWithPostOnce(session.id, hookId, payload, () => session.ws ?? null, session.tokenId, {
       // Relative file arguments execute in the client home when the tab has
       // no folder. The CLI's synthetic cwd is not their resolution root.
       cwd: session.cwd || session.host?.home,

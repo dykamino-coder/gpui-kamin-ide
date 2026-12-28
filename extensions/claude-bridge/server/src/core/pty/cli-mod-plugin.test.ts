@@ -19,6 +19,9 @@ const TRANSPORT_EVENTS = [
   'classic.PostCompact',
   'classic.PreCompact',
   'command.run',
+  'prompt.change',
+  'prompt.submit',
+  'session.load',
   'session.start',
   'turn.start',
   'turn.complete',
@@ -61,7 +64,12 @@ describe('CLI mod entries', () => {
       'hooks/bridge-conditions.js',
       'hooks/conditions.js',
       'hooks/transport.js',
+      'hooks/exchange.js',
       'hooks/input-delivery.js',
+      'hooks/returned-text.js',
+      'hooks/composer.js',
+      'hooks/own-text.js',
+      'hooks/rewind.js',
       'hooks/version.js',
     ])
       expect(fs.readFileSync(path.join(root, file), 'utf8')).toBe(

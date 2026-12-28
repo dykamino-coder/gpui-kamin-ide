@@ -5,7 +5,7 @@ import { applyBasePromptUpdate } from './instruction-note'
 import { replaceRegisteredTools } from './mcp-tool-notify'
 import { noteServerStarts } from './mcp-start-report'
 import { settlePlanApproval } from './plan-approval'
-import { codexBinding, saveCodexChoice } from './codex-bindings'
+import { codexBinding, saveCodexChoice, choiceUnavailable } from './codex-bindings'
 import { sendActionError } from './session-error'
 import { sendToClient } from './session-io'
 import { deleteSessionByConversationId, getSession } from './session-manager'
@@ -32,11 +32,16 @@ export async function handleSessionCodexCollaboration(
   // A mode picked while a plan waits approves it with that mode, as
   // for every engine (plan-approval.ts); the approval switches it.
   if (msg.mode === 'default' && settlePlanApproval(session, { action: 'accept', content: { mode: msg.mode } })) return
-  if ((msg.mode === 'default' || msg.mode === 'plan') && binding.agent.chooseCollaboration(msg.mode)) {
-    saveCodexChoice(session, { collaborationMode: msg.mode })
-  } else {
-    binding.appendSystem('The selected Codex collaboration mode is unavailable.', 'warning')
-  }
+  const mode = msg.mode
+  const selected =
+    mode === 'default' || mode === 'plan'
+      ? saveCodexChoice(session, { collaborationMode: mode }, () => binding.agent.chooseCollaboration(mode))
+      : 'unsupported'
+  if (selected !== true)
+    binding.appendSystem(
+      selected === false ? choiceUnavailable : 'This ChatGPT server does not offer this mode.',
+      'warning',
+    )
   sendToClient(ctx.ws, {
     type: 'session:codex-collaboration',
     sessionId: session.id,

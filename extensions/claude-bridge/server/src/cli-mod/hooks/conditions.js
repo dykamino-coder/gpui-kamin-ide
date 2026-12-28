@@ -2,10 +2,10 @@
 // Hook handler conditions. Loaded only for a session that has them: every
 // handler a module registers is dispatched on each tool call, which costs the
 // CLI time on every call even when the handler only passes it on.
-import { exchange } from './transport.js'
+import { exchange } from './exchange.js'
 import { moduleRequest, readModuleAnswer } from './protocol.js'
 
-/** @typedef {import('./transport.js').State} State */
+/** @typedef {import('./exchange.js').State} State */
 
 // A pure settings fold: identity comes from the immutable flag layer and the
 // decisions from the watched local layer. Never select handlers from transient

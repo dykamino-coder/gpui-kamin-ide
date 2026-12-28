@@ -2,16 +2,18 @@
 // under the 250-LOC ceiling. Folder + fs + findFiles + watchers are bridged
 // to the host services via the injected `WorkspaceHost` (host-services.ts).
 import { basename, relative } from "node:path"
-import { minimatch } from "minimatch"
+import { Minimatch } from "minimatch"
 import { URI } from "vscode-uri"
+import type { WorkspaceTarget } from "../api-kaminide.js"
 import type { HostFileType } from "../host-services.js"
 import type { WorkspaceFileOp } from "./classes-core.js"
 import { FileType } from "./enums.js"
 import type { NsHooks } from "./ns-builders.js"
 import { buildConfiguration } from "./ns-config.js"
 import type { DocumentsApi } from "./ns-documents.js"
+import { applyOwned, editorFailure, requestEditor } from "./owner-requests.js"
 import { Disposable, EventEmitter, noopEvent } from "./shared.js"
-import { applyResources, editFailure } from "./workspace-resources.js"
+import { applyResources, pathOf } from "./workspace-resources.js"
 
 /** Map the host's string file type to VS Code's `FileType` value (number;
  *  `FileType` is a const-object enum, not a TS type). */
@@ -29,17 +31,13 @@ function patternOf(p: unknown): string {
   return "**/*"
 }
 
-function globMatch(rel: string, pattern: string): boolean {
-  return minimatch(rel, pattern, { dot: true, nocase: process.platform === "win32" })
-}
-
 /** Workspace-relative POSIX path, or null if `abs` is outside `root`. */
 function relPosix(root: string, abs: string): string | null {
   const rel = relative(root, abs).split(/[\\/]/).join("/")
   return rel.startsWith("..") ? null : rel
 }
 
-export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
+export function buildWorkspace(h: NsHooks, docs: DocumentsApi, extension = "Extension") {
   // Live folder lookup — read on each access so it tracks Open Folder (B1).
   const folders = () => {
     const path = h.workspaceHost.getFolderPath()
@@ -88,22 +86,20 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
     // vscode-uri URI; `.fsPath` gives the OS path the host service wants.
     fs: {
       async stat(uri: URI) {
-        const s = await fsHost.stat(uri.fsPath)
+        const s = await fsHost.stat(pathOf(uri))
         return { type: toFileType(s.type), ctime: s.ctimeMs, mtime: s.mtimeMs, size: s.size }
       },
-      readFile: (uri: URI) => fsHost.readFile(uri.fsPath),
-      writeFile: (uri: URI, content: Uint8Array) => fsHost.writeFile(uri.fsPath, content),
+      readFile: async (uri: URI) => await fsHost.readFile(pathOf(uri)),
+      writeFile: async (uri: URI, content: Uint8Array) => { await fsHost.writeFile(pathOf(uri), content); },
       async readDirectory(uri: URI): Promise<[string, number][]> {
-        const entries = await fsHost.readDirectory(uri.fsPath)
+        const entries = await fsHost.readDirectory(pathOf(uri))
         return entries.map(([name, t]) => [name, toFileType(t)])
       },
-      createDirectory: (uri: URI) => fsHost.createDirectory(uri.fsPath),
-      delete: (uri: URI, options?: { recursive?: boolean; useTrash?: boolean }) =>
-        fsHost.delete(uri.fsPath, options?.recursive ?? false, options?.useTrash ?? false),
-      rename: (source: URI, target: URI, options?: { overwrite?: boolean }) =>
-        fsHost.rename(source.fsPath, target.fsPath, options?.overwrite ?? false),
-      copy: (source: URI, target: URI, options?: { overwrite?: boolean }) => fsHost.copy(source.fsPath, target.fsPath, options?.overwrite ?? false),
-      isWritableFileSystem: () => true,
+      createDirectory: async (uri: URI) => { await fsHost.createDirectory(pathOf(uri)); },
+      delete: async (uri: URI, options?: { recursive?: boolean; useTrash?: boolean }) => { await fsHost.delete(pathOf(uri), options?.recursive ?? false, options?.useTrash ?? false); },
+      rename: async (source: URI, target: URI, options?: { overwrite?: boolean }) => { await fsHost.rename(pathOf(source), pathOf(target), options?.overwrite ?? false); },
+      copy: async (source: URI, target: URI, options?: { overwrite?: boolean }) => { await fsHost.copy(pathOf(source), pathOf(target), options?.overwrite ?? false); },
+      isWritableFileSystem: (scheme: string) => scheme === "file" ? true : undefined,
     },
     registerTextDocumentContentProvider: () => new Disposable(() => {}),
     registerFileSystemProvider: () => new Disposable(() => {}),
@@ -124,23 +120,15 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
       return rel.startsWith("..") ? undefined : folder
     },
     updateWorkspaceFolders: () => true,
-    // findFiles (B1b): glob-match the host file index. include/exclude are
+    // findFiles (B1b): the host matches its file index. include/exclude are
     // string globs or RelativePattern; matched against workspace-rel paths.
     findFiles: async (include: unknown, exclude?: unknown, maxResults?: number) => {
-      const inc = patternOf(include)
-      const exc = exclude == null ? null : patternOf(exclude)
-      const out: URI[] = []
-      for (const f of await h.workspaceHost.listFiles()) {
-        if (!globMatch(f.rel, inc)) continue
-        if (exc && globMatch(f.rel, exc)) continue
-        out.push(URI.file(f.abs))
-        if (maxResults && out.length >= maxResults) break
-      }
-      return out
+      const query = { include: patternOf(include), exclude: exclude == null ? null : patternOf(exclude), max: maxResults }
+      return (await h.workspaceHost.findFiles(query)).map((path) => URI.file(path))
     },
-    saveAll: () => Promise.resolve(true),
-    // vscode.workspace.applyEdit(WorkspaceEdit) — really apply each bucket's text
-    // edits in order. Resource and text buckets have no common transaction boundary.
+    saveAll: (includeUntitled = false) =>
+      requestEditor(h.workspaceHost.documents, "kamin:editor:saveAll", { includeUntitled }),
+    // There is no shared transaction between editor and filesystem operations.
     applyEdit: async (edit: unknown) => {
       const we = edit as {
         entries?: () => [unknown, { range: unknown; newText: string }[]][]
@@ -148,29 +136,15 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
         fileOps?: WorkspaceFileOp[]
       }
       if (!we || typeof we.entries !== "function") return false
-      const ed = h.workspaceHost.editors
-      const fsp = (u: unknown): string => (u instanceof URI ? u.fsPath : URI.parse(String(u)).fsPath)
-      const toRange = (r: unknown) => {
-        const g = r as { start?: { line: number; character: number }; end?: { line: number; character: number }; line?: number; character?: number }
-        const s = g?.start ?? g
-        const e = g?.end ?? s
-        return { startLine: s?.line ?? 0, startChar: s?.character ?? 0, endLine: e?.line ?? 0, endChar: e?.character ?? 0 }
-      }
       try {
+        const approve = async (files: WorkspaceTarget[]) =>
+          await h.showMessage("warning", "Apply workspace changes?", ["Cancel", "Apply"], {
+            workspaceEdit: { extension, files },
+          }) === "Apply"
         const entries = we.entries()
-        if (we.fileOps?.length) {
-          if (entries.length) return false
-          return await applyResources(fsHost, we.fileOps)
-        }
-        for (const [uri, edits] of entries) {
-          if (!edits.length) continue
-          const p = fsp(uri)
-          const ops = edits.map(e => ({ range: toRange(e.range), text: e.newText }))
-          await ed.showDocument(p)
-          if (!(await ed.applyEdits(p, ops))) return false
-        }
-        return true
-      } catch (err) { return editFailure("text", err) }
+        if (entries.length) return !we.fileOps?.length && await applyOwned(h.workspaceHost.documents, entries, approve)
+        return !we.fileOps?.length || await applyResources(fsHost, we.fileOps, approve)
+      } catch (err) { return editorFailure("WorkspaceEdit preflight", err) }
     },
     openTextDocument: docs.openTextDocument,
     openNotebookDocument: () => Promise.resolve({ uri: undefined }),
@@ -181,7 +155,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
       ignoreChange?: boolean,
       ignoreDelete?: boolean,
     ) => {
-      const pattern = patternOf(globPattern)
+      const pattern = new Minimatch(patternOf(globPattern), { dot: true, nocase: process.platform === "win32" })
       const onDidCreate = new EventEmitter<URI>()
       const onDidChange = new EventEmitter<URI>()
       const onDidDelete = new EventEmitter<URI>()
@@ -190,7 +164,7 @@ export function buildWorkspace(h: NsHooks, docs: DocumentsApi) {
         if (!root) return
         for (const ev of events) {
           const rel = relPosix(root, ev.path)
-          if (rel === null || !globMatch(rel, pattern)) continue
+          if (rel === null || !pattern.match(rel)) continue
           const uri = URI.file(ev.path)
           if (ev.kind === "add" || ev.kind === "addDir") { if (!ignoreCreate) onDidCreate.fire(uri) }
           else if (ev.kind === "change") { if (!ignoreChange) onDidChange.fire(uri) }

@@ -1,5 +1,7 @@
+import { keepChoices } from './antigravity-keep-choices'
 // The conversation agy runs and its transcript in the chat: which one it is,
 // what of it the chat has read, and what Bridge adds to it.
+import { registeredTimers } from '../utils/registered-timers'
 import path from 'node:path'
 import { nativeTranscriptPath } from '../conversation/native-paths'
 import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
@@ -7,7 +9,7 @@ import { warnLog } from '../logging'
 import type { AntigravityChat, AntigravityOwner } from './antigravity-chat'
 import { AntigravityConversationIdentity } from './antigravity-conversation-identity'
 import { antigravityImports } from './antigravity-journal'
-import { AGY_MODE_COMMANDS, AGY_PERMISSION_MODES } from './antigravity-launch-modes'
+import { AGY_MODE_COMMANDS } from './antigravity-launch-modes'
 import { PlannerReader, antigravityThinking, antigravityThinkingExpanded } from './antigravity-thinking'
 import { antigravityTitle } from './antigravity-title'
 import { AntigravityTranscript } from './antigravity-transcript'
@@ -15,13 +17,14 @@ import { noteTranscript, validAntigravityId } from './antigravity-transcript-pat
 import { ImageProgress } from './image-progress'
 import type { JournalActivity } from './journal-activity'
 import { leaveSharedConversation } from './leave-conversation'
-import { readModelSelection, rememberModelSelection } from './model-selection'
-import { retainModeSelection } from './permission-selections'
 import { PersonWaits } from './person-waits'
 import { declareConversationIdentity } from './session-conversation-identity'
+import { previewStream } from './stream-delivery'
 import { publishSessionTitle, sendToClient } from './session-io'
 import { attachSessionJsonlWatcher } from './session-jsonl-wiring'
 import { settleTerminalCommand } from './terminal-command-receipts'
+
+const timers = registeredTimers('core.pty.antigravity-conversation')
 
 interface Ports {
   /** The chat moves inside its history: the next conversation is not a new one. */
@@ -37,6 +40,8 @@ export class AntigravityConversation {
   private committed: boolean
   private watching = false
   private failed = false
+  private retry?: NodeJS.Timeout
+  private closed = false
   private readonly images = new ImageProgress()
   private readonly planner: PlannerReader
   private journal: JournalActivity | undefined
@@ -96,7 +101,7 @@ export class AntigravityConversation {
     // The new conversation is the receipt of a terminal-delivered /clear: without it
     // the chat's queue kept /clear pending (live 02.12, terminal-command-receipts.ts).
     if (left) settleTerminalCommand(session, 'clear', id)
-    this.keepChoices(id)
+    keepChoices(this.chat, id)
   }
 
   /** agy's journal of the conversation is read again on each of its changes. */
@@ -119,7 +124,18 @@ export class AntigravityConversation {
     try {
       if (owner) this.read(owner)
       this.failed = false
+      timers.clearTimeout(this.retry)
+      this.retry = undefined
     } catch (error) {
+      if (!required && !this.closed && (error as NodeJS.ErrnoException).code === 'SQLITE_BUSY') {
+        this.retry ??= timers
+          .setTimeout(() => {
+            this.retry = undefined
+            this.drain()
+          }, 250)
+          .unref()
+        return
+      }
       // The next drain reads again. One report per run of failures: the chat is
       // told when the projection stops, not on every poll while it is down.
       const first = !this.failed
@@ -135,7 +151,7 @@ export class AntigravityConversation {
 
   turnStarted(): void {
     this.drain()
-    if (!this.failed) this.chat.conversation?.transcript.turnStarted()
+    if (!this.failed && !this.retry) this.chat.conversation?.transcript.turnStarted()
   }
 
   // A note about the turn in the chat's history (a system record, as ChatGPT has);
@@ -154,6 +170,8 @@ export class AntigravityConversation {
   }
 
   close(): void {
+    this.closed = true
+    timers.clearTimeout(this.retry)
     this.waits?.dispose()
     this.drain()
     this.planner.close()
@@ -194,9 +212,7 @@ export class AntigravityConversation {
     )
     transcript.thinking = (index) => antigravityThinking(appDir, id, index)
     transcript.streaming = (entry) => {
-      const { session } = chat
-      if (session && chat.conversation?.transcript === transcript)
-        sendToClient(session.ws, { type: 'streaming:entry', sessionId: session.id, entry })
+      if (chat.session && chat.conversation?.transcript === transcript) return previewStream(chat.session, entry)
     }
     // agy's /compact keeps the conversation and writes a compaction step
     // (live 1.5.20, 02.12): that step is the receipt of the chat's /compact,
@@ -226,25 +242,5 @@ export class AntigravityConversation {
     this.stopWatching?.()
     const input = this.chat.conversation?.transcript.input
     this.stopWatching = input === undefined ? undefined : this.journal?.watch(input, () => this.drain())
-  }
-
-  /** The model and the mode picked for this chat stay with its conversation. */
-  private keepChoices(id: string): void {
-    const { chat } = this
-    const { session } = chat
-    if (!session) return
-    // The conversation's choice from its first hook on: a turn that fails before
-    // any answer (a quota error) leaves no row to read the model back from.
-    const picked = session.launchConfig?.model
-    if (picked && readModelSelection(id)?.model !== picked) rememberModelSelection(id, picked)
-    // A mode picked before agy named the conversation (a new chat, an engine
-    // switch, an empty chat started afresh) is kept for its cold resume too.
-    const mode = session.launchConfig?.permissionMode
-    if (!mode || mode === 'default' || !AGY_PERMISSION_MODES.includes(mode)) return
-    try {
-      retainModeSelection(session.tokenId, session.conversation?.id ?? id, mode, [chat.launch.settingsDir, id])
-    } catch (error) {
-      chat.diagnostic('permission mode not kept', { error: (error as Error).message.slice(0, 120) })
-    }
   }
 }

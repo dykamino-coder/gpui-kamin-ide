@@ -106,7 +106,7 @@ impl RootView {
             }
             ShellEvent::CloseSessionMenu => self.session_menu = None,
             ShellEvent::OpenRenamePresetPrompt(old) => {
-                self.modal = Some(crate::ui::modal::Modal {
+                self.present_modal(crate::ui::modal::Modal {
                     title: "Rename layout".into(),
                     body: "".into(),
                     // `showPrompt({title, placeholder})` — кнопка всегда «OK»
@@ -187,7 +187,7 @@ impl RootView {
                     cd.over = Some(id);
                 }
             }
-            ShellEvent::ChipRelease => self.commit_chip_drag(),
+            ShellEvent::PressReleased => self.release_press(),
             ShellEvent::HoverPill {
                 id,
                 source,

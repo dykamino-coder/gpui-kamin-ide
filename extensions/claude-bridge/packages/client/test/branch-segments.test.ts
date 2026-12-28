@@ -33,6 +33,14 @@ describe('a recorded chat', () => {
     first: [0, ['say delta', 'reply-none']],
     again: [0, ['say alpha', 'reply-none', 'say echo', 'reply-echo']],
     'then-compact': [1, ['say echo', 'reply-none']],
+    // Bridge's module had the CLI store a notice: /rewind with no message after it, then with one.
+    notice: [0, ['say alpha', 'reply', 'say bravo', 'reply']],
+    'notice-next': [0, ['say alpha', 'reply', 'say bravo', 'reply', 'say delta', 'reply']],
+    'notice-first': [0, []],
+    'notice-first-next': [0, ['say delta', 'reply']],
+    // The chat was opened again after /compact, then /rewind to that command: the CLI hangs the
+    // notice on the last message before the summary.
+    'notice-compact': [1, ['say echo', 'reply']],
     // To the /compact command itself: the CLI keeps the summary.
     'compact-command': [1, ['say delta', 'reply-none']],
     // No rewind: the compaction kept some messages word for word.
@@ -67,6 +75,7 @@ describe('a recorded chat', () => {
     ['tail-compact', [['say alpha', 'reply-none', 'say bravo', 'reply-bravo'], ['say charlie', 'reply-none']]],
     ['rewind-summarize-to', [['say alpha', 'reply-none', 'say bravo', 'reply-bravo']]],
     ['then-compact', [['say alpha', 'reply-none', 'say delta', 'reply-delta']]],
+    ['notice-compact', [['say alpha', 'reply', 'say bravo', 'reply', 'say charlie', 'reply', 'say delta', 'reply']]],
     // /branch wrote bravo's reply behind the summary, where the CLI holds it.
     ['compact-branch-compact', [['say alpha', 'reply-alpha', 'say bravo'], ['reply-bravo', 'say charlie', 'reply-charlie', 'say delta', 'reply-delta']]],
     // Nothing was left here.

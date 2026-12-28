@@ -65,8 +65,8 @@ function merge(tabId: string, rows: readonly JsonlEntryData[], older: boolean): 
  *  order, and trim heavy tool bodies like the live ingest does. Returns the
  *  count stored. Pair with setArchivedView to gate live appends off. */
 export function replaceWindowWithSegment(tabId: string, records: readonly JsonlEntryData[]): number {
-  const kept = records.filter((entry) => isChatStoredEntry(entry))
-  kept.forEach((e, i) => { (e as { _ord?: number })._ord = i; trimHeavyToolResults(e) })
+  const kept = chatRows(records)
+  kept.forEach((e, i) => { (e as { _ord?: number })._ord = i })
   const ordered = orderEntries(joinAnswers(orderEntries(kept)))
   dropRenderModelCache(tabId)
   replaceRows(tabId, ordered)

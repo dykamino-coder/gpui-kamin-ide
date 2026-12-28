@@ -8,6 +8,7 @@ import { CONSOLE_OPTIONS, configureConsole, createOsc52ClipboardProvider } from 
 import '@kamin/bridge-ui/terminal-console/console.css'
 import { buildTerminalTheme } from '../theme/terminal-theme'
 import { resolvedTheme, themeNonce } from '../theme/apply-theme'
+import { consoleClipboard } from '../lib/clipboard'
 import { useBridge } from './useBridge'
 import { terminalRegistry, createTerminalEntry, releaseTerminalEntry, queueTerminalOutput } from '../signals/terminal-registry'
 import { consolesHosted, holdColdOutput, takeColdOutput } from '../signals/terminal-cold'
@@ -76,8 +77,7 @@ export function useTerminal(tabId: string): TerminalRefs {
     terminal.loadAddon(serializeAddon)
     terminal.open(container)
     const disposeConsole = configureConsole(terminal, container, {
-      writeText: text => bridge.writeClipboard(text),
-      readText: () => bridge.readClipboard(),
+      ...consoleClipboard(bridge),
       handleKey: (ev: KeyboardEvent): boolean => {
         // CEF keydown uses the initial layout; printable input arrives through
         // keypress with the Unicode character supplied by the native shell.

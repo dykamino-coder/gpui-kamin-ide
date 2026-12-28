@@ -5,9 +5,9 @@ import path from 'node:path'
 import { copyDigest, forgetDigest } from '../engine/transcript-digest'
 import { slugDirOf } from './native-paths'
 import { infoLog } from '../logging'
-import { loadManifest, replaceManifest, type ConversationManifest } from './manifest'
+import { loadManifest, replaceManifest, UnreadableManifestError, type ConversationManifest } from './manifest'
 import { UnifiedLog } from './unified-log'
-import { wholeLinesEnd } from './log-read'
+import { lastUuidIn, wholeLinesEnd } from './log-read'
 import { positionInLog, seedUnifiedLog, stageUnifiedLog } from './switched-log'
 import { unifiedLogPath } from './conversation-ref'
 import type { SwitchPlan } from './switch-types'
@@ -31,6 +31,7 @@ export async function stageSwitchLog(plan: SwitchPlan): Promise<void> {
 /** The joining engine runs: move the conversation to its segment. */
 export function commitSwitch(plan: SwitchPlan): ConversationManifest {
   let manifest = plan.existing ? loadManifest(plan.ref.dir) : null
+  if (plan.existing && !manifest) throw new UnreadableManifestError()
   if (!manifest) {
     // First switch: the chat becomes a conversation whose first segment is
     // the chat so far; the unified log starts as a copy of its transcript.
@@ -76,7 +77,7 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
   const segment = { ...plan.segment, startedAt: new Date().toISOString(), logStart: beforeMarker }
   const marker = plan.switchMarker
   try {
-    log.appendSwitchMarker(
+    const committed = log.appendSwitchMarker(
       {
         engine: segment.engine,
         model: segment.model,
@@ -87,6 +88,10 @@ export function commitSwitch(plan: SwitchPlan): ConversationManifest {
       },
       plan.ref.id,
     )
+    // A driver can deliver the delta without extending its local journal.
+    // The next native child then continues the whole chat at this marker.
+    const { file, pos } = segment.pump
+    segment.join = { native: file && pos ? lastUuidIn(file, pos) : null, shared: committed.uuid }
     if (segment.historyBoundary) log.appendHistoryBoundary(segment, plan.ref.id, true)
     // When the target already captured everything up to `beforeMarker` (plus
     // `plan.switchMarker`), advance syncedTo past the committed marker so

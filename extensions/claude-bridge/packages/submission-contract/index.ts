@@ -1,8 +1,11 @@
 export { withoutBridgeContext, withoutBridgeContextWhileStreaming, hasBridgeContext } from './bridge-context.js'
 export {
   withoutPasteWrapper,
+  draftAttachmentKinds,
+  type AttachmentKind,
   promptDisplayText,
   hasPromptAttachment,
+  JOINERS,
   normalizePrompt,
   mainPromptText,
   messageFilePrompt,
@@ -11,6 +14,7 @@ export {
   type TranscriptScope,
 } from './prompt-text.js'
 export {
+  STOPPED_BEFORE_RUN,
   promptEnding,
   promptEndingText,
   promptRefusal,

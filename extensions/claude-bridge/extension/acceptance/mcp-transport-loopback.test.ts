@@ -45,7 +45,7 @@ async function loopback() {
     return true
   })
   const ctx = {
-    window: { webContents: { send: publish } }, tabId: 'synthetic',
+    window: { webContents: { send: publish } }, tabId: 'synthetic', conversationId: 'loopback',
     pendingMcpCalls: new Map(), pendingPermissions: new Map(),
     permissionMode: () => 'bypassPermissions', permissionManager: {},
     deliverResult: (outcome: Parameters<McpResultOutbox['deliver']>[1]) => outbox.deliver('s', outcome),

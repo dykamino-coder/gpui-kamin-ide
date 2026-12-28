@@ -7,22 +7,17 @@
 // fresh session. Database rows survive, but they cannot make a conversation
 // resumable — only the transcript file can.
 //
-// The contract the owner asked for is "resumable until explicitly deleted", and
-// raising `cleanupPeriodDays` does not provide it: the setting takes a positive
-// number of days, has no unlimited value, and is owned by the CLI, not by us.
-// So Bridge keeps its own copy OUTSIDE the swept tree — under the server data
-// directory, which is a mounted volume in production — and puts it back when
-// the live file is gone. Explicit deletion removes the copy too.
-//
-// Deliberately NOT done here: no retention timer, no automatic restore of a
-// repair `.bak-*`, and never an overwrite of an existing live transcript. A
-// stale archive replacing a newer live file would be exactly the data loss this
-// module exists to prevent.
+// This outlives the CLI's cleanup window. Only explicit deletion drops
+// the copy. Never replace a live transcript with an older archived tip.
 
+import { parseArchiveMeta, type ArchiveMeta } from './archive-meta'
+import { absent, present, readIfPresent } from '../utils/file-state'
 import fs from 'fs'
 import fsp from 'fs/promises'
 import path from 'path'
 
+import { copyRowReceipts } from './attachment-storage'
+import { uploadRoots } from './session-uploads'
 import { withArchiveLock } from '../sync/lock'
 import {
   appendTranscript,
@@ -52,19 +47,7 @@ function archivingEnabled(): boolean {
   return (process.env.KAMIN_TRANSCRIPT_ARCHIVE ?? '').toLowerCase() !== 'off'
 }
 
-export interface ArchiveMeta {
-  /** `~/.claude/projects/<slug>/` the transcript was taken from — restoring
-   *  needs it, because the slug is what ties the file to its settingsDir. */
-  slug: string
-  bytes: number
-  archivedAt: string
-  /** Generation identity of the archived tip: head hash and the live file's
-   *  mtime when it was copied. Absent in archives written before versioning. */
-  head?: string
-  mtimeMs?: number
-  /** Of the `bytes` archived. The live file still begins with them: it only grew. */
-  sha256?: string
-}
+export type { ArchiveMeta } from './archive-meta'
 
 export function archiveRoot(): string {
   return path.join(getDataDir(), 'transcripts')
@@ -89,18 +72,25 @@ export function archivedTranscriptPath(conversationId: string): string | null {
  * when the change is not a plain append to the archived generation, the
  * previous tip is first kept as a version, so no history is thrown away.
  */
-export async function archiveTranscript(jsonlPath: string, conversationId: string): Promise<boolean> {
+export async function archiveTranscript(jsonlPath: string, conversationId: string, root?: string): Promise<boolean> {
   if (!archivingEnabled()) return false
   const dir = entryDir(conversationId)
   if (dir === null) return false
-  return withArchiveLock(dir, () => archiveGeneration(jsonlPath, conversationId, dir))
+  return withArchiveLock(dir, async () => {
+    const changed = await archiveGeneration(jsonlPath, conversationId, dir)
+    if (root && readArchiveMeta(conversationId)?.slug === path.basename(path.dirname(jsonlPath)))
+      await copyRowReceipts(uploadRoots(root), dir)
+    return changed
+  })
 }
 
 /** Opening a chat waits only for its first copy. A later one goes on beside the
  *  running chat: the kept copy covers the chat until then. */
-export async function archiveBeforeResume(jsonlPath: string, conversationId: string): Promise<void> {
+export async function archiveBeforeResume(jsonlPath: string, conversationId: string, root?: string): Promise<void> {
   const kept = readArchiveMeta(conversationId)
-  const copying = archiveTranscript(jsonlPath, conversationId)
+  const dir = entryDir(conversationId)
+  if (root && dir && kept?.slug === path.basename(path.dirname(jsonlPath))) await copyRowReceipts([dir], root)
+  const copying = archiveTranscript(jsonlPath, conversationId, root)
   if (!kept) await copying
 }
 
@@ -116,7 +106,7 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
   const target = path.join(dir, 'transcript.jsonl')
   try {
     const meta = readArchiveMeta(conversationId)
-    const existing = await fsp.stat(target).catch(() => null)
+    const existing = await fsp.stat(target).catch(absent)
     const fp = await fingerprintTranscript(jsonlPath)
     const verified = existing && meta?.sha256 && (await verifiedPrefix(target, meta, existing))
     if (existing && meta?.sha256 && !verified)
@@ -137,7 +127,7 @@ async function archiveGeneration(jsonlPath: string, conversationId: string, dir:
     if (outcome === 'rewritten') {
       // An archive from before the sum was kept cannot tell a growth from a
       // rewrite in the middle: its ends decide, once.
-      const grew = !meta?.sha256 && !!existing && (await sharesEnds(target, existing.size, jsonlPath, st.size))
+      const grew = !!meta && !meta.sha256 && !!existing && (await sharesEnds(target, existing.size, jsonlPath, st.size))
       outcome = await publishTranscript(jsonlPath, target, st, next, existing && !grew ? meta : undefined)
     }
     if (outcome === 'refused') {
@@ -169,22 +159,16 @@ export function archivedVersions(conversationId: string): string[] {
 }
 
 export function readArchiveMeta(conversationId: string): ArchiveMeta | null {
+  return archiveIdentity(conversationId)?.meta ?? null
+}
+
+/** A legacy slug alone can veto deletion, never prove integrity or authorize restoration. */
+export function archiveIdentity(conversationId: string) {
   const dir = entryDir(conversationId)
   if (dir === null) return null
-  try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')) as Partial<ArchiveMeta>
-    if (typeof raw.slug !== 'string' || raw.slug.length === 0) return null
-    return {
-      slug: raw.slug,
-      bytes: Number(raw.bytes) || 0,
-      archivedAt: String(raw.archivedAt ?? ''),
-      ...(typeof raw.head === 'string' ? { head: raw.head } : {}),
-      ...(typeof raw.mtimeMs === 'number' ? { mtimeMs: raw.mtimeMs } : {}),
-      ...(raw.sha256 === undefined ? {} : { sha256: typeof raw.sha256 === 'string' ? raw.sha256 : '' }),
-    }
-  } catch {
-    return null
-  }
+  const text = readIfPresent(() => fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
+  if (text === undefined) return null
+  return parseArchiveMeta(text)
 }
 
 /**
@@ -202,11 +186,11 @@ async function restoreGeneration(projectsDir: string, conversationId: string): P
   const source = archivedTranscriptPath(conversationId)
   const meta = readArchiveMeta(conversationId)
   if (source === null || meta === null) return null
-  if (!fs.existsSync(source)) return null
+  if (!present(source)) return null
   const targetDir = path.join(projectsDir, meta.slug)
   const target = path.join(targetDir, `${conversationId}.jsonl`)
   try {
-    if (fs.existsSync(target)) return null
+    if (present(target)) return null
     await fsp.mkdir(targetDir, { recursive: true })
     await restoreCopy(source, target, meta)
     debugLog('Transcript restored from the Bridge archive', { conversationId, slug: meta.slug })
@@ -219,11 +203,13 @@ async function restoreGeneration(projectsDir: string, conversationId: string): P
 
 /** Explicit deletion of a conversation removes its durable copy as well —
  *  otherwise "delete" would leave a resumable transcript behind. */
-export function dropArchivedTranscript(conversationId: string): boolean {
+export function dropArchivedTranscript(conversationId: string, allowed: ReadonlySet<string>): boolean {
   const dir = entryDir(conversationId)
   if (dir === null) return false
+  const identity = archiveIdentity(conversationId)
+  if (!identity || !allowed.has(identity.slug)) return false
   try {
-    if (!fs.existsSync(dir)) return false
+    if (!present(dir)) return false
     fs.rmSync(dir, { recursive: true, force: true })
     debugLog('Archived transcript dropped', { conversationId })
     return true
@@ -240,5 +226,5 @@ export function dropArchivedTranscript(conversationId: string): boolean {
  *  never have taken a copy of it. */
 export async function archiveTranscriptForSession(settingsDir: string, conversationId: string): Promise<boolean> {
   if (!settingsDir || !conversationId) return false
-  return archiveTranscript(transcriptPathOf(settingsDir, conversationId), conversationId)
+  return archiveTranscript(transcriptPathOf(settingsDir, conversationId), conversationId, settingsDir)
 }

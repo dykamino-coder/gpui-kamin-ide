@@ -98,6 +98,11 @@ pub fn configure(cx: &mut gpui::App) {
         gpui::KeyBinding::new("tab", actions::FocusNext, shell_keys),
         gpui::KeyBinding::new("shift-tab", actions::FocusPrevious, shell_keys),
         gpui::KeyBinding::new("ctrl-s", actions::SaveFile, shell_keys),
+        gpui::KeyBinding::new(
+            "ctrl-w",
+            actions::CloseEditorFile,
+            Some("Root && !Overlay && !webview && !Terminal"),
+        ),
         gpui::KeyBinding::new("ctrl-b", actions::ToggleSidebarAction, shell_keys),
         gpui::KeyBinding::new("ctrl-z", actions::UndoFileOp, shell_keys),
         gpui::KeyBinding::new("f2", actions::RenameActiveSession, shell_keys),

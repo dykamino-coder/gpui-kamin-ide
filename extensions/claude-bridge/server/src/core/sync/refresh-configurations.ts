@@ -6,6 +6,8 @@
 import type { PtySession } from '../types/pty'
 import { getAllSessions } from '../pty/session-core'
 import { requestMaintenanceSubmission } from '../pty/session-input-coordinator'
+import { withSyncSnapshotLock } from './lock'
+import { pluginReloadPending, pluginReloadReceipt } from '../pty/session-plugin-change'
 import { engineDriver } from '../pty/engine-drivers'
 import { sendToClient } from '../pty/session-io'
 import type { configurationTransaction } from './configuration-transaction'
@@ -29,13 +31,15 @@ export function refreshUserConfigurations(
   projectPath: string | undefined,
   telemetry: SkillsReloadContext | undefined,
   { revision }: Pick<Awaited<ReturnType<typeof configurationTransaction>>, 'revision'>,
+  sessions: Iterable<PtySession> = getAllSessions(),
 ): void {
-  for (const session of getAllSessions()) {
+  for (const session of sessions) {
     if (session.bearerHash !== tokenHash || (projectPath && session.cwd !== projectPath)) continue
     const capability = engineDriver(session.engine ?? 'claude').userConfiguration
     if (!capability) continue
     try {
       // An engine refuses content by throwing while it prepares or takes it.
+      const reloaded = pluginReloadReceipt(session)
       const idle = capability.applyAtIdle && session.state === 'running' && capability.reloadSkillsCommand
       if (idle) {
         const prepared = capability.prepare?.(session, revision(session.cwd))
@@ -48,7 +52,9 @@ export function refreshUserConfigurations(
           false,
           () => {
             try {
-              return (prepared ? prepared.apply() : capability.refresh(session)) !== false
+              const changed = (prepared ? prepared.apply() : capability.refresh(session)) !== false
+              if (!changed) reloaded?.()
+              return changed
             } catch (error) {
               if (session.ws)
                 sendToClient(session.ws, {
@@ -60,7 +66,10 @@ export function refreshUserConfigurations(
             }
           },
           prepared?.dispose,
-          prepared?.submitted,
+          () => {
+            prepared?.submitted?.()
+            reloaded?.()
+          },
         )
         if (prepared) prepared.activate()
         else capability.invalidate?.(session)
@@ -69,6 +78,7 @@ export function refreshUserConfigurations(
       const content = revision(session.cwd)
       if (content !== undefined && refreshed.get(session) === content) continue
       const changed = capability.refresh(session)
+      reloaded?.()
       if (content !== undefined) refreshed.set(session, content)
       if (reloadable(session) && capability.reloadSkillsCommand && (changed || telemetry?.changed))
         requestMaintenanceSubmission(session, 'reload-skills', capability.reloadSkillsCommand, telemetry, true)
@@ -84,4 +94,16 @@ export function refreshUserConfigurations(
         })
     }
   }
+}
+
+/** An upload between copying the workspace and registering the process could
+ *  not queue its reload. Take the current snapshot for that chat alone. */
+export async function refreshMissedPlugins(session: PtySession) {
+  const owner = session.bearerHash
+  if (owner && pluginReloadPending(session))
+    await withSyncSnapshotLock(owner, () => {
+      if (reloadable(session) && pluginReloadPending(session))
+        refreshUserConfigurations(owner, undefined, undefined, { revision: () => undefined }, [session])
+    })
+  return session
 }

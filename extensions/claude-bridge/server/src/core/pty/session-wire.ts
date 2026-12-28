@@ -61,6 +61,7 @@ export function readClientFrame(
     return null
   }
   const msg = read.frame as ClientToServerMsg
+  if (msg.type === 'session:submitText' && msg.submissionId === '') delete msg.submissionId
   if (msg.type === 'session:create' || msg.type === 'session:resume')
     peerWire.set(ws, peerSubmissionWire(msg.submissionWire))
   return msg

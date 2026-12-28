@@ -247,3 +247,32 @@ it('checks length even without a legacy checksum', async () => {
   fs.writeFileSync(tip, whole)
   expect(fs.readFileSync((await restoreArchivedTranscript(projects, id))!, 'utf8')).toBe(whole)
 })
+
+it.each(['tip', 'meta'])('does not replace the archived generation after %s EIO', async (part) => {
+  const fault = Object.assign(new Error('EIO'), { code: 'EIO' })
+  const meta = readArchiveMeta(id)
+  const stat = fsp.stat
+  const read = fs.readFileSync
+  if (part === 'tip')
+    vi.spyOn(fsp, 'stat').mockImplementation(
+      new Proxy(stat, {
+        apply(target, self, args) {
+          if (String(args[0]) === tip) return Promise.reject(fault)
+          return Reflect.apply(target, self, args)
+        },
+      }),
+    )
+  else
+    vi.spyOn(fs, 'readFileSync').mockImplementation(
+      new Proxy(read, {
+        apply(target, self, args) {
+          if (String(args[0]) === path.join(path.dirname(tip), 'meta.json')) throw fault
+          return Reflect.apply(target, self, args)
+        },
+      }),
+    )
+  expect(await archiveTranscript(live, id)).toBe(false)
+  vi.restoreAllMocks()
+  expect(fs.readFileSync(tip, 'utf8')).toBe(record(1))
+  expect(readArchiveMeta(id)).toEqual(meta)
+})

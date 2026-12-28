@@ -15,7 +15,11 @@ impl RootView {
     /// События, не попавшие в остальные домены.
     pub(crate) fn apply_misc(&mut self, event: ShellEvent, cx: &mut Context<Self>) {
         match event {
-            ShellEvent::Workspace(path) => {
+            ShellEvent::Workspace(Err(reason)) => {
+                self.push_syslog("error", "workspace", &reason);
+                self.terminal_workspace_ready();
+            }
+            ShellEvent::Workspace(Ok(path)) => {
                 // Корень приводим к АБСОЛЮТНОМУ пути: хост может отдать
                 // относительный («.» при запуске без папки), и тогда пути
                 // дерева («.\PLAN.md») перестают совпадать с путями табов
@@ -26,6 +30,7 @@ impl RootView {
                     self.tree_mut(cx, |tree| *tree = TreeState::default());
                 }
                 self.workspace = path.clone();
+                self.terminal_workspace_ready();
                 // Watcher: авто-RefreshTree на изменения ФС (дебаунс 300ms)
                 crate::fs_watch::watch(path.clone(), self.tx.clone());
                 if let Some(root) = path {

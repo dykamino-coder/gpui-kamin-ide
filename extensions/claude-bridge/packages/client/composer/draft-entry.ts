@@ -29,3 +29,46 @@ export function offeredReturn(entry: DraftEntry, incoming: WorkspaceDraftWireSta
   const prior = entry.status === 'returned' ? entry.returned : undefined
   return prior ? withReturned(prior, incoming.returned, { text: prior.text, attachments: prior.attachments.length }).draft : incoming.returned
 }
+
+// An unresolved choice has two independent values. Only the workspace value
+// participates in CAS. The page remembers its own input, even a clear after Send.
+export interface DraftChoice {
+  revision: number
+  local: WorkspaceDraft
+  returned?: WorkspaceDraft | undefined
+}
+export interface DraftChoices {
+  read(id: string): DraftChoice | undefined
+  write(id: string, choice: DraftChoice | undefined): void
+}
+export const choosing = (entry: DraftEntry) => entry.status === 'returned' || entry.status === 'conflict'
+
+export function recoverChoice(id: string, entry: DraftEntry, choices?: DraftChoices): boolean {
+  if (!choices || entry.loaded || entry.desired !== undefined) return false
+  const saved = choices.read(id)
+  if (!saved) return false
+  // A newer shared revision cannot be discarded as if it were the old offer.
+  entry.returned = saved.revision === entry.state.revision ? saved.returned : undefined
+  entry.status = entry.returned ? 'returned' : 'conflict'
+  entry.desired = saved.local
+  entry.loaded = entry.blocked = true
+  for (const apply of entry.listeners) apply(saved.local)
+  return true
+}
+
+export function rememberChoice(id: string, entry: DraftEntry, choices?: DraftChoices): void {
+  if (!choices) return
+  if (choosing(entry) && entry.desired)
+    choices.write(id, { revision: entry.state.revision, local: entry.desired, returned: entry.returned })
+  else if (entry.status === 'saved') choices.write(id, undefined)
+}
+
+/** Reconcile uncertain writes by reading. A choice the person has not made stays theirs. */
+export function disconnectDraft(entry: DraftEntry): void {
+  entry.serial++
+  entry.reading = undefined
+  entry.flight = undefined
+  if (entry.desired === undefined) return
+  entry.blocked = true
+  if (!choosing(entry)) entry.status = 'unsaved'
+}

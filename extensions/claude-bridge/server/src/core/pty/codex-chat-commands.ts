@@ -6,9 +6,11 @@ import { runObservedLifecycle } from '../hooks/bridge-lifecycle'
 import { describeSessionHooks } from '../hooks/session-hooks-list'
 import { choiceFile } from './codex-choice'
 import { codexModelCommand } from './codex-model-command'
+import { choiceUnavailable } from './codex-bindings'
 import { chooseCollaboration } from './codex-plan-offer'
 import type { CodexSessionBinding } from './codex-session-binding'
 import { copyChoiceRecord, copyThreadTranscript } from './codex-thread-branch'
+import { discardFork, forkSharedLog } from './fork-shared-log'
 import { beginCompaction, endCompaction } from './compaction-progress'
 import { publishSessionTitle } from './session-io'
 import { deriveSessionTitleAsync, parseRenameCommand } from './session-rename'
@@ -60,7 +62,15 @@ async function branch(binding: CodexSessionBinding): Promise<string> {
   const { thread } = await agent.host.rpc.request<{ thread: { id: string } }>('thread/fork', { threadId })
   await copyThreadTranscript(binding.transcriptPath, threadId, thread.id)
   copyChoiceRecord((id) => choiceFile(session.settingsDir, id), threadId, thread.id)
-  await binding.replaceThread(thread.id)
+  const shared = !!session.conversation
+  // The source still owns its journal until the replacement succeeds.
+  const copy = await forkSharedLog(session, thread.id, false)
+  try {
+    await binding.replaceThread(thread.id, copy)
+  } finally {
+    if (copy && session.conversation !== copy) await discardFork(copy)
+  }
+  if (shared) return 'Branched. Open the original conversation from chat history.'
   return `Branched: this chat now continues on a copy of the conversation. /resume ${threadId} returns to the original.`
 }
 
@@ -88,7 +98,9 @@ async function resume(binding: CodexSessionBinding, args: string): Promise<strin
 /** `/plan [request]`: Plan collaboration mode (collaborationMode/list names
  *  it); with a request, the request goes to the thread in that mode. */
 async function plan(binding: CodexSessionBinding, args: string, submissionId: string | undefined) {
-  if (!chooseCollaboration(binding.session, binding.agent, 'plan'))
+  const selected = chooseCollaboration(binding.session, binding.agent, 'plan')
+  if (selected === false) return choiceUnavailable
+  if (selected === 'unsupported')
     return 'This ChatGPT server offers no Plan mode (collaborationMode/list does not name it).'
   const request = args.trim()
   if (request) await binding.agent.send(request, submissionId, () => binding.turnContext())

@@ -25,6 +25,7 @@ export interface EngineSessionHost {
 }
 
 export interface EngineLaunch {
+  pluginsLinked?(fingerprint: string): void
   ws: WS
   userName: string
   tokenId: string
@@ -66,6 +67,8 @@ export interface EngineDriver {
   readonly inputGrammar?: TerminalInputGrammar
   /** Why the agent that made a Bridge tool call may not use that tool (its own limit), if it may not. */
   toolLimit?(session: PtySession, tool: string, params: unknown): Promise<string | undefined>
+  /** Stable identity across turns, distinct for each child. */
+  fileCaller?(session: PtySession, params: unknown, name: string, input: Record<string, unknown>): string | undefined
   /** The model context a Bridge tool call came from: its name (one per agent and
    *  compaction), or the ids of the rules it already has. */
   callContext?(params: unknown, session: PtySession): string | Set<string> | undefined
@@ -110,6 +113,7 @@ export interface EngineDriver {
         }
     /** Validate the attached host's snapshot before allowing the next turn. */
     verifyAttach?(session: PtySession, config: SessionConfig): void | Promise<void>
+    readonly pluginsAtLaunch?: boolean
     readonly applyAtIdle?: boolean
     readonly reloadSkillsCommand?: string
     /** A failed overlay can still be reloaded from its last intact snapshot. */
@@ -168,6 +172,8 @@ export interface EngineDriver {
   /** Picks during a turn replace one desired settings record. Resolve that
    * record through changeSettings and restart with it once the turn ends. */
   readonly settingsAtIdle?: boolean
+  /** The saved choices a pick rewrites when the running chat takes it; absent: a restart applies it. */
+  readonly inPlace?: Partial<Record<'model' | 'effort', readonly ('model' | 'effort')[]>>
   /** The CLI's own `/model <name>` and `/effort <level>` are picks of the chat's
    *  selector (typed-settings.ts). `modelAlias`: the model a name outside the
    *  catalog stands for; `autoEffort`: `/effort auto` is the model's default level. */
@@ -182,7 +188,7 @@ export interface EngineDriver {
   ): Promise<SettingsOutcome>
   /** False: the native conversation `nativeId` cannot be resumed (it was never
    *  written), so a restart starts the chat afresh. Absent: assumed resumable. */
-  hasNativeConversation?(settingsDir: string, nativeId: string): boolean
+  hasNativeConversation?(settingsDir: string, nativeId: string): boolean | Promise<boolean>
   /** The leaving session's chat got a logical id on its first switch. */
   conversationAssigned?(session: PtySession, conversationId: string): void
   /** The conversation was deleted: drop what the engine kept for it. */

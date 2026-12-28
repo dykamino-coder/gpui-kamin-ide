@@ -45,6 +45,7 @@ export interface HostFileStat {
 /** Raw filesystem ops over ABSOLUTE paths. The `vscode.workspace.fs`
  *  layer converts `Uri` → fsPath before calling these. */
 export interface HostFs {
+  recycler?(): { put(path: string, recursive: boolean): Promise<void>; close(): void }
   stat(absPath: string): Promise<HostFileStat>
   readFile(absPath: string): Promise<Uint8Array>
   createExclusive?(absPath: string, data: Uint8Array): Promise<void>
@@ -64,6 +65,13 @@ export interface WatchEvent {
 }
 
 /** A workspace-relative file the index knows about (for findFiles). */
+/** Globs against paths relative to the open folder. */
+export interface FileQuery {
+  include: string
+  exclude?: string | null | undefined
+  max?: number | undefined
+}
+
 export interface IndexedFileRef {
   /** POSIX, workspace-relative — matched against the glob. */
   rel: string
@@ -123,6 +131,10 @@ export interface StorageHost {
 /** One mirrored open document (B5) — content is the live, possibly-dirty
  *  editor buffer, not the on-disk file. */
 export interface HostDocument {
+  editorVersion?: number
+  owner?: string
+  complete?: boolean | undefined
+  dirty?: boolean
   /** Absolute fsPath. */
   uri: string
   languageId: string
@@ -142,6 +154,7 @@ export interface HostDocChange {
 /** Open-document surface backing `vscode.workspace.textDocuments` (B5). Fed by
  *  the renderer's Monaco doc-sync; the host never reads disk for this. */
 export interface DocumentHost {
+  requestEditor?(method: string, payload: unknown): Promise<unknown>
   list(): readonly HostDocument[]
   get(uri: string): HostDocument | undefined
   /** Register a document in the mirror (e.g. `openTextDocument` of a file not
@@ -230,9 +243,11 @@ export interface WorkspaceHost {
   /** Notify on open-folder change → `onDidChangeWorkspaceFolders` (B1b). */
   onDidChangeFolder(listener: (path: string | null) => void): () => void
   fs: HostFs
-  /** Snapshot of indexed files for `findFiles` glob matching (B1b). Async: the
-   *  file index lives in the parent process, reached over RPC from the child. */
-  listFiles(): Promise<readonly IndexedFileRef[]>
+  /** Absolute paths of the indexed files that match (B1b). The index lives in the
+   *  parent process: it answers the query, the list itself stays there. */
+  findFiles(query: FileQuery): Promise<string[]>
+  /** Which of these `workspaceContains:` patterns the open folder has. */
+  containedPatterns(patterns: readonly string[]): Promise<string[]>
   /** Subscribe to fs-event batches for `createFileSystemWatcher` (B1b). */
   watchFiles(listener: (events: readonly WatchEvent[]) => void): () => void
   /** Configuration layers backing `getConfiguration` (B2). */

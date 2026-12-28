@@ -1,5 +1,6 @@
 // A conversation agy keeps in its shared home: whether it is there to continue,
 // and its deletion.
+import { retryBusy } from './antigravity-busy'
 import fs from 'node:fs'
 import path from 'node:path'
 import { nativeTranscriptPath } from '../conversation/native-paths'
@@ -7,14 +8,15 @@ import { warnLog } from '../logging'
 import { runAntigravityCommand } from './antigravity-catalog'
 import { forgetAntigravityTraces } from './antigravity-forget'
 import { prepareAntigravityHome } from './antigravity-home'
+import { projectionSidecars } from './antigravity-step-commit'
 import { hasAntigravitySteps } from './antigravity-database'
 import { savedTranscript, transcriptPointer, validAntigravityId } from './antigravity-transcript-path'
 import { ConversationDeletionError } from './deletion-error'
 
 /** SessionStart names the conversation before agy writes its transcript: an
  *  empty chat has nothing to resume yet. */
-export function hasAntigravityConversation(dir: string, id: string): boolean {
-  if (hasAntigravitySteps(id)) return true
+export async function hasAntigravityConversation(dir: string, id: string): Promise<boolean> {
+  if (await retryBusy(() => hasAntigravitySteps(id))) return true
   const { appDir } = prepareAntigravityHome()
   const input = validAntigravityId(id) ? savedTranscript(appDir, dir, id) : undefined
   return !!input && fs.existsSync(input)
@@ -53,6 +55,5 @@ export async function forgetAntigravityConversation(dir: string, id: string): Pr
   fs.rmSync(path.join(appDir, 'brain', id), { recursive: true, force: true })
   await forgetAntigravityTraces(appDir, dir, id)
   const projected = nativeTranscriptPath({ settingsDir: dir, nativeId: id })
-  if (projected)
-    for (const side of ['.cursor', '.steps', '.steps.prev', '.steps.next']) fs.rmSync(projected + side, { force: true })
+  if (projected) for (const side of projectionSidecars) fs.rmSync(projected + side, { force: true })
 }

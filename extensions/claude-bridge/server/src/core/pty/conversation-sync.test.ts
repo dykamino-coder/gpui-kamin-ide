@@ -518,8 +518,7 @@ describe('background sync of the other engines', () => {
     let release!: () => void
     holder.sync.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ kind: 'delivered' }))))
     const background = syncConversation(ref)
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(holder.sync).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(holder.sync).toHaveBeenCalledTimes(1))
     const order: string[] = []
     const switching = planSwitch({
       manifest,

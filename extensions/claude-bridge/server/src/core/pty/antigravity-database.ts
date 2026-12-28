@@ -1,4 +1,4 @@
-import fs from 'node:fs'
+import { present } from '../utils/file-state'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { defaultAntigravityHome } from './antigravity-home'
@@ -11,12 +11,13 @@ export function antigravityDatabase(id: string): string | null {
 
 export function hasAntigravitySteps(id: string): boolean {
   const file = antigravityDatabase(id)
-  if (!file || !fs.existsSync(file)) return false
+  if (!file || !present(file)) return false
   let db: Database.Database | undefined
   try {
-    db = new Database(file, { readonly: true, fileMustExist: true })
+    db = new Database(file, { timeout: 0, readonly: true, fileMustExist: true })
     return !!db.prepare('SELECT 1 FROM steps LIMIT 1').get()
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'SQLITE_BUSY') throw error
     return false
   } finally {
     db?.close()

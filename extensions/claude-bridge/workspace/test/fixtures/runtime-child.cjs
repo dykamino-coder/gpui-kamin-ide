@@ -2,12 +2,36 @@
 // registries and ~/.claude. This fixture never loads the operator's profile.
 // Gate just the primary membership replacement in the recovery fixture.
 const disk = require('node:fs/promises')
+const { existsSync, readFileSync } = require('node:fs')
 const renameFile = disk.rename
 async function rename(from, to) {
   await renameFile(from, to)
   if (to.endsWith('workspace-sessions.json') && process.connected) process.send('membership-written')
 }
+// The file also holds the list of chats, which is saved on its own: only a
+// write that changes the messages is a step of the delivery.
+const ledger = () => path.join(process.argv[2], 'storage', 'workspace-submissions-v2.json')
+const messagesOnDisk = () => {
+  const file = ledger()
+  return existsSync(file) ? JSON.stringify(JSON.parse(readFileSync(file, 'utf8')).submissions) : '[]'
+}
 process.on('message', message => {
+  if (typeof message === 'object' && message.pauseAfter) {
+    let remaining = message.count ?? 1
+    let messages = messagesOnDisk()
+    disk.rename = async (from, to) => {
+      await rename(from, to)
+      const matches = message.pauseAfter === 'draft'
+        ? to.includes(path.sep + 'workspace-drafts' + path.sep) && to.endsWith('.json')
+        : to === ledger() && messages !== (messages = messagesOnDisk())
+      if (matches && --remaining === 0) {
+        process.send('saved')
+        await new Promise(() => {})
+      }
+    }
+    process.send('armed')
+    return
+  }
   if (message === 'fail-membership') {
     disk.rename = async (from, to) => {
       if (to.endsWith('workspace-sessions.json')) throw new Error('disk full')

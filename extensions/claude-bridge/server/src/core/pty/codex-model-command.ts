@@ -19,19 +19,17 @@ export async function codexModelCommand(
   const next = models.find((option) => option.model === wanted || option.id === wanted)
   if (!next) return `${wanted} is not a ChatGPT model of this server. Models${choices || ': none listed'}.`
   if (next.model === session.model) return `Model: ${next.model} already.`
-  const before = session.model ?? null
+  const before = { model: session.model, effort: session.effort }
   // Loaded on use: the driver imports this chat's module.
-  const [{ engineDriver }, { rememberModelSelection }, { recordInPlaceModelSwitch }, { sendToClient }] =
-    await Promise.all([
-      import('./engine-drivers'),
-      import('./model-selection'),
-      import('./model-switch-record'),
-      import('./session-io'),
-    ])
+  const [{ engineDriver }, { canChangeSettings, rememberApplied, unavailable }, { sendToClient }] = await Promise.all([
+    import('./engine-drivers'),
+    import('./live-settings'),
+    import('./session-io'),
+  ])
+  if (!canChangeSettings(session, true)) return unavailable
   const outcome = await engineDriver('codex').changeSettings(session, { model: next.model }, () => true)
   if (outcome.kind === 'refused') return outcome.reason
-  if (session.cliConversationId) rememberModelSelection(session.cliConversationId, next.model)
-  await recordInPlaceModelSwitch(session, before, next.model)
+  await rememberApplied(session, before, true)
   sendToClient(session.ws, {
     type: 'session:model-changed',
     sessionId: session.id,

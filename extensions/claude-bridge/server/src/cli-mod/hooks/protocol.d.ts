@@ -1,6 +1,7 @@
 // Declarations of protocol.js for the server's TypeScript.
 export declare const CLI_MOD_PROTOCOL: number
 export declare const CLI_MOD_ROUTES: readonly string[]
+export declare const STOPPED_BEFORE_RUN: string
 export interface ModuleIdentity {
   session: string
   instance: string

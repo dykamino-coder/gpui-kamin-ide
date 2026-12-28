@@ -1,0 +1,71 @@
+//! What a released mouse button ends: a click on, or a drag of, a session tab,
+//! a file tab or a tool.
+
+use crate::state::drag::move_item;
+use crate::state::model::RootView;
+
+impl RootView {
+    /// Something waits for the button to be released.
+    pub(crate) fn pressed(&self) -> bool {
+        self.chip_drag.is_some() || self.ed.tab_drag.is_some() || self.tool_drag.is_some()
+    }
+
+    pub(crate) fn release_press(&mut self) {
+        self.commit_chip_drag();
+        self.release_file_tab();
+        self.release_tool();
+    }
+
+    fn release_file_tab(&mut self) {
+        let Some(td) = self.ed.tab_drag.take() else {
+            return;
+        };
+        self.ed.owners.changed = true;
+        let count = self.ed.editor_tabs.len();
+        if td.src >= count {
+            return;
+        }
+        if !td.started {
+            self.ed.editor_active = td.src;
+            self.ed.tabs_reveal_active = true;
+            return;
+        }
+        // Before itself or right after itself moves nothing; `count` is the
+        // place behind the last tab.
+        let Some(over) = td
+            .over
+            .filter(|&over| over != td.src && over != td.src + 1 && over <= count)
+        else {
+            return;
+        };
+        // Without the moved tab the places behind it are one less.
+        let dst = if over > td.src { over - 1 } else { over };
+        let active = self.ed.editor_tabs[self.ed.editor_active].path.clone();
+        move_item(&mut self.ed.editor_tabs, td.src, dst);
+        if let Some(i) = self.ed.editor_tabs.iter().position(|t| t.path == active) {
+            self.ed.editor_active = i;
+        }
+        self.sort_tabs_pinned_first();
+    }
+
+    fn release_tool(&mut self) {
+        let Some(td) = self.tool_drag.take() else {
+            return;
+        };
+        if !td.started {
+            self.show_tool(td.src, &td.id);
+        } else if let Some(dst) = td.over {
+            // `move_activity` itself allows for the place the tool leaves.
+            let idx = td.over_index.unwrap_or(usize::MAX);
+            let own_place = dst == td.src
+                && idx != usize::MAX
+                && self
+                    .tab_index_of(td.src, &td.id)
+                    .is_some_and(|from| idx == from || idx == from + 1);
+            if !own_place {
+                self.activity.move_activity(td.src, &td.id, dst, idx);
+            }
+        }
+        self.save_activity();
+    }
+}

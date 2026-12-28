@@ -116,7 +116,7 @@ pub(crate) fn chip(
         .on_mouse_up(gpui::MouseButton::Left, {
             let tx = tx.clone();
             move |_, _, _| {
-                let _ = tx.try_send(ShellEvent::ChipRelease);
+                let _ = tx.try_send(ShellEvent::PressReleased);
             }
         })
         // RMB → то же контекст-меню, что у строки сайдбара
