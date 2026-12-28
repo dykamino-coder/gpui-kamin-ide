@@ -139,6 +139,16 @@ function missingText(
   return entries
 }
 
+/** What the client showed of a turn no engine works on, and `file` has not. */
+export function unrecordedWords(
+  chat: Pick<PtySession, 'id' | 'settingsDir'>,
+  file: string | null,
+  snapshot: unknown,
+  origin: JsonlEntry['bridgeNativeOrigin'],
+): JsonlEntry[] {
+  return missingText(chat.id, file, freezeShown(chat, snapshot), origin)
+}
+
 /** Stop through the driver's normal mechanism; its native writer gets a bounded
  * grace period before teardown. A silent or stuck CLI cannot lose shown text. */
 export async function settleSwitchTurn(

@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, expect, vi } from 'vitest'
 import { Client, type Frame, text } from '../../../test-support/session-client'
 
-// The administrator enabled Antigravity (it is off by default).
+// The administrator enabled Antigravity (it is off by default); a test may switch engines off.
+const { switchedOff } = vi.hoisted(() => ({ switchedOff: new Set<string>() }))
 vi.mock('../engine/engine-enablement', async (original) => ({
   ...(await original<typeof import('../engine/engine-enablement')>()),
-  engineEnabled: () => true,
+  engineEnabled: (engine: string) => !switchedOff.has(engine),
 }))
 
 const FAKE_CODEX = fileURLToPath(new URL('../../../test-support/fake-codex.mjs', import.meta.url))
@@ -192,6 +193,7 @@ export {
   PAIRS,
   port,
   say,
+  switchedOff,
   switchTo,
   teach,
   type HostClient,

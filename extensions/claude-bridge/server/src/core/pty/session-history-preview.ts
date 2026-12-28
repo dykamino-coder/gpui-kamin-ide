@@ -37,7 +37,7 @@ export function previewHistory(options: {
   transcript: string | null
   history: History | undefined
   /** No session's watcher follows soon: send the segment index too. */
-  index?: boolean
+  index?: () => boolean
 }): HistoryPreview {
   const { ws, sessionId, transcript } = options
   let settle!: () => void
@@ -62,7 +62,7 @@ export function previewHistory(options: {
       if (finished) return
       sendToClient(ws, { type: 'jsonl:status', ...status })
       // An empty transcript (no fileHead) has no index to wait for.
-      if (status.segmentIndex || (status.replayComplete && !(options.index && status.fileHead))) finish()
+      if (status.segmentIndex || (status.replayComplete && !(options.index?.() && status.fileHead))) finish()
       else if (status.replayComplete) settle()
     },
     undefined,

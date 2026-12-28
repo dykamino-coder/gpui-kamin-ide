@@ -118,10 +118,24 @@ export function configPendingOpening(options: {
   /** Asked at the start; absent: the config already has the upload's result. */
   configReady?: () => Promise<ConfigResult | undefined>
   onPlaced?(placement: SessionPlacement): void
-}): SessionOpening & { stop(): void; reader(): HistoryPreview['reader'] } {
+}): SessionOpening & {
+  stop(): void
+  reader(): HistoryPreview['reader']
+  /** The history page is out, or its client does not read. */
+  shown(): Promise<void>
+  /** No start follows: the chat rests as it is shown. */
+  rest(): void
+} {
   const { ws, config } = options
   const clientHistory = config.history
   let preview: HistoryPreview | undefined
+  let resting = !!options.asleep
+  const shown = async () => {
+    if (!preview) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([preview.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, PREVIEW_WAIT_MS)))])
+    clearTimeout(timer)
+  }
   return {
     placed(placement) {
       options.onPlaced?.(placement)
@@ -155,7 +169,7 @@ export function configPendingOpening(options: {
         transcript: placement.transcript,
         settingsDir: placement.settingsDir,
         history: clientHistory,
-        index: !!options.asleep,
+        index: () => resting,
       })
     },
     async ready() {
@@ -166,9 +180,7 @@ export function configPendingOpening(options: {
         config.codexHookProtocol = result.codexHookProtocol
       }
       if (!preview) return
-      let timer: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([preview.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, PREVIEW_WAIT_MS)))])
-      clearTimeout(timer)
+      await shown()
       preview.stop()
       const continued = preview.continuation()
       // Without an end the session's watcher sends the history again from the
@@ -179,5 +191,7 @@ export function configPendingOpening(options: {
       preview?.stop()
     },
     reader: () => preview?.reader,
+    shown,
+    rest: () => void (resting = true),
   }
 }

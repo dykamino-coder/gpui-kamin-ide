@@ -186,11 +186,18 @@ export interface EngineDriver {
     change: SettingsChange,
     write: (text: string) => boolean,
   ): Promise<SettingsOutcome>
+  /** Completes the engine's native transcript, where Bridge writes it, from the
+   *  engine's own store: an engine that died left there what nobody has read yet.
+   *  No session of the conversation runs. Absent: the engine writes its transcript itself. */
+  completeTranscript?(settingsDir: string, nativeId: string): void | Promise<void>
   /** False: the native conversation `nativeId` cannot be resumed (it was never
    *  written), so a restart starts the chat afresh. Absent: assumed resumable. */
   hasNativeConversation?(settingsDir: string, nativeId: string): boolean | Promise<boolean>
   /** The leaving session's chat got a logical id on its first switch. */
-  conversationAssigned?(session: PtySession, conversationId: string): void
+  conversationAssigned?(
+    chat: Pick<PtySession, 'tokenId' | 'settingsDir' | 'cliConversationId' | 'launchConfig' | 'conversation'>,
+    conversationId: string,
+  ): void
   /** The conversation was deleted: drop what the engine kept for it. */
   forgetConversation?(tokenId: string, conversationId: string): void
   /** A deleted conversation ran native conversation `nativeId` from session

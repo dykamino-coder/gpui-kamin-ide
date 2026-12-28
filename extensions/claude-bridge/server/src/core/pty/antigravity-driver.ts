@@ -4,6 +4,7 @@ import { ANTIGRAVITY_TERMINAL_COMMANDS } from '@kamin/bridge-contracts/antigravi
 import { observedCapacity } from '../engine/native-capacity'
 import { invalidateAntigravityHookPolicy } from '../hooks/antigravity-hooks'
 import { antigravityResumeSettings } from './antigravity-command-line'
+import { completeAntigravityTranscript } from './antigravity-complete-transcript'
 import { antigravityContinuation } from './antigravity-journal'
 import { launchAntigravity } from './antigravity-launch'
 import { changeAntigravityMode } from './antigravity-mode-control'
@@ -84,6 +85,7 @@ export const antigravityDriver: EngineDriver = {
     requestInputLimitTokens: 1_048_576,
   }),
   hasNativeConversation: hasAntigravityConversation,
+  completeTranscript: completeAntigravityTranscript,
   prepareSegmentResume: async ({ nativeId, settingsDir }) =>
     !!nativeId && hasAntigravityConversation(settingsDir, nativeId),
   async prepareNativeResume(dir, id) {

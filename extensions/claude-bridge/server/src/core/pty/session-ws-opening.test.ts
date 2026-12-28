@@ -6,6 +6,7 @@ const h = vi.hoisted(() => ({
   create: vi.fn(),
   submit: vi.fn(),
   switchEngine: vi.fn(),
+  switchSleeping: vi.fn(),
   preview: vi.fn(),
   select: vi.fn(),
   sessions: new Map<string, any>(),
@@ -43,6 +44,7 @@ vi.mock('../hooks/bridge-emitter', () => ({ emitBridgeEvent: vi.fn() }))
 vi.mock('./session-history-preview', () => ({ previewHistory: h.preview }))
 vi.mock('./session-ws-agent', () => ({ sendAgentPreferences: vi.fn(), handleAgentWsMessage: () => false }))
 vi.mock('../engine/engine-auth', () => ({ mainAgentRefusal: async () => null }))
+vi.mock('./switch-sleeping-source', () => ({ switchSleepingChat: h.switchSleeping }))
 vi.mock('./session-manager', () => ({
   switchSessionEngine: h.switchEngine,
   createSession: h.create,
@@ -99,6 +101,7 @@ beforeEach(() => {
   h.create.mockReset()
   h.submit.mockReset()
   h.switchEngine.mockReset()
+  h.switchSleeping.mockReset()
   h.preview.mockReset().mockReturnValue({ done: Promise.resolve(), continuation: () => undefined, stop: vi.fn() })
   h.sessions.clear()
   vi.mocked(sendToClient).mockClear()
@@ -204,28 +207,34 @@ it('sends history before the CLI starts, starts it after config-ready, delivers 
   expect(h.submit).toHaveBeenCalledWith('s-new', 'hello', 'm1', undefined)
 })
 
-it.each([true, false])('waits for a switch queued during startup (success=%s)', async (success) => {
-  void socket.message(resume({ configPending: true }))
-  await flush()
-  const next = { id: 's-next', state: 'running', engine: 'codex', ws: socket }
-  h.sessions.set(next.id, next)
-  const switching = Promise.withResolvers<unknown>()
-  h.switchEngine.mockReturnValueOnce(switching.promise)
-  const change = socket.message({ type: 'session:switch-engine', engine: 'codex' })
-  const prompt = socket.message({ type: 'session:submitText', data: 'follow', submissionId: 'm3' })
-  await socket.message({ type: 'session:config-ready' })
-  await flush()
-  started.finish(true)
-  await flush()
-  expect(h.switchEngine).toHaveBeenCalledOnce()
-  const early = h.submit.mock.calls.length
-  if (success) switching.resolve({ session: next, carried: { returned: [], moved: [] } })
-  else switching.reject(new Error('unavailable'))
-  await Promise.all([change, prompt])
-  expect(early).toBe(0)
-  if (!success) expect(toClient()).toContainEqual(expect.objectContaining({ type: 'session:engine-switch-failed' }))
-  expect(h.submit).toHaveBeenCalledExactlyOnceWith(success ? 's-next' : 's-new', 'follow', 'm3', undefined)
-})
+it.each([true, false])(
+  'a pick of another engine stops the start, and a later message waits for it (success=%s)',
+  async (success) => {
+    void socket.message(resume({ configPending: true }))
+    await flush()
+    const next = { id: 's-next', state: 'running', engine: 'codex', ws: socket }
+    h.sessions.set(next.id, next)
+    const switching = Promise.withResolvers<unknown>()
+    h.switchSleeping.mockReturnValueOnce(switching.promise)
+    const change = socket.message({ type: 'session:switch-engine', engine: 'codex' })
+    const prompt = socket.message({ type: 'session:submitText', data: 'follow', submissionId: 'm3' })
+    await vi.waitFor(() => expect(h.switchSleeping).toHaveBeenCalledOnce())
+    expect(started.launched).toBe(false)
+    expect(h.switchEngine).not.toHaveBeenCalled()
+    expect(h.submit).not.toHaveBeenCalled()
+    if (success) switching.resolve({ session: next, timings: {}, carried: { returned: [], moved: [] } })
+    else switching.reject(new Error('unavailable'))
+    await Promise.all([change, prompt])
+    if (success) {
+      expect(h.submit).toHaveBeenCalledExactlyOnceWith('s-next', 'follow', 'm3', undefined)
+      return
+    }
+    expect(toClient()).toContainEqual(expect.objectContaining({ type: 'session:engine-switch-failed' }))
+    // It was meant for the engine picked: the one being left never gets it.
+    expect(h.submit).not.toHaveBeenCalled()
+    expect(toClient()).toContainEqual(expect.objectContaining({ id: 'm3', text: 'follow', rejected: true }))
+  },
+)
 
 it('a config-ready that comes before the resume is handled is kept for it', async () => {
   void socket.message(resume({ configPending: true }))
