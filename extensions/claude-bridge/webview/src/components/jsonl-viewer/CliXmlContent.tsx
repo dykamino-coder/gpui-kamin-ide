@@ -80,7 +80,7 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
           {errorDetails}
         </div>
       )}
-      {sysReminder && <SysReminderBlock content={sysReminder} />}
+      {sysReminder && <CollapsibleBlock label="system-reminder" content={sysReminder} color="var(--text-muted)" />}
       {caveat && !cmdName && (
         <div style="font-size:var(--fs-xs);color:var(--text-disabled);font-style:italic;">{caveat}</div>
       )}
@@ -102,26 +102,6 @@ export function CliXmlContent({ text }: { text: string }): JSX.Element {
           parsed={tm.parsed}
         />
       ))}
-    </div>
-  )
-}
-
-export function SysReminderBlock({ content }: { content: string }): JSX.Element {
-  const [open, setOpen] = useState(false)
-  const preview = content.slice(0, 500) + (content.length > 500 ? '...' : '')
-  return (
-    <div style="margin-top:4px;padding-left:10px;">
-      <div
-        style="font-size:var(--fs-xs);color:var(--text-muted);cursor:pointer;"
-        onClick={() => setOpen(!open)}
-      >
-        {open ? '\u25BC' : '\u25B6'} system-reminder
-      </div>
-      {open && (
-        <div style="font-size:var(--fs-xs);color:var(--text-disabled);white-space:pre-wrap;max-height:100px;overflow-y:auto;">
-          {preview}
-        </div>
-      )}
     </div>
   )
 }
