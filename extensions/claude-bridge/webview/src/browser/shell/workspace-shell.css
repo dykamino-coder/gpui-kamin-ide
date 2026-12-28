@@ -38,6 +38,9 @@
 .ws-session-row:hover .ws-row-delete,.ws-row-delete:focus-visible { opacity:.85; }
 .ws-row-delete:hover { color:var(--accent-red,#f38ba8); }
 .ws-saved { opacity:.6; text-align:left; }
+.ws-more { width:100%; height:var(--sidebar-row-h); padding:0 var(--sidebar-row-pad-x) 0 var(--sidebar-row-indent); text-align:left; font-size:var(--fs-sm); color:var(--text-muted); border-radius:var(--sidebar-row-radius); }
+.ws-more:hover { background:var(--bg-surface); color:var(--text-primary); }
+.ws-more small { margin-left:var(--space-2); font-size:var(--fs-xs); opacity:.7; }
 .ws-delete-confirm { margin:var(--space-2); padding:var(--space-3); border:1px solid var(--bg-overlay); border-radius:var(--radius-sm); background:var(--bg-surface); font-size:var(--fs-sm); display:flex; flex-direction:column; gap:var(--space-2); }
 .ws-delete-confirm-actions { display:flex; justify-content:flex-end; gap:var(--space-2); }
 .ws-delete-confirm-actions button { padding:4px 10px; border-radius:var(--radius-xs); border:1px solid var(--bg-overlay); }

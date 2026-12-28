@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { SavedSession } from '@kamin/bridge-contracts/types'
 import { useSavedSessions } from '../../hooks/useSavedSessions'
@@ -13,6 +14,21 @@ function SessionAge({ createdAt }: { createdAt: string }) {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(createdAt)) / 60000))
   const label = !Number.isFinite(minutes) ? '' : minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`
   return <span class="session-time" title={createdAt}>{label}</span>
+}
+
+/** Chats added to a project's list by one press. */
+const PAST_CHATS = 20
+
+/** The newest chats of a project; the others are a press away. */
+function PastChats({ chats, row }: { chats: SavedSession[]; row: (chat: SavedSession) => ComponentChildren }) {
+  const [shown, setShown] = useState(PAST_CHATS)
+  const left = chats.length - shown
+  return <>
+    {chats.slice(0, shown).map(row)}
+    {left > 0 && <button class="ws-more" onClick={() => setShown(shown + PAST_CHATS)}>
+      Show {Math.min(left, PAST_CHATS)} more <small>{left} left</small>
+    </button>}
+  </>
 }
 
 export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
@@ -63,7 +79,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
             <button class={'ws-row-pin' + (pinnedTabs.value.has(tab.id) ? ' pinned' : '')} aria-label={pinnedTabs.value.has(tab.id) ? 'Unpin session' : 'Pin session'}
               onClick={() => togglePinTab(tab.id)}><i class="fas fa-thumbtack" /></button>
           </div>)}
-          {expanded && history.map(session => <div class="ws-session-row ws-saved" key={session.conversationId}>
+          {expanded && <PastChats chats={history} row={session => <div class="ws-session-row ws-saved" key={session.conversationId}>
             <button class="ws-session-open" title={session.label}
               onClick={() => { void resumeSession(session.conversationId, cwd); onOpen?.() }}>
               <i class="ws-status" /><EngineIcon engine={session.engine} /><span>{session.label || new Date(session.lastActivity).toLocaleDateString('en-CA')}</span>
@@ -76,7 +92,7 @@ export function SessionSidebar({ onOpen }: { onOpen?: () => void }) {
               }}>
               <i class="fas fa-trash" />
             </button>
-          </div>)}
+          </div>} />}
         </section>
       })}
     </div>

@@ -191,7 +191,7 @@ export class ConfigStore {
    *  list. Both stores use the identical `open-claude-bridge-config.json` shape
    *  and the SAME token-key hash (sha256(token)[:16]), so buckets merge directly
    *  by key. KaminIDE's own sessions win on conflict; the Electron ones are
-   *  appended newest-first and capped at 50/token (parity with addSavedSession).
+   *  appended newest-first.
    *  Resume works because the transcripts live on the server, resolved by
    *  conversationId. Runs once (guarded); best-effort. */
   migrateFromElectron(): void {
@@ -228,7 +228,7 @@ export class ConfigStore {
         const byId = new Map<string, SavedSession>()
         for (const s of map[key] ?? []) if (s?.conversationId) byId.set(s.conversationId, s)
         for (const s of sessions) if (s?.conversationId && !byId.has(s.conversationId)) byId.set(s.conversationId, s)
-        map[key] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a)).slice(0, 50)
+        map[key] = [...byId.values()].sort((a, b) => activityMs(b) - activityMs(a))
         importedTokens++
       }
     }

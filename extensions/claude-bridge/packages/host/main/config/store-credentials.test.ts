@@ -40,6 +40,16 @@ test('announces every change of the history list, and nothing else', async () =>
   expect(heard).toEqual([['First'], ['Second', 'First'], ['Renamed', 'Second'], ['Continued', 'Renamed'], ['Continued'], []])
 })
 
+test('keeps every chat of the history', async () => {
+  const { root } = fixture()
+  const store = new ConfigStore(root)
+  for (let i = 0; i < 120; i++)
+    store.addSavedSession({ conversationId: `c${i}`, label: `Chat ${i}`, cwd: '/w', folderName: 'w', model: '', lastActivity: '2026-12-26' })
+  await flushStateWrites()
+  const saved = new ConfigStore(root).getSavedSessions()
+  expect([saved.length, saved[0]?.conversationId, saved.at(-1)?.conversationId]).toEqual([120, 'c119', 'c0'])
+})
+
 test('memory credential survives every store mutation but never enters atomic disk writes', async () => {
   const { root, file } = fixture()
   const store = new ConfigStore(root, false)
