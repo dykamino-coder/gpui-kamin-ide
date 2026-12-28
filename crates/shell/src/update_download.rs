@@ -30,6 +30,9 @@ pub(crate) const LIMITS: Limits = Limits {
 const CONNECT: Duration = Duration::from_secs(15);
 const RESPONSE: Duration = Duration::from_secs(30);
 
+/// Begins the name of every download in the folder of the application.
+pub(crate) const PREFIX: &str = "kamin-update-";
+
 enum Fault {
     /// The network failed: worth another try from the same byte.
     Network(String),
@@ -52,7 +55,7 @@ pub(crate) fn download(
 ) -> Result<PathBuf, String> {
     // Оба имени создаются эксклюзивно. Даже при ошибке сети чужой файл не трогаем.
     let mut partial = tempfile::Builder::new()
-        .prefix("kamin-update-")
+        .prefix(PREFIX)
         .suffix(".part")
         .tempfile_in(dir)
         .map_err(|e| e.to_string())?;

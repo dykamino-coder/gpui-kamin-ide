@@ -71,6 +71,7 @@ mod toast;
 mod ui;
 mod update_check;
 mod update_download;
+mod update_leftovers;
 mod updater;
 mod web;
 mod when;

@@ -13,7 +13,7 @@ use std::{
 
 pub struct Previous {
     path: PathBuf,
-    checked: Option<File>,
+    checked: Option<(File, String)>,
 }
 
 fn set_aside(root: &Path, path: &Path) -> Result<PathBuf> {
@@ -30,13 +30,14 @@ fn set_aside(root: &Path, path: &Path) -> Result<PathBuf> {
 }
 
 impl Previous {
-    pub fn take(plan: &Receipt, name: &Path) -> Result<Option<Self>> {
+    /// `fresh`: digest of the file that comes in its place. With the same bytes nothing is lost.
+    pub fn take(plan: &Receipt, name: &Path, fresh: &str) -> Result<Option<Self>> {
         let root = &plan.root;
         let Some(current) = existing(root, name)? else {
             return Ok(None);
         };
-        let expected = plan.files.get(name);
-        if expected.is_none() || !current.is_file() {
+        let recorded = plan.files.get(name).map_or("", String::as_str);
+        if !current.is_file() {
             let path = preserve::archive(root, &current)?;
             return Ok(Some(Self {
                 path,
@@ -49,11 +50,9 @@ impl Previous {
             || set_aside(root, &current),
             |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
         )?;
-        if let Some(file) = preserve::verified(&path, expected) {
-            return Ok(Some(Self {
-                path,
-                checked: Some(file),
-            }));
+        let checked = preserve::verified(&path, &[recorded, fresh]);
+        if checked.is_some() {
+            return Ok(Some(Self { path, checked }));
         }
         match crate::recovery::retry(
             || preserve::archive_as(root, &path, name),
@@ -82,13 +81,12 @@ impl Previous {
             .with_context(|| format!("Previous contents kept at {}", self.path.display()))
     }
 
-    pub fn finish(self, next: &mut Receipt, digest: Option<&String>) -> Result<()> {
-        if let Some(file) = self.checked
+    pub fn finish(self, next: &mut Receipt) -> Result<()> {
+        if let Some((file, digest)) = self.checked
             && preserve::remove(file, &self.path).is_err()
         {
             let rel = self.path.strip_prefix(&next.root)?;
-            next.files
-                .insert(rel.into(), digest.context("Missing digest")?.clone());
+            next.files.insert(rel.into(), digest);
         }
         Ok(())
     }

@@ -23,6 +23,7 @@ impl RootView {
                 crate::events::TermEvent::TermProfilesChanged,
             ));
         });
+        crate::update_leftovers::clear_in_background();
         crate::updater::check_in_background(tx);
         state
     }

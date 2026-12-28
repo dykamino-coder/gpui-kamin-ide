@@ -118,9 +118,10 @@ impl RootView {
     }
 
     fn abort_update(&mut self) -> bool {
-        if self.ed.owners.installer.take().is_none() {
+        let Some(installer) = self.ed.owners.installer.take() else {
             return false;
-        }
+        };
+        crate::update_leftovers::discard(&installer);
         let message =
             "Your session changed or could not be saved. Review your files and retry the update.";
         let event = crate::events::CzEvent::UpdateInstallFailed(message.into());

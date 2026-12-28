@@ -83,6 +83,7 @@ impl RootView {
                     self.ed.owners.installer = Some(path);
                     self.save_and_quit(true, cx);
                 } else {
+                    crate::update_leftovers::discard(&path);
                     let _ = self
                         .tx
                         .try_send(ShellEvent::Cz(CzEvent::UpdateInstallFailed(
